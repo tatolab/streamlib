@@ -235,6 +235,17 @@ def test_only_the_scene_s_shadows_are_read_otherwise_and_the_cards_as_ever(
     assert SCENE_RENDER_SHADOW_READ_SLANG in built_in, "with none given the shader is as it was"
 
 
+def test_the_matte_kernels_choose_samplers_only_for_the_images_their_shader_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The compiler drops an image the shader never reads, and a sampler for one it dropped is
+    refused, which stops Scene Render as it starts: a matte surface mirrors neither the
+    environment nor the dome's suns."""
+    chosen = AProjectsShader(tmp_path, monkeypatch).built_in.arguments["samplers"]
+
+    assert set(chosen) == {"images", "clamped_images", "shadow_atlas"}
+
+
 def compiled(source: str, folder: Path) -> "subprocess.CompletedProcess[str]":
     """slangc's word on the fragment stage `source`."""
     slangc = shutil.which("slangc")

@@ -183,7 +183,7 @@ def rows_of_the_prims(
             row["described"] = {name: held.description for name, held in inputs.items()}
         elif material_inputs is not None or inputs_of_the_material:
             drawn_with = stage.bound_material_of(path)
-            if drawn_with is not None and (material_inputs is not None or inputs_of_the_material.get(drawn_with)):
+            if drawn_with not in (None, path) and (material_inputs is not None or inputs_of_the_material.get(drawn_with)):
                 row["also_shows"] = drawn_with
         if properties:
             row["properties"] = properties
@@ -435,6 +435,7 @@ def Scene(
             # It follows the inputs, so an edit refused below leaves the stage what they say.
             opened, opened_from = editing, wanted
             overrides_on_their_way.clear()
+            edited_since_the_prims_were_handed_on = True
         apply_the_edit(editing.stage, the_edit_of_a_prim(edit, partial(document_inputs_on, editing.stage)))
         overrides_after_the_edit = editing.stage.overrides_usda()
         # The stage already holds the edit, so the value set it comes back as opens nothing

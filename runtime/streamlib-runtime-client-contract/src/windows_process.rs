@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Opening another process on Windows, and the executable it runs.
+//! Opening another process on Windows, the executable it runs, and ending this one.
 
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt as _;
@@ -9,8 +9,8 @@ use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::PathBuf;
 
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW,
+    GetCurrentProcess, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, TerminateProcess,
 };
 
 /// Open process `process_id`, whose id no other process gets while the handle is open.
@@ -49,4 +49,15 @@ pub fn the_executable_of_the_process(process_id: u32) -> Option<PathBuf> {
     }
     path.truncate(path_length as usize);
     Some(PathBuf::from(OsString::from_wide(&path)))
+}
+
+/// End this process with `exit_status` at once, running no exit handler, destructor or library's
+/// unload.
+pub fn end_this_process_running_no_exit_handler(exit_status: i32) -> ! {
+    // SAFETY: the pseudo-handle names this process, which may always end itself.
+    unsafe { TerminateProcess(GetCurrentProcess(), exit_status.cast_unsigned()) };
+    // `TerminateProcess` returns while the threads are still being stopped.
+    loop {
+        std::thread::park();
+    }
 }

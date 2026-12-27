@@ -19,6 +19,8 @@ from .materialx_shaders import (
     SCENE_LIGHTS_SLANG,
     SceneRenderBindings,
 )
+from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS, laid_over_the_video
+from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_frame_passes import HDR_COLOR_FORMAT
 from .scene_render_own_shader import OwnShader, OwnShaderPart
 from .scene_render_own_shadows import (
@@ -93,13 +95,20 @@ class MatteKernels:
         self, gpu: Any, project_directory: str, kernel_arguments: "dict[str, Any]", bindings: SceneRenderBindings
     ) -> None:
         before, after = _around_the_shadows(bindings)
-        kernel_arguments = {"color_attachment_formats": [HDR_COLOR_FORMAT], **kernel_arguments}
+        # A matte surface mirrors nothing, so the domes' prefiltered images are not read here, and a
+        # sampler for a binding the kernel does not read is refused.
+        never_read = (bindings.specular, SUNS_SPECULAR_BINDING)
+        samplers = {name: sampler for name, sampler in kernel_arguments["samplers"].items() if name not in never_read}
+        kernel_arguments = {"color_attachment_formats": [HDR_COLOR_FORMAT], **kernel_arguments, "samplers": samplers}
         fragment = before + bindings.shadow_read + after
         self._opaque = gpu.create_graphics_kernel(
             fragment_source=fragment, label="scene-render-matte", **kernel_arguments
         )
         self._see_through = gpu.create_graphics_kernel(
-            fragment_source=fragment, label="scene-render-matte see-through", color_blend=COLOR_BLEND, **kernel_arguments
+            fragment_source=laid_over_the_video(fragment),
+            label="scene-render-matte see-through",
+            color_blend=COLOR_BLEND,
+            **{**kernel_arguments, "color_attachment_formats": COLOR_PASS_OUTPUT_FORMATS},
         )
         #: The shader the project names to read the shadows with.
         self.own_shader = OwnShader(

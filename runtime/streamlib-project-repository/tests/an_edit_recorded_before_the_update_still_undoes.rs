@@ -83,6 +83,7 @@ fn alice() -> ProjectTransactionAuthor {
     ProjectTransactionAuthor {
         kind: ProjectTransactionAuthorKind::Agent,
         name: "alice".to_owned(),
+        request: None,
     }
 }
 

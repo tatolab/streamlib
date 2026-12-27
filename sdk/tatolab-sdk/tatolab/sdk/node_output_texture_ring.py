@@ -19,9 +19,10 @@ consumer in another process can resolve it.
 The engine, not this class, decides which slot is next: one a consumer still
 holds — claimed by a typed cast, or resolved — is skipped and never rewritten,
 so a downstream node holding an earlier output keeps seeing its pixels.
-While nobody holds anything the pool rotates through `depth` slots plus, for
-every link out of the node, that link's mailbox depth and borrow quota, so a
-frame a mailbox queued is never recycled under it. It grows while consumers
+While nobody holds anything the pool rotates through a slot for the frame being
+written and one for each frame the links out of the node may still claim, their
+mailbox depths and borrow quotas together, so a frame a mailbox queued is never
+recycled under it; or through `depth` slots, where that is more. It grows while consumers
 hold frames, and at its cap refuses by name: the producer drops its own frame,
 and never waits on a consumer. A frame nobody claimed stays resolvable for
 that many publishes; after that its id is refused as recycled, never answered

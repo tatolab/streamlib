@@ -14,8 +14,15 @@ from typing import Any
 
 import pytest
 import tatolab.scene
-from materialx_stand_ins import StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, ready_passes
-from tatolab.scene.materialx_inputs import members_given
+from materialx_stand_ins import (
+    StandInGpu,
+    StandInTextures,
+    a_scene_render_s_materials,
+    drawn_by,
+    ready_passes,
+    values_of_the_draw,
+)
+from tatolab.scene.materialx_inputs import DocumentInput, members_given, numbers_for
 from tatolab.scene.materialx_relief import generated_material_shader
 from tatolab.sdk import Asset
 from test_scene_node import ProjectContext, a_scene_node, logged, warned
@@ -220,6 +227,8 @@ def test_every_node_taking_a_graphs_input_is_given_its_value(tmp_path: Path):
     given = members_given(shader, [("pattern:amount", [1.5]), ("surface:metalness", [1.0, 2.0]), ("gone:x", [1.0])])
 
     assert given == {"noise_amplitude": 1.5, "scaled_in2": 1.5}, "and none of another shape or node"
+    assert members_given(shader, [("pattern:amount", [1e39])]) == {}, "nor one 32 bits cannot hold"
+    assert members_given(shader, [("pattern:amount", [float("nan")])]) == {}, "nor one that is no number"
 
 
 def test_a_given_value_is_drawn_with_in_the_shader_already_built(
@@ -238,5 +247,26 @@ def test_a_given_value_is_drawn_with_in_the_shader_already_built(
     metalness = next(
         member for member in generated_material_shader(document).uniforms.members if member.name == "surface_metalness"
     )
-    assert struct.unpack_from("<f", drawn.arguments["bindings"]["pixelCB"], metalness.offset) == (0.875,)
+    assert struct.unpack_from("<f", values_of_the_draw(drawn), metalness.offset) == (0.875,)
     assert len(gpu.requests) == 1, "another value asks for no other kernel"
+
+
+def test_whole_numbers_and_vectors_an_input_cannot_hold_are_not_drawn_with():
+    octaves = DocumentInput({"label": "Octaves", "kind": "integer", "default": 3}, 1)
+    assert [numbers_for(octaves, value) for value in (8, 1 << 24, (1 << 24) + 1, 1 << 31)] == [(8.0,), (float(1 << 24),), None, None]
+    assert octaves.shown([float(1 << 31)]) == (1 << 31) - 1, "a file may hold a greater one"
+    coat = DocumentInput({"label": "Coat Color", "kind": "color", "default": [1.0, 0.5, 0.25]}, 3)
+    assert [coat.shown(value) for value in ([0.5], [0.1, 0.2])] == [[0.5] * 3, [1.0, 0.5, 0.25]]
+    metalness = DocumentInput({"label": "Metalness", "kind": "number", "default": 0.0}, 1)
+    too_large = (1e39, -1e39, float("nan"))
+    assert [metalness.shown([value]) for value in (0.5, 1e39, float("nan"))] == [0.5, 0.0, 0.0], "as it is drawn"
+    assert numbers_for(metalness, 0.8) == (0.8,) and not any(numbers_for(metalness, value) for value in too_large)
+
+
+def test_an_edit_refused_while_the_inputs_are_read_still_has_them_shown(floor: AFloor):
+    floor.each_frame(floor.ctx)
+
+    with pytest.raises(ValueError, match="send a number"):
+        floor.edit({"surface:metalness": [1, 2, 3]})
+
+    assert "surface:metalness" in floor.look_until_described()["properties"]

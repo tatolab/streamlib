@@ -9,11 +9,19 @@ from __future__ import annotations
 
 import struct
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import tatolab.scene.scene_render as scene_render_module
-from materialx_stand_ins import StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, ready_passes
+from materialx_stand_ins import (
+    StandInGpu,
+    StandInTextures,
+    a_scene_render_s_materials,
+    drawn_by,
+    ready_passes,
+    values_of_the_draw,
+)
 from scene_render_stand_ins import ValueInput, a_scene_render
 from tatolab.scene.preview_surface_materialx import fed_by_pictures, shape_of
 from tatolab.scene.scene_render_material_pictures import MOST_MATERIAL_PICTURES, MaterialPictures
@@ -86,6 +94,53 @@ def test_a_picture_of_another_size_or_for_another_input_lets_go_of_the_frames_be
     assert large.closed and large not in images_bound(ctx)
 
 
+def test_unwiring_a_picture_or_wiring_another_lets_go_of_the_frames_before(tmp_path: Path, warned: "list[str]"):
+    element = PictureElement(SCREEN, "emissiveColor", Frame("camera-0"))
+    each_frame, ctx, _ = a_render_of(element, tmp_path)
+    each_frame(ctx)
+    live = images_bound(ctx)[-1]
+
+    element.picture.links = ["player.video"]
+    each_frame(ctx)
+    assert live.closed and live not in images_bound(ctx), "none of the new source's frames arrived"
+
+    element.picture.waiting.append(Frame("player-0"))
+    each_frame(ctx)
+    (played,) = [image for image in images_bound(ctx) if getattr(image, "copied_from", None) == "player-0"]
+    element.picture.links = []
+    each_frame(ctx)
+    assert played.closed and played not in images_bound(ctx)
+
+
+class TexturesHandedOut:
+    def __init__(self) -> None:
+        self.textures: "list[Any]" = []
+
+    def acquire_texture(self, width: int, height: int, *_: Any, **__: Any) -> Any:
+        texture = SimpleNamespace(width=width, height=height, closed=False)
+        texture.close = lambda: setattr(texture, "closed", True)
+        self.textures.append(texture)
+        return texture
+
+
+def test_the_picture_drawn_stays_until_a_frame_of_another_size_is_copied_in():
+    landed, gpu = MaterialPictures(), TexturesHandedOut()
+    element = PictureElement(SCREEN, "emissiveColor", Frame("small", 8, 4), Frame("large", 16, 8))
+    landed.land(gpu, [element])
+    landed.landed(lambda imported: "small")
+    landed.land(gpu, [element])
+    small, large = gpu.textures
+
+    landed.undo_this_landing(name_again=False)
+    assert large.closed and not small.closed and landed.bound_after([])[0] == [small], "its copy failed"
+
+    element.picture.waiting.append(Frame("large", 16, 8))
+    landed.land(gpu, [element])
+    assert not small.closed
+    landed.landed(lambda imported: "large")
+    assert small.closed and landed.bound_after([])[0] == [gpu.textures[-1]]
+
+
 def test_a_frame_of_a_tick_the_budget_drops_is_named_again_and_one_past_the_most_is_refused():
     landed = MaterialPictures()
 
@@ -120,7 +175,7 @@ def test_a_documents_image_input_reads_the_picture_in_the_shader_already_built(t
 
     def images_read() -> "list[int]":
         (drawn,) = drawn_by(materials, gpu, textures)
-        values = drawn.arguments["bindings"]["pixelCB"]
+        values = values_of_the_draw(drawn)
         return [
             struct.unpack_from("<i", values, members[f"parquet_{name}_file_image"].offset)[0] for name in ("color", "normal")
         ]
@@ -167,3 +222,17 @@ def test_a_gltf_material_is_fed_by_the_name_its_contents_show_and_a_mesh_layout_
 
     assert fed["inputs"]["emissive"]["image"] == 3 and fed["inputs"]["alpha"] == [1.0]
     assert len(refused) == 1 and "'opacity'" in refused[0]
+
+
+def test_the_opacity_of_a_gltf_material_that_lets_light_through_feeds_what_it_transmits():
+    held = {"image": 1, "channel": "r", "scale": [-1.0] * 4, "bias": [1.0] * 4}
+    surface = {**a_surface(alpha=[1.0], transmission=held), "model": "gltf_pbr", "glass": True}
+
+    fed = fed_by_pictures(surface, {(SCREEN, "opacity"): 4}, pytest.fail)
+
+    assert fed["inputs"]["transmission"] == {**held, "image": 4} and fed["inputs"]["alpha"] == [1.0]
+    even = {**surface, "inputs": {"alpha": held, "transmission": [0.5]}}
+    refused: "list[str]" = []
+    assert fed_by_pictures(even, {(SCREEN, "opacity"): 4}, refused.append) is even and len(refused) == 1, (
+        "its coverage is not what it transmits"
+    )

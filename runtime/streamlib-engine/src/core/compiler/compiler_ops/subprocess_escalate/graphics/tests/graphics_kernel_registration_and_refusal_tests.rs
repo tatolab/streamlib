@@ -265,7 +265,8 @@ fn registration_answers_with_the_shaders_binding_names_and_kinds() {
 }
 
 /// Re-registering an identical kernel is free and keeps its id; a
-/// different fragment stage is a different pipeline and gets its own.
+/// different fragment stage is a different pipeline and gets its own, and so
+/// does the same one under another label.
 #[test]
 fn an_identical_registration_keeps_its_kernel_id_and_a_different_one_gets_its_own() {
     let Some(sandbox) = make_gpu_sandbox_if_available() else {
@@ -290,10 +291,19 @@ fn an_identical_registration_keeps_its_kernel_id_and_a_different_one_gets_its_ow
         "an identical descriptor must produce the same kernel_id"
     );
 
+    let mut labeled_otherwise = register_from_slang("c", INVERT_SAMPLED_INPUT_FRAGMENT_SLANG);
+    labeled_otherwise.label.push_str(" 2");
+    let under_another_label =
+        register_graphics_kernel_or_panic(&sandbox, &registry, labeled_otherwise).handle_id;
+    assert_ne!(
+        first, under_another_label,
+        "a second kernel of the same shaders draws as often again in a pass list"
+    );
+
     let other = register_graphics_kernel_or_panic(
         &sandbox,
         &registry,
-        register_from_slang("c", HALVE_SAMPLED_INPUT_FRAGMENT_SLANG),
+        register_from_slang("d", HALVE_SAMPLED_INPUT_FRAGMENT_SLANG),
     )
     .handle_id;
     assert_ne!(

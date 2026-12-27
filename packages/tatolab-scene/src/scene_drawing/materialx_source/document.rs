@@ -15,6 +15,15 @@ use crate::scene_drawing::{TextureChannel, TextureWrap};
 /// How many connections a roughness is followed through, to stop at a loop.
 const CONNECTION_HOPS: usize = 32;
 
+/// The inputs of two numbers that place an image, read whether a document writes them or not. Every
+/// other input read where a document does not write it takes one number.
+const INPUTS_THAT_PLACE_AN_IMAGE: [&str; 4] = [
+    "uvtiling",
+    "uvoffset",
+    "realworldimagesize",
+    "realworldtilesize",
+];
+
 /// How deep elements sit inside one another before a document is refused: a node graph's input is
 /// four deep, and what walks the elements goes one call deeper with each.
 const DEEPEST_ELEMENT: usize = 64;
@@ -224,16 +233,26 @@ impl MaterialXDocument {
             };
             node = inside;
         }
+        let held = node
+            .children
+            .iter_mut()
+            .find(|child| child.category == "input" && child.attribute("name") == Some(input));
+        // The shader leaves out a value of as many numbers as its input does not take, bar one,
+        // which goes to every component.
+        let taken = match &held {
+            Some(held) => held.attribute("type").and_then(components_of),
+            None if INPUTS_THAT_PLACE_AN_IMAGE.contains(&input) => Some(2),
+            None => Some(1),
+        };
+        if given.numbers.len() != 1 && taken.is_some_and(|count| count != given.numbers.len()) {
+            return;
+        }
         let value = given
             .numbers
             .iter()
             .map(f64::to_string)
             .collect::<Vec<_>>()
             .join(", ");
-        let held = node
-            .children
-            .iter_mut()
-            .find(|child| child.category == "input" && child.attribute("name") == Some(input));
         match held {
             Some(held) => {
                 held.attributes.retain(|(name, _)| name != "value");
@@ -350,6 +369,10 @@ impl MaterialXDocument {
             .split(',')
             .map(|number| number.trim().parse().ok())
             .collect::<Option<_>>()?;
+        // One number goes to every component.
+        if let [every] = numbers[..] {
+            return Some([every; N]);
+        }
         numbers.try_into().ok()
     }
 
@@ -465,7 +488,13 @@ impl MaterialXDocument {
                 }
                 "extract" => {
                     let index = self.given_value(node, within, "index")?.unwrap_or("0");
-                    channel = channel_at(index.trim().parse().ok()?)?;
+                    // An index given over the document's own is written as a decimal number.
+                    let index: f64 = index.trim().parse().ok()?;
+                    let index = index.round_ties_even();
+                    if !(0.0..=3.0).contains(&index) {
+                        return None;
+                    }
+                    channel = channel_at(index as usize)?;
                     input = node.input("in")?;
                 }
                 "separate2" | "separate3" | "separate4" => {
@@ -535,6 +564,14 @@ impl MaterialXDocument {
 }
 
 /// How many channels a value of MaterialX's `type_name` has, for the types an image can hold.
+/// How many numbers a value of the type `type_name` is, or `None` for one that is no number.
+fn components_of(type_name: &str) -> Option<usize> {
+    match type_name {
+        "integer" | "boolean" => Some(1),
+        _ => channels_of(type_name),
+    }
+}
+
 fn channels_of(type_name: &str) -> Option<usize> {
     match type_name {
         "float" => Some(1),

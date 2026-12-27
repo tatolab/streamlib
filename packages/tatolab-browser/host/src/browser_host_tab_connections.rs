@@ -4,15 +4,15 @@
 //! The host's listening socket and one reader thread per tab connection: the
 //! node's `OpenTab`, then its `data`, released frame slots and close.
 
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tatolab_browser_tab_protocol::{
-    BrowserHostTabFrameSlots, TAB_PROTOCOL_VERSION, TabProtocolMessageFromBrowserHost,
-    TabProtocolMessageFromNode, TabProtocolMessageReader, TabProtocolMessageWriter,
-    TabProtocolSocketFailure, refusal_of_another_tab_protocol_version,
+    BrowserHostTabFrameSlots, TAB_PROTOCOL_VERSION, TabConnection, TabConnectionListener,
+    TabProtocolMessageFromBrowserHost, TabProtocolMessageFromNode, TabProtocolMessageReader,
+    TabProtocolMessageWriter, TabProtocolSocketFailure, refusal_of_another_tab_protocol_version,
 };
 
 use tatolab_browser_page_bridge::PageInputChunkKind;
@@ -33,16 +33,49 @@ const MOST_CONNECTIONS_OPENING_A_TAB: usize = 64;
 /// node that stops reading never stalls the CEF thread every tab shares.
 const SEND_TO_THE_NODE_BUDGET: Duration = Duration::from_secs(1);
 
-/// Accept tab connections on `listener` for the life of the host, each served
-/// on a thread of its own.
-pub fn accept_tab_connections(listener: UnixListener, cef_thread_requests: CefThreadRequestSender) {
+/// How long the acceptor waits after a connection it could not accept.
+const PAUSE_AFTER_A_CONNECTION_NOT_ACCEPTED: Duration = Duration::from_millis(100);
+
+/// Listen at `endpoint` on a thread of its own, for the life of the host, each
+/// tab connection served on a further one; returns once it listens.
+pub fn accept_tab_connections_at(
+    endpoint: &Path,
+    cef_thread_requests: CefThreadRequestSender,
+) -> Result<(), String> {
+    let endpoint_to_bind = endpoint.to_path_buf();
+    let (bound, bind_outcome) = std::sync::mpsc::sync_channel(1);
+    std::thread::Builder::new()
+        .name("tab-acceptor".to_string())
+        .spawn(
+            move || match TabConnectionListener::bind(&endpoint_to_bind) {
+                Ok(listener) => {
+                    let _ = bound.send(Ok(()));
+                    accept_tab_connections(listener, cef_thread_requests);
+                }
+                Err(failure) => {
+                    let _ = bound.send(Err(failure));
+                }
+            },
+        )
+        .map_err(|failure| format!("the tab acceptor did not start: {failure}"))?;
+    bind_outcome
+        .recv()
+        .map_err(|_| "the tab acceptor ended before it listened".to_string())?
+        .map_err(|failure| format!("{} could not be bound: {failure}", endpoint.display()))
+}
+
+fn accept_tab_connections(
+    mut listener: TabConnectionListener,
+    cef_thread_requests: CefThreadRequestSender,
+) {
     static NEXT_TAB_ID: AtomicU64 = AtomicU64::new(1);
     let connections_opening_a_tab = Arc::new(AtomicUsize::new(0));
-    for connection in listener.incoming() {
-        let connection = match connection {
+    loop {
+        let connection = match listener.accept() {
             Ok(connection) => connection,
             Err(failure) => {
                 tracing::warn!("a tab connection was not accepted: {failure}");
+                std::thread::sleep(PAUSE_AFTER_A_CONNECTION_NOT_ACCEPTED);
                 continue;
             }
         };
@@ -104,7 +137,7 @@ impl Drop for ConnectionOpeningATab {
 
 fn serve_one_tab_connection(
     tab_id: BrowserHostTabId,
-    connection: UnixStream,
+    connection: TabConnection,
     opening_a_tab: ConnectionOpeningATab,
     cef_thread_requests: &CefThreadRequestSender,
 ) {

@@ -343,6 +343,8 @@ jobs:
             -e '^xtask/(Cargo\.toml|runtime_unit_carried_packages\.toml)$' \
             -e '^xtask/src/(build_runtime|stage_|programs_the_build_runs|directories_the_build_writes|check_the_windows_unit)' \
             -e '^runtime/streamlib-consumer-rhi/src/runtime_unit_layout\.rs$' \
+            -e '^packages/tatolab-browser/(host|page-bridge|tab-protocol|Cargo\.|build_an_executable_that_loads_cef\.rs|stage_browser_host\.py|windows_10)' \
+            -e '^scripts/fetch_cef_binary_distribution\.py$' \
             -e '^sdk/streamlib-python-wheel/(Cargo|pyproject)\.toml$' \
             -e '^sdk/streamlib-python-wheel/python/tatolab/runtime/_bundled_' \
             -e '^scripts/stage_slang_compiler_libraries\.sh$' \
@@ -729,10 +731,26 @@ jobs:
           path: target/windows-vulkan-loader
           key: windows-vulkan-loader-${{ hashFiles('xtask/src/stage_windows_bundled_vulkan_driver.rs') }}
 
+      # A unit carries the browser host only where `CEF_PATH` names a CEF distribution, as a
+      # release's does.
+      - name: Fetch the CEF distribution the browser host links
+        if: matrix.profile == 'release'
+        run: |
+          cef_directory="$(cygpath -m "$RUNNER_TEMP")/cef-binary-distribution"
+          python -I scripts/fetch_cef_binary_distribution.py "$cef_directory"
+          echo "CEF_PATH=$cef_directory" >> "$GITHUB_ENV"
+
       - name: Build the runtime unit
         env:
           CARGO_INCREMENTAL: '0'
         run: cargo xtask build-runtime ${{ matrix.build_runtime_arguments }}
+
+      - name: The browser host's own tests
+        if: matrix.profile == 'release'
+        working-directory: packages/tatolab-browser
+        run: |
+          cargo test --locked --release -p tatolab-browser-tab-protocol -p tatolab-browser-page-bridge \
+            -p tatolab-browser-host
 
       - name: The unit's programs start with only Windows' own folder on the PATH
         run: |
@@ -779,7 +797,9 @@ jobs:
     # Pinned, as the macOS jobs are: the Rust cache restored under `shared-key` was
     # built on this image, and cargo cannot see which libpython a cached artifact links.
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    # A run that builds the unit takes most of an hour, and a job cut off at its limit prints
+    # none of its failures, so the limit leaves room over that.
+    timeout-minutes: 90
     permissions:
       contents: read
       actions: write

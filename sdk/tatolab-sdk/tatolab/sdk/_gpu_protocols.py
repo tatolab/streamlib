@@ -131,9 +131,9 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
 
         Every call names a new frame, `<slot>#<generation>`, in a slot the pool
         owns; a slot any consumer still holds is skipped, never rewritten. The
-        pool rotates through `rotation_depth` slots plus each output link's
-        mailbox depth and borrow quota, grows while consumers hold frames, and
-        at its cap, or growing past the device's memory budget,
+        pool rotates through one slot more than the output links' mailbox depths and
+        borrow quotas together, or `rotation_depth` slots where that is more, grows while
+        consumers hold frames, and at its cap, or growing past the device's memory budget,
         raises by name — the producer drops its own frame rather than wait.
         `NodeOutputTextureRing` is the spelling a node reaches for.
         """
@@ -450,6 +450,10 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         engine compiles both stages and reflects them at construction, taking
         its binding names from them — those names are what `draw` resolves
         against. Re-creating an identical kernel is free of compilation.
+
+        One pass list draws a kernel 16 times at most. For more, create the
+        same kernel again under another `label`: it is a second kernel, and
+        draws as often again.
 
         Each stage takes `*_source` or `*_spirv`, never both.
 
@@ -779,7 +783,10 @@ class GraphicsKernel(Protocol):
 
     def draw(
         self,
-        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | bytes],
+        bindings: dict[
+            str,
+            GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | Mapping[int, GpuSurfaceHandle | str] | bytes,
+        ],
         color_targets: Sequence[GpuSurfaceHandle | str],
         extent: tuple[int, int],
         vertex_count: int | None = None,
@@ -802,7 +809,9 @@ class GraphicsKernel(Protocol):
 
         A binding the shaders declare as an array of textures, `Sampler2D
         textures[n]`, takes a list or tuple of 1 to `n` surfaces, one per
-        element in order; an element past them reads the first. Every other
+        element in order, or a dict of surfaces by the element each fills,
+        element 0 among them, so a draw that reads a few of a long array binds
+        only those; an element none fills reads element 0's. Every other
         binding takes one surface.
 
         One color target per entry of the kernel's

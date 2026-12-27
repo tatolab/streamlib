@@ -40,7 +40,6 @@ from .materialx_shaders import (
     the_standard_libraries,
     with_its_images_values,
 )
-from .scene_render_frame_program import BytesSeenFromTheEye
 
 class SurfaceModel(NamedTuple):
     """One of MaterialX's surface nodes the drawing's materials are translated to."""
@@ -224,6 +223,9 @@ def fed_by_pictures(
         if path != material["path"]:
             continue
         name = shown_as if shown_as in model.input_types else _GLTF_NAMES.get(shown_as, shown_as)
+        # A material that lets light through shows its opacity as what it does not transmit.
+        if shown_as == "opacity" and material["model"] == "gltf_pbr" and material["glass"]:
+            name = "transmission"
         held, input_type = material["inputs"].get(name), model.input_types.get(name)
         if is_textured(held):
             fed[name] = {**held, "image": image}
@@ -465,18 +467,6 @@ def where_the_eye_lies(
     return tuple(
         _SLOTS_OFFSET + (material - first_material) * shader.uniforms.size + member.offset for material in materials
     )
-
-
-def seen_from_the_eye(
-    shader: GeneratedMaterialShader, values: bytes, first_material: int, materials: "list[int]", eye: Any
-) -> BytesSeenFromTheEye:
-    """`values`, a draw's as `values_of_a_draw` lays them out, with `eye` the position each of
-    `materials`' sets is seen from, marked with where it was written."""
-    eye_at = where_the_eye_lies(shader, first_material, materials)
-    data = bytearray(values)
-    for at in eye_at:
-        struct.pack_into("<3f", data, at, *(float(number) for number in eye))
-    return BytesSeenFromTheEye(data, eye_at)
 
 
 def _values_for_each_slot(source: str, slots: int) -> str:

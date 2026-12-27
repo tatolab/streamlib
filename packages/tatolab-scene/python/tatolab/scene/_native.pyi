@@ -175,9 +175,9 @@ class SceneStage:
 
     def driven_value_of(
         self, prim_path: str, attribute: str
-    ) -> float | tuple[float, float, float] | list[float] | None:
+    ) -> float | tuple[float, ...] | list[float] | None:
         """The composed value of the prim at `prim_path`'s `attribute` as a wire drives it: a
-        number, `(r, g, b)`-like for a three-component attribute, a matrix as the transform's 16
+        number, a tuple for an attribute of several components, a matrix as the transform's 16
         numbers that drive it, or `None`."""
 
     def overrides_usda(self) -> str:
@@ -332,6 +332,10 @@ class DrawingTextures:
     def image_paths(self) -> "list[str]":
         """The path of every image a material or a light reads, by the index its records
         name."""
+    @property
+    def images_read(self) -> "tuple[list[list[int]], list[int]]":
+        """The indices of the images each material's record names, by the material's index, then
+        those the lights' records name."""
     def image(self, index: int) -> "tuple[int, int, str]":
         """Image `index` of `image_paths` as `(width, height, format)`, its format
         `rgba8_unorm` or `rgba16_float`. Raises `IndexError` for an index past the images."""
@@ -374,6 +378,10 @@ class DrawingTextures:
     ) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None:
         """The box the stage's meshes fill, as `(lowest, highest)`, or `None` for a stage with
         nothing to draw."""
+    @property
+    def mesh_spheres(self) -> bytes:
+        """Where each mesh the bounds take in stands, as four little-endian float32s: the middle
+        of its box in the stage's space, and half the box's diagonal."""
     def view(
         self,
         width: int,

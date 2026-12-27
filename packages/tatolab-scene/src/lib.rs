@@ -6,6 +6,7 @@
 pub mod drawing_textures;
 pub mod gltf_scene_layer;
 mod preview_surface_rows;
+mod python_values;
 pub mod scene_drawing;
 pub mod scene_refusal;
 pub mod scene_stage;
@@ -22,7 +23,10 @@ use pyo3::types::{PyBytes, PyDict};
 use crate::drawing_textures::{
     DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, EarlierLayout, ViewCamera,
 };
-
+use crate::python_values::{
+    PyBounds, PyDrawingView, PyMaterialInput, PyPivotAndAxes, PyPose, PyTriple, named_numbers,
+    py_bounds, py_drawing_view, triple, tuple_of,
+};
 use crate::scene_drawing::TextureTexels;
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage::{MaterialInputValue, MaterialValue};
@@ -306,7 +310,7 @@ impl PySceneStage {
     }
 
     /// The composed value of the prim at `prim_path`'s `attribute` as a wire drives it: a
-    /// number, `(r, g, b)`-like for a three-component attribute, or `None`.
+    /// number, a tuple for an attribute of several components, or `None`.
     fn driven_value_of<'py>(
         &self,
         python: Python<'py>,
@@ -320,6 +324,12 @@ impl PySceneStage {
             }
             Some(scene_stage::DrivenValue::Triple([x, y, z])) => {
                 Some((x, y, z).into_pyobject(python)?.into_any())
+            }
+            Some(scene_stage::DrivenValue::Pair([x, y])) => {
+                Some((x, y).into_pyobject(python)?.into_any())
+            }
+            Some(scene_stage::DrivenValue::Quadruple([x, y, z, w])) => {
+                Some((x, y, z, w).into_pyobject(python)?.into_any())
             }
             Some(scene_stage::DrivenValue::Transform(numbers)) => {
                 Some(numbers.into_pyobject(python)?.into_any())
@@ -719,6 +729,12 @@ impl PyDrawingTextures {
             .collect()
     }
 
+    /// The images each material's record names, by its index, then those the lights' name.
+    #[getter]
+    fn images_read(&self) -> (Vec<Vec<usize>>, Vec<usize>) {
+        self.textures.images_read.indices()
+    }
+
     /// Image `index` of `image_paths` as `(width, height, format)`, its format `rgba8_unorm`
     /// or `rgba16_float`. Raises `IndexError` for an index past the images.
     fn image(&self, index: usize) -> PyResult<(u32, u32, &'static str)> {
@@ -806,6 +822,17 @@ impl PyDrawingTextures {
     #[getter]
     fn bounds(&self) -> Option<PyBounds> {
         self.textures.bounds.map(py_bounds)
+    }
+
+    /// Where each mesh the bounds take in stands, as four little-endian float32s: the middle of
+    /// its box in the stage's space, and half the box's diagonal.
+    #[getter]
+    fn mesh_spheres<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        let spheres: Vec<u8> = (self.textures.mesh_spheres())
+            .flatten()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        PyBytes::new(python, &spheres)
     }
 
     /// What a picture `width` by `height` pixels looks through, as `(clip_columns, eye,
@@ -903,59 +930,6 @@ impl PyDrawingTextures {
         )
     }
 }
-
-/// `view` as `DrawingTextures.view` hands it back.
-fn py_drawing_view(view: &DrawingView) -> PyDrawingView {
-    (
-        view.clip_columns.concat(),
-        view.eye.into(),
-        view.forward.into(),
-        view.near,
-        view.far,
-        view.orthographic,
-    )
-}
-
-/// A box as `DrawingTextures.bounds` hands it over and `view` takes it back: its lowest and
-/// highest corners.
-type PyBounds = ((f64, f64, f64), (f64, f64, f64));
-
-fn py_bounds(bounds: gf::Range3d) -> PyBounds {
-    (tuple_of(bounds.min()), tuple_of(bounds.max()))
-}
-
-/// `point` as the tuple Python takes.
-fn tuple_of(point: gf::Vec3d) -> (f64, f64, f64) {
-    (point.x, point.y, point.z)
-}
-
-/// Three numbers, as Python passes a position, rotation, scale or color.
-type PyTriple = (f64, f64, f64);
-
-/// A pose as `SceneStage.pose_of` hands it over: its translate, rotate and scale.
-type PyPose = (PyTriple, PyTriple, PyTriple);
-
-/// A prim's pivot and its X, Y and Z axes, as `(pivot, (x, y, z))`.
-type PyPivotAndAxes = (PyTriple, (PyTriple, PyTriple, PyTriple));
-
-/// Each of `given` as its input and its numbers.
-fn named_numbers(given: Vec<scene_drawing::GivenMaterialXValue>) -> Vec<(String, Vec<f64>)> {
-    given
-        .into_iter()
-        .map(|value| (value.input, value.numbers))
-        .collect()
-}
-
-/// One material input as `SceneStage.material_inputs_of` hands it over.
-type PyMaterialInput<'py> = (&'static str, Option<Bound<'py, PyAny>>, Option<String>);
-
-/// `[x, y, z]` as the tuple Python takes.
-fn triple<T: Into<f64>>([x, y, z]: [T; 3]) -> PyTriple {
-    (x.into(), y.into(), z.into())
-}
-
-/// What `DrawingTextures.view` hands back.
-type PyDrawingView = (Vec<f32>, (f32, f32, f32), (f32, f32, f32), f32, f32, bool);
 
 /// Each Preview Surface input a Scene reports and edits on a prim bound to the material, as
 /// `(name, how many numbers its value is)`.

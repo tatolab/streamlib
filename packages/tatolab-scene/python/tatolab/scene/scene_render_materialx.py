@@ -20,6 +20,7 @@ from tatolab.sdk import log
 from . import _native
 from .materialx_shaders import SceneRenderBindings
 from .scene_render_area_lights import AREA_LIGHT_FACES_SLANG
+from .scene_render_cut_outs import CutOuts
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS, TRILINEAR
 from .scene_render_frame_passes import HDR_BRIGHTEST
@@ -91,6 +92,7 @@ class MaterialXMaterials:
             _native.DrawingTextures.MOST_IMAGES,
             self.own_shadows,
             self.matte,
+            CutOuts(gpu, kernel_arguments),
         )
         #: The surfaces as the stage's camera sees them, and as the editor view does.
         self.in_the_picture = SurfacesSeen(self.surfaces)
@@ -111,7 +113,7 @@ class MaterialXMaterials:
         self.surfaces.take_up(gpu, textures, self.pictures)
         # The color pass draws the scene and each object's copies, and then in each turn the cards of it.
         turns = max(DRAWS_OF_ONE_KERNEL_IN_A_BATCH - 1 - len(copies), 1)
-        seen.plan(gpu, textures.see_through, view, copies, turns)
+        seen.plan(gpu, self.surfaces.see_through, view, copies, turns)
 
     def _warn_of_pictures_no_material_reads(self, textures: Any) -> None:
         if not self.pictures:

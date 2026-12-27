@@ -30,12 +30,21 @@ streamlib_commit="$(git rev-parse HEAD)"
 	exit 1
 }
 
+# The browser host BrowserSource opens pages in ships in the unit, built
+# against the CEF distribution cef-dll-sys pins.
+CEF_PATH="$(cygpath -m "${RUNNER_TEMP:-${TEMP:?}}")/cef-binary-distribution"
+[ -f "$CEF_PATH/archive.json" ] || python -I scripts/fetch_cef_binary_distribution.py "$CEF_PATH"
+export CEF_PATH
+
 cargo fetch --locked
 cargo xtask build-runtime --release
 
 runtime_unit_root="$PWD/target/tatolab-runtime"
 for required in bin/tatolabd.exe bin/tatolab.exe bin/uv.exe lib/tatolab/lend \
-	lib/tatolab/core-projects/tatolab-core-nodes/tatolab-project.json; do
+	lib/tatolab/core-projects/tatolab-core-nodes/tatolab-project.json \
+	lib/tatolab/browser-host/tatolab-browser-host.exe lib/tatolab/browser-host/tatolab-browser-subprocess.exe \
+	lib/tatolab/browser-host/libcef.dll lib/tatolab/browser-host/LICENSE.txt \
+	lib/tatolab/browser-host/locales/en-US.pak; do
 	[ -e "$runtime_unit_root/$required" ] || {
 		echo "the runtime unit has no $required" >&2
 		exit 1
