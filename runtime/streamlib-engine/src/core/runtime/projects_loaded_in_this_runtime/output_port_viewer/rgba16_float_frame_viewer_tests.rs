@@ -224,6 +224,9 @@ fn a_viewer_of_an_rgba16_float_output_reads_its_frames_by_cpu_and_by_display_imp
             return;
         }
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export(&gpu) {
+        return;
+    }
     #[cfg(target_os = "linux")]
     if skip_unless_this_machine_has(
         RigOnlyCapability::DmaBufModifiers,

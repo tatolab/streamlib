@@ -108,11 +108,11 @@ impl ClientProcessHandlesAreSharedWith {
     /// Open each of `handles` in the client, and have `send` tell it their values. The client owns
     /// them once it has read the whole of what `send` wrote, and must close none before. Each is
     /// closed there again where one does not open or `send` fails.
-    pub fn open_each_in_the_client_and<'handle>(
+    pub fn open_each_in_the_client_and<'handle, SendFailure>(
         &self,
         handles: impl IntoIterator<Item = BorrowedHandle<'handle>>,
-        send: impl FnOnce(&[HandleValueInTheClient]) -> std::io::Result<()>,
-    ) -> Result<(), HandlesNotSharedWithTheClient> {
+        send: impl FnOnce(&[HandleValueInTheClient]) -> Result<(), SendFailure>,
+    ) -> Result<(), HandlesNotSharedWithTheClient<SendFailure>> {
         let mut opened_in_the_client = Vec::new();
         let sent = handles
             .into_iter()
@@ -174,11 +174,11 @@ impl ClientProcessHandlesAreSharedWith {
 
 /// Why the client was sent no handles.
 #[derive(Debug)]
-pub enum HandlesNotSharedWithTheClient {
+pub enum HandlesNotSharedWithTheClient<SendFailure = std::io::Error> {
     /// One did not open in the client's process, so nothing was sent.
     OneDidNotOpen(String),
     /// The client did not take the message.
-    NotSent(std::io::Error),
+    NotSent(SendFailure),
 }
 
 /// A new handle in `target_process`, its to close, to what `handle` names in `source_process`.

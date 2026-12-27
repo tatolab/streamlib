@@ -733,11 +733,11 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
             return;
         }
     };
-    let Ok(exported) = HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, BYTE_SIZE)
-    else {
-        println!("skipping: no opaque handle buffer export on this device");
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&host_device) {
         return;
-    };
+    }
+    let exported = HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, BYTE_SIZE)
+        .expect("a device exporting memory exports a buffer");
     // SAFETY: the export is a live mapping of BYTE_SIZE bytes.
     unsafe { std::ptr::write_bytes(exported.mapped_ptr(), STAMP, BYTE_SIZE as usize) };
     let pool_slot = PixelBuffer::from_host_vulkan_buffer(
