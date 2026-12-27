@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from conftest import TatolabdUnderTest
+from platform_the_suite_runs_on import PROCESS_ENDED_WITH_AN_EXIT_CODE
 from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
 from project_runs_on_tatolabd import TatolabRunOfAProject
 
@@ -142,7 +143,7 @@ def test_a_helper_dying_soon_after_every_start_is_restarted_four_times_then_left
     assert exits_soon["components"]["state"] == "Error", exits_soon
     restarts = exits_soon["components"]["helper_process_restarts"]
     assert restarts["restart_count"] == 4, restarts
-    assert "exit status: 17" in restarts["last_exit_reason"], restarts
+    assert f"{PROCESS_ENDED_WITH_AN_EXIT_CODE}: 17" in restarts["last_exit_reason"], restarts
     tatolabd.await_stderr_containing("ended 5 times in a row")
     assert node_named(graph(), "keeps-running")["components"]["state"] == "Running"
     time.sleep(3.0)

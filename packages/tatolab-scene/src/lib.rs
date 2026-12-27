@@ -364,6 +364,7 @@ impl PySceneStage {
         Ok(PyDrawingTextures {
             textures,
             unreadable_textures: std::mem::take(&mut drawing.unreadable_textures),
+            left_out_of_instances: drawing.left_out_of_instances,
             stage_number: self.number,
         })
     }
@@ -391,6 +392,7 @@ impl PySceneStage {
         Ok(Some(PyDrawingTextures {
             textures,
             unreadable_textures: earlier.unreadable_textures.clone(),
+            left_out_of_instances: earlier.left_out_of_instances,
             stage_number: self.number,
         }))
     }
@@ -441,6 +443,7 @@ fn texels_as_bytes<'py>(python: Python<'py>, texels: &TextureTexels) -> Bound<'p
 struct PyDrawingTextures {
     textures: DrawingTextures,
     unreadable_textures: Vec<scene_drawing::UnreadableTexture>,
+    left_out_of_instances: scene_drawing::LeftOutOfInstances,
     stage_number: u64,
 }
 
@@ -494,6 +497,9 @@ impl PyDrawingTextures {
     const TEXELS_PER_SKINNED_POINT: usize = drawing_textures::TEXELS_PER_SKINNED_POINT;
     #[classattr]
     const TEXELS_PER_JOINT: usize = drawing_textures::TEXELS_PER_JOINT;
+    /// The most triangles a Scene Render draws.
+    #[classattr]
+    const MOST_TRIANGLES: usize = drawing_textures::MOST_TRIANGLES;
     /// The most images the shaders read: the length of the array of textures they declare.
     #[classattr]
     const MOST_IMAGES: usize = drawing_textures::MOST_IMAGES;
@@ -756,6 +762,14 @@ impl PyDrawingTextures {
             .collect()
     }
 
+    /// The meshes inside the stage's instances that are not drawn, as the scene has more than
+    /// `MOST_TRIANGLES`, as `(meshes, triangles)`.
+    #[getter]
+    fn left_out_of_instances(&self) -> (usize, usize) {
+        let left_out = self.left_out_of_instances;
+        (left_out.meshes, left_out.triangles)
+    }
+
     /// The box the stage's meshes fill, as `(lowest, highest)`, or `None` for a stage with
     /// nothing to draw.
     #[getter]
@@ -763,6 +777,17 @@ impl PyDrawingTextures {
         self.textures
             .bounds
             .map(|bounds| (tuple_of(bounds.min()), tuple_of(bounds.max())))
+    }
+
+    /// Where each mesh the bounds take in stands, as four little-endian float32s: the middle of
+    /// its box in the stage's space, and half the box's diagonal.
+    #[getter]
+    fn mesh_spheres<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        let spheres: Vec<u8> = (self.textures.mesh_spheres())
+            .flatten()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        PyBytes::new(python, &spheres)
     }
 
     /// What a picture `width` by `height` pixels looks through, as `(clip_columns, eye,
@@ -829,10 +854,13 @@ impl PyDrawingTextures {
         )
     }
 
-    /// The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
-    /// `None` for an index no mesh has.
+    /// The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`, or
+    /// of the instance that places it for a mesh inside one, which is what an edit moves; `None`
+    /// for an index no mesh has.
     fn path_of_mesh(&self, index: usize) -> Option<String> {
-        self.textures.mesh_paths.get(index).cloned()
+        let path = self.textures.mesh_paths.get(index)?;
+        let instances = &self.textures.instance_of_mesh;
+        Some(instances.get(path).unwrap_or(path).clone())
     }
 }
 

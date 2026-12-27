@@ -449,7 +449,7 @@ def receive_answering_how_its_builds_stand(stand_in_parent, timeout_seconds: flo
             return frame
 
 
-@pytest.mark.linux_only_capability(reason="MoltenVK has no VK_KHR_ray_tracing_pipeline")
+@pytest.mark.missing_on_macos_capability(reason="MoltenVK has no VK_KHR_ray_tracing_pipeline")
 def test_teardown_is_answered_only_after_the_releases_its_hook_owed(
     stand_in_parent, monkeypatch
 ):
@@ -538,7 +538,7 @@ def test_an_interrupt_during_teardowns_wait_for_releases_still_answers_teardown(
     assert not lifecycle_thread.is_alive()
 
 
-@pytest.mark.linux_only_capability(reason="MoltenVK has no VK_KHR_ray_tracing_pipeline")
+@pytest.mark.missing_on_macos_capability(reason="MoltenVK has no VK_KHR_ray_tracing_pipeline")
 def test_a_release_a_finalizer_owes_on_the_bridge_reader_never_holds_the_reader(
     stand_in_parent, monkeypatch
 ):
