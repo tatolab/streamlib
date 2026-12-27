@@ -100,6 +100,9 @@ fn preview_surface_inputs<'py>(
         OCCLUSION.name,
         optional(python, material.occlusion.as_ref(), &[OCCLUSION.default])?,
     )?;
+    if let Some(heights) = &material.displacement {
+        inputs.set_item("displacement", texture_read(python, heights)?)?;
+    }
     inputs.set_item(
         "useSpecularWorkflow",
         [i32::from(specular.use_specular_workflow)],
