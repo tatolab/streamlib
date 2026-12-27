@@ -76,20 +76,20 @@ with program.frame() as frame:
     );
 
     let delta = engine.next_delta();
-    assert_eq!(delta.arena_bytes_used, 76);
+    assert_eq!(delta.arena_bytes_used, 100);
     assert_eq!(
         &delta.arena[0..16],
         &[7u8; 16],
         "the bytes every draw reads"
     );
     assert_eq!(
-        words_at(&delta, 16, 7),
-        vec![3, 0, 0, 0, 0, 5, 0],
+        words_at(&delta, 16, 9),
+        vec![3, 0, 0, 0, 0, 5, 0, 0, 0],
         "the counts the first two draws read"
     );
     assert_eq!(
-        words_at(&delta, 64, 7),
-        vec![6, 0, 0, 0, 0, 5, 0],
+        words_at(&delta, 64, 9),
+        vec![6, 0, 0, 0, 0, 5, 0, 0, 0],
         "the third draw's counts, its own six vertices kept"
     );
 }

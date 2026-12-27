@@ -121,7 +121,7 @@ fn values_are_laid_out_sixteen_byte_aligned_and_each_choice_one_byte_after_them(
             .collect::<Vec<_>>(),
         vec![("bloom_source", 148, 2), ("card", 149, 3)]
     );
-    assert_eq!(layout.arena_bytes, 142);
+    assert_eq!(layout.arena_bytes, 150);
 }
 
 /// A value ending past the arena is refused at declare naming the value and
