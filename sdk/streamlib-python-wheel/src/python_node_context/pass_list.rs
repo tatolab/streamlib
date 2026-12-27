@@ -535,7 +535,7 @@ impl PythonPassList {
     /// time under.
     ///
     /// One kernel may be drawn up to sixteen times in one list, each draw
-    /// through a descriptor set of its own; a ninth draw of it raises.
+    /// through a descriptor set of its own; a seventeenth draw of it raises.
     #[pyo3(signature = (
         kernel,
         bindings,
