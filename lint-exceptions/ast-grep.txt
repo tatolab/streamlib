@@ -13,7 +13,6 @@
 1 no-inline-test-module packages/streamlib-webrtc/src/received_media_assembly.rs
 1 no-inline-test-module packages/streamlib-webrtc/src/session_description.rs
 1 no-inline-test-module packages/streamlib-webrtc/src/transport_stack.rs
-1 no-inline-test-module packages/tatolab-browser/host/src/browser_host_tab.rs
 1 no-inline-test-module packages/tatolab-browser/host/src/main.rs
 1 no-inline-test-module packages/tatolab-browser/host/src/page_data_scripts_awaiting_the_loaded_document.rs
 1 no-inline-test-module packages/tatolab-browser/host/src/tenant_profile_directory.rs
