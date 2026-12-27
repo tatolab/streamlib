@@ -97,9 +97,15 @@ fn hand_the_painted_texture_over(info: &AcceleratedPaintInfo, tab: &BrowserHostT
     }
 }
 
-/// No tab is opened painting into textures on Windows.
+/// Copy the texture `info` names for `tab`'s node: CEF asks that its handle not
+/// be kept past the paint.
 #[cfg(windows)]
-fn hand_the_painted_texture_over(_info: &AcceleratedPaintInfo, _tab: &BrowserHostTab) {}
+fn hand_the_painted_texture_over(info: &AcceleratedPaintInfo, tab: &BrowserHostTab) {
+    let painted_texture = info.shared_texture_handle;
+    if !painted_texture.is_null() {
+        tab.hand_a_copy_of_a_painted_texture_to_the_node(painted_texture.cast());
+    }
+}
 
 /// The pixel format wire name of what CEF painted, or `None` for one the node
 /// cannot import.

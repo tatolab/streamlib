@@ -38,11 +38,11 @@ pub mod module_host_tracing;
 pub mod module_host_virtual_camera;
 
 pub use module_host::{
-    ModuleHost, ModuleHostColorInfo, ModuleHostError, ModuleHostForeignDmaBuf,
-    ModuleHostForeignIOSurface, ModuleHostForeignOpaqueWin32Handle, ModuleHostHostMemoryPixels,
-    ModuleHostHostMemoryPixelsToFill, ModuleHostInputPort, ModuleHostLogLevel,
-    ModuleHostNodeOutputTextureRequest, ModuleHostOutputPort, ModuleHostReadMessage,
-    ModuleHostSurface, refuse_a_module_host_table_this_module_cannot_read,
+    ModuleHost, ModuleHostColorInfo, ModuleHostError, ModuleHostForeignD3D11Texture,
+    ModuleHostForeignDmaBuf, ModuleHostForeignIOSurface, ModuleHostForeignOpaqueWin32Handle,
+    ModuleHostHostMemoryPixels, ModuleHostHostMemoryPixelsToFill, ModuleHostInputPort,
+    ModuleHostLogLevel, ModuleHostNodeOutputTextureRequest, ModuleHostOutputPort,
+    ModuleHostReadMessage, ModuleHostSurface, refuse_a_module_host_table_this_module_cannot_read,
 };
 pub use module_host_audio_capture::{
     ModuleHostAudioCaptureStream, ModuleHostAudioCaptureStreamLiveness,

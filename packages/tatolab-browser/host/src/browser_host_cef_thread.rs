@@ -646,15 +646,12 @@ wrap_browser_process_handler! {
 const OZONE_PLATFORM_WITHOUT_A_DISPLAY: &str = "headless";
 
 /// Whether the pages of this host can be painted into GPU textures a node
-/// reads: without a display Chromium shares none, and on Windows each is copied
-/// through host memory.
+/// reads: on Linux without a display Chromium shares none.
 pub fn this_host_shares_painted_textures() -> bool {
     #[cfg(target_os = "linux")]
     let shares = ozone_platform_of_this_host() != OZONE_PLATFORM_WITHOUT_A_DISPLAY;
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     let shares = true;
-    #[cfg(target_os = "windows")]
-    let shares = false;
     shares
 }
 
