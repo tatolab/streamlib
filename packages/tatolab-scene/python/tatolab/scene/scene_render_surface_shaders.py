@@ -124,7 +124,7 @@ def values_of_a_surface(
     shader: GeneratedMaterialShader, row: "dict[str, Any]", images_read: "Mapping[str, int]"
 ) -> bytes:
     """One set of `shader`'s values: those of the surface `row`, a document's textures read from the
-    images `images_read` holds. The eye's position is left for `seen_from_the_eye`."""
+    images `images_read` holds. The eye's position is left for each frame to write."""
     own = (
         {**members_given(shader, row["given"]), **{f"{name}_image": image for name, image in images_read.items()}}
         if "document" in row
