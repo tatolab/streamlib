@@ -10,7 +10,6 @@
 use std::io::{self, Read as _, Write as _};
 use std::os::windows::io::{AsHandle as _, BorrowedHandle, FromRawHandle as _, OwnedHandle};
 use std::path::Path;
-use std::time::Duration;
 
 use streamlib_runtime_client_contract::windows_named_pipe_stream::{
     NamedPipeListener, NamedPipeStream,
@@ -24,12 +23,6 @@ use crate::video_codec_host_protocol::read_a_length_prefix;
 /// The bit of a length prefix no message is long enough to set.
 const HANDLES_FOLLOW_THE_LENGTH_PREFIX: u32 = 1 << 31;
 
-/// How long a node waits for the host to take its connection.
-const LONGEST_WAIT_FOR_THE_HOST_TO_TAKE_A_CONNECTION: Duration = Duration::from_secs(5);
-
-/// How long one wait for a node lasts before the host waits again.
-const ONE_WAIT_FOR_A_NODE: Duration = Duration::from_secs(60 * 60);
-
 /// One end of a node's connection to the host.
 pub type VideoCodecHostSocket = NamedPipeStream;
 
@@ -42,10 +35,7 @@ pub(crate) fn lend_a_memory_handle(handle: &OwnedHandle) -> BorrowedMemoryHandle
 
 /// Connect to the video codec host listening at `endpoint`.
 pub fn connect_to_the_video_codec_host(endpoint: &Path) -> io::Result<VideoCodecHostSocket> {
-    NamedPipeStream::connect_once_an_instance_is_free(
-        endpoint,
-        LONGEST_WAIT_FOR_THE_HOST_TO_TAKE_A_CONNECTION,
-    )
+    NamedPipeStream::connect_to_a_host_projects_share(endpoint)
 }
 
 /// The host's end, taking connections at one pipe path on the thread that
@@ -60,11 +50,7 @@ impl VideoCodecHostListener {
 
     /// The next node's connection.
     pub fn accept(&mut self) -> io::Result<VideoCodecHostSocket> {
-        loop {
-            if let Some(connection) = self.0.accept_within(ONE_WAIT_FOR_A_NODE)? {
-                return Ok(connection);
-            }
-        }
+        self.0.accept()
     }
 }
 

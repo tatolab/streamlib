@@ -4,6 +4,9 @@
 //! `tatolab-browser-subprocess`: the binary CEF re-executes for every child
 //! process of the browser host — renderer, GPU, network and utility.
 
+// A console program CEF starts from a host without a console opens a window.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use cef::args::Args;
 use tatolab_browser_page_bridge::{BrowserChildProcessApp, die_with_the_browser_process};
 
