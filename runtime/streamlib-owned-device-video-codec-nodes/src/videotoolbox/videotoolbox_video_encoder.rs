@@ -24,6 +24,7 @@ use super::videotoolbox_compression_session::{
 use crate::encoded_video_publication::{
     EncodedFramesCollected, EncodedVideoOutputPort, EncodedVideoPublication,
 };
+use crate::frame_size_the_encoder_was_refused::FrameSizeTheEncoderWasRefused;
 use crate::image_frame_on_the_video_port::{H273ColorVuiWireNames, ImageFrameReadByTheEncoder};
 use crate::video_encoder_settings::VideoEncoderSettings;
 use crate::{VideoCodecNodeIdentity, VideoFrameNotEncoded};
@@ -63,7 +64,7 @@ pub struct VideoToolboxVideoEncoder {
     module_host: ModuleHost,
     settings: VideoEncoderSettings,
     minted_session: Option<CompressionSessionMintedFromAFrame>,
-    session_mint_already_failed: bool,
+    frame_size_refused_for_good: FrameSizeTheEncoderWasRefused,
     next_frame_must_be_a_sync_point: bool,
     publication: EncodedVideoPublication,
     frames_encoded: u64,
@@ -93,7 +94,7 @@ impl VideoToolboxVideoEncoder {
             module_host,
             settings,
             minted_session: None,
-            session_mint_already_failed: false,
+            frame_size_refused_for_good: FrameSizeTheEncoderWasRefused::default(),
             next_frame_must_be_a_sync_point: false,
             publication: EncodedVideoPublication::new(node.elementary_stream),
             frames_encoded: 0,
@@ -104,16 +105,15 @@ impl VideoToolboxVideoEncoder {
 
     /// Encode `frame` and publish its access units on `encoded_video`. A
     /// frame its producer recycled before the conversion is skipped; a frame
-    /// arriving after a failed mint is discarded.
+    /// of the size the last mint failed for is refused again.
     pub fn encode_and_publish(
         &mut self,
         frame: &ImageFrameReadByTheEncoder,
         encoded_video: &dyn EncodedVideoOutputPort,
     ) -> Result<(), VideoFrameNotEncoded> {
         let node_type_name = self.node.node_type_name;
-        if self.minted_session.is_none() && self.session_mint_already_failed {
-            return Ok(());
-        }
+        self.frame_size_refused_for_good
+            .refuse_a_frame_of_the_size_refused(frame.stated.width, frame.stated.height)?;
         self.mint_unless_a_session_matches(frame)?;
         let session = self
             .minted_session
@@ -226,8 +226,11 @@ impl VideoToolboxVideoEncoder {
                     self.minted_session = Some(minted);
                 }
                 Err(mint_failure) => {
-                    self.session_mint_already_failed = true;
-                    return Err(format!("{mint_failure}; every later frame is discarded"));
+                    return Err(self.frame_size_refused_for_good.record_the_size_refused(
+                        frame.stated.width,
+                        frame.stated.height,
+                        &mint_failure,
+                    ));
                 }
             }
         }

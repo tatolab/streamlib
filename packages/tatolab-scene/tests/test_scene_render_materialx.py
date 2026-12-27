@@ -21,6 +21,7 @@ from materialx_stand_ins import (
     StandInTextures,
     a_scene_render_s_materials,
     draws_solid_parts,
+    corners_drawn,
     drawn_by,
     is_matte,
     passes_until,
@@ -137,8 +138,7 @@ def test_a_document_s_see_through_meshes_are_laid_over_what_is_behind_them_by_a_
     assert (opaque.kernel, over.kernel) == (opaque_request.built, see_through_request.built)
     assert see_through_request.arguments["color_blend"] == COLOR_BLEND
     assert "color_blend" not in opaque_request.arguments
-    buffer, first = over.arguments["index_buffer"], over.arguments["first_index"]
-    assert buffer.indices(first, over.arguments["index_count"]) == (21, 22, 23, 18, 19, 20), "the farthest first"
+    assert over.arguments["index_buffer"].indices(*corners_drawn(over)) == (21, 22, 23, 18, 19, 20), "the farthest first"
     assert over.arguments["color_targets"] == ["hdr", "shown", "video"], "it hides a card's video as it hides light"
     _spirv_of(see_through_request.arguments["fragment_source"], tmp_path)
 
@@ -162,9 +162,10 @@ def test_the_solid_parts_of_cut_out_meshes_hide_what_is_behind_them_ahead_of_the
     for solid, light in zip((of_the_copies, of_the_scene), lights):
         drawn, shaded = solid.arguments, light.arguments
         assert drawn["keep"] == ["hdr", "depth"] and drawn["color_targets"] == ["hdr"], "the light behind stays"
-        same = ("index_buffer", "first_index", "index_count", "push_constants", "depth_target")
+        same = ("index_buffer", "push_constants", "depth_target")
         assert [drawn[name] for name in same] == [shaded[name] for name in same]
-        assert drawn.get("draw_counts") == shaded.get("draw_counts")
+        assert corners_drawn(solid) == corners_drawn(light)
+    assert of_the_copies.arguments["draw_counts"] is lights[0].arguments["draw_counts"], "as many copies"
     _spirv_of(kernel["fragment_source"], tmp_path)
 
 
