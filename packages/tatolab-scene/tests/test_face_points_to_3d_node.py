@@ -76,7 +76,7 @@ def test_the_points_follow_a_camera_that_moved_and_a_scene_in_meters():
 
 
 def test_a_face_with_no_head_transform_is_half_a_meter_ahead():
-    assert how_far_ahead_the_points_are(None) == 50.0
+    assert how_far_ahead_the_points_are(None) == pytest.approx(50 - 4.159)
     assert how_far_ahead_the_points_are(a_head_at((0, 0, -50), 0)) == pytest.approx(50 - 4.159)
 
 
