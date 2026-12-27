@@ -176,6 +176,17 @@ def test_an_edited_opacity_changes_how_much_light_a_transmitting_surface_lets_th
     assert hides_its_depth(edited) and not hides_its_depth(row)
 
 
+def test_each_call_of_a_surface_s_functions_holds_the_branch_of_its_own_kind_of_light(rows):
+    """Fail-without-fix: each of a surface's calls holds every branch, three times the lights and
+    shadows it draws with, and its shader takes over twice as long to build."""
+    source = generated_preview_surface_shader(shape_of(rows["Plain"]).textures, False, "gltf_pbr").pixel_source
+
+    assert "closureData.closureType" not in source
+    for kind in ("CLOSURE_TYPE_REFLECTION", "CLOSURE_TYPE_INDIRECT", "CLOSURE_TYPE_TRANSMISSION"):
+        assert f"mx_dielectric_bsdf<{kind}>(closureData, " in source
+    assert "mx_uniform_edf<CLOSURE_TYPE_EMISSION>(closureData, " in source
+
+
 @pytest.mark.parametrize("name", list(MATERIALS))
 def test_the_fragment_of_each_material_compiles(name: str, rows, tmp_path: Path):
     slangc = shutil.which("slangc")
