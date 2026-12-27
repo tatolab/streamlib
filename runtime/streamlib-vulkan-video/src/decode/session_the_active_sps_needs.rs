@@ -9,7 +9,6 @@ use vulkanalia::vk;
 use super::SimpleDecoder;
 use super::types::DecodedPictureDelivery;
 use crate::VideoError;
-use crate::vulkan_video_session::is_larger_than_the_device_states;
 
 impl SimpleDecoder {
     /// The extent a session and its DPB images are created for: the
@@ -86,23 +85,22 @@ pub(super) fn extent_a_session_is_created_for(
     }
 }
 
-/// Whether the device states less than `refused_extent` on some axis, and
-/// `configured_extent` asks for more than it states on every such axis.
-fn too_large_by_the_settings_alone(
+/// Whether `configured_extent` asks for `refused_extent` on every axis the
+/// device states less than it.
+fn the_settings_ask_for_every_axis_refused(
     configured_extent: vk::Extent2D,
     refused_extent: vk::Extent2D,
     largest_coded_extent: vk::Extent2D,
 ) -> bool {
-    is_larger_than_the_device_states(refused_extent, largest_coded_extent)
-        && (refused_extent.width <= largest_coded_extent.width
-            || configured_extent.width > largest_coded_extent.width)
+    (refused_extent.width <= largest_coded_extent.width
+        || configured_extent.width == refused_extent.width)
         && (refused_extent.height <= largest_coded_extent.height
-            || configured_extent.height > largest_coded_extent.height)
+            || configured_extent.height == refused_extent.height)
 }
 
 /// `refusal`, naming the configured extent rather than a picture no stream
-/// holds where the settings alone ask for more than the device states. A
-/// refusal the stream's picture has a part in keeps the whole extent refused.
+/// holds where the settings ask for every axis refused. A refusal the
+/// stream's picture raised above them keeps the whole extent refused.
 pub(super) fn refusal_naming_the_configured_extent_where_it_is_too_large(
     refusal: VideoError,
     decoded_picture_delivery: DecodedPictureDelivery,
@@ -115,7 +113,7 @@ pub(super) fn refusal_naming_the_configured_extent_where_it_is_too_large(
             largest_coded_extent,
             refusal,
         } if decoded_picture_delivery != DecodedPictureDelivery::ReadBackRgba
-            && too_large_by_the_settings_alone(
+            && the_settings_ask_for_every_axis_refused(
                 configured_extent,
                 coded_extent,
                 largest_coded_extent,

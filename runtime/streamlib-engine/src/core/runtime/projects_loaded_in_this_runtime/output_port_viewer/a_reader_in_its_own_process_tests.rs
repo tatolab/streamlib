@@ -4,17 +4,18 @@
 //! A viewer that is a process of its own, as Studio is one: with nothing but a hand-off it reads
 //! the pixels of the frames a port carries, and lets each one go, at the port's rate.
 
+use std::ffi::OsStr;
 use std::io::{BufRead as _, BufReader};
-use std::process::{ChildStdout, Command, Stdio};
-use std::sync::Arc;
+use std::process::Child;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use serial_test::serial;
 use streamlib_consumer_rhi::ConsumerVulkanDevice;
 use streamlib_gpu_frame_import_client::{GpuPoolFrameHoldRefusal, GpuPoolFrameImporterOfAViewer};
 use streamlib_ipc_types::{
-    DataChannelPayloadDescriptor, GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody,
-    ImageFrameH273Color, OutputPortViewerReader,
+    DataChannelPayloadDescriptor, GpuPoolSlotFrameDescriptorBody, GpuPoolSlotRehandTest,
+    ImageFrameDescriptorBody, ImageFrameH273Color, OutputPortViewerReader,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::OutputPortViewerReads;
 use streamlib_surface_client::ViewedFrameReadBy;
@@ -23,10 +24,11 @@ use super::OutputPortViewerChannelHandOff;
 use super::tests::{ARunningCameraWithNoLinks, TheFramesOwnPoolSlot, the_next_message_read};
 use crate::core::context::{GpuPoolClaimTableRowLease, GpuPoolClaimTablesOfOnePool};
 use crate::core::rhi::{PixelBuffer, PixelFormat};
+use crate::core::test_support::{
+    path_of_the_test, start_this_test_in_a_child_process_with_environment,
+};
 use crate::iceoryx2::MessageGroupBoundary;
 use crate::vulkan::rhi::{HostVulkanBuffer, HostVulkanDevice};
-
-const THIS_TEST: &str = "core::runtime::projects_loaded_in_this_runtime::output_port_viewer::a_reader_in_its_own_process_tests::a_reader_in_its_own_process_reads_a_ports_pixels_at_the_ports_rate";
 
 /// Set only in the child process the test re-runs itself in, to the hand-off it reads by.
 const READER_PROCESS_HAND_OFF_ENVIRONMENT_VARIABLE: &str =
@@ -38,6 +40,9 @@ const THE_READER_SUBSCRIBED: &str = "the reader subscribed";
 const THE_READER_READ_A_FRAME: &str = "the reader read a frame";
 /// What the reader process prints before the number of frames it read.
 const FRAMES_READ: &str = "frames read: ";
+
+/// How long the reader process has to say its next line.
+const THE_READER_SAYS_IT_WITHIN: Duration = Duration::from_secs(30);
 
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 720;
@@ -51,7 +56,17 @@ struct PoolSlotOfThePort {
     key: String,
     exported: Arc<HostVulkanBuffer>,
     row_lease: GpuPoolClaimTableRowLease,
+    /// The generation of the frame last written, 0 before the first.
     generation: u64,
+}
+
+impl PoolSlotOfThePort {
+    /// Whether no reader holds the slot's last frame, nor can claim it any more.
+    fn is_retired_for_another_frame(&self) -> bool {
+        self.generation == 0
+            || self.row_lease.row().retire_for_a_rehand(self.generation)
+                == GpuPoolSlotRehandTest::RetiredForTheRehand
+    }
 }
 
 /// A frame's number is every byte of its pixels and its message's timestamp.
@@ -86,8 +101,11 @@ fn a_reader_in_its_own_process_reads_a_ports_pixels_at_the_ports_rate() {
         .map(|slot_index| {
             let key = format!("a-slot-read-in-another-process-{slot_index}");
             let exported = Arc::new(
-                HostVulkanBuffer::new_exported_as_an_opaque_handle(&host_device, BYTE_SIZE as u64)
-                    .expect("a device exporting memory exports a buffer"),
+                HostVulkanBuffer::new_exported_as_an_opaque_handle_host_cached(
+                    &host_device,
+                    BYTE_SIZE as u64,
+                )
+                .expect("a device exporting memory exports a buffer"),
             );
             let pixel_buffer = PixelBuffer::from_host_vulkan_buffer(
                 Arc::clone(&exported),
@@ -111,15 +129,17 @@ fn a_reader_in_its_own_process_reads_a_ports_pixels_at_the_ports_rate() {
         })
         .collect();
     let mut write_the_frame = |frame_number: u8| {
-        let slot = pool_slots
-            .iter_mut()
-            .filter(|slot| !slot.row_lease.row().is_claimed())
-            .min_by_key(|slot| slot.generation)
+        let longest_unwritten = pool_slots
+            .iter()
+            .position(PoolSlotOfThePort::is_retired_for_another_frame)
             .expect("the reader lets go of the frames it read");
+        pool_slots[longest_unwritten..].rotate_left(1);
+        let slot = pool_slots.last_mut().expect("the pool holds slots");
+        // SAFETY: the export is a live mapping of BYTE_SIZE bytes, and its slot is retired, so no
+        // reader reads it.
+        unsafe { std::ptr::write_bytes(slot.exported.mapped_ptr(), frame_number, BYTE_SIZE) };
         slot.generation += 1;
         slot.row_lease.row().publish_generation(slot.generation);
-        // SAFETY: the export is a live mapping of BYTE_SIZE bytes, and no reader claims the slot.
-        unsafe { std::ptr::write_bytes(slot.exported.mapped_ptr(), frame_number, BYTE_SIZE) };
         leases
             .publish_frame_generation(&slot.key, slot.generation)
             .expect("the lease table takes the frame");
@@ -149,31 +169,21 @@ fn a_reader_in_its_own_process_reads_a_ports_pixels_at_the_ports_rate() {
     };
 
     let viewer = camera.open_a_viewer("out1").expect("the viewer opens");
-    let mut reader_process = Command::new(std::env::current_exe().expect("the test binary"))
-        .args([THIS_TEST, "--exact", "--nocapture", "--test-threads=1"])
-        .env(
-            READER_PROCESS_HAND_OFF_ENVIRONMENT_VARIABLE,
-            the_hand_off_in_an_environment_variable(viewer.hand_off()),
-        )
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("the test binary re-runs this test in a child process");
-    let mut says = BufReader::new(reader_process.stdout.take().expect("its piped output"));
-
-    what_follows_once_the_reader_says(&mut says, THE_READER_SUBSCRIBED);
+    let reader_process = ReaderProcess::started_with(viewer.hand_off());
+    reader_process.what_follows_once_it_says(THE_READER_SUBSCRIBED);
     write_the_frame(0);
-    what_follows_once_the_reader_says(&mut says, THE_READER_READ_A_FRAME);
+    reader_process.what_follows_once_it_says(THE_READER_READ_A_FRAME);
     let began = Instant::now();
     for frame_number in 1..=FRAMES_AT_THE_PORTS_RATE {
         write_the_frame(frame_number);
         let next_at = began + TIME_BETWEEN_FRAMES * u32::from(frame_number);
         std::thread::sleep(next_at.saturating_duration_since(Instant::now()));
     }
-    let frames_read: u32 = what_follows_once_the_reader_says(&mut says, FRAMES_READ)
+    let frames_read: u32 = reader_process
+        .what_follows_once_it_says(FRAMES_READ)
         .parse()
         .expect("the reader says a number of frames");
-    drop(says);
-    assert!(reader_process.wait().expect("the reader ends").success());
+    reader_process.ends_having_passed();
 
     println!("read {frames_read} of {FRAMES_AT_THE_PORTS_RATE} frames written at 60 a second");
     assert!(
@@ -208,6 +218,7 @@ fn read_every_frame_the_hand_off_leads_to(hand_off: &str) {
 
     let mut device: Option<Arc<ConsumerVulkanDevice>> = None;
     let mut frames_read = 0;
+    let mut pixels_expected = vec![0u8; BYTE_SIZE];
     loop {
         let message = the_next_message_read(&mut reader);
         let frame =
@@ -232,11 +243,10 @@ fn read_every_frame_the_hand_off_leads_to(hand_off: &str) {
         let pixels = pool_slot
             .bytes_for_a_cpu_read(device)
             .expect("the reader reads the frame's memory");
-        assert_eq!(pixels.len(), BYTE_SIZE);
+        pixels_expected
+            .fill(u8::try_from(message.timestamp_ns).expect("the camera numbers its frames"));
         assert!(
-            pixels
-                .iter()
-                .all(|byte| i64::from(*byte) == message.timestamp_ns),
+            pixels == pixels_expected,
             "frame {} holds other pixels",
             message.timestamp_ns
         );
@@ -253,24 +263,65 @@ fn read_every_frame_the_hand_off_leads_to(hand_off: &str) {
     }
 }
 
-fn the_hand_off_in_an_environment_variable(hand_off: &OutputPortViewerChannelHandOff) -> String {
-    serde_json::json!({
-        "iceoryx2_domain_root": hand_off.iceoryx2_domain_root,
-        "channel_service_name": hand_off.channel_service_name,
-        "wake_service_name": hand_off.wake_service_name,
-        "surface_share_address": hand_off.surface_share_address,
-    })
-    .to_string()
+/// This test binary re-run as the reader, ended with this.
+struct ReaderProcess {
+    child: Child,
+    /// Each line the reader says, until it closes its output.
+    says: mpsc::Receiver<String>,
 }
 
-/// The rest of the reader's next line that starts with `line_start`, failing once it ends without
-/// one.
-fn what_follows_once_the_reader_says(
-    says: &mut BufReader<ChildStdout>,
-    line_start: &str,
-) -> String {
-    says.lines()
-        .map(|line| line.expect("the reader's output is text"))
-        .find_map(|line| line.strip_prefix(line_start).map(str::to_owned))
-        .unwrap_or_else(|| panic!("the reader ended before it said {line_start:?}"))
+impl ReaderProcess {
+    fn started_with(hand_off: &OutputPortViewerChannelHandOff) -> Self {
+        let hand_off = serde_json::json!({
+            "iceoryx2_domain_root": hand_off.iceoryx2_domain_root,
+            "channel_service_name": hand_off.channel_service_name,
+            "wake_service_name": hand_off.wake_service_name,
+            "surface_share_address": hand_off.surface_share_address,
+        })
+        .to_string();
+        let mut child = start_this_test_in_a_child_process_with_environment(
+            &path_of_the_test(
+                module_path!(),
+                "a_reader_in_its_own_process_reads_a_ports_pixels_at_the_ports_rate",
+            ),
+            &[(
+                READER_PROCESS_HAND_OFF_ENVIRONMENT_VARIABLE,
+                OsStr::new(&hand_off),
+            )],
+        );
+        let output = BufReader::new(child.stdout.take().expect("the reader's piped output"));
+        let (said, says) = mpsc::channel();
+        // Reads to the end whether or not anyone listens: a reader that cannot write fails.
+        std::thread::spawn(move || {
+            for line in output.lines().map_while(std::result::Result::ok) {
+                let _ = said.send(line);
+            }
+        });
+        Self { child, says }
+    }
+
+    /// The rest of the reader's next line that starts with `line_start`.
+    fn what_follows_once_it_says(&self, line_start: &str) -> String {
+        loop {
+            let line = self
+                .says
+                .recv_timeout(THE_READER_SAYS_IT_WITHIN)
+                .unwrap_or_else(|ended| panic!("the reader never said {line_start:?}: {ended}"));
+            if let Some(rest) = line.strip_prefix(line_start) {
+                return rest.to_owned();
+            }
+        }
+    }
+
+    fn ends_having_passed(mut self) {
+        while self.says.recv_timeout(THE_READER_SAYS_IT_WITHIN).is_ok() {}
+        assert!(self.child.wait().expect("the reader ends").success());
+    }
+}
+
+impl Drop for ReaderProcess {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
