@@ -29,6 +29,7 @@ from tatolab.sdk import log
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings
 from .preview_surface_materialx import fed_by_pictures, images_of, seen_from_the_eye, values_of_a_draw
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
+from .scene_render_cut_outs import CutOuts, may_be_cut_out
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_frame_passes import (
     DEPTH_ATTACHMENT,
@@ -110,6 +111,7 @@ class Surfaces:
         most_images: int,
         own_shadows: OwnShadowsOfMaterials,
         matte: MatteKernels,
+        cut_outs: CutOuts,
     ) -> None:
         self._kernel_arguments = kernel_arguments
         self._bindings = bindings
@@ -118,6 +120,7 @@ class Surfaces:
         self._most_images = most_images
         self._own_shadows = own_shadows
         self._matte = matte
+        self.cut_outs = cut_outs
         self._generated: "dict[SurfaceKind, Future[tuple[GeneratedMaterialShader, float]]]" = {}
         # Each kernel asked for, by its kind and which of the kind's it is.
         self._requests: "dict[tuple[SurfaceKind, int], Any]" = {}
@@ -413,20 +416,22 @@ class SurfacesSeen:
         cards_laid_over: CardsLaidOver,
     ) -> "list[FramePass]":
         """The draws `plan` planned, over `targets`' color at its depth, seen from `eye`: those of
-        opaque surfaces, then those laying see-through ones over what is behind them, each turn of
+        opaque surfaces, then those of the solid parts of cut-out ones, which hide what is behind them,
+        then those laying see-through ones over what is behind them, each turn of
         them after the cards `cards_laid_over` draws in it."""
         index_buffer = self._index_buffer_holding(gpu, [run for draw in self._draws for run in draw.corners])
         first_index = 0
         opaque: "list[FramePass]" = []
+        cut_out: "list[tuple[int | None, dict[str, Any]]]" = []
         laid_over = [[] if cards is None else cards_laid_over(cards) for cards in self._cards_of_each_turn]
         for draw in self._draws:
             kernel = self._surfaces.kernel(gpu, draw)
             bindings = {**draw_arguments["bindings"], **bound_beside}
-            if draw.images is not None:
-                # A scene has hundreds, and each one bound costs every draw binding it time.
-                images = bindings[IMAGES_BINDING]
-                read = {at: images[at] for at in draw.images if at < len(images)}
-                bindings.update({IMAGES_BINDING: read, CLAMPED_IMAGES_BINDING: read})
+            # A scene has hundreds, and each one bound costs every draw binding it time.
+            images = bindings[IMAGES_BINDING]
+            read = {at: images[at] for at in (range(len(images)) if draw.images is None else draw.images) if at < len(images)}
+            bindings.update({IMAGES_BINDING: read, CLAMPED_IMAGES_BINDING: read})
+            bound = bindings
             if draw.kind.draws_glass:
                 bindings.update(self._surfaces.behind_the_glass.bindings(targets, nearness_behind_the_glass))
             bindings = {name: binding for name, binding in bindings.items() if name in kernel.binding_names}
@@ -454,9 +459,12 @@ class SurfacesSeen:
             if draw.copies_of is not None:
                 drawn = copies[draw.copies_of]
                 arguments["draw_counts"] = Counts({"instance_count": drawn.copies, "first_instance": drawn.first_instance})
+            if draw.kind.see_through and any(map(may_be_cut_out, draw.rows.values())):
+                cut_out.append((draw.copies_of, {**arguments, "bindings": bound}))
             (laid_over[draw.turn] if draw.kind.see_through else opaque).append(FramePass("materialx", kernel, arguments))
             first_index += index_count
-        return [*opaque, *(drawn for turn in laid_over for drawn in turn)]
+        solid_parts = self._surfaces.cut_outs.passes(cut_out, targets)
+        return [*opaque, *solid_parts, *(drawn for turn in laid_over for drawn in turn)]
 
     def _values(self, draw: _Draw, eye: Any) -> bytes:
         """The values of `draw` seen from `eye`: packed once for the surfaces' values, and the eye's

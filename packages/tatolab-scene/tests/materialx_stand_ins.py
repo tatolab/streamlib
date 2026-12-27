@@ -205,6 +205,11 @@ def is_matte(drawn: Any) -> bool:
     return drawn.kernel.label.startswith("scene-render-matte")
 
 
+def draws_solid_parts(drawn: Any) -> bool:
+    """Whether `drawn` draws the depth of cut-out surfaces' solid parts rather than a surface."""
+    return drawn.kernel.label == "scene-render-cut-outs"
+
+
 def copies_what_is_behind(drawn: Any) -> bool:
     """Whether `drawn` copies the light behind the glass rather than drawing a surface."""
     return drawn.arguments["color_targets"] == [TARGETS[BEHIND_THE_GLASS], TARGETS[SHOWN_BEHIND_THE_GLASS]]
@@ -224,10 +229,11 @@ def passes_until(
 
 
 def ready_passes(materials: MaterialXMaterials, gpu: StandInGpu, textures: Any, **seen: Any) -> "list[Any]":
-    """The passes drawing the surfaces once every kernel they ask for is built."""
+    """The passes drawing the surfaces' light once every kernel they ask for is built."""
 
     def none_matte(drawn: "list[Any]") -> bool:
         gpu.build_all()
         return not any(map(is_matte, drawn))
 
-    return [each for each in passes_until(materials, gpu, textures, none_matte, **seen) if not copies_what_is_behind(each)]
+    drawn = passes_until(materials, gpu, textures, none_matte, **seen)
+    return [each for each in drawn if not copies_what_is_behind(each) and not draws_solid_parts(each)]

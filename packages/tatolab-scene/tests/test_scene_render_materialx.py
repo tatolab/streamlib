@@ -20,6 +20,7 @@ from materialx_stand_ins import (
     StandInGpu,
     StandInTextures,
     a_scene_render_s_materials,
+    draws_solid_parts,
     drawn_by,
     is_matte,
     passes_until,
@@ -141,6 +142,31 @@ def test_a_document_s_see_through_meshes_are_laid_over_what_is_behind_them_by_a_
     _spirv_of(see_through_request.arguments["fragment_source"], tmp_path)
 
 
+def test_the_solid_parts_of_cut_out_meshes_hide_what_is_behind_them_ahead_of_their_light(tmp_path: Path):
+    # Laid over each other in the order one mesh holds them, a tree's far leaves showed over its near ones.
+    document = tmp_path / "leaves.mtlx"
+    document.write_text(PARQUET.replace('type="surfaceshader">', 'type="surfaceshader">\n    <input name="opacity" type="color3" value="0.5, 0.5, 0.5" />', 1))
+    leaves = [(18, 3, (0.0, 0.0, 1.0)), (21, 3, (0.0, 0.0, -1.0))]
+    gpu = StandInGpu()
+    textures = StandInTextures(document, see_through=leaves, copied=[(0, 30, 3, True)])
+    materials = a_scene_render_s_materials(gpu)
+    copies = {0: CopiesOfAnObject(5, 1)}
+    ready_passes(materials, gpu, textures, copies=copies)
+
+    opaque, of_the_copies, of_the_scene, *lights = drawn_by(materials, gpu, textures, copies=copies)
+
+    assert [draws_solid_parts(each) for each in (opaque, of_the_copies, of_the_scene, *lights)] == [False, True, True, False, False]
+    (kernel,) = [arguments for arguments in gpu.matte if arguments["label"] == "scene-render-cut-outs"]
+    assert (kernel["depth_write"], kernel["depth_test"]) == (True, "less_or_equal")
+    for solid, light in zip((of_the_copies, of_the_scene), lights):
+        drawn, shaded = solid.arguments, light.arguments
+        assert drawn["keep"] == ["hdr", "depth"] and drawn["color_targets"] == ["hdr"], "the light behind stays"
+        same = ("index_buffer", "first_index", "index_count", "push_constants", "depth_target")
+        assert [drawn[name] for name in same] == [shaded[name] for name in same]
+        assert drawn.get("draw_counts") == shaded.get("draw_counts")
+    _spirv_of(kernel["fragment_source"], tmp_path)
+
+
 def test_an_object_s_copies_are_drawn_as_many_times_as_there_are_of_them_without_another_plan(tmp_path: Path):
     copied = [(0, 30, 3, False)]
     gpu, textures = StandInGpu(), StandInTextures(the_parquet(tmp_path), opaque=[(0, 6)], copied=copied)
@@ -175,7 +201,7 @@ def test_a_see_through_surface_waiting_for_its_kernel_hides_a_card_s_video_as_it
     gpu = StandInGpu()
     a_scene_render_s_materials(gpu)
 
-    opaque, see_through = gpu.matte
+    opaque, see_through, _ = gpu.matte
     assert opaque["color_attachment_formats"] == [HDR_COLOR_FORMAT]
     assert see_through["color_attachment_formats"] == COLOR_PASS_OUTPUT_FORMATS
     _spirv_of(see_through["fragment_source"], tmp_path)
