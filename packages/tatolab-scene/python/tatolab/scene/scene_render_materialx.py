@@ -20,6 +20,7 @@ from tatolab.sdk import log
 from . import _native
 from .materialx_shaders import SceneRenderBindings
 from .scene_render_area_lights import AREA_LIGHT_FACES_SLANG
+from .scene_render_cut_outs import CutOuts
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_environment import IRRADIANCE_BINDING, SPECULAR_BINDING, SPECULAR_LEVELS, TRILINEAR
 from .scene_render_frame_passes import HDR_BRIGHTEST
@@ -91,6 +92,7 @@ class MaterialXMaterials:
             _native.DrawingTextures.MOST_IMAGES,
             self.own_shadows,
             self.matte,
+            CutOuts(gpu, kernel_arguments),
         )
         #: The surfaces as the stage's camera sees them, and as the editor view does.
         self.in_the_picture = SurfacesSeen(self.surfaces)

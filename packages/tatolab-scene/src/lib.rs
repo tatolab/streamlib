@@ -729,6 +729,14 @@ impl PyDrawingTextures {
             .collect()
     }
 
+    /// The indices of the images each material's record names, by the material's index, then those
+    /// the lights' records name.
+    #[getter]
+    fn images_read(&self) -> (Vec<Vec<usize>>, Vec<usize>) {
+        let read = &self.textures.images_read;
+        (read.by_material.clone(), read.by_lights.clone())
+    }
+
     /// Image `index` of `image_paths` as `(width, height, format)`, its format `rgba8_unorm`
     /// or `rgba16_float`. Raises `IndexError` for an index past the images.
     fn image(&self, index: usize) -> PyResult<(u32, u32, &'static str)> {
