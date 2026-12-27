@@ -5,9 +5,6 @@
 
 use std::os::fd::{FromRawFd as _, OwnedFd};
 
-use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
-    SURFACE_RESOURCE_TYPE_PIXEL_BUFFER, SURFACE_RESOURCE_TYPE_TEXTURE,
-};
 #[cfg(test)]
 use crate::core::rhi::PixelFormat;
 use crate::core::rhi::Texture;
@@ -17,8 +14,8 @@ use crate::host_rhi::HostTextureExt as _;
 #[cfg(test)]
 use super::surface_id_of_check_in_answer;
 use super::surface_share_replies::{
-    TiledDmaBufTextureOfALookupReply, pixel_format_extent_and_planes_of_lookup_reply,
-    plane_handles_of_reply, plane_sizes_of_reply,
+    TextureOfALookupReply, TiledDmaBufTextureOfALookupReply,
+    pixel_format_extent_and_planes_of_lookup_reply, plane_handles_of_reply, plane_sizes_of_reply,
 };
 use super::{DmaBufRegistrationWithItsPlaneLayout, SURFACE_HANDLE_TYPE_DMA_BUF, SurfaceStoreInner};
 
@@ -138,27 +135,12 @@ impl SurfaceStoreInner {
         surface_id: &str,
     ) -> Result<(Texture, streamlib_consumer_rhi::VulkanLayout)> {
         let (response, reply_handles) = self.lookup_reply_and_its_handles(surface_id)?;
-
-        if let Some(error) = response
-            .get("error")
-            .and_then(|v: &serde_json::Value| v.as_str())
-        {
-            return Err(Error::Configuration(format!("lookup_texture: {}", error)));
-        }
-
-        // Refused by name before anything is parsed: a pool slot answers
-        // this lookup too, in the pixel-buffer vocabulary, and it is not a
-        // texture whatever its format string parses as.
-        let resource_type = response
-            .get("resource_type")
-            .and_then(|v| v.as_str())
-            .unwrap_or(SURFACE_RESOURCE_TYPE_PIXEL_BUFFER);
-        if resource_type != SURFACE_RESOURCE_TYPE_TEXTURE {
-            return Err(Error::Configuration(format!(
-                "lookup_texture: {surface_id:?} is registered as a {resource_type}, not a texture"
-            )));
-        }
-
+        let TextureOfALookupReply {
+            width,
+            height,
+            format,
+            current_image_layout,
+        } = TextureOfALookupReply::of(surface_id, &response)?;
         refuse_a_registration_that_is_no_dma_buf("lookup_texture", surface_id, &response)?;
 
         // A texture registration carries one plane; anything past it closes
@@ -171,33 +153,6 @@ impl SurfaceStoreInner {
                     "lookup_texture: '{surface_id}' came with no memory"
                 ))
             })?;
-
-        let width = response
-            .get("width")
-            .and_then(|v| v.as_u64())
-            .ok_or_else(|| {
-                Error::Configuration("lookup_texture: missing width in response".into())
-            })? as u32;
-
-        let height = response
-            .get("height")
-            .and_then(|v| v.as_u64())
-            .ok_or_else(|| {
-                Error::Configuration("lookup_texture: missing height in response".into())
-            })? as u32;
-
-        let format_str = response
-            .get("format")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| {
-                Error::Configuration("lookup_texture: missing format in response".into())
-            })?;
-
-        use crate::core::rhi::TextureFormat;
-
-        let format = TextureFormat::from_wire_name(format_str).ok_or_else(|| {
-            Error::Configuration(format!("lookup_texture: unknown format '{}'", format_str))
-        })?;
 
         let vulkan_device =
             crate::vulkan::rhi::memory_and_buffers::vulkan_buffer::VULKAN_DEVICE_FOR_IMPORT
@@ -238,14 +193,6 @@ impl SurfaceStoreInner {
                 tiled.usage,
             )?
         };
-
-        // Absent or unparseable is UNDEFINED: the producer published no
-        // layout.
-        let current_image_layout = response
-            .get("current_image_layout")
-            .and_then(|v| v.as_i64())
-            .map(|raw| streamlib_consumer_rhi::VulkanLayout(raw as i32))
-            .unwrap_or(streamlib_consumer_rhi::VulkanLayout::UNDEFINED);
 
         Ok((Texture::from_vulkan(vulkan_texture), current_image_layout))
     }

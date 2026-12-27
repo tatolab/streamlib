@@ -34,7 +34,9 @@ Settings: `url`, `width`, `height`, `frame_rate` (1 to 60), `transparent_backgro
 file inside the project, relative to the project directory, or a whole path such
 as `C:\show\page.html`, and opens as its `file://` URL.
 
-Linux, macOS and Windows. Frames cross the CPU once per paint; zero-copy is next.
+Linux, macOS and Windows. A page painted on the graphics card stays there on its way
+to the output texture; where Chromium shares no texture, each paint is copied through
+host memory instead.
 
 ## Build it
 

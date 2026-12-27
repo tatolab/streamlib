@@ -68,8 +68,6 @@ pub(crate) use gpu_kernels::{
     mip_chain_fill_pass_wire_entry, passes_with_their_resources_numbered,
 };
 
-#[cfg(target_os = "windows")]
-pub(crate) use linux_and_windows::ForeignVulkanBufferBehindAnOpaqueHandle;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) use linux_and_windows::{
     CpuReadbackCopyDirection, DeviceExportCopy, HelperAcquiredTexture,
@@ -82,6 +80,8 @@ pub(crate) use linux_and_windows::{
     HelperForeignSurfaceUnregisterDebt, OpaqueFdAllocationExportDescription,
     foreign_dma_buf_plane_layout,
 };
+#[cfg(target_os = "windows")]
+pub(crate) use linux_and_windows::{ForeignD3D11Texture, ForeignVulkanBufferBehindAnOpaqueHandle};
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use linux_and_windows::{
     HelperPixelBufferPoolSlotImport, HelperPoolSlotImport,
