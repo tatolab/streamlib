@@ -56,8 +56,8 @@ pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_vie
 pub use environment::LaidOutEnvironment;
 use environment::laid_out_environment;
 pub use face_grid::FACE_GRID_CELLS;
-pub use images_read::ImagesRead;
 use face_grid::{CORNERS_PER_FACE, face_grid_count, face_grids};
+pub use images_read::ImagesRead;
 
 use displaced_surfaces::heights_moving;
 use drawn_grid_kind::DrawnGridKind;
