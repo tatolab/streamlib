@@ -6,6 +6,7 @@
 //! normals, texture coordinates and tangents bound to its material, its metallic-roughness materials as
 //! Preview Surface materials reading its images, and its cameras and punctual lights.
 
+mod closed_shape;
 mod gltf_cameras_and_lights;
 mod gltf_material_extensions;
 mod gltf_materials;
@@ -135,6 +136,8 @@ struct UsdaLayer {
     text: String,
     /// Whether a primitive without a material was written, so the default one is bound.
     binds_the_default_material: bool,
+    /// The materials, by their index, drawn on a shape that is not closed.
+    drawn_on_open_shapes: HashSet<usize>,
     /// The file's skins, and where their skeletons are written.
     skins: gltf_skins::Skins,
     /// The path each node was written at, by its index, which names a skin's joints.
@@ -366,6 +369,12 @@ impl UsdaLayer {
         let [red, green, blue, _] = material.pbr_metallic_roughness().base_color_factor();
         let material_path = material_prim_path(material.index());
         self.binds_the_default_material |= material.index().is_none();
+        if let Some(index) = material.index()
+            && gltf_material_extensions::transmits_light(&material)
+            && !closed_shape::encloses_a_space(&points, &indices)
+        {
+            self.drawn_on_open_shapes.insert(index);
+        }
         self.prim_with_api_schemas("Mesh", &name, "MaterialBindingAPI", depth, |layer| {
             let inner = depth + 1;
             layer.line(inner, "uniform token subdivisionScheme = \"none\"");

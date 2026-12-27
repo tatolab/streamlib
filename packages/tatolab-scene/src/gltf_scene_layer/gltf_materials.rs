@@ -343,7 +343,17 @@ impl UsdaLayer {
             read.bias = Some([1.0 - strength, 1.0 - strength, 1.0 - strength, 0.0]);
             textures.push(read);
         }
-        read_material_extensions(document, material, images, &mut inputs, &mut textures)?;
+        let fills_closed_shapes = material
+            .index()
+            .is_some_and(|index| !self.drawn_on_open_shapes.contains(&index));
+        read_material_extensions(
+            document,
+            material,
+            fills_closed_shapes,
+            images,
+            &mut inputs,
+            &mut textures,
+        )?;
         self.write_preview_surface_material(material.index(), &inputs, &textures, depth)
     }
 
