@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from os import PathLike
 from typing import Any, ClassVar, final
 
-from .scene_state import AddedLight, MaterialState
+from .scene_state import AddedCamera, AddedLight, MaterialState
 
 # pyo3 builds this from what the module registers, so the stub carries it too.
 __all__ = [
@@ -204,6 +204,12 @@ class SceneStage:
         under `/AddedLights`. Raises `ValueError` for a kind that is not a light's or a number
         that is not finite, and the stage keeps the lights it had. Hands back the path of each
         light's prim, in order."""
+
+    def replace_added_cameras(self, cameras: "Sequence[AddedCamera]") -> list[str]:
+        """Replace the cameras Scene Camera nodes down the scene wire added with `cameras`, each a
+        prim under `/AddedCameras`. Raises `ValueError` for a number that is not finite or a field
+        of view past 180 degrees, and the stage keeps the cameras it had. Hands back the path of
+        each camera's prim, in order."""
 
     def replace_added_materials(self, materials: "Sequence[MaterialState]") -> list[str]:
         """Replace the materials Material nodes down the scene wire handed on with `materials`,

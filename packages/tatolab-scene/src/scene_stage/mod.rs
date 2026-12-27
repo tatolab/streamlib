@@ -24,9 +24,9 @@ use crate::scene_drawing::{
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
-    ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME, ADDED_MATERIALS_LAYER_FILE_NAME,
-    AN_EMPTY_ADDED_LAYER, AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE, AddedPrim,
-    DRIVEN_LAYER_FILE_NAME, EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME,
+    ADDED_CAMERAS_LAYER_FILE_NAME, ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME,
+    ADDED_MATERIALS_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE,
+    AddedPrim, DRIVEN_LAYER_FILE_NAME, EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME,
     OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME, WIRED_LAYER_FILE_NAME,
     a_wired_layer_over_the_override_layer, defined_prim, layer_path,
     refuse_an_unreadable_override_layer, transposed, written_into,
@@ -197,6 +197,7 @@ impl SceneStage {
         for file_name in [
             ADDED_LAYER_FILE_NAME,
             ADDED_LIGHTS_LAYER_FILE_NAME,
+            ADDED_CAMERAS_LAYER_FILE_NAME,
             ADDED_MATERIALS_LAYER_FILE_NAME,
             DRIVEN_LAYER_FILE_NAME,
         ] {

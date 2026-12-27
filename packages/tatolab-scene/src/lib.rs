@@ -391,6 +391,17 @@ impl PySceneStage {
         Ok(self.stage.replace_added_lights(&lights)?)
     }
 
+    /// Replace the cameras Scene Camera nodes down the scene wire added with `cameras`, each an
+    /// `AddedCamera` and a prim under `/AddedCameras`. Raises `ValueError` for a number that is
+    /// not finite or a field of view past 180 degrees, and the stage keeps the cameras it had.
+    /// Hands back the path of each camera's prim, in order.
+    fn replace_added_cameras(
+        &self,
+        cameras: Vec<scene_stage_layers::AddedCamera>,
+    ) -> PyResult<Vec<String>> {
+        Ok(self.stage.replace_added_cameras(&cameras)?)
+    }
+
     /// Replace the materials Material nodes down the scene wire handed on with `materials`, each a
     /// `MaterialState` and a prim under `/AddedMaterials`. Raises `ValueError` for a file that is
     /// not there or does not read, or a value no input takes, and the stage keeps the ones it had.

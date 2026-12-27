@@ -5,7 +5,8 @@
 //! wired layer, the session layer whose opinions are what wires drive; the driven layer, which
 //! holds the parts of the scene nodes down the scene wire drive, such as a Model node whose Part
 //! names one; the added layer, which holds each object such a node added; the lights layer, which
-//! holds each light a Light node added; and the empty root a scene that starts at such a node opens
+//! holds each light a Light node added; the cameras layer, which holds each camera a Scene Camera
+//! node added; and the empty root a scene that starts at such a node opens
 //! on.
 //!
 //! The session layer stack is, strongest first, the wired layer, the driven layer, the override
@@ -20,10 +21,13 @@ use std::path::{Path, PathBuf};
 
 use openusd::{sdf, usd};
 
+mod added_cameras;
 mod added_lights;
 mod added_materials;
 mod driven_parts;
 
+pub(crate) use added_cameras::usda_of_the_added_cameras;
+pub use added_cameras::{ADDED_CAMERAS_PRIM_NAME, AddedCamera};
 pub(crate) use added_lights::usda_of_the_added_lights;
 pub use added_lights::{ADDED_LIGHTS_PRIM_NAME, AddedLight};
 pub(crate) use added_materials::usda_of_the_added_materials;
@@ -45,8 +49,8 @@ pub(crate) const WIRED_LAYER_FILE_NAME: &str = "wired.usda";
 /// The driven layer's file in the stage's scratch folder.
 pub(crate) const DRIVEN_LAYER_FILE_NAME: &str = "driven.usda";
 
-/// What the wired layer holds as it opens: the driven, override, added, lights and materials
-/// layers beneath it, strongest first, and no opinions.
+/// What the wired layer holds as it opens: the driven, override, added, lights, materials
+/// and cameras layers beneath it, strongest first, and no opinions.
 pub(crate) fn a_wired_layer_over_the_override_layer() -> String {
     let sublayers = [
         DRIVEN_LAYER_FILE_NAME,
@@ -54,6 +58,7 @@ pub(crate) fn a_wired_layer_over_the_override_layer() -> String {
         ADDED_LAYER_FILE_NAME,
         ADDED_LIGHTS_LAYER_FILE_NAME,
         ADDED_MATERIALS_LAYER_FILE_NAME,
+        ADDED_CAMERAS_LAYER_FILE_NAME,
     ]
     .map(|file_name| format!("        @./{file_name}@"))
     .join(",\n");
@@ -79,6 +84,9 @@ pub(crate) const ADDED_LAYER_FILE_NAME: &str = "added.usda";
 
 /// The lights layer's file in the stage's scratch folder.
 pub(crate) const ADDED_LIGHTS_LAYER_FILE_NAME: &str = "added-lights.usda";
+
+/// The cameras layer's file in the stage's scratch folder.
+pub(crate) const ADDED_CAMERAS_LAYER_FILE_NAME: &str = "added-cameras.usda";
 
 /// The materials layer's file in the stage's scratch folder.
 pub(crate) const ADDED_MATERIALS_LAYER_FILE_NAME: &str = "added-materials.usda";

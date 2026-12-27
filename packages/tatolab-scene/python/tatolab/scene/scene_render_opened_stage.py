@@ -28,7 +28,7 @@ class PrimOfANode(TypedDict):
 
     path: str
     node: str
-    is_its: Literal["object", "copies", "part", "light"]
+    is_its: Literal["object", "copies", "part", "light", "camera"]
 
 
 class OpenedStage:
@@ -57,23 +57,24 @@ class OpenedStage:
         # Each attribute driven on the stage, by its prim's path, with its value.
         self._driven: "dict[tuple[str, str], float | tuple[float, ...]]" = {}
         self._prims_of_the_lights: "list[PrimOfANode]" = []
+        self._prims_of_the_cameras: "list[PrimOfANode]" = []
         #: The prim of each material nodes handed on, by the material's name.
         self.prims_of_the_materials: "dict[str, str]" = {}
 
     @property
     def prims_of_the_nodes(self) -> "list[PrimOfANode]":
         """What each node down the scene wire added to this stage or drives of it: the objects
-        and parts in the order the chain added them, then the lights."""
-        return [*self._prims_of_the_objects, *self._prims_of_the_lights]
+        and parts in the order the chain added them, then the lights and the cameras."""
+        return [*self._prims_of_the_objects, *self._prims_of_the_lights, *self._prims_of_the_cameras]
 
     def values_alone_changed_by(self, state: SceneState) -> "list[tuple[str, str]] | None":
-        """Each `(prim, attribute)` `state` sets to another value, the place of an object and
+        """Each `(prim, attribute)` `state` sets to another value, the place of an object or a camera and
         what a file's animation moves among them, where that is all it changes of the state the stage follows; `None` where it
         changes anything else, which only a drawing of the whole stage takes up."""
         held = self.state
         if (state.source, state.overrides, state.lights, state.materials) != (
             held.source, held.overrides, held.lights, held.materials
-        ) or len(state.added) != len(held.added):
+        ) or (len(state.added), len(state.cameras)) != (len(held.added), len(held.cameras)):
             return None
         changed: "set[tuple[str, str]]" = set()
         times = [(THE_WHOLE_SCENE, held.animated_at, state.animated_at)]
@@ -94,6 +95,12 @@ class OpenedStage:
                 for (under, attribute), value in after.items()
                 if before[(under, attribute)] != value
             }
+        for camera_was, camera_now, prim in zip(held.cameras, state.cameras, self._prims_of_the_cameras):
+            if camera_now == camera_was:
+                continue
+            if replace(camera_now, placement=camera_was.placement) != camera_was or camera_was.placement is None or camera_now.placement is None:
+                return None
+            changed.add((prim["path"], PLACE_OF_AN_OBJECT))
         for under, before_it, now_it in times:
             if (before_it is None) != (now_it is None):
                 return None
@@ -103,7 +110,7 @@ class OpenedStage:
 
     def follow(self, state: SceneState) -> None:
         """Make the open stage what `state` says: its override layer replaced, and each object,
-        light and material the nodes added, and each attribute they drive, as `state` has it.
+        light, camera and material the nodes added, and each attribute they drive, as `state` has it.
         Each file's animation is played to where `state` has it.
         Raises `ValueError` for an override layer that does not open, keeping the one it had.
 
@@ -140,6 +147,12 @@ class OpenedStage:
                 {"path": path, "node": light.name, "is_its": "light"} for path, light in zip(paths, state.lights)
             ]
             self.state = replace(self.state, lights=state.lights)
+        if state.cameras != self.state.cameras:
+            paths = self.stage.replace_added_cameras(state.cameras)
+            self._prims_of_the_cameras = [
+                {"path": path, "node": camera.name, "is_its": "camera"} for path, camera in zip(paths, state.cameras)
+            ]
+            self.state = replace(self.state, cameras=state.cameras)
         wanted = {
             (prim["path"] + under, attribute): value
             for object_, prim in zip(state.added, self._prims_of_the_objects)
@@ -167,8 +180,8 @@ class OpenedStage:
                 continue
             self._driven[driven] = value
         self.state = SceneState(
-            state.source, state.overrides, state.added, lights=state.lights, materials=state.materials,
-            animated_at=state.animated_at,
+            state.source, state.overrides, state.added, lights=state.lights, cameras=state.cameras,
+            materials=state.materials, animated_at=state.animated_at,
         )
 
     def _play(self, state: SceneState, driven: "set[tuple[str, str]]", let_go: "list[tuple[str, str]]") -> None:

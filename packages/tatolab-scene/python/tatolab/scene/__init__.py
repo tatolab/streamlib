@@ -44,10 +44,11 @@ from .material import Material
 from .materialx_inputs import DocumentInput, DocumentsInputs, finite_numbers, numbers_for, what_the_input_takes
 from .model import Model
 from .posed_character import BLEND_SHAPE_WEIGHT_NAMESPACE
+from .scene_camera import SceneCamera
 from .scene_render import SceneRender
 from .scene_state import MaterialState, SceneState
 
-__all__ = ["Instances", "Light", "Material", "MaterialState", "Model", "Scene", "SceneRender", "SceneState"]
+__all__ = ["Instances", "Light", "Material", "MaterialState", "Model", "Scene", "SceneCamera", "SceneRender", "SceneState"]
 
 #: How often a `Scene` looks at the rest of what it holds: it tries again a file it could not
 #: open, and hands on the prims, as its contents and `prims`, that an edit changed since. A
