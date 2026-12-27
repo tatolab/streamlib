@@ -6,8 +6,8 @@
     python3 -I scripts/fetch_cef_binary_distribution.py <directory>
 
 Reads the CEF version `cef-dll-sys` pins in `packages/tatolab-browser/Cargo.lock`,
-downloads that version's minimal archive for this machine (Linux x86_64 or
-macOS arm64) from CEF's build CDN,
+downloads that version's minimal archive for this machine (Linux x86_64,
+macOS arm64 or Windows x86_64) from CEF's build CDN,
 checks it against the SHA-1 the CDN's index gives (the check `cef-dll-sys`
 makes itself), and lays it out in `<directory>` the way `cef-dll-sys` lays out
 a download, with `archive.json` naming it, plus the distribution's
@@ -35,6 +35,7 @@ CEF_BUILDS_CDN_URL = "https://cef-builds.spotifycdn.com"
 CEF_PLATFORM_OF_THIS_MACHINE = {
     ("linux", "x86_64"): "linux64",
     ("darwin", "arm64"): "macosarm64",
+    ("win32", "AMD64"): "windows64",
 }
 CEF_ARCHIVE_TYPE = "minimal"
 DOWNLOAD_TIMEOUT_SECONDS = 600

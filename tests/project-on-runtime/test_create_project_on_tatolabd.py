@@ -33,6 +33,7 @@ from mcp.types import TextContent
 
 from conftest import PrivateMachineDirectories, TatolabdUnderTest
 from local_api_client import call_operation_tool_call
+from platform_the_suite_runs_on import RUNS_ON_WINDOWS
 from runtime_unit_under_test import REPOSITORY_ROOT, RuntimeUnitUnderTest
 from project_runs_on_tatolabd import (
     PROJECT_FILE_NAME,
@@ -99,7 +100,7 @@ def point_the_scaffolds_tatolab_distributions_at_this_checkout(project_directory
     `[tool.uv.sources]` table the project holds; its core modules stay the wheels the runtime
     unit carries."""
     checkout_path_of_each_distribution = {
-        "tatolab-sdk": str(REPOSITORY_ROOT / "sdk" / "tatolab-sdk"),
+        "tatolab-sdk": (REPOSITORY_ROOT / "sdk" / "tatolab-sdk").as_posix(),
     }
     pyproject_path = project_directory / "pyproject.toml"
     pyproject_lines = [
@@ -130,7 +131,11 @@ def assert_every_first_party_package_came_from_the_runtime_unit(project_director
     wheels the runtime unit carries, installed in its `.venv`."""
     pyproject = tomllib.loads((project_directory / "pyproject.toml").read_text(encoding="utf-8"))
     uv_sources = pyproject["tool"]["uv"]["sources"]
-    site_packages = next((project_directory / ".venv" / "lib").glob("python3*/site-packages"))
+    site_packages = (
+        project_directory / ".venv" / "Lib" / "site-packages"
+        if RUNS_ON_WINDOWS
+        else next((project_directory / ".venv" / "lib").glob("python3*/site-packages"))
+    )
     for escaped_distribution_name in (
         "tatolab_sdk",
         "tatolab_testpattern",

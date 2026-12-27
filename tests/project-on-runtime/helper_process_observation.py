@@ -4,11 +4,10 @@
 
 from __future__ import annotations
 
-import os
 import re
-import subprocess
 import time
-from pathlib import Path
+
+from platform_the_suite_runs_on import command_line_of, parent_process_id_of, process_exists
 
 #: The text of `tatolabd`'s line for each helper process it starts, ahead of its pid.
 HELPER_PROCESS_STARTED_LOG_LINE_TEXT = "helper process started: pid="
@@ -20,11 +19,9 @@ HELPER_PROCESS_OF_A_NODE_STARTED_LOG_LINE_PATTERN = re.compile(
     r"\[(?P<node>[^\]]+)\] " + re.escape(HELPER_PROCESS_STARTED_LOG_LINE_TEXT) + r"(?P<pid>\d+)"
 )
 
-NODE_INTERPRETER_BOOTSTRAP_FILE_NAME = b"_node_interpreter_bootstrap.py"
+NODE_INTERPRETER_BOOTSTRAP_FILE_NAME = "_node_interpreter_bootstrap.py"
 
 PROCESS_POLL_INTERVAL_SECONDS = 0.05
-
-PROC_FILESYSTEM_IS_MOUNTED = Path("/proc/self").exists()
 
 
 def helper_process_ids_started_in(stderr_text: str) -> "list[int]":
@@ -44,9 +41,7 @@ def a_process_is_gone_within(process_id: int, budget_seconds: float) -> bool:
     """Whether `process_id` has stopped existing inside `budget_seconds`."""
     deadline = time.monotonic() + budget_seconds
     while True:
-        try:
-            os.kill(process_id, 0)
-        except (ProcessLookupError, PermissionError):
+        if not process_exists(process_id):
             return True
         if time.monotonic() >= deadline:
             return False
@@ -64,26 +59,9 @@ def every_process_still_alive_after(process_ids: "list[int]", budget_seconds: fl
 
 
 def helper_process_is_still_alive(process_id: int) -> bool:
-    if not _process_exists(process_id):
-        return False
-    if PROC_FILESYSTEM_IS_MOUNTED:
-        try:
-            with open(f"/proc/{process_id}/cmdline", "rb") as command_line:
-                return NODE_INTERPRETER_BOOTSTRAP_FILE_NAME in command_line.read()
-        except FileNotFoundError:
-            return False
-    listed = subprocess.run(
-        ["ps", "-o", "command=", "-p", str(process_id)], capture_output=True, check=False
+    return process_exists(process_id) and NODE_INTERPRETER_BOOTSTRAP_FILE_NAME in command_line_of(
+        process_id
     )
-    return NODE_INTERPRETER_BOOTSTRAP_FILE_NAME in listed.stdout
-
-
-def parent_process_id_of(process_id: int) -> int:
-    """`process_id`'s parent, or 0 once it is gone."""
-    listed = subprocess.run(
-        ["ps", "-o", "ppid=", "-p", str(process_id)], capture_output=True, text=True, check=False
-    )
-    return int(listed.stdout.strip() or 0)
 
 
 def process_descends_from(process_id: int, ancestor_process_id: int) -> bool:
@@ -105,13 +83,3 @@ def assert_runs_in_a_process_of_its_own_beneath(
         f"node interpreter {node_interpreter_process_id} does not descend from "
         f"tatolabd {tatolabd_process_id}"
     )
-
-
-def _process_exists(process_id: int) -> bool:
-    try:
-        os.kill(process_id, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True

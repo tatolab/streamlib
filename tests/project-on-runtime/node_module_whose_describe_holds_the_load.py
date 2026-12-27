@@ -3,7 +3,7 @@
 
 """A node module whose import, in the interpreter describing it, parks the load until released.
 
-The module connects back over a Unix socket, sends the describing
+The module connects back over loopback, sends the describing
 interpreter's pid, and waits for one byte, bounded so a test that never
 releases it fails the describe rather than hanging. While it is parked,
 `tatolabd` is mid-load: alive, its graph not yet loaded.
@@ -12,9 +12,7 @@ releases it fails the describe rather than hanging. While it is parked,
 from __future__ import annotations
 
 import contextlib
-import shutil
 import socket
-import tempfile
 from pathlib import Path
 
 #: How long the parked import waits for its release, and the test for the park.
@@ -30,12 +28,7 @@ class NodeModuleWhoseDescribeHoldsTheLoad:
     def __init__(self, project_directory: Path, held_module_name: str) -> None:
         self.name = held_module_name
         self.project_directory = project_directory
-        # Under `/tmp` and short: a Unix socket path is capped at 108 bytes.
-        self._rendezvous_directory = Path(tempfile.mkdtemp(prefix="sl-held-load-", dir="/tmp"))
-        rendezvous_socket_path = self._rendezvous_directory / "held-load.sock"
-        self._listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._listener.bind(str(rendezvous_socket_path))
-        self._listener.listen(1)
+        self._listener = socket.create_server(("127.0.0.1", 0), backlog=1)
         self._listener.settimeout(HELD_DESCRIBE_DEADLINE_SECONDS)
         self._describing_interpreter_connection: "socket.socket | None" = None
         #: The pid of the interpreter whose describe reached the import, once it has.
@@ -43,9 +36,8 @@ class NodeModuleWhoseDescribeHoldsTheLoad:
         (project_directory / f"{held_module_name}.py").write_text(
             "import os\n"
             "import socket\n"
-            "_held_load = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
-            f"_held_load.settimeout({HELD_DESCRIBE_DEADLINE_SECONDS})\n"
-            f"_held_load.connect({str(rendezvous_socket_path)!r})\n"
+            f"_held_load = socket.create_connection({self._listener.getsockname()!r}, "
+            f"timeout={HELD_DESCRIBE_DEADLINE_SECONDS})\n"
             "_held_load.sendall(f'{os.getpid()}\\n'.encode())\n"
             "_held_load.recv(1)\n"
             "_held_load.close()\n" + DESCRIBED_NODE_SOURCE.read_text()
@@ -72,7 +64,6 @@ class NodeModuleWhoseDescribeHoldsTheLoad:
             self._describing_interpreter_connection = None
 
     def close(self) -> None:
-        """Release the load and remove the rendezvous socket."""
+        """Release the load and stop listening for it."""
         self.release_the_load()
         self._listener.close()
-        shutil.rmtree(self._rendezvous_directory, ignore_errors=True)

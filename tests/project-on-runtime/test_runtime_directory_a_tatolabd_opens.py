@@ -25,10 +25,24 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
+
 from conftest import PrivateMachineDirectories, TatolabdUnderTest
+from platform_the_suite_runs_on import (
+    RUNS_ON_WINDOWS,
+    account_this_process_runs_as,
+    another_process_listening_at,
+    assert_only_its_owner_can_open,
+    iceoryx2_file_name_prefix_of_this_user,
+)
 
 RUNTIME_DIRECTORY_MODE = 0o700
 LOCAL_API_SOCKET_FILE_MODE = 0o600
+
+#: How a runtime refuses a local API another process serves.
+LOCAL_API_HELD_BY_ANOTHER_PROCESS = (
+    "another process already serves it" if RUNS_ON_WINDOWS else "live process"
+)
 
 #: The directory the retired node registry kept, which no runtime writes now.
 RETIRED_NODE_REGISTRY_DIRECTORY_NAME = "nodes"
@@ -80,19 +94,19 @@ def test_tatolabd_serves_its_local_api_at_the_fixed_socket_in_an_owner_only_runt
     runtime_directory = machine_directories.runtime_directory
     local_api_socket_path = machine_directories.local_api_socket_path
 
-    runtime_directory_status = os.lstat(runtime_directory)
-    assert stat.S_ISDIR(runtime_directory_status.st_mode)
-    assert stat.S_IMODE(runtime_directory_status.st_mode) == RUNTIME_DIRECTORY_MODE
-    assert runtime_directory_status.st_uid == os.getuid()
-    local_api_socket_status = os.lstat(local_api_socket_path)
-    assert stat.S_ISSOCK(local_api_socket_status.st_mode), f"{local_api_socket_path} is not a socket"
-    assert stat.S_IMODE(local_api_socket_status.st_mode) == LOCAL_API_SOCKET_FILE_MODE
-    assert local_api_socket_status.st_uid == os.getuid()
+    assert runtime_directory.is_dir() and not runtime_directory.is_symlink()
+    assert_only_its_owner_can_open(runtime_directory, RUNTIME_DIRECTORY_MODE)
+    if RUNS_ON_WINDOWS:
+        # A named pipe carries its access list where no path reads it.
+        assert local_api_socket_path.exists(), local_api_socket_path
+    else:
+        assert stat.S_ISSOCK(os.lstat(local_api_socket_path).st_mode), local_api_socket_path
+        assert_only_its_owner_can_open(local_api_socket_path, LOCAL_API_SOCKET_FILE_MODE)
     assert not (runtime_directory / RETIRED_NODE_REGISTRY_DIRECTORY_NAME).exists(), (
         sorted(path.name for path in runtime_directory.iterdir())
     )
     assert [details.name for details in iceoryx2_node_details_in(runtime_directory)] == [
-        f"sl{os.getuid()}_node.details"
+        f"{iceoryx2_file_name_prefix_of_this_user()}node.details"
     ], f"tatolabd's iceoryx2 node must be in {runtime_directory / 'iox2'}"
     if sys.platform == "linux":
         assert len(surface_sockets_in(runtime_directory)) == 1, (
@@ -144,7 +158,7 @@ def test_a_second_tatolabd_is_refused_naming_the_one_holding_the_machine(
     refusal = second_tatolabd.refusal()
     assert refusal is not None, second_tatolabd.recent_stderr()
     assert "another runtime holds this machine" in refusal, refusal
-    assert f"uid {os.getuid()}" in refusal, refusal
+    assert account_this_process_runs_as() in refusal, refusal
     assert f"pid {first_tatolabd.pid}" in refusal, refusal
     assert "tatolabd" in refusal, refusal
     first_tatolabd.local_api_client().health()
@@ -158,24 +172,21 @@ def test_a_live_listener_at_the_local_api_socket_refuses_tatolabd_naming_the_soc
     runtime nobody could reach over its local API refuses to run, and leaves
     the listener's socket alone."""
     machine_directories = private_machine_directories.machine_directories
-    machine_directories.runtime_directory.mkdir(mode=RUNTIME_DIRECTORY_MODE)
+    if not RUNS_ON_WINDOWS:
+        machine_directories.runtime_directory.mkdir(mode=RUNTIME_DIRECTORY_MODE)
     local_api_socket_path = machine_directories.local_api_socket_path
-    squatting_listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    squatting_listener.bind(str(local_api_socket_path))
-    squatting_listener.listen(1)
-    try:
+    with another_process_listening_at(local_api_socket_path):
         tatolabd = start_tatolabd(wait_until_serving=False)
 
         assert tatolabd.await_exit() == 1, tatolabd.recent_stderr()
         refusal = tatolabd.refusal()
         assert refusal is not None, tatolabd.recent_stderr()
         assert str(local_api_socket_path) in refusal, refusal
-        assert "live process" in refusal, refusal
+        assert LOCAL_API_HELD_BY_ANOTHER_PROCESS in refusal, refusal
         assert local_api_socket_path.exists(), "a refused bind must leave the live socket alone"
-    finally:
-        squatting_listener.close()
 
 
+@pytest.mark.skipif(RUNS_ON_WINDOWS, reason="a named pipe leaves no file behind")
 def test_a_stale_local_api_socket_file_is_replaced(
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
     private_machine_directories: PrivateMachineDirectories,
