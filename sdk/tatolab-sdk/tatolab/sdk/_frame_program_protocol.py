@@ -6,7 +6,7 @@ from a delta through shared memory."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from types import TracebackType
 from typing import TYPE_CHECKING, Literal, Protocol
 
@@ -285,6 +285,7 @@ class FrameProgramDeclaration(Protocol):
             | FrameProgramPatchedBytes
             | str
             | Sequence[GpuSurfaceHandle | PassListTexture | FrameProgramSelector | str]
+            | Mapping[int, GpuSurfaceHandle | PassListTexture | FrameProgramSelector | str]
             | bytes,
         ],
         color_targets: Sequence[GpuSurfaceHandle | PassListTexture | FrameProgramSelector | str],

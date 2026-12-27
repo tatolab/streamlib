@@ -306,6 +306,10 @@ class DrawingTextures:
     def image_paths(self) -> "list[str]":
         """The path of every image a material or a light reads, by the index its records
         name."""
+    @property
+    def images_read(self) -> "tuple[list[list[int]], list[int]]":
+        """The indices of the images each material's record names, by the material's index, then
+        those the lights' records name."""
     def image(self, index: int) -> "tuple[int, int, str]":
         """Image `index` of `image_paths` as `(width, height, format)`, its format
         `rgba8_unorm` or `rgba16_float`. Raises `IndexError` for an index past the images."""
