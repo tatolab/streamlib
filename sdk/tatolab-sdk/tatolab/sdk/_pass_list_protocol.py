@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from types import TracebackType
 from typing import TYPE_CHECKING, Literal, Protocol
 
@@ -268,7 +268,12 @@ class PassList(Protocol):
         kernel: GraphicsKernel,
         bindings: dict[
             str,
-            GpuSurfaceHandle | PassListTexture | str | Sequence[GpuSurfaceHandle | PassListTexture | str] | bytes,
+            GpuSurfaceHandle
+            | PassListTexture
+            | str
+            | Sequence[GpuSurfaceHandle | PassListTexture | str]
+            | Mapping[int, GpuSurfaceHandle | PassListTexture | str]
+            | bytes,
         ],
         color_targets: Sequence[GpuSurfaceHandle | PassListTexture | str],
         extent: tuple[int, int],
