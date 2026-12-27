@@ -207,9 +207,9 @@ fn a_project_that_names_pytorchs_index_itself_keeps_the_build_it_locked() {
 #[test]
 fn a_venv_a_sync_outside_the_runtime_gave_pypis_pytorch_is_synced_again() {
     let project = ProjectAndAStubUv::whose_uv_runs(&format!(
-        "{EXPORTS_THE_LOCKED_PYTORCH}\ncase \"$1\" in pip) rm -rf .venv/lib/python3.12/site-packages/*; \
-         mkdir -p .venv/lib/python3.12/site-packages/torch-2.14.0+cu126.dist-info \
-         .venv/lib/python3.12/site-packages/torchvision-0.29.0+cu126.dist-info;; esac",
+        "{EXPORTS_THE_LOCKED_PYTORCH}\ncase \"$1\" in pip) rm -rf .venv/{SITE_PACKAGES_IN_A_VENV}/*; \
+         mkdir -p .venv/{SITE_PACKAGES_IN_A_VENV}/torch-2.14.0+cu126.dist-info \
+         .venv/{SITE_PACKAGES_IN_A_VENV}/torchvision-0.29.0+cu126.dist-info;; esac",
     ));
     project.given_a_venv_interpreter_running("exit 0");
     given_a_lock_with_torch_from(&project, "https://pypi.org/simple");
@@ -219,7 +219,7 @@ fn a_venv_a_sync_outside_the_runtime_gave_pypis_pytorch_is_synced_again() {
     make_the_venv_on_a_machine_with(&project, A_GTX_1080).expect("nothing to sync");
     assert_eq!(project.uv_runs().len(), runs_of_the_first_sync);
 
-    let site_packages = project.venv().join("lib/python3.12/site-packages");
+    let site_packages = project.venv().join(SITE_PACKAGES_IN_A_VENV);
     std::fs::remove_dir(site_packages.join("torch-2.14.0+cu126.dist-info")).unwrap();
     create_directory_and_its_missing_parents_at_the_process_umask(
         site_packages.join("torch-2.15.0.dist-info"),
@@ -259,7 +259,8 @@ fn a_venv_a_failed_install_left_without_pytorch_is_synced_again() {
     make_the_venv_on_a_machine_with(&project, A_GTX_1080).expect("the first sync");
     let pypis_torch = project
         .venv()
-        .join("lib/python3.12/site-packages/torch-2.15.0.dist-info");
+        .join(SITE_PACKAGES_IN_A_VENV)
+        .join("torch-2.15.0.dist-info");
     create_directory_and_its_missing_parents_at_the_process_umask(&pypis_torch).unwrap();
     let out_of_reach = project
         .project_directory

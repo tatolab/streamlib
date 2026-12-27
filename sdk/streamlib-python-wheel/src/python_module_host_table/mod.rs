@@ -36,12 +36,12 @@ use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_LOG_LEVEL_WARN, MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME,
     MODULE_HOST_TABLE_STATUS_EMPTY, MODULE_HOST_TABLE_STATUS_ENDED, MODULE_HOST_TABLE_STATUS_OK,
     MODULE_HOST_TABLE_STATUS_REFUSED, ModuleHostTable, ModuleHostTableColorInfo,
-    ModuleHostTableDmaBufImport, ModuleHostTableErrorMessage, ModuleHostTableHostMemoryPixels,
-    ModuleHostTableHostMemoryPixelsToFill, ModuleHostTableIOSurfaceImport,
-    ModuleHostTableNodeOutputTextureRequest, ModuleHostTableOpaqueWin32HandleImport,
-    ModuleHostTablePayloadDescriptor, ModuleHostTableSharedNativeServiceLease,
-    ModuleHostTableSharedNativeServiceLeaseHandle, ModuleHostTableStatus,
-    ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
+    ModuleHostTableD3D11TextureImport, ModuleHostTableDmaBufImport, ModuleHostTableErrorMessage,
+    ModuleHostTableHostMemoryPixels, ModuleHostTableHostMemoryPixelsToFill,
+    ModuleHostTableIOSurfaceImport, ModuleHostTableNodeOutputTextureRequest,
+    ModuleHostTableOpaqueWin32HandleImport, ModuleHostTablePayloadDescriptor,
+    ModuleHostTableSharedNativeServiceLease, ModuleHostTableSharedNativeServiceLeaseHandle,
+    ModuleHostTableStatus, ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
 };
 
 use self::computed_value_ends::{
@@ -242,6 +242,7 @@ fn module_host_of_one_node(
                 computed_value_end_release,
                 device_frame_write_on_the_projects_beat,
                 surface_import_opaque_win32_handle,
+                surface_import_d3d11_texture,
             },
             node_id: node_id.to_string(),
             input_mailboxes: data_plane.input_mailboxes,
@@ -498,6 +499,25 @@ unsafe extern "C" fn surface_import_opaque_win32_handle(
             error_message,
             "no opaque Windows handle import was handed",
             |surfaces, request| surfaces.import_opaque_win32_handle(request),
+        )
+    }
+}
+
+unsafe extern "C" fn surface_import_d3d11_texture(
+    node_host: *mut c_void,
+    d3d11_texture_import: *const ModuleHostTableD3D11TextureImport,
+    imported_surface: *mut ModuleHostTableSurfaceHandle,
+    error_message: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    // SAFETY: the SDK hands a retained node host and live pointers.
+    unsafe {
+        answer_with_a_surface(
+            node_host,
+            d3d11_texture_import,
+            imported_surface,
+            error_message,
+            "no Direct3D 11 texture import was handed",
+            |surfaces, request| surfaces.import_d3d11_texture(request),
         )
     }
 }

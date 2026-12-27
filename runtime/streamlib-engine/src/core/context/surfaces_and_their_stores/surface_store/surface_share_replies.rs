@@ -3,8 +3,10 @@
 
 use streamlib_surface_client::{OwnedSurfaceShareHandle, SurfaceShareCheckOutHandles};
 
-use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::stated_vk_memory_type_index;
-use crate::core::rhi::PixelBuffer;
+use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
+    SURFACE_RESOURCE_TYPE_PIXEL_BUFFER, SURFACE_RESOURCE_TYPE_TEXTURE, stated_vk_memory_type_index,
+};
+use crate::core::rhi::{PixelBuffer, TextureFormat};
 use crate::core::{Error, Result};
 
 use super::SURFACE_HANDLE_TYPE_DMA_BUF;
@@ -20,6 +22,62 @@ pub(super) fn plane_handles_of_reply(
     SurfaceShareCheckOutHandles::split_off_the_timeline_handles(response, reply_handles)
         .map(|handles| handles.plane_handles)
         .map_err(|refusal| Error::Configuration(format!("{operation}: {refusal}")))
+}
+
+/// The texture a lookup reply describes, whichever handle its memory crosses by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct TextureOfALookupReply {
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) format: TextureFormat,
+    /// UNDEFINED where the producer published no layout.
+    pub(super) current_image_layout: streamlib_consumer_rhi::VulkanLayout,
+}
+
+impl TextureOfALookupReply {
+    /// Refused for a reply naming an error, and by name for a registration that is no texture: a
+    /// pool slot answers a lookup too, in the pixel-buffer vocabulary.
+    pub(super) fn of(surface_id: &str, response: &serde_json::Value) -> Result<Self> {
+        let stated_name = |key: &str| response.get(key).and_then(serde_json::Value::as_str);
+        if let Some(error) = stated_name("error") {
+            return Err(Error::Configuration(format!("lookup_texture: {error}")));
+        }
+        let resource_type =
+            stated_name("resource_type").unwrap_or(SURFACE_RESOURCE_TYPE_PIXEL_BUFFER);
+        if resource_type != SURFACE_RESOURCE_TYPE_TEXTURE {
+            return Err(Error::Configuration(format!(
+                "lookup_texture: {surface_id:?} is registered as a {resource_type}, not a texture"
+            )));
+        }
+        let missing = |key: &str| {
+            Error::Configuration(format!(
+                "lookup_texture: {key} is missing from the response or out of range"
+            ))
+        };
+        let stated_extent = |key: &str| {
+            response
+                .get(key)
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|extent| u32::try_from(extent).ok())
+                .ok_or_else(|| missing(key))
+        };
+        let format_name = stated_name("format").ok_or_else(|| missing("format"))?;
+        Ok(Self {
+            width: stated_extent("width")?,
+            height: stated_extent("height")?,
+            format: TextureFormat::from_wire_name(format_name).ok_or_else(|| {
+                Error::Configuration(format!("lookup_texture: unknown format '{format_name}'"))
+            })?,
+            current_image_layout: response
+                .get("current_image_layout")
+                .and_then(serde_json::Value::as_i64)
+                .and_then(|layout| i32::try_from(layout).ok())
+                .map_or(
+                    streamlib_consumer_rhi::VulkanLayout::UNDEFINED,
+                    streamlib_consumer_rhi::VulkanLayout,
+                ),
+        })
+    }
 }
 
 /// Where a single-plane texture with a tiled DRM format modifier sits in its
