@@ -161,6 +161,8 @@ def test_what_transmits_light_is_glass_and_what_blends_by_its_alpha_is_not(rows)
     assert drawn_with(blended)["alpha"] == (0.25,) and drawn_with(blended)["alpha_mode"] == (2,)
     assert drawn_with(cut)["alpha_mode"] == (1,) and cut["inputs"]["alpha"]["channel"] == "a"
     assert not any(map(hides_its_depth, (sheet, volume, blended, cut)))
+    assert volume["opacity_mode"] == "transparent", "glass reflects where its image lets the light through"
+    assert blended["opacity_mode"] == cut["opacity_mode"] == "presence"
 
 
 def test_an_edited_opacity_changes_how_much_light_a_transmitting_surface_lets_through(tmp_path: Path):
