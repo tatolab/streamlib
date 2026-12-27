@@ -7,6 +7,7 @@ use crate::core::context::TextureAccessLeft;
 use crate::core::context::{GpuContext, TextureRegistration};
 use crate::core::rhi::{VulkanLayout, the_image_to_image_kernel_samples_as_stored};
 use crate::core::{Error, Result};
+use crate::host_rhi::HostTextureExt as _;
 use crate::vulkan::rhi::{
     ImageToImageColorConvertersWithTheirKernelsBuilt, LAYOUT_THE_IMAGE_TO_IMAGE_KERNEL_SAMPLES_IN,
     TextureTheImageToImageKernelSamples, VulkanAccess, VulkanStage,
@@ -23,6 +24,10 @@ impl SurfaceColorConversionSession {
     /// registered, imported and kept the first time a conversion names it. A
     /// source this session already reads as YCbCr, or a pooled frame, never
     /// asks the surface store.
+    ///
+    /// An image whose producer stated the layout it left it in is acquired in
+    /// that layout, which keeps the pixels a transition from `UNDEFINED` may
+    /// discard.
     pub(super) fn rgba_or_bgra_texture_source_kept_for(
         &mut self,
         gpu: &GpuContext,
@@ -56,6 +61,16 @@ impl SurfaceColorConversionSession {
             };
         if !the_image_to_image_kernel_samples_as_stored(texture.format()) {
             return not_a_texture_source;
+        }
+        if let Some(image) = texture.vulkan_inner().image()
+            && let Err(texture_lookup_refusal) = gpu
+                .device()
+                .inner
+                .acquire_from_foreign(image, layout_the_producer_left_it_in.as_vk())
+        {
+            return RgbaOrBgraTextureSourceLookup::NotATextureSource {
+                texture_lookup_refusal: Some(texture_lookup_refusal),
+            };
         }
         self.rgba_or_bgra_texture_sources_by_surface_id.insert(
             source_surface_id.to_string(),

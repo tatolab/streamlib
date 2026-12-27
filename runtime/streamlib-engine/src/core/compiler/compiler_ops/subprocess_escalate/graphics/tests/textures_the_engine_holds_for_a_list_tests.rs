@@ -184,6 +184,9 @@ fn a_list_draws_into_the_frame_the_engine_picks_for_its_export_and_names_it() {
         println!("a_list_draws_into_the_frame_the_engine_picks_for_its_export: no GPU — skipping");
         return;
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export(set_up.sandbox.host_inner()) {
+        return;
+    }
     let export = |request| {
         with_the_engine_holding(request, &[("exported", an_export_through("export-pool"))])
     };
