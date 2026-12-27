@@ -28,8 +28,16 @@ from tatolab.sdk import log
 
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings
 from .preview_surface_materialx import fed_by_pictures, seen_from_the_eye, values_of_a_draw
+from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
-from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOR, HDR_COLOR_FORMAT, FramePass
+from .scene_render_frame_passes import (
+    DEPTH_ATTACHMENT,
+    HDR_COLOR,
+    HDR_COLOR_FORMAT,
+    SHOWN_AS_IT_ARRIVES,
+    VIDEO_LIGHT,
+    FramePass,
+)
 from .scene_render_frame_program import Counts
 from .scene_render_glass import MOST_COPIES_BEHIND_THE_GLASS, LightBehindTheGlass, copies_before, hides_its_depth
 from .scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH, CopiesOfAnObject
@@ -303,7 +311,7 @@ class Surfaces:
         }
         samplers = {name: sampler for name, sampler in self._kernel_arguments["samplers"].items() if name not in unread}
         return {
-            "color_attachment_formats": [HDR_COLOR_FORMAT],
+            "color_attachment_formats": COLOR_PASS_OUTPUT_FORMATS if kind.see_through else [HDR_COLOR_FORMAT],
             "label": f"materialx {kind.named}{' see-through' if kind.see_through else ''}{f' {number + 1}' if number else ''}",
             **self._kernel_arguments,
             "samplers": samplers,
@@ -399,6 +407,9 @@ class SurfacesSeen:
             if draw.copied_before:
                 laid_over[draw.turn].append(self._surfaces.behind_the_glass.copied(targets, extent))
             index_count = sum(count for _, count in draw.corners)
+            # A see-through surface hides as much of a card's video behind it as of the light.
+            drawn_into = [HDR_COLOR, *((SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT) if draw.kind.see_through else ())]
+            color_targets = [targets[name] for name in drawn_into]
             arguments = {
                 **draw_arguments,
                 "bindings": bindings,
@@ -406,11 +417,11 @@ class SurfacesSeen:
                 "index_type": "uint32",
                 "first_index": first_index,
                 "index_count": index_count,
-                "color_targets": [targets[HDR_COLOR]],
+                "color_targets": color_targets,
                 "extent": extent,
                 "push_constants": constants,
                 "depth_target": targets[DEPTH_ATTACHMENT],
-                "keep": [targets[HDR_COLOR], targets[DEPTH_ATTACHMENT]],
+                "keep": [*color_targets, targets[DEPTH_ATTACHMENT]],
             }
             if draw.copies_of is not None:
                 drawn = copies[draw.copies_of]

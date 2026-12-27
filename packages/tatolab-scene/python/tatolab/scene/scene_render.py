@@ -78,6 +78,7 @@ from .scene_render_frame_passes import (
     NORMALS_FORMAT,
     SHOWN_AS_IT_ARRIVES,
     SHOWN_AS_IT_ARRIVES_FORMAT,
+    SHOWN_BEHIND_THE_GLASS,
     SURFACE_MOTION,
     VIDEO_LIGHT,
     VIDEO_LIGHT_FORMAT,
@@ -124,6 +125,7 @@ from .scene_render_reflections import SceneReflections
 from .scene_render_bounce import BOUNCED_LIGHT_DESCRIPTION, BouncedLight
 from .scene_render_material_pictures import MaterialPicture, MaterialPictures, PicturesDownTheWire
 from .scene_render_materialx import MaterialXMaterials
+from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from .scene_render_shadows import SHADOW_ATLAS_FORMAT, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, time_the_frame_is_for, timed
@@ -451,7 +453,7 @@ def SceneRender(
         "samplers": IMAGE_SAMPLERS,
     }
     color_kernel = ctx.gpu_full_access.create_graphics_kernel(
-        color_attachment_formats=[HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT, VIDEO_LIGHT_FORMAT],
+        color_attachment_formats=COLOR_PASS_OUTPUT_FORMATS,
         color_blend=COLOR_BLEND,
         fragment_source=SCENE_RENDER_COLOR_FRAGMENT_SLANG,
         label="scene-render-color",
@@ -481,7 +483,11 @@ def SceneRender(
         SHOWN_AS_IT_ARRIVES: (SHOWN_AS_IT_ARRIVES_FORMAT, DRAWN_AND_READ_USAGE),
         VIDEO_LIGHT: (VIDEO_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
     }
-    editor_targets = PassTargets({**light_targets, BEHIND_THE_GLASS: light_targets[HDR_COLOR]})
+    behind_the_glass = {
+        BEHIND_THE_GLASS: light_targets[HDR_COLOR],
+        SHOWN_BEHIND_THE_GLASS: light_targets[SHOWN_AS_IT_ARRIVES],
+    }
+    editor_targets = PassTargets({**light_targets, **behind_the_glass})
     # The stage camera's picture adds the depth and normals pass's targets, its nearness copied out
     # as `depth`: held by its frame program at the picture's size, ahead of every part's.
     frame_targets = ProgramTargets(
@@ -494,7 +500,7 @@ def SceneRender(
             SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
             VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
             CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
-            BEHIND_THE_GLASS: light_targets[HDR_COLOR],
+            **behind_the_glass,
             NEARNESS_BEHIND_THE_GLASS: (DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE),
         }
     )
