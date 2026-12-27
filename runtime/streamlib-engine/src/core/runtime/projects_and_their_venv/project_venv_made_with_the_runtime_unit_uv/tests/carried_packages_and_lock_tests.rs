@@ -52,15 +52,12 @@ fn each_first_party_module_is_linked_and_declared_so_one_uv_sync_installs_it() {
         .expect("the venv is made");
 
     assert_eq!(project.uv_runs(), project.one_sync_in_the_project());
-    assert_eq!(
-        std::fs::read_link(
-            project
-                .project_directory
-                .join(".tatolab/first-party-imports/tatolab_compositor-0.68.51-py3-none-any.whl")
-        )
-        .unwrap(),
-        compositor
-    );
+    assert!(link_to_a_carried_wheel::a_link_stands_for_the_wheel(
+        &project
+            .project_directory
+            .join(".tatolab/first-party-imports/tatolab_compositor-0.68.51-py3-none-any.whl"),
+        &compositor
+    ));
     let pyproject = the_projects_pyproject(&project);
     assert_eq!(
         pyproject["project"]["dependencies"],
@@ -317,7 +314,7 @@ fn a_running_venv_a_command_outside_the_runtime_took_a_first_party_module_out_of
     let project = ProjectAndAStubUv::whose_uv_runs("exit 0");
     project.given_a_venv_interpreter_running("exit 0");
     let compositor = a_first_party_module_beside(&project, "tatolab-compositor");
-    let site_packages = project.venv().join("lib/python3.12/site-packages");
+    let site_packages = project.venv().join(SITE_PACKAGES_IN_A_VENV);
     create_directory_and_its_missing_parents_at_the_process_umask(
         site_packages.join("tatolab_compositor-0.68.41.dist-info"),
     )

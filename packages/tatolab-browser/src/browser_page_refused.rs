@@ -44,7 +44,9 @@ impl BrowserPageRefused {
     ) -> Self {
         let why = format!("{what_failed}: {failure}");
         match failure {
-            TabProtocolSocketFailure::Encoding(_) | TabProtocolSocketFailure::MissingDescriptor => {
+            TabProtocolSocketFailure::Encoding(_)
+            | TabProtocolSocketFailure::MissingDescriptor
+            | TabProtocolSocketFailure::HandleNotOpenedInTheNode(_) => {
                 BrowserPageRefused::TabProtocolBroken(why)
             }
             TabProtocolSocketFailure::Ended | TabProtocolSocketFailure::Io(_) => {
