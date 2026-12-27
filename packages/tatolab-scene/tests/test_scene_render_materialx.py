@@ -29,6 +29,7 @@ from materialx_stand_ins import (
 from tatolab.scene import _native
 from tatolab.scene.scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from tatolab.scene.scene_render_frame_passes import HDR_COLOR_FORMAT
+from tatolab.scene.scene_render_frame_program import PerFrame, PerFrameAt
 from tatolab.scene.scene_render_instances import CopiesOfAnObject
 from tatolab.scene.scene_render_targets import COLOR_BLEND
 from test_materialx_shaders import PARQUET, the_parquet
@@ -76,7 +77,7 @@ def test_a_material_is_drawn_matte_until_its_materialx_kernel_is_ready_over_the_
         "ambient_occlusion",
         "pixelCB",
     }, "the scene's shadows beside its environment, and only what the kernel reads"
-    assert isinstance(arguments["bindings"]["pixelCB"], bytes)
+    assert isinstance(arguments["bindings"]["pixelCB"], (PerFrame, PerFrameAt))
     assert set(waiting.arguments["bindings"]) == set(arguments["bindings"]) - {"pixelCB"}, "matte, lit by the same"
     assert waiting.arguments["index_count"] == 12
     assert len(gpu.requests) == 1, "its kernel is asked for once"

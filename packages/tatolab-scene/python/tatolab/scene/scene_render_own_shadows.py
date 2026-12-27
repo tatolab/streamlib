@@ -183,6 +183,11 @@ class OwnShadowsOfMaterials:
             self._draw_with_those_asked_for()
         self._wrote_one = self._one_left_to_ask_for = False
 
+    @property
+    def followed(self) -> bool:
+        """Whether the frame is drawn with shadows of the project's own."""
+        return self._shadow_read is not None
+
     def kernel(
         self,
         gpu: Any,

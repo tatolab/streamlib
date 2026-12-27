@@ -14,7 +14,14 @@ from typing import Any
 
 import pytest
 import tatolab.scene
-from materialx_stand_ins import StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, ready_passes
+from materialx_stand_ins import (
+    StandInGpu,
+    StandInTextures,
+    a_scene_render_s_materials,
+    drawn_by,
+    ready_passes,
+    values_of_the_draw,
+)
 from tatolab.scene import PrimInput, _numbers_for
 from tatolab.scene.materialx_inputs import DocumentInput, members_given
 from tatolab.scene.materialx_relief import generated_material_shader
@@ -262,7 +269,7 @@ def test_a_given_value_is_drawn_with_in_the_shader_already_built(
     metalness = next(
         member for member in generated_material_shader(document).uniforms.members if member.name == "surface_metalness"
     )
-    assert struct.unpack_from("<f", drawn.arguments["bindings"]["pixelCB"], metalness.offset) == (0.875,)
+    assert struct.unpack_from("<f", values_of_the_draw(drawn), metalness.offset) == (0.875,)
     assert len(gpu.requests) == 1, "another value asks for no other kernel"
 
 
