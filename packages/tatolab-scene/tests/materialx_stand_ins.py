@@ -194,12 +194,32 @@ def drawn_by(
     view: Any = VIEW,
     copies: "Mapping[int, CopiesOfAnObject]" = {},
 ) -> "list[Any]":
-    """Every pass a frame draws the surfaces of `textures` with, seen through `view`."""
+    """Every pass a frame draws the surfaces of `textures` with, seen through `view`, without those
+    whose flag is off."""
+    passes = every_pass(materials, gpu, textures, view, copies)
+    enabled = materials.in_the_picture.enabled
+    return [each for each in passes if each.enabled_by is None or enabled[each.enabled_by]]
+
+
+def every_pass(
+    materials: MaterialXMaterials,
+    gpu: StandInGpu,
+    textures: Any,
+    view: Any = VIEW,
+    copies: "Mapping[int, CopiesOfAnObject]" = {},
+) -> "list[Any]":
+    """Every pass a frame's program holds to draw the surfaces of `textures`, seen through `view`."""
     seen = materials.in_the_picture
     materials.plan(gpu, seen, textures, view, copies)
     return seen.passes(
         gpu, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, view[1], copies, "nearness", lambda cards: []
     )
+
+
+def corners_drawn(drawn: Any) -> "tuple[int, int]":
+    """Where in the index buffer `drawn` draws from this frame, and how many corners."""
+    arguments = plainly(drawn.arguments)
+    return arguments["first_index"], arguments["index_count"]
 
 
 def values_of_the_draw(drawn: Any) -> bytes:

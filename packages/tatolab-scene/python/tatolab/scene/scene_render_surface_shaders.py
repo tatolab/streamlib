@@ -36,6 +36,7 @@ from .preview_surface_materialx import (
     shape_of,
     values_of,
 )
+from .preview_surfaces_read_alike import read_as
 from .scene_render_color_pass_outputs import laid_over_the_video
 from .scene_render_environment import SPECULAR_LEVELS
 from .scene_render_glass import GLASS_SLANG, showing_what_is_behind_it
@@ -88,7 +89,9 @@ def generated_shader(kind: SurfaceKind) -> GeneratedMaterialShader:
     if isinstance(kind.shader, MaterialXDocument):
         return generated_material_shader(Path(kind.shader.document), kind.shader.material, kind.see_through)
     assert isinstance(kind.shader, SurfaceShape)
-    return generated_preview_surface_shader(kind.shader.textures, kind.see_through, kind.shader.model)
+    return generated_preview_surface_shader(
+        kind.shader.textures, kind.see_through, kind.shader.model, kind.shader.slots
+    )
 
 
 def surface_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, bindings: SceneRenderBindings) -> str:
@@ -121,15 +124,15 @@ def preview_surface_fragment(
 
 
 def values_of_a_surface(
-    shader: GeneratedMaterialShader, row: "dict[str, Any]", images_read: "Mapping[str, int]"
+    kind: SurfaceKind, shader: GeneratedMaterialShader, row: "dict[str, Any]", images_read: "Mapping[str, int]"
 ) -> bytes:
-    """One set of `shader`'s values: those of the surface `row`, a document's textures read from the
-    images `images_read` holds. The eye's position is left for each frame to write."""
-    own = (
-        {**members_given(shader, row["given"]), **{f"{name}_image": image for name, image in images_read.items()}}
-        if "document" in row
-        else values_of(shader, row)
-    )
+    """One set of the values of `shader`, that of `kind`: those of the surface `row`, a document's
+    textures read from the images `images_read` holds. The eye's position is left for each frame to
+    write."""
+    if isinstance(kind.shader, SurfaceShape):
+        own = values_of(shader, read_as(kind.shader.textures, row))
+    else:
+        own = {**members_given(shader, row["given"]), **{f"{name}_image": image for name, image in images_read.items()}}
     # The dome's color and intensity reach the environment reads themselves.
     return shader.uniforms.packed({**own, "u_envLightIntensity": 1.0, "u_envRadianceMips": SPECULAR_LEVELS})
 
