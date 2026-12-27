@@ -416,6 +416,11 @@ fn a_displacements_heights_are_its_image_as_it_is_placed_and_scaled() {
     )
     .unwrap();
     assert_eq!((tiled.tiling, tiled.offset), ([1.5, 8.0], [0.25, 0.0]));
+    let evenly = image(
+        r#"<input name="uvtiling" type="vector2" value="3" />"#,
+        "tiledimage",
+    );
+    assert_eq!(evenly.unwrap().tiling, [3.0; 2], "one number is both");
 }
 
 #[test]
