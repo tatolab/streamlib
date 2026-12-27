@@ -18,6 +18,8 @@ pub struct SlangCompilerGlobalSession {
     global_session: SlangComObject,
     compiler_version: String,
     _slang_compiler_library: libloading::Library,
+    #[cfg(windows)]
+    _slang_spirv_optimizer_library: libloading::Library,
 }
 
 // SAFETY: the session is moved between threads only whole, and `compile`
@@ -31,6 +33,24 @@ impl std::fmt::Debug for SlangCompilerGlobalSession {
             .field("compiler_version", &self.compiler_version)
             .finish_non_exhaustive()
     }
+}
+
+/// Slang asks Windows for its optimizer by file name alone, which finds one
+/// already loaded and never looks in the compiler's own directory, and compiles
+/// unoptimized without a word where none is found.
+#[cfg(windows)]
+fn open_the_spirv_optimizer_beside(
+    slang_compiler_library_path: &std::path::Path,
+) -> Result<libloading::Library, SlangShaderCompilerRefusal> {
+    let optimizer_path =
+        slang_compiler_library_path.with_file_name(crate::SLANG_SPIRV_OPTIMIZER_LIBRARY_FILE_NAME);
+    // SAFETY: opening the optimizer runs only its own initializers.
+    unsafe { libloading::Library::new(&optimizer_path) }.map_err(|open_failure| {
+        SlangShaderCompilerRefusal(format!(
+            "the Slang shader compiler's optimizer did not open: {}: {open_failure}",
+            optimizer_path.display()
+        ))
+    })
 }
 
 impl SlangCompilerGlobalSession {
@@ -48,6 +68,12 @@ impl SlangCompilerGlobalSession {
                         slang_compiler_library = %candidate_path.display(),
                         "Slang compiler library opened"
                     );
+                    #[cfg(windows)]
+                    return Self::create_global_session_from(
+                        slang_compiler_library,
+                        open_the_spirv_optimizer_beside(candidate_path)?,
+                    );
+                    #[cfg(not(windows))]
                     return Self::create_global_session_from(slang_compiler_library);
                 }
                 Err(open_failure) => refusal_per_candidate
@@ -69,6 +95,7 @@ impl SlangCompilerGlobalSession {
 
     fn create_global_session_from(
         slang_compiler_library: libloading::Library,
+        #[cfg(windows)] slang_spirv_optimizer_library: libloading::Library,
     ) -> Result<Self, SlangShaderCompilerRefusal> {
         // SAFETY: the symbol is Slang's exported C entry point, with this signature.
         let create_global_session = unsafe {
@@ -104,6 +131,8 @@ impl SlangCompilerGlobalSession {
             global_session,
             compiler_version: format!("slang {build_tag}"),
             _slang_compiler_library: slang_compiler_library,
+            #[cfg(windows)]
+            _slang_spirv_optimizer_library: slang_spirv_optimizer_library,
         })
     }
 

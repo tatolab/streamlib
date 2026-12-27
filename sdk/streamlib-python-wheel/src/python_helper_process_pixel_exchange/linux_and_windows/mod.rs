@@ -33,6 +33,8 @@ mod linux_raw_handle_export;
 mod storage_buffer;
 mod texture;
 #[cfg(target_os = "windows")]
+mod windows_foreign_d3d11_texture;
+#[cfg(target_os = "windows")]
 mod windows_foreign_opaque_handle;
 
 pub(crate) use export_staging::{
@@ -51,6 +53,8 @@ pub(crate) use linux_raw_handle_export::OpaqueFdAllocationExportDescription;
 use linux_raw_handle_export::{HelperPixelBufferMemoryFlavor, duplicate_memory_fd};
 pub(crate) use storage_buffer::HelperCheckedOutStorageBuffer;
 pub(crate) use texture::{HelperAcquiredTexture, HelperCheckedOutTextureSurface};
+#[cfg(target_os = "windows")]
+pub(crate) use windows_foreign_d3d11_texture::ForeignD3D11Texture;
 #[cfg(target_os = "windows")]
 pub(crate) use windows_foreign_opaque_handle::ForeignVulkanBufferBehindAnOpaqueHandle;
 
@@ -662,5 +666,7 @@ mod pool_slot_import_once_tests;
 #[cfg(test)]
 mod gpu_pool_claim_table_read_tests;
 
+#[cfg(all(test, target_os = "windows"))]
+mod windows_foreign_d3d11_texture_tests;
 #[cfg(all(test, target_os = "windows"))]
 mod windows_foreign_opaque_handle_tests;
