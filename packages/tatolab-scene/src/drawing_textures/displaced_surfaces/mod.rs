@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 use openusd::gf::Vec3d;
 
-use super::{DrawnGridKind, MOST_IMAGES, MOST_TRIANGLES};
+use super::{DrawnGridKind, MOST_IMAGES, MOST_TRIANGLES, faces_drawn};
 use crate::scene_drawing::{DrawnMesh, SceneDrawing, SurfaceHeights};
 
 /// The most triangles the height maps of a drawing divide its meshes into: 108 MB of vertices.
@@ -98,11 +98,18 @@ pub(super) fn heights_moving(
 
 /// How each of the grids `drawn` is divided for the heights that move it, `None` for one none
 /// move, and for one so large for its heights that the parts it could be divided into would show
-/// none of them.
+/// none of them. The grids from `first_see_through` on are drawn see-through.
 pub(super) fn displacements(
     drawing: &SceneDrawing,
     drawn: &[&(&DrawnMesh, DrawnGridKind)],
+    first_see_through: usize,
 ) -> Vec<Option<Displacement>> {
+    // How many times the triangles of each are laid out.
+    let times: Vec<usize> = drawn
+        .iter()
+        .enumerate()
+        .map(|(index, (mesh, kind))| faces_drawn(mesh, *kind, index >= first_see_through).len())
+        .collect();
     let mut divided: Vec<Option<Displacement>> = drawn
         .iter()
         .map(|&&(mesh, kind)| {
@@ -118,12 +125,16 @@ pub(super) fn displacements(
             })
         })
         .collect();
-    let undivided: usize = drawn.iter().map(|(mesh, _)| mesh.positions.len() / 3).sum();
+    let laid_out = |((mesh, _), times): (&&(&DrawnMesh, DrawnGridKind), &usize)| {
+        mesh.positions.len() / 3 * times
+    };
+    let undivided: usize = drawn.iter().zip(&times).map(laid_out).sum();
     let moved: usize = drawn
         .iter()
+        .zip(&times)
         .zip(&divided)
         .filter(|(_, displacement)| displacement.is_some())
-        .map(|((mesh, _), _)| mesh.positions.len() / 3)
+        .map(|(grid, _)| laid_out(grid))
         .sum();
     if moved == 0 {
         return divided;
@@ -133,8 +144,11 @@ pub(super) fn displacements(
     let triangles = |divided: &[Option<Displacement>]| -> usize {
         drawn
             .iter()
+            .zip(&times)
             .zip(divided)
-            .filter_map(|((mesh, _), displacement)| Some(displacement.as_ref()?.triangles_of(mesh)))
+            .filter_map(|(((mesh, _), times), displacement)| {
+                Some(displacement.as_ref()?.triangles_of(mesh) * times)
+            })
             .sum()
     };
     while triangles(&divided) > most {
@@ -212,6 +226,10 @@ pub(super) fn divided_corners(mesh: &DrawnMesh, displacement: &Displacement) -> 
     let mut at_the_edges: HashMap<[u32; 3], AtAnEdge> = HashMap::new();
     // The index in `divided` of each corner on an edge of its mesh's triangle.
     let mut on_an_edge: Vec<usize> = Vec::new();
+    // How many parts the first triangle at each edge divides it into, and the points of the edges
+    // another divides into another number: their sides meet only where neither is moved.
+    let mut parts_of_the_edges: HashMap<[[u32; 3]; 2], usize> = HashMap::new();
+    let mut divided_unalike: Vec<[u32; 3]> = Vec::new();
     for (((positions, normals), coordinates), tangents) in mesh
         .positions
         .as_chunks::<3>()
@@ -227,6 +245,15 @@ pub(super) fn divided_corners(mesh: &DrawnMesh, displacement: &Displacement) -> 
         let front = front_of(positions);
         // Each point of its edges, each of the triangle's corners once.
         for (edge, edge_parts) in edge_parts.into_iter().enumerate() {
+            let mut ends = [edge, (edge + 1) % 3].map(|corner| bits_of(positions[corner]));
+            ends.sort_unstable();
+            let first = *parts_of_the_edges.entry(ends).or_insert(edge_parts);
+            if first != edge_parts {
+                divided_unalike.extend([first, edge_parts].into_iter().flat_map(|parts| {
+                    (0..=parts)
+                        .map(move |step| bits_of(on_the_edge(positions, edge, step, parts).0))
+                }));
+            }
             for step in 0..edge_parts {
                 let (position, shares) = on_the_edge(positions, edge, step, edge_parts);
                 let normal = normalized(mixed(normals, shares));
@@ -272,6 +299,11 @@ pub(super) fn divided_corners(mesh: &DrawnMesh, displacement: &Displacement) -> 
         divided
             .fronts
             .extend(std::iter::repeat_n(front, parts * parts));
+    }
+    for point in divided_unalike {
+        if let Some(held) = at_the_edges.get_mut(&point) {
+            held.torn = true;
+        }
     }
     for index in on_an_edge {
         if let Some(held) = at_the_edges.get(&bits_of(divided.positions[index])) {
