@@ -120,6 +120,55 @@ pub struct NodeContentsRowOnTheWire {
     /// node's input that drives it; empty where a wire drives none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub wired: BTreeMap<String, WiredPropertyOnTheWire>,
+    /// What a client shows each of its properties as, by name; empty where the node describes
+    /// none, and a property it leaves out is shown by its value alone.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub described: BTreeMap<String, PropertyDescriptionOnTheWire>,
+    /// The path of another row whose properties a client shows with this one's, such as the
+    /// material an object of a scene is drawn with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub also_shows: Option<String>,
+}
+
+/// What a client shows a property of a node's contents row as.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct PropertyDescriptionOnTheWire {
+    /// What a person reads it as, such as `Specular Roughness`.
+    pub label: String,
+    /// What kind of value it takes.
+    pub kind: PropertyKindOnTheWire,
+    /// What it is shown among, such as `Specular`; absent where it belongs to no group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The value it has until one is set, in the shape its value takes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Value>,
+    /// The least a control for it goes to, for each of its numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum: Option<f64>,
+    /// The most a control for it goes to, for each of its numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum: Option<f64>,
+}
+
+/// What kind of value a property of a node's contents row takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum PropertyKindOnTheWire {
+    /// One number.
+    Number,
+    /// One whole number.
+    Integer,
+    /// `true` or `false`.
+    Toggle,
+    /// Three linear Rec. 709 components, red, green and blue, or four with an alpha.
+    Color,
+    /// Two, three or four numbers.
+    Vector,
+    /// `{"texture": <file>}`: a picture.
+    Image,
 }
 
 /// Where the wire driving a node's contents row's property comes in: an element of one of the

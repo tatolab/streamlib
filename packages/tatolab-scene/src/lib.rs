@@ -211,6 +211,46 @@ impl PySceneStage {
         Ok(self.stage.set_material_input(prim_path, input, value)?)
     }
 
+    /// The MaterialX document the material prim at `material_path` draws through, as `(document,
+    /// material name or None)`, or `None` for a prim that names none.
+    fn materialx_source_of(
+        &self,
+        material_path: &str,
+    ) -> PyResult<Option<(String, Option<String>)>> {
+        Ok(self
+            .stage
+            .materialx_source_of(material_path)?
+            .map(|source| (source.document, source.material)))
+    }
+
+    /// The path of the material the prim at `prim_path` is drawn with, where that material draws
+    /// through a MaterialX document.
+    fn bound_materialx_of(&self, prim_path: &str) -> PyResult<Option<String>> {
+        Ok(self.stage.bound_materialx_of(prim_path)?)
+    }
+
+    /// Each value the material prim at `material_path` gives an input of its document, as
+    /// `(input, numbers)`, the input named by its node and its own name with `:` between them.
+    fn given_materialx_values_of(&self, material_path: &str) -> PyResult<Vec<(String, Vec<f64>)>> {
+        Ok(named_numbers(
+            self.stage.given_materialx_values_of(material_path)?,
+        ))
+    }
+
+    /// Give `input` of the document the material prim at `material_path` draws through the value
+    /// `numbers`, one to four of them, in the override layer. Raises `ValueError` for a prim that
+    /// draws through no document.
+    fn give_a_materialx_value(
+        &self,
+        material_path: &str,
+        input: &str,
+        numbers: Vec<f64>,
+    ) -> PyResult<()> {
+        Ok(self
+            .stage
+            .give_a_materialx_value(material_path, input, &numbers)?)
+    }
+
     /// Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, which is never
     /// saved: a number, or a transform's 16 numbers, row by row, which drive a `matrix4d`.
     /// Raises `ValueError` for a prim the stage does not hold or an attribute of a type the
@@ -239,7 +279,7 @@ impl PySceneStage {
     }
 
     /// The composed value of the prim at `prim_path`'s `attribute` as a wire drives it: a
-    /// number, `(r, g, b)`-like for a three-component attribute, or `None`.
+    /// number, a tuple for an attribute of several components, or `None`.
     fn driven_value_of<'py>(
         &self,
         python: Python<'py>,
@@ -253,6 +293,12 @@ impl PySceneStage {
             }
             Some(scene_stage::DrivenValue::Triple([x, y, z])) => {
                 Some((x, y, z).into_pyobject(python)?.into_any())
+            }
+            Some(scene_stage::DrivenValue::Pair([x, y])) => {
+                Some((x, y).into_pyobject(python)?.into_any())
+            }
+            Some(scene_stage::DrivenValue::Quadruple([x, y, z, w])) => {
+                Some((x, y, z, w).into_pyobject(python)?.into_any())
             }
             Some(scene_stage::DrivenValue::Transform(numbers)) => {
                 Some(numbers.into_pyobject(python)?.into_any())
@@ -531,6 +577,7 @@ impl PyDrawingTextures {
         Option<String>,
         Vec<(String, usize)>,
         Vec<(usize, usize)>,
+        Vec<(String, Vec<f64>)>,
     )> {
         self.textures
             .materialx_corners
@@ -552,6 +599,7 @@ impl PyDrawingTextures {
                         .iter()
                         .map(|corners| (corners.start, corners.len()))
                         .collect(),
+                    named_numbers(drawn.materialx.given.clone()),
                 )
             })
             .collect()
@@ -867,6 +915,14 @@ type PyPose = (PyTriple, PyTriple, PyTriple);
 
 /// A prim's pivot and its X, Y and Z axes, as `(pivot, (x, y, z))`.
 type PyPivotAndAxes = (PyTriple, (PyTriple, PyTriple, PyTriple));
+
+/// Each of `given` as its input and its numbers.
+fn named_numbers(given: Vec<scene_drawing::GivenMaterialXValue>) -> Vec<(String, Vec<f64>)> {
+    given
+        .into_iter()
+        .map(|value| (value.input, value.numbers))
+        .collect()
+}
 
 /// One material input as `SceneStage.material_inputs_of` hands it over.
 type PyMaterialInput<'py> = (&'static str, Option<Bound<'py, PyAny>>, Option<String>);

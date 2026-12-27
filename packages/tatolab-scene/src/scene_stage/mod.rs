@@ -35,6 +35,7 @@ use crate::scene_stage_layers::{
 use kept_geometry::{LayerOpinions, leaves_the_geometry_as_it_is};
 
 pub use crate::scene_drawing::prim_pose::PrimPose;
+pub use driven_value::DrivenValue;
 
 /// The file kinds a Scene node opens, by extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,19 +127,6 @@ pub enum MaterialInputValue {
     Value(MaterialValue),
     /// A texture read feeds the input, from this file as its layer names it.
     Texture(String),
-}
-
-/// A value a wire drives a prim's attribute to, as the attribute composes it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum DrivenValue {
-    /// A scalar attribute: `float`, `double`, `int` or `bool`.
-    Number(f64),
-    /// A three-component attribute, such as a `color3f`, or the first element of an array of
-    /// them, such as `primvars:displayColor`.
-    Triple([f64; 3]),
-    /// A `matrix4d`, as the transform that drives it: 16 numbers row by row, multiplying a
-    /// column, so the fourth of each of the first three rows is the translation.
-    Transform([f64; 16]),
 }
 
 /// What a wire drives an attribute with.
@@ -742,7 +730,9 @@ impl SceneStage {
             WiredType::Float => attribute.set(as_float),
             WiredType::Double => attribute.set(value),
             WiredType::Int => attribute.set(value.round() as i32),
+            WiredType::Float2 => attribute.set(gf::Vec2f::from([as_float; 2])),
             WiredType::Float3 => attribute.set(gf::Vec3f::from([as_float; 3])),
+            WiredType::Float4 => attribute.set(gf::Vec4f::from([as_float; 4])),
             WiredType::Double3 => attribute.set(gf::Vec3d::from([value; 3])),
             WiredType::Float3Array => {
                 attribute.set(vec![gf::Vec3f::from([as_float; 3]); array_length])
@@ -805,6 +795,11 @@ impl SceneStage {
                 value_of::<i32>(&attribute)?.map(|value| DrivenValue::Number(value.into()))
             }
             WiredType::Float3 => value_of::<gf::Vec3f>(&attribute)?.map(triple),
+            WiredType::Float2 => value_of::<gf::Vec2f>(&attribute)?
+                .map(|vector| DrivenValue::Pair([vector.x, vector.y].map(f64::from))),
+            WiredType::Float4 => value_of::<gf::Vec4f>(&attribute)?.map(|vector| {
+                DrivenValue::Quadruple([vector.x, vector.y, vector.z, vector.w].map(f64::from))
+            }),
             WiredType::Double3 => value_of::<gf::Vec3d>(&attribute)?
                 .map(|vector| DrivenValue::Triple([vector.x, vector.y, vector.z])),
             WiredType::Float3Array => value_of::<Vec<gf::Vec3f>>(&attribute)?
@@ -948,7 +943,9 @@ enum WiredType {
     Float,
     Double,
     Int,
+    Float2,
     Float3,
+    Float4,
     Double3,
     Float3Array,
     Double3Array,
@@ -961,6 +958,8 @@ impl WiredType {
             "float" => Self::Float,
             "double" => Self::Double,
             "int" => Self::Int,
+            "float2" => Self::Float2,
+            "float4" => Self::Float4,
             "float3" | "color3f" | "vector3f" | "point3f" | "normal3f" => Self::Float3,
             "double3" | "color3d" | "vector3d" | "point3d" | "normal3d" => Self::Double3,
             "float3[]" | "color3f[]" | "vector3f[]" | "point3f[]" | "normal3f[]" => {
@@ -982,5 +981,7 @@ where
 {
     attribute.get::<T>().map_err(SceneRefusal::stage)
 }
+mod driven_value;
 mod kept_geometry;
+mod materialx_inputs;
 mod moved_meshes;
