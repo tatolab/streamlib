@@ -58,7 +58,11 @@ Drawn drawn_as_it_arrives(float3 video, float coverage) {{
 }}
 """
 
-_ENTRY_POINT_DRAWING_LIGHT = re.compile(r"float4 main\(VertexToFragment fragment\) : SV_Target0?\b")
+#: The entry point with the attribute naming its stage: a function another entry point calls must not
+#: keep it, or Slang takes it for a second entry point and reads a layout its inputs do not have.
+_ENTRY_POINT_DRAWING_LIGHT = re.compile(
+    r"(?:\[shader\(\"fragment\"\)\]\s*)?float4 main\(VertexToFragment fragment\) : SV_Target0?\b"
+)
 
 
 def laid_over_the_video(source: str) -> str:
