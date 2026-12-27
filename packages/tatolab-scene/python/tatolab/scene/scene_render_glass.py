@@ -34,6 +34,8 @@ from .scene_render_frame_passes import (
     HDR_COLOR,
     HDR_COLOR_FORMAT,
     SHOWN_AS_IT_ARRIVES,
+    SHOWN_AS_IT_ARRIVES_FORMAT,
+    SHOWN_BEHIND_THE_GLASS,
     FramePass,
 )
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
@@ -237,12 +239,22 @@ float4 glass_shows(VertexToFragment fragment, float3 reflected, float sheet, flo
 }}
 """
 
-#: The copy of the picture's light the glass reads.
+#: The copy of the picture's light the glass reads, and of how much of it is video.
 _COPIED_BINDING = "light_so_far"
+_COPIED_SHOWN_BINDING = "shown_so_far"
 _COPY_SLANG = f"""
 [[vk::binding(0, 0)]] Sampler2D {_COPIED_BINDING};
-float4 main(float4 position : SV_Position) : SV_Target0 {{
-    return {_COPIED_BINDING}.Load(int3(int2(position.xy), 0));
+[[vk::binding(1, 0)]] Sampler2D {_COPIED_SHOWN_BINDING};
+struct Copied {{
+    float4 light : SV_Target0;
+    float4 shown_as_it_arrives : SV_Target1;
+}};
+Copied main(float4 position : SV_Position) {{
+    int3 at = int3(int2(position.xy), 0);
+    Copied copied;
+    copied.light = {_COPIED_BINDING}.Load(at);
+    copied.shown_as_it_arrives = {_COPIED_SHOWN_BINDING}.Load(at);
+    return copied;
 }}
 """
 
@@ -330,7 +342,7 @@ class LightBehindTheGlass:
         the engine refused it."""
         if self._request is None:
             self._request = gpu.request_graphics_kernel(
-                color_attachment_formats=[HDR_COLOR_FORMAT],
+                color_attachment_formats=[HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT],
                 vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
                 fragment_source=_COPY_SLANG,
                 label="scene-render-behind-the-glass",
@@ -346,7 +358,7 @@ class LightBehindTheGlass:
         return {
             BEHIND_THE_GLASS_BINDING: targets[BEHIND_THE_GLASS],
             BEHIND_THE_GLASS_NEARNESS_BINDING: nearness,
-            BEHIND_THE_GLASS_VIDEO_BINDING: targets[SHOWN_AS_IT_ARRIVES],
+            BEHIND_THE_GLASS_VIDEO_BINDING: targets[SHOWN_BEHIND_THE_GLASS],
         }
 
     def copied(self, targets: Any, extent: Any) -> FramePass:
@@ -355,8 +367,8 @@ class LightBehindTheGlass:
             "materialx",
             self._request.kernel(),
             {
-                "bindings": {_COPIED_BINDING: targets[HDR_COLOR]},
-                "color_targets": [targets[BEHIND_THE_GLASS]],
+                "bindings": {_COPIED_BINDING: targets[HDR_COLOR], _COPIED_SHOWN_BINDING: targets[SHOWN_AS_IT_ARRIVES]},
+                "color_targets": [targets[BEHIND_THE_GLASS], targets[SHOWN_BEHIND_THE_GLASS]],
                 "extent": extent,
                 "vertex_count": 3,
             },
