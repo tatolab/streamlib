@@ -6,11 +6,19 @@
 
 use std::collections::VecDeque;
 use std::io::Write;
+#[cfg(windows)]
+use std::os::windows::io::BorrowedHandle;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+#[cfg(windows)]
+use streamlib_surface_client::windows_handles_shared_with_a_client_process::{
+    ClientProcessHandlesAreSharedWith, HandlesNotSharedWithTheClient,
+};
 
+#[cfg(windows)]
+use crate::TabProtocolMessageFromBrowserHost;
 use crate::tab_connection::{
     DescriptorAMessageBrought, DescriptorLentToAMessage, TabConnection, receive_with_descriptors,
     send_with_descriptors, shut_down_both_ways,
@@ -22,6 +30,14 @@ pub const MOST_TAB_PROTOCOL_MESSAGE_BYTES: usize = 40 * 1024 * 1024;
 
 const LENGTH_PREFIX_BYTES: usize = 4;
 
+/// How long the messages a peer sent before a connection is given up are read for.
+#[cfg(windows)]
+const MOST_TIME_READING_UNREAD_MESSAGES: Duration = Duration::from_millis(100);
+
+/// How long the next of them has to arrive; every one was sent already.
+#[cfg(windows)]
+const LONGEST_WAIT_FOR_ONE_UNREAD_MESSAGE: Duration = Duration::from_millis(10);
+
 /// Why a message did not cross the socket.
 #[derive(Debug)]
 pub enum TabProtocolSocketFailure {
@@ -31,6 +47,8 @@ pub enum TabProtocolSocketFailure {
     Encoding(String),
     /// A message named more descriptors than arrived with it.
     MissingDescriptor,
+    /// The handle a message was to name did not open in the node's process, so nothing was sent.
+    HandleNotOpenedInTheNode(String),
 }
 
 impl std::fmt::Display for TabProtocolSocketFailure {
@@ -41,6 +59,12 @@ impl std::fmt::Display for TabProtocolSocketFailure {
             Self::Encoding(failure) => write!(formatter, "a message did not decode: {failure}"),
             Self::MissingDescriptor => {
                 formatter.write_str("a message arrived without the descriptor it carries")
+            }
+            Self::HandleNotOpenedInTheNode(refusal) => {
+                write!(
+                    formatter,
+                    "a handle did not open in the node's process: {refusal}"
+                )
             }
         }
     }
@@ -58,6 +82,9 @@ impl From<std::io::Error> for TabProtocolSocketFailure {
 pub struct TabProtocolMessageWriter {
     socket: TabConnection,
     longest_send: Option<Duration>,
+    /// Known once a handle was first opened there.
+    #[cfg(windows)]
+    node_process: Option<ClientProcessHandlesAreSharedWith>,
 }
 
 impl TabProtocolMessageWriter {
@@ -65,6 +92,8 @@ impl TabProtocolMessageWriter {
         Self {
             socket,
             longest_send: None,
+            #[cfg(windows)]
+            node_process: None,
         }
     }
 
@@ -111,6 +140,31 @@ impl TabProtocolMessageWriter {
             }
         }
         Ok(())
+    }
+
+    /// Open `handle` in the node's process and send the message `naming` makes of its value there;
+    /// for the host's end alone. The handle is closed there again unless the message was sent.
+    #[cfg(windows)]
+    pub fn send_opening_in_the_node<Message: Serialize>(
+        &mut self,
+        handle: BorrowedHandle<'_>,
+        naming: impl Fn(u64) -> Message,
+    ) -> Result<(), TabProtocolSocketFailure> {
+        let node_process = self.node_process.take().unwrap_or_else(|| {
+            ClientProcessHandlesAreSharedWith::at_the_other_end_of(&self.socket)
+        });
+        let shared = node_process.open_each_in_the_client_and([handle], |values_in_the_node| {
+            values_in_the_node
+                .iter()
+                .try_for_each(|value| self.send(&naming(value.to_bits()), &[]))
+        });
+        self.node_process = Some(node_process);
+        shared.map_err(|failure| match failure {
+            HandlesNotSharedWithTheClient::OneDidNotOpen(refusal) => {
+                TabProtocolSocketFailure::HandleNotOpenedInTheNode(refusal)
+            }
+            HandlesNotSharedWithTheClient::NotSent(failure) => failure,
+        })
     }
 
     fn limit_the_next_write_to(
@@ -180,6 +234,27 @@ impl TabProtocolMessageReader {
     /// Close every descriptor that arrived and no message took.
     pub fn discard_attached_descriptors(&mut self) {
         self.received_descriptors.clear();
+    }
+
+    /// Close the handles the host opened here for messages not yet read, before the connection is
+    /// shut down and they are lost; for the node's end alone.
+    #[cfg(windows)]
+    pub fn close_the_handles_of_unread_messages(&mut self) {
+        let deadline = Instant::now() + MOST_TIME_READING_UNREAD_MESSAGES;
+        while Instant::now() < deadline {
+            match self.receive_within(LONGEST_WAIT_FOR_ONE_UNREAD_MESSAGE) {
+                Ok(TabProtocolMessageFromBrowserHost::TexturePainted {
+                    d3d11_texture: Some(texture),
+                    ..
+                }) => {
+                    // SAFETY: the host this end connected to sent the message, which nothing else
+                    // reads.
+                    drop(unsafe { texture.into_the_handle() });
+                }
+                Ok(_) => {}
+                Err(_) => return,
+            }
+        }
     }
 
     fn receive_framed<Message: DeserializeOwned>(
