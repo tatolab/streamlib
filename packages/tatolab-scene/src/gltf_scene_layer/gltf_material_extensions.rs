@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The material extensions of a glTF file as inputs of its Preview Surface: the clearcoat, the
-//! index of refraction, the specular reflection, the light the surface lets through and whether it
+//! index of refraction, the specular reflection, the sheen of cloth, the light the surface lets through and whether it
 //! bounds a volume. What a Preview Surface has no input for is one of glTF's own, which MaterialX's
 //! `gltf_pbr` draws.
 
@@ -15,6 +15,9 @@ use super::gltf_materials::TextureRead;
 /// The extension laying a second, clear reflection over a surface, which the glTF reader has no
 /// type for.
 const CLEARCOAT_EXTENSION: &str = "KHR_materials_clearcoat";
+
+/// The extension giving a surface the soft sheen of cloth, which the glTF reader has no type for.
+const SHEEN_EXTENSION: &str = "KHR_materials_sheen";
 
 /// Push what the extensions of `document`'s `material` feed onto `inputs` and `textures`, whose files are `images`.
 pub(super) fn read_material_extensions<'image>(
@@ -29,6 +32,7 @@ pub(super) fn read_material_extensions<'image>(
     }
     read_the_clearcoat(document, material, images, inputs, textures)?;
     read_the_specular_reflection(material, images, inputs, textures)?;
+    read_the_sheen(document, material, images, inputs, textures)?;
     read_the_transmission(material, images, inputs, textures)
 }
 
@@ -53,6 +57,28 @@ fn push_number<'image>(
     Ok(())
 }
 
+/// Push `input`, a color, `factor` times the color of `texture` where there is one.
+fn push_color<'image>(
+    input: &'static str,
+    factor: [f32; 3],
+    texture: Option<(&'static str, gltf::Texture)>,
+    images: &'image [PathBuf],
+    inputs: &mut Vec<String>,
+    textures: &mut Vec<TextureRead<'image>>,
+) -> Result<(), String> {
+    let [red, green, blue] = factor;
+    match texture {
+        Some((shader, texture)) => {
+            let mut read = TextureRead::of(shader, &texture, images, "sRGB")?;
+            read.feeds.push((input, "rgb"));
+            read.scale = [red, green, blue, 1.0];
+            textures.push(read);
+        }
+        None => inputs.push(format!("{input} = ({red}, {green}, {blue})")),
+    }
+    Ok(())
+}
+
 fn read_the_clearcoat<'image>(
     document: &gltf::Document,
     material: &gltf::Material,
@@ -64,7 +90,7 @@ fn read_the_clearcoat<'image>(
         return Ok(());
     };
     let factor = |name: &str| number_in(clearcoat, name).unwrap_or(0.0);
-    let texture = |name: &str| texture_in(document, clearcoat, name);
+    let texture = |name: &str| texture_in(document, CLEARCOAT_EXTENSION, clearcoat, name);
     push_number(
         "float inputs:clearcoat",
         factor("clearcoatFactor"),
@@ -116,21 +142,45 @@ fn read_the_specular_reflection<'image>(
         inputs,
         textures,
     )?;
-    let [red, green, blue] = specular.specular_color_factor();
-    match specular.specular_color_texture() {
-        Some(info) => {
-            let mut read =
-                TextureRead::of("SpecularColorTexture", &info.texture(), images, "sRGB")?;
-            read.feeds
-                .push(("color3f inputs:specularColorFactor", "rgb"));
-            read.scale = [red, green, blue, 1.0];
-            textures.push(read);
-        }
-        None => inputs.push(format!(
-            "color3f inputs:specularColorFactor = ({red}, {green}, {blue})"
-        )),
-    }
-    Ok(())
+    push_color(
+        "color3f inputs:specularColorFactor",
+        specular.specular_color_factor(),
+        specular
+            .specular_color_texture()
+            .map(|info| ("SpecularColorTexture", info.texture())),
+        images,
+        inputs,
+        textures,
+    )
+}
+
+fn read_the_sheen<'image>(
+    document: &gltf::Document,
+    material: &gltf::Material,
+    images: &'image [PathBuf],
+    inputs: &mut Vec<String>,
+    textures: &mut Vec<TextureRead<'image>>,
+) -> Result<(), String> {
+    let Some(sheen) = material.extension_value(SHEEN_EXTENSION) else {
+        return Ok(());
+    };
+    let texture = |name: &str| texture_in(document, SHEEN_EXTENSION, sheen, name);
+    push_color(
+        "color3f inputs:sheenColor",
+        color_in(sheen, "sheenColorFactor").unwrap_or([0.0; 3]),
+        texture("sheenColorTexture")?.map(|texture| ("SheenColorTexture", texture)),
+        images,
+        inputs,
+        textures,
+    )?;
+    push_number(
+        "float inputs:sheenRoughness",
+        number_in(sheen, "sheenRoughnessFactor").unwrap_or(0.0),
+        texture("sheenRoughnessTexture")?.map(|texture| ("SheenRoughnessTexture", texture, "a")),
+        images,
+        inputs,
+        textures,
+    )
 }
 
 /// Whether `material` transmits light.
@@ -182,10 +232,20 @@ fn number_in(holder: &Value, name: &str) -> Option<f32> {
         .map(|number| number as f32)
 }
 
-/// The texture of `document` that the texture info `name` of the extension `holder` names by its
+/// The color `name` holds in the extension `holder`.
+fn color_in(holder: &Value, name: &str) -> Option<[f32; 3]> {
+    let channels = holder.get(name)?.as_array()?;
+    let [red, green, blue] = channels.as_slice() else {
+        return None;
+    };
+    Some([red.as_f64()?, green.as_f64()?, blue.as_f64()?].map(|channel| channel as f32))
+}
+
+/// The texture of `document` that the texture info `name` of `extension`, `holder`, names by its
 /// index, or `None` where there is no such info.
 fn texture_in<'document>(
     document: &'document gltf::Document,
+    extension: &str,
     holder: &Value,
     name: &str,
 ) -> Result<Option<gltf::Texture<'document>>, String> {
@@ -196,7 +256,5 @@ fn texture_in<'document>(
         .and_then(Value::as_u64)
         .and_then(|index| document.textures().nth(usize::try_from(index).ok()?))
         .map(Some)
-        .ok_or_else(|| {
-            format!("the {name} of its {CLEARCOAT_EXTENSION} names a texture the file lacks")
-        })
+        .ok_or_else(|| format!("the {name} of its {extension} names a texture the file lacks"))
 }

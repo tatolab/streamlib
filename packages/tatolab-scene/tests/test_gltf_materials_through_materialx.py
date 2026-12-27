@@ -49,6 +49,15 @@ MATERIALS: "dict[str, dict[str, Any]]" = {
             "KHR_materials_emissive_strength": {"emissiveStrength": 4.0},
         },
     },
+    "Cloth": {
+        "extensions": {
+            "KHR_materials_sheen": {
+                "sheenColorFactor": [0.75, 0.5, 0.25],
+                "sheenRoughnessFactor": 0.5,
+                "sheenRoughnessTexture": {"index": 0},
+            }
+        }
+    },
     "Sheet": {"extensions": {"KHR_materials_transmission": {"transmissionFactor": 0.75}}},
     "Volume": {
         "alphaMode": "MASK",
@@ -144,6 +153,15 @@ def test_the_clearcoat_the_ior_the_specular_reflection_and_the_emissive_strength
     assert inputs["clearcoat_normal"]["scale"][:3] == [4.0, 4.0, 2.0]
     source = generated_preview_surface_shader(shape_of(coated).textures, False, "gltf_pbr").pixel_source
     assert source.count("mx_normalmap_float(") >= 3, "the base and the coat each turn a map of their own with the surface"
+
+
+def test_the_sheen_of_a_cloth_reaches_the_shader_and_no_other_material_has_one(rows):
+    cloth, plain = rows["Cloth"], rows["Plain"]
+
+    assert drawn_with(cloth)["sheen_color"] == (0.75, 0.5, 0.25)
+    roughness = cloth["inputs"]["sheen_roughness"]
+    assert (roughness["channel"], roughness["scale"][3]) == ("a", 0.5)
+    assert drawn_with(plain)["sheen_color"] == (0.0, 0.0, 0.0) and drawn_with(plain)["sheen_roughness"] == (0.0,)
 
 
 def test_what_transmits_light_is_glass_and_what_blends_by_its_alpha_is_not(rows):

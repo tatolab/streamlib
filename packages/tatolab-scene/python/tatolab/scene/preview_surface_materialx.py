@@ -99,6 +99,8 @@ SURFACE_MODELS = {
             "transmission": "float",
             "specular": "float",
             "specular_color": "color3",
+            "sheen_color": "color3",
+            "sheen_roughness": "float",
             "ior": "float",
             "alpha": "float",
             "alpha_mode": "integer",
