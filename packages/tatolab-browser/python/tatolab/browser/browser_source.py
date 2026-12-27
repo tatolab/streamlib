@@ -132,8 +132,9 @@ class BrowserPageFileMissing(FileNotFoundError):
 
 def page_url_of(url_or_project_path: str) -> str:
     """The URL the browser host opens: `url_or_project_path` itself when it has a scheme, else
-    the file it names, relative to the project directory every node's process runs in."""
-    if urlsplit(url_or_project_path).scheme:
+    the file it names, relative to the project directory every node's process runs in. A single
+    letter before the colon is a Windows drive, as in `C:\\show\\page.html`."""
+    if len(urlsplit(url_or_project_path).scheme) > 1:
         return url_or_project_path
     page_path = Path(url_or_project_path).resolve()
     if not page_path.is_file():
