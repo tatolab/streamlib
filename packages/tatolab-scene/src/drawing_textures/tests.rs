@@ -254,9 +254,8 @@ fn each_image_keeps_its_own_resolution_and_texels_in_the_order_the_records_name(
 #[test]
 fn the_images_read_are_those_the_records_name_once_each() {
     let mut drawing = a_drawing();
-    let read = |drawing: &SceneDrawing| {
-        DrawingTextures::of(drawing, EarlierLayout::default()).images_read
-    };
+    let read =
+        |drawing: &SceneDrawing| DrawingTextures::of(drawing, EarlierLayout::default()).images_read;
     assert_eq!(read(&drawing).by_material, [vec![0, 1]]);
     assert_eq!(read(&drawing).by_lights, Vec::<usize>::new());
 
