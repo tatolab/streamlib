@@ -114,6 +114,9 @@ fn another_device_reading_a_picture_as_its_batch_returns_sees_the_frame_the_batc
         println!("no GPU — skipping");
         return;
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export(sandbox.host_inner()) {
+        return;
+    }
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let descriptor = TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm).with_usage(
         TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
@@ -223,6 +226,9 @@ fn a_drawn_picture_keeps_its_pixels_when_another_device_acquires_it() {
         println!("no GPU — skipping");
         return;
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export(sandbox.host_inner()) {
+        return;
+    }
     let descriptor = TextureDescriptor::new(WIDTH, HEIGHT, TextureFormat::Rgba8Unorm).with_usage(
         TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,
     );
@@ -279,6 +285,9 @@ fn another_device_reading_a_picture_handed_off_at_its_submit_waits_on_its_comple
         println!("no GPU — skipping");
         return;
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export(sandbox.host_inner()) {
+        return;
+    }
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let descriptor = TextureDescriptor::new(SIDE, SIDE, TextureFormat::Rgba8Unorm).with_usage(
         TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC,

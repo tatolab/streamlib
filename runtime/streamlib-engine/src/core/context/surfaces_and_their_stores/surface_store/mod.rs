@@ -21,6 +21,8 @@ use crate::core::{Error, Result};
 
 use crate::core::context::surfaces_and_their_stores::surface_check_out_lease_registry::SurfaceCheckOutLeaseRegistry;
 
+#[cfg(target_os = "windows")]
+mod d3d11_textures_on_windows;
 #[cfg(target_os = "linux")]
 mod dma_buf_textures_on_linux;
 #[cfg(target_os = "macos")]
@@ -32,8 +34,6 @@ mod surface_cache;
 mod surface_share_client;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod surface_share_replies;
-#[cfg(target_os = "windows")]
-mod texture_lookup_refused_on_windows;
 
 use surface_cache::SurfaceCache;
 
@@ -473,7 +473,7 @@ impl SurfaceStore {
     }
 
     /// See [`SurfaceStoreInner::check_in_with_a_pixel_plane_layout`].
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
     pub(crate) fn check_in_with_a_pixel_plane_layout(
         &self,
         pixel_buffer: &PixelBuffer,
@@ -511,6 +511,18 @@ impl SurfaceStore {
                 height,
                 planes,
             )
+    }
+
+    /// See [`SurfaceStoreInner::check_in_a_d3d11_texture_another_program_shares`].
+    #[cfg(all(test, target_os = "windows"))]
+    pub(crate) fn check_in_a_d3d11_texture_another_program_shares(
+        &self,
+        texture_handle: std::os::windows::io::OwnedHandle,
+        extent: (u32, u32),
+        format: crate::core::rhi::TextureFormat,
+    ) -> Result<String> {
+        self.host_inner()
+            .check_in_a_d3d11_texture_another_program_shares(texture_handle, extent, format)
     }
 
     /// Release a checked-out surface by its surface_id.

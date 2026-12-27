@@ -195,6 +195,9 @@ impl AHelperDrawingAndFillingATensor {
 #[test]
 fn a_batch_writing_a_storage_buffer_another_process_may_import_waits_for_the_gpu() {
     let sandbox = a_gpu_sandbox();
+    if crate::core::test_support::skipped_for_want_of_memory_export(sandbox.host_inner()) {
+        return;
+    }
     let host_device = Arc::clone(&sandbox.host_inner().device().inner);
     let _picture = a_picture_no_other_process_reads(&sandbox, "picture-beside-a-filled-tensor");
     let helper = AHelperDrawingAndFillingATensor::acquiring(
