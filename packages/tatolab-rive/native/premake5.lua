@@ -16,6 +16,12 @@ dofile(rive_runtime_directory .. '/renderer/premake5_pls_renderer.lua')
 dofile(RIVE_RUNTIME_DIR .. '/premake5_v2.lua')
 dofile(RIVE_RUNTIME_DIR .. '/decoders/premake5_v2.lua')
 
+-- A compiler newer than the pinned revision knows warns of more than it does.
+for _, rive_project in ipairs({ 'rive', 'rive_pls_renderer' }) do
+    project(rive_project)
+    removefatalwarnings({ 'All' })
+end
+
 project('tatolab_rive_external_renderer_bridge')
 do
     dependson({ 'rive', 'rive_pls_renderer' })
