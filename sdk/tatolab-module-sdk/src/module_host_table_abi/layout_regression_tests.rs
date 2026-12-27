@@ -432,7 +432,17 @@ fn the_v1_19_table_appends_the_opaque_win32_handle_import_after_every_v1_18_fiel
         offset_of!(ModuleHostTable, surface_import_opaque_win32_handle),
         16 + 53 * POINTER
     );
-    assert_eq!(size_of::<ModuleHostTable>(), 16 + 54 * POINTER);
+}
+
+/// Minor 20 appends the import of a shared Direct3D 11 texture after the minor 19 import of
+/// memory behind an opaque Windows handle.
+#[test]
+fn the_v1_20_table_appends_the_d3d11_texture_import_after_every_v1_19_field() {
+    assert_eq!(
+        offset_of!(ModuleHostTable, surface_import_d3d11_texture),
+        16 + 54 * POINTER
+    );
+    assert_eq!(size_of::<ModuleHostTable>(), 16 + 55 * POINTER);
 }
 
 /// A payload descriptor lays out as the engine's 64-byte channel-sample
@@ -602,6 +612,30 @@ fn an_opaque_win32_handle_import_puts_its_handle_then_its_name_then_its_geometry
     assert_eq!(
         size_of::<ModuleHostTableOpaqueWin32HandleImport>(),
         after_the_name + 88
+    );
+}
+
+#[test]
+fn a_d3d11_texture_import_puts_its_handle_then_its_name_then_its_geometry() {
+    assert_eq!(
+        offset_of!(ModuleHostTableD3D11TextureImport, texture_handle),
+        0
+    );
+    assert_eq!(
+        offset_of!(ModuleHostTableD3D11TextureImport, pixel_format),
+        POINTER
+    );
+    assert_eq!(
+        offset_of!(ModuleHostTableD3D11TextureImport, width),
+        3 * POINTER
+    );
+    assert_eq!(
+        offset_of!(ModuleHostTableD3D11TextureImport, height),
+        3 * POINTER + 4
+    );
+    assert_eq!(
+        size_of::<ModuleHostTableD3D11TextureImport>(),
+        3 * POINTER + 8
     );
 }
 
