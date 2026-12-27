@@ -37,6 +37,12 @@ pub(crate) fn bash_for_a_staging_script() -> Result<Command> {
     Ok(Command::new(bash))
 }
 
+/// The Python that runs a staging script.
+pub(crate) fn python_for_a_staging_script() -> Command {
+    // Windows' own `python3` opens the Microsoft Store.
+    Command::new(if cfg!(windows) { "python" } else { "python3" })
+}
+
 /// What `command` prints, refused with what it says on standard error where it fails.
 #[cfg(windows)]
 pub(crate) fn standard_output_of(command: &mut Command) -> Result<String> {

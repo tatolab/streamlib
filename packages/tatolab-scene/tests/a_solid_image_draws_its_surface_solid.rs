@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use _native::scene_drawing::{MaterialInput, SceneDrawing};
+use _native::scene_drawing::{MaterialInput, OpacityMode, SceneDrawing};
 use _native::scene_stage::SceneStage;
 
 /// A triangle whose material reads its color and opacity from `image`, repeated as `wrap` says,
@@ -139,4 +139,18 @@ fn an_opacity_scaled_under_one_is_read_from_its_image() {
         drawing.materials[0].opacity,
         MaterialInput::Texture(_)
     ));
+}
+
+/// Fail-without-fix: a leaf's card reflects light where its image is transparent, a pale sheet.
+#[test]
+fn an_opacity_read_from_an_image_fades_all_the_light_where_no_mode_is_named() {
+    let folder = tempfile::tempdir().unwrap();
+    write_the_images(folder.path());
+    let mode_of = |image: &str| {
+        a_scene_reading_its_opacity_from(folder.path(), image, "repeat", 1.0).materials[0]
+            .opacity_mode
+    };
+
+    assert_eq!(mode_of("worn.png"), OpacityMode::Presence);
+    assert_eq!(mode_of("solid.png"), OpacityMode::Transparent);
 }

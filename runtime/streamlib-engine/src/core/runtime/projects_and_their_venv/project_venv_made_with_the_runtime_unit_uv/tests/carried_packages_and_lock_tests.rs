@@ -442,7 +442,7 @@ fn a_uv_finding_no_python_and_syncing_with(sync_body: &str) -> String {
     format!(
         "case \"$1 $2\" in\n\
          'python find') exit 2 ;;\n\
-         'python install') echo \"mirror=$UV_PYTHON_INSTALL_MIRROR downloads=$UV_PYTHON_DOWNLOADS_JSON_URL\" >> \"$(dirname \"$0\")/uv-environment\"; exit 0 ;;\n\
+         'python install') echo \"mirror=$UV_PYTHON_INSTALL_MIRROR downloads=$UV_PYTHON_DOWNLOADS_JSON_URL registry=$UV_PYTHON_INSTALL_REGISTRY\" >> \"$(dirname \"$0\")/uv-environment\"; exit 0 ;;\n\
          esac\n{sync_body}"
     )
 }
@@ -477,7 +477,7 @@ fn a_unit_carrying_wheels_and_python_installs_its_python_then_syncs_offline_from
             .unwrap()
             .trim(),
         format!(
-            "mirror=file://{} downloads={}",
+            "mirror=file://{} downloads={} registry=0",
             carried
                 .carried_python_downloads_directory
                 .as_ref()

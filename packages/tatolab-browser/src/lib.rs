@@ -8,8 +8,8 @@
 //! browser host, whose paints, audio and published objects this module's
 //! threads publish through the table with no Python attached.
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-compile_error!("tatolab-browser runs on Linux and macOS");
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+compile_error!("tatolab-browser runs on Linux, macOS and Windows");
 
 pub mod browser_host_tab_client;
 #[cfg(test)]
@@ -22,6 +22,7 @@ mod page_audio_silence_watch_tests;
 pub mod page_data_messages;
 pub mod page_input_messages;
 pub mod painted_page_image_frame;
+#[cfg(unix)]
 pub mod painted_textures_adopted_by_the_node;
 
 use std::sync::atomic::Ordering;

@@ -3,9 +3,9 @@
 
 """The Python probe nodes the live input tests set inputs on while their project plays."""
 
-import fcntl
 import json
 import os
+import sys
 from typing import Callable, Optional
 
 from tatolab.sdk import (
@@ -26,6 +26,21 @@ def report(marker_name: str, payload: "dict[str, object]") -> None:
     log.info(f"MARKER:{marker_name} {json.dumps(payload)}")
 
 
+def lock_whole_file_or_refuse(descriptor: int) -> None:
+    """Lock an open file until it is closed; `BlockingIOError` when another holder has it."""
+    if sys.platform == "win32":
+        import msvcrt
+
+        try:
+            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+        except PermissionError as held_elsewhere:
+            raise BlockingIOError(str(held_elsewhere)) from held_elsewhere
+        return
+    import fcntl
+
+    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 class StubExclusiveDevice:
     """An exclusive lock on the file the environment names, which one holder in any process
     may take at once; a second holder is refused, as a busy device refuses it."""
@@ -39,7 +54,7 @@ class StubExclusiveDevice:
             )
         self._descriptor = os.open(path, os.O_RDWR | os.O_CREAT)
         try:
-            fcntl.flock(self._descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_whole_file_or_refuse(self._descriptor)
         except BlockingIOError:
             os.close(self._descriptor)
             raise

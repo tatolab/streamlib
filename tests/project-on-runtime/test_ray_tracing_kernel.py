@@ -34,7 +34,7 @@ from runtime_process_under_test import RuntimeProcessUnderTest
 
 pytestmark = [
     pytest.mark.requires_gpu,
-    pytest.mark.linux_only_capability(reason="MoltenVK has no VK_KHR_ray_tracing_pipeline"),
+    pytest.mark.missing_on_macos_capability(reason="MoltenVK has no VK_KHR_ray_tracing_pipeline"),
 ]
 
 PROBE_PROJECTS = {
