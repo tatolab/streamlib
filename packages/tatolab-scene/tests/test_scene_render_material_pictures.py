@@ -14,7 +14,14 @@ from typing import Any
 
 import pytest
 import tatolab.scene.scene_render as scene_render_module
-from materialx_stand_ins import StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, ready_passes
+from materialx_stand_ins import (
+    StandInGpu,
+    StandInTextures,
+    a_scene_render_s_materials,
+    drawn_by,
+    ready_passes,
+    values_of_the_draw,
+)
 from scene_render_stand_ins import ValueInput, a_scene_render
 from tatolab.scene.preview_surface_materialx import fed_by_pictures, shape_of
 from tatolab.scene.scene_render_material_pictures import MOST_MATERIAL_PICTURES, MaterialPictures
@@ -168,7 +175,7 @@ def test_a_documents_image_input_reads_the_picture_in_the_shader_already_built(t
 
     def images_read() -> "list[int]":
         (drawn,) = drawn_by(materials, gpu, textures)
-        values = drawn.arguments["bindings"]["pixelCB"]
+        values = values_of_the_draw(drawn)
         return [
             struct.unpack_from("<i", values, members[f"parquet_{name}_file_image"].offset)[0] for name in ("color", "normal")
         ]
