@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import struct
 from collections import Counter
+from operator import is_
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -19,6 +20,7 @@ import pytest
 
 import tatolab.scene.scene_render_materialx as materialx_module
 from materialx_stand_ins import (
+    DRAW_ARGUMENTS,
     StandInGpu,
     StandInKernel,
     a_scene_render_s_materials,
@@ -27,6 +29,7 @@ from materialx_stand_ins import (
     is_matte,
     passes_until,
     ready_passes,
+    values_of_the_draw,
     view_from,
 )
 from tatolab.scene import _native, scene_render_surfaces
@@ -215,7 +218,7 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
     behind = {"behind_the_glass": "behind", "behind_the_glass_nearness": "nearness", "behind_the_glass_video": "shown behind"}
     assert set(coated_draw.arguments["bindings"]) == set(StandInKernel().binding_names) - set(behind)
     assert {name: glass_draw.arguments["bindings"].get(name) for name in behind} == behind, "the glass alone reads it"
-    coated_values = coated_draw.arguments["bindings"]["pixelCB"]
+    coated_values = values_of_the_draw(coated_draw)
     coated = rows["/Looks/Coated"]
     assert value_of(materials, coated, False, coated_values, "usd_preview_surface_useSpecularWorkflow") == (1,)
     assert value_of(materials, coated, False, coated_values, "usd_preview_surface_specularColor") == pytest.approx((0.9, 0.6, 0.2))
@@ -223,7 +226,7 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
     assert value_of(materials, coated, False, coated_values, "usd_preview_surface_clearcoatRoughness") == pytest.approx((0.1,))
     assert value_of(materials, coated, False, coated_values, "usd_preview_surface_ior") == pytest.approx((1.33,))
     assert value_of(materials, coated, False, coated_values, "usd_preview_surface_emissiveColor") == pytest.approx((0.2, 0.0, 0.0))
-    glass_values = glass_draw.arguments["bindings"]["pixelCB"]
+    glass_values = values_of_the_draw(glass_draw)
     glass = rows["/Looks/Glass"]
     assert value_of(materials, glass, True, glass_values, "usd_preview_surface_opacity") == pytest.approx((0.25,))
     assert value_of(materials, glass, True, glass_values, "usd_preview_surface_opacityMode") == (0,)
@@ -241,9 +244,9 @@ def test_an_edited_input_reaches_the_shader_s_values_without_another_shader(tmp_
     coated_draw, glass_draw = ready_passes(materials, gpu, textures)
 
     rows = {row["path"]: row for row in textures.preview_surface_materials}
-    coated_values = coated_draw.arguments["bindings"]["pixelCB"]
+    coated_values = values_of_the_draw(coated_draw)
     assert value_of(materials, rows["/Looks/Coated"], False, coated_values, "usd_preview_surface_roughness") == pytest.approx((0.9,))
-    glass_values = glass_draw.arguments["bindings"]["pixelCB"]
+    glass_values = values_of_the_draw(glass_draw)
     assert value_of(materials, rows["/Looks/Glass"], True, glass_values, "usd_preview_surface_opacity") == pytest.approx((0.6,))
     assert len(gpu.requests) == 2, "no shader is generated or built again"
     assert len(gpu.index_buffers) == 1, "the index buffer is kept"
@@ -328,7 +331,7 @@ def test_meshes_bound_to_no_material_are_drawn_in_their_own_color_through_the_sa
     assert drawn.arguments["index_count"] == 6, "one draw draws both"
     (request,) = gpu.requests
     assert "surface_tint" in request.arguments["fragment_source"]
-    assert struct.unpack_from("<i", drawn.arguments["bindings"]["pixelCB"], 0) == (-1,)
+    assert struct.unpack_from("<i", values_of_the_draw(drawn), 0) == (-1,)
 
 
 def test_surfaces_past_what_one_kernel_draws_in_a_batch_are_drawn_by_another(tmp_path: Path):
@@ -371,7 +374,7 @@ def test_an_input_reading_an_image_past_those_the_shaders_read_is_drawn_as_if_it
 
     (drawn,) = ready_passes(materials, gpu, drawing)
 
-    values = drawn.arguments["bindings"]["pixelCB"]
+    values = values_of_the_draw(drawn)
     assert value_of(materials, row, False, values, "usd_preview_surface_roughness") == pytest.approx((0.75,))
     assert warned == [f"Scene Render draws roughness of /Looks/Coated without its image, past the first {most}"]
 
@@ -463,9 +466,32 @@ def test_the_eye_s_position_is_written_into_the_values_each_frame_it_moves_and_n
 
     for step in range(5):
         opaque, *_over = drawn_by(materials, gpu, textures, view_from((float(step), 0.5, 5.0)))
-        values = opaque.arguments["bindings"]["pixelCB"]
+        values = values_of_the_draw(opaque)
         assert value_of(materials, rows["/Looks/Coated"], False, values, "u_viewPosition") == pytest.approx((float(step), 0.5, 5.0))
     assert len(materials.in_the_picture._values_of_draws) == 2, "one set of values for each draw, whatever the eye did"
+
+
+def test_a_pass_holds_from_frame_to_frame_until_something_it_draws_with_changes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    textures = the_surfaces(tmp_path).drawing_textures()
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, textures)
+
+    def drawn(eye: "tuple[float, float, float]" = (0.0, 0.5, 5.0)) -> "list[Any]":
+        return [each for each in drawn_by(materials, gpu, textures, view_from(eye)) if not copies_what_is_behind(each)]
+
+    first = drawn()
+    assert all(map(is_, first, drawn())), "nothing changed"
+    assert all(map(is_, first, drawn((1.0, 0.5, 5.0)))), "the eye moved, and what lies before what did not"
+
+    lent, other = object(), {**DRAW_ARGUMENTS["bindings"], "images": ["another image"]}
+    monkeypatch.setitem(DRAW_ARGUMENTS, "vertex_buffers", [lent])
+    moved = drawn()
+    assert all(each.arguments["vertex_buffers"] == [lent] for each in moved), "another vertex buffer"
+    monkeypatch.setitem(DRAW_ARGUMENTS, "bindings", other)
+    assert [each.arguments["bindings"]["images"] for each in drawn()] == [{0: "another image"}] * len(moved)
+    other["images"][0] = "written into the same list"
+    assert [each.arguments["bindings"]["images"] for each in drawn()] == [{0: "written into the same list"}] * len(moved)
 
 
 def test_the_project_s_own_shadows_reach_every_surface_s_shader_which_draws_as_before_until_built(tmp_path: Path):

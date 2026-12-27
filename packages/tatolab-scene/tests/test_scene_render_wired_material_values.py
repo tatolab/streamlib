@@ -11,9 +11,9 @@ import struct
 from typing import Any
 
 from tatolab.scene.materialx_shaders import PIXEL_UNIFORM_BUFFER
-from tatolab.scene.scene_render_frame_laid_out import ValuesAWireChanges, with_per_frame_uniforms
+from tatolab.scene.scene_render_frame_laid_out import ValuesAWireChanges, with_wired_values_per_frame
 from tatolab.scene.scene_render_frame_passes import FramePass
-from tatolab.scene.scene_render_frame_program import BytesSeenFromTheEye, PerFrame, PerFrameAt
+from tatolab.scene.scene_render_frame_program import PerFrame, PerFrameAt
 
 KERNEL = object()
 
@@ -21,9 +21,9 @@ KERNEL = object()
 def taken(wired: ValuesAWireChanges, roughness: float, eye_at_x: float = 0.0) -> Any:
     """The uniform buffer of a frame's one pass, holding `roughness` after the eye's position."""
     wired.begin_a_frame()
-    values = BytesSeenFromTheEye(struct.pack("<4f", eye_at_x, 0.0, 0.0, roughness), (0,))
-    (laid_out,) = with_per_frame_uniforms(
-        [FramePass("materialx", KERNEL, {"bindings": {PIXEL_UNIFORM_BUFFER: values}})], {}, wired
+    values = PerFrameAt(struct.pack("<4f", 0.0, 0.0, 0.0, roughness), PerFrame(struct.pack("<3f", eye_at_x, 0.0, 0.0)), (0,))
+    (laid_out,) = with_wired_values_per_frame(
+        [FramePass("materialx", KERNEL, {"bindings": {PIXEL_UNIFORM_BUFFER: values}})], wired
     )
     return laid_out.arguments["bindings"][PIXEL_UNIFORM_BUFFER]
 
