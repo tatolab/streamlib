@@ -411,6 +411,20 @@ def test_a_texture_read_is_the_drawing_s_image_through_its_scale_bias_and_wrap()
     assert member("geomprop_UV0_index", "i") == (0,)
 
 
+def test_an_srgb_color_s_scale_and_bias_are_of_its_linear_color():
+    scale, bias = [0.5, 0.25, 0.125, 1.0], [0.0, 0.5, 0.25, 0.0]
+    color = {"image": 7, "channel": "rgb", "scale": scale, "bias": bias, "srgb": True, "wrap": ("clamp", "mirror")}
+    shader = generated_preview_surface_shader((("diffuseColor", "rgb", True),), False)
+
+    held = values_of(shader, {"model": "UsdPreviewSurface", "inputs": {"diffuseColor": color}})
+
+    assert held["diffuseColor_scaled_in2"] == (0.5, 0.25, 0.125) and held["diffuseColor_biased_in2"] == (0.0, 0.5, 0.25)
+    assert not held.keys() & {"diffuseColor_texture_scale", "diffuseColor_texture_bias"}
+    entry = shader.pixel_source[shader.pixel_source.rindex("float3 diffuseColor_texture_rgb =") :]
+    steps = ("NG_srgb_texture_to_lin_rec709_color3(", " * diffuseColor_scaled_in2;", " + diffuseColor_biased_in2;")
+    assert sorted(steps, key=entry.index) == list(steps)
+
+
 def test_the_opaque_surfaces_are_drawn_before_and_the_see_through_ones_after_the_color_pass_s_second_part(tmp_path: Path):
     textures = the_surfaces(tmp_path).drawing_textures()
     gpu, materials = StandInGpu(), a_scene_render_s_materials()
