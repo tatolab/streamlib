@@ -283,7 +283,7 @@ fn an_identical_registration_keeps_its_kernel_id_and_a_different_one_gets_its_ow
     let second = register_graphics_kernel_or_panic(
         &sandbox,
         &registry,
-        register_from_slang("a", INVERT_SAMPLED_INPUT_FRAGMENT_SLANG),
+        register_from_slang("b", INVERT_SAMPLED_INPUT_FRAGMENT_SLANG),
     )
     .handle_id;
     assert_eq!(
@@ -291,12 +291,10 @@ fn an_identical_registration_keeps_its_kernel_id_and_a_different_one_gets_its_ow
         "an identical descriptor must produce the same kernel_id"
     );
 
-    let under_another_label = register_graphics_kernel_or_panic(
-        &sandbox,
-        &registry,
-        register_from_slang("b", INVERT_SAMPLED_INPUT_FRAGMENT_SLANG),
-    )
-    .handle_id;
+    let mut labeled_otherwise = register_from_slang("c", INVERT_SAMPLED_INPUT_FRAGMENT_SLANG);
+    labeled_otherwise.label.push_str(" 2");
+    let under_another_label =
+        register_graphics_kernel_or_panic(&sandbox, &registry, labeled_otherwise).handle_id;
     assert_ne!(
         first, under_another_label,
         "a second kernel of the same shaders draws as often again in a pass list"
@@ -305,7 +303,7 @@ fn an_identical_registration_keeps_its_kernel_id_and_a_different_one_gets_its_ow
     let other = register_graphics_kernel_or_panic(
         &sandbox,
         &registry,
-        register_from_slang("a", HALVE_SAMPLED_INPUT_FRAGMENT_SLANG),
+        register_from_slang("d", HALVE_SAMPLED_INPUT_FRAGMENT_SLANG),
     )
     .handle_id;
     assert_ne!(
