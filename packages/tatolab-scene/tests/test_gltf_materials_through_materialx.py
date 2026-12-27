@@ -252,7 +252,8 @@ def test_the_fragment_of_each_material_compiles(name: str, rows, tmp_path: Path)
 
     assert (BEHIND_THE_GLASS_BINDING in fragment) is row["glass"]
     if row["glass"]:
-        assert f"({SURFACE}_thickness > 0.0 ? {SURFACE}_ior : 1.0)" in fragment
+        bent = f"({SURFACE}_thickness > 0.0 ? {SURFACE}_ior : 1.0)"
+        assert f"{bent}, {SURFACE}_roughness, {SURFACE}_ior);" in fragment, "a sheet scatters light it does not bend"
     assert fragment.index("st_slopes = float4(ddx(") < fragment.rindex("discard_what_is_not_drawn(fragment);")
     (tmp_path / "fragment.slang").write_text(fragment)
     command = [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", "fragment.spv"]

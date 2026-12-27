@@ -78,7 +78,7 @@ float depth_behind_the_glass(float2 uv) {
     return below > 0.02 ? 1.0 / below : 0.0;
 }
 float video_behind_the_glass(float2 uv) { return 0.0; }
-float3 light_behind_the_glass(float2 uv, float3 way) { return float3(uv, 1.0); }
+float3 light_behind_the_glass(float2 uv, float3 way, float apart, float depth) { return float3(uv, 1.0); }
 float3 dome_through_the_glass(float3 way) { return float3(0.0, 0.0, 0.0); }
 THE_FUNCTION
 RWStructuredBuffer<float4> cases;
@@ -136,7 +136,9 @@ def test_the_glass_fragment_compiles_tinted_by_the_surface_s_base_color(shape, t
     fragment = preview_surface_fragment(generated_preview_surface_shader(shape, True), BINDINGS, True)
 
     base_color = "diffuseColor_biased_out" if shape else "usd_preview_surface_diffuseColor"
-    assert f"saturate(preview_surface_out.transparency), {base_color} * surface_tint, usd_preview_surface_ior);" in fragment
+    ior, roughness = "usd_preview_surface_ior", "usd_preview_surface_roughness"
+    drawn = f"saturate(preview_surface_out.transparency), {base_color} * surface_tint, {ior}, {roughness}, {ior});"
+    assert drawn in fragment
     slangc = shutil.which("slangc")
     if slangc is None:
         pytest.skip("slangc is not on PATH to compile the fragment with")

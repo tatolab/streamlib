@@ -12,7 +12,9 @@ glass, whose thickness is that of its mesh's box along its narrowest axis, or of
 it, and is bent again where
 it leaves, by a far side as curved as the near one: exact for a ball and for a flat pane. It is
 then followed through the picture drawn so far, by the depth of what the picture holds, to what it
-meets, or to the dome. A flat sheet has no thickness, and bends nothing.
+meets, or to the dome. A flat sheet has no thickness, and bends nothing. Rough glass scatters the
+light on its way, so what is behind it blurs, the farther from the glass the more: the picture is
+averaged there over the cone of ways the light comes from.
 
 Glass opaque enough for the picture's depth to be its own hides the depth of what is behind it there:
 that depth is drawn ahead of the picture's, without the glass, in the frames that hold such glass.
@@ -28,7 +30,7 @@ import re
 from typing import Any, NamedTuple
 
 from .materialx_shaders import MaterialXShaderNotGenerated
-from .scene_render_environment import SPECULAR_BINDING
+from .scene_render_environment import SPECULAR_BINDING, SPECULAR_LEVELS
 from .scene_render_frame_passes import (
     BEHIND_THE_GLASS,
     HDR_COLOR,
@@ -59,6 +61,11 @@ HALVINGS_BEHIND_THE_GLASS = 6
 #: How far behind what the picture holds a ray may be where it goes behind it and still meet it, as
 #: a share of the glass's own depth: a pixel of a floor seen edge on spans much depth.
 DEPTH_TAKEN_AS_MET = 0.03
+
+#: How many places on the picture the light scattered by rough glass is averaged from, and the
+#: widest it is averaged over, as a share of the picture's height.
+SCATTERED_LIGHT_TAPS = 32
+WIDEST_SCATTER = 0.15
 
 #: The opacity from which the depth pass draws a surface rather than what shows through it.
 DRAWN_AT_ITS_DEPTH = 0.5
@@ -91,8 +98,16 @@ float glass_thickness(VertexToFragment fragment) {{
     return extents.w * min(widths.x, min(widths.y, widths.z));
 }}
 
+// The roughness of the glass at the fragment, how far from the way the light comes straight along
+// it is scattered, as the tangent of the angle, and the pixel's own turn of the taps it is averaged
+// from: the top of `glass_shows` sets them.
+static float glass_roughness;
+static float glass_scatter;
+static float glass_turn;
+
 float3 dome_through_the_glass(float3 way) {{
-    return {SPECULAR_BINDING}.SampleLevel(way, 0.0).rgb * dome_radiance() + light_from_all_around();
+    float level = {SPECULAR_LEVELS - 1}.0 * glass_roughness * (2.0 - glass_roughness);
+    return {SPECULAR_BINDING}.SampleLevel(way, level).rgb * dome_radiance() + light_from_all_around();
 }}
 
 // The share of light a boundary between two clear materials reflects: `cosine` of the angle on
@@ -134,10 +149,38 @@ float video_behind_the_glass(float2 uv) {{
     return {BEHIND_THE_GLASS_VIDEO_BINDING}.Load(int3(pixel, 0)).r;
 }}
 
-// The picture's light at a place on it, over the dome's along `way` where the picture is not
-// covered: the tone map lays the dome there only once the glass is drawn.
-float3 light_behind_the_glass(float2 uv, float3 way) {{
+// The picture's light around a place on it, averaged over what rough glass at `depth` scatters
+// from a surface `apart` from it: a disc on the picture, of taps on a spiral, less what stands in
+// front of the glass.
+float4 light_scattered_from(float2 uv, float apart, float depth) {{
     float4 light = {BEHIND_THE_GLASS_BINDING}.SampleLevel(uv, 0.0);
+    float away = (view.flags & FLAG_ORTHOGRAPHIC) != 0u ? 1.0 : max(depth + apart, view.near);
+    float2 per_unit = 0.5 * float2(length(view.clip_column_0.xyz), length(view.clip_column_1.xyz)) / away;
+    float2 widest = glass_scatter * apart * per_unit;
+    widest *= min(1.0, {WIDEST_SCATTER} / max(widest.y, 1e-6));
+    uint width, height;
+    {BEHIND_THE_GLASS_BINDING}.GetDimensions(width, height);
+    if (widest.y * float(height) < 0.75) return light;
+    float4 sum = float4(0.0, 0.0, 0.0, 0.0);
+    float weights = 0.0;
+    for (uint tap = 0u; tap < {SCATTERED_LIGHT_TAPS}u; ++tap) {{
+        float out_to = sqrt((float(tap) + 0.5) / {SCATTERED_LIGHT_TAPS}.0);
+        float angle = float(tap) * 2.39996323 + glass_turn;
+        float2 at = saturate(uv + float2(cos(angle), sin(angle)) * out_to * widest);
+        float held = depth_behind_the_glass(at);
+        if (held > 0.0 && held < depth) continue;
+        float weight = exp(-2.0 * out_to * out_to);
+        sum += {BEHIND_THE_GLASS_BINDING}.SampleLevel(at, 0.0) * weight;
+        weights += weight;
+    }}
+    return weights > 0.0 ? sum / weights : light;
+}}
+
+// The picture's light at a place on it, `apart` from the glass at `depth`, over the dome's along
+// `way` where the picture is not covered: the tone map lays the dome there only once the glass is
+// drawn.
+float3 light_behind_the_glass(float2 uv, float3 way, float apart, float depth) {{
+    float4 light = light_scattered_from(uv, apart, depth);
     return light.rgb + (1.0 - saturate(light.a)) * dome_through_the_glass(way);
 }}
 
@@ -149,7 +192,7 @@ float3 light_met_behind_the_glass(float3 from, float3 way, float depth) {{
     float3 started = on_the_picture(from);
     if (started.z <= 0.0) return dome_through_the_glass(way);
     float held_at_start = depth_behind_the_glass(saturate(started.xy));
-    if (held_at_start > depth && started.z >= held_at_start) return light_behind_the_glass(saturate(started.xy), way);
+    if (held_at_start > depth && started.z >= held_at_start) return light_behind_the_glass(saturate(started.xy), way, 0.0, depth);
     float farthest = 4.0 * depth;
     float before = 0.0;
     bool was_behind = false;
@@ -181,7 +224,7 @@ float3 light_met_behind_the_glass(float3 from, float3 way, float depth) {{
             }}
             // Still well behind where it first is behind, the ray passed behind an edge of what
             // the picture holds, and goes on.
-            if (passed <= (far_end - near_end) + {DEPTH_TAKEN_AS_MET} * depth) return light_behind_the_glass(met, way);
+            if (passed <= (far_end - near_end) + {DEPTH_TAKEN_AS_MET} * depth) return light_behind_the_glass(met, way, far_end, depth);
         }}
         was_behind = is_behind;
         before = along;
@@ -189,7 +232,7 @@ float3 light_met_behind_the_glass(float3 from, float3 way, float depth) {{
     // Farther glass lights the picture there and is nowhere in its depth, as a video behind the
     // scene is, which is not the scene's light.
     bool is_the_scenes = depth_behind_the_glass(last_seen) > 0.0 || video_behind_the_glass(last_seen) <= 0.0;
-    return is_the_scenes ? light_behind_the_glass(last_seen, way) : dome_through_the_glass(way);
+    return is_the_scenes ? light_behind_the_glass(last_seen, way, before, depth) : dome_through_the_glass(way);
 }}
 
 // How far the ray from the eye, `toward` it, runs inside glass `thickness` thick and `curvature`
@@ -212,7 +255,11 @@ float3 light_through_the_glass(VertexToFragment fragment, float ior) {{
     float3 toward = towards_the_eye(fragment);
     float2 here = on_the_picture(fragment.world_position).xy;
     float thickness = glass_thickness(fragment);
-    if (thickness <= 0.0 || ior <= 1.0) return light_behind_the_glass(here, -toward);
+    if (thickness <= 0.0 || ior <= 1.0) {{
+        float held = depth_behind_the_glass(here);
+        float apart = held > 0.0 ? max(held - fragment.camera_depth, 0.0) : 0.0;
+        return light_behind_the_glass(here, -toward, apart, fragment.camera_depth);
+    }}
     float3 n = normalize(fragment.world_normal);
     n = dot(n, toward) < 0.0 ? -n : n;
     float3 inside, out_of;
@@ -231,8 +278,15 @@ float3 light_through_the_glass(VertexToFragment fragment, float ior) {{
 
 // What the fragment draws, light premultiplied by its coverage in alpha: `reflected`, the light
 // the surface itself sends, with `let_through` of the light behind it. Laid over it as a sheet,
-// `sheet` its coverage, in front of a camera card's or background's video.
-float4 glass_shows(VertexToFragment fragment, float3 reflected, float sheet, float3 let_through, float3 tint, float ior) {{
+// `sheet` its coverage, in front of a camera card's or background's video. The light is bent by
+// `ior` and scattered by `roughness`: one of GGX's facets, leaning by about its alpha, turns light
+// going out of glass of index `scattering_ior` by one less than that, and the two sides do so apart.
+float4 glass_shows(VertexToFragment fragment, float3 reflected, float sheet, float3 let_through, float3 tint, float ior,
+                   float roughness, float scattering_ior) {{
+    glass_roughness = saturate(roughness);
+    glass_scatter = 2.0 * 1.41421356 * abs(scattering_ior - 1.0) * glass_roughness * glass_roughness;
+    float2 pixel = fragment.clip_position.xy;
+    glass_turn = 6.2831853 * frac(52.9829189 * frac(dot(floor(pixel), float2(0.06711056, 0.00583715))));
     float video = {BEHIND_THE_GLASS_VIDEO_BINDING}.Load(int3(int2(fragment.clip_position.xy), 0)).r;
     float4 solid = float4(reflected + let_through * tint * light_through_the_glass(fragment, ior), 1.0);
     return lerp(solid, float4(reflected, sheet), saturate(video));
@@ -269,6 +323,8 @@ class _GlassOf(NamedTuple):
     tint: str
     #: The index of refraction the light is bent by, 1 where it is not bent.
     ior: str
+    #: The index of refraction a rough surface scatters the light by, bent or not.
+    scattering_ior: str = "{ior}"
 
 
 #: A Preview Surface tints the light passing through it by its base color, which MaterialX's
@@ -317,12 +373,12 @@ def showing_what_is_behind_it(source: str) -> str:
     if laid_over is None or source.count(_DROPS, entered) != 1:
         raise MaterialXShaderNotGenerated("the generated shader lays its surface over what is behind it otherwise")
     surface = laid_over.group(1)
-    lets_light_through, tint, ior = (said.format_map(given) for said in _GLASS_OF[called.group(1)])
+    lets_light_through, tint, ior, scattering_ior = (said.format_map(given) for said in _GLASS_OF[called.group(1)])
     source = (
         source[: laid_over.end()]
         + f"    if ({lets_light_through})\n"
         + f"        out1 = glass_shows(fragment, {surface}.color, outAlpha, saturate({surface}.transparency), "
-        + f"{tint}, {ior});\n"
+        + f"{tint}, {ior}, {given['roughness']}, {scattering_ior});\n"
         + source[laid_over.end() :]
     )
     curvature = (
