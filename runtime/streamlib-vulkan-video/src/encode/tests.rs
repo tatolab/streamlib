@@ -601,6 +601,31 @@ fn the_video_session_limit_passes_through_the_encoder_as_itself() {
 }
 
 #[test]
+fn a_picture_too_large_passes_through_the_encoder_as_itself() {
+    let refusal = super::session::encoder_session_creation_refusal(
+        crate::VideoError::CodedPictureLargerThanTheDeviceTakes {
+            codec_operation: vk::VideoCodecOperationFlagsKHR::ENCODE_H264,
+            coded_extent: vk::Extent2D {
+                width: 4480,
+                height: 1440,
+            },
+            largest_coded_extent: vk::Extent2D {
+                width: 4096,
+                height: 4096,
+            },
+            refusal: Box::new(crate::VideoError::Rhi("the driver's words".to_owned())),
+        },
+    );
+    assert!(
+        matches!(
+            refusal,
+            crate::VideoError::CodedPictureLargerThanTheDeviceTakes { .. }
+        ),
+        "{refusal:?}"
+    );
+}
+
+#[test]
 fn any_other_video_session_refusal_names_the_encoder_session() {
     let refusal = super::session::encoder_session_creation_refusal(crate::VideoError::Rhi(
         "video session 'encode/session': create_video_session_khr failed".to_owned(),
