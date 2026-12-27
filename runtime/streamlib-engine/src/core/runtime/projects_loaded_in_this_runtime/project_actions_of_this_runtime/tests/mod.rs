@@ -258,9 +258,11 @@ impl ProjectWithGraphDocuments {
     /// This project, given a venv whose interpreter answers the runtime's probe.
     fn given_a_venv(self) -> Self {
         owner_only_directory::create_an_owner_only_directory_and_its_missing_parents(
-            &self.path().join(".venv").join("bin"),
+            self.interpreter()
+                .parent()
+                .expect("the interpreter's directory"),
         )
-        .expect("the venv's bin directory");
+        .expect("the interpreter's directory is made");
         std::fs::write(self.path().join(".venv").join("pyvenv.cfg"), "")
             .expect("the venv's config");
         write_an_executable_script_from_a_child_process(
@@ -269,7 +271,7 @@ impl ProjectWithGraphDocuments {
         );
         crate::core::runtime::projects_and_their_venv::project_venv_made_with_the_runtime_unit_uv::record_the_venv_synced_with_what_the_project_holds_now(
             self.path(),
-            &PackagesTheRuntimeUnitCarries::default(),
+            &PackagesTheRuntimeUnitCarries::beside_the_lend(self.path()),
         )
         .expect("the venv's sync stamp");
         self
@@ -681,12 +683,24 @@ impl StubRuntimeUnitUv {
             .expect("the runtime is handed its uv");
     }
 
-    /// Each run, by its arguments.
+    /// Each run, by its arguments but the packages it leaves out, which are the PyTorch
+    /// build's of the machine the test runs on.
     fn runs(&self) -> Vec<String> {
         std::fs::read_to_string(&self.uv_runs)
             .unwrap_or_default()
             .lines()
-            .map(str::to_string)
+            .map(|run| {
+                let mut arguments = run.split(' ');
+                let mut kept = Vec::new();
+                while let Some(argument) = arguments.next() {
+                    if argument == "--no-install-package" {
+                        arguments.next();
+                    } else {
+                        kept.push(argument);
+                    }
+                }
+                kept.join(" ")
+            })
             .collect()
     }
 }
