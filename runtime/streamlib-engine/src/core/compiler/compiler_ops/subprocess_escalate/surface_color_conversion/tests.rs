@@ -23,7 +23,9 @@ use crate::core::rhi::{
     PixelFormat, PixelPlanesWithinOneAllocation, TextureDescriptor, TextureFormat, TextureUsages,
     VulkanLayout,
 };
-use crate::core::test_support::LiveSurfaceShareServiceForATest;
+use crate::core::test_support::{
+    LiveSurfaceShareServiceForATest, skipped_for_want_of_memory_export,
+};
 #[cfg(target_os = "linux")]
 use crate::core::test_support::rig_only_capability_skip::{
     RigOnlyCapability, skip_because_this_machine_lacks_naming_the_refusal,
@@ -91,7 +93,7 @@ fn nv12_bytes(allocation_byte_size: usize, luma_row_pitch: usize, chroma_offset:
     bytes
 }
 
-fn a_storage_texture(gpu: &GpuContext, width: u32, usage: TextureUsages) -> String {
+pub(super) fn a_storage_texture(gpu: &GpuContext, width: u32, usage: TextureUsages) -> String {
     let texture = gpu
         .device()
         .create_texture(
@@ -232,6 +234,9 @@ fn an_adopted_allocation_converts_through_the_padded_layout_its_registration_sta
     ) else {
         return;
     };
+    if skipped_for_want_of_memory_export(&gpu) {
+        return;
+    }
     let service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let luma_row_pitch = 2 * PIXEL_WIDTH as usize;
     let chroma_offset = luma_row_pitch * PIXEL_HEIGHT as usize + 64;
@@ -312,6 +317,9 @@ fn a_registration_whose_layout_runs_past_its_allocation_is_refused() {
     else {
         return;
     };
+    if skipped_for_want_of_memory_export(&gpu) {
+        return;
+    }
     let service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let (_, allocation) = gpu
         .acquire_pixel_buffer(PIXEL_WIDTH, PIXEL_HEIGHT / 2, PixelFormat::Rgba32)

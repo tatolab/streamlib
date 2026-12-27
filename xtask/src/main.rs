@@ -413,7 +413,7 @@ fn run_local_ci_gates(workspace_root: &Path) -> Result<()> {
                  cargo nextest run --locked --profile ci-the-validation-layer-reports-an-error $selection \
                  && python3 scripts/ci/check_hardware_test_skip_lines.py \
                  --skip-line-prefix 'hardware test skipped, needing ' \
-                 --skip-line-reasons 'Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device|timeline semaphore export|an async compute queue' \
+                 --skip-line-reasons 'Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device|timeline semaphore export|an async compute queue|memory export' \
                  --expected-device '' --synchronization-validation-is-on \
                  target/nextest/ci-synchronization-validation/junit.xml \
                  target/nextest/ci-the-validation-layer-reports-an-error/junit.xml",
@@ -648,6 +648,13 @@ enum Commands {
         macos_developer_id_application_identity: Option<String>,
     },
 
+    /// Build the Vulkan loader, unpack lavapipe, the software driver, and place
+    /// both in the runtime package's `_vulkan_driver/`, where `build-runtime`
+    /// takes them from and tests on a machine with no graphics driver find
+    /// them. See [`stage_windows_bundled_vulkan_driver`].
+    #[cfg(windows)]
+    StageWindowsBundledVulkanDriver,
+
     /// Download uv's release archive for this host at its pinned version,
     /// check its pinned sha256, and unpack `uv` into
     /// `target/runtime-unit-uv/`; `build-runtime` copies it into the unit's
@@ -840,6 +847,12 @@ fn main() -> Result<()> {
             ),
             macos_developer_id_application_identity.as_deref(),
         )?,
+        #[cfg(windows)]
+        Commands::StageWindowsBundledVulkanDriver => {
+            stage_windows_bundled_vulkan_driver::stage_the_windows_bundled_vulkan_driver(
+                &workspace_root()?,
+            )?;
+        }
         Commands::StageRuntimeUnitUv => {
             stage_runtime_unit_uv::stage_the_runtime_unit_uv(&workspace_root()?)?;
         }

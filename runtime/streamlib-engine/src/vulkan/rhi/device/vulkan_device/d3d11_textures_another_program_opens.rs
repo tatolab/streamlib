@@ -1,21 +1,23 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Direct3D 11 textures on the engine's graphics card, allocated for the image a window in another
-//! program opens: Chromium opens a shared Direct3D 11 texture and no Vulkan memory, and Vulkan can
-//! import such a texture but export none.
+//! Direct3D 11 textures on the engine's graphics card: those allocated for the image a window in
+//! another program opens, and those another program draws into and the engine reads. Chromium opens
+//! a shared Direct3D 11 texture and no Vulkan memory, and Vulkan can import such a texture but
+//! export none.
 
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia::vk::KhrExternalMemoryWin32ExtensionDeviceCommands as _;
-use windows::Win32::Foundation::{HMODULE, LUID};
+use windows::Win32::Foundation::{HANDLE, HMODULE, LUID};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-    D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE, D3D11_SDK_VERSION,
-    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice, ID3D11Device,
+    D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX,
+    D3D11_RESOURCE_MISC_SHARED_NTHANDLE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
+    D3D11_USAGE_DEFAULT, D3D11CreateDevice, ID3D11Device, ID3D11Device1, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
@@ -33,7 +35,7 @@ use crate::core::{Error, Result};
 
 /// The Direct3D 11 format of a shared texture holding `format`'s texels, `None` for one Chromium
 /// opens no shared texture in.
-fn dxgi_format_a_window_opens(format: TextureFormat) -> Option<DXGI_FORMAT> {
+fn dxgi_format_of_a_shared_texture(format: TextureFormat) -> Option<DXGI_FORMAT> {
     match format {
         TextureFormat::Rgba8Unorm => Some(DXGI_FORMAT_R8G8B8A8_UNORM),
         TextureFormat::Bgra8Unorm => Some(DXGI_FORMAT_B8G8R8A8_UNORM),
@@ -138,7 +140,7 @@ impl HostVulkanDevice {
         height: u32,
         format: TextureFormat,
     ) -> Result<OwnedHandle> {
-        let dxgi_format = dxgi_format_a_window_opens(format).ok_or_else(|| {
+        let dxgi_format = dxgi_format_of_a_shared_texture(format).ok_or_else(|| {
             Error::NotSupported(format!(
                 "a window opens no shared Direct3D 11 texture holding {}",
                 format.wire_name()
@@ -151,18 +153,80 @@ impl HostVulkanDevice {
                 self.device_name
             ))
         };
-        let mut d3d11_device = self.d3d11_device_allocating_shared_textures.lock();
+        shared_texture_handle(
+            &self.d3d11_device_shared_textures_are_reached_through()?,
+            width,
+            height,
+            dxgi_format,
+        )
+        .map_err(device_failed)
+    }
+
+    /// This device's own Direct3D 11 device, made at the first call and again once its graphics
+    /// card was removed or reset.
+    fn d3d11_device_shared_textures_are_reached_through(&self) -> Result<ID3D11Device> {
+        let mut d3d11_device = self.d3d11_device_shared_textures_are_reached_through.lock();
         if let Some(device) = d3d11_device.as_ref() {
             // SAFETY: a plain COM call.
-            if unsafe { device.GetDeviceRemovedReason() }.is_err() {
-                *d3d11_device = None;
+            if unsafe { device.GetDeviceRemovedReason() }.is_ok() {
+                return Ok(device.clone());
             }
         }
-        let device = match &mut *d3d11_device {
-            Some(device) => device,
-            not_yet_made => not_yet_made.insert(self.new_d3d11_device_on_its_graphics_card()?),
-        };
-        shared_texture_handle(device, width, height, dxgi_format).map_err(device_failed)
+        let device = self.new_d3d11_device_on_its_graphics_card()?;
+        *d3d11_device = Some(device.clone());
+        Ok(device)
+    }
+
+    /// Refuse the shared texture `texture_handle` names unless it opens on this device's graphics
+    /// card and is `width` by `height` of `format`, with one mip level, one array layer, one sample
+    /// and no keyed mutex: Vulkan is told a texture's shape and never checks it.
+    pub(crate) fn refuse_a_d3d11_texture_that_is_not(
+        &self,
+        texture_handle: &OwnedHandle,
+        (width, height): (u32, u32),
+        format: TextureFormat,
+    ) -> Result<()> {
+        let device = self.d3d11_device_shared_textures_are_reached_through()?;
+        let mut description = D3D11_TEXTURE2D_DESC::default();
+        // SAFETY: the handle is live, and the description outlives the call that fills it.
+        unsafe {
+            device
+                .cast::<ID3D11Device1>()
+                .and_then(|device| {
+                    device.OpenSharedResource1::<ID3D11Texture2D>(HANDLE(
+                        texture_handle.as_raw_handle(),
+                    ))
+                })
+                .map_err(|failure| {
+                    Error::GpuError(format!(
+                        "{} opens no Direct3D 11 texture by the handle: {failure}",
+                        self.device_name
+                    ))
+                })?
+                .GetDesc(&mut description);
+        }
+        let has_a_keyed_mutex =
+            description.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX.0.cast_unsigned() != 0;
+        if (description.Width, description.Height) == (width, height)
+            && Some(description.Format) == dxgi_format_of_a_shared_texture(format)
+            && (description.MipLevels, description.ArraySize) == (1, 1)
+            && description.SampleDesc.Count == 1
+            && !has_a_keyed_mutex
+        {
+            return Ok(());
+        }
+        Err(Error::Configuration(format!(
+            "a shared Direct3D 11 texture was stated as {width}x{height} {}, and it is {}x{} of \
+             DXGI format {} with {} mip levels, {} array layers, {} samples and {} keyed mutex",
+            format.wire_name(),
+            description.Width,
+            description.Height,
+            description.Format.0,
+            description.MipLevels,
+            description.ArraySize,
+            description.SampleDesc.Count,
+            if has_a_keyed_mutex { "a" } else { "no" },
+        )))
     }
 
     /// Import the memory of the Direct3D 11 texture `texture_handle` names, dedicated to `image`,

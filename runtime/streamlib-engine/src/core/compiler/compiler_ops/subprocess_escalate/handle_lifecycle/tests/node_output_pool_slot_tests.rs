@@ -361,11 +361,12 @@ fn a_reused_node_output_slot_skips_the_escalate_gate_and_growth_enters_it() {
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
     use crate::core::rhi::pool_slot_key_of_surface_id;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);
@@ -502,14 +503,15 @@ fn a_size_change_frees_the_old_sizes_slots_once_nothing_holds_them() {
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
 
     // Deeper than one release's scan of the shared pool observes, so the
     // flag alone frees only some of them and the sweep has to free the rest.
     const ROTATION_DEPTH: u32 = 16;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);
@@ -563,11 +565,12 @@ fn a_resolved_texture_registration_holds_its_node_output_slot_until_dropped() {
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
     use crate::core::rhi::pool_slot_key_of_surface_id;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);
@@ -622,10 +625,11 @@ fn a_frame_held_across_its_producers_teardown_resolves_until_its_reader_lets_go(
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);
@@ -683,10 +687,11 @@ fn a_frame_held_across_its_producers_teardown_is_released_as_its_project_stops()
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);
@@ -733,11 +738,12 @@ fn a_claim_holds_its_node_output_frame_until_dropped_and_a_retired_frame_is_refu
     use uuid::Uuid;
 
     use super::super::release_everything_a_torn_down_helper_held;
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
     use crate::core::rhi::pool_slot_key_of_surface_id;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);
@@ -796,11 +802,12 @@ fn a_slot_allocated_across_the_helpers_teardown_is_handed_back_for_release() {
     use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::{
         EscalateRequest, EscalateResponse,
     };
-    use crate::core::context::{GpuContext, GpuContextLimitedAccess};
+    use crate::core::context::GpuContextLimitedAccess;
     use crate::core::rhi::TextureFormat;
 
-    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
-        println!("no GPU device — skipping");
+    let Some(gpu) =
+        crate::core::test_support::gpu_exporting_memory_or_skip("a node output pool slot")
+    else {
         return;
     };
     let sandbox = GpuContextLimitedAccess::new(gpu);
