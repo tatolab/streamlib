@@ -38,3 +38,17 @@ fn a_link_is_told_apart_and_removed_once_the_directory_it_stood_for_is_gone() {
     remove_a_directory_link(&link).unwrap();
     assert!(link.symlink_metadata().is_err());
 }
+
+#[cfg(windows)]
+#[test]
+fn a_drive_with_no_junctions_is_refused_naming_the_drive_format_a_project_needs() {
+    let link = Path::new(r"D:\show\imports\core-nodes");
+
+    let refusal = the_refusal_in_a_persons_words(io::Error::from_raw_os_error(1), link);
+    assert_eq!(refusal.kind(), io::ErrorKind::Unsupported);
+    assert!(refusal.to_string().contains("NTFS"), "{refusal}");
+    assert!(refusal.to_string().contains(r"D:\show"), "{refusal}");
+
+    let another = the_refusal_in_a_persons_words(io::Error::from_raw_os_error(5), link);
+    assert_eq!(another.raw_os_error(), Some(5));
+}
