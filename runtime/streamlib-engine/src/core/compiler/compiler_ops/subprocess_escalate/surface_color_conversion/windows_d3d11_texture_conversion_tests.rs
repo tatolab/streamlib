@@ -78,6 +78,16 @@ fn each_picture_another_program_draws_into_its_shared_texture_converts_texel_for
                 registered_as,
             )
             .expect("the service adopts the shared texture");
+        let (_imported, layout) = gpu
+            .surface_store()
+            .expect("the service's store is installed")
+            .lookup_texture(&source_id)
+            .expect("the shared texture imports");
+        assert_eq!(
+            layout,
+            streamlib_consumer_rhi::VulkanLayout::GENERAL,
+            "an undefined layout lets the driver discard what the program drew"
+        );
         let destination_id = a_storage_texture(&gpu, PIXEL_WIDTH, storage_and_copy_usage());
         let registry = EscalateHandleRegistry::new();
 
