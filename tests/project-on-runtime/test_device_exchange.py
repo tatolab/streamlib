@@ -609,7 +609,8 @@ def test_each_raw_handle_flavor_refuses_by_name_off_its_platform(start_tatolabd_
         refusal = observation["export_iosurface"]
         assert refusal is not None, "export_iosurface exported off macOS"
         assert "export_iosurface is macOS-only" in refusal, refusal
-        assert "export_dma_buf" in refusal and "export_opaque_fd" in refusal, refusal
+        if sys.platform == "linux":
+            assert "export_dma_buf" in refusal and "export_opaque_fd" in refusal, refusal
 
 
 # ---------------------------------------------------------------------------

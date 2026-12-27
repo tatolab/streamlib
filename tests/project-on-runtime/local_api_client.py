@@ -4,8 +4,8 @@
 """A client of the machine's runtime's local API, from the suite venv alone.
 
 Nothing here imports `tatolab.runtime`: `/health` and the JSON-RPC route
-`/control` are reached with the standard library over the Unix socket, and MCP
-is the official MCP Python SDK's streamable-HTTP client over the same socket.
+`/control` are plain HTTP over the local API's socket — a named pipe on Windows — and
+MCP is the official MCP Python SDK's streamable-HTTP client over the same one.
 One runtime holds every project open in it, so a call or wait about one
 project's graph names that project by its id; `graph` without one answers
 `{"machine", "projects": [...]}`. An open project's graph places each of its comps
@@ -17,11 +17,10 @@ nodes carry their state at `components["state"]`, its links at `state`.
 from __future__ import annotations
 
 import asyncio
-import http.client
 import json
-import socket
 import time
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -31,8 +30,12 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import TextContent
 
-#: The MCP endpoint; it fills `Host`, and the socket path is the address.
-LOCAL_API_MCP_URL = "http://localhost/mcp"
+from platform_the_suite_runs_on import http_transport_over_the_local_api
+
+#: Fills `Host`; the socket path is the address.
+LOCAL_API_BASE_URL = "http://localhost"
+
+LOCAL_API_MCP_URL = f"{LOCAL_API_BASE_URL}/mcp"
 
 LOCAL_API_REQUEST_TIMEOUT_SECONDS = 30.0
 EVERY_NODE_RUNNING_TIMEOUT_SECONDS = 90.0
@@ -73,6 +76,12 @@ def call_operation_tool_call(
     return CALL_OPERATION_TOOL_NAME, {"operation": operation_name, "params": params or {}}
 
 
+def run_to_completion(work: "Coroutine[Any, Any, Any]") -> Any:
+    """What `work` answers, run on a thread of its own, so a test's own event loop may call this."""
+    with ThreadPoolExecutor(max_workers=1) as thread_of_its_own:
+        return thread_of_its_own.submit(asyncio.run, work).result()
+
+
 class LocalApiRefusedTheRequest(Exception):
     """A local API route answered with a status other than 200."""
 
@@ -97,61 +106,51 @@ def mcp_error_raised_in(raised: BaseException) -> MCPError:
     raise AssertionError(f"no protocol error in {raised!r}")
 
 
-class _HttpConnectionOverUnixSocket(http.client.HTTPConnection):
-    def __init__(self, local_api_socket_path: Path, timeout: float) -> None:
-        super().__init__("localhost", timeout=timeout)
-        self._local_api_socket_path = local_api_socket_path
-
-    def connect(self) -> None:
-        unix_socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        unix_socket.settimeout(self.timeout)
-        unix_socket.connect(str(self._local_api_socket_path))
-        self.sock = unix_socket
-
-
 class LocalApiClient:
-    """The machine's runtime's local API, reached at its Unix socket."""
+    """The machine's runtime's local API, reached at its socket."""
 
     def __init__(self, local_api_socket_path: Path) -> None:
         self.local_api_socket_path = Path(local_api_socket_path)
 
+    def _http_request(
+        self, method: str, route: str, *, json_body: "dict[str, Any] | None" = None
+    ) -> httpx2.Response:
+        """One request on a connection of its own; a runtime that is not there raises
+        `ConnectionError`."""
+
+        async def requested() -> httpx2.Response:
+            async with httpx2.AsyncClient(
+                transport=http_transport_over_the_local_api(self.local_api_socket_path),
+                base_url=LOCAL_API_BASE_URL,
+                timeout=LOCAL_API_REQUEST_TIMEOUT_SECONDS,
+            ) as http_client:
+                return await http_client.request(method, route, json=json_body)
+
+        try:
+            return run_to_completion(requested())
+        except httpx2.TransportError as failure:
+            raise ConnectionError(
+                f"{method} {route} at {self.local_api_socket_path} failed: {failure!r}"
+            ) from failure
+
     def get_text(self, route: str) -> str:
         """GET `route` and return its body as text; any status but 200 raises."""
-        connection = _HttpConnectionOverUnixSocket(
-            self.local_api_socket_path, LOCAL_API_REQUEST_TIMEOUT_SECONDS
-        )
-        try:
-            connection.request("GET", route)
-            response = connection.getresponse()
-            body = response.read().decode(errors="replace")
-        finally:
-            connection.close()
-        if response.status != 200:
-            raise LocalApiRefusedTheRequest(f"GET {route} answered {response.status}: {body}")
-        return body
+        response = self._http_request("GET", route)
+        if response.status_code != 200:
+            raise LocalApiRefusedTheRequest(
+                f"GET {route} answered {response.status_code}: {response.text}"
+            )
+        return response.text
 
     def control_call(self, method: str, params: "dict[str, Any] | None" = None) -> Any:
         """One JSON-RPC call on `POST /control`; its result, and a JSON-RPC error raises."""
-        connection = _HttpConnectionOverUnixSocket(
-            self.local_api_socket_path, LOCAL_API_REQUEST_TIMEOUT_SECONDS
-        )
         request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
-        try:
-            connection.request(
-                "POST",
-                CONTROL_JSON_RPC_ROUTE,
-                body=json.dumps(request),
-                headers={"Content-Type": "application/json"},
-            )
-            response = connection.getresponse()
-            body = response.read().decode(errors="replace")
-        finally:
-            connection.close()
-        if response.status != 200:
+        response = self._http_request("POST", CONTROL_JSON_RPC_ROUTE, json_body=request)
+        if response.status_code != 200:
             raise LocalApiRefusedTheRequest(
-                f"POST {CONTROL_JSON_RPC_ROUTE} answered {response.status}: {body}"
+                f"POST {CONTROL_JSON_RPC_ROUTE} answered {response.status_code}: {response.text}"
             )
-        answered = json.loads(body)
+        answered = response.json()
         if "error" in answered:
             raise LocalApiRefusedTheCall(method, answered["error"])
         return answered["result"]
@@ -221,14 +220,14 @@ class LocalApiClient:
 
         async def connected_operation() -> McpAnswer:
             async with httpx2.AsyncClient(
-                transport=httpx2.AsyncHTTPTransport(uds=str(self.local_api_socket_path)),
+                transport=http_transport_over_the_local_api(self.local_api_socket_path),
                 timeout=timeout,
             ) as http_client, Client(
                 streamable_http_client(LOCAL_API_MCP_URL, http_client=http_client), mode=mode
             ) as client:
                 return await operation(client)
 
-        return asyncio.run(connected_operation())
+        return run_to_completion(connected_operation())
 
     def call_tool(
         self,
