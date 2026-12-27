@@ -62,6 +62,15 @@ def test_the_boxes_stand_in_front_of_the_camera_wherever_it_stands():
     assert boxes.positions[0].tolist() == pytest.approx([-5, 6, 7])
 
 
+def test_a_camera_rolled_on_its_side_lays_the_boxes_on_theirs():
+    rolled = Transform.from_parts([0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+    upright = boxes_in_the_scene([CAR], PictureView(WIDTH / HEIGHT, FIELD_OF_VIEW), HEIGHT, 10, 2)
+
+    boxes = boxes_in_the_scene([CAR], PictureView(WIDTH / HEIGHT, FIELD_OF_VIEW, rolled), HEIGHT, 10, 2)
+
+    assert boxes.sizes[0] == pytest.approx(upright.sizes[0][[1, 0, 2]])
+
+
 def test_a_camera_that_stretches_stretches_the_boxes_with_their_places():
     stretched = Transform.from_parts([2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 4, 0, 0, 0, 0, 1])
     plain = boxes_in_the_scene([CAR], PictureView(WIDTH / HEIGHT, FIELD_OF_VIEW), HEIGHT, 10, 2)
