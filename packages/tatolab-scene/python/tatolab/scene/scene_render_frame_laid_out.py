@@ -238,10 +238,12 @@ def with_wired_values_per_frame(passes: "list[FramePass]", wired: ValuesAWireCha
     taking it whole per frame instead where `wired` finds its other values change from frame to
     frame too. Every other pass is handed on as it is."""
     laid_out = []
+    # By the values several passes take, the one value they take per frame.
+    written: "dict[int, PerFrame]" = {}
     for place, each in enumerate(passes):
         values = each.arguments["bindings"].get(PIXEL_UNIFORM_BUFFER)
         if isinstance(values, PerFrameAt) and wired.changes((place, id(each.kernel)), values.data):
-            bindings = {**each.arguments["bindings"], PIXEL_UNIFORM_BUFFER: PerFrame(values.written())}
+            bindings = {**each.arguments["bindings"], PIXEL_UNIFORM_BUFFER: written.setdefault(id(values), PerFrame(values.written()))}
             each = FramePass(each.name, each.kernel, {**each.arguments, "bindings": bindings}, each.enabled_by)
         laid_out.append(each)
     return laid_out
@@ -265,14 +267,16 @@ def editor_view_light_passes(
     copies, surfaces = parts.copies, parts.materialx.in_the_editor_view
     parts.materialx.plan(gpu, surfaces, textures, view, copies.of_each_object)
     nothing_reflected = parts.reflections.binding(gpu)
+    drawn = surfaces.passes(
+        gpu, draw_arguments, targets, extent, constants[0],
+        {**lit_by, **parts.occlusion.binding(gpu, False), **nothing_reflected, **parts.bounced.binding(gpu)}, view[1],
+        copies.of_each_object, nothing_reflected[SCENE_REFLECTIONS_NEARNESS_BINDING],
+        cards_laid_over(color_kernel, targets, extent, constants[1], draw_arguments),
+    )
     return [
         *copies.with_the_copies(color_pass(color_kernel, targets, extent, constants[0], draw_arguments)),
-        *surfaces.passes(
-            gpu, draw_arguments, targets, extent, constants[0],
-            {**lit_by, **parts.occlusion.binding(gpu, False), **nothing_reflected, **parts.bounced.binding(gpu)}, view[1],
-            copies.of_each_object, nothing_reflected[SCENE_REFLECTIONS_NEARNESS_BINDING],
-            cards_laid_over(color_kernel, targets, extent, constants[1], draw_arguments),
-        ),
+        # A pass list runs every pass it holds.
+        *(each for each in drawn if each.enabled_by is None or surfaces.enabled[each.enabled_by]),
     ]
 
 
@@ -434,6 +438,7 @@ def lay_out_the_frame(
             Shadows.FLAG: parts.shadows.stale,
             SceneReflections.FLAG: traced,
             BouncedLight.FLAG: bounced,
+            **surfaces.enabled,
             **frame.card_landing.enabled,
         },
         imported={**frame.card_landing.imported, **frame.face_points_imported},
