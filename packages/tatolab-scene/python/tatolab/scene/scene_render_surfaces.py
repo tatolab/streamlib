@@ -294,7 +294,7 @@ class Surfaces:
 
     def _arguments_of_the_kernel(self, kind: SurfaceKind, number: int) -> "dict[str, Any]":
         """What kernel `number` of `kind` is built with beside its fragment stage: its label tells it
-        from the others of its kind, which the engine would hand back as one."""
+        from the others of its kind: the engine hands kernels of one label and shader back as one."""
         shader = self.shader(kind)
         # The engine refuses a sampler for a binding the shader does not read.
         unread = {
