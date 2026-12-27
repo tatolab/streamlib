@@ -79,7 +79,7 @@ RWStructuredBuffer<float4> results;
 void evaluate(uint3 id : SV_DispatchThreadID) {
     for (int corner = 0; corner < THE_COUNT; corner++) {
         float3 along;
-        float height = height_of(CORNERS[corner].x, 0, CORNERS[corner].y, PLACES[corner], along);
+        float height = height_of(records, CORNERS[corner].x, 0, CORNERS[corner].y, PLACES[corner], along);
         results[corner] = float4(normalize(along), height);
     }
 }
@@ -116,7 +116,7 @@ def moved(drawing: "_native.DrawingTextures", folder: Path) -> "list[tuple[float
     corners = numpy.frombuffer(drawing.vertices, "<f4").reshape(-1, layout.FLOATS_PER_CORNER)
     material_end = drawing.first_material_texel + layout.TEXELS_PER_MATERIAL
     texels = numpy.frombuffer(drawing.records, "<f4").reshape(-1, 4)[:material_end]
-    source = HARNESS.replace("THE_DISPLACEMENT", DISPLACEMENT_SLANG)
+    source = HARNESS.replace("THE_DISPLACEMENT", DISPLACEMENT_SLANG.replace("Sampler2D held", "Records held"))
     for name, value in {
         "THE_TEXEL_COUNT": str(material_end),
         "THE_TEXELS_PER_MATERIAL": f"{layout.TEXELS_PER_MATERIAL}u",
