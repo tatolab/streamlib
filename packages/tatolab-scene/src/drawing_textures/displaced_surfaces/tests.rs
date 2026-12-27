@@ -245,6 +245,49 @@ fn a_seam_whose_sides_read_other_parts_of_the_map_stays_where_it_is() {
 }
 
 #[test]
+fn a_seam_whose_sides_are_divided_unalike_stays_where_it_is_all_along() {
+    let at = |x: f32, y: f32, read_at: [f32; 2]| ([x, y, 0.0], read_at);
+    // The right side reads half as much of the map along the edge they share, from the same start.
+    let mesh = a_mesh(&[
+        [
+            at(0.0, 0.0, [0.0, 0.0]),
+            at(1.0, 0.0, [1.0, 0.0]),
+            at(1.0, 1.0, [1.0, 1.0]),
+        ],
+        [
+            at(1.0, 0.0, [1.0, 0.0]),
+            at(2.0, 0.0, [1.5, 0.0]),
+            at(1.0, 1.0, [1.0, 0.5]),
+        ],
+    ]);
+
+    let divided = divided_corners(&mesh, &divided_as(2.0, 8.0));
+
+    let mut on_the_seam = 0;
+    for (position, &moved) in divided.positions.iter().zip(&divided.moved_along) {
+        if position[0] == 1.0 {
+            on_the_seam += 1;
+            assert_eq!(moved, 0, "{position:?}");
+        }
+    }
+    assert!(on_the_seam > 0);
+    assert!(divided.moved_along.iter().any(|&moved| moved != 0));
+}
+
+#[test]
+fn a_mesh_laid_out_twice_counts_twice_against_what_heights_may_add() {
+    let mut drawing = displaced(a_wall(), 8192, 0.05);
+    drawing.meshes[0].double_sided = true;
+    drawing.materials[0].opacity = MaterialInput::Value(0.5);
+
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+
+    let triangles = textures.corner_count / 3;
+    assert!(!textures.see_through.is_empty());
+    assert!(triangles <= MOST_DISPLACED_TRIANGLES, "{triangles}");
+}
+
+#[test]
 fn a_direction_is_packed_into_what_a_float_holds_exactly() {
     assert_eq!(packed_direction([0.0; 3]), 0);
     for direction in [
