@@ -3,6 +3,8 @@
 
 //! What a pass is refused for as it is pushed, before anything records it.
 
+use std::collections::HashMap;
+
 use super::{
     AccessUsage, ClearValue, DeclaredResource, DeclaredResourceKind, HistoryView,
     KernelBindingKind, LoadOp, PassDeclaration, PassDeclarationRefused, PassKind, PassNamed,
@@ -381,7 +383,7 @@ pub(super) fn resource_named(resources: &ResourceTable, resource: super::Resourc
 }
 
 /// A place in a pass that holds one resource.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum PassSlot {
     KernelBindingElement { binding: u32, element: u32 },
     ColorTarget { location: u32 },
@@ -435,14 +437,12 @@ fn refuse_one_slot_named_twice(
     named: &PassNamed,
     pass: &PassDeclaration,
 ) -> Result<(), PassDeclarationRefused> {
+    let mut filled_by_access = HashMap::with_capacity(pass.accesses.len());
     for (second_index, second) in pass.accesses.iter().enumerate() {
         let Some(slot) = PassSlot::filled_by(second.usage) else {
             continue;
         };
-        for (first_index, first) in pass.accesses[..second_index].iter().enumerate() {
-            if PassSlot::filled_by(first.usage) != Some(slot) {
-                continue;
-            }
+        if let Some(first_index) = filled_by_access.insert(slot, second_index) {
             return Err(PassDeclarationRefused::OneSlotNamedTwice {
                 pass: named.clone(),
                 slot: slot.name(),
@@ -461,50 +461,61 @@ fn refuse_one_slot_named_twice(
 /// bindings of one subresource are one storage access: each reaches it in the
 /// one layout every storage binding takes, and the shader orders its own loads
 /// and stores across the bindings as it does across its invocations.
+///
+/// A read is compared only with the writes before it: a draw reads hundreds of
+/// textures and writes a few targets, each frame it runs.
 fn refuse_one_subresource_read_and_written(
     resources: &ResourceTable,
     named: &PassNamed,
     pass: &PassDeclaration,
 ) -> Result<(), PassDeclarationRefused> {
-    for (second_index, second) in pass.accesses.iter().enumerate() {
-        for (first_index, first) in pass.accesses[..second_index].iter().enumerate() {
-            let one_subresource = first.resource == second.resource
-                && first.history == second.history
-                && first.subresources.overlaps(&second.subresources);
-            if !one_subresource
-                || (first.usage.is_a_storage_binding() && second.usage.is_a_storage_binding())
-            {
-                continue;
-            }
-            let (first_writes, second_writes) = (
-                first.usage.writes_or_is_attachment(),
-                second.usage.writes_or_is_attachment(),
-            );
-            let subresources = format!("{}", overlap_of(&first.subresources, &second.subresources));
-            let resource = resource_named(resources, first.resource);
-            if first_writes && second_writes {
+    let refuse_the_overlap = |first_index: usize, second_index: usize| {
+        let (first, second) = (&pass.accesses[first_index], &pass.accesses[second_index]);
+        let one_subresource = first.resource == second.resource
+            && first.history == second.history
+            && first.subresources.overlaps(&second.subresources);
+        if !one_subresource
+            || (first.usage.is_a_storage_binding() && second.usage.is_a_storage_binding())
+        {
+            return Ok(());
+        }
+        let pass = named.clone();
+        let subresources = overlap_of(&first.subresources, &second.subresources).to_string();
+        let resource = resource_named(resources, first.resource);
+        let (reading, writing) = match (
+            first.usage.writes_or_is_attachment(),
+            second.usage.writes_or_is_attachment(),
+        ) {
+            (true, true) => {
                 return Err(PassDeclarationRefused::TwoWritesOfOneSubresource {
-                    pass: named.clone(),
+                    pass,
                     resource,
                     subresources,
                     first: first_index,
                     second: second_index,
                 });
             }
-            if first_writes || second_writes {
-                let (reading, writing) = if first_writes {
-                    (second_index, first_index)
-                } else {
-                    (first_index, second_index)
-                };
-                return Err(PassDeclarationRefused::ReadAndWriteOfOneSubresource {
-                    pass: named.clone(),
-                    resource,
-                    subresources,
-                    reading,
-                    writing,
-                });
-            }
+            (true, false) => (second_index, first_index),
+            (false, true) => (first_index, second_index),
+            (false, false) => return Ok(()),
+        };
+        Err(PassDeclarationRefused::ReadAndWriteOfOneSubresource {
+            pass,
+            resource,
+            subresources,
+            reading,
+            writing,
+        })
+    };
+    let mut writes_before = Vec::new();
+    for (index, access) in pass.accesses.iter().enumerate() {
+        if access.usage.writes_or_is_attachment() {
+            (0..index).try_for_each(|before| refuse_the_overlap(before, index))?;
+            writes_before.push(index);
+        } else {
+            writes_before
+                .iter()
+                .try_for_each(|&before| refuse_the_overlap(before, index))?;
         }
     }
     Ok(())
