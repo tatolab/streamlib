@@ -5,7 +5,8 @@
 //! along the light's +X and +Y in the stage's space; one that normalizes its power holds its
 //! intensity over its area; and a rect light's image is read into the images, its record naming
 //! it by its index, or named with why where it cannot be read. A sphere light's record holds how much it
-//! shines in each direction, as USD and Cycles light it.
+//! shines in each direction, and a distant light's what a surface facing it is lit by, as USD and
+//! Cycles light it.
 
 use std::io::Cursor;
 use std::path::Path;
@@ -175,6 +176,38 @@ fn a_sphere_light_shines_its_radiance_times_its_disk_or_a_quarter_of_its_intensi
         "{intensities:?}"
     );
     assert_eq!(intensities[1..], [7.5, 7.5]);
+}
+
+#[test]
+fn a_distant_light_shines_its_radiance_over_the_disk_it_is_seen_as_or_its_intensity_normalized() {
+    let folder = tempfile::tempdir().unwrap();
+    let drawing = drawing_of(
+        folder.path(),
+        "    def DistantLight \"Sky\"\n    {\n        float inputs:angle = 20\n        \
+         float inputs:intensity = 256\n    }\n    \
+         def DistantLight \"Sun\"\n    {\n        float inputs:intensity = 50000\n    }\n    \
+         def DistantLight \"Normalized\"\n    {\n        float inputs:angle = 20\n        \
+         float inputs:intensity = 3\n        bool inputs:normalize = 1\n    }\n    \
+         def DistantLight \"Point\"\n    {\n        float inputs:angle = 0\n        \
+         float inputs:intensity = 3\n    }\n",
+    );
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let of_each: Vec<[f32; 2]> = (0..4)
+        .map(|light| {
+            let texel = rounded(record_of(&textures, light)[0]);
+            [texel[1], texel[3]]
+        })
+        .collect();
+    let tangent_of_ten_degrees = 0.1763;
+    assert_eq!(
+        of_each,
+        [
+            [24.251, tangent_of_ten_degrees],
+            [3.3602, 0.0046],
+            [3.0, tangent_of_ten_degrees],
+            [3.0, 0.0],
+        ]
+    );
 }
 
 #[test]

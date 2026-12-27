@@ -100,9 +100,6 @@ FIRST_TILE_AFTER_THE_LIGHTS = MOST_DOME_SUNS * TEXELS_PER_DOME_SUN
 
 #: The light kinds a light record names.
 DISTANT, SPHERE, RECT, DISK, DOME = range(5)
-#: How wide the sun is seen, as USD's DistantLight is by default: the records hold no angle for
-#: a distant light, and this softens its shadow as the sun's.
-DISTANT_LIGHT_ANGLE_DEGREES = 0.53
 #: How wide the one view of a rect or disk light is about the way it faces, where the atlas has no
 #: tiles left for `VIEWS_OF_A_HALF`. What it lights farther to its sides has no shadow then.
 FACING_LIGHT_FIELD_OF_VIEW_DEGREES = 120.0
@@ -160,8 +157,6 @@ class ShadowedLight:
     def softness(self) -> float:
         """How wide its shadow is drawn as if it shone from: its radius, or for a distant light
         the tangent of half the angle it is seen across, times its `shadow_softness`."""
-        if self.kind == DISTANT:
-            return math.tan(math.radians(DISTANT_LIGHT_ANGLE_DEGREES) / 2.0) * self.shadow_softness
         return self.size * self.shadow_softness
 
 
