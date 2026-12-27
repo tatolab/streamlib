@@ -369,6 +369,10 @@ impl MaterialXDocument {
             .split(',')
             .map(|number| number.trim().parse().ok())
             .collect::<Option<_>>()?;
+        // One number goes to every component.
+        if let [every] = numbers[..] {
+            return Some([every; N]);
+        }
         numbers.try_into().ok()
     }
 

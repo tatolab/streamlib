@@ -584,11 +584,9 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     // A normal is scaled by the size's inverse, so it stays square to a surface stretched more
     // along one axis than another.
     float3 normal_scale = 1.0 / max(abs(copy_size), float3(1e-12, 1e-12, 1e-12)) * sign(copy_size);
-    float3 moved_along;
-    float height = height_of(record, int(drawn_as.x), point, corner.texture_coordinates, moved_along);
-    float3 outward = (moved_along.x * normal_row_0 + moved_along.y * normal_row_1
-                    + moved_along.z * normal_row_2) * normal_scale;
-    float3 moved = outward * (height / max(length(outward), 1e-12));
+    float height;
+    float3 moved = moved_by_its_heights(records, record, int(drawn_as.x), point, corner.texture_coordinates,
+                                        copy_size, height);
     world += moved;
     output.displaced = float2(height, texel_of(records, record + 12u).x > 0.0 ? 1.0 : 0.0);
     output.world_position = world;

@@ -119,7 +119,7 @@ impl Vertices {
         first_see_through: usize,
         earlier: Option<Arc<Self>>,
     ) -> Arc<Self> {
-        let displacements = displacements(drawing, drawn);
+        let displacements = displacements(drawing, drawn, first_see_through);
         let layout = VertexLayout::of(drawing, drawn, first_see_through, &displacements);
         if let Some(earlier) = &earlier
             && layout.is_some()
