@@ -17,7 +17,6 @@ use crate::vk_video_encoder::vk_encoder_config_h265::EncoderConfigH265;
 use crate::vk_video_encoder::vk_video_encoder_def::{H264_MB_SIZE_ALIGNMENT, align_size};
 use crate::vk_video_encoder::vk_video_encoder_h264::VkVideoEncoderH264;
 use crate::vk_video_encoder::vk_video_encoder_h265::VkVideoEncoderH265;
-use crate::vulkan_video_session::require_a_coded_extent_the_device_takes;
 use crate::{VideoError, VideoResult};
 
 use super::SimpleEncoder;
@@ -197,14 +196,6 @@ impl SimpleEncoder {
                 .max(H264_MB_SIZE_ALIGNMENT);
             let aligned_w = align_size(config.width, granularity_w);
             let aligned_h = align_size(config.height, granularity_h);
-            require_a_coded_extent_the_device_takes(
-                self.codec_flag,
-                vk::Extent2D {
-                    width: aligned_w,
-                    height: aligned_h,
-                },
-                caps.max_coded_extent,
-            )?;
 
             // Add 1 extra DPB slot to accommodate the setup (reconstructed)
             // picture without evicting a reference. This follows the C++ reference
@@ -259,8 +250,12 @@ impl SimpleEncoder {
                     .min(max_dpb.saturating_sub(1)),
             };
             let video_session_arc =
-                crate::VulkanVideoSession::new(self.ctx.codec_device(), &session_descriptor)
-                    .map_err(encoder_session_creation_refusal)?;
+                crate::VulkanVideoSession::new_naming_the_coded_extent_where_it_is_too_large(
+                    self.ctx.codec_device(),
+                    &session_descriptor,
+                    caps.max_coded_extent,
+                )
+                .map_err(encoder_session_creation_refusal)?;
             let video_session = video_session_arc.handle();
 
             // --- Determine H.265 CTB size from capabilities ---
@@ -646,10 +641,11 @@ impl SimpleEncoder {
 
 /// The encoder's refusal for a video session `VulkanVideoSession::new`
 /// refused: the session limit passes through as itself, so a caller can wait
-/// for a session to free, and any other refusal names the encoder session.
+/// for a session to free, as does a picture too large, and any other refusal names the encoder session.
 pub(super) fn encoder_session_creation_refusal(refusal: VideoError) -> VideoError {
     match refusal {
-        VideoError::VideoSessionLimitReached { .. } => refusal,
+        VideoError::VideoSessionLimitReached { .. }
+        | VideoError::CodedPictureLargerThanTheDeviceTakes { .. } => refusal,
         refusal => VideoError::BitstreamError(format!("encoder session: {refusal}")),
     }
 }

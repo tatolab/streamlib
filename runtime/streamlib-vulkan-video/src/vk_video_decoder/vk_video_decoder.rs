@@ -16,7 +16,6 @@ use vulkanalia::vk::{
 use super::vk_parser_video_picture_parameters::VkParserVideoPictureParameters;
 use crate::VulkanVideoDecodeContext;
 use crate::decode::{DecodeSubmitInfo, DecodedFrame, DecodedPictureSampleFormat};
-use crate::vulkan_video_session::require_a_coded_extent_the_device_takes;
 use crate::{
     VideoBitstreamBufferDescriptor, VideoBitstreamDirection, VideoDpbDirection,
     VideoDpbImageDescriptor, VulkanVideoBitstreamBuffer, VulkanVideoDpbImage, VulkanVideoSession,
@@ -602,16 +601,8 @@ impl VkVideoDecoder {
         &mut self,
         video_format: &VkParserDetectedVideoFormat,
     ) -> VideoResult<()> {
-        let coded_extent = vk::Extent2D {
-            width: video_format.coded_width,
-            height: video_format.coded_height,
-        };
-        require_a_coded_extent_the_device_takes(
-            self.video_profile.video_codec_operation,
-            coded_extent,
-            self.largest_coded_extent,
-        )?;
-        self.coded_extent = coded_extent;
+        self.coded_extent.width = video_format.coded_width;
+        self.coded_extent.height = video_format.coded_height;
 
         let display_width = (video_format.display_area.r - video_format.display_area.l) as u32;
         let display_height = (video_format.display_area.b - video_format.display_area.t) as u32;
@@ -661,7 +652,11 @@ impl VkVideoDecoder {
             max_active_reference_pictures: max_dpb_slots.saturating_sub(1).min(16),
         };
 
-        let video_session = VulkanVideoSession::new(self.ctx.codec_device(), &session_descriptor)?;
+        let video_session = VulkanVideoSession::new_naming_the_coded_extent_where_it_is_too_large(
+            self.ctx.codec_device(),
+            &session_descriptor,
+            self.largest_coded_extent,
+        )?;
 
         self.video_session = Some(video_session.handle());
         self.video_session_arc = Some(video_session);

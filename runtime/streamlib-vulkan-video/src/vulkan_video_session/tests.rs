@@ -483,14 +483,38 @@ const THE_LARGEST_THE_DEVICE_TAKES: vk::Extent2D = vk::Extent2D {
     height: 2304,
 };
 
+fn a_driver_refusal() -> VideoError {
+    VideoError::Rhi("create_video_session_khr failed".to_owned())
+}
+
 #[test]
-fn a_picture_as_large_as_the_device_takes_is_not_refused() {
-    require_a_coded_extent_the_device_takes(
+fn a_session_refused_for_pictures_the_device_takes_keeps_the_drivers_words() {
+    let refusal = refusal_naming_the_coded_extent_where_it_is_too_large(
+        a_driver_refusal(),
         vk::VideoCodecOperationFlagsKHR::ENCODE_H264,
         THE_LARGEST_THE_DEVICE_TAKES,
         THE_LARGEST_THE_DEVICE_TAKES,
-    )
-    .expect("the largest picture is one the device takes");
+    );
+    assert_eq!(refusal.to_string(), a_driver_refusal().to_string());
+}
+
+#[test]
+fn a_session_refused_at_the_session_limit_can_still_be_waited_out_for_a_picture_too_large() {
+    let refusal = refusal_naming_the_coded_extent_where_it_is_too_large(
+        VideoError::VideoSessionLimitReached {
+            session_label: "encode/session".to_owned(),
+        },
+        vk::VideoCodecOperationFlagsKHR::ENCODE_H264,
+        vk::Extent2D {
+            width: 8192,
+            height: 1440,
+        },
+        THE_LARGEST_THE_DEVICE_TAKES,
+    );
+    assert!(
+        matches!(refusal, VideoError::VideoSessionLimitReached { .. }),
+        "{refusal}"
+    );
 }
 
 #[test]
@@ -521,12 +545,12 @@ fn a_picture_wider_or_taller_than_the_device_takes_is_refused_naming_the_codec_a
             1440,
         ),
     ] {
-        let refusal = require_a_coded_extent_the_device_takes(
+        let refusal = refusal_naming_the_coded_extent_where_it_is_too_large(
+            a_driver_refusal(),
             codec_operation,
             vk::Extent2D { width, height },
             THE_LARGEST_THE_DEVICE_TAKES,
-        )
-        .expect_err("the picture is larger than the device takes");
+        );
         assert_eq!(
             refusal.to_string(),
             format!(
