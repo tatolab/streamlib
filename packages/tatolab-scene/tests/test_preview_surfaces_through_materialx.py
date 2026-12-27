@@ -338,7 +338,7 @@ def test_surfaces_past_what_one_kernel_draws_in_a_batch_are_drawn_by_another(tmp
     row = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Coated")
     # Each past the slots of the draw before it.
     many = [{**row, "index": 40 * at, "opaque": [(3 * at, 3)]} for at in range(DRAWS_OF_ONE_KERNEL_IN_A_BATCH + 2)]
-    drawing = SimpleNamespace(preview_surface_materials=many, materialx_materials=[], see_through=[])
+    drawing = SimpleNamespace(preview_surface_materials=many, materialx_materials=[], see_through=[], images_read=([], []))
 
     passes_until(materials, gpu, drawing, lambda drawn: bool(gpu.requests))
     gpu.requests[0].state = "ready"
@@ -367,7 +367,7 @@ def test_an_input_reading_an_image_past_those_the_shaders_read_is_drawn_as_if_it
     most = _native.DrawingTextures.MOST_IMAGES
     read = {"image": most, "channel": "g", "scale": [0.5] * 4, "bias": [0.25] * 4, "srgb": False, "wrap": ("clamp", "clamp")}
     past = {**row, "inputs": {**row["inputs"], "roughness": read}}
-    drawing = SimpleNamespace(preview_surface_materials=[past], materialx_materials=[], see_through=[])
+    drawing = SimpleNamespace(preview_surface_materials=[past], materialx_materials=[], see_through=[], images_read=([], []))
 
     (drawn,) = ready_passes(materials, gpu, drawing)
 
