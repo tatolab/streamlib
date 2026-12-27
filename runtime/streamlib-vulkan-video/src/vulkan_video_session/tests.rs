@@ -477,3 +477,62 @@ fn a_video_session_refused_for_anything_else_names_the_call() {
         "{refusal}"
     );
 }
+
+const THE_LARGEST_THE_DEVICE_TAKES: vk::Extent2D = vk::Extent2D {
+    width: 4096,
+    height: 2304,
+};
+
+#[test]
+fn a_picture_as_large_as_the_device_takes_is_not_refused() {
+    require_a_coded_extent_the_device_takes(
+        vk::VideoCodecOperationFlagsKHR::ENCODE_H264,
+        THE_LARGEST_THE_DEVICE_TAKES,
+        THE_LARGEST_THE_DEVICE_TAKES,
+    )
+    .expect("the largest picture is one the device takes");
+}
+
+#[test]
+fn a_picture_wider_or_taller_than_the_device_takes_is_refused_naming_the_codec_and_both_sizes() {
+    for (codec_operation, coding, width, height) in [
+        (
+            vk::VideoCodecOperationFlagsKHR::ENCODE_H264,
+            "H.264 encode",
+            4112,
+            1440,
+        ),
+        (
+            vk::VideoCodecOperationFlagsKHR::ENCODE_H265,
+            "H.265 encode",
+            1440,
+            2320,
+        ),
+        (
+            vk::VideoCodecOperationFlagsKHR::DECODE_H264,
+            "H.264 decode",
+            4112,
+            2320,
+        ),
+        (
+            vk::VideoCodecOperationFlagsKHR::DECODE_H265,
+            "H.265 decode",
+            8320,
+            1440,
+        ),
+    ] {
+        let refusal = require_a_coded_extent_the_device_takes(
+            codec_operation,
+            vk::Extent2D { width, height },
+            THE_LARGEST_THE_DEVICE_TAKES,
+        )
+        .expect_err("the picture is larger than the device takes");
+        assert_eq!(
+            refusal.to_string(),
+            format!(
+                "a picture coded at {width}x{height} is larger than this GPU takes: its {coding} \
+                 goes up to 4096x2304"
+            )
+        );
+    }
+}

@@ -17,6 +17,7 @@ use crate::vk_video_encoder::vk_encoder_config_h265::EncoderConfigH265;
 use crate::vk_video_encoder::vk_video_encoder_def::{H264_MB_SIZE_ALIGNMENT, align_size};
 use crate::vk_video_encoder::vk_video_encoder_h264::VkVideoEncoderH264;
 use crate::vk_video_encoder::vk_video_encoder_h265::VkVideoEncoderH265;
+use crate::vulkan_video_session::require_a_coded_extent_the_device_takes;
 use crate::{VideoError, VideoResult};
 
 use super::SimpleEncoder;
@@ -196,6 +197,14 @@ impl SimpleEncoder {
                 .max(H264_MB_SIZE_ALIGNMENT);
             let aligned_w = align_size(config.width, granularity_w);
             let aligned_h = align_size(config.height, granularity_h);
+            require_a_coded_extent_the_device_takes(
+                self.codec_flag,
+                vk::Extent2D {
+                    width: aligned_w,
+                    height: aligned_h,
+                },
+                caps.max_coded_extent,
+            )?;
 
             // Add 1 extra DPB slot to accommodate the setup (reconstructed)
             // picture without evicting a reference. This follows the C++ reference

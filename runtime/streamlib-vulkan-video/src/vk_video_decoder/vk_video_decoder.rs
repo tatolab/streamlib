@@ -16,6 +16,7 @@ use vulkanalia::vk::{
 use super::vk_parser_video_picture_parameters::VkParserVideoPictureParameters;
 use crate::VulkanVideoDecodeContext;
 use crate::decode::{DecodeSubmitInfo, DecodedFrame, DecodedPictureSampleFormat};
+use crate::vulkan_video_session::require_a_coded_extent_the_device_takes;
 use crate::{
     VideoBitstreamBufferDescriptor, VideoBitstreamDirection, VideoDpbDirection,
     VideoDpbImageDescriptor, VulkanVideoBitstreamBuffer, VulkanVideoDpbImage, VulkanVideoSession,
@@ -306,6 +307,8 @@ pub struct VkVideoDecoder {
 
     current_video_queue_indx: i32,
     coded_extent: vk::Extent2D,
+    /// The device's `maxCodedExtent` for `video_profile`.
+    largest_coded_extent: vk::Extent2D,
     video_format: VkParserDetectedVideoFormat,
     num_decode_images_in_flight: i32,
     num_decode_images_to_preallocate: i32,
@@ -421,7 +424,7 @@ impl VkVideoDecoder {
         // Asked before any resource is created, so a profile the device does
         // not decode is refused by name instead of failing a session create.
         // SAFETY: the profile and the codec profile it chains are alive.
-        unsafe {
+        let decode_capabilities = unsafe {
             crate::codec_utils::vulkan_video_capabilities::get_video_decode_capabilities(
                 ctx.instance(),
                 ctx.physical_device(),
@@ -471,6 +474,7 @@ impl VkVideoDecoder {
             codec_device,
             current_video_queue_indx: 0,
             coded_extent: vk::Extent2D::default(),
+            largest_coded_extent: decode_capabilities.video_capabilities.max_coded_extent,
             video_format: VkParserDetectedVideoFormat::default(),
             num_decode_images_in_flight: 4,
             num_decode_images_to_preallocate: 8,
@@ -586,12 +590,28 @@ impl VkVideoDecoder {
     // ------------------------------------------------------------------
 
     /// Called when a new video sequence is detected (codec, resolution change).
-    /// Returns the number of decode surfaces allocated, or -1 on error.
+    ///
+    /// # Errors
+    ///
+    /// [`VideoError::CodedPictureLargerThanTheDeviceTakes`] when the device
+    /// decodes no picture that large, and whatever refused the session, a DPB
+    /// image or the bitstream buffer.
     ///
     /// Mirrors `StartVideoSequence`.
-    pub fn start_video_sequence(&mut self, video_format: &VkParserDetectedVideoFormat) -> i32 {
-        self.coded_extent.width = video_format.coded_width;
-        self.coded_extent.height = video_format.coded_height;
+    pub fn start_video_sequence(
+        &mut self,
+        video_format: &VkParserDetectedVideoFormat,
+    ) -> VideoResult<()> {
+        let coded_extent = vk::Extent2D {
+            width: video_format.coded_width,
+            height: video_format.coded_height,
+        };
+        require_a_coded_extent_the_device_takes(
+            self.video_profile.video_codec_operation,
+            coded_extent,
+            self.largest_coded_extent,
+        )?;
+        self.coded_extent = coded_extent;
 
         let display_width = (video_format.display_area.r - video_format.display_area.l) as u32;
         let display_height = (video_format.display_area.b - video_format.display_area.t) as u32;
@@ -641,14 +661,7 @@ impl VkVideoDecoder {
             max_active_reference_pictures: max_dpb_slots.saturating_sub(1).min(16),
         };
 
-        let video_session =
-            match VulkanVideoSession::new(self.ctx.codec_device(), &session_descriptor) {
-                Ok(s) => s,
-                Err(e) => {
-                    tracing::error!("Failed to create video session: {:?}", e);
-                    return -1;
-                }
-            };
+        let video_session = VulkanVideoSession::new(self.ctx.codec_device(), &session_descriptor)?;
 
         self.video_session = Some(video_session.handle());
         self.video_session_arc = Some(video_session);
@@ -673,13 +686,7 @@ impl VkVideoDecoder {
             video_profile: &self.video_profile,
         };
 
-        let dpb_texture = match VulkanVideoDpbImage::new(self.ctx.codec_device(), &dpb_descriptor) {
-            Ok(t) => t,
-            Err(e) => {
-                tracing::error!("Failed to create DPB image: {:?}", e);
-                return -1;
-            }
-        };
+        let dpb_texture = VulkanVideoDpbImage::new(self.ctx.codec_device(), &dpb_descriptor)?;
         let dpb_image_handle = dpb_texture.image();
         self.dpb_texture = Some(dpb_texture);
 
@@ -708,13 +715,11 @@ impl VkVideoDecoder {
                 view_info = view_info.push_next(&mut ycbcr_info);
             }
 
-            match unsafe { device.create_image_view(&view_info, None) } {
-                Ok(view) => self.dpb_image_views.push(view),
-                Err(e) => {
-                    tracing::error!("Failed to create DPB image view {}: {:?}", i, e);
-                    return -1;
-                }
-            }
+            let view =
+                unsafe { device.create_image_view(&view_info, None) }.map_err(|refusal| {
+                    VideoError::Rhi(format!("the DPB image's view {i} was refused: {refusal}"))
+                })?;
+            self.dpb_image_views.push(view);
         }
 
         // --- Allocate bitstream buffer ---
@@ -726,16 +731,11 @@ impl VkVideoDecoder {
             video_profile: &self.video_profile,
         };
 
-        match VulkanVideoBitstreamBuffer::new(self.ctx.codec_device(), &bs_descriptor) {
-            Ok(buffer) => {
-                self.bitstream_buffer_owner = Some(buffer);
-                self.bitstream_size = bs_size;
-            }
-            Err(e) => {
-                tracing::error!("Failed to create bitstream buffer: {:?}", e);
-                return -1;
-            }
-        }
+        self.bitstream_buffer_owner = Some(VulkanVideoBitstreamBuffer::new(
+            self.ctx.codec_device(),
+            &bs_descriptor,
+        )?);
+        self.bitstream_size = bs_size;
 
         self.reset_decoder = true;
 
@@ -746,7 +746,7 @@ impl VkVideoDecoder {
             "Video session created"
         );
 
-        num_decode_surfaces as i32
+        Ok(())
     }
 
     /// Called when the parser has a new picture parameter set (SPS/PPS).

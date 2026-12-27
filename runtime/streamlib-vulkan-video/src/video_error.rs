@@ -47,6 +47,20 @@ pub enum VideoError {
         profile: &'static str,
         answer: vk::Result,
     },
+    /// A picture is coded wider or taller than the device takes in
+    /// `codec_operation`.
+    CodedPictureLargerThanTheDeviceTakes {
+        codec_operation: vk::VideoCodecOperationFlagsKHR,
+        coded_extent: vk::Extent2D,
+        largest_coded_extent: vk::Extent2D,
+    },
+    /// A decoder's configured `max_width` and `max_height` are more than the
+    /// device takes in `codec_operation`.
+    ConfiguredDecodeExtentLargerThanTheDeviceTakes {
+        codec_operation: vk::VideoCodecOperationFlagsKHR,
+        configured_extent: vk::Extent2D,
+        largest_coded_extent: vk::Extent2D,
+    },
     /// The frame the encoder was handed as `submission_number` did not
     /// finish encoding within `waited`, so it was let go of unread instead
     /// of waited on further.
@@ -110,6 +124,33 @@ impl std::fmt::Display for VideoError {
                 "the device's Vulkan Video decode does not support {profile} (the capability \
                  query answered {answer:?})"
             ),
+            Self::CodedPictureLargerThanTheDeviceTakes {
+                codec_operation,
+                coded_extent,
+                largest_coded_extent,
+            } => write!(
+                f,
+                "a picture coded at {}x{} is larger than this GPU takes: its {} goes up to {}x{}",
+                coded_extent.width,
+                coded_extent.height,
+                codec_operation_as_a_person_reads_it(*codec_operation),
+                largest_coded_extent.width,
+                largest_coded_extent.height
+            ),
+            Self::ConfiguredDecodeExtentLargerThanTheDeviceTakes {
+                codec_operation,
+                configured_extent,
+                largest_coded_extent,
+            } => write!(
+                f,
+                "the decoder's max_width {} and max_height {} are more than this GPU takes: its \
+                 {} goes up to {}x{}",
+                configured_extent.width,
+                configured_extent.height,
+                codec_operation_as_a_person_reads_it(*codec_operation),
+                largest_coded_extent.width,
+                largest_coded_extent.height
+            ),
             Self::EncodeStalled {
                 submission_number,
                 waited,
@@ -147,6 +188,18 @@ impl std::fmt::Display for VideoError {
 }
 
 impl std::error::Error for VideoError {}
+
+fn codec_operation_as_a_person_reads_it(
+    codec_operation: vk::VideoCodecOperationFlagsKHR,
+) -> String {
+    match codec_operation {
+        vk::VideoCodecOperationFlagsKHR::DECODE_H264 => "H.264 decode".to_owned(),
+        vk::VideoCodecOperationFlagsKHR::DECODE_H265 => "H.265 decode".to_owned(),
+        vk::VideoCodecOperationFlagsKHR::ENCODE_H264 => "H.264 encode".to_owned(),
+        vk::VideoCodecOperationFlagsKHR::ENCODE_H265 => "H.265 encode".to_owned(),
+        codec_operation => format!("{codec_operation:?}"),
+    }
+}
 
 impl From<vk::Result> for VideoError {
     fn from(r: vk::Result) -> Self {

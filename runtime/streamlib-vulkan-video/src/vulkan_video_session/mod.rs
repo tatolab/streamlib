@@ -137,6 +137,27 @@ fn require_device_video_coding_support(
     }
 }
 
+/// Refuses a session for pictures coded at `coded_extent` where that is wider
+/// or taller than `largest_coded_extent`, the device's `maxCodedExtent` for
+/// the profile. Asked before the session is created, because a driver may
+/// answer one with an error that names no size, or create it.
+pub(crate) fn require_a_coded_extent_the_device_takes(
+    codec_operation: vk::VideoCodecOperationFlagsKHR,
+    coded_extent: vk::Extent2D,
+    largest_coded_extent: vk::Extent2D,
+) -> VideoResult<()> {
+    if coded_extent.width <= largest_coded_extent.width
+        && coded_extent.height <= largest_coded_extent.height
+    {
+        return Ok(());
+    }
+    Err(VideoError::CodedPictureLargerThanTheDeviceTakes {
+        codec_operation,
+        coded_extent,
+        largest_coded_extent,
+    })
+}
+
 // ----------------------------------------------------------------------------
 // Descriptors
 // ----------------------------------------------------------------------------
