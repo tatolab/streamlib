@@ -640,8 +640,8 @@ impl ModuleHost {
         refuse_unless_ok("surface_write_from_host_memory", status, &error_message)
     }
 
-    /// Read every pixel of `source`, a four-byte surface of the same extent,
-    /// into `pixels`.
+    /// Read every pixel of `source`, a four-byte surface of the same extent
+    /// lent by any of the node's tables, into `pixels`.
     pub fn read_surface_into_host_memory(
         &self,
         source: &ModuleHostSurface,
@@ -687,11 +687,13 @@ impl ModuleHost {
             row_stride_bytes: pixels.row_stride_bytes,
         };
         let mut error_message = ModuleHostTableErrorMessage::empty();
-        // SAFETY: as in `import_dma_buf`; the surface is this host's, and the
+        // A handle names a surface only in the table that lent it.
+        let table_that_lent_it = &source.module_host.module_host_table;
+        // SAFETY: as in `import_dma_buf`; the surface is that table's, and the
         // memory is borrowed mutably for the length of the call.
         let status = unsafe {
-            (self.module_host_table.surface_read_into_host_memory)(
-                self.module_host_table.node_host,
+            (table_that_lent_it.surface_read_into_host_memory)(
+                table_that_lent_it.node_host,
                 source.handle,
                 &table_pixels,
                 &mut error_message,

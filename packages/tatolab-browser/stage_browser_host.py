@@ -11,7 +11,8 @@ with `CEF_PATH` naming the CEF distribution the build linked (the directory
 On Linux it copies both executables, the runtime libraries, resources, locales
 and CEF's license into that directory, and strips the debug sections CEF's
 distribution ships in its shared libraries; both executables find `libcef.so`
-beside themselves. On macOS it builds `tatolab-browser-host.app` there: the
+beside themselves. On Windows it copies the same, whose DLLs ship without debug
+sections. On macOS it builds `tatolab-browser-host.app` there: the
 host as the bundle's executable, CEF's framework under `Frameworks/`, and the
 subprocess as each helper app CEF launches its child processes from, named
 after the host, every bundle signed ad hoc once its contents are in place.
@@ -32,10 +33,16 @@ PACKAGE_DIRECTORY = Path(__file__).resolve().parent
 DEFAULT_STAGED_DIRECTORY = PACKAGE_DIRECTORY / "target" / "browser-host"
 HOST_EXECUTABLE_NAME = "tatolab-browser-host"
 SUBPROCESS_EXECUTABLE_NAME = "tatolab-browser-subprocess"
-RUNTIME_FILE_SUFFIXES = (".so", ".pak", ".dat", ".bin", ".json")
+EXECUTABLE_SUFFIX = ".exe" if sys.platform == "win32" else ""
+CEF_LIBRARY_NAME_BY_PLATFORM = {
+    "darwin": "Chromium Embedded Framework.framework",
+    "linux": "libcef.so",
+    "win32": "libcef.dll",
+}
+RUNTIME_FILE_SUFFIXES = (".so", ".dll", ".pak", ".dat", ".bin", ".json")
 RUNTIME_FILE_NAMES = ("LICENSE.txt", "CREDITS.html")
 REQUIRED_LOCALE_PACK_NAME = "en-US.pak"
-CEF_FRAMEWORK_DIRECTORY_NAME = "Chromium Embedded Framework.framework"
+CEF_FRAMEWORK_DIRECTORY_NAME = CEF_LIBRARY_NAME_BY_PLATFORM["darwin"]
 HOST_APP_BUNDLE_DIRECTORY_NAME = f"{HOST_EXECUTABLE_NAME}.app"
 HOST_BUNDLE_IDENTIFIER = "com.tatolab.browser-host"
 MACOS_MINIMUM_SYSTEM_VERSION = "26.0"
@@ -52,7 +59,7 @@ CEF_HELPER_APP_NAME_SUFFIXES = (
 
 def cef_distribution_directory(cef_path: Path) -> Path:
     """The directory holding CEF's library: `cef_path` itself or the one download-cef made under it."""
-    library_name = CEF_FRAMEWORK_DIRECTORY_NAME if sys.platform == "darwin" else "libcef.so"
+    library_name = CEF_LIBRARY_NAME_BY_PLATFORM[sys.platform]
     if (cef_path / library_name).exists():
         return cef_path
     found = sorted(path.parent for path in cef_path.glob(f"**/{library_name}"))
@@ -83,7 +90,7 @@ def is_a_shared_library(path: Path) -> bool:
 def stage(cef_directory: Path, executables: list[Path], staged_directory: Path) -> None:
     """Build the staged directory beside `staged_directory`, then put it in its
     place, so a failed copy or strip never leaves a partial browser host."""
-    strip_executable = strip_executable_on_path()
+    strip_executable = None if sys.platform == "win32" else strip_executable_on_path()
     for required_name in RUNTIME_FILE_NAMES:
         if not (cef_directory / required_name).is_file():
             raise SystemExit(
@@ -111,7 +118,7 @@ def stage(cef_directory: Path, executables: list[Path], staged_directory: Path) 
             ):
                 staged_entry = staging_directory / entry.name
                 shutil.copy2(entry, staged_entry)
-                if is_a_shared_library(staged_entry):
+                if strip_executable is not None and is_a_shared_library(staged_entry):
                     strip_debug_sections(strip_executable, staged_entry)
         for locale in locale_packs:
             shutil.copy2(locale, staging_directory / "locales" / locale.name)
@@ -238,7 +245,7 @@ def main() -> int:
     if not cef_path:
         raise SystemExit("CEF_PATH names the CEF distribution the build linked")
     executables = [
-        arguments.executable_directory / name
+        arguments.executable_directory / f"{name}{EXECUTABLE_SUFFIX}"
         for name in (HOST_EXECUTABLE_NAME, SUBPROCESS_EXECUTABLE_NAME)
     ]
     for executable in executables:
