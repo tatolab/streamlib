@@ -20,6 +20,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from itertools import count
+from operator import is_
 from typing import Any, Callable, Iterator
 
 from tatolab.sdk import FrameProgramRefused, log
@@ -251,10 +252,61 @@ class _Same:
         return id(self.held)
 
 
+#: The shortest list worth holding the walk of: a scene's textures, which every draw binds.
+_LONG_LIST = 16
+
+
+class ListsWalked:
+    """The long lists a plan's draws take that hold only what the program names by identity, such
+    as a scene's hundreds of textures, each walked once for however many draws and frames take it.
+    What a list held is compared with what it holds now, so one written into is walked again."""
+
+    def __init__(self) -> None:
+        # By its id, each list, what it held, and what it was walked to, or nothing where it must
+        # be walked each time; those of the plan before and of this one.
+        self._before: "dict[int, tuple[Any, tuple[Any, ...], tuple[_Same, ...] | None]]" = {}
+        self._now: "dict[int, tuple[Any, tuple[Any, ...], tuple[_Same, ...] | None]]" = {}
+
+    def begin_a_plan(self) -> None:
+        """Let go of the lists the plan before did not take."""
+        self._before, self._now = self._now, {}
+
+    def walked(self, value: Any) -> "tuple[_Same, ...] | None":
+        """What `value` is walked to, the same tuple while it holds the same, or `None` where it is
+        short or holds anything that is more than its identity."""
+        if len(value) < _LONG_LIST:
+            return None
+        held = self._now.get(id(value)) or self._before.get(id(value))
+        if held is None or not _holds_the_same(held[1], value):
+            alike = (each for each in (*self._now.values(), *self._before.values()) if _holds_the_same(each[1], value))
+            held = next(alike, None)
+        walked = held[2] if held is not None else _walked_by_identity(value)
+        self._now[id(value)] = (value, held[1] if held is not None else tuple(value), walked)
+        return walked
+
+
+def _holds_the_same(held: "tuple[Any, ...]", value: Any) -> bool:
+    return len(held) == len(value) and all(map(is_, held, value))
+
+
+def _walked_by_identity(value: Any) -> "tuple[_Same, ...] | None":
+    return None if any(isinstance(each, _MORE_THAN_THEIR_IDENTITY) for each in value) else tuple(map(_Same, value))
+
+
+#: What a walk reads more of than which object it is: the markers, the textures the program holds,
+#: what holds others, and plain values.
+_MORE_THAN_THEIR_IDENTITY = (
+    PerFrame, PerFrameAt, Choice, Counts, ExtentOf, ProgramTexture, HistoryView, ProgramExport, ProgramImport,
+    dict, list, tuple, bytes, str, int, float, type(None),
+)  # fmt: skip
+
+
 @dataclass
 class _Marked:
     """What a plan marks as changing from frame to frame, in the order its walk meets them."""
 
+    #: The long lists walked already.
+    lists: ListsWalked = field(default_factory=ListsWalked)
     values: "list[PerFrame]" = field(default_factory=list)
     choices: "list[Choice]" = field(default_factory=list)
     counts: "list[Counts]" = field(default_factory=list)
@@ -322,6 +374,8 @@ def _walked(value: Any, marked: _Marked, mark: "Callable[[Any], Any] | None") ->
             (name, _walked(each, marked, mark)) for name, each in value.items()
         )
     if isinstance(value, (list, tuple)):
+        if mark is None and (held := marked.lists.walked(value)) is not None:
+            return held
         walked = [_walked(each, marked, mark) for each in value]
         return tuple(walked) if mark is None or isinstance(value, tuple) else walked
     if value is None or isinstance(value, (bytes, str, int, float, bool)):
@@ -348,6 +402,7 @@ ARENA_DRAW_COUNTS_BYTES = 28
 def _with_each_per_frame(
     value: Any,
     visit: "Callable[[PerFrame, str], Any]",
+    lists: ListsWalked,
     counted: "Callable[[Counts], Any] | None" = None,
     place: str = "",
 ) -> Any:
@@ -356,7 +411,8 @@ def _with_each_per_frame(
     by its name, in order, and each `Counts` within it handed to `counted` where given: the one
     walk the arena's budget counts values by and declares them as they are by. The `PerFrame` a
     `PerFrameAt` writes is visited at the place of the bytes it is written into, and where the
-    visit replaces it, those bytes are taken whole with it written in."""
+    visit replaces it, those bytes are taken whole with it written in. A list `lists` holds the
+    walk of has none within it."""
     if isinstance(value, PerFrame):
         return visit(value, place)
     if isinstance(value, PerFrameAt):
@@ -368,11 +424,13 @@ def _with_each_per_frame(
         return value
     if isinstance(value, dict):
         return {
-            name: _with_each_per_frame(each, visit, counted, _place_named(name) or place)
+            name: _with_each_per_frame(each, visit, lists, counted, _place_named(name) or place)
             for name, each in value.items()
         }
     if isinstance(value, (list, tuple)):
-        return type(value)(_with_each_per_frame(each, visit, counted, place) for each in value)
+        if lists.walked(value) is not None:
+            return value
+        return type(value)(_with_each_per_frame(each, visit, lists, counted, place) for each in value)
     return value
 
 
@@ -382,7 +440,9 @@ def _place_named(name: str) -> str:
     return {"push_constants": "push constants", "bindings": ""}.get(name, f"uniform buffer `{name}`")
 
 
-def _per_frame_values_of(value: Any, found: "dict[int, tuple[PerFrame, str]]", counts: "list[Counts]") -> None:
+def _per_frame_values_of(
+    value: Any, found: "dict[int, tuple[PerFrame, str]]", counts: "list[Counts]", lists: ListsWalked
+) -> None:
     """Note in `found`, by its id, each `PerFrame` within `value` and the first place it is taken
     at, once however many places take it, as the engine lays a value out once for every pass
     taking it; and in `counts` each `Counts`, each of which is a value of its own."""
@@ -391,14 +451,16 @@ def _per_frame_values_of(value: Any, found: "dict[int, tuple[PerFrame, str]]", c
         found.setdefault(id(each), (each, place))
         return each
 
-    _with_each_per_frame(value, noted, counts.append)
+    _with_each_per_frame(value, noted, lists, counts.append)
 
 
 def _aligned(size: int) -> int:
     return -(-size // ARENA_VALUE_ALIGNMENT) * ARENA_VALUE_ALIGNMENT
 
 
-def _declare_those_taking_the_most_of_the_arena_as_they_are(plan: FramePlan) -> "tuple[list[DeclaredAsItIs], int]":
+def _declare_those_taking_the_most_of_the_arena_as_they_are(
+    plan: FramePlan, lists: ListsWalked
+) -> "tuple[list[DeclaredAsItIs], int]":
     """Replace, in each pass of `plan`, the values it marks as taken per frame that take the
     most of the arena with their bytes, until the rest and the draws' counts fit
     `ARENA_BYTES_FOR_VALUES`. A value takes its aligned size once, however many passes take it,
@@ -409,7 +471,7 @@ def _declare_those_taking_the_most_of_the_arena_as_they_are(plan: FramePlan) -> 
     first_taken_by: "dict[int, tuple[int, str]]" = {}
     for pass_place, each in enumerate(plan.passes):
         before = set(found)
-        _per_frame_values_of(each.arguments, found, counts)
+        _per_frame_values_of(each.arguments, found, counts, lists)
         first_taken_by.update({key: (pass_place, each.name) for key in found if key not in before})
 
     def taken(value: PerFrame) -> int:
@@ -430,18 +492,24 @@ def _declare_those_taking_the_most_of_the_arena_as_they_are(plan: FramePlan) -> 
         return value.data if id(value) in as_they_are else value
 
     plan.passes = [
-        type(each)(each.name, each.kernel, _with_each_per_frame(each.arguments, as_it_is_where_chosen), each.enabled_by)
+        type(each)(
+            each.name, each.kernel, _with_each_per_frame(each.arguments, as_it_is_where_chosen, lists), each.enabled_by
+        )
         for each in plan.passes
     ]
     return list(as_they_are.values()), needed
 
 
-def structure_of(plan: FramePlan) -> "tuple[tuple[Any, ...], _Marked]":
+def structure_of(plan: FramePlan, lists: "ListsWalked | None" = None) -> "tuple[tuple[Any, ...], _Marked]":
     """What of `plan` declares its program, everything a frame cannot change, and what it marks
     as changing, in the order the program's declaration names them. Values past the arena's
-    budget are declared as they are, as part of the structure."""
-    as_they_are, bytes_needed = _declare_those_taking_the_most_of_the_arena_as_they_are(plan)
+    budget are declared as they are, as part of the structure. `lists` holds the long lists of the
+    plan before, walked."""
+    lists = ListsWalked() if lists is None else lists
+    lists.begin_a_plan()
+    as_they_are, bytes_needed = _declare_those_taking_the_most_of_the_arena_as_they_are(plan, lists)
     marked = _Marked(
+        lists=lists,
         as_they_are=as_they_are,
         bytes_needed=bytes_needed,
         bytes_laid_out=bytes_needed - sum(_aligned(len(each.data)) for each in as_they_are),
@@ -489,6 +557,7 @@ class SceneFrameProgram:
         self._declared_again_unwarned = 0
         self._warned_at: "float | None" = None
         self._value_bytes: "int | None" = None
+        self._lists = ListsWalked()
 
     def run(self, gpu: Any, plan: FramePlan) -> Any:
         """Run `plan` as one frame on `gpu`, declaring the program first where its structure
@@ -497,7 +566,7 @@ class SceneFrameProgram:
         hold a texture the program holds, and whatever the frame raised otherwise."""
         if self._program is None:
             self._program = gpu.frame_program(self._name)
-        structure, marked = structure_of(plan)
+        structure, marked = structure_of(plan, self._lists)
         self._value_bytes = marked.bytes_laid_out
         if structure != self._structure:
             refused = self._structure_refused

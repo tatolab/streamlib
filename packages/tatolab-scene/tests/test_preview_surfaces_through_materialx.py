@@ -30,13 +30,18 @@ from materialx_stand_ins import (
     view_from,
 )
 from tatolab.scene import _native, scene_render_surfaces
-from tatolab.scene.preview_surface_materialx import generated_preview_surface_shader, shape_of, values_of
+from tatolab.scene.preview_surface_materialx import (
+    SurfaceShape,
+    generated_preview_surface_shader,
+    shape_of,
+    values_of,
+)
 from tatolab.scene.scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from tatolab.scene.scene_render_frame_passes import HDR_COLOR_FORMAT
 from tatolab.scene.scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH
-from tatolab.scene.scene_render_materialx import MaterialXMaterials
+from tatolab.scene.scene_render_materialx import BINDINGS, MaterialXMaterials
 from tatolab.scene.scene_render_see_through import LaidOverTurn
-from tatolab.scene.scene_render_surface_shaders import SurfaceKind
+from tatolab.scene.scene_render_surface_shaders import SurfaceKind, generated_shader, surface_fragment
 from tatolab.scene.scene_render_targets import COLOR_BLEND
 
 DOME = Path(__file__).resolve().parents[3] / "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr"
@@ -389,6 +394,20 @@ def test_a_texture_read_is_the_drawing_s_image_through_its_scale_bias_and_wrap()
     assert member("roughness_texture_wrapS", "i") + member("roughness_texture_wrapT", "i") == (1, 3)
     assert member("usd_preview_surface_opacityMode", "i") == (1,)
     assert member("geomprop_UV0_index", "i") == (0,)
+
+
+@pytest.mark.parametrize("glass", [False, True])
+def test_a_see_through_surface_s_shader_has_one_entry_point_and_calls_no_other(glass: bool):
+    # Slang reads the layout of the inputs of every function naming a stage, which one that is
+    # called has none of: its compile crashed or never ended.
+    leaves = SurfaceShape((("diffuseColor", "rgb", True), ("opacity", "a", False)), "UsdPreviewSurface", glass)
+    kind = SurfaceKind(leaves, see_through=True)
+
+    source = surface_fragment(kind, generated_shader(kind), BINDINGS)
+
+    assert source.count("[shader(") <= 1
+    assert '[shader("fragment")]' not in source.split("float4 light_drawn(")[0].splitlines()[-2:]
+    assert source.count("light_drawn(") == 2
 
 
 def test_the_glass_is_drawn_after_the_opaque_surfaces_over_a_copy_of_the_light_behind_it(tmp_path: Path):
