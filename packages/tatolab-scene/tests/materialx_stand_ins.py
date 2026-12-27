@@ -19,6 +19,8 @@ from tatolab.scene.scene_render_frame_passes import (
     NEARNESS,
     NEARNESS_BEHIND_THE_GLASS,
     SHOWN_AS_IT_ARRIVES,
+    SHOWN_BEHIND_THE_GLASS,
+    VIDEO_LIGHT,
 )
 from tatolab.scene.scene_render_instances import CopiesOfAnObject
 from tatolab.scene.scene_render_materialx import MaterialXMaterials
@@ -138,7 +140,9 @@ TARGETS = {
     BEHIND_THE_GLASS: "behind",
     NEARNESS_BEHIND_THE_GLASS: "nearness behind",
     NEARNESS: "nearness",
-    SHOWN_AS_IT_ARRIVES: "video",
+    SHOWN_AS_IT_ARRIVES: "shown",
+    SHOWN_BEHIND_THE_GLASS: "shown behind",
+    VIDEO_LIGHT: "video",
 }
 LIT_BY = {
     "environment_specular": "specular-cube",
@@ -195,7 +199,7 @@ def is_matte(drawn: Any) -> bool:
 
 def copies_what_is_behind(drawn: Any) -> bool:
     """Whether `drawn` copies the light behind the glass rather than drawing a surface."""
-    return drawn.arguments["color_targets"] == [TARGETS[BEHIND_THE_GLASS]]
+    return drawn.arguments["color_targets"] == [TARGETS[BEHIND_THE_GLASS], TARGETS[SHOWN_BEHIND_THE_GLASS]]
 
 
 def passes_until(
