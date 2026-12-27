@@ -684,6 +684,8 @@ def scene_render_fragment(
         entry,
         "float4 main(VertexToFragment fragment) : SV_Target\n{\n"
         + ("" if material is None else f"    if (material_of(fragment) != {material}) discard;\n")
+        # What a cut-out's opacity image is read with.
+        + "    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));\n"
         + "    discard_what_is_not_drawn(fragment);\n"
         + "    scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);\n"
         + "    scene_bounced_light = bounced_light_reaching(fragment.clip_position, fragment.camera_depth);\n"
