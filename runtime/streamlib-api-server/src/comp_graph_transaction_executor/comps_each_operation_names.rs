@@ -8,6 +8,7 @@
 use streamlib::sdk::runtime::OpenProjectListing;
 
 use super::*;
+use crate::control_operation_dispatcher::ControlOperationRefusal;
 
 impl CompGraphTransactionExecutor<'_> {
     /// The comp asset each of `operations` names, in order, as the project's change feed
@@ -22,21 +23,15 @@ impl CompGraphTransactionExecutor<'_> {
         let the_comps = ProjectsTheRuntimeHolds::listed_in(&listings);
         operations
             .iter()
-            .filter_map(|operation| match operation.comp() {
-                GraphEditComp::CompAsset(comp_asset) => Some(
-                    the_comps
-                        .the_open_project_placing_the_comp(*comp_asset)
-                        .map(|(project, _)| project)
-                        .or_else(|| {
-                            the_comps
-                                .the_open_project_placing_the_comp_inside_another(*comp_asset)
-                                .map(|(project, _, _)| project)
-                        })
-                        .unwrap_or(*comp_asset),
-                ),
-                GraphEditComp::ProjectId(project_id) => {
-                    the_location_of_the_project_listed_as(&listings, project_id)
-                        .map(|project_location| project_location.comp_asset)
+            .filter_map(|operation| {
+                let named = operation.comp();
+                match (the_comps.the_comp_or_project_named(named), named) {
+                    (Ok(found), _) => Some(found.project),
+                    (Err(_), GraphEditComp::CompAsset(comp_asset)) => Some(*comp_asset),
+                    (Err(_), GraphEditComp::CompOfTheProject { project_id, .. }) => the_comps
+                        .the_location_of(project_id)
+                        .map(|project_location| project_location.comp_asset),
+                    (Err(_), GraphEditComp::ProjectId(_)) => None,
                 }
             })
             .collect()
@@ -84,8 +79,8 @@ pub(super) fn each_operation_apart_from_where_it_applies(
 
 /// Each of `operations` to the comp asset its `comp` names, with the project id of the
 /// project it applies to, read from `listings`, one listing of the projects the runtime holds, as
-/// [`ProjectsTheRuntimeHolds::the_comp_named`] reads it. A name that matches no project is
-/// refused with `comp_not_found` at its operation, naming the projects the runtime holds.
+/// [`ProjectsTheRuntimeHolds::the_comp_or_project_named`] reads it. A name that matches no
+/// project, or two, is refused at its operation, naming the projects the runtime holds.
 pub(super) fn the_comp_each_operation_names(
     operations: Vec<CompGraphAction<GraphEditComp>>,
     listings: &[OpenProjectListing],
@@ -95,54 +90,24 @@ pub(super) fn the_comp_each_operation_names(
         .into_iter()
         .enumerate()
         .map(|(operation_index, operation)| {
-            let nested_comp = match operation.comp() {
-                GraphEditComp::CompAsset(comp) => Some(*comp),
-                GraphEditComp::ProjectId(_) => None,
-            };
-            match the_comps.the_comp_or_the_comp_named(operation.comp()) {
-                Ok((comp_asset, project_id, None)) => {
-                    Ok((operation.map_comp(|_| comp_asset), project_id, None))
-                }
-                Ok((project, project_id, Some(comp))) => Ok((
-                    operation.map_comp(|_| project).under_the_placement(comp),
-                    project_id,
-                    Some(CompAnOperationNames {
-                        comp,
-                        levels_reaching_it: 1,
-                    }),
-                )),
-                Err(runtime_words) => match nested_comp.and_then(|comp| {
-                    the_comps
-                        .the_open_project_placing_the_comp_inside_another(comp)
-                        .map(|found| (comp, found))
-                }) {
-                    Some((comp, (project, project_id, placements))) => {
-                        let levels_reaching_it = placements.len();
-                        let operation = placements
-                            .into_iter()
-                            .rev()
-                            .fold(operation.map_comp(|_| project), |operation, placing| {
-                                operation.under_the_placement(placing)
-                            });
-                        Ok((
-                            operation,
-                            project_id,
-                            Some(CompAnOperationNames {
-                                comp,
-                                levels_reaching_it,
-                            }),
-                        ))
-                    }
-                    None => Err(GraphTransactionRefusal::of_the_operation(
+            let found = the_comps
+                .the_comp_or_project_named(operation.comp())
+                .map_err(|refusal| {
+                    GraphTransactionRefusal::of_the_operation(
                         operation_index,
                         what_a_graph_action_names(&operation),
-                        GraphRequestRefusal::coded(
-                            RefusalCodeAndPlace::coded(ControlOperationRefusalCode::CompNotFound),
-                            runtime_words,
-                        ),
-                    )),
-                },
-            }
+                        GraphRequestRefusal::from(refusal),
+                    )
+                })?;
+            let comp = found.comp().map(|comp| CompAnOperationNames {
+                comp,
+                levels_reaching_it: found.placements.len(),
+            });
+            let operation = found.placements.into_iter().rev().fold(
+                operation.map_comp(|_| found.project),
+                |operation, placing| operation.under_the_placement(placing),
+            );
+            Ok((operation, found.project_id, comp))
         })
         .collect()
 }
@@ -156,146 +121,154 @@ pub(super) struct CompAnOperationNames {
     pub(super) levels_reaching_it: usize,
 }
 
-/// The comps one listing of the runtime's comps holds, by comp id and by comp asset.
-pub(crate) struct ProjectsTheRuntimeHolds<'listed> {
-    listings: &'listed [OpenProjectListing],
-    project_id_of_each_comp_asset: HashMap<Uuid, &'listed str>,
+/// A comp or an open project a caller named, found among the projects the runtime holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CompOrProjectFound {
+    named: GraphEditComp,
+    /// The asset of the project.
+    pub(crate) project: Uuid,
+    /// The id the runtime holds the project under, loaded or only recorded.
+    pub(crate) project_id: String,
+    /// The level the project's root reaches the comp through: the asset of the top-level comp,
+    /// then each node placing the next comp, nearest first, under the UUID it is drawn under in
+    /// that top-level comp. Empty when the project itself is named.
+    pub(crate) placements: Vec<Uuid>,
 }
 
-impl<'listed> ProjectsTheRuntimeHolds<'listed> {
-    /// The comps `listings` lists; a comp asset two listings run is run by the loaded one
-    /// over one only recorded.
-    pub(crate) fn listed_in(listings: &'listed [OpenProjectListing]) -> Self {
-        let mut listings_loaded_last: Vec<&OpenProjectListing> = listings.iter().collect();
-        listings_loaded_last.sort_by_key(|listing| listing.node_count.is_some());
-        let project_id_of_each_comp_asset = listings_loaded_last
-            .into_iter()
-            .filter_map(|listing| {
-                Some((
-                    listing.project_location.as_ref()?.comp_asset,
-                    listing.project_id.as_str(),
-                ))
-            })
-            .collect();
+impl CompOrProjectFound {
+    /// The comp named, `None` when the project itself is.
+    pub(crate) fn comp(&self) -> Option<Uuid> {
+        match &self.named {
+            _ if self.placements.is_empty() => None,
+            GraphEditComp::CompAsset(comp) => Some(*comp),
+            GraphEditComp::CompOfTheProject { comp_asset, .. } => Some(*comp_asset),
+            GraphEditComp::ProjectId(_) => None,
+        }
+    }
+}
+
+/// Why a name reaches no comp, or more than one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NoOneCompIsNamed {
+    refusal_code: ControlOperationRefusalCode,
+    runtime_words: String,
+}
+
+impl NoOneCompIsNamed {
+    fn not_found(runtime_words: String) -> Self {
         Self {
-            listings,
-            project_id_of_each_comp_asset,
+            refusal_code: ControlOperationRefusalCode::CompNotFound,
+            runtime_words,
         }
     }
 
-    /// The project whose graph places the comp `comp` at its top level, and the id it is held
-    /// under, loaded or only recorded, when the runtime holds one that does.
-    pub(crate) fn the_open_project_placing_the_comp(&self, comp: Uuid) -> Option<(Uuid, String)> {
-        self.listings.iter().find_map(|listing| {
-            let location = listing.project_location.as_ref()?;
-            if location.comp_asset != location.project {
-                return None;
-            }
-            streamlib_project_repository::the_top_level_comp_documents(
-                &location.project_directory,
-                location.project,
-            )
-            .ok()?
-            .iter()
-            .any(|comp_document| comp_document.comp_asset(location.project) == comp)
-            .then(|| (location.project, listing.project_id.clone()))
-        })
+    /// Whether the name is one two open projects answer to.
+    pub(crate) fn names_more_than_one_comp(&self) -> bool {
+        self.refusal_code == ControlOperationRefusalCode::Refused
     }
 
-    /// The open project placing the comp `comp` inside another of its comps, at any depth, the
-    /// id it is held under, and the level its root reaches the comp through: the asset of the
-    /// top-level comp, then each node placing the next comp, nearest first, under the UUID it is
-    /// drawn under in that top-level comp.
-    pub(crate) fn the_open_project_placing_the_comp_inside_another(
+    /// The refusal of the call of `action_name` naming it.
+    pub(crate) fn of_the_call(self, action_name: &str) -> ControlOperationRefusal {
+        ControlOperationRefusal::coded(
+            RefusalCodeAndPlace::coded(self.refusal_code),
+            format!("{action_name} failed: {}", self.runtime_words),
+        )
+    }
+}
+
+impl From<NoOneCompIsNamed> for GraphRequestRefusal {
+    fn from(refusal: NoOneCompIsNamed) -> Self {
+        Self::coded(
+            RefusalCodeAndPlace::coded(refusal.refusal_code),
+            refusal.runtime_words,
+        )
+    }
+}
+
+/// The projects one listing of the runtime's projects holds.
+pub(crate) struct ProjectsTheRuntimeHolds<'listed> {
+    listings: &'listed [OpenProjectListing],
+}
+
+impl<'listed> ProjectsTheRuntimeHolds<'listed> {
+    pub(crate) fn listed_in(listings: &'listed [OpenProjectListing]) -> Self {
+        Self { listings }
+    }
+
+    /// The comp or project `named` names, at any depth: a project id the project it names, a
+    /// comp's UUID the one open project holding it, and the two together the comp of that
+    /// project. Refused when nothing the runtime holds goes by the name, and when two open
+    /// projects hold the comp, naming what it holds.
+    pub(crate) fn the_comp_or_project_named(
         &self,
-        comp: Uuid,
-    ) -> Option<(Uuid, String, Vec<Uuid>)> {
-        self.listings.iter().find_map(|listing| {
-            let location = listing.project_location.as_ref()?;
-            if location.comp_asset != location.project {
-                return None;
-            }
-            let document_of_each_comp: HashMap<Uuid, Value> =
-                streamlib_project_repository::project_comp_documents(&location.project_directory)
-                    .ok()?
-                    .iter()
-                    .filter_map(|document| {
-                        let bytes = document.bytes.as_ref().ok()?;
-                        Some((
-                            document.comp_asset(location.project),
-                            serde_json::from_slice(bytes).ok()?,
-                        ))
-                    })
-                    .collect();
-            // Each comp to look in, the level reaching it as drawn, and the own UUID of each
-            // node placing a comp on the way, below the top-level comp.
-            let mut to_visit: std::collections::VecDeque<(Uuid, Vec<Uuid>, Vec<Uuid>)> =
-                streamlib_project_repository::the_top_level_comp_documents(
-                    &location.project_directory,
-                    location.project,
-                )
-                .ok()?
-                .iter()
-                .map(|top_level| {
-                    let asset = top_level.comp_asset(location.project);
-                    (asset, vec![asset], Vec::new())
+        named: &GraphEditComp,
+    ) -> Result<CompOrProjectFound, NoOneCompIsNamed> {
+        match named {
+            GraphEditComp::ProjectId(project_id) => self
+                .the_location_of(project_id)
+                .map(|project_location| CompOrProjectFound {
+                    named: named.clone(),
+                    project: project_location.comp_asset,
+                    project_id: project_id.clone(),
+                    placements: Vec::new(),
                 })
-                .collect();
-            let mut visited = HashSet::new();
-            while let Some((placing_comp, placements, own_placing_nodes)) = to_visit.pop_front() {
-                if !visited.insert(placing_comp) {
-                    continue;
-                }
-                let Some(document) = document_of_each_comp.get(&placing_comp) else {
-                    continue;
-                };
-                for node in document["nodes"].as_array().into_iter().flatten() {
-                    let held = &node[NODE_INPUT_VALUES_KEY][COMP_NODE_HELD_COMP_CONFIG_KEY];
-                    if node["type"] != COMP_NODE_TYPE || held.get("from").is_some() {
-                        continue;
-                    }
-                    let (Some(placed), Some(placing_node)): (Option<Uuid>, Option<Uuid>) = (
-                        held["asset"].as_str().and_then(|asset| asset.parse().ok()),
-                        node["id"].as_str().and_then(|id| id.parse().ok()),
-                    ) else {
-                        continue;
-                    };
-                    let drawn = own_placing_nodes
-                        .iter()
-                        .rev()
-                        .fold(placing_node, |own: Uuid, step| {
-                            Uuid::new_v5(step, own.as_bytes())
-                        });
-                    let mut reaching_it = placements.clone();
-                    reaching_it.push(drawn);
-                    if placed == comp {
-                        return Some((location.project, listing.project_id.clone(), reaching_it));
-                    }
-                    let mut own_placing_nodes = own_placing_nodes.clone();
-                    own_placing_nodes.push(placing_node);
-                    to_visit.push_back((placed, reaching_it, own_placing_nodes));
-                }
+                .ok_or_else(|| {
+                    NoOneCompIsNamed::not_found(the_words_of_a_project_id_no_comp_is_held_under(
+                        project_id,
+                        self.listings,
+                    ))
+                }),
+            GraphEditComp::CompOfTheProject {
+                project_id,
+                comp_asset,
+            } => {
+                let listing = self
+                    .listings
+                    .iter()
+                    .find(|listing| {
+                        listing.project_id == *project_id && listing.project_location.is_some()
+                    })
+                    .ok_or_else(|| {
+                        NoOneCompIsNamed::not_found(
+                            the_words_of_a_project_id_no_comp_is_held_under(
+                                project_id,
+                                self.listings,
+                            ),
+                        )
+                    })?;
+                the_project_itself_or_its_comp(listing, *comp_asset, named).ok_or_else(|| {
+                    NoOneCompIsNamed::not_found(format!(
+                        "the project `{project_id}` holds no comp {comp_asset}; `list_comps` \
+                         answers the ones it holds"
+                    ))
+                })
             }
-            None
-        })
+            GraphEditComp::CompAsset(comp_asset) => self
+                .the_one_project_holding(*comp_asset, named)?
+                .ok_or_else(|| {
+                    NoOneCompIsNamed::not_found(the_words_of_a_comp_asset_no_comp_runs(
+                        *comp_asset,
+                        self.listings,
+                    ))
+                }),
+        }
     }
 
-    /// The project `project` names, as [`Self::the_comp_named`] finds it, with no comp; or else,
-    /// for the asset of a comp an open project places at its top level, the project's asset and
-    /// the id it runs under, with the comp.
+    /// The comp or project `named` names, as [`Self::the_comp_or_project_named`] finds it, for a
+    /// call made on the graph of a project or of a comp it places at its top level: the
+    /// project's asset, the id it runs under, and the comp when one is named. A comp placed
+    /// inside another is refused as one the runtime does not hold.
     pub(crate) fn the_comp_or_the_comp_named(
         &self,
-        the_comp: &GraphEditComp,
-    ) -> Result<(Uuid, String, Option<Uuid>), String> {
-        self.the_comp_named(the_comp)
-            .map(|(comp_asset, project_id)| (comp_asset, project_id, None))
-            .or_else(|runtime_words| match the_comp {
-                GraphEditComp::CompAsset(comp) => self
-                    .the_open_project_placing_the_comp(*comp)
-                    .map(|(project, project_id)| (project, project_id, Some(*comp)))
-                    .ok_or(runtime_words),
-                GraphEditComp::ProjectId(_) => Err(runtime_words),
-            })
+        named: &GraphEditComp,
+    ) -> Result<(Uuid, String, Option<Uuid>), NoOneCompIsNamed> {
+        let found = self.the_comp_or_project_named(named)?;
+        match found.comp() {
+            Some(comp) if found.placements.len() > 1 => Err(NoOneCompIsNamed::not_found(
+                the_words_of_a_comp_asset_no_comp_runs(comp, self.listings),
+            )),
+            comp => Ok((found.project, found.project_id, comp)),
+        }
     }
 
     /// Where the project listed under the project id `project_id` lives, when it is listed with a
@@ -304,33 +277,142 @@ impl<'listed> ProjectsTheRuntimeHolds<'listed> {
         the_location_of_the_project_listed_as(self.listings, project_id)
     }
 
-    /// The comp asset `the_comp` names and the project id of the project it applies to: a
-    /// project id keeps the project it names, and a comp asset's UUID takes the project running it. The
-    /// words of why, naming the projects the runtime holds, when it matches none.
-    pub(crate) fn the_comp_named(
+    /// The one project holding the comp `comp_asset`, or being it: among the loaded projects,
+    /// and among those only recorded when no loaded one does. Refused when two do, each in a
+    /// folder of its own.
+    fn the_one_project_holding(
         &self,
-        the_comp: &GraphEditComp,
-    ) -> Result<(Uuid, String), String> {
-        match the_comp {
-            GraphEditComp::ProjectId(project_id) => {
-                the_location_of_the_project_listed_as(self.listings, project_id)
-                    .map(|project_location| (project_location.comp_asset, project_id.clone()))
-                    .ok_or_else(|| {
-                        the_words_of_a_project_id_no_comp_is_held_under(project_id, self.listings)
-                    })
+        comp_asset: Uuid,
+        named: &GraphEditComp,
+    ) -> Result<Option<CompOrProjectFound>, NoOneCompIsNamed> {
+        for loaded in [true, false] {
+            let mut folders = HashSet::new();
+            let mut holding: Vec<CompOrProjectFound> = self
+                .listings
+                .iter()
+                .filter(|listing| listing.node_count.is_some() == loaded)
+                .filter_map(|listing| {
+                    let folder = &listing.project_location.as_ref()?.project_directory;
+                    let found = the_project_itself_or_its_comp(listing, comp_asset, named)?;
+                    folders.insert(folder).then_some(found)
+                })
+                .collect();
+            if holding.len() > 1 {
+                return Err(NoOneCompIsNamed {
+                    refusal_code: ControlOperationRefusalCode::Refused,
+                    runtime_words: format!(
+                        "more than one project the runtime holds has the comp {comp_asset}: {}; \
+                         name the comp of one of them as `<project id>/<comp UUID>`, such as \
+                         `{}/{comp_asset}`",
+                        sorted_and_joined_or_none(
+                            holding
+                                .iter()
+                                .map(|found| format!("`{}`", found.project_id))
+                                .collect()
+                        ),
+                        holding[0].project_id,
+                    ),
+                });
             }
-            GraphEditComp::CompAsset(comp_asset) => self
-                .project_id_of_each_comp_asset
-                .get(comp_asset)
-                .map(|project_id| (*comp_asset, (*project_id).to_owned()))
-                .ok_or_else(|| {
-                    the_words_of_a_comp_asset_no_comp_runs(
-                        *comp_asset,
-                        &self.project_id_of_each_comp_asset,
-                    )
-                }),
+            if let Some(found) = holding.pop() {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// The project `listing` lists when `asset` is its own, or the comp `asset` it places, at its
+/// top level or inside another of its comps at any depth.
+fn the_project_itself_or_its_comp(
+    listing: &OpenProjectListing,
+    asset: Uuid,
+    named: &GraphEditComp,
+) -> Option<CompOrProjectFound> {
+    let location = listing.project_location.as_ref()?;
+    let placements = if location.comp_asset == asset {
+        Vec::new()
+    } else if location.comp_asset == location.project {
+        the_level_reaching_the_comp(location, asset)?
+    } else {
+        return None;
+    };
+    Some(CompOrProjectFound {
+        named: named.clone(),
+        project: location.comp_asset,
+        project_id: listing.project_id.clone(),
+        placements,
+    })
+}
+
+/// The level the root of the project at `location` reaches the comp `comp` through, as
+/// [`CompOrProjectFound::placements`] holds it.
+fn the_level_reaching_the_comp(location: &ProjectLocation, comp: Uuid) -> Option<Vec<Uuid>> {
+    let top_level: Vec<Uuid> = streamlib_project_repository::the_top_level_comp_documents(
+        &location.project_directory,
+        location.project,
+    )
+    .ok()?
+    .iter()
+    .map(|top_level| top_level.comp_asset(location.project))
+    .collect();
+    if top_level.contains(&comp) {
+        return Some(vec![comp]);
+    }
+    let document_of_each_comp: HashMap<Uuid, Value> =
+        streamlib_project_repository::project_comp_documents(&location.project_directory)
+            .ok()?
+            .iter()
+            .filter_map(|document| {
+                let bytes = document.bytes.as_ref().ok()?;
+                Some((
+                    document.comp_asset(location.project),
+                    serde_json::from_slice(bytes).ok()?,
+                ))
+            })
+            .collect();
+    // Each comp to look in, the level reaching it as drawn, and the own UUID of each node
+    // placing a comp on the way, below the top-level comp.
+    let mut to_visit: std::collections::VecDeque<(Uuid, Vec<Uuid>, Vec<Uuid>)> = top_level
+        .into_iter()
+        .map(|asset| (asset, vec![asset], Vec::new()))
+        .collect();
+    let mut visited = HashSet::new();
+    while let Some((placing_comp, placements, own_placing_nodes)) = to_visit.pop_front() {
+        if !visited.insert(placing_comp) {
+            continue;
+        }
+        let Some(document) = document_of_each_comp.get(&placing_comp) else {
+            continue;
+        };
+        for node in document["nodes"].as_array().into_iter().flatten() {
+            let held = &node[NODE_INPUT_VALUES_KEY][COMP_NODE_HELD_COMP_CONFIG_KEY];
+            if node["type"] != COMP_NODE_TYPE || held.get("from").is_some() {
+                continue;
+            }
+            let (Some(placed), Some(placing_node)): (Option<Uuid>, Option<Uuid>) = (
+                held["asset"].as_str().and_then(|asset| asset.parse().ok()),
+                node["id"].as_str().and_then(|id| id.parse().ok()),
+            ) else {
+                continue;
+            };
+            let drawn = own_placing_nodes
+                .iter()
+                .rev()
+                .fold(placing_node, |own: Uuid, step| {
+                    Uuid::new_v5(step, own.as_bytes())
+                });
+            let mut reaching_it = placements.clone();
+            reaching_it.push(drawn);
+            if placed == comp {
+                return Some(reaching_it);
+            }
+            let mut own_placing_nodes = own_placing_nodes.clone();
+            own_placing_nodes.push(placing_node);
+            to_visit.push_back((placed, reaching_it, own_placing_nodes));
         }
     }
+    None
 }
 
 /// Why the project id `project_id` names no project, naming each project `listings` lists with a
@@ -351,19 +433,25 @@ fn the_words_of_a_project_id_no_comp_is_held_under(
     )
 }
 
-/// Why no comp runs the comp asset `comp_asset`, naming each comp asset of
-/// `project_id_of_each_comp_asset` with the comp running it.
+/// Why no comp runs the comp asset `comp_asset`, naming the asset of each project `listings`
+/// lists with a location, with the id the runtime holds it under.
 fn the_words_of_a_comp_asset_no_comp_runs(
     comp_asset: Uuid,
-    project_id_of_each_comp_asset: &HashMap<Uuid, &str>,
+    listings: &[OpenProjectListing],
 ) -> String {
     format!(
         "no comp the runtime holds runs the comp asset {comp_asset}; the comp assets it \
          holds are: {}",
         sorted_and_joined_or_none(
-            project_id_of_each_comp_asset
+            listings
                 .iter()
-                .map(|(comp_asset, project_id)| format!("{comp_asset} (project `{project_id}`)"))
+                .filter_map(|listing| {
+                    let project_location = listing.project_location.as_ref()?;
+                    Some(format!(
+                        "{} (project `{}`)",
+                        project_location.comp_asset, listing.project_id
+                    ))
+                })
                 .collect()
         )
     )

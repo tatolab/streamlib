@@ -101,15 +101,6 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
         .get("handle_type")
         .and_then(|v| v.as_str())
         .unwrap_or("dma_buf");
-    // Producer's declared layout (i32 per `VkImageLayout`). Absent or
-    // unparseable defaults to `VK_IMAGE_LAYOUT_UNDEFINED` (0) — the
-    // back-compat behavior for clients that haven't been updated to
-    // publish layout state through the surface-share wire format.
-    let current_image_layout = request
-        .get("current_image_layout")
-        .and_then(|v| v.as_i64())
-        .map(|v| v as i32)
-        .unwrap_or(0);
     // OPAQUE_FD VkImage carries the full VkImageCreateInfo shape so a
     // CUDA-importable consumer can rebuild a matching VkImage; every
     // field absent-defaults to the OPAQUE_FD constructor's hardcoded
@@ -147,7 +138,7 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
         drm_format_modifier,
         produce_done_handle,
         consume_done_handle,
-        current_image_layout,
+        current_image_layout: current_image_layout_a_registration_states(request),
         vk_image_type: vk_image.vk_image_type,
         vk_image_mip_levels: vk_image.vk_image_mip_levels,
         vk_image_array_layers: vk_image.vk_image_array_layers,
@@ -308,10 +299,7 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
         // single-writer-per-edge `produce_done` / `consume_done` timelines.
         produce_done_handle: None,
         consume_done_handle: None,
-        // check_in surfaces are pixel buffers — `VkBuffer`s have no
-        // image layout. Seed UNDEFINED; the field is unused for buffer
-        // surfaces but must be populated for the wire format.
-        current_image_layout: 0,
+        current_image_layout: current_image_layout_a_registration_states(request),
         vk_image_type: vk_image.vk_image_type,
         vk_image_mip_levels: vk_image.vk_image_mip_levels,
         vk_image_array_layers: vk_image.vk_image_array_layers,
@@ -330,6 +318,16 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
             Vec::new(),
         ),
     }
+}
+
+/// The `VkImageLayout` a registration says its image is in: `VK_IMAGE_LAYOUT_UNDEFINED`, which lets
+/// a reader's driver discard the picture, where it states none, as a pixel buffer's does not.
+fn current_image_layout_a_registration_states(request: &serde_json::Value) -> i32 {
+    request
+        .get("current_image_layout")
+        .and_then(serde_json::Value::as_i64)
+        .and_then(|layout| i32::try_from(layout).ok())
+        .unwrap_or(0)
 }
 
 /// The refusal of a registration carrying no memory, or more planes than a surface has.

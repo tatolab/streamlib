@@ -70,6 +70,7 @@ fn a_person() -> ProjectTransactionAuthor {
     ProjectTransactionAuthor {
         kind: ProjectTransactionAuthorKind::Agent,
         name: "agent".to_owned(),
+        request: None,
     }
 }
 

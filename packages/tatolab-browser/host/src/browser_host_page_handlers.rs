@@ -13,7 +13,9 @@ use tatolab_browser_page_bridge::PAGE_PUBLISH_PROCESS_MESSAGE_NAME;
 use tatolab_browser_tab_protocol::{BrowserHostTabLogLevel, TabProtocolMessageFromBrowserHost};
 
 use crate::browser_host_cef_thread::{CefThreadRequest, CefThreadRequestSender};
-use crate::browser_host_tab::{BrowserHostTab, PaintedTextureOfThePage};
+use crate::browser_host_tab::BrowserHostTab;
+#[cfg(unix)]
+use crate::browser_host_tab::PaintedTextureOfThePage;
 
 /// The CEF client of `tab`'s page.
 pub fn browser_host_page_client(
@@ -81,15 +83,33 @@ wrap_render_handler! {
             let Some(info) = info else {
                 return;
             };
-            if let Some(painted) = painted_texture_of_the_page(info, &self.tab) {
-                self.tab.hand_a_painted_texture_to_the_node(painted);
-            }
+            hand_the_painted_texture_over(info, &self.tab);
         }
+    }
+}
+
+/// Hand the texture `info` names to `tab`'s node, unless CEF painted something
+/// the node cannot import.
+#[cfg(unix)]
+fn hand_the_painted_texture_over(info: &AcceleratedPaintInfo, tab: &BrowserHostTab) {
+    if let Some(painted) = painted_texture_of_the_page(info, tab) {
+        tab.hand_a_painted_texture_to_the_node(painted);
+    }
+}
+
+/// Copy the texture `info` names for `tab`'s node: CEF asks that its handle not
+/// be kept past the paint.
+#[cfg(windows)]
+fn hand_the_painted_texture_over(info: &AcceleratedPaintInfo, tab: &BrowserHostTab) {
+    let painted_texture = info.shared_texture_handle;
+    if !painted_texture.is_null() {
+        tab.hand_a_copy_of_a_painted_texture_to_the_node(painted_texture.cast());
     }
 }
 
 /// The pixel format wire name of what CEF painted, or `None` for one the node
 /// cannot import.
+#[cfg(unix)]
 fn painted_pixel_format_of(info: &AcceleratedPaintInfo) -> Option<&'static str> {
     if info.format == ColorType::BGRA_8888 {
         Some("bgra32")

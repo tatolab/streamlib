@@ -10,16 +10,16 @@ use crate::core::rhi::{
     RayTracingBindingSpec, RayTracingKernelDescriptor, RayTracingPushConstants,
     RayTracingShaderGroup, RayTracingShaderStageFlags, RayTracingStage,
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::core::rhi::{
     Texture, TextureDescriptor, TextureFormat, TextureReadbackDescriptor, TextureSourceLayout,
     TextureUsages,
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::host_rhi::HostTextureExt;
 use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::VulkanShaderCapabilitySupport;
 use crate::vulkan::rhi::{HostVulkanDevice, VulkanAccelerationStructure};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::vulkan::rhi::{HostVulkanTexture, TlasInstanceDesc, VulkanTextureReadback};
 
 /// Smoke check both that a Vulkan device is available AND that it
@@ -350,7 +350,7 @@ fn a_blas_build_refuses_an_index_past_the_last_vertex() {
 /// against a 64×64 storage image. Reads the result back and checks
 /// that the center pixel is hit (barycentric color, mostly red) and
 /// the corner pixels are miss (dark blue from rmiss).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -476,7 +476,7 @@ fn trace_rays_produces_hit_and_miss_pixels() {
 
 /// A ray-tracing kernel with its TLAS, the BLAS the TLAS instances and the
 /// image it writes all bound, ready to trace.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 struct BoundTraceUnderTest {
     kernel: VulkanRayTracingKernel,
     tlas: VulkanAccelerationStructure,
@@ -489,10 +489,10 @@ struct BoundTraceUnderTest {
 }
 
 /// The side of the image a trace under test writes.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const TRACED_SIDE: u32 = 16;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn bound_trace_under_test(device: &Arc<HostVulkanDevice>, label: &str) -> BoundTraceUnderTest {
     let blas = VulkanAccelerationStructure::build_triangles_blas(
         device,
@@ -542,7 +542,7 @@ fn bound_trace_under_test(device: &Arc<HostVulkanDevice>, label: &str) -> BoundT
 /// A ray-tracing kernel and the structures it traced, let go of while another
 /// stream's work is held back on the GPU, are destroyed without waiting for
 /// that work, and the other stream submits meanwhile without stalling.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -567,7 +567,7 @@ fn a_ray_tracing_kernel_and_its_structures_released_while_another_streams_work_r
 
 /// A ray-tracing kernel with its bindings traced once, the trace held back on
 /// the GPU behind `gate`.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn a_trace_held_back_behind(
     device: &Arc<HostVulkanDevice>,
     label: &str,
@@ -585,7 +585,7 @@ fn a_trace_held_back_behind(
 /// The structures a trace reads, let go of while that trace is held back on
 /// the GPU, are not destroyed until it has run, and are once it has; another
 /// stream submits while the release waits without stalling.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -615,7 +615,7 @@ fn structures_released_while_a_trace_reading_them_is_held_wait_for_that_trace_al
 /// A ray-tracing kernel let go of while its trace is held back on the GPU is
 /// not destroyed until the trace has run, and is once it has; the bindings
 /// that kept its structures alive went once the trace was submitted.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -643,17 +643,17 @@ fn a_ray_tracing_kernel_released_while_its_trace_is_held_waits_for_that_trace_al
 
 /// The shortened bound on a destruction's wait, in the tests of what a leak
 /// keeps.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const A_DESTRUCTION_WAITS_AT_MOST: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// How far below two shortened waits a release that waited once ends: a
 /// second wait on the same trace would take it past both.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const SHORT_OF_A_SECOND_WAIT_BY: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Assert letting go past a held trace leaked one resource, `leaked`, within
 /// one shortened wait, `release_took`, naming `why_a_second_would_run`.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn assert_leaked_once_within_one_wait(
     leaked: usize,
     release_took: std::time::Duration,
@@ -672,7 +672,7 @@ fn assert_leaked_once_within_one_wait(
 /// How many were leaked, and how long it took, when `release` let go of part
 /// of a bound trace under test, while a trace reading it all outlasts
 /// [`A_DESTRUCTION_WAITS_AT_MOST`]. The rest is let go of once the trace ran.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn leaked_letting_go_past_a_held_trace(
     device: &Arc<HostVulkanDevice>,
     label: &str,
@@ -714,7 +714,7 @@ fn leaked_letting_go_past_a_held_trace(
 /// outlasts a shortened wait, are leaked within that one wait: the TLAS is
 /// counted, and what it leaks keeps the BLAS, so the BLAS never waits on the
 /// same trace again.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -740,7 +740,7 @@ fn a_tlas_leaked_past_a_held_trace_keeps_the_blas_it_instances_within_one_wait()
 /// TLAS and its BLAS while a trace reading them all outlasts a shortened wait,
 /// is leaked within that one wait: the kernel is counted, and what it leaks
 /// keeps the structures bound to it, so they never wait on the same trace.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
@@ -770,7 +770,7 @@ fn a_ray_tracing_kernel_leaked_past_a_held_trace_keeps_what_it_binds_within_one_
 /// A ray-tracing kernel whose trace's submit was refused once its fence was
 /// reset is destroyed without waiting for that fence, which no accepted
 /// submission signals, and is not leaked.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"

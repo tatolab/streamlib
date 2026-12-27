@@ -15,6 +15,12 @@ use crate::project_asset::{
 };
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
 
+#[cfg(feature = "history")]
+mod comps_under_uuids_of_their_own;
+
+#[cfg(feature = "history")]
+pub(crate) use comps_under_uuids_of_their_own::give_each_comp_a_uuid_of_its_own;
+
 /// The top-level key of a graph document that holds its comp asset's UUID.
 pub const COMP_DOCUMENT_ASSET_KEY: &str = "asset";
 /// The key a graph document writes the name its comp asset is shown under at.

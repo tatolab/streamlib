@@ -63,10 +63,13 @@ SHADOW_VIEWS_FORMAT = "rgba32_float"
 SHADOW_DEPTH_ATTACHMENT_FORMAT = "depth32_float"
 SHADOW_DEPTH_ATTACHMENT_USAGE = ["depth_attachment"]
 
-#: The least share of the light the brightest light but a distant one sends the scene that a
-#: light's shadow is drawn for, each shadow costing every pixel the light reaches. A fainter
-#: light lights through what stands in its way, too faint beside the brightest to show it.
+#: The least a light but a distant one counts for in the scene, beside the one that counts for the
+#: most, that its shadow is drawn for, each shadow costing every pixel the light reaches. A light
+#: that counts for less lights through what stands in its way, too faint to show it.
 FAINTEST_SHADOWED_SHARE = 0.05
+#: The most meshes the lights are measured at, picked evenly from a scene of more: a light moving
+#: is measured again every frame.
+MOST_MESHES_MEASURED_AT = 1024
 
 #: The bindings the shadow pass and the color pass read the views and the atlas through.
 SHADOW_VIEWS_BINDING = "shadow_views"
@@ -97,14 +100,17 @@ FIRST_TILE_AFTER_THE_LIGHTS = MOST_DOME_SUNS * TEXELS_PER_DOME_SUN
 
 #: The light kinds a light record names.
 DISTANT, SPHERE, RECT, DISK, DOME = range(5)
-#: How wide the sun is seen, as USD's DistantLight is by default: the records hold no angle for
-#: a distant light, and this softens its shadow as the sun's.
-DISTANT_LIGHT_ANGLE_DEGREES = 0.53
-#: How wide a rect or disk light's one view is about the way it faces.
+#: How wide the one view of a rect or disk light is about the way it faces, where the atlas has no
+#: tiles left for `VIEWS_OF_A_HALF`. What it lights farther to its sides has no shadow then.
 FACING_LIGHT_FIELD_OF_VIEW_DEGREES = 120.0
-#: How wide each of a sphere light's six views is: a little past a cube's face, so a soft edge
-#: read near a face's border stays inside its tile.
+#: How many views see the whole half a rect or disk light shines into: one the way it faces, and
+#: one to each side.
+VIEWS_OF_A_HALF = 5
+#: How wide each view of a light seen through several is: a little past a cube's face, so a soft
+#: edge read near a face's border stays inside its tile.
 CUBE_FACE_FIELD_OF_VIEW_DEGREES = math.degrees(2.0 * math.atan(1.1))
+#: What such a view's rows scale the way to its sides by.
+FOCAL_OF_A_CUBE_FACE = 1.0 / 1.1
 #: The widest a spot light's view is; a cone wider than this lights past it without a shadow.
 WIDEST_SPOT_FIELD_OF_VIEW_DEGREES = 150.0
 #: The narrowest, which a spot whose cone closes to nothing is seen through.
@@ -151,8 +157,6 @@ class ShadowedLight:
     def softness(self) -> float:
         """How wide its shadow is drawn as if it shone from: its radius, or for a distant light
         the tangent of half the angle it is seen across, times its `shadow_softness`."""
-        if self.kind == DISTANT:
-            return math.tan(math.radians(DISTANT_LIGHT_ANGLE_DEGREES) / 2.0) * self.shadow_softness
         return self.size * self.shadow_softness
 
 
@@ -195,47 +199,66 @@ def shadow_softness_of_the_dome(textures: Any) -> float:
     return 1.0
 
 
-def light_reaching_the_scene(light: ShadowedLight, sphere: "tuple[numpy.ndarray, float]") -> float:
-    """About how much light `light` sends onto the scene, up to the constant every light shares:
-    its power over the square of its distance from the middle of `sphere`, the scene's bounds.
-    A distant light outshines every other."""
-    if light.kind == DISTANT:
-        return math.inf
-    center, radius = sphere
-    distance = max(float(numpy.linalg.norm(light.position - center)), 0.5 * radius, 1e-3)
-    return light.power / (distance * distance)
-
-
 def sun_reaching_the_scene(sun: DomeSun, dome_radiance: "Sequence[float]") -> float:
     """How much light `sun` sends onto a surface facing it, its dome's color and intensity
-    scaling it, by its brightness, on the scale `light_reaching_the_scene` measures."""
+    scaling it, by its brightness, on the scale of a light's power over its distance squared."""
     return float(numpy.dot(sun.irradiance * numpy.asarray(dome_radiance, float), LUMINANCE))
+
+
+def meshes_measured_at(textures: Any) -> "numpy.ndarray":
+    """The middle of each mesh of `textures` and half as far as its box reaches, a row each, at
+    most `MOST_MESHES_MEASURED_AT` of them."""
+    spheres = numpy.frombuffer(textures.mesh_spheres, dtype="<f4").reshape(-1, 4)
+    return spheres[:: max(math.ceil(len(spheres) / MOST_MESHES_MEASURED_AT), 1)].astype(numpy.float64)
+
+
+def counting_for(
+    lights: "Sequence[ShadowedLight]", suns: "Sequence[DomeSun]", dome_radiance: "Sequence[float]", meshes: "numpy.ndarray"
+) -> "list[float]":
+    """How much each of `lights`, and then each of `suns`, counts for in the scene of `meshes`: the
+    light it sends a mesh as a share of what the brightest there sends it, averaged over the
+    meshes, so a lamp counts for the room it stands in however wide a sky surrounds it. A light
+    is as bright as its power over its distance squared, no nearer than half a mesh's own size.
+    A distant light outshines every other, and none is measured beside it."""
+    reaching = numpy.zeros((len(lights) + len(suns), len(meshes)))
+    for at, light in enumerate(lights):
+        if light.kind != DISTANT:
+            distances = numpy.linalg.norm(meshes[:, :3] - light.position, axis=1)
+            reaching[at] = light.power / numpy.maximum(numpy.maximum(distances, 0.5 * meshes[:, 3]), 1e-3) ** 2
+    for number, sun in enumerate(suns):
+        reaching[len(lights) + number] = sun_reaching_the_scene(sun, dome_radiance)
+    brightest = numpy.maximum(reaching.max(axis=0, initial=0.0), 1e-30)
+    shares = (reaching / brightest).mean(axis=1)
+    return [math.inf if light.kind == DISTANT else share for light, share in zip(lights, shares, strict=False)] + [
+        *shares[len(lights) :]
+    ]
 
 
 def casting_shadows(
     lights: "Sequence[ShadowedLight]",
-    sphere: "tuple[numpy.ndarray, float]",
+    meshes: "numpy.ndarray",
     suns: "Sequence[DomeSun]" = (),
     dome_radiance: "Sequence[float]" = (0.0, 0.0, 0.0),
 ) -> "tuple[list[ShadowedLight], list[int]]":
-    """The lights, and the dome's suns by their number, that cast a shadow over the scene `sphere`
-    bounds: those sending it the most light first, while their tiles fit in the atlas, and none
-    sending it less than `FAINTEST_SHADOWED_SHARE` of what the brightest sends, whose shadow
-    cannot show beside it. A light whose shadow is turned off casts none and takes no tiles."""
+    """The lights, and the dome's suns by their number, that cast a shadow over the scene of
+    `meshes`: those that count for the most in it first, while their tiles fit in the atlas, and
+    none counting for less than `FAINTEST_SHADOWED_SHARE` of what the one counting for the most
+    does, whose shadow cannot show beside it. A light whose shadow is turned off casts none and
+    takes no tiles."""
+    suns = suns[:MOST_DOME_SUNS]
+    counts = counting_for(lights, suns, dome_radiance, meshes)
     candidates: "list[tuple[float, bool, int, int]]" = [
-        (light_reaching_the_scene(light, sphere), False, at, light.tiles if light.casts_shadow else 0)
-        for at, light in enumerate(lights)
+        (count, False, at, light.tiles if light.casts_shadow else 0)
+        for at, (light, count) in enumerate(zip(lights, counts, strict=False))
     ]
-    candidates += [
-        (sun_reaching_the_scene(sun, dome_radiance), True, number, 1) for number, sun in enumerate(suns[:MOST_DOME_SUNS])
-    ]
+    candidates += [(count, True, number, 1) for number, count in enumerate(counts[len(lights) :])]
     # A distant light is lit beside the rest, never measured against them.
-    brightest = max((reach for reach, *_ in candidates if reach < math.inf), default=0.0)
+    most = max((count for count, *_ in candidates if count < math.inf), default=0.0)
     chosen_lights: "list[ShadowedLight]" = []
     chosen_suns: "list[int]" = []
     tiles = 0
-    for reach, is_sun, at, needed in sorted(candidates, key=lambda candidate: (-candidate[0], *candidate[1:3])):
-        if reach < FAINTEST_SHADOWED_SHARE * brightest:
+    for count, is_sun, at, needed in sorted(candidates, key=lambda candidate: (-candidate[0], *candidate[1:3])):
+        if count < FAINTEST_SHADOWED_SHARE * most:
             break
         if not needed or tiles + needed > MOST_SHADOW_TILES:
             continue
@@ -247,9 +270,17 @@ def casting_shadows(
     return chosen_lights, chosen_suns
 
 
-def shadowed(lights: "Sequence[ShadowedLight]", sphere: "tuple[numpy.ndarray, float]") -> "list[ShadowedLight]":
-    """The lights `casting_shadows` finds casting one under no dome."""
-    return casting_shadows(lights, sphere)[0]
+def views_of_each(lights: "Sequence[ShadowedLight]", tiles_left: int) -> "list[int]":
+    """How many views each of `lights`, which cast a shadow, is seen through: its `tiles`, or
+    `VIEWS_OF_A_HALF` for as many of the first rect and disk lights as `tiles_left` holds."""
+    views = []
+    for light in lights:
+        more = VIEWS_OF_A_HALF - light.tiles if light.kind in (RECT, DISK) else 0
+        if more > tiles_left:
+            more = 0
+        tiles_left -= more
+        views.append(light.tiles + more)
+    return views
 
 
 def _axes_facing(forward: "numpy.ndarray") -> "tuple[numpy.ndarray, numpy.ndarray]":
@@ -270,11 +301,16 @@ def perspective_tile(
     forward: "numpy.ndarray",
     field_of_view_degrees: float,
     bounds: "tuple[numpy.ndarray, float]",
+    right: "numpy.ndarray | None" = None,
 ) -> "list[list[float]]":
     """The texels of a view from `position` along `forward`, `field_of_view_degrees` wide and
-    reaching over the sphere `bounds`, its center and radius."""
+    reaching over the sphere `bounds`, its center and radius. Its tile's sides lie along `right`,
+    square to `forward`, where it is given."""
     forward = forward / numpy.linalg.norm(forward)
-    right, up = _axes_facing(forward)
+    if right is None:
+        right, up = _axes_facing(forward)
+    else:
+        up = numpy.cross(right, forward)
     focal = 1.0 / math.tan(math.radians(field_of_view_degrees) / 2.0)
     center, radius = bounds
     # The bounds' depths along the view, which a point off its axis lies nearer at than its
@@ -322,11 +358,20 @@ def orthographic_tile(forward: "numpy.ndarray", bounds: "tuple[numpy.ndarray, fl
 CUBE_FACES = [numpy.array(axis, float) for axis in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
 
 
-def tiles_of(light: ShadowedLight, bounds: "tuple[numpy.ndarray, float]") -> "list[list[list[float]]]":
-    """The views `light`'s tiles hold, each as its texels."""
+def tiles_of(light: ShadowedLight, bounds: "tuple[numpy.ndarray, float]", views: int) -> "list[list[list[float]]]":
+    """The `views` views `light`'s tiles hold, each as its texels."""
     if light.kind == DISTANT:
         return [orthographic_tile(light.facing, bounds)]
-    if light.tiles == 6:
+    if views == VIEWS_OF_A_HALF:
+        forward = light.facing / numpy.linalg.norm(light.facing)
+        right, up = _axes_facing(forward)
+        # In the order the color pass picks them by, each turned as the cube is, whose faces they
+        # are: a tile turned otherwise misses its face's corners.
+        return [
+            perspective_tile(light.position, way, CUBE_FACE_FIELD_OF_VIEW_DEGREES, bounds, across)
+            for way, across in ((forward, right), (right, up), (-right, up), (up, right), (-up, right))
+        ]
+    if views == 6:
         return [perspective_tile(light.position, face, CUBE_FACE_FIELD_OF_VIEW_DEGREES, bounds) for face in CUBE_FACES]
     if light.kind == SPHERE:
         cone = math.degrees(math.acos(min(max(light.cone_cosine, -1.0), 1.0)))
@@ -353,7 +398,7 @@ class ShadowViews:
 
 def shadow_views_of(textures: Any, suns: "Sequence[DomeSun]" = (), casting: bool = True) -> ShadowViews:
     """The views of `textures`' shadowed lights and of the suns of its dome, `suns`, which share
-    the atlas's tiles by how much light each sends the scene; with `casting` false, every light
+    the atlas's tiles by how much each counts for in the scene; with `casting` false, every light
     and sun without a shadow."""
     entries = numpy.zeros((textures.light_count, 4), numpy.float32)
     entries[:, 0] = -1.0
@@ -369,11 +414,12 @@ def shadow_views_of(textures: Any, suns: "Sequence[DomeSun]" = (), casting: bool
         sphere = ((lowest + highest) / 2.0, float(numpy.linalg.norm(highest - lowest)) / 2.0)
         dome_radiance = textures.environment_radiance or (0.0, 0.0, 0.0)
         chosen_lights, chosen_suns = casting_shadows(
-            lights_of(textures), sphere, suns if dome_softness >= 0.0 else (), dome_radiance
+            lights_of(textures), meshes_measured_at(textures), suns if dome_softness >= 0.0 else (), dome_radiance
         )
-    for light in chosen_lights:
-        entries[light.index] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, light.tiles, light.softness, 0.0)
-        for tile in tiles_of(light, sphere):
+    tiles_left = MOST_SHADOW_TILES - len(chosen_suns) - sum(light.tiles for light in chosen_lights)
+    for light, views in zip(chosen_lights, views_of_each(chosen_lights, tiles_left), strict=True):
+        entries[light.index] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, views, light.softness, 0.0)
+        for tile in tiles_of(light, sphere, views):
             tile_texels.extend(tile)
     for number, sun in enumerate(suns[:MOST_DOME_SUNS]):
         at = number * TEXELS_PER_DOME_SUN
@@ -697,13 +743,24 @@ float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n
     float4 entry = texel_of({SHADOW_VIEWS_BINDING}, entry_texel);
     if (entry.x < 0.0) return 1.0;
     uint tile = uint(entry.x + 0.5);
-    if (entry.y > 1.5) {{
+    if (entry.y > {VIEWS_OF_A_HALF}.5) {{
         // A sphere light's six views: the one facing the way the point lies from it.
         float3 away = world - light_position;
         float3 size = abs(away);
         uint face = size.x >= size.y && size.x >= size.z ? (away.x > 0.0 ? 0u : 1u)
                   : size.y >= size.z ? (away.y > 0.0 ? 2u : 3u) : (away.z > 0.0 ? 4u : 5u);
         tile += face;
+    }} else if (entry.y > 1.5) {{
+        // A rect or disk light's five: the one the way it faces, whose rows measure how far the
+        // point lies ahead of it and to its sides, or the side the point lies farthest to.
+        uint ahead_view = view.light_count + {FIRST_TILE_AFTER_THE_LIGHTS}u + tile * TEXELS_PER_SHADOW_TILE;
+        float2 aside = float2(dot(float4(world, 1.0), texel_of({SHADOW_VIEWS_BINDING}, ahead_view)),
+                              dot(float4(world, 1.0), texel_of({SHADOW_VIEWS_BINDING}, ahead_view + 1u)));
+        float ahead = dot(float4(world, 1.0), texel_of({SHADOW_VIEWS_BINDING}, ahead_view + 3u))
+                    * {FOCAL_OF_A_CUBE_FACE!r};
+        float2 size = abs(aside);
+        tile += ahead >= max(size.x, size.y) ? 0u
+              : size.x >= size.y ? (aside.x > 0.0 ? 1u : 2u) : (aside.y > 0.0 ? 3u : 4u);
     }}
     uint first = view.light_count + {FIRST_TILE_AFTER_THE_LIGHTS}u + tile * TEXELS_PER_SHADOW_TILE;
     float4 depth_row = texel_of({SHADOW_VIEWS_BINDING}, first + 4u);

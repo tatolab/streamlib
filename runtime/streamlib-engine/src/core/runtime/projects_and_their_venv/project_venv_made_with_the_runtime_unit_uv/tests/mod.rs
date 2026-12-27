@@ -23,6 +23,7 @@ use streamlib_runtime_client_contract::process_umask_kept_from_iceoryx2_listener
 };
 
 mod carried_packages_and_lock_tests;
+mod pytorch_build_tests;
 mod venv_made_and_synced_again_tests;
 
 /// A project directory, and a stub uv beside it that writes each run's
@@ -35,7 +36,24 @@ struct ProjectAndAStubUv {
 }
 
 /// A stub uv body that makes `.venv/bin/python` an interpreter that runs.
+#[cfg(unix)]
 const MAKES_A_VENV_WHOSE_INTERPRETER_RUNS: &str = "mkdir -p .venv/bin && : > .venv/pyvenv.cfg && printf '#!/bin/sh\\nexit 0\\n' > .venv/bin/python && chmod 755 .venv/bin/python";
+#[cfg(windows)]
+const MAKES_A_VENV_WHOSE_INTERPRETER_RUNS: &str = "mkdir -p .venv/Scripts && : > .venv/pyvenv.cfg && printf 'exit 0\\n' > .venv/Scripts/python.exe.sh-script && cp \"$SHELL_SCRIPT_STAND_IN\" .venv/Scripts/python.exe";
+
+/// Where a venv holds its installed packages.
+const SITE_PACKAGES_IN_A_VENV: &str = if cfg!(windows) {
+    "Lib/site-packages"
+} else {
+    "lib/python3.12/site-packages"
+};
+
+/// The working directory of a shell script, as the platform spells it.
+const THE_SHELLS_WORKING_DIRECTORY: &str = if cfg!(windows) {
+    "$(cygpath -lw \"$PWD\")"
+} else {
+    "$(pwd)"
+};
 
 impl ProjectAndAStubUv {
     fn whose_uv_runs(body: &str) -> Self {
@@ -53,7 +71,7 @@ impl ProjectAndAStubUv {
         write_an_executable_script_from_a_child_process(
             &stub_uv,
             &format!(
-                "#!/bin/sh\necho \"$* in $(pwd)\" >> '{}'\n{body}\n",
+                "#!/bin/sh\necho \"$* in {THE_SHELLS_WORKING_DIRECTORY}\" >> '{}'\n{body}\n",
                 uv_runs.display()
             ),
         );
@@ -73,10 +91,14 @@ impl ProjectAndAStubUv {
         the_projects_venv_interpreter(&self.project_directory)
     }
 
-    /// Give the project a venv whose `.venv/bin/python` is the script `body`.
+    /// Give the project a venv whose interpreter is the script `body`.
     fn given_a_venv_interpreter_running(&self, body: &str) {
-        create_directory_and_its_missing_parents_at_the_process_umask(self.venv().join("bin"))
-            .expect("the venv's bin directory");
+        create_directory_and_its_missing_parents_at_the_process_umask(
+            self.interpreter()
+                .parent()
+                .expect("the interpreter's directory"),
+        )
+        .expect("the interpreter's directory is made");
         std::fs::write(self.venv().join(PYVENV_CONFIG_FILE_NAME), "").expect("the venv's config");
         write_an_executable_script_from_a_child_process(
             &self.interpreter(),

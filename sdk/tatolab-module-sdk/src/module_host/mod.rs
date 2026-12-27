@@ -16,12 +16,13 @@ use crate::module_host_table_abi::{
     MODULE_HOST_TABLE_LOG_LEVEL_TRACE, MODULE_HOST_TABLE_LOG_LEVEL_WARN,
     MODULE_HOST_TABLE_STATUS_OK, MODULE_HOST_TABLE_STATUS_REFUSED,
     MODULE_HOST_TABLE_STATUS_TIMED_OUT, ModuleHostTable, ModuleHostTableBytes,
-    ModuleHostTableColorInfo, ModuleHostTableDmaBufImport, ModuleHostTableErrorMessage,
-    ModuleHostTableHostMemoryPixels, ModuleHostTableHostMemoryPixelsToFill,
-    ModuleHostTableIOSurfaceImport, ModuleHostTableMutableBytes,
-    ModuleHostTableNodeOutputTextureRequest, ModuleHostTableOpaqueWin32HandleImport,
-    ModuleHostTablePayloadDescriptor, ModuleHostTablePortHandle, ModuleHostTableStatus,
-    ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
+    ModuleHostTableColorInfo, ModuleHostTableD3D11TextureImport, ModuleHostTableDmaBufImport,
+    ModuleHostTableErrorMessage, ModuleHostTableHostMemoryPixels,
+    ModuleHostTableHostMemoryPixelsToFill, ModuleHostTableIOSurfaceImport,
+    ModuleHostTableMutableBytes, ModuleHostTableNodeOutputTextureRequest,
+    ModuleHostTableOpaqueWin32HandleImport, ModuleHostTablePayloadDescriptor,
+    ModuleHostTablePortHandle, ModuleHostTableStatus, ModuleHostTableSurfaceHandle,
+    ModuleHostTableUtf8,
 };
 
 mod input_port;
@@ -485,6 +486,33 @@ impl ModuleHost {
         )
     }
 
+    /// Adopt a Direct3D 11 texture another device shares by an NT handle as a
+    /// surface the graph can resolve: the handle stays the caller's. Windows
+    /// only.
+    pub fn import_d3d11_texture(
+        &self,
+        d3d11_texture: &ModuleHostForeignD3D11Texture<'_>,
+    ) -> Result<ModuleHostSurface, ModuleHostError> {
+        const VERB: &str = "surface_import_d3d11_texture";
+        if d3d11_texture.texture_handle.is_null() {
+            return Err(ModuleHostError::VerbRefused {
+                verb: VERB,
+                refusal: "a Direct3D 11 texture import names a null handle".to_string(),
+            });
+        }
+        let d3d11_texture_import = ModuleHostTableD3D11TextureImport {
+            texture_handle: d3d11_texture.texture_handle,
+            pixel_format: ModuleHostTableUtf8::of(d3d11_texture.pixel_format),
+            width: d3d11_texture.width,
+            height: d3d11_texture.height,
+        };
+        self.surface_from(
+            VERB,
+            self.module_host_table.surface_import_d3d11_texture,
+            &d3d11_texture_import,
+        )
+    }
+
     /// Adopt a foreign IOSurface as a surface the graph can resolve: the
     /// `IOSurfaceRef` stays the caller's, and the host keeps its own reference
     /// for as long as the returned surface lives. macOS only.
@@ -640,8 +668,8 @@ impl ModuleHost {
         refuse_unless_ok("surface_write_from_host_memory", status, &error_message)
     }
 
-    /// Read every pixel of `source`, a four-byte surface of the same extent,
-    /// into `pixels`.
+    /// Read every pixel of `source`, a four-byte surface of the same extent
+    /// lent by any of the node's tables, into `pixels`.
     pub fn read_surface_into_host_memory(
         &self,
         source: &ModuleHostSurface,
@@ -687,11 +715,13 @@ impl ModuleHost {
             row_stride_bytes: pixels.row_stride_bytes,
         };
         let mut error_message = ModuleHostTableErrorMessage::empty();
-        // SAFETY: as in `import_dma_buf`; the surface is this host's, and the
+        // A handle names a surface only in the table that lent it.
+        let table_that_lent_it = &source.module_host.module_host_table;
+        // SAFETY: as in `import_dma_buf`; the surface is that table's, and the
         // memory is borrowed mutably for the length of the call.
         let status = unsafe {
-            (self.module_host_table.surface_read_into_host_memory)(
-                self.module_host_table.node_host,
+            (table_that_lent_it.surface_read_into_host_memory)(
+                table_that_lent_it.node_host,
                 source.handle,
                 &table_pixels,
                 &mut error_message,
@@ -795,6 +825,19 @@ pub struct ModuleHostForeignOpaqueWin32Handle<'description> {
     pub allocation_byte_size: u64,
     pub plane_offsets_bytes: &'description [u64],
     pub plane_strides_bytes: &'description [u64],
+}
+
+/// A Direct3D 11 texture as [`ModuleHost::import_d3d11_texture`] adopts it: on
+/// the runtime's GPU, with one mip level, one array layer and no keyed mutex.
+#[derive(Debug, Clone, Copy)]
+pub struct ModuleHostForeignD3D11Texture<'description> {
+    /// The NT handle `IDXGIResource1::CreateSharedHandle` made, open for the
+    /// length of the call.
+    pub texture_handle: *const std::ffi::c_void,
+    /// A pixel format wire name, `bgra32` or `rgba32`.
+    pub pixel_format: &'description str,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// A foreign IOSurface as [`ModuleHost::import_iosurface`] adopts it.

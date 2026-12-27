@@ -50,7 +50,8 @@ use crate::camera_frame_publication::{
 };
 use crate::camera_image_frame::image_frame_payload_descriptor_of_a_converted_frame;
 use crate::capture_timestamp::{
-    device_stamp_ns_of_a_media_foundation_sample, resolve_a_monotonic_device_stamp,
+    RisingFrameTimestamps, device_stamp_ns_of_a_media_foundation_sample,
+    resolve_a_monotonic_device_stamp,
 };
 use crate::captured_frame_color_description::CapturedFrameColorDescription;
 use crate::media_foundation_color_description::MediaTypeColorAttributes;
@@ -240,6 +241,7 @@ impl MediaFoundationCaptureLoop {
     fn run_until_stopped(mut self) {
         let mut frames_reported = FramesReportedToTheLog::default();
         let mut place_in_the_cameras_sequence = PlaceInTheCamerasSequence::default();
+        let mut rising_frame_timestamps = RisingFrameTimestamps::default();
         while !self.stop_requested.load(Ordering::Acquire) && !self.module_host.stop_requested() {
             let answer = match self.arriving_answers.recv_timeout(FRAME_WAIT_TIMEOUT) {
                 Ok(answer) => answer,
@@ -272,12 +274,14 @@ impl MediaFoundationCaptureLoop {
             };
             let device_stamp_ns = device_stamp_ns_of(&sample, answer.arrival_ns);
             let timestamp = resolve_a_monotonic_device_stamp(device_stamp_ns, answer.arrival_ns);
+            let published_timestamp_ns =
+                rising_frame_timestamps.next_after_the_previous_frame(timestamp.timestamp_ns());
             let place = place_in_the_cameras_sequence
                 .of_a_delivered_frame(device_stamp_ns, answer.arrival_ns);
             let module_host = self.module_host.clone();
             let published =
-                module_host.write_on_a_device_frame(place, timestamp.timestamp_ns(), || {
-                    self.publish_one_frame(&sample, timestamp.timestamp_ns())
+                module_host.write_on_a_device_frame(place, published_timestamp_ns, || {
+                    self.publish_one_frame(&sample, published_timestamp_ns)
                 });
             match published {
                 Ok(()) => frames_reported.count_a_published_frame(&self.module_host, timestamp),

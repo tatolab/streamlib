@@ -45,8 +45,9 @@ fn assert_refused_for(
         "{why}"
     );
     assert_eq!(refusal_of(&answered), Some(refusal), "{why}");
+    // Windows' clock steps by 100 ns, which a short read fits in.
     assert!(
-        answered.decode_ns > 0,
+        cfg!(windows) || answered.decode_ns > 0,
         "a delta refused as it is read says how long the engine read it: {why}"
     );
     if let Some(pass) = pass {

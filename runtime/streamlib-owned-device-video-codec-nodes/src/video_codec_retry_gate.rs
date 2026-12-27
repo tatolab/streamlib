@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Whether a codec node may try again to get what its GPU refused it, an
-//! encoder's session or a decoder's device: always at first, never again
-//! after a refusal that a later try would meet again, and, while the refusal
-//! is for want of something another client of the GPU may free, once a retry
-//! interval after each refusal.
+//! encoder's session or a decoder's device: always at first and, while the
+//! refusal is for want of something another client of the GPU may free, once
+//! a retry interval after each refusal. A decoder's device refused for a
+//! reason a later try would meet again is never tried again.
 
 use std::time::{Duration, Instant};
 

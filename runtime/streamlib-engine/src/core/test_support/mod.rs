@@ -17,10 +17,14 @@ mod a_gpu_device_or_a_skip_for_tests;
 pub(crate) mod a_program_that_opens_shared_d3d11_textures;
 #[cfg(target_os = "linux")]
 mod a_texture_released_by_its_helper_for_tests;
+#[cfg(windows)]
+mod an_executable_shell_script_on_windows;
 mod an_input_handed_to_its_node_for_a_test;
 mod readable_within_for_tests;
 mod recording_far_side_link_delivery;
-pub(crate) use a_gpu_device_or_a_skip_for_tests::{gpu_or_skip, gpu_sandbox_or_skip};
+pub(crate) use a_gpu_device_or_a_skip_for_tests::{
+    gpu_exporting_memory_or_skip, gpu_or_skip, gpu_sandbox_or_skip,
+};
 pub(crate) use an_input_handed_to_its_node_for_a_test::make_in1_an_input_handed_to_its_node;
 pub(crate) use readable_within_for_tests::is_readable_within;
 pub(crate) use recording_far_side_link_delivery::{
@@ -503,12 +507,22 @@ pub(crate) fn path_of_the_test(module_path: &str, test_name: &str) -> String {
     format!("{in_the_crate}::{test_name}")
 }
 
+/// Write `script` to `path` as an executable.
+#[cfg(windows)]
+pub(crate) fn write_an_executable_script_from_a_child_process(
+    path: &std::path::Path,
+    script: &str,
+) {
+    an_executable_shell_script_on_windows::write_an_executable_script(path, script);
+}
+
 /// Write `script` to `path` as an executable, from a short-lived shell.
 ///
 /// A file this process writes and then execs can fail with ETXTBSY: another
 /// test's thread that forks in between hands its child the still-open write
 /// descriptor until that child execs. Written from a child process, the
 /// descriptor never enters this process's table.
+#[cfg(unix)]
 pub(crate) fn write_an_executable_script_from_a_child_process(
     path: &std::path::Path,
     script: &str,
@@ -532,6 +546,26 @@ pub(crate) fn write_an_executable_script_from_a_child_process(
         "the shell could not write `{}`",
         path.display()
     );
+}
+
+/// Whether the test skips, as the device of `gpu` hands no memory to another
+/// process or graphics API.
+#[must_use = "the caller returns when this is true"]
+pub(crate) fn skipped_for_want_of_memory_export(gpu: &crate::core::context::GpuContext) -> bool {
+    skipped_for_want_of_memory_export_by(&gpu.device().inner)
+}
+
+/// Whether the test skips, as `device` hands no memory to another process or
+/// graphics API. Asked on Windows alone: macOS shares memory without the Vulkan
+/// extension this reads, and on Linux a device without it fails the test.
+#[must_use = "the caller returns when this is true"]
+pub(crate) fn skipped_for_want_of_memory_export_by(
+    device: &crate::vulkan::rhi::HostVulkanDevice,
+) -> bool {
+    rig_only_capability_skip::skip_unless_this_machine_has(
+        rig_only_capability_skip::RigOnlyCapability::MemoryExport,
+        cfg!(not(windows)) || device.supports_external_memory(),
+    )
 }
 
 pub(crate) use crate::core::runtime::a_temporary_directory_for_a_test::{
