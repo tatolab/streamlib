@@ -377,13 +377,13 @@ pub(super) fn words_at(delta: &FrameProgramDelta, offset: usize, count: usize) -
 pub(super) const DECLARE_A_DRAW_OF_LIT: &str = r#"
 replies.append(retained(
     epoch=3,
-    arena_bytes=61,
+    arena_bytes=69,
     slots=[
         slot(0, "push_constants", 0, 16),
         slot(0, "uniform_buffer", 16, 16, uniform_buffer="values"),
-        slot(0, "draw_counts", 32, 28),
+        slot(0, "draw_counts", 32, 36),
     ],
-    selectors=[{"name": "source", "offset": 60, "candidates": 2}],
+    selectors=[{"name": "source", "offset": 68, "candidates": 2}],
 ))
 with program.declare() as declaration:
     tint = declaration.per_frame_bytes("tint", bytes(range(16)))
@@ -457,7 +457,7 @@ with program.frame() as next_frame:
         ),
         (41, 3, 1, 1)
     );
-    assert_eq!(first.arena_bytes_used, 61);
+    assert_eq!(first.arena_bytes_used, 69);
     assert_eq!(&first.arena[0..16], &[7u8; 16], "the push constants it set");
     assert_eq!(
         &first.arena[16..32],
@@ -469,7 +469,7 @@ with program.frame() as next_frame:
         vec![3, 0, 0, 0, 0, 5, 0],
         "the counts it set over the declared ones"
     );
-    assert_eq!(first.arena[60], 1, "the candidate it chose");
+    assert_eq!(first.arena[68], 1, "the candidate it chose");
     assert!(!first.pass_enabled.enables(0), "the pass it turned off");
     assert!(first.pass_enabled.enables(1), "every other bit stays set");
     assert_eq!(first.extent, [0, 0], "nothing follows an extent");

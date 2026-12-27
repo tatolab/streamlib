@@ -11,27 +11,36 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from materialx_stand_ins import StandInGpu, a_scene_render_s_materials, corners_drawn, every_pass, ready_passes
-from tatolab.scene.scene_render_far_sides import FAR_SIDES_LIGHT
+from materialx_stand_ins import StandInGpu, a_scene_render_s_materials, corners_drawn, drawn_by, draws_far_sides, ready_passes
+from tatolab.scene import _native
+from tatolab.scene.scene_render_far_sides import FAR_SIDES_LIGHT, may_hold_light_back
 from tatolab.scene.scene_render_frame_program import ExtentOf
 from tatolab.scene.scene_render_glass import FAR_SIDES_BINDING
-from test_preview_surfaces_through_materialx import the_surfaces
+from test_preview_surfaces_through_materialx import SURFACES_USDA
+
+
+def the_glass(tmp_path: Path) -> "_native.SceneStage":
+    """A scene holding opaque surfaces and one pane of glass seen from both sides."""
+    scene = tmp_path / "surfaces.usda"
+    scene.write_text(SURFACES_USDA.replace("doubleSided = 0", "doubleSided = 1"))
+    (tmp_path / "scratch").mkdir()
+    return _native.SceneStage(scene, "", tmp_path / "scratch")
 
 
 def the_far_sides(tmp_path: Path):
     """The passes drawing the far sides and the glass of a scene holding one pane, and its corners."""
-    textures = the_surfaces(tmp_path).drawing_textures()
-    gpu, materials = StandInGpu(), None
+    textures = the_glass(tmp_path).drawing_textures()
+    gpu = StandInGpu()
     materials = a_scene_render_s_materials(gpu)
     ready_passes(materials, gpu, textures)
-    passes = every_pass(materials, gpu, textures)
+    passes = drawn_by(materials, gpu, textures)
     (glass,) = [each for each in passes if FAR_SIDES_BINDING in each.arguments["bindings"]]
-    far_sides = [each for each in passes if each.kernel.label == "scene-render-far-sides"]
+    far_sides = [each for each in passes if draws_far_sides(each)]
     return textures, passes, far_sides, glass
 
 
 def test_the_far_sides_are_drawn_half_as_large_ahead_of_the_glass_that_reads_them(tmp_path: Path):
-    textures, passes, (far_sides,), glass = the_far_sides(tmp_path)
+    _textures, passes, (far_sides,), glass = the_far_sides(tmp_path)
 
     assert passes.index(far_sides) < passes.index(glass)
     assert glass.arguments["bindings"][FAR_SIDES_BINDING] is far_sides.arguments["color_targets"][0]
@@ -51,17 +60,25 @@ def test_only_the_faces_turned_away_are_drawn(tmp_path: Path):
 
 
 def test_the_editor_view_s_glass_shows_no_far_side(tmp_path: Path):
-    textures = the_surfaces(tmp_path).drawing_textures()
+    textures = the_glass(tmp_path).drawing_textures()
     gpu = StandInGpu()
     materials = a_scene_render_s_materials(gpu)
     ready_passes(materials, gpu, textures)
     materials.in_the_picture = materials.in_the_editor_view
 
-    passes = every_pass(materials, gpu, textures)
+    passes = drawn_by(materials, gpu, textures)
 
-    assert all(each.kernel.label != "scene-render-far-sides" for each in passes)
+    assert not any(map(draws_far_sides, passes))
     (glass,) = [each for each in passes if FAR_SIDES_BINDING in each.arguments["bindings"]]
     assert glass.arguments["bindings"][FAR_SIDES_BINDING].size == (1, 1)
+
+
+@pytest.mark.parametrize(
+    "opacity, metallic, held_back",
+    [(0.0, [0.0], False), (0.25, [0.0], True), (None, [0.0], True), (0.0, [0.5], True), (0.0, {"image": 1}, True)],
+)
+def test_only_glass_that_somewhere_holds_light_back_has_a_far_side_to_show(opacity, metallic, held_back: bool):
+    assert may_hold_light_back({"opacity": opacity, "inputs": {"metallic": metallic}}) == held_back
 
 
 def test_the_fragment_stage_drawing_them_compiles(tmp_path: Path):

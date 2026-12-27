@@ -556,6 +556,9 @@ impl PythonPassList {
         keep = None,
         color_target_mip_levels = None,
         color_target_array_layers = None,
+        index_ranges = None,
+        range_count = None,
+        first_range = 0,
         name = None,
     ))]
     #[expect(
@@ -584,6 +587,9 @@ impl PythonPassList {
         keep: Option<&Bound<'_, PyAny>>,
         color_target_mip_levels: Option<Vec<u32>>,
         color_target_array_layers: Option<Vec<u32>>,
+        index_ranges: Option<Bound<'_, PythonGeometryBuffer>>,
+        range_count: Option<u32>,
+        first_range: u32,
         name: Option<&str>,
     ) -> PyResult<()> {
         // Taken into a list once, so the targets validated are the targets
@@ -601,6 +607,7 @@ impl PythonPassList {
                     .map(|buffer| buffer.clone().into_any()),
             )
             .chain(index_buffer.iter().map(|buffer| buffer.clone().into_any()))
+            .chain(index_ranges.iter().map(|buffer| buffer.clone().into_any()))
             .map(Bound::unbind)
             .collect();
         let call = GraphicsDrawCall {
@@ -618,6 +625,9 @@ impl PythonPassList {
             index_count,
             first_index,
             vertex_offset,
+            index_ranges: index_ranges.as_ref().map(Bound::borrow),
+            range_count,
+            first_range,
             depth_target,
             keep,
             color_target_mip_levels,

@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from .materialx_shaders import SceneRenderBindings
+from .preview_surface_materialx import is_textured
 from .scene_render_frame_passes import HDR_COLOR_FORMAT, FramePass, ProgramTargets
 from .scene_render_frame_program import ExtentOf
 from .scene_render_glass import (
@@ -32,6 +33,18 @@ from .scene_render_targets import DEPTH_DRAWN_USAGE, DEPTH_TEXTURE_FORMAT
 FAR_SIDES_LIGHT = "far sides of the glass"
 FAR_SIDES_NEARNESS = "nearness of the far sides"
 _HALVED = 1
+
+
+def may_hold_light_back(row: "dict[str, Any]") -> bool:
+    """Whether glass of the surface `row`, as `DrawingTextures.preview_surface_materials` names it, may
+    somewhere let less than all light through, so that its far side shows: clear glass has none."""
+    metallic = row["inputs"].get("metallic", [0.0])
+    return row["opacity"] is None or row["opacity"] > 0.0 or is_textured(metallic) or any(metallic)
+
+
+def shows_its_far_side(draw: Any) -> bool:
+    """Whether a see-through `draw` of the scene's surfaces is of glass that may show its far side."""
+    return draw.kind.draws_glass and any(map(may_hold_light_back, draw.rows.values()))
 
 
 def _far_sides_slang(bindings: SceneRenderBindings) -> str:

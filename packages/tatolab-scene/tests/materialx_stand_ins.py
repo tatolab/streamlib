@@ -114,6 +114,10 @@ class StandInGpu:
             request.state = "ready"
 
 
+#: Every corner of a drawing one mesh's, shown anywhere, as `DrawingTextures.meshes_shown` hands it on.
+SHOWN_ANYWHERE = [bytes(4), bytes([1]), bytes(48)]
+
+
 def a_document_s_row(document: Path, **changed: Any) -> "dict[str, Any]":
     """The material of `document` on two opaque meshes, as the drawing hands it on."""
     return {
@@ -139,6 +143,7 @@ class StandInTextures:
         #: The images each material's record names, by its index, then those the lights' name.
         self.images_read: "tuple[list[list[int]], list[int]]" = ([[], [], [], [2, 5]], [])
         self.see_through = [mesh for row in self.materialx_materials for mesh in row["see_through"]]
+        self.meshes_shown = SHOWN_ANYWHERE
 
 
 DRAW_ARGUMENTS = {
@@ -176,7 +181,7 @@ LIT_BY = {
 
 def view_from(eye: "tuple[float, float, float]") -> Any:
     """The view of a camera at `eye` facing -Z, as `DrawingTextures.view` hands one back."""
-    return ((), eye, (0.0, 0.0, -1.0), 0.1, 100.0, False)
+    return ((0.0,) * 16, eye, (0.0, 0.0, -1.0), 0.1, 100.0, False)
 
 
 VIEW = view_from((0.0, 0.0, 5.0))
@@ -246,6 +251,11 @@ def draws_solid_parts(drawn: Any) -> bool:
     return drawn.kernel.label == "scene-render-cut-outs"
 
 
+def draws_far_sides(drawn: Any) -> bool:
+    """Whether `drawn` draws the far sides of the glass rather than a surface of the picture."""
+    return drawn.kernel.label == "scene-render-far-sides"
+
+
 def copies_what_is_behind(drawn: Any) -> bool:
     """Whether `drawn` copies the light behind the glass rather than drawing a surface."""
     return drawn.arguments["color_targets"] == [TARGETS[BEHIND_THE_GLASS], TARGETS[SHOWN_BEHIND_THE_GLASS]]
@@ -272,4 +282,4 @@ def ready_passes(materials: MaterialXMaterials, gpu: StandInGpu, textures: Any, 
         return not any(map(is_matte, drawn))
 
     drawn = passes_until(materials, gpu, textures, none_matte, **seen)
-    return [each for each in drawn if not copies_what_is_behind(each) and not draws_solid_parts(each)]
+    return [each for each in drawn if not (copies_what_is_behind(each) or draws_solid_parts(each) or draws_far_sides(each))]

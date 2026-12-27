@@ -308,8 +308,10 @@ fn each_arena_value_is_its_four_byte_fields_in_order_with_no_padding() {
             offset_of!(FrameProgramDrawCounts, vertex_offset),
             offset_of!(FrameProgramDrawCounts, instance_count),
             offset_of!(FrameProgramDrawCounts, first_instance),
+            offset_of!(FrameProgramDrawCounts, first_range),
+            offset_of!(FrameProgramDrawCounts, range_count),
         ],
-        [28, 0, 4, 8, 12, 16, 20, 24]
+        [36, 0, 4, 8, 12, 16, 20, 24, 28, 32]
     );
     assert_eq!(
         [
@@ -352,6 +354,8 @@ fn an_arena_value_reads_back_at_any_offset_and_never_past_the_arena() {
         vertex_offset: -4,
         instance_count: 2,
         first_instance: 5,
+        first_range: 7,
+        range_count: 9,
     };
     assert!(counts.write_into_the_arena(&mut arena, 1));
     assert_eq!(&arena[1..5], &3u32.to_le_bytes());

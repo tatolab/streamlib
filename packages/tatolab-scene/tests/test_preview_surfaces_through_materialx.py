@@ -20,6 +20,7 @@ import pytest
 
 import tatolab.scene.scene_render_materialx as materialx_module
 from materialx_stand_ins import (
+    SHOWN_ANYWHERE,
     DRAW_ARGUMENTS,
     StandInGpu,
     StandInKernel,
@@ -43,6 +44,7 @@ from tatolab.scene.preview_surface_materialx import (
 )
 from tatolab.scene.scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from tatolab.scene.scene_render_frame_passes import HDR_COLOR_FORMAT
+from tatolab.scene.scene_render_glass import FAR_SIDES_BINDING, FAR_SIDES_NEARNESS_BINDING
 from tatolab.scene.scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH
 from tatolab.scene.scene_render_materialx import BINDINGS, MaterialXMaterials
 from tatolab.scene.scene_render_surface_shaders import SurfaceKind, generated_shader, surface_fragment
@@ -213,7 +215,7 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
     assert "if (material_of(fragment) !=" not in opaque_request.arguments["fragment_source"], "one shader draws every surface"
     assert "drawn_slot = slot_of_the_material(material_of(fragment));" in opaque_request.arguments["fragment_source"]
     coated_draw, glass_draw = drawn
-    assert len(gpu.index_buffers) == 1, "every draw reads one index buffer"
+    assert len(gpu.index_buffers) == 2, "every draw reads one index buffer, and one of what is in view"
     assert coated_draw.arguments["index_buffer"] is glass_draw.arguments["index_buffer"] is gpu.index_buffers[0]
     (coated_first, coated_count), = rows["/Looks/Coated"]["opaque"]
     assert (coated_draw.arguments["first_index"], coated_draw.arguments["index_count"]) == (0, 3)
@@ -222,7 +224,8 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
     assert corners_drawn(glass_draw) == (3, count)
     assert gpu.index_buffers[0].indices(3, count) == tuple(range(first, first + count)), "the pane's corners"
     behind = {"behind_the_glass": "behind", "behind_the_glass_nearness": "nearness", "behind_the_glass_video": "shown behind"}
-    assert set(coated_draw.arguments["bindings"]) == set(StandInKernel().binding_names) - set(behind)
+    far_sides = {FAR_SIDES_BINDING, FAR_SIDES_NEARNESS_BINDING}
+    assert set(coated_draw.arguments["bindings"]) == set(StandInKernel().binding_names) - set(behind) - far_sides
     assert {name: glass_draw.arguments["bindings"].get(name) for name in behind} == behind, "the glass alone reads it"
     coated_values = values_of_the_draw(coated_draw)
     coated = rows["/Looks/Coated"]
@@ -255,7 +258,7 @@ def test_an_edited_input_reaches_the_shader_s_values_without_another_shader(tmp_
     glass_values = values_of_the_draw(glass_draw)
     assert value_of(materials, rows["/Looks/Glass"], True, glass_values, "usd_preview_surface_opacity") == pytest.approx((0.6,))
     assert len(gpu.requests) == 2, "no shader is generated or built again"
-    assert len(gpu.index_buffers) == 1, "the index buffer is kept"
+    assert len(gpu.index_buffers) == 2, "the index buffer is kept, and what is in view of it"
 
 
 def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -271,7 +274,7 @@ def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, m
     ready_passes(materials, gpu, stage.drawing_textures())
     assert len(made) == 1, "the frames after the first make no indices, though the drawing was made again"
 
-    surfaces, (held,) = materials.in_the_picture, gpu.index_buffers
+    surfaces, (held, _in_view) = materials.in_the_picture, gpu.index_buffers
     write, drawn = held.write, bytes(held.data)
 
     def fails(data: bytes, offset: int = 0) -> None:
@@ -349,7 +352,7 @@ def test_surfaces_past_what_one_kernel_draws_in_a_batch_are_drawn_by_another(tmp
     row = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Coated")
     draws, a_draw = DRAWS_OF_ONE_KERNEL_IN_A_BATCH + 2, MOST_SURFACES_A_DRAW
     many = [{**row, "index": 40 * at, "opaque": [(3 * at, 3)]} for at in range(draws * a_draw)]
-    drawing = SimpleNamespace(preview_surface_materials=many, materialx_materials=[], see_through=[], images_read=([], []))
+    drawing = SimpleNamespace(preview_surface_materials=many, materialx_materials=[], see_through=[], images_read=([], []), meshes_shown=SHOWN_ANYWHERE)
 
     passes_until(materials, gpu, drawing, lambda drawn: bool(gpu.requests))
     gpu.requests[0].state = "ready"
@@ -378,7 +381,7 @@ def test_an_input_reading_an_image_past_those_the_shaders_read_is_drawn_as_if_it
     most = _native.DrawingTextures.MOST_IMAGES
     read = {"image": most, "channel": "g", "scale": [0.5] * 4, "bias": [0.25] * 4, "srgb": False, "wrap": ("clamp", "clamp")}
     past = {**row, "inputs": {**row["inputs"], "roughness": read}}
-    drawing = SimpleNamespace(preview_surface_materials=[past], materialx_materials=[], see_through=[], images_read=([], []))
+    drawing = SimpleNamespace(preview_surface_materials=[past], materialx_materials=[], see_through=[], images_read=([], []), meshes_shown=SHOWN_ANYWHERE)
 
     (drawn,) = ready_passes(materials, gpu, drawing)
 

@@ -12,11 +12,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy
 import pytest
 from materialx_stand_ins import (
     StandInGpu,
     a_scene_render_s_materials,
     copies_what_is_behind,
+    draws_far_sides,
     corners_drawn,
     draws_solid_parts,
     every_pass,
@@ -116,12 +118,23 @@ def a_street(tmp_path: Path, materials: int = 12, meshes: int = 40) -> "tuple[An
         rows.append(row)
     see_through = [mesh for row in rows for mesh in row["see_through"]]
     drawing = SimpleNamespace(
-        preview_surface_materials=rows, materialx_materials=[], see_through=see_through, images_read=([[]] * materials, [])
+        preview_surface_materials=rows, materialx_materials=[], see_through=see_through, images_read=([[]] * materials, []),
+        meshes_shown=[
+            numpy.array([first for first, _count, _middle in see_through], dtype="<u4").tobytes(),
+            bytes(len(see_through)),
+            numpy.array([(*middle, 0.1, 0.1, 0.1) for *_corners, middle in see_through], dtype="<f8").tobytes(),
+        ],
     )
     views = []
     for _ in range(12):
         eye, forward = [tuple(strewn.uniform(-1.0, 1.0) for _ in range(3)) for _ in range(2)]
-        views.append(((), eye, forward, 0.1, 100.0, False))
+        # What lies up to 45 degrees off the way it looks, and from 0.1 to 100 ahead.
+        ahead = numpy.array(forward) / numpy.linalg.norm(forward)
+        across = numpy.cross(ahead, (0.0, 1.0, 0.0))
+        across /= numpy.linalg.norm(across)
+        ways = (across, numpy.cross(ahead, across), 1.001 * ahead, ahead)
+        columns = tuple((*way, -way @ numpy.array(eye) - (0.1001 if at == 2 else 0.0)) for at, way in enumerate(ways))
+        views.append((columns, eye, forward, 0.1, 100.0, False))
     return drawing, views
 
 
@@ -138,6 +151,8 @@ def test_a_camera_turning_among_leaves_and_panes_never_changes_the_frame_program
     structures = [structure_of(FramePlan(every_pass(materials, gpu, drawing, view)), lists)[0] for view in views]
 
     assert all(structure == structures[0] for structure in structures)
+    seen = {materials.meshes.seen_through(view).tobytes() for view in views}
+    assert len(seen) == len(views), "while each view sees other meshes"
     kinds = {materials.surfaces.kinds[row["index"], True] for row in drawing.preview_surface_materials}
     assert len(kinds) == 2, "every leaf is drawn through one shader and every pane through another"
     passes = every_pass(materials, gpu, drawing, views[0])
@@ -156,11 +171,11 @@ def test_every_mesh_is_drawn_once_whatever_the_order_and_the_solid_parts_take_in
         enabled = materials.in_the_picture.enabled
         solid, *laid_over = [each for each in passes if each.enabled_by is None or enabled[each.enabled_by]]
         assert draws_solid_parts(solid) and not any(map(is_matte, laid_over))
-        runs = [corners_drawn(each) for each in laid_over if not copies_what_is_behind(each)]
+        runs = [corners_drawn(each) for each in laid_over if not copies_what_is_behind(each) and not draws_far_sides(each)]
         assert [first for first, _ in runs] == [sum(count for _, count in runs[:at]) for at in range(len(runs))]
         first, count = corners_drawn(solid)
         assert (first, count) == (0, sum(count for _, count in runs))
-        assert sorted(gpu.index_buffers[-1].indices(first, count)) == list(range(12 * 40 * 3))
+        assert sorted(solid.arguments["index_buffer"].indices(first, count)) == list(range(12 * 40 * 3))
 
 
 def test_shapes_are_read_alike_where_one_shader_can_draw_them():

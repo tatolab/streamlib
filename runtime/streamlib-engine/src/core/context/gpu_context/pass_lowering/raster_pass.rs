@@ -145,6 +145,9 @@ impl GpuContext {
         if kernel.push_constant_size() > 0 || !raster.push_constants.is_empty() {
             draw_bindings.set_push_constants(&raster.push_constants)?;
         }
+        if let Some(ranges) = &raster.index_ranges {
+            draw_bindings.set_index_ranges(Arc::clone(ranges));
+        }
         for uniform_buffer in &raster.uniform_buffers {
             draw_bindings
                 .set_uniform_bytes(uniform_buffer.binding, uniform_buffer.bytes.clone())?;

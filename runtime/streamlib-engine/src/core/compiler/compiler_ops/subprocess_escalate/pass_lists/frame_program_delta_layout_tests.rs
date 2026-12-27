@@ -99,7 +99,7 @@ fn values_are_laid_out_sixteen_byte_aligned_and_each_choice_one_byte_after_them(
                 "light",
                 PassTakingValues::Draw,
                 PerFrameValueKind::DrawCounts,
-                28,
+                36,
             ),
         ],
         vec![("bloom_source".to_string(), 2), ("card".to_string(), 3)],
@@ -111,7 +111,7 @@ fn values_are_laid_out_sixteen_byte_aligned_and_each_choice_one_byte_after_them(
             .iter()
             .map(|value| (value.pass, value.offset, value.size))
             .collect::<Vec<_>>(),
-        vec![(0, 0, 20), (0, 32, 12), (2, 48, 64), (2, 112, 28)]
+        vec![(0, 0, 20), (0, 32, 12), (2, 48, 64), (2, 112, 36)]
     );
     assert_eq!(
         layout
@@ -119,7 +119,7 @@ fn values_are_laid_out_sixteen_byte_aligned_and_each_choice_one_byte_after_them(
             .iter()
             .map(|selector| (selector.name.as_str(), selector.offset, selector.candidates))
             .collect::<Vec<_>>(),
-        vec![("bloom_source", 140, 2), ("card", 141, 3)]
+        vec![("bloom_source", 148, 2), ("card", 149, 3)]
     );
     assert_eq!(layout.arena_bytes, 142);
 }
@@ -236,7 +236,7 @@ fn a_tick_s_values_and_choices_are_read_out_of_the_arena_at_their_offsets() {
                 "",
                 PassTakingValues::Draw,
                 PerFrameValueKind::DrawCounts,
-                28,
+                36,
             ),
             a_value(
                 0,
@@ -271,6 +271,8 @@ fn a_tick_s_values_and_choices_are_read_out_of_the_arena_at_their_offsets() {
             index_count: 6,
             first_index: 2,
             vertex_offset: -4,
+            first_range: 6,
+            range_count: 7,
             instance_count: 2,
             first_instance: 5,
         }
@@ -319,6 +321,8 @@ fn a_tick_s_values_and_choices_are_read_out_of_the_arena_at_their_offsets() {
             index_count: 6,
             first_index: 2,
             vertex_offset: -4,
+            first_range: 6,
+            range_count: 7,
             instance_count: 2,
             first_instance: 5,
         })
@@ -369,7 +373,7 @@ fn a_value_or_choice_past_the_arena_is_refused_rather_than_read_as_zero() {
                 "",
                 PassTakingValues::Draw,
                 PerFrameValueKind::DrawCounts,
-                28,
+                36,
             ),
         ],
         vec![("card".to_string(), 3)],
@@ -542,7 +546,7 @@ fn one_value_read_at_two_sizes_or_as_two_kinds_is_refused_naming_both_passes() {
                 "",
                 PassTakingValues::Draw,
                 PerFrameValueKind::DrawCounts,
-                28,
+                36,
             ),
             a_value_numbered(
                 2,
@@ -550,7 +554,7 @@ fn one_value_read_at_two_sizes_or_as_two_kinds_is_refused_naming_both_passes() {
                 "",
                 PassTakingValues::Draw,
                 PerFrameValueKind::PushConstants,
-                28,
+                36,
             ),
         ],
         Vec::new(),
@@ -559,8 +563,8 @@ fn one_value_read_at_two_sizes_or_as_two_kinds_is_refused_naming_both_passes() {
     .to_string();
     assert!(
         two_kinds.contains(
-            "pass 1 reads per-frame value 2 as 28 bytes of bytes for its push constants, and \
-             pass 0 as 28 bytes of draw counts for its draw counts"
+            "pass 1 reads per-frame value 2 as 36 bytes of bytes for its push constants, and \
+             pass 0 as 36 bytes of draw counts for its draw counts"
         ),
         "{two_kinds}"
     );

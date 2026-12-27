@@ -25,13 +25,13 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 }
 ";
 
-const OPAQUE_RED_RGBA: [u8; 4] = [255, 0, 0, 255];
+pub(super) const OPAQUE_RED_RGBA: [u8; 4] = [255, 0, 0, 255];
 
 /// A quad over the left half of the target: four corners, two triangles.
 const LEFT_HALF_QUAD_CORNERS: [[f32; 2]; 4] = [[-1.0, -1.0], [0.0, -1.0], [0.0, 1.0], [-1.0, 1.0]];
 pub(super) const LEFT_HALF_QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
-const TARGET_SIDE: u32 = 64;
+pub(super) const TARGET_SIDE: u32 = 64;
 
 pub(super) fn corner_bytes() -> Vec<u8> {
     bytes_of_the_corners(&LEFT_HALF_QUAD_CORNERS)
