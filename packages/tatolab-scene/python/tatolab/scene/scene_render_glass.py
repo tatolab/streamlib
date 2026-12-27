@@ -41,7 +41,7 @@ from .scene_render_frame_passes import (
     FramePass,
 )
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
-from .scene_render_color_pass_bindings import SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER
+from .scene_render_color_pass_bindings import BOUNCED_LIGHT_BINDING_NUMBER, SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER
 
 #: The bindings a see-through surface reads the light behind it, the nearness of what the picture
 #: holds and the share of it shown as it arrives through.
@@ -49,6 +49,14 @@ BEHIND_THE_GLASS_BINDING = "behind_the_glass"
 BEHIND_THE_GLASS_NEARNESS_BINDING = "behind_the_glass_nearness"
 BEHIND_THE_GLASS_VIDEO_BINDING = "behind_the_glass_video"
 BEHIND_THE_GLASS_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 1
+#: The bindings it reads the far side of the glass through: the light it sends beside the share of it
+#: letting none through, and its nearness.
+FAR_SIDES_BINDING = "far_sides_of_the_glass"
+FAR_SIDES_NEARNESS_BINDING = "far_sides_nearness"
+#: How far from where light leaves the glass its far side may be found and still be the one it leaves
+#: by, as a share of its thickness: a mesh is no ball of the near side's curve all over.
+_FAR_SIDE_FOUND_WITHIN = 0.5
+_FAR_SIDE_TAPS = 8
 
 #: The most copies of the light behind the glass one frame takes: glass drawn after a copy does not show the glass drawn since it.
 MOST_COPIES_BEHIND_THE_GLASS = 8
@@ -70,11 +78,28 @@ WIDEST_SCATTER = 0.15
 #: The opacity from which the depth pass draws a surface rather than what shows through it.
 DRAWN_AT_ITS_DEPTH = 0.5
 
+#: What says how thick the glass of a fragment is.
+GLASS_THICKNESS_SLANG = """
+// How thick the glass of the fragment's mesh is: its box's width along its narrowest axis, or
+// the share of it a pane that leans in its box fills, 0 for a sheet.
+float glass_thickness(VertexToFragment fragment) {
+    if (fragment.mesh < 0.5) return 0.0;
+    uint record = uint(fragment.mesh - 0.5) * TEXELS_PER_MESH;
+    float4 extents = texel_of(records, record + 11u);
+    float3 widths = float3(extents.x * length(texel_of(records, record).xyz),
+                           extents.y * length(texel_of(records, record + 1u).xyz),
+                           extents.z * length(texel_of(records, record + 2u).xyz));
+    return extents.w * min(widths.x, min(widths.y, widths.z));
+}
+"""
+
 #: What `glass_shows` is declared by, ahead of MaterialX's own source.
 GLASS_SLANG = f"""
 [[vk::binding({BEHIND_THE_GLASS_BINDING_NUMBER}, 0)]] Sampler2D {BEHIND_THE_GLASS_BINDING};
 [[vk::binding({BEHIND_THE_GLASS_BINDING_NUMBER + 1}, 0)]] Sampler2D {BEHIND_THE_GLASS_NEARNESS_BINDING};
 [[vk::binding({BEHIND_THE_GLASS_BINDING_NUMBER + 2}, 0)]] Sampler2D {BEHIND_THE_GLASS_VIDEO_BINDING};
+[[vk::binding({BOUNCED_LIGHT_BINDING_NUMBER + 2}, 0)]] Sampler2D {FAR_SIDES_BINDING};
+[[vk::binding({BOUNCED_LIGHT_BINDING_NUMBER + 3}, 0)]] Sampler2D {FAR_SIDES_NEARNESS_BINDING};
 
 // How curved the glass is at the fragment, 1 over the radius of the ball it is part of: 0 where it
 // is flat or hollow. Taken from how its normal changes from one pixel to the next, at the top of
@@ -86,18 +111,7 @@ float curvature_of(float3 across, float3 down, float3 turned_across, float3 turn
     return moved > 0.0 ? max((dot(across, turned_across) + dot(down, turned_down)) / moved, 0.0) : 0.0;
 }}
 
-// How thick the glass of the fragment's mesh is: its box's width along its narrowest axis, or
-// the share of it a pane that leans in its box fills, 0 for a sheet.
-float glass_thickness(VertexToFragment fragment) {{
-    if (fragment.mesh < 0.5) return 0.0;
-    uint record = uint(fragment.mesh - 0.5) * TEXELS_PER_MESH;
-    float4 extents = texel_of(records, record + 11u);
-    float3 widths = float3(extents.x * length(texel_of(records, record).xyz),
-                           extents.y * length(texel_of(records, record + 1u).xyz),
-                           extents.z * length(texel_of(records, record + 2u).xyz));
-    return extents.w * min(widths.x, min(widths.y, widths.z));
-}}
-
+{GLASS_THICKNESS_SLANG}
 // The roughness of the glass at the fragment, how far from the way the light comes straight along
 // it is scattered, as the tangent of the angle, and the pixel's own turn of the taps it is averaged
 // from: the top of `glass_shows` sets them.
@@ -132,13 +146,16 @@ float3 on_the_picture(float3 at) {{
     return float3(clip.xy / clip.w * 0.5 + 0.5, depth);
 }}
 
+float depth_at_a_nearness(float nearness) {{
+    return nearness > 0.0 ? 1.0 / (nearness * (1.0 / view.near - 1.0 / view.far) + 1.0 / view.far) : 0.0;
+}}
+
 // The depth of what the picture holds at a place on it: 0 where it holds nothing.
 float depth_behind_the_glass(float2 uv) {{
     uint width, height;
     {BEHIND_THE_GLASS_NEARNESS_BINDING}.GetDimensions(width, height);
     int2 pixel = clamp(int2(uv * float2(float(width), float(height))), int2(0, 0), int2(int(width) - 1, int(height) - 1));
-    float nearness = {BEHIND_THE_GLASS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
-    return nearness > 0.0 ? 1.0 / (nearness * (1.0 / view.near - 1.0 / view.far) + 1.0 / view.far) : 0.0;
+    return depth_at_a_nearness({BEHIND_THE_GLASS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r);
 }}
 
 // How much of the picture at a place on it is a camera card's or background's video.
@@ -249,6 +266,31 @@ float across_the_glass(float3 n, float3 toward, float thickness, float curvature
     return crossed;
 }}
 
+// What the far side of glass `thickness` thick holds where light leaves by it, `at`, having run
+// `crossed` inside: the light it sends the way that light came, beside the share of it letting none
+// through. Rough glass scatters what is seen of it by half of what both its sides scatter.
+float4 far_side_of_the_glass(float3 at, float crossed, float thickness) {{
+    float3 seen = on_the_picture(at);
+    if (seen.z <= 0.0 || any(seen.xy < 0.0) || any(seen.xy > 1.0)) return float4(0.0, 0.0, 0.0, 0.0);
+    uint width, height;
+    {FAR_SIDES_NEARNESS_BINDING}.GetDimensions(width, height);
+    int2 pixel = min(int2(seen.xy * float2(float(width), float(height))), int2(int(width) - 1, int(height) - 1));
+    float held = depth_at_a_nearness({FAR_SIDES_NEARNESS_BINDING}.Load(int3(pixel, 0)).r);
+    if (held <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    float is_the_one = saturate(2.0 - 2.0 * abs(held - seen.z) / ({_FAR_SIDE_FOUND_WITHIN} * thickness));
+    float away = (view.flags & FLAG_ORTHOGRAPHIC) != 0u ? 1.0 : seen.z;
+    float2 per_unit = 0.5 * float2(length(view.clip_column_0.xyz), length(view.clip_column_1.xyz)) / away;
+    float2 widest = 0.5 * glass_scatter * crossed * per_unit;
+    if (widest.y * float(height) < 0.75) return {FAR_SIDES_BINDING}.SampleLevel(seen.xy, 0.0) * is_the_one;
+    float4 sum = float4(0.0, 0.0, 0.0, 0.0);
+    for (uint tap = 0u; tap < {_FAR_SIDE_TAPS}u; ++tap) {{
+        float out_to = sqrt((float(tap) + 0.5) / {_FAR_SIDE_TAPS}.0);
+        float angle = float(tap) * 2.39996323 + glass_turn;
+        sum += {FAR_SIDES_BINDING}.SampleLevel(saturate(seen.xy + float2(cos(angle), sin(angle)) * out_to * widest), 0.0);
+    }}
+    return sum * (is_the_one / {_FAR_SIDE_TAPS}.0);
+}}
+
 // The way light the far side keeps in the glass goes on once its near side lets it out, after it runs
 // `crossed` from the far side at `left_at`, `kept_in` its way there, and where it is let out,
 // `let_out_at`. The near side is part of a ball `curvature` curved facing `n` at `met_at`. Light the
@@ -277,6 +319,8 @@ float3 light_through_the_glass(VertexToFragment fragment, float ior) {{
     float3 inside, out_of;
     float crossed = across_the_glass(n, toward, thickness, glass_curvature, ior, inside, out_of);
     float3 left_at = fragment.world_position + inside * crossed;
+    float4 far_side = far_side_of_the_glass(left_at, crossed, thickness);
+    if (far_side.a >= 0.999) return far_side.rgb;
     float leaving = saturate(dot(inside, out_of));
     float3 kept_in = reflect(inside, -out_of);
     float reflected = clear_fresnel(leaving, ior);
@@ -293,7 +337,7 @@ float3 light_through_the_glass(VertexToFragment fragment, float ior) {{
         light += (1.0 - reflected)
                * light_met_behind_the_glass(left_at, refract(inside, -out_of, ior), fragment.camera_depth);
     }}
-    return light;
+    return far_side.rgb + (1.0 - far_side.a) * light;
 }}
 
 // What the fragment draws, light premultiplied by its coverage in alpha: `reflected`, the light

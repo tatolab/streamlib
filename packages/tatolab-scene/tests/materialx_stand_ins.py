@@ -10,6 +10,7 @@ import struct
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from tatolab.scene.scene_render_frame_passes import (
@@ -43,6 +44,8 @@ class StandInKernel:
             "behind_the_glass",
             "behind_the_glass_nearness",
             "behind_the_glass_video",
+            "far_sides_of_the_glass",
+            "far_sides_nearness",
             "pixelCB",
         ]
 
@@ -91,8 +94,15 @@ class StandInGpu:
             self.behind_the_glass = StandInRequest(arguments)
             self.behind_the_glass.state = "ready"
             return self.behind_the_glass
+        if arguments["label"] == "scene-render-far-sides":
+            self.far_sides = StandInRequest(arguments)
+            self.far_sides.state = "ready"
+            return self.far_sides
         self.requests.append(StandInRequest(arguments))
         return self.requests[-1]
+
+    def acquire_texture(self, width: int, height: int, texture_format: str, usage: "list[str]", **_more: Any) -> Any:
+        return SimpleNamespace(size=(width, height), format=texture_format)
 
     def create_geometry_buffer(self, data: bytes, usage: "list[str]") -> StandInBuffer:
         assert usage == ["index"]

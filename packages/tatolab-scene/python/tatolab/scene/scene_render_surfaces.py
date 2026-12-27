@@ -42,6 +42,7 @@ from .preview_surfaces_read_alike import shapes_read_alike
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from .scene_render_cut_outs import CutOuts, may_be_cut_out
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
+from .scene_render_far_sides import FarSidesOfTheGlass
 from .scene_render_frame_passes import (
     DEPTH_ATTACHMENT,
     HDR_COLOR,
@@ -57,6 +58,7 @@ from .scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH, CopiesOfAnOb
 from .scene_render_laid_over import MOST_PLACES, MeshLaidOver, Place, PlacesLaidOver, copies_of, in_parts
 from .scene_render_matte import MatteKernels
 from .scene_render_own_shadows import OwnShadowsOfMaterials
+from .scene_render_same_from_frame_to_frame import contents_of, is_the_same, with_images
 from .scene_render_see_through import (
     INDEX_BYTES,
     in_at_most,
@@ -142,6 +144,7 @@ class Surfaces:
         own_shadows: OwnShadowsOfMaterials,
         matte: MatteKernels,
         cut_outs: CutOuts,
+        far_sides: FarSidesOfTheGlass,
     ) -> None:
         self._kernel_arguments = kernel_arguments
         self._bindings = bindings
@@ -156,7 +159,7 @@ class Surfaces:
         self._requests: "dict[tuple[SurfaceKind, int], Any]" = {}
         self._asked_at: "dict[SurfaceKind, float]" = {}
         self._failed: "set[SurfaceKind]" = set()
-        self.behind_the_glass = LightBehindTheGlass()
+        self.behind_the_glass, self.far_sides = LightBehindTheGlass(), far_sides
         # The drawing whose surfaces were last read and the live pictures its inputs were read with.
         self._rows_of: Any = None
         self._rows_with: "dict[tuple[str, str], int]" = {}
@@ -361,9 +364,10 @@ class Surfaces:
         return ready
 
     def _the_copy_is_ready(self, gpu: Any, kind: SurfaceKind) -> bool:
-        """Whether the kernel copying the light behind the glass of `kind` is built."""
+        """Whether the kernels copying the light behind the glass of `kind` and drawing its far sides
+        are built."""
         try:
-            return self.behind_the_glass.ready(gpu)
+            return all([self.behind_the_glass.ready(gpu), self.far_sides.ready(gpu)])
         except RuntimeError as failure:
             self._fail(kind, failure)
             return False
@@ -405,8 +409,13 @@ class _SeeThrough:
 class SurfacesSeen:
     """The draws of `surfaces` in one view, which hold while it, and they, stay as they are."""
 
-    def __init__(self, surfaces: Surfaces) -> None:
+    def __init__(self, surfaces: Surfaces, shows_far_sides: bool = True) -> None:
         self._surfaces = surfaces
+        # Whether its glass shows its own far side, which a frame program holds the picture of, the
+        # corners of the glass that may have one, farthest first, and the pass drawing them.
+        self._shows_far_sides = shows_far_sides
+        self._far_sides: "list[tuple[int, int]]" = []
+        self._far_sides_drawn: "tuple[Any, FramePass] | None" = None
         # The index buffer every draw reads its corners from, each from where its own start, and
         # the runs of corners it holds, none where they are not known.
         self._index_buffer: Any = None
@@ -539,6 +548,10 @@ class SurfacesSeen:
         see_through = self._see_through
         assert see_through is not None
         mesh_at, groups = see_through.mesh_at, see_through.groups
+        # A double-sided mesh's faces turned away are laid out first, then those turned toward the eye.
+        self._far_sides = [
+            (first, count // 6 * 3) for first, count in order if self._shows_far_sides and mesh_at.get(first, (0, False, 0))[1]
+        ]
         copies_for_objects = sum(draw.copied_before for draw in see_through.of_copies)
         turns = in_at_most(laid_over_in_turn(order, mesh_at.__contains__), most_turns)
         # Fewer layers of glass, then fewer turns, where they take more copies or places than a frame has.
@@ -623,7 +636,7 @@ class SurfacesSeen:
         them after the cards `cards_laid_over` draws in it. Each naming a flag runs where `enabled`
         holds it on."""
         taken = self._taken_by_every_draw(
-            draw_arguments, targets, extent, constants, bound_beside, nearness_behind_the_glass
+            gpu, draw_arguments, targets, extent, constants, bound_beside, nearness_behind_the_glass
         )
         self._eye.data = struct.pack("<3f", *eye)
         if self._values_from != self._surfaces.values_changed:
@@ -631,7 +644,7 @@ class SurfacesSeen:
         planned_anew, places = not self._corners_written, self._places.places
         if planned_anew:
             runs = [run for draw in self._draws for run in draw.corners]
-            self._index_buffer_holding(gpu, [*runs, *(run for place in places for run in place.corners)])
+            self._index_buffer_holding(gpu, [*runs, *(run for place in places for run in place.corners), *self._far_sides])
             self._corners_written = True
         first_index = 0
         opaque: "list[FramePass]" = []
@@ -675,7 +688,22 @@ class SurfacesSeen:
         made_from = [arguments for _, arguments in cut_out]
         if len(made_from) != len(self._solid_parts[0]) or not all(map(is_, made_from, self._solid_parts[0])):
             self._solid_parts = (made_from, self._surfaces.cut_outs.passes(cut_out, targets))
-        return [*opaque, *self._solid_parts[1], *(drawn for turn in laid_over for drawn in turn)]
+        far_sides = self._far_sides_in(taken, first_index)
+        return [*opaque, *self._solid_parts[1], *far_sides, *(drawn for turn in laid_over for drawn in turn)]
+
+    def _far_sides_in(self, taken: _TakenByEveryDraw, first_index: int) -> "list[FramePass]":
+        """The pass drawing the far sides of the glass, from `first_index` of the index buffer; none
+        without any."""
+        if not self._far_sides:
+            return []
+        index_count = sum(count for _, count in self._far_sides)
+        made_with = (taken, self._index_buffer, first_index, index_count, self._see_through)
+        if self._far_sides_drawn is None or self._far_sides_drawn[0] != made_with:
+            groups = self._see_through.groups if self._see_through is not None else []
+            read = {at for group in groups if group.kind.draws_glass for at in group.images or ()}
+            arguments = self._arguments(taken, with_images(taken.bindings, sorted(read)), first_index, index_count, True)
+            self._far_sides_drawn = (made_with, self._surfaces.far_sides.drawn(arguments))
+        return [self._far_sides_drawn[1]]
 
     def _drawn_with(self, gpu: Any, draw: _Draw, taken: _TakenByEveryDraw, first_index: int) -> _Drawn:
         """The pass of `draw`: the one it had while it is drawn with the same."""
@@ -707,12 +735,13 @@ class SurfacesSeen:
         if self._solid_scene is None or self._solid_scene[0] != made_with:
             images = [group.images for group in groups]
             read = None if any(each is None for each in images) else sorted({at for each in images for at in each or ()})
-            arguments = self._arguments(taken, _with_images(taken.bindings, read), first_index, index_count, True)
+            arguments = self._arguments(taken, with_images(taken.bindings, read), first_index, index_count, True)
             self._solid_scene = (made_with, arguments)
         return self._solid_scene[1]
 
     def _taken_by_every_draw(
         self,
+        gpu: Any,
         draw_arguments: "dict[str, Any]",
         targets: Any,
         extent: Any,
@@ -730,7 +759,12 @@ class SurfacesSeen:
         parts = {
             "bindings": {**draw_arguments["bindings"], **bound_beside},
             "behind the glass": (
-                self._surfaces.behind_the_glass.bindings(targets, nearness_behind_the_glass) if glass else {}
+                {
+                    **self._surfaces.behind_the_glass.bindings(targets, nearness_behind_the_glass),
+                    **self._surfaces.far_sides.bindings(gpu, bool(self._far_sides)),
+                }
+                if glass
+                else {}
             ),
             "arguments": {
                 **{name: value for name, value in draw_arguments.items() if name != "bindings"},
@@ -744,12 +778,12 @@ class SurfacesSeen:
         for part, held in parts.items():
             for name, value in held.items():
                 before = self._given.get((part, name))
-                if before is None or not _is_the_same(before, value):
+                if before is None or not is_the_same(before, value):
                     alike = False
                 elif isinstance(value, Choice):
                     before[0].chosen = value.chosen
                     held[name] = value = before[0]
-                given[part, name] = (value, _contents(value))
+                given[part, name] = (value, contents_of(value))
         if not alike or self._taken is None:
             self._given = given
             self._taken = _TakenByEveryDraw(*parts.values())
@@ -759,7 +793,7 @@ class SurfacesSeen:
         """The pass of `draw`, made with what every draw takes, its kernel, the index buffer and its
         first index there."""
         taken, kernel, _index_buffer, first_index, _values_from = made_with
-        bound = _with_images(taken.bindings, draw.images)
+        bound = with_images(taken.bindings, draw.images)
         if draw.kind.draws_glass:
             bound.update(taken.behind_the_glass)
         declared = set(kernel.binding_names)
@@ -891,39 +925,6 @@ class SurfacesSeen:
             draw.kernel = drawn[draw.kind] // DRAWS_OF_ONE_KERNEL_IN_A_BATCH
             drawn[draw.kind] += 1
         return draws
-
-
-def _with_images(bindings: "dict[str, Any]", read: "list[int] | None") -> "dict[str, Any]":
-    """`bindings`, of the scene's images those of the indices `read` alone, or all for `None`: a scene
-    has hundreds, and each one bound costs every draw binding it time."""
-    images = bindings[IMAGES_BINDING]
-    bound = {at: images[at] for at in (range(len(images)) if read is None else read) if at < len(images)}
-    return {**bindings, IMAGES_BINDING: bound, CLAMPED_IMAGES_BINDING: bound}
-
-
-def _contents(value: Any) -> "tuple[Any, ...] | None":
-    """What `value` holds where it is a list or a choice, whose contents may change under it."""
-    if isinstance(value, Choice):
-        return value.candidates
-    return tuple(value) if isinstance(value, (list, tuple)) else None
-
-
-def _is_the_same(before: "tuple[Any, tuple[Any, ...] | None]", value: Any) -> bool:
-    """Whether a pass given `value` is what one given what `before` holds is, beside the frame's own
-    choice: a plain value by what it is, a list or a choice by what it holds, and all else by itself."""
-    held, contents = before
-    if contents is not None:
-        now = _contents(value)
-        return type(held) is type(value) and now is not None and len(now) == len(contents) and all(map(_alike, contents, now))
-    return _alike(held, value)
-
-
-def _alike(held: Any, value: Any) -> bool:
-    return held is value or (type(held) is type(value) and isinstance(held, _KNOWN_BY_THEIR_VALUE) and held == value)
-
-
-#: What a pass takes for what it is rather than as an object of the frame's.
-_KNOWN_BY_THEIR_VALUE = (bytes, str, int, float, ExtentOf, HistoryView)
 
 
 def _drawn_matte(draws: "list[_Draw]") -> "list[_Draw]":
