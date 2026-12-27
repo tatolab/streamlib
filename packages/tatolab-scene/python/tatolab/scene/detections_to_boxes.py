@@ -104,7 +104,7 @@ def boxes_in_the_scene(
     sizes = numpy.concatenate([faces, numpy.full((len(boxed), 1), depth)], axis=1)
     return BoxesInTheScene(
         numpy.ascontiguousarray(view.in_the_scene(in_front), dtype=numpy.float32),
-        numpy.ascontiguousarray(sizes, dtype=numpy.float32),
+        numpy.ascontiguousarray(view.sizes_in_the_scene(sizes), dtype=numpy.float32),
         numpy.array([color_of_class(each.class_index) for each in boxed], dtype=numpy.float32),
         [f"{each.class_name or each.class_index} {each.confidence:.2f}" for each in boxed],
     )
