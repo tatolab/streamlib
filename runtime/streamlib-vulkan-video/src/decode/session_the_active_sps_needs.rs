@@ -86,8 +86,23 @@ pub(super) fn extent_a_session_is_created_for(
     }
 }
 
+/// Whether the device states less than `refused_extent` on some axis, and
+/// `configured_extent` asks for more than it states on every such axis.
+fn too_large_by_the_settings_alone(
+    configured_extent: vk::Extent2D,
+    refused_extent: vk::Extent2D,
+    largest_coded_extent: vk::Extent2D,
+) -> bool {
+    is_larger_than_the_device_states(refused_extent, largest_coded_extent)
+        && (refused_extent.width <= largest_coded_extent.width
+            || configured_extent.width > largest_coded_extent.width)
+        && (refused_extent.height <= largest_coded_extent.height
+            || configured_extent.height > largest_coded_extent.height)
+}
+
 /// `refusal`, naming the configured extent rather than a picture no stream
-/// holds where the session was refused for the extent its settings ask for.
+/// holds where the settings alone ask for more than the device states. A
+/// refusal the stream's picture has a part in keeps the whole extent refused.
 pub(super) fn refusal_naming_the_configured_extent_where_it_is_too_large(
     refusal: VideoError,
     decoded_picture_delivery: DecodedPictureDelivery,
@@ -96,11 +111,15 @@ pub(super) fn refusal_naming_the_configured_extent_where_it_is_too_large(
     match refusal {
         VideoError::CodedPictureLargerThanTheDeviceTakes {
             codec_operation,
+            coded_extent,
             largest_coded_extent,
             refusal,
-            ..
         } if decoded_picture_delivery != DecodedPictureDelivery::ReadBackRgba
-            && is_larger_than_the_device_states(configured_extent, largest_coded_extent) =>
+            && too_large_by_the_settings_alone(
+                configured_extent,
+                coded_extent,
+                largest_coded_extent,
+            ) =>
         {
             VideoError::ConfiguredDecodeExtentLargerThanTheDeviceTakes {
                 codec_operation,
