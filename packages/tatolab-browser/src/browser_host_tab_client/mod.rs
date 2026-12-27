@@ -11,9 +11,6 @@
 
 #[cfg(target_os = "linux")]
 use std::fs::File;
-#[cfg(target_os = "linux")]
-use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -23,16 +20,12 @@ use tatolab_browser_tab_protocol::{
     BROWSER_HOST_SHARED_NATIVE_SERVICE_NAME, BrowserHostTabFrameSlots, BrowserHostTabLogLevel,
     BrowserHostTabRequest, PageInputTrack, PageInputTrackKind, TAB_PROTOCOL_VERSION,
     TabProtocolMessageFromBrowserHost, TabProtocolMessageFromNode, TabProtocolMessageReader,
-    TabProtocolMessageWriter, TabProtocolSocketFailure,
+    TabProtocolMessageWriter, TabProtocolSocketFailure, connect_to_the_browser_host,
 };
 #[cfg(target_os = "macos")]
 use tatolab_browser_tab_protocol::{PaintedIOSurfaceReceiverOfTheNode, RetainedPaintedIOSurface};
-#[cfg(target_os = "linux")]
-use tatolab_module_sdk::ModuleHostForeignDmaBuf;
-#[cfg(target_os = "macos")]
-use tatolab_module_sdk::ModuleHostForeignIOSurface;
 use tatolab_module_sdk::{
-    ModuleHost, ModuleHostChannelsBlock, ModuleHostColorInfo, ModuleHostHostMemoryPixels,
+    ModuleHost, ModuleHostChannelsBlock, ModuleHostHostMemoryPixels,
     ModuleHostHostMemoryPixelsToFill, ModuleHostInputPort, ModuleHostLogLevel,
     ModuleHostNodeOutputTextureRequest, ModuleHostOutputPort, ModuleHostReadMessage,
     ModuleHostSharedNativeServiceLease, ModuleHostSharedNativeServiceState, ModuleHostSurface,
@@ -47,12 +40,13 @@ use crate::page_data_messages::{
 };
 use crate::page_input_messages::{PageInputAudioBlock, PageInputVideoFrameExtent};
 use crate::painted_page_image_frame::image_frame_payload_descriptor_of_a_painted_page;
-#[cfg(target_os = "linux")]
-use crate::painted_textures_adopted_by_the_node::PaintedTextureDmaBufIdentity;
+#[cfg(unix)]
 use crate::painted_textures_adopted_by_the_node::{
-    PaintedTextureHandedOver, PaintedTextureIdentity, PaintedTextureLayout,
-    PaintedTexturesAdoptedByTheNode,
+    PaintedTextureHandedOver, PaintedTexturesAdoptedByTheNode,
 };
+
+#[cfg(unix)]
+mod painted_texture_publishing;
 
 /// The `tracing` target this module's records carry.
 const BROWSER_LOG_TARGET: &str = "tatolab_browser";
@@ -87,17 +81,9 @@ const DATA_INPUT_WAIT: Duration = Duration::from_millis(50);
 /// How long one send to the host may take before the connection ends.
 const SEND_TO_THE_BROWSER_HOST_BUDGET: Duration = Duration::from_secs(5);
 const PAINTS_BETWEEN_REPORTS: u64 = 600;
-/// How many painted textures in a row may fail to copy, once one has copied,
-/// before the tab opens again painting into frame slots.
-const MOST_PAINTED_TEXTURE_COPIES_FAILED_IN_A_ROW: u32 = 30;
 /// How long a tab asked to paint into textures has to hand the first one
 /// over before it opens again painting into frame slots.
 const FIRST_PAINTED_TEXTURE_BUDGET: Duration = Duration::from_secs(10);
-
-/// How long a node waits for the IOSurface a `TexturePainted` names to cross
-/// its Mach port, which the host sends it on first.
-#[cfg(target_os = "macos")]
-const PAINTED_IOSURFACE_ARRIVAL_BUDGET: Duration = Duration::from_millis(100);
 
 /// What a painted texture the node adopted is kept alive by: the DMA-BUF it
 /// was handed over as on Linux, the IOSurface on macOS.
@@ -215,12 +201,14 @@ struct BrowserHostTabOfOneNode {
 struct OpenBrowserHostTabConnection {
     reader: TabProtocolMessageReader,
     frame_slots: BrowserHostTabFrameSlots,
+    #[cfg(unix)]
     painted_textures_adopted:
         PaintedTexturesAdoptedByTheNode<ModuleHostSurface, PaintedTextureKeptAliveBy>,
     /// The Mach port painted IOSurfaces cross on, for a tab asked to paint
     /// into textures.
     #[cfg(target_os = "macos")]
     painted_iosurface_receiver: Option<PaintedIOSurfaceReceiverOfTheNode>,
+    #[cfg(unix)]
     painted_texture_copies_failed_in_a_row: u32,
     /// When the first painted texture is due, until one arrives; `None` for a
     /// tab painting into frame slots.
@@ -280,7 +268,7 @@ impl BrowserHostTabOfOneNode {
         &self,
     ) -> Result<OpenBrowserHostTabConnection, BrowserPageRefused> {
         let endpoint = self.lease.endpoint_socket_path();
-        let socket = UnixStream::connect(endpoint).map_err(|failure| {
+        let socket = connect_to_the_browser_host(endpoint).map_err(|failure| {
             BrowserPageRefused::BrowserHostUnreachable(format!(
                 "the browser host at {} did not accept: {failure}",
                 endpoint.display()
@@ -330,8 +318,16 @@ impl BrowserHostTabOfOneNode {
                 tab_protocol_version,
                 browser_host_process_id,
                 paints_into_shared_textures,
+                #[cfg(windows)]
+                frame_slots_shared_memory_name,
+                ..
             }) => {
-                let shared_memory = reader.take_attached_descriptor().map_err(|failure| {
+                #[cfg(unix)]
+                let shared_memory = reader.take_attached_descriptor();
+                #[cfg(windows)]
+                let shared_memory =
+                    frame_slots_shared_memory_name.ok_or("the browser host named no shared memory");
+                let shared_memory = shared_memory.map_err(|failure| {
                     BrowserPageRefused::TabProtocolBroken(format!(
                         "the tab's frame slots did not arrive: {failure}"
                     ))
@@ -388,9 +384,11 @@ impl BrowserHostTabOfOneNode {
         Ok(OpenBrowserHostTabConnection {
             reader,
             frame_slots,
+            #[cfg(unix)]
             painted_textures_adopted: PaintedTexturesAdoptedByTheNode::default(),
             #[cfg(target_os = "macos")]
             painted_iosurface_receiver: painted_iosurface_receiver.map(|(_, receiver)| receiver),
+            #[cfg(unix)]
             painted_texture_copies_failed_in_a_row: 0,
             first_painted_texture_deadline: opened_painting_into_textures
                 .then(|| Instant::now() + FIRST_PAINTED_TEXTURE_BUDGET),
@@ -449,6 +447,14 @@ impl BrowserHostTabOfOneNode {
                 }
             };
             match message {
+                #[cfg(windows)]
+                TabProtocolMessageFromBrowserHost::TexturePainted { .. } => {
+                    return BrowserHostConnectionEnd::PaintedTextureRefused(
+                        "the browser host painted a texture, which no node takes on Windows"
+                            .to_string(),
+                    );
+                }
+                #[cfg(unix)]
                 TabProtocolMessageFromBrowserHost::TexturePainted {
                     painted_texture_number,
                     width,
@@ -555,184 +561,6 @@ impl BrowserHostTabOfOneNode {
                 }
             }
         }
-    }
-
-    /// Publish the texture the page painted into, adopting it the first time
-    /// it is handed over; `Err` when it cannot be adopted, or when the first
-    /// copy or [`MOST_PAINTED_TEXTURE_COPIES_FAILED_IN_A_ROW`] copies in a row
-    /// fail, since the frame slots still work then.
-    fn publish_the_painted_texture(
-        &self,
-        connection: &mut OpenBrowserHostTabConnection,
-        painted: PaintedTextureHandedOver,
-    ) -> Result<(), String> {
-        let (width, height) = (painted.width, painted.height);
-        let Some(adopted_surface) = self.adopt_the_painted_texture(connection, painted)? else {
-            return Ok(());
-        };
-        let painted_frame_texture = match self.acquire_a_painted_frame_texture(width, height) {
-            Ok(painted_frame_texture) => painted_frame_texture,
-            Err(refusal) => {
-                self.drop_a_frame(&refusal);
-                return Ok(());
-            }
-        };
-        if let Err(refusal) = self.module_host.convert_surface_into(
-            adopted_surface,
-            &painted_frame_texture,
-            &ModuleHostColorInfo::default(),
-        ) {
-            let refusal = format!("the texture the page painted into was not copied: {refusal}");
-            connection.painted_texture_copies_failed_in_a_row += 1;
-            let a_painted_texture_was_ever_copied = self
-                .counters
-                .frames_published_from_painted_textures
-                .load(Ordering::Relaxed)
-                > 0;
-            if !a_painted_texture_was_ever_copied
-                || connection.painted_texture_copies_failed_in_a_row
-                    >= MOST_PAINTED_TEXTURE_COPIES_FAILED_IN_A_ROW
-            {
-                return Err(refusal);
-            }
-            self.drop_a_frame(&refusal);
-            return Ok(());
-        }
-        connection.painted_texture_copies_failed_in_a_row = 0;
-        match self.publish_the_painted_frame_texture(&painted_frame_texture, width, height) {
-            Ok(()) => {
-                self.counters
-                    .frames_published_from_painted_textures
-                    .fetch_add(1, Ordering::Relaxed);
-                self.count_one_published_frame();
-            }
-            Err(refusal) => self.drop_a_frame(&refusal),
-        }
-        Ok(())
-    }
-
-    /// The surface the DMA-BUF texture `painted` names was adopted as,
-    /// adopting it the first time; `None` while the node closes.
-    #[cfg(target_os = "linux")]
-    fn adopt_the_painted_texture<'adopted>(
-        &self,
-        connection: &'adopted mut OpenBrowserHostTabConnection,
-        painted: PaintedTextureHandedOver,
-    ) -> Result<Option<&'adopted ModuleHostSurface>, String> {
-        let mut plane_dma_bufs = Vec::with_capacity(painted.plane_offsets_bytes.len());
-        for _ in 0..painted.plane_offsets_bytes.len() {
-            let plane_dma_buf =
-                connection
-                    .reader
-                    .take_attached_descriptor()
-                    .map_err(|failure| {
-                        format!("a painted texture's plane did not arrive: {failure}")
-                    })?;
-            plane_dma_bufs.push(File::from(plane_dma_buf));
-        }
-        if self.closing.load(Ordering::Acquire) {
-            return Ok(None);
-        }
-        let dma_buf_identity = PaintedTextureDmaBufIdentity::of_every_plane(&plane_dma_bufs)?;
-        let Some(dma_buf) = plane_dma_bufs.into_iter().next() else {
-            return Err("a painted texture was handed over with no plane".to_string());
-        };
-        let layout = PaintedTextureLayout {
-            painted_texture_identity: PaintedTextureIdentity::DmaBuf(dma_buf_identity),
-            width: painted.width,
-            height: painted.height,
-            pixel_format: painted.pixel_format,
-            allocation_byte_size: painted.allocation_byte_size,
-            plane_offsets_bytes: painted.plane_offsets_bytes,
-            plane_strides_bytes: painted.plane_strides_bytes,
-            drm_format_modifier: painted.drm_format_modifier,
-        };
-        let adopted_layout = layout.clone();
-        connection
-            .painted_textures_adopted
-            .adopted_or_adopt(layout, dma_buf, |dma_buf| {
-                self.module_host
-                    .import_dma_buf(&ModuleHostForeignDmaBuf {
-                        fd: dma_buf.as_raw_fd(),
-                        width: adopted_layout.width,
-                        height: adopted_layout.height,
-                        pixel_format: &adopted_layout.pixel_format,
-                        allocation_byte_size: adopted_layout.allocation_byte_size,
-                        plane_offsets_bytes: &adopted_layout.plane_offsets_bytes,
-                        plane_strides_bytes: &adopted_layout.plane_strides_bytes,
-                        drm_format_modifier: adopted_layout.drm_format_modifier,
-                    })
-                    .map_err(|refusal| {
-                        format!(
-                            "the runtime did not adopt the {} texture the page painted into \
-                             (DRM format modifier {:#x}): {refusal}",
-                            adopted_layout.pixel_format, adopted_layout.drm_format_modifier
-                        )
-                    })
-            })
-            .map(Some)
-    }
-
-    /// The surface the IOSurface `painted` names was adopted as, adopting it
-    /// the first time; `None` while the node closes.
-    #[cfg(target_os = "macos")]
-    fn adopt_the_painted_texture<'adopted>(
-        &self,
-        connection: &'adopted mut OpenBrowserHostTabConnection,
-        painted: PaintedTextureHandedOver,
-    ) -> Result<Option<&'adopted ModuleHostSurface>, String> {
-        let receiver = connection
-            .painted_iosurface_receiver
-            .as_ref()
-            .ok_or_else(|| {
-                "the browser host painted a texture into a tab with no Mach port for it".to_string()
-            })?;
-        let iosurface = receiver
-            .receive_painted_iosurface_numbered(
-                painted.painted_texture_number,
-                PAINTED_IOSURFACE_ARRIVAL_BUDGET,
-            )
-            .map_err(|failure| {
-                format!(
-                    "the IOSurface of painted texture {} did not arrive: {failure}",
-                    painted.painted_texture_number
-                )
-            })?;
-        if self.closing.load(Ordering::Acquire) {
-            return Ok(None);
-        }
-        let layout = PaintedTextureLayout {
-            painted_texture_identity: PaintedTextureIdentity::IOSurface {
-                iosurface_id: iosurface.iosurface_id(),
-            },
-            width: painted.width,
-            height: painted.height,
-            pixel_format: painted.pixel_format,
-            allocation_byte_size: painted.allocation_byte_size,
-            plane_offsets_bytes: painted.plane_offsets_bytes,
-            plane_strides_bytes: painted.plane_strides_bytes,
-            drm_format_modifier: painted.drm_format_modifier,
-        };
-        let adopted_layout = layout.clone();
-        connection
-            .painted_textures_adopted
-            .adopted_or_adopt(layout, iosurface, |iosurface| {
-                self.module_host
-                    .import_iosurface(&ModuleHostForeignIOSurface {
-                        iosurface: iosurface.as_iosurface_ref(),
-                        pixel_format: &adopted_layout.pixel_format,
-                        width: adopted_layout.width,
-                        height: adopted_layout.height,
-                    })
-                    .map_err(|refusal| {
-                        format!(
-                            "the runtime did not adopt the {} IOSurface the page painted into: \
-                             {refusal}",
-                            adopted_layout.pixel_format
-                        )
-                    })
-            })
-            .map(Some)
     }
 
     fn publish_the_frame_in_slot(
@@ -1099,7 +927,7 @@ impl BrowserPageRendering {
             transparent_background: config.transparent_background,
             audio_sample_rate: config.audio_sample_rate,
             frame_slot_count: BROWSER_HOST_TAB_FRAME_SLOT_COUNT,
-            paint_into_shared_textures: true,
+            paint_into_shared_textures: cfg!(unix),
             painted_iosurface_mach_service_name: None,
             page_input_tracks: ports
                 .page_input_ports
@@ -1123,7 +951,7 @@ impl BrowserPageRendering {
             writer_to_the_browser_host: Mutex::new(None),
             audio_stream: Mutex::new(None),
             first_frame_refusal_logged: AtomicBool::new(false),
-            paints_into_painted_textures: AtomicBool::new(true),
+            paints_into_painted_textures: AtomicBool::new(cfg!(unix)),
             node_failed: AtomicBool::new(false),
             closing: AtomicBool::new(false),
         });
