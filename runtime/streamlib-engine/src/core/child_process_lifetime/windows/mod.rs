@@ -113,6 +113,15 @@ pub(crate) fn the_process_exists(process_id: u32) -> bool {
     !a_child_process_has_exited_without_being_reaped(process_id)
 }
 
+/// Whether process `process_id` is child `child_id` or one the child started: a virtual
+/// environment's `python.exe` is a launcher, and the interpreter it starts does the child's work.
+pub(crate) fn the_process_is_the_child_or_runs_for_it(process_id: u32, child_id: u32) -> bool {
+    process_id == child_id
+        || job_objects_holding_child_processes::the_process_is_in_the_job_of_the_child(
+            process_id, child_id,
+        )
+}
+
 /// Kill process `process_id` on [`SignalToAChildProcess::Kill`]; a gentler
 /// signal has nothing to reach the child by, so the caller's wait runs out.
 pub(crate) fn signal_the_process(process_id: u32, signal: SignalToAChildProcess) {
@@ -168,7 +177,7 @@ pub(crate) fn the_exit_status_shows_a_crash(exit_status: &ExitStatus) -> bool {
 /// End this process with `exit_status`, running no exit hook, destructor or
 /// library's unload.
 pub(crate) fn end_this_process_running_no_exit_hook(exit_status: i32) -> ! {
-    // SAFETY: the pseudo-handle for this process needs no closing.
-    unsafe { TerminateProcess(GetCurrentProcess(), exit_status as u32) };
-    std::process::abort()
+    streamlib_runtime_client_contract::windows_process::end_this_process_running_no_exit_handler(
+        exit_status,
+    )
 }
