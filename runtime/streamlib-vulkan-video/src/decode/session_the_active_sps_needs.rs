@@ -8,6 +8,8 @@ use vulkanalia::vk;
 
 use super::SimpleDecoder;
 use super::types::DecodedPictureDelivery;
+use crate::VideoError;
+use crate::vulkan_video_session::is_larger_than_the_device_states;
 
 impl SimpleDecoder {
     /// The extent a session and its DPB images are created for: the
@@ -81,5 +83,32 @@ pub(super) fn extent_a_session_is_created_for(
     vk::Extent2D {
         width: configured_width.max(coded_width),
         height: configured_height.max(coded_height),
+    }
+}
+
+/// `refusal`, naming the configured extent rather than a picture no stream
+/// holds where the session was refused for the extent its settings ask for.
+pub(super) fn refusal_naming_the_configured_extent_where_it_is_too_large(
+    refusal: VideoError,
+    decoded_picture_delivery: DecodedPictureDelivery,
+    configured_extent: vk::Extent2D,
+) -> VideoError {
+    match refusal {
+        VideoError::CodedPictureLargerThanTheDeviceTakes {
+            codec_operation,
+            largest_coded_extent,
+            refusal,
+            ..
+        } if decoded_picture_delivery != DecodedPictureDelivery::ReadBackRgba
+            && is_larger_than_the_device_states(configured_extent, largest_coded_extent) =>
+        {
+            VideoError::ConfiguredDecodeExtentLargerThanTheDeviceTakes {
+                codec_operation,
+                configured_extent,
+                largest_coded_extent,
+                refusal,
+            }
+        }
+        refusal => refusal,
     }
 }
