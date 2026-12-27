@@ -254,6 +254,46 @@ fn a_host_memory_read_fills_the_modules_memory_and_refuses_memory_short_of_it() 
 }
 
 #[test]
+fn a_surface_lent_by_another_table_is_read_through_the_table_that_lent_it() {
+    let (reading_node_host, lending_node_host) = (stood_up_node_host(), stood_up_node_host());
+    let (reading_table, lending_table) = (
+        v1_19_table_over(reading_node_host),
+        v1_19_table_over(lending_node_host),
+    );
+    let reading_host =
+        unsafe { ModuleHost::from_module_host_table_pointer(&reading_table) }.unwrap();
+    let lending_host =
+        unsafe { ModuleHost::from_module_host_table_pointer(&lending_table) }.unwrap();
+    let upstream_frame = lending_host
+        .lend_surface_a_message_names("camera#3")
+        .expect("the lend is taken");
+    let mut read_back = [0u8; 16];
+
+    reading_host
+        .read_surface_into_host_memory(
+            &upstream_frame,
+            &mut ModuleHostHostMemoryPixelsToFill {
+                pixels: &mut read_back,
+                pixel_format: "rgba32",
+                width: 2,
+                height: 2,
+                row_stride_bytes: 8,
+            },
+        )
+        .expect("the read is taken");
+
+    assert_eq!(read_back, [6u8; 16]);
+    assert_eq!(
+        *lending_node_host.surface_calls.lock().unwrap(),
+        vec![
+            "lend camera#3".to_string(),
+            "read 6 2x2 rgba32 stride=8 bytes=16".to_string(),
+        ]
+    );
+    assert!(reading_node_host.surface_calls.lock().unwrap().is_empty());
+}
+
+#[test]
 fn a_refused_verb_carries_the_hosts_message_and_the_verb_it_refused() {
     let node_host = stood_up_node_host();
     let table = v1_19_table_over(node_host);
