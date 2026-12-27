@@ -5,7 +5,7 @@
 
 export const CONTROL_CONTRACT_VERSION = 7;
 
-export const CONTROL_CONTRACT_REVISION = 9;
+export const CONTROL_CONTRACT_REVISION = 11;
 
 export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "discover",
@@ -93,6 +93,11 @@ export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "refresh_fragments",
   "undo",
   "redo",
+  "list_pending_changes",
+  "accept_change",
+  "undo_change",
+  "put_back_change_values",
+  "duplicate_project_before_change",
 ]);
 
 export const CONTROL_EXPERIMENTAL_OPERATION_METHOD_NAMES = Object.freeze([

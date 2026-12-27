@@ -8,8 +8,6 @@ interrupt, and a helper that imported another engine build.
 
 from __future__ import annotations
 
-import os
-import signal
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -40,6 +38,7 @@ from helper_process_observation import (
     helper_process_is_still_alive,
 )
 from local_api_client import RUNNING_NODE_STATE
+from platform_the_suite_runs_on import kill_process_at_once
 from runtime_unit_under_test import PROJECT_ON_RUNTIME_SUITE_DIRECTORY
 from tatolab.sdk import CompBuilder, run_graph_generator
 
@@ -86,7 +85,9 @@ def test_a_pooled_function_node_that_overruns_the_pools_frame_interval_three_tim
 ):
     """A node slower than the pool's frame interval holds every island back, so it leaves the pool.
 
-    Each call of `sleeper` sleeps past the pool's 10 ms interval. On its third
+    `sleeper` computes a number, so the pool that runs once on each tick of the
+    beat carries it, and its frame interval is a tick of the default beat, a
+    sixtieth of a second. Each call of `sleeper` sleeps past it. On its third
     such call running, the pool names it on its board; the engine ends the pool
     and moves `sleeper` into a helper process of its own, which `graph` shows,
     and the converter goes on reading its value from there.
@@ -105,13 +106,13 @@ def test_a_pooled_function_node_that_overruns_the_pools_frame_interval_three_tim
     tatolabd.interrupt()
     tatolabd.await_clean_exit()
 
-    assert "sleeper` overran its island's 10 ms frame interval" in overrun_line, (
+    assert "sleeper` overran its island's 16 ms frame interval" in overrun_line, (
         overrun_line
     )
     sleeper = next(node for node in graph["nodes"] if node["name"] == "sleeper")
     promotion = sleeper["components"]["metrics"]["promoted_out_of_its_readers_islands"]
     assert promotion["promotions"] == 1, promotion
-    assert "overran its island's 10 ms frame interval" in promotion["reason"], promotion
+    assert "overran its island's 16 ms frame interval" in promotion["reason"], promotion
     levels = levels_read["levels"]
     assert all(level == 5 for level in levels), levels
 
@@ -302,7 +303,7 @@ def test_a_stateful_function_node_counts_on_through_a_crash_of_its_own_helper_an
     highest_count_read_before_the_kill = max(
         max(batch["counts"]) for batch in tatolabd.marker_payloads("COUNT_BATCH_READ_IN_ORDER")
     )
-    os.kill(counters_helper_pids[0], signal.SIGKILL)
+    kill_process_at_once(counters_helper_pids[0])
     tatolabd.await_stderr_containing(f"its helper process (pid={counters_helper_pids[0]}) died")
     tatolabd.await_stderr_containing("a new one starts in")
     await_a_helper_started_past(tatolabd, helpers_before_the_kill)

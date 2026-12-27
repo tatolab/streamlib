@@ -299,6 +299,7 @@ impl SceneStage {
             &mut self.decoded_textures.borrow_mut(),
             &mut self.bound_geometry.borrow_mut(),
             self.geometry_generation.get(),
+            crate::drawing_textures::MOST_TRIANGLES,
         )?;
         drawing.instanced = self.instanced_prims.borrow().clone();
         Ok(drawing)

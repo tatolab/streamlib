@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy
 from scene_render_stand_ins import a_scene_render, image_copy_draws, the_bound_images, the_room
 from tatolab.scene import SceneState, _native
-from tatolab.scene.scene_render_images import textures_drawn_without
+from tatolab.scene.scene_render_images import drawn_without
 
 A_FLOOR_READING_A_BRIGHT_TEXTURE_USDA = """#usda 1.0
 (
@@ -155,19 +155,22 @@ def test_an_image_still_read_is_kept_and_one_no_longer_read_is_let_go(tmp_path: 
 
 
 class ManyImages:
-    """A drawing's textures as `textures_drawn_without` reads them: one unreadable texture and two
-    images past the first `MOST_IMAGES`."""
+    """A drawing's textures as `drawn_without` reads them: one unreadable texture, two images
+    past the first `MOST_IMAGES`, and instances past `MOST_TRIANGLES`."""
 
     unreadable_textures = [("broken.png", "not a PNG")]
     image_paths = [f"image {index}.png" for index in range(_native.DrawingTextures.MOST_IMAGES + 2)]
+    left_out_of_instances = (1200, 9_500_000)
 
 
-def test_a_texture_past_the_images_the_shaders_read_is_drawn_without_and_named():
+def test_what_a_scene_is_drawn_without_is_named_with_why():
     most = _native.DrawingTextures.MOST_IMAGES
-    assert textures_drawn_without(ManyImages()) == [
-        ("broken.png", "it cannot read (not a PNG)"),
-        (f"image {most}.png", f"past the first {most} its materials and lights read"),
-        (f"image {most + 1}.png", f"past the first {most} its materials and lights read"),
+    assert drawn_without(ManyImages()) == [
+        "the texture it cannot read (not a PNG): broken.png",
+        f"the texture past the first {most} its materials and lights read: image {most}.png",
+        f"the texture past the first {most} its materials and lights read: image {most + 1}.png",
+        "1,200 of the meshes its scene places as instances, which have 9,500,000 triangles: "
+        "it draws up to 4,000,000 in all",
     ]
 
 

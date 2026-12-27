@@ -7,12 +7,14 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::hash::Hash;
+use std::sync::Arc;
 
 use openusd::{gf, sdf, tf, usd};
 
+use super::mesh_parts::MeshParts;
 use super::{
     BoundGeometry, DrawnMesh, MeshTriangles, ancestors_and_self, blend_shapes, bool_of,
-    generated_tangents, skinning, world_transform,
+    generated_tangents, meshes_in_instances, skinning, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -116,23 +118,29 @@ pub fn is_invisible(stage: &usd::Stage, path: &sdf::Path) -> Result<bool, SceneR
     Ok(false)
 }
 
-/// The triangles of the mesh `prim`, with its texture coordinates from the primvar
-/// `texture_coordinates_primvar` names, or `None` for a mesh with no faces. Its triangles and
+/// The triangles of the part `part` of the mesh `prim`, whose parts are `parts`, with its texture
+/// coordinates from the primvar `texture_coordinates_primvar` names, or `None` for one with no
+/// faces. Its triangles and
 /// its blend shapes' and skin's geometry are taken from `bound`, read into it where it holds
-/// none for the mesh, so a drawing of the same geometry only places, weighs and poses them.
+/// none for the mesh, or for one its instances share, so a drawing of the same geometry only places, weighs and poses them.
 pub fn drawn_mesh(
     stage: &usd::Stage,
     prim: &usd::Prim,
+    parts: &MeshParts,
+    part: usize,
     texture_coordinates_primvar: &str,
     bound: &mut BoundGeometry,
 ) -> Result<Option<DrawnMesh>, SceneRefusal> {
     let path = prim.path().to_string();
     let triangles = held_or_read(
         &mut bound.triangles,
-        (path.clone(), texture_coordinates_primvar.to_owned()),
-        || mesh_triangles(prim, texture_coordinates_primvar),
+        (
+            meshes_in_instances::shared_path(prim)?,
+            texture_coordinates_primvar.to_owned(),
+        ),
+        || mesh_triangles(prim, parts, texture_coordinates_primvar),
     )?;
-    let Some(triangles) = triangles else {
+    let Some(triangles) = triangles.get(part).cloned().flatten() else {
         return Ok(None);
     };
     let mut mesh = DrawnMesh {
@@ -148,13 +156,15 @@ pub fn drawn_mesh(
         blend_shapes: None,
         skin: None,
         path,
+        part,
     };
     let (blend_shapes, skin) = held_or_read(&mut bound.meshes, mesh.path.clone(), || {
         Ok((
             blend_shapes::bound_blend_shapes(stage, prim, triangles.point_count)?,
             skinning::bound_skin(prim, triangles.point_count)?,
         ))
-    })?;
+    })?
+    .clone();
     if let Some(mut shapes) = blend_shapes {
         blend_shapes::weigh_blend_shapes(stage, prim, &mut shapes)?;
         mesh.blend_shapes = Some(shapes);
@@ -167,24 +177,25 @@ pub fn drawn_mesh(
 }
 
 /// What `held` holds under `key`, or what `read` reads, held under it from then on.
-fn held_or_read<K: Eq + Hash, V: Clone>(
+fn held_or_read<K: Eq + Hash, V>(
     held: &mut HashMap<K, V>,
     key: K,
     read: impl FnOnce() -> Result<V, SceneRefusal>,
-) -> Result<V, SceneRefusal> {
+) -> Result<&V, SceneRefusal> {
     Ok(match held.entry(key) {
-        Entry::Occupied(entry) => entry.get().clone(),
-        Entry::Vacant(entry) => entry.insert(read()?).clone(),
+        Entry::Occupied(entry) => entry.into_mut(),
+        Entry::Vacant(entry) => entry.insert(read()?),
     })
 }
 
-/// The triangles of the mesh `prim`, each polygon fanned from its first corner, with its
-/// texture coordinates from the primvar `texture_coordinates_primvar` names, or `None` for a
-/// mesh with no faces.
+/// The triangles of each of `parts`, the parts of the mesh `prim`, each polygon fanned from its
+/// first corner, with their texture coordinates from the primvar `texture_coordinates_primvar`
+/// names, or `None` for a part with no faces.
 fn mesh_triangles(
     prim: &usd::Prim,
+    parts: &MeshParts,
     texture_coordinates_primvar: &str,
-) -> Result<Option<MeshTriangles>, SceneRefusal> {
+) -> Result<Vec<Option<MeshTriangles>>, SceneRefusal> {
     let points: Vec<gf::Vec3f> = prim
         .attribute("points")
         .get()
@@ -201,7 +212,7 @@ fn mesh_triangles(
         .map_err(SceneRefusal::stage)?
         .unwrap_or_default();
     if points.is_empty() || counts.is_empty() {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     // `primvars:normals` wins over `normals` where both are authored, as in USD.
     let normals = match primvar::<gf::Vec3f>(prim, "primvars:normals", Interpolation::Vertex)? {
@@ -237,6 +248,8 @@ fn mesh_triangles(
     // Each corner's authored tangent, where the mesh authors any.
     let mut corner_tangents = tangents.as_ref().map(|_| Vec::new());
     let mut corner_points = Vec::new();
+    // The corners of each part's triangles, by their index in the mesh's.
+    let mut corners_of_each_part: Vec<Vec<usize>> = vec![Vec::new(); parts.count()];
     let mut first_corner = 0usize;
     for (face, &count) in counts.iter().enumerate() {
         let Ok(count) = usize::try_from(count) else {
@@ -256,6 +269,8 @@ fn mesh_triangles(
             };
             let triangle = [a, b, c];
             let face_normal = triangle_normal(triangle);
+            corners_of_each_part[parts.part_of(face)]
+                .extend(positions.len()..positions.len() + corners.len());
             for (&within, position) in corners.iter().zip(&triangle) {
                 let point = usize::try_from(face_indices[within]).unwrap_or_default();
                 let corner = first_corner + within;
@@ -282,9 +297,6 @@ fn mesh_triangles(
         }
         first_corner += count;
     }
-    if positions.is_empty() {
-        return Ok(None);
-    }
     // A mesh's own tangents are taken only where every corner has one; otherwise all are
     // generated, so no surface mixes two ways of finding them.
     let tangents = match corner_tangents
@@ -293,7 +305,7 @@ fn mesh_triangles(
         Some(authored) => authored.into(),
         None => generated_tangents(&positions, &corner_normals, &corner_coordinates),
     };
-    Ok(Some(MeshTriangles {
+    let whole = MeshTriangles {
         positions: positions.into(),
         normals: corner_normals.into(),
         texture_coordinates: corner_coordinates.into(),
@@ -302,7 +314,31 @@ fn mesh_triangles(
         display_color,
         double_sided,
         point_count: points.len(),
-    }))
+    };
+    if parts.count() == 1 {
+        return Ok(vec![(!whole.positions.is_empty()).then_some(whole)]);
+    }
+    Ok(corners_of_each_part
+        .iter()
+        .map(|corners| (!corners.is_empty()).then(|| whole.at_corners(corners)))
+        .collect())
+}
+
+impl MeshTriangles {
+    /// These triangles' corners at `corners` alone.
+    fn at_corners(&self, corners: &[usize]) -> Self {
+        fn picked<T: Copy>(of_each_corner: &[T], corners: &[usize]) -> Arc<[T]> {
+            corners.iter().map(|&at| of_each_corner[at]).collect()
+        }
+        Self {
+            positions: picked(&self.positions, corners),
+            normals: picked(&self.normals, corners),
+            texture_coordinates: picked(&self.texture_coordinates, corners),
+            tangents: picked(&self.tangents, corners),
+            corner_points: picked(&self.corner_points, corners),
+            ..self.clone()
+        }
+    }
 }
 
 /// The unit normal of a counter-clockwise triangle, or +Z for one with no area.

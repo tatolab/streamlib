@@ -125,11 +125,8 @@ impl ControlOperationDispatcher {
         let projects_the_runtime_holds = ProjectsTheRuntimeHolds::listed_in(&listings);
         let (comp_asset, project_id, comp) = projects_the_runtime_holds
             .the_comp_or_the_comp_named(the_comp)
-            .map_err(|runtime_words| {
-                NoRunningGraphToCheckLinksOn::CompNotFound(GraphRequestRefusal::coded(
-                    RefusalCodeAndPlace::coded(ControlOperationRefusalCode::CompNotFound),
-                    runtime_words,
-                ))
+            .map_err(|refusal| {
+                NoRunningGraphToCheckLinksOn::CompNotFound(GraphRequestRefusal::from(refusal))
             })?;
         let project_directory = projects_the_runtime_holds
             .the_location_of(&project_id)

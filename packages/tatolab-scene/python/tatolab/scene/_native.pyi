@@ -200,6 +200,8 @@ class DrawingTextures:
     TEXELS_PER_BLEND_SHAPE_POINT: ClassVar[int]
     TEXELS_PER_SKINNED_POINT: ClassVar[int]
     TEXELS_PER_JOINT: ClassVar[int]
+    #: The most triangles a Scene Render draws.
+    MOST_TRIANGLES: ClassVar[int]
     #: The most images the shaders read: the length of the array of textures they declare.
     MOST_IMAGES: ClassVar[int]
 
@@ -305,11 +307,19 @@ class DrawingTextures:
         """Every texture a material reads that could not be read or decoded, as
         `(path, reason)`."""
     @property
+    def left_out_of_instances(self) -> tuple[int, int]:
+        """The meshes inside the stage's instances that are not drawn, as the scene has more than
+        `MOST_TRIANGLES`, as `(meshes, triangles)`."""
+    @property
     def bounds(
         self,
     ) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None:
         """The box the stage's meshes fill, as `(lowest, highest)`, or `None` for a stage with
         nothing to draw."""
+    @property
+    def mesh_spheres(self) -> bytes:
+        """Where each mesh the bounds take in stands, as four little-endian float32s: the middle
+        of its box in the stage's space, and half the box's diagonal."""
     def view(
         self,
         width: int,

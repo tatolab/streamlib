@@ -448,6 +448,7 @@ fn a_link_made_before_its_port_is_renamed_by_another_author_still_undoes() {
     let person = ProjectTransactionAuthor {
         kind: streamlib_project_repository::ProjectTransactionAuthorKind::Person,
         name: "jo".to_owned(),
+        request: None,
     };
     project.apply_by(
         &person,
@@ -616,6 +617,7 @@ fn a_port_renamed_through_its_placing_comp_undoes_once_another_author_renames_it
     let person = ProjectTransactionAuthor {
         kind: streamlib_project_repository::ProjectTransactionAuthorKind::Person,
         name: "jo".to_owned(),
+        request: None,
     };
     let renamed_through_main =
         the_rename_of_title_video_in_carried_onto_main(&project, "video_in", "clip_in");
