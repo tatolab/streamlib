@@ -249,6 +249,18 @@ float across_the_glass(float3 n, float3 toward, float thickness, float curvature
     return crossed;
 }}
 
+// The way light the far side keeps in the glass goes on once its near side lets it out, after it runs
+// `crossed` from the far side at `left_at`, `kept_in` its way there, and where it is let out,
+// `let_out_at`. The near side is part of a ball `curvature` curved facing `n` at `met_at`. Light the
+// near side keeps in too goes on as it runs inside.
+float3 let_out_of_the_near_side(float3 met_at, float3 n, float3 left_at, float3 kept_in, float crossed,
+                                float thickness, float curvature, float ior, out float3 let_out_at) {{
+    let_out_at = left_at + kept_in * crossed;
+    float3 faces = normalize(n + min(curvature, 2.0 / thickness) * (let_out_at - met_at));
+    float3 way = refract(kept_in, -faces, ior);
+    return dot(way, way) > 0.0 ? way : kept_in;
+}}
+
 // The light passing through the glass to the eye at the fragment, before its tint and the share
 // its near side lets in.
 float3 light_through_the_glass(VertexToFragment fragment, float ior) {{
@@ -268,7 +280,15 @@ float3 light_through_the_glass(VertexToFragment fragment, float ior) {{
     float leaving = saturate(dot(inside, out_of));
     float3 kept_in = reflect(inside, -out_of);
     float reflected = clear_fresnel(leaving, ior);
-    float3 light = reflected * dome_through_the_glass(kept_in);
+    float3 let_out_at;
+    float3 let_out = let_out_of_the_near_side(fragment.world_position, n, left_at, kept_in, crossed, thickness,
+                                              glass_curvature, ior, let_out_at);
+    // Only where the far side keeps in much of the light is what it meets worth looking for.
+    float looked_for = smoothstep(0.05, 0.2, reflected);
+    float3 kept = float3(0.0, 0.0, 0.0);
+    if (looked_for < 1.0) kept += (1.0 - looked_for) * dome_through_the_glass(let_out);
+    if (looked_for > 0.0) kept += looked_for * light_met_behind_the_glass(let_out_at, let_out, fragment.camera_depth);
+    float3 light = reflected * kept;
     if (reflected < 1.0) {{
         light += (1.0 - reflected)
                * light_met_behind_the_glass(left_at, refract(inside, -out_of, ior), fragment.camera_depth);
