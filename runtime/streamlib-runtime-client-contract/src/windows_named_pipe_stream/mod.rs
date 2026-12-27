@@ -167,6 +167,13 @@ impl NamedPipeStream {
         }
     }
 
+    /// Connect to the host at `path` that every project of the machine shares, giving it a few
+    /// seconds to take the connection.
+    pub fn connect_to_a_host_projects_share(path: &Path) -> io::Result<Self> {
+        const LONGEST_WAIT_FOR_THE_HOST: Duration = Duration::from_secs(5);
+        Self::connect_once_an_instance_is_free(path, LONGEST_WAIT_FOR_THE_HOST)
+    }
+
     /// Both ends of a new channel.
     pub fn pair() -> io::Result<(Self, Self)> {
         let (served, path) = Self::serve_to_one_client()?;
@@ -510,21 +517,40 @@ impl NamedPipeListener {
             next_instance,
         )))
     }
+
+    /// The next client, however long it takes to come.
+    pub fn accept(&mut self) -> io::Result<NamedPipeStream> {
+        const ONE_WAIT_FOR_A_CLIENT: Duration = Duration::from_secs(60 * 60);
+        loop {
+            if let Some(connection) = self.accept_within(ONE_WAIT_FOR_A_CLIENT)? {
+                return Ok(connection);
+            }
+        }
+    }
 }
 
 /// The path of a pipe this process may serve, named after `what_it_is_for` and unlike any other.
 pub fn a_pipe_path_no_other_process_guesses(what_it_is_for: &str) -> PathBuf {
+    PathBuf::from(format!(
+        r"\\.\pipe\{}",
+        a_name_no_other_process_guesses(what_it_is_for)
+    ))
+}
+
+/// A name for something Windows names machine-wide, starting with `what_it_is_for` and unlike any
+/// other.
+pub fn a_name_no_other_process_guesses(what_it_is_for: &str) -> String {
     let a_random_number = || {
         std::collections::hash_map::RandomState::new()
             .build_hasher()
             .finish()
     };
-    PathBuf::from(format!(
-        r"\\.\pipe\{what_it_is_for}-{}-{:016x}{:016x}",
+    format!(
+        "{what_it_is_for}-{}-{:016x}{:016x}",
         std::process::id(),
         a_random_number(),
         a_random_number()
-    ))
+    )
 }
 
 #[cfg(test)]
