@@ -28,6 +28,9 @@ from typing import Any
 
 import pytest
 
+if sys.platform == "win32":
+    pytest.skip("these projects hold a virtual camera, which has no Windows build", allow_module_level=True)
+
 from conftest import TatolabdUnderTest
 from device_nodes_on_a_mac_probes import AUDIO_BLOCKS_READ_MARKER, VIDEO_FRAMES_READ_MARKER
 from device_nodes_on_a_mac_projects import (

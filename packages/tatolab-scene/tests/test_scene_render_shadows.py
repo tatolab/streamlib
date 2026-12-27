@@ -6,6 +6,7 @@ each drawing it takes up, and lights each surface by how much of each light reac
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,11 +17,13 @@ import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import THE_FLOOR_RAISED, GpuStandIn, ValueInput, a_scene_render, matte_kernel
 from tatolab.scene import SceneState, _native, scene_render_shadows
+from tatolab.scene.scene_render_dome_suns import DomeSun
 from tatolab.scene.scene_render_shadow_shaders import SCENE_RENDER_SHADOW_VERTEX_SLANG
 from tatolab.scene.scene_render_shadows import (
     DISTANT,
     FAINTEST_SHADOWED_SHARE,
     FIRST_TILE_AFTER_THE_LIGHTS,
+    FOCAL_OF_A_CUBE_FACE,
     MOST_SHADOW_TILES,
     SHADOW_READ_SLANG,
     RECT,
@@ -30,14 +33,17 @@ from tatolab.scene.scene_render_shadows import (
     SHADOW_VIEWS_BINDING,
     SPHERE,
     TEXELS_PER_SHADOW_TILE,
+    VIEWS_OF_A_HALF,
     Shadows,
     ShadowedLight,
     ShadowViews,
     lights_of,
     orthographic_tile,
+    casting_shadows,
+    meshes_measured_at,
     perspective_tile,
-    shadowed,
     tiles_of,
+    views_of_each,
 )
 
 A_LIT_ROOM_USDA = """#usda 1.0
@@ -70,8 +76,8 @@ def Xform "World"
 """
 
 NO_CONE = -2.0
-#: Bounds every light of these tests lies within reach of, as `shadowed` measures them against.
-A_SCENE = (numpy.zeros(3), 1.0)
+#: One mesh every light of these tests lies within reach of: its middle and how far it reaches.
+ONE_MESH = numpy.array([[0.0, 0.0, 0.0, 1.0]])
 
 
 def a_light(index: int, kind: int, intensity: float, size: float = 0.1, cone_cosine: float = NO_CONE) -> ShadowedLight:
@@ -96,7 +102,7 @@ def test_the_most_powerful_lights_cast_a_shadow_while_their_tiles_fit_in_the_atl
     spot = a_light(3, SPHERE, 2.0, cone_cosine=math.cos(math.radians(35.0)))
     panel = a_light(4, RECT, 4.0, size=0.5)
 
-    chosen = shadowed([*bulbs, spot, panel], A_SCENE)
+    chosen = casting_shadows([*bulbs, spot, panel], ONE_MESH)[0]
 
     assert [light.index for light in chosen] == [1, 2, 4, 3]
     assert sum(light.tiles for light in chosen) == 6 + 6 + 1 + 1
@@ -105,7 +111,7 @@ def test_the_most_powerful_lights_cast_a_shadow_while_their_tiles_fit_in_the_atl
 def test_every_light_casts_a_shadow_while_the_atlas_has_a_tile_for_it():
     spots = [a_light(index, SPHERE, 1.0 + index, cone_cosine=0.8) for index in range(MOST_SHADOW_TILES + 4)]
 
-    chosen = shadowed(spots, A_SCENE)
+    chosen = casting_shadows(spots, ONE_MESH)[0]
 
     assert len(chosen) == MOST_SHADOW_TILES, "a light behind a desk lights the floor through it unshadowed"
     assert [light.index for light in chosen] == list(range(MOST_SHADOW_TILES + 3, 3, -1))
@@ -116,16 +122,55 @@ def test_a_light_too_faint_beside_the_brightest_casts_no_shadow():
     faint = a_light(1, SPHERE, 100.0 * FAINTEST_SHADOWED_SHARE * 0.9, cone_cosine=0.8)
     far = ShadowedLight(2, SPHERE, 100.0, 0.8, 0.1, numpy.array([0.0, 0.0, 10.0]), numpy.array([0.0, -1.0, 0.0]))
 
-    chosen = shadowed([bright, faint, far], (numpy.zeros(3), 1.0))
+    chosen, _ = casting_shadows([bright, faint, far], ONE_MESH)
 
     assert [light.index for light in chosen] == [0], "nor does one as bright but far from the scene"
+
+
+def test_a_lamp_counts_for_the_room_around_it_however_wide_the_sky_is():
+    room = [[x, 0.0, z, 0.5] for x in range(-3, 4) for z in range(-3, 4)]
+    sky = [[0.0, 0.0, 0.0, 6000.0]]
+    lamp = ShadowedLight(0, SPHERE, 100.0, 0.8, 0.1, numpy.array([0.0, 3.0, 0.0]), numpy.array([0.0, -1.0, 0.0]))
+    sun = DomeSun(numpy.array([0.0, 1.0, 0.0]), 0.1, numpy.full(3, 5.0))
+
+    lamps, suns = casting_shadows([lamp], numpy.array(room + sky), [sun], (1.0, 1.0, 1.0))
+
+    assert (lamps, suns) == ([lamp], [0])
+
+
+def test_a_drawing_measures_its_lights_at_the_meshes_its_bounds_take_in(tmp_path: Path):
+    textures = _native.SceneStage(the_lit_room(tmp_path), "", str(tmp_path / "scratch")).drawing_textures()
+
+    assert meshes_measured_at(textures).tolist() == [[0.0, 0.0, 0.0, pytest.approx(math.sqrt(2.0))]]
+
+
+@pytest.mark.parametrize("facing", [(0.0, -1.0, 0.0), (0.0, 0.0, 2.0), (0.6, -0.5, 0.4), (-0.2, 0.9, 0.7)])
+def test_a_panel_sees_the_whole_half_it_shines_into_while_the_atlas_has_the_tiles(facing: "tuple[float, ...]"):
+    panel = dataclasses.replace(a_light(0, RECT, 1.0), facing=numpy.array(facing))
+    tiles = tiles_of(panel, (numpy.zeros(3), 1.0), VIEWS_OF_A_HALF)
+
+    for point in numpy.random.default_rng(7).normal(size=(400, 3)):
+        point = point * (1.0 if point @ panel.facing > 0.0 else -1.0)
+        # The view the color pass picks, by the first view's rows.
+        x, y, _, ahead = numpy.array(tiles[0][:4]) @ numpy.array([*point, 1.0])
+        if ahead * FOCAL_OF_A_CUBE_FACE >= max(abs(x), abs(y)):
+            view = 0
+        elif abs(x) >= abs(y):
+            view = 1 if x > 0.0 else 2
+        else:
+            view = 3 if y > 0.0 else 4
+        assert numpy.abs(projected(tiles[view], point)[:2]).max() <= FOCAL_OF_A_CUBE_FACE + 1e-9, "inside its face"
+
+    bulb = a_light(1, SPHERE, 1.0)
+    assert views_of_each([bulb, panel, panel], 4) == [6, VIEWS_OF_A_HALF, 1]
+    assert len(tiles_of(panel, (numpy.zeros(3), 1.0), 1)) == 1
 
 
 def test_a_distant_light_outshines_every_other():
     sun = a_light(0, DISTANT, 0.001)
     bulb = a_light(1, SPHERE, 1000.0, size=1.0)
 
-    assert [light.index for light in shadowed([bulb, sun], A_SCENE)] == [0, 1]
+    assert [light.index for light in casting_shadows([bulb, sun], ONE_MESH)[0]] == [0, 1]
 
 
 def test_a_distant_light_s_shadow_is_as_soft_as_the_angle_it_is_seen_across():
@@ -158,8 +203,8 @@ def test_an_orthographic_tile_fits_the_whole_scene_in_view():
 
 def test_a_bulb_sees_all_around_it_through_six_views_and_a_spot_through_one_its_cone_wide():
     bounds = (numpy.zeros(3), 1.0)
-    bulb_tiles = tiles_of(a_light(0, SPHERE, 1.0), bounds)
-    spot_tiles = tiles_of(a_light(1, SPHERE, 1.0, cone_cosine=math.cos(math.radians(30.0))), bounds)
+    bulb_tiles = tiles_of(a_light(0, SPHERE, 1.0), bounds, 6)
+    spot_tiles = tiles_of(a_light(1, SPHERE, 1.0, cone_cosine=math.cos(math.radians(30.0))), bounds, 1)
 
     assert len(bulb_tiles) == 6 and len(spot_tiles) == 1
     for tile in bulb_tiles:
@@ -310,7 +355,7 @@ def test_a_light_s_own_shadow_attributes_turn_it_off_and_soften_its_edges(tmp_pa
     assert softer.softness == pytest.approx(0.3)
     assert hard.softness == 0.0
     assert [light.casts_shadow for light in (plain, softer, hard, turned_off)] == [True, True, True, False]
-    assert shadowed([turned_off], A_SCENE) == []
+    assert casting_shadows([turned_off], ONE_MESH)[0] == []
 
 
 def test_a_light_whose_shadow_is_off_takes_no_tiles_from_the_rest():
@@ -319,7 +364,7 @@ def test_a_light_whose_shadow_is_off_takes_no_tiles_from_the_rest():
         for index in range(3)
     ]
 
-    assert [light.index for light in shadowed(lights, A_SCENE)] == [1, 2]
+    assert [light.index for light in casting_shadows(lights, ONE_MESH)[0]] == [1, 2]
 
 
 def test_a_gpu_refusing_the_atlas_lights_the_scene_without_shadows_warning_once(
@@ -391,7 +436,7 @@ def test_a_perspective_tile_keeps_bounds_off_its_axis_past_its_near_depth():
 
 
 def test_a_spot_whose_cone_closes_to_nothing_still_has_a_view():
-    (tile,) = tiles_of(a_light(0, SPHERE, 1.0, cone_cosine=1.0), (numpy.zeros(3), 1.0))
+    (tile,) = tiles_of(a_light(0, SPHERE, 1.0, cone_cosine=1.0), (numpy.zeros(3), 1.0), 1)
 
     assert numpy.all(numpy.isfinite(numpy.array(tile)))
 

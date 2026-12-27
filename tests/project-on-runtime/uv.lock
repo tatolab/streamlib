@@ -1334,7 +1334,7 @@ dependencies = [
     { name = "tatolab-speaker" },
     { name = "tatolab-sdk" },
     { name = "tatolab-testpattern" },
-    { name = "tatolab-virtualcamera" },
+    { name = "tatolab-virtualcamera", marker = "sys_platform != 'win32'" },
 ]
 
 [package.dev-dependencies]
@@ -1364,7 +1364,7 @@ requires-dist = [
     { name = "tatolab-speaker", directory = "../../packages/tatolab-speaker" },
     { name = "tatolab-sdk", editable = "../../sdk/tatolab-sdk" },
     { name = "tatolab-testpattern", directory = "../../packages/tatolab-testpattern" },
-    { name = "tatolab-virtualcamera", directory = "../../packages/tatolab-virtualcamera" },
+    { name = "tatolab-virtualcamera", marker = "sys_platform != 'win32'", directory = "../../packages/tatolab-virtualcamera" },
 ]
 
 [package.metadata.requires-dev]
