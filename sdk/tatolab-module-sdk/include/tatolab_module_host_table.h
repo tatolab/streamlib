@@ -30,7 +30,8 @@
  * 12 adds act in the helper itself, as do the ends of computed values minor
  * 16 adds, and the device frame write of minor 18 asks the parent for its tick.
  * The import of memory behind an opaque Windows handle minor 19 adds reaches the
- * surface-share service, as the DMA-BUF import does.
+ * surface-share service, as the DMA-BUF import does, and so does the import of a
+ * Direct3D 11 texture minor 20 adds.
  */
 #ifndef TATOLAB_MODULE_HOST_TABLE_H
 #define TATOLAB_MODULE_HOST_TABLE_H
@@ -51,7 +52,7 @@ extern "C" {
  * The table minor this SDK was built against; a runtime lending an older
  * minor is refused, a newer one accepted.
  */
-#define MODULE_HOST_TABLE_ABI_MINOR UINT32_C(19)
+#define MODULE_HOST_TABLE_ABI_MINOR UINT32_C(20)
 
 /**
  * The name of the capsule a node's context hands its Python half the table in.
@@ -385,6 +386,25 @@ typedef struct ModuleHostTableOpaqueWin32HandleImport {
     uint64_t plane_offsets_bytes[MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES];
     uint64_t plane_strides_bytes[MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES];
 } ModuleHostTableOpaqueWin32HandleImport;
+
+/**
+ * One Direct3D 11 texture another device shares by an NT handle, and the pixel
+ * format it holds.
+ *
+ * `texture_handle` is the handle `IDXGIResource1.CreateSharedHandle` made; it
+ * stays the caller's: the host duplicates it. The texture lives on the
+ * runtime's GPU, with one mip level, one array layer and no keyed mutex, so
+ * whoever writes it waits for its writes before a reader is told of them.
+ */
+typedef struct ModuleHostTableD3D11TextureImport {
+    const void *texture_handle;
+    /**
+     * A pixel format wire name, `bgra32` or `rgba32`.
+     */
+    ModuleHostTableUtf8 pixel_format;
+    uint32_t width;
+    uint32_t height;
+} ModuleHostTableD3D11TextureImport;
 
 /**
  * One foreign IOSurface and the pixel format its planes hold.
@@ -1007,6 +1027,11 @@ typedef struct ModuleHostTable {
      * resolve, and hand back its handle; refused by name off Windows.
      */
     ModuleHostTableStatus (*surface_import_opaque_win32_handle)(void *node_host, const ModuleHostTableOpaqueWin32HandleImport *opaque_win32_handle_import, ModuleHostTableSurfaceHandle *imported_surface, ModuleHostTableErrorMessage *error_message);
+    /**
+     * Minor 20: adopt a shared Direct3D 11 texture as a surface the graph can resolve, and
+     * hand back its handle; refused by name off Windows.
+     */
+    ModuleHostTableStatus (*surface_import_d3d11_texture)(void *node_host, const ModuleHostTableD3D11TextureImport *d3d11_texture_import, ModuleHostTableSurfaceHandle *imported_surface, ModuleHostTableErrorMessage *error_message);
 } ModuleHostTable;
 
 #ifdef __cplusplus

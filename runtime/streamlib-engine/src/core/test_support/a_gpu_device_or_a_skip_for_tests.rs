@@ -15,6 +15,12 @@ pub(crate) fn gpu_or_skip(test_name: &str) -> Option<GpuContext> {
     }
 }
 
+/// [`gpu_or_skip`], and `None` too where the device hands no memory to another
+/// process or graphics API.
+pub(crate) fn gpu_exporting_memory_or_skip(test_name: &str) -> Option<GpuContext> {
+    gpu_or_skip(test_name).filter(|gpu| !super::skipped_for_want_of_memory_export(gpu))
+}
+
 /// [`gpu_or_skip`] behind the limited capability a helper's escalates run
 /// against.
 pub(crate) fn gpu_sandbox_or_skip(test_name: &str) -> Option<GpuContextLimitedAccess> {
