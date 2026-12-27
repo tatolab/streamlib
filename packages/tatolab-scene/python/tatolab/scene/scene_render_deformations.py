@@ -69,17 +69,17 @@ float3 placed_by(Sampler2D held, uint record, float3 position) {
 """
 
 #: What the displacement of a corner starts with, which `NOT_DISPLACED_SLANG` leaves it at.
-_DISPLACED_SLANG = """// How far the height map of `material` moves a corner whose texture coordinates are `st` out along
-// its normal, in the stage's units, and `along`, the way it goes in its mesh's space; 0 for a corner
+_DISPLACED_SLANG = """// How far the height map of `material`, as the records `held` give it, moves a corner whose texture
+// coordinates are `st` out along its normal, in the stage's units, and `along`, the way it goes in its mesh's space; 0 for a corner
 // of a mesh without heights, or of a seam, which stays where it is. `moved_along` is the way as
 // `displaced_surfaces` packs it, and `record` the mesh's.
-float height_of(uint record, int material, uint moved_along, float2 st, out float3 along) {
+float height_of(Sampler2D held, uint record, int material, uint moved_along, float2 st, out float3 along) {
     along = float3(0.0, 0.0, 1.0);
 """
 
-_READ_FROM_THE_HEIGHT_MAP_SLANG = """    float level = texel_of(records, record + 12u).x - 1.0;
+_READ_FROM_THE_HEIGHT_MAP_SLANG = """    float level = texel_of(held, record + 12u).x - 1.0;
     if (level < 0.0 || material < 0 || moved_along == 0u) return 0.0;
-    float4 map = texel_of(records, material_record(material) + TEXELS_PER_MATERIAL - 2u);
+    float4 map = texel_of(held, material_record(material) + TEXELS_PER_MATERIAL - 2u);
     if (map.x < 0.5) return 0.0;
     uint packed = moved_along - 1u;
     along.xy = float2(float(packed % 4096u), float(packed / 4096u)) / 4095.0 * 2.0 - 1.0;
@@ -88,7 +88,7 @@ _READ_FROM_THE_HEIGHT_MAP_SLANG = """    float level = texel_of(records, record 
         along.xy = float2((1.0 - abs(along.y)) * (along.x < 0.0 ? -1.0 : 1.0),
                           (1.0 - abs(along.x)) * (along.y < 0.0 ? -1.0 : 1.0));
     }
-    float4 placed = texel_of(records, material_record(material) + TEXELS_PER_MATERIAL - 1u);
+    float4 placed = texel_of(held, material_record(material) + TEXELS_PER_MATERIAL - 1u);
     float2 at = st * placed.xy - placed.zw;
     float4 texel = images[NonUniformResourceIndex(uint(map.x - 0.5))].SampleLevel(float2(at.x, 1.0 - at.y), level);
     return texel[uint(map.w + 0.5)] * map.y + map.z;
@@ -96,8 +96,22 @@ _READ_FROM_THE_HEIGHT_MAP_SLANG = """    float level = texel_of(records, record 
 
 """
 
-#: How far a corner is moved by its material's heights.
-DISPLACEMENT_SLANG = _DISPLACED_SLANG + _READ_FROM_THE_HEIGHT_MAP_SLANG
+_MOVED_BY_THE_HEIGHTS_SLANG = """// How a corner of a copy of `copy_size` is moved on the stage by the `height` that `height_of` reads,
+// as the records `held` place its mesh.
+float3 moved_by_its_heights(Sampler2D held, uint record, int material, uint moved_along, float2 st,
+                            float3 copy_size, out float height) {
+    float3 along;
+    height = height_of(held, record, material, moved_along, st, along);
+    float3 outward = (along.x * texel_of(held, record + 4u).xyz + along.y * texel_of(held, record + 5u).xyz
+                    + along.z * texel_of(held, record + 6u).xyz)
+                   / max(abs(copy_size), float3(1e-12, 1e-12, 1e-12)) * sign(copy_size);
+    return outward * (height / max(length(outward), 1e-12));
+}
+
+"""
+
+#: How far a corner is moved by its material's heights, and where to.
+DISPLACEMENT_SLANG = _DISPLACED_SLANG + _READ_FROM_THE_HEIGHT_MAP_SLANG + _MOVED_BY_THE_HEIGHTS_SLANG
 
 
 def without_heights(vertex_source: str) -> str:
