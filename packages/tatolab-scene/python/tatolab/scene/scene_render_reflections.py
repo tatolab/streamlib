@@ -15,8 +15,7 @@ surface's roughness over the length of the ray. Each pixel's march starts at its
 between its first two steps, so the steps' bands break into grain; a second pass smooths that
 grain over the pixels around each one that lie on its surface, more widely the rougher it is,
 and the anti-aliasing averages the rest as the offsets move from frame to frame. Its share fades
-out where the ray leaves the picture, runs back towards the camera, reaches past the scene drawn
-or meets a glowing surface, which lights nothing in Scene Render and so is not reflected either;
+out where the ray leaves the picture, runs back towards the camera or reaches past the scene drawn;
 the surfaces take the dome's light for the rest. A first frame, with no frame before, takes
 the dome's light alone.
 """
@@ -35,6 +34,7 @@ from .scene_render_frame_passes import (
     HDR_BRIGHTEST,
     NEARNESS,
     NORMALS,
+    SURFACE_ALPHA_SLANG,
     FramePass,
     ProgramTargets,
 )
@@ -159,7 +159,7 @@ static const float RAYS_AVERAGED = {RAYS_AVERAGED};
 static const float BRIGHTEST = {HDR_BRIGHTEST!r};
 static const float GOLDEN_ANGLE = 2.39996323;
 static const float PI = 3.14159265;
-
+{SURFACE_ALPHA_SLANG}
 float depth_of(float nearness) {{
     float near = origin_x.w;
     float far = origin_y.w;
@@ -242,9 +242,9 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float2 pixel = position.xy;
     float nearness_here = {REFLECTIONS_NEARNESS_BINDING}.Load(int3(int2(pixel), 0)).r;
     float4 normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(int2(pixel), 0));
-    float roughness = normal_and_roughness.w;
-    // Nothing drawn, a glowing surface, or one too rough to reflect more than the dome.
-    if (nearness_here <= 0.0 || roughness < 0.0 || roughness >= FADED_BY) {{
+    float roughness = roughness_held(normal_and_roughness.w);
+    // Nothing drawn, or a surface too rough to reflect more than the dome.
+    if (nearness_here <= 0.0 || roughness >= FADED_BY) {{
         return float4(0.0, 0.0, 0.0, 0.0);
     }}
     float depth = depth_of(nearness_here);
@@ -326,8 +326,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
         return float4(0.0, 0.0, 0.0, 0.0);
     }}
     float4 hit_normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(int2(hit), 0));
-    // A glowing surface lights nothing, and the back of a surface is not what the ray meets.
-    if (hit_normal_and_roughness.w < 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    // The back of a surface is not what the ray meets.
     if (dot(normalize(hit_normal_and_roughness.xyz), r) > 0.2) return float4(0.0, 0.0, 0.0, 0.0);
     float3 met = point_at(hit, hit_scene_depth);
     float4 met_before = clipped(before_row, met);
@@ -372,14 +371,14 @@ REFLECTIONS_SMOOTHING_FRAGMENT_SLANG = f"""
 [[vk::binding(0, 0)]] Sampler2D {REFLECTIONS_NEARNESS_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {REFLECTIONS_NORMALS_BINDING};
 [[vk::binding(2, 0)]] Sampler2D {REFLECTIONS_TRACED_BINDING};
-
+{SURFACE_ALPHA_SLANG}
 float4 main(float4 position : SV_Position) : SV_Target0 {{
     int2 pixel = int2(position.xy);
     float nearness_here = {REFLECTIONS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
     float4 normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(pixel, 0));
-    if (nearness_here <= 0.0 || normal_and_roughness.w < 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    if (nearness_here <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
     float3 n = normalize(normal_and_roughness.xyz);
-    float spread = 1.0 + 6.0 * normal_and_roughness.w;
+    float spread = 1.0 + 6.0 * roughness_held(normal_and_roughness.w);
     uint width, height;
     {REFLECTIONS_TRACED_BINDING}.GetDimensions(width, height);
     int2 size = int2(int(width), int(height));
