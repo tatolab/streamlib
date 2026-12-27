@@ -393,6 +393,16 @@ pub(super) fn refuse_one_image_bound_as_two_kinds(
     invocation_phrase: &str,
     bound_surfaces: &[BoundSurfaceUnderKindClashCheck<'_>],
 ) -> crate::core::error::Result<()> {
+    // A draw binds hundreds of textures, all sampled, each frame it runs:
+    // surfaces of one kind can't clash, and are compared with none.
+    let one_kind = bound_surfaces
+        .iter()
+        .filter(|binding| binding.surface_bound_resource.bound_image().is_some())
+        .map(|binding| binding.surface_bound_resource.kind())
+        .is_sorted_by(|kind, next| kind == next);
+    if one_kind {
+        return Ok(());
+    }
     for (index, binding) in bound_surfaces.iter().enumerate() {
         // A texture carrying no image is its own error, raised where the
         // descriptor would be written. Skipped rather than compared, because
