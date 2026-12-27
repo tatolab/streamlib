@@ -540,6 +540,45 @@ fn a_list_or_tuple_given_to_a_draw_binding_is_one_entry_per_element_in_order() {
     });
 }
 
+/// A dict given to a draw's binding is one wire entry per element it names, so
+/// a draw sends only the textures it reads of a long array; a key that is no
+/// element is refused, naming the binding.
+#[test]
+fn a_dict_given_to_a_draw_binding_is_one_entry_per_element_it_names() {
+    Python::initialize();
+    Python::attach(|python| {
+        let to_wire = |elements: &Bound<'_, PyDict>| {
+            let supplied = PyDict::new(python);
+            supplied.set_item("images", elements).unwrap();
+            supplied_kernel_bindings_to_wire(
+                python,
+                &reflected_texture_array_and_records(),
+                &supplied,
+                WireBindingsOf::GraphicsDraw,
+            )
+        };
+        let elements = PyDict::new(python);
+        elements.set_item(0, "surface-a").unwrap();
+        elements.set_item(441, "surface-b").unwrap();
+        let entries = wire_entries(&to_wire(&elements).unwrap());
+        let sent: Vec<_> = entries
+            .iter()
+            .map(|entry| (wire_number(entry, "element"), wire_text(entry, "resource")))
+            .collect();
+        assert_eq!(
+            sent,
+            [(0, "surface-a".to_string()), (441, "surface-b".to_string())]
+        );
+
+        elements.set_item(-1, "surface-c").unwrap();
+        let refusal = to_wire(&elements).unwrap_err().to_string();
+        assert!(
+            refusal.contains("images") && refusal.contains("-1"),
+            "{refusal}"
+        );
+    });
+}
+
 /// A dispatch or a trace binds one resource per binding, so a list is refused
 /// before anything is sent.
 #[test]
@@ -558,6 +597,9 @@ fn a_list_given_to_a_dispatch_binding_is_refused() {
         )
         .unwrap_err()
         .to_string();
-        assert!(refusal.contains("was given a list"), "{refusal}");
+        assert!(
+            refusal.contains("was given an array of resources"),
+            "{refusal}"
+        );
     });
 }
