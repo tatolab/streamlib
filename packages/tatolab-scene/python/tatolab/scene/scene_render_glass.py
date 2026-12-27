@@ -201,10 +201,33 @@ float3 light_behind_the_glass(float2 uv, float3 way, float apart, float depth) {
     return light.rgb + (1.0 - saturate(light.a)) * dome_through_the_glass(way);
 }}
 
+// Where a ray from `from` along `way`, in front of the picture's things farther than `past` at
+// `near_end` along it and behind one at `far_end`, goes behind it: how far along, its place on the
+// picture and its own depth, and how far behind that thing it is there.
+float where_it_goes_behind(float3 from, float3 way, float past, float near_end, float far_end,
+                           out float3 there, out float behind) {{
+    there = on_the_picture(from + way * far_end);
+    behind = there.z - depth_behind_the_glass(there.xy);
+    for (uint halving = 0u; halving < {HALVINGS_BEHIND_THE_GLASS}u; ++halving) {{
+        float middle = 0.5 * (near_end + far_end);
+        float3 halfway = on_the_picture(from + way * middle);
+        float held = depth_behind_the_glass(halfway.xy);
+        if (held > past && halfway.z >= held) {{
+            far_end = middle;
+            there = halfway;
+            behind = halfway.z - held;
+        }} else {{
+            near_end = middle;
+        }}
+    }}
+    return far_end;
+}}
+
 // The light reaching `from` along `way`, seen from `way`'s far end: what the picture holds where
 // the ray meets it. A ray that leaves the picture, or passes behind all it holds, takes what the
 // picture shows where the ray last was, and the dome where that is nothing. `depth` is that of the
-// glass's near side: a thing the glass is sunk into is met inside it, where the ray starts.
+// glass's near side: a thing the glass is sunk into is met inside it, where the ray starts. What the
+// ray meets while something nearer hides it is shown by the picture just past that thing's edge.
 float3 light_met_behind_the_glass(float3 from, float3 way, float depth) {{
     float3 started = on_the_picture(from);
     if (started.z <= 0.0) return dome_through_the_glass(way);
@@ -213,6 +236,8 @@ float3 light_met_behind_the_glass(float3 from, float3 way, float depth) {{
     float farthest = 4.0 * depth;
     float before = 0.0;
     bool was_behind = false;
+    // Halfway from the last thing whose edge the ray went behind to the ray there.
+    float past_the_edge = 0.0;
     float2 last_seen = saturate(started.xy);
     for (uint taken = 1u; taken <= {MOST_STEPS_BEHIND_THE_GLASS}u; ++taken) {{
         float share = float(taken) / {MOST_STEPS_BEHIND_THE_GLASS}.0;
@@ -222,26 +247,21 @@ float3 light_met_behind_the_glass(float3 from, float3 way, float depth) {{
         last_seen = at.xy;
         float held = depth_behind_the_glass(at.xy);
         bool is_behind = held > 0.0 && at.z >= held;
+        float hidden_from = before;
+        float3 there;
+        float behind;
         if (is_behind && !was_behind) {{
-            float near_end = before;
-            float far_end = along;
-            float2 met = at.xy;
-            float passed = at.z - held;
-            for (uint halving = 0u; halving < {HALVINGS_BEHIND_THE_GLASS}u; ++halving) {{
-                float middle = 0.5 * (near_end + far_end);
-                float3 halfway = on_the_picture(from + way * middle);
-                float held_halfway = depth_behind_the_glass(halfway.xy);
-                if (held_halfway > 0.0 && halfway.z >= held_halfway) {{
-                    far_end = middle;
-                    met = halfway.xy;
-                    passed = halfway.z - held_halfway;
-                }} else {{
-                    near_end = middle;
-                }}
-            }}
+            float met = where_it_goes_behind(from, way, 0.0, before, along, there, behind);
             // Still well behind where it first is behind, the ray passed behind an edge of what
             // the picture holds, and goes on.
-            if (passed <= (far_end - near_end) + {DEPTH_TAKEN_AS_MET} * depth) return light_behind_the_glass(met, way, far_end, depth);
+            if (behind <= (along - before) * {0.5**HALVINGS_BEHIND_THE_GLASS} + {DEPTH_TAKEN_AS_MET} * depth) return light_behind_the_glass(there.xy, way, met, depth);
+            hidden_from = met;
+            past_the_edge = there.z - 0.5 * behind;
+        }}
+        // Behind another thing, farther than the one whose edge it went behind, it met it while hidden.
+        if (is_behind && held > past_the_edge) {{
+            float met = where_it_goes_behind(from, way, past_the_edge, hidden_from, along, there, behind);
+            return light_behind_the_glass(there.xy, way, met, depth);
         }}
         was_behind = is_behind;
         before = along;

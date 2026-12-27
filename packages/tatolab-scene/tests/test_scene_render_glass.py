@@ -213,17 +213,20 @@ def test_light_the_far_side_keeps_in_bends_as_the_near_side_lets_it_out(tmp_path
         assert way == pytest.approx((-math.sin(angle), 0.0, math.cos(angle)), abs=1e-5), "as a mirror sends it"
 
 
+MET_BEHIND_THE_GLASS = the_function("float where_it_goes_behind(") + the_function("float3 light_met_behind_the_glass(")
+
+
 @pytest.mark.parametrize("post", [-1.0, 0.4])
 def test_a_ray_leaving_the_glass_shows_the_floor_where_it_meets_it_past_what_it_goes_behind(post: float, tmp_path: Path):
     ways = [(across, -down, 1.0) for across in (-0.5, -0.3, 0.2) for down in numpy.linspace(0.2, 0.9, 40)]
-    harness = MEETING_HARNESS.replace("THE_FUNCTION", the_function("float3 light_met_behind_the_glass(")).replace("THE_POST", str(post))
+    harness = MEETING_HARNESS.replace("THE_FUNCTION", MET_BEHIND_THE_GLASS).replace("THE_POST", str(post))
     harness = harness.replace("THE_NEAR_SIDE", "2.0")
 
     results = evaluated(harness, ways, tmp_path)[:, 0]
 
     for (across, up, _along), (u, v, lit, _rest) in zip(ways, results):
         depth = 2.0 - 1.0 / up
-        expected = across * (depth - 2.0) / depth * 0.5 + 0.5
+        expected = across_where_it_meets_the_floor((across, up, _along))
         if abs(expected - post) < 0.03:
             continue
         assert lit == 1.0, "met the picture, not the dome"
@@ -231,12 +234,35 @@ def test_a_ray_leaving_the_glass_shows_the_floor_where_it_meets_it_past_what_it_
         assert v == pytest.approx(1.0 / depth * 0.5 + 0.5, abs=4e-3)
 
 
+def across_where_it_meets_the_floor(way: "tuple[float, float, float]") -> float:
+    """How far across the picture of `MEETING_HARNESS` a ray leaving the glass `way` meets the floor."""
+    depth = 2.0 - 1.0 / way[1]
+    return way[0] * (depth - 2.0) / depth * 0.5 + 0.5
+
+
+def test_a_ray_that_meets_the_floor_behind_something_nearer_shows_the_floor_beside_it(tmp_path: Path):
+    # The post hides where each ray meets the floor, and the ray goes on below it past the post.
+    post = 0.4
+    ways = [(across, -down, 1.0) for across in (-0.6, -0.5, -0.4) for down in numpy.linspace(0.2, 1.2, 60)]
+    hidden = [way for way in ways if abs(across_where_it_meets_the_floor(way) - post) < 0.018]
+    assert hidden, "some of the rays meet the floor behind the post"
+    harness = MEETING_HARNESS.replace("THE_FUNCTION", MET_BEHIND_THE_GLASS).replace("THE_POST", str(post))
+
+    results = evaluated(harness.replace("THE_NEAR_SIDE", "2.0"), hidden, tmp_path)[:, 0]
+
+    for way, (u, v, lit, _rest) in zip(hidden, results):
+        met = 1.0 / (2.0 - 1.0 / way[1]) * 0.5 + 0.5
+        assert lit == 1.0, "met the picture, not the dome"
+        assert u == pytest.approx(post - 0.02, abs=4e-3), "just past the post's edge"
+        assert v == pytest.approx(met, abs=0.1), "about as far down the floor"
+
+
 @pytest.mark.parametrize("near_side, sunk_in", [(0.9, True), (1.5, False)])
 def test_glass_sunk_into_a_thing_shows_it_where_the_ray_starts_and_not_a_thing_before_the_glass(
     near_side: float, sunk_in: bool, tmp_path: Path
 ):
     # The post, 1 from the eye, stands across the middle of the picture, where the ray starts.
-    harness = MEETING_HARNESS.replace("THE_FUNCTION", the_function("float3 light_met_behind_the_glass("))
+    harness = MEETING_HARNESS.replace("THE_FUNCTION", MET_BEHIND_THE_GLASS)
     harness = harness.replace("THE_POST", "0.5").replace("THE_NEAR_SIDE", str(near_side))
 
     ((u, v, lit, _rest), _unused), = evaluated(harness, [(-0.5, -0.5, 1.0)], tmp_path)
