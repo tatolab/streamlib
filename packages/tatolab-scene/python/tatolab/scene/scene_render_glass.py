@@ -288,8 +288,10 @@ float across_the_glass(float3 n, float3 toward, float thickness, float curvature
 
 // What the far side of glass `thickness` thick holds where light leaves by it, `at`, having run
 // `crossed` inside: the light it sends the way that light came, beside the share of it letting none
-// through. Rough glass scatters what is seen of it by half of what both its sides scatter.
-float4 far_side_of_the_glass(float3 at, float crossed, float thickness) {{
+// through, and in `found` how surely it is the one that is there, 0 where none is drawn. Rough glass
+// scatters what is seen of it by half of what both its sides scatter.
+float4 far_side_of_the_glass(float3 at, float crossed, float thickness, out float found) {{
+    found = 0.0;
     float3 seen = on_the_picture(at);
     if (seen.z <= 0.0 || any(seen.xy < 0.0) || any(seen.xy > 1.0)) return float4(0.0, 0.0, 0.0, 0.0);
     uint width, height;
@@ -297,18 +299,18 @@ float4 far_side_of_the_glass(float3 at, float crossed, float thickness) {{
     int2 pixel = min(int2(seen.xy * float2(float(width), float(height))), int2(int(width) - 1, int(height) - 1));
     float held = depth_at_a_nearness({FAR_SIDES_NEARNESS_BINDING}.Load(int3(pixel, 0)).r);
     if (held <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
-    float is_the_one = saturate(2.0 - 2.0 * abs(held - seen.z) / ({_FAR_SIDE_FOUND_WITHIN} * thickness));
+    found = saturate(2.0 - 2.0 * abs(held - seen.z) / ({_FAR_SIDE_FOUND_WITHIN} * thickness));
     float away = (view.flags & FLAG_ORTHOGRAPHIC) != 0u ? 1.0 : seen.z;
     float2 per_unit = 0.5 * float2(length(view.clip_column_0.xyz), length(view.clip_column_1.xyz)) / away;
     float2 widest = 0.5 * glass_scatter * crossed * per_unit;
-    if (widest.y * float(height) < 0.75) return {FAR_SIDES_BINDING}.SampleLevel(seen.xy, 0.0) * is_the_one;
+    if (widest.y * float(height) < 0.75) return {FAR_SIDES_BINDING}.SampleLevel(seen.xy, 0.0) * found;
     float4 sum = float4(0.0, 0.0, 0.0, 0.0);
     for (uint tap = 0u; tap < {_FAR_SIDE_TAPS}u; ++tap) {{
         float out_to = sqrt((float(tap) + 0.5) / {_FAR_SIDE_TAPS}.0);
         float angle = float(tap) * 2.39996323 + glass_turn;
         sum += {FAR_SIDES_BINDING}.SampleLevel(saturate(seen.xy + float2(cos(angle), sin(angle)) * out_to * widest), 0.0);
     }}
-    return sum * (is_the_one / {_FAR_SIDE_TAPS}.0);
+    return sum * (found / {_FAR_SIDE_TAPS}.0);
 }}
 
 // The way light the far side keeps in the glass goes on once its near side lets it out, after it runs
@@ -324,22 +326,32 @@ float3 let_out_of_the_near_side(float3 met_at, float3 n, float3 left_at, float3 
 }}
 
 // The light passing through the glass to the eye at the fragment, before its tint and the share
-// its near side lets in.
-float3 light_through_the_glass(VertexToFragment fragment, float ior) {{
+// its near side lets in. A shell too thin to bend light, `ior` 1, shows its far side straight behind,
+// whose own color, `shell`, what comes through both is tinted by once more.
+float3 light_through_the_glass(VertexToFragment fragment, float ior, float3 shell) {{
     float3 toward = towards_the_eye(fragment);
     float2 here = on_the_picture(fragment.world_position).xy;
     float thickness = glass_thickness(fragment);
     if (thickness <= 0.0 || ior <= 1.0) {{
         float held = depth_behind_the_glass(here);
         float apart = held > 0.0 ? max(held - fragment.camera_depth, 0.0) : 0.0;
-        return light_behind_the_glass(here, -toward, apart, fragment.camera_depth);
+        float3 straight_behind = light_behind_the_glass(here, -toward, apart, fragment.camera_depth);
+        if (thickness <= 0.0) return straight_behind;
+        float3 faces = normalize(fragment.world_normal);
+        float3 as_it_came, faces_away;
+        float across = across_the_glass(dot(faces, toward) < 0.0 ? -faces : faces, toward, thickness, glass_curvature,
+                                        1.0, as_it_came, faces_away);
+        float found;
+        float4 far_shell = far_side_of_the_glass(fragment.world_position - toward * across, across, thickness, found);
+        return far_shell.rgb + (1.0 - far_shell.a) * lerp(float3(1.0, 1.0, 1.0), shell, found) * straight_behind;
     }}
     float3 n = normalize(fragment.world_normal);
     n = dot(n, toward) < 0.0 ? -n : n;
     float3 inside, out_of;
     float crossed = across_the_glass(n, toward, thickness, glass_curvature, ior, inside, out_of);
     float3 left_at = fragment.world_position + inside * crossed;
-    float4 far_side = far_side_of_the_glass(left_at, crossed, thickness);
+    float far_side_found;
+    float4 far_side = far_side_of_the_glass(left_at, crossed, thickness, far_side_found);
     if (far_side.a >= 0.999) return far_side.rgb;
     float leaving = saturate(dot(inside, out_of));
     float3 kept_in = reflect(inside, -out_of);
@@ -365,14 +377,14 @@ float3 light_through_the_glass(VertexToFragment fragment, float ior) {{
 // `sheet` its coverage, in front of a camera card's or background's video. The light is bent by
 // `ior` and scattered by `roughness`: one of GGX's facets, leaning by about its alpha, turns light
 // going out of glass of index `scattering_ior` by one less than that, and the two sides do so apart.
-float4 glass_shows(VertexToFragment fragment, float3 reflected, float sheet, float3 let_through, float3 tint, float ior,
-                   float roughness, float scattering_ior) {{
+float4 glass_shows(VertexToFragment fragment, float3 reflected, float sheet, float3 let_through, float3 tint,
+                   float3 shell, float ior, float roughness, float scattering_ior) {{
     glass_roughness = saturate(roughness);
     glass_scatter = 2.0 * 1.41421356 * abs(scattering_ior - 1.0) * glass_roughness * glass_roughness;
     float2 pixel = fragment.clip_position.xy;
     glass_turn = 6.2831853 * frac(52.9829189 * frac(dot(floor(pixel), float2(0.06711056, 0.00583715))));
     float video = {BEHIND_THE_GLASS_VIDEO_BINDING}.Load(int3(int2(fragment.clip_position.xy), 0)).r;
-    float4 solid = float4(reflected + let_through * tint * light_through_the_glass(fragment, ior), 1.0);
+    float4 solid = float4(reflected + let_through * tint * light_through_the_glass(fragment, ior, shell), 1.0);
     return lerp(solid, float4(reflected, sheet), saturate(video));
 }}
 """
@@ -405,6 +417,8 @@ class _GlassOf(NamedTuple):
     lets_light_through: str
     #: What tints the light passing through past what the surface itself lets through.
     tint: str
+    #: What the far side of a thin shell of it tints that light by once more.
+    shell: str
     #: The index of refraction the light is bent by, 1 where it is not bent.
     ior: str
     #: The index of refraction a rough surface scatters the light by, bent or not.
@@ -415,10 +429,12 @@ class _GlassOf(NamedTuple):
 #: `gltf_pbr` has already done, and a glTF surface bounding no volume is a thin sheet.
 _GLASS_OF = {
     "IMP_UsdPreviewSurface_surfaceshader": _GlassOf(
-        "{opacityMode} == 0 && {opacityThreshold} <= 0.0", "{diffuseColor_untinted} * surface_tint", "{ior}"
+        "{opacityMode} == 0 && {opacityThreshold} <= 0.0", "{diffuseColor_untinted} * surface_tint",
+        "float3(1.0, 1.0, 1.0)", "{ior}"
     ),
     "IMPL_gltf_pbr_surfaceshader": _GlassOf(
-        "{transmission} > 0.0", "float3(1.0, 1.0, 1.0)", "({thickness} > 0.0 ? {ior} : 1.0)"
+        "{transmission} > 0.0", "float3(1.0, 1.0, 1.0)", "{base_color_untinted} * surface_tint",
+        "({thickness} > 0.0 ? {ior} : 1.0)"
     ),
 }
 
@@ -457,12 +473,13 @@ def showing_what_is_behind_it(source: str) -> str:
     if laid_over is None or source.count(_DROPS, entered) != 1:
         raise MaterialXShaderNotGenerated("the generated shader lays its surface over what is behind it otherwise")
     surface = laid_over.group(1)
-    lets_light_through, tint, ior, scattering_ior = (said.format_map(given) for said in _GLASS_OF[called.group(1)])
+    says = _GLASS_OF[called.group(1)]
+    lets_light_through, tint, shell, ior, scattering_ior = (said.format_map(given) for said in says)
     source = (
         source[: laid_over.end()]
         + f"    if ({lets_light_through})\n"
         + f"        out1 = glass_shows(fragment, {surface}.color, outAlpha, saturate({surface}.transparency), "
-        + f"{tint}, {ior}, {given['roughness']}, {scattering_ior});\n"
+        + f"{tint}, {shell}, {ior}, {given['roughness']}, {scattering_ior});\n"
         + source[laid_over.end() :]
     )
     curvature = (

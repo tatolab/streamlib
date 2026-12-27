@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from materialx_stand_ins import StandInGpu, a_scene_render_s_materials, corners_drawn, drawn_by, draws_far_sides, ready_passes
 from tatolab.scene import _native
-from tatolab.scene.scene_render_far_sides import FAR_SIDES_LIGHT, may_hold_light_back
+from tatolab.scene.scene_render_far_sides import FAR_SIDES_LIGHT, is_a_tinted_shell, may_hold_light_back
 from tatolab.scene.scene_render_frame_program import ExtentOf
 from tatolab.scene.scene_render_glass import FAR_SIDES_BINDING
 from test_preview_surfaces_through_materialx import SURFACES_USDA
@@ -79,6 +79,21 @@ def test_the_editor_view_s_glass_shows_no_far_side(tmp_path: Path):
 )
 def test_only_glass_that_somewhere_holds_light_back_has_a_far_side_to_show(opacity, metallic, held_back: bool):
     assert may_hold_light_back({"opacity": opacity, "inputs": {"metallic": metallic}}) == held_back
+
+
+@pytest.mark.parametrize(
+    "model, color, thickness, tinted",
+    [
+        ("gltf_pbr", [1.0, 0.2, 0.2], 0.0, True),
+        ("gltf_pbr", {"image": 0}, 0.0, True),
+        ("gltf_pbr", [1.0, 1.0, 1.0], 0.0, False),
+        ("gltf_pbr", [1.0, 0.2, 0.2], 0.4, False),
+        ("UsdPreviewSurface", [1.0, 0.2, 0.2], 0.0, False),
+    ],
+)
+def test_a_colored_shell_of_a_gltf_file_s_glass_tints_light_at_its_far_side_too(model, color, thickness, tinted: bool):
+    name = "base_color" if model == "gltf_pbr" else "diffuseColor"
+    assert is_a_tinted_shell({"model": model, "inputs": {name: color, "thickness": [thickness]}}) == tinted
 
 
 def test_the_fragment_stage_drawing_them_compiles(tmp_path: Path):

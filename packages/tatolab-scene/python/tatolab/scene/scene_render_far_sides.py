@@ -5,7 +5,8 @@
 lets no light through, as a stripe of a striped ball, and the light it sends there.
 
 Glass that bends light is drawn whole over what is behind it, and its far side is behind it too, but
-is met where the bent light leaves, not straight behind. So the far sides are drawn ahead of the glass
+is met where the bent light leaves, not straight behind, or straight behind only where the glass is a shell
+too thin to bend it. So the far sides are drawn ahead of the glass
 into a picture of their own, half as wide and as tall, with how near each is, and the near side looks
 the place its light leaves at up there. They are drawn matte, as their own surface's shader would take
 another as long to build, and metal as one color of what it mirrors: seen through glass both ways, it
@@ -46,9 +47,16 @@ def may_hold_light_back(row: "dict[str, Any]") -> bool:
     return row["opacity"] is None or row["opacity"] > 0.0 or is_textured(metallic) or any(metallic)
 
 
+def is_a_tinted_shell(row: "dict[str, Any]") -> bool:
+    """Whether glass of the surface `row` is a shell too thin to bend light, tinting it at both of its
+    sides: a glTF file's glass that states no volume, unless it is white."""
+    color = row["inputs"]["base_color"] if row["model"] == "gltf_pbr" else [1.0]
+    return row["inputs"].get("thickness") == [0.0] and (is_textured(color) or min(color) < 1.0)
+
+
 def shows_its_far_side(draw: Any) -> bool:
     """Whether a see-through `draw` of the scene's surfaces is of glass that may show its far side."""
-    return draw.kind.draws_glass and any(map(may_hold_light_back, draw.rows.values()))
+    return draw.kind.draws_glass and any(may_hold_light_back(row) or is_a_tinted_shell(row) for row in draw.rows.values())
 
 
 def _far_sides_slang(bindings: SceneRenderBindings) -> str:
@@ -61,7 +69,7 @@ struct FarSide {{
 }};
 FarSide main(VertexToFragment fragment) {{
     st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
-    // The faces turned away of a surface laid out twice, of glass thick enough to bend light.
+    // The faces turned away of a surface laid out twice, of glass that is no flat sheet.
     if (fragment.faces < 0.5 || fragment.faces > 1.5 || fragment.material < 0) discard;
     if (glass_thickness(fragment) <= 0.0 || fades_all_of_its_light(fragment)) discard;
     discard_what_is_not_drawn(fragment);
