@@ -389,3 +389,32 @@ fn a_given_value_of_as_many_numbers_as_its_input_does_not_take_is_left_out() {
         );
     }
 }
+
+#[test]
+fn a_tiling_given_to_an_image_whose_document_writes_none_moves_where_it_is_read() {
+    let read_with = |tiling: &[f64]| {
+        let mut document = the_document(
+            r#"<standard_surface name="surface" type="surfaceshader">
+                 <input name="specular_roughness" type="float" nodename="rough" />
+               </standard_surface>
+               <tiledimage name="rough" type="float">
+                 <input name="file" type="filename" value="rough.png" />
+               </tiledimage>"#,
+        );
+        document.give(&GivenMaterialXValue {
+            input: "rough:uvtiling".to_owned(),
+            numbers: tiling.to_vec(),
+        });
+        let Some(DocumentRoughness::Image(read)) = document.reflected_roughness(Some("made"))
+        else {
+            panic!("an image");
+        };
+        read.at_the_surfaces_own_coordinates
+    };
+    assert!(!read_with(&[2.0, 2.0]));
+    assert!(read_with(&[1.0, 1.0]));
+    assert!(
+        read_with(&[2.0, 2.0, 2.0]),
+        "three numbers are not its value"
+    );
+}
