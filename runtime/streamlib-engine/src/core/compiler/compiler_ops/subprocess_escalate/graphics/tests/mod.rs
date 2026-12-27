@@ -155,6 +155,7 @@ mod an_answer_before_the_submission_names_the_frames_read_tests;
 mod an_export_left_in_the_layout_its_readers_read_it_in_tests;
 #[cfg(target_os = "linux")]
 mod an_import_of_a_frame_of_either_kind_tests;
+mod an_indexed_draw_reading_index_ranges_tests;
 mod batches_held_back_under_test;
 mod binding_planner_tests;
 #[cfg(target_os = "linux")]
@@ -166,7 +167,6 @@ mod draws_sharing_a_rendering_scope_tests;
 mod frame_program_ticks_on_and_off_the_beat_measured_tests;
 #[cfg(target_os = "linux")]
 mod frame_programs_on_the_beat_compiled_at_one_point_tests;
-mod an_indexed_draw_reading_index_ranges_tests;
 mod geometry_buffer_draw_tests;
 mod geometry_buffer_refill_failure_tests;
 #[cfg(target_os = "linux")]

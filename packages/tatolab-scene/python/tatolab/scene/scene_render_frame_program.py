@@ -342,7 +342,7 @@ def _entries(plan: FramePlan) -> "Iterator[tuple[str, Any]]":
 
 #: The bytes of a draw's counts in the arena, which the engine lays out once for each `Counts` a
 #: plan names.
-ARENA_DRAW_COUNTS_BYTES = 28
+ARENA_DRAW_COUNTS_BYTES = 36
 
 
 def _with_each_per_frame(
