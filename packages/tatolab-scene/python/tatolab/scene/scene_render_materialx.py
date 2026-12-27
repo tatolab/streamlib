@@ -113,7 +113,7 @@ class MaterialXMaterials:
         self.surfaces.take_up(gpu, textures, self.pictures)
         # The color pass draws the scene and each object's copies, and then in each turn the cards of it.
         turns = max(DRAWS_OF_ONE_KERNEL_IN_A_BATCH - 1 - len(copies), 1)
-        seen.plan(gpu, textures.see_through, view, copies, turns)
+        seen.plan(gpu, self.surfaces.see_through, view, copies, turns)
 
     def _warn_of_pictures_no_material_reads(self, textures: Any) -> None:
         if not self.pictures:
