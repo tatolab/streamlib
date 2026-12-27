@@ -27,8 +27,9 @@ from typing import Any, Callable, Mapping
 from tatolab.sdk import log
 
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings
-from .preview_surface_materialx import fed_by_pictures, seen_from_the_eye, values_of_a_draw
+from .preview_surface_materialx import fed_by_pictures, images_of, seen_from_the_eye, values_of_a_draw
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
+from .scene_render_cut_outs import CutOuts, may_be_cut_out
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_frame_passes import (
     DEPTH_ATTACHMENT,
@@ -40,6 +41,7 @@ from .scene_render_frame_passes import (
 )
 from .scene_render_frame_program import Counts
 from .scene_render_glass import MOST_COPIES_BEHIND_THE_GLASS, LightBehindTheGlass, copies_before, hides_its_depth
+from .scene_render_images import CLAMPED_IMAGES_BINDING, IMAGES_BINDING
 from .scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH, CopiesOfAnObject
 from .scene_render_matte import MatteKernels
 from .scene_render_own_shadows import OwnShadowsOfMaterials
@@ -90,6 +92,8 @@ class _Draw:
     copied_before: bool = False
     turn: int = 0
     copies_of: "int | None" = None
+    #: The images its shader reads, its own surfaces' and the lights', or `None` for any of them.
+    images: "list[int] | None" = None
     #: Which of its kind's kernels it draws with, one drawing only so often in a batch.
     kernel: int = 0
 
@@ -107,6 +111,7 @@ class Surfaces:
         most_images: int,
         own_shadows: OwnShadowsOfMaterials,
         matte: MatteKernels,
+        cut_outs: CutOuts,
     ) -> None:
         self._kernel_arguments = kernel_arguments
         self._bindings = bindings
@@ -115,6 +120,7 @@ class Surfaces:
         self._most_images = most_images
         self._own_shadows = own_shadows
         self._matte = matte
+        self.cut_outs = cut_outs
         self._generated: "dict[SurfaceKind, Future[tuple[GeneratedMaterialShader, float]]]" = {}
         # Each kernel asked for, by its kind and which of the kind's it is.
         self._requests: "dict[tuple[SurfaceKind, int], Any]" = {}
@@ -133,6 +139,9 @@ class Surfaces:
         #: material's index, and the image each texture of a document is read from.
         self.kinds: "dict[tuple[int, bool], SurfaceKind]" = {}
         self.images_read: "dict[int, dict[str, int]]" = {}
+        # The images each material's and the lights' records name.
+        self._images_of_materials: "list[list[int]]" = []
+        self._images_of_lights: "list[int]" = []
         #: Changes with the surfaces' values, and with what each draws through.
         self.values_changed = 0
         self.drawn_otherwise = 0
@@ -146,6 +155,7 @@ class Surfaces:
         path and its name fed by the image it holds, once the kernel reading it is ready."""
         if self._rows_of is not textures or self._rows_with != pictures:
             self._rows_of, self._rows_with = textures, dict(pictures)
+            self._images_of_materials, self._images_of_lights = textures.images_read
             self._from_the_files = [
                 *(within_the_images(row, self._most_images, self._warn_once) for row in textures.preview_surface_materials),
                 *textures.materialx_materials,
@@ -230,6 +240,20 @@ class Surfaces:
             for material, row in draw.rows.items()
         }
         return values_of_a_draw(shader, draw.first_material, packed) if shader.slots else packed[draw.first_material]
+
+    def images_of(self, draw: _Draw) -> "list[int] | None":
+        """The images the shader of `draw` reads: the first, which the engine binds in place of any
+        left out, those its surfaces read, and the lights'; `None` for a matte one, which draws
+        surfaces of every material."""
+        if isinstance(draw.kind.shader, Matte):
+            return None
+        read = {0, *self._images_of_lights}
+        for material, row in draw.rows.items():
+            read.update(self.images_read.get(material, {}).values() if "document" in row else images_of(row))
+            # A row of no material, the surfaces bound to none, has no record.
+            if 0 <= material < len(self._images_of_materials):
+                read.update(self._images_of_materials[material])
+        return sorted(read)
 
     def kernel(self, gpu: Any, draw: _Draw) -> Any:
         """The kernel `draw` draws with, which is ready, with the project's own shadows once that
@@ -371,6 +395,8 @@ class SurfacesSeen:
             turns, laid_over = self._laid_over_in_turns(order, copies, most_turns, matte=True)
         self._cards_of_each_turn = [turn.color for turn in turns]
         self._draws = [*whole, *_drawn_matte(waiting), *laid_over]
+        for draw in self._draws:
+            draw.images = surfaces.images_of(draw)
         self.some_glass_hides_its_depth = any(
             draw.kind.draws_glass and any(map(hides_its_depth, draw.rows.values())) for draw in laid_over
         )
@@ -390,15 +416,22 @@ class SurfacesSeen:
         cards_laid_over: CardsLaidOver,
     ) -> "list[FramePass]":
         """The draws `plan` planned, over `targets`' color at its depth, seen from `eye`: those of
-        opaque surfaces, then those laying see-through ones over what is behind them, each turn of
+        opaque surfaces, then those of the solid parts of cut-out ones, which hide what is behind them,
+        then those laying see-through ones over what is behind them, each turn of
         them after the cards `cards_laid_over` draws in it."""
         index_buffer = self._index_buffer_holding(gpu, [run for draw in self._draws for run in draw.corners])
         first_index = 0
         opaque: "list[FramePass]" = []
+        cut_out: "list[tuple[int | None, dict[str, Any]]]" = []
         laid_over = [[] if cards is None else cards_laid_over(cards) for cards in self._cards_of_each_turn]
         for draw in self._draws:
             kernel = self._surfaces.kernel(gpu, draw)
             bindings = {**draw_arguments["bindings"], **bound_beside}
+            # A scene has hundreds, and each one bound costs every draw binding it time.
+            images = bindings[IMAGES_BINDING]
+            read = {at: images[at] for at in (range(len(images)) if draw.images is None else draw.images) if at < len(images)}
+            bindings.update({IMAGES_BINDING: read, CLAMPED_IMAGES_BINDING: read})
+            bound = bindings
             if draw.kind.draws_glass:
                 bindings.update(self._surfaces.behind_the_glass.bindings(targets, nearness_behind_the_glass))
             bindings = {name: binding for name, binding in bindings.items() if name in kernel.binding_names}
@@ -426,9 +459,12 @@ class SurfacesSeen:
             if draw.copies_of is not None:
                 drawn = copies[draw.copies_of]
                 arguments["draw_counts"] = Counts({"instance_count": drawn.copies, "first_instance": drawn.first_instance})
+            if draw.kind.see_through and any(map(may_be_cut_out, draw.rows.values())):
+                cut_out.append((draw.copies_of, {**arguments, "bindings": bound}))
             (laid_over[draw.turn] if draw.kind.see_through else opaque).append(FramePass("materialx", kernel, arguments))
             first_index += index_count
-        return [*opaque, *(drawn for turn in laid_over for drawn in turn)]
+        solid_parts = self._surfaces.cut_outs.passes(cut_out, targets)
+        return [*opaque, *solid_parts, *(drawn for turn in laid_over for drawn in turn)]
 
     def _values(self, draw: _Draw, eye: Any) -> bytes:
         """The values of `draw` seen from `eye`: packed once for the surfaces' values, and the eye's

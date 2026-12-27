@@ -27,6 +27,7 @@ mod drawing_view;
 mod drawn_grid_kind;
 mod environment;
 mod face_grid;
+mod images_read;
 mod laid_out_vertices;
 mod light_records;
 mod material_records;
@@ -55,6 +56,7 @@ pub use drawing_view::{DrawingView, ViewCamera, drawing_view, editor_drawing_vie
 pub use environment::LaidOutEnvironment;
 use environment::laid_out_environment;
 pub use face_grid::FACE_GRID_CELLS;
+pub use images_read::ImagesRead;
 use face_grid::{CORNERS_PER_FACE, face_grid_count, face_grids};
 
 use displaced_surfaces::heights_moving;
@@ -238,6 +240,8 @@ pub struct DrawingTextures {
     /// Every texture a material or a light reads, by the index its records name, each uploaded
     /// at its own resolution; its texels are shared with the stage's decoded textures.
     pub images: Vec<DrawnTexture>,
+    /// Which of `images` each material's and the lights' records name.
+    pub images_read: ImagesRead,
     /// The box the meshes fill in the stage's space, or `None` for a stage with no meshes.
     pub bounds: Option<Range3d>,
     /// Where each mesh record's grid stands, by its index, as `with_meshes_moved` places it.
@@ -842,6 +846,7 @@ impl DrawingTextures {
             first_light_texel,
             light_count: drawing.lights.len(),
             images: drawing.textures.clone(),
+            images_read: ImagesRead::by(drawing),
             bounds: (!bounds.is_empty()).then_some(bounds),
             placed_records,
             reached_by_the_cards,
