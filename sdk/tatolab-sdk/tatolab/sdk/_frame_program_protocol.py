@@ -310,6 +310,9 @@ class FrameProgramDeclaration(Protocol):
         enabled_by: str | None = None,
         draw_counts: FrameProgramValue | None = None,
         viewport_scissor: FrameProgramValue | None = None,
+        index_ranges: GeometryBuffer | None = None,
+        range_count: int | None = None,
+        first_range: int = 0,
     ) -> None:
         """A draw, as `PassList.draw` records it: `extent` may be the rule `of_the_extent`
         answers, `push_constants` and a uniform-buffer binding a per-frame value of bytes, a
@@ -356,6 +359,8 @@ class FrameProgramFrame(Protocol):
         index_count: int | None = None,
         first_index: int | None = None,
         vertex_offset: int | None = None,
+        first_range: int | None = None,
+        range_count: int | None = None,
     ) -> None:
         """Set `value`, a draw's counts; a count left `None` holds what it held."""
         ...

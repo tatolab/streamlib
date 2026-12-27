@@ -277,6 +277,9 @@ impl PythonGraphicsKernel {
         keep = None,
         color_target_mip_levels = None,
         color_target_array_layers = None,
+        index_ranges = None,
+        range_count = None,
+        first_range = 0,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -303,6 +306,9 @@ impl PythonGraphicsKernel {
         keep: Option<&Bound<'_, PyAny>>,
         color_target_mip_levels: Option<Vec<u32>>,
         color_target_array_layers: Option<Vec<u32>>,
+        index_ranges: Option<PyRef<'_, PythonGeometryBuffer>>,
+        range_count: Option<u32>,
+        first_range: u32,
     ) -> PyResult<()> {
         let call = GraphicsDrawCall {
             bindings,
@@ -319,6 +325,9 @@ impl PythonGraphicsKernel {
             index_count,
             first_index,
             vertex_offset,
+            index_ranges,
+            range_count,
+            first_range,
             depth_target,
             keep,
             color_target_mip_levels,

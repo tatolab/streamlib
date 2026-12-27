@@ -22,6 +22,8 @@
 //! buffers let go, then holds them for its copy. Either way no refill lands
 //! while a draw reads the buffer.
 
+use std::sync::Arc;
+
 use super::super::handle_lifecycle::{
     EscalateHandleRegistry, HelperBuffersReadOrWritten, IndexBytesKeptOnTheHost, IndexRangeChecked,
     RegisteredHandle,
@@ -32,8 +34,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::Escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGeometryBufferUsage, EscalateRequestCreateGeometryBuffer,
     EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexBuffer,
-    EscalateRequestDrawPassIndexType, EscalateRequestDrawPassVertexBuffer,
-    EscalateRequestRefillGeometryBuffer,
+    EscalateRequestDrawPassIndexRanges, EscalateRequestDrawPassIndexType,
+    EscalateRequestDrawPassVertexBuffer, EscalateRequestRefillGeometryBuffer,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
@@ -41,7 +43,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::context::{GpuContext, GpuContextLimitedAccess, OneOffAcquisitionShape};
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{
-    Buffer, BufferUsages, GpuQueueSubmissionsSnapshot, IndexType, PixelBuffer,
+    Buffer, BufferUsages, GpuQueueSubmissionsSnapshot, IndexRange, IndexType, PixelBuffer,
     VertexInputAttribute, VertexInputBinding, VertexInputRate, VertexInputState,
 };
 use crate::vulkan::rhi::VulkanBufferLike as _;
@@ -340,6 +342,9 @@ pub(super) struct IndexBufferBoundForOneDraw {
 pub(super) struct GeometryBoundForOneDraw {
     pub(super) vertex_buffers: Vec<VertexBufferBoundForOneDraw>,
     pub(super) index_buffer: Option<IndexBufferBoundForOneDraw>,
+    /// The ranges of the index buffer the draw reads, where it names a
+    /// buffer of them.
+    pub(super) index_ranges: Option<Arc<[IndexRange]>>,
 }
 
 /// The geometry one draw names: the buffers it pulls vertices and indices
@@ -349,6 +354,7 @@ pub(super) struct GeometryBoundForOneDraw {
 pub(super) struct GeometryOfOneDrawNamed<'draw> {
     pub(super) vertex_buffers: &'draw [EscalateRequestDrawPassVertexBuffer],
     pub(super) index_buffer: Option<&'draw EscalateRequestDrawPassIndexBuffer>,
+    pub(super) index_ranges: Option<&'draw EscalateRequestDrawPassIndexRanges>,
     pub(super) kind: &'draw EscalateRequestDrawPassDrawKind,
     pub(super) counts: DrawCountsForOneTick,
 }
@@ -470,9 +476,26 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'list>(
         }
     };
 
+    let index_ranges = match (named.index_ranges, is_indexed) {
+        (Some(named_ranges), true) => Some(index_ranges_one_draw_reads(
+            registry,
+            index_bytes_kept_on_the_host,
+            surface_id_of(named_ranges.resource)?,
+            named.counts,
+        )?),
+        (Some(_), false) => {
+            return Err(Error::Configuration(
+                "index_ranges is set on a non-indexed draw, which reads no index buffer"
+                    .to_string(),
+            ));
+        }
+        (None, _) => None,
+    };
+
     let geometry = GeometryBoundForOneDraw {
         vertex_buffers,
         index_buffer,
+        index_ranges,
     };
     check_every_vertex_and_instance_the_draw_reads_is_in_bounds(
         &geometry,
@@ -483,6 +506,62 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'list>(
         surface_id_of,
     )?;
     Ok(geometry)
+}
+
+/// The bytes one range takes in a buffer of index ranges: its first index and
+/// how many, each a little-endian `u32`.
+const INDEX_RANGE_BYTES: u64 = 8;
+
+/// The ranges `counts` names of the buffer of index ranges held under
+/// `surface_id`, read out of its host copy; refused where the buffer ends
+/// before the last of them, and for one reading an index outside those
+/// `counts` names. A range of no index is left out.
+fn index_ranges_one_draw_reads(
+    registry: &EscalateHandleRegistry,
+    index_bytes_kept_on_the_host: &IndexBytesKeptOnTheHost,
+    surface_id: &str,
+    counts: DrawCountsForOneTick,
+) -> Result<Arc<[IndexRange]>> {
+    let buffer =
+        resolve_geometry_buffer(registry, "index_ranges", surface_id, BufferUsages::INDEX)?;
+    let read_start = u64::from(counts.first_range) * INDEX_RANGE_BYTES;
+    let read_end = read_start + u64::from(counts.range_count) * INDEX_RANGE_BYTES;
+    if read_end > buffer.byte_size() {
+        return Err(Error::Configuration(format!(
+            "the draw reads index ranges {}..{} and index_ranges holds {}",
+            counts.first_range,
+            u64::from(counts.first_range) + u64::from(counts.range_count),
+            buffer.byte_size() / INDEX_RANGE_BYTES
+        )));
+    }
+    let may_read = u64::from(counts.first_index)
+        ..u64::from(counts.first_index) + u64::from(counts.index_count);
+    index_bytes_kept_on_the_host
+        .bytes_a_draw_may_read(surface_id, read_start..read_end)?
+        .as_chunks::<4>()
+        .0
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(u64::from(counts.first_range)..)
+        .map(|([first_index, index_count], position)| {
+            let range = IndexRange {
+                first_index: u32::from_le_bytes(*first_index),
+                index_count: u32::from_le_bytes(*index_count),
+            };
+            let reads = u64::from(range.first_index)
+                ..u64::from(range.first_index) + u64::from(range.index_count);
+            if range.index_count > 0 && (reads.start < may_read.start || may_read.end < reads.end) {
+                return Err(Error::Configuration(format!(
+                    "index range {position} reads indices {}..{}, and the draw reads within \
+                     {}..{}",
+                    reads.start, reads.end, may_read.start, may_read.end
+                )));
+            }
+            Ok(range)
+        })
+        .filter(|range| !matches!(range, Ok(range) if range.index_count == 0))
+        .collect()
 }
 
 fn declared_binding_list(declared_bindings: &[VertexInputBinding]) -> String {

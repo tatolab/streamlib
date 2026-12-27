@@ -287,6 +287,9 @@ class PassList(Protocol):
         keep: Sequence[GpuSurfaceHandle | PassListTexture | str] | None = None,
         color_target_mip_levels: Sequence[int] | None = None,
         color_target_array_layers: Sequence[int] | None = None,
+        index_ranges: GeometryBuffer | None = None,
+        range_count: int | None = None,
+        first_range: int = 0,
         name: str | None = None,
     ) -> None:
         """Add a draw of `kernel` to this list, taking what `kernel.draw()`

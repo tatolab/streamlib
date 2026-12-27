@@ -10,7 +10,8 @@ use pyo3::types::PyDict;
 use pyo3::types::PyList;
 
 use crate::python_helper_process_pixel_exchange::{
-    HelperProcessGraphicsDraw, HelperProcessGraphicsDrawIndices, draw_pass_wire_entry,
+    HelperProcessGraphicsDraw, HelperProcessGraphicsDrawIndices, HelperProcessIndexRanges,
+    draw_pass_wire_entry,
 };
 
 use super::geometry_buffer::PythonGeometryBuffer;
@@ -38,6 +39,9 @@ pub(super) struct GraphicsDrawCall<'call, 'py> {
     pub(super) index_count: Option<u32>,
     pub(super) first_index: u32,
     pub(super) vertex_offset: i32,
+    pub(super) index_ranges: Option<PyRef<'py, PythonGeometryBuffer>>,
+    pub(super) range_count: Option<u32>,
+    pub(super) first_range: u32,
     pub(super) depth_target: Option<&'call Bound<'py, PyAny>>,
     pub(super) keep: Option<&'call Bound<'py, PyAny>>,
     pub(super) color_target_mip_levels: Option<Vec<u32>>,
@@ -47,6 +51,40 @@ pub(super) struct GraphicsDrawCall<'call, 'py> {
 /// The index type a draw's signature defaults to; a draw with no index buffer
 /// refuses any other, since it would name indices it never reads.
 const DEFAULT_INDEX_TYPE: &str = "uint32";
+
+/// The bytes one range takes in a buffer of index ranges: its first index and
+/// how many, each a `uint32`.
+const INDEX_RANGE_BYTES: u64 = 8;
+
+/// The index ranges `call` reads: those its buffer of them holds past
+/// `first_range` unless it names how many.
+fn index_ranges_read_by<'call>(
+    call: &'call GraphicsDrawCall<'_, '_>,
+) -> PyResult<Option<HelperProcessIndexRanges<'call>>> {
+    let Some(index_ranges) = &call.index_ranges else {
+        if call.range_count.is_some() || call.first_range != 0 {
+            return Err(PyValueError::new_err(
+                "range_count and first_range say which of `index_ranges` a draw reads, and this \
+                 draw names no index_ranges",
+            ));
+        }
+        return Ok(None);
+    };
+    let held = index_ranges.byte_size / INDEX_RANGE_BYTES;
+    let range_count = match call.range_count {
+        Some(range_count) => range_count,
+        None => u32::try_from(held.saturating_sub(call.first_range.into())).map_err(|_| {
+            PyValueError::new_err(format!(
+                "index_ranges holds {held} ranges, more than one draw reads; pass `range_count`"
+            ))
+        })?,
+    };
+    Ok(Some(HelperProcessIndexRanges {
+        index_ranges_surface_id: &index_ranges.surface_id,
+        first_range: call.first_range,
+        range_count,
+    }))
+}
 
 impl PythonGraphicsKernel {
     /// One draw of this kernel as the wire carries it.
@@ -90,6 +128,7 @@ impl PythonGraphicsKernel {
                         index_count,
                         first_index: call.first_index,
                         vertex_offset: call.vertex_offset,
+                        ranges: index_ranges_read_by(call)?,
                     }),
                 )
             }
@@ -98,9 +137,10 @@ impl PythonGraphicsKernel {
                     || call.first_index != 0
                     || call.vertex_offset != 0
                     || call.index_type != DEFAULT_INDEX_TYPE
+                    || call.index_ranges.is_some()
                 {
                     return Err(PyValueError::new_err(
-                        "index_type, index_count, first_index and vertex_offset describe the \
+                        "index_type, index_count, first_index, vertex_offset and index_ranges describe the \
                          indices of an indexed draw, and this draw names no index_buffer",
                     ));
                 }
