@@ -82,6 +82,7 @@ from .scene_render_surface_shaders import (
     within_the_images,
 )
 from .scene_render_targets import COLOR_BLEND
+from .scene_render_values_built_in import ValuesBuiltIn
 
 #: Draws the camera cards the color pass lays over the opaque surfaces in one turn: what the index
 #: buffer holds from a first index, so many.
@@ -161,6 +162,7 @@ class Surfaces:
         self._asked_at: "dict[SurfaceKind, float]" = {}
         self._failed: "set[SurfaceKind]" = set()
         self.behind_the_glass, self.far_sides = LightBehindTheGlass(), far_sides
+        self._values_built_in = ValuesBuiltIn(bindings, self.shader, self._arguments_of_the_kernel)
         # The drawing whose surfaces were last read and the live pictures its inputs were read with.
         self._rows_of: Any = None
         self._rows_with: "dict[tuple[str, str], int]" = {}
@@ -189,6 +191,7 @@ class Surfaces:
         """Find what each surface of `textures` draws through this frame, asking for the shader and
         kernel of each kind met for the first time, each input `pictures` names by its material's
         path and its name fed by the image it holds, once the kernel reading it is ready."""
+        self._values_built_in.begin_frame(self._settled)
         if self._rows_of is not textures or self._rows_with != pictures:
             self._rows_of, self._rows_with, self.see_through = textures, dict(pictures), textures.see_through
             self._images_of_materials, self._images_of_lights = textures.images_read
@@ -293,13 +296,13 @@ class Surfaces:
 
     def kernel(self, gpu: Any, draw: _Draw) -> Any:
         """The kernel `draw` draws with, which is ready, with the project's own shadows once that
-        one is."""
+        one is, or its material's values built in."""
         kind = draw.kind
         if isinstance(kind.shader, Matte):
             return self._matte.drawing(kind.see_through)
         built_in = self._requests[kind, draw.kernel].kernel()
         if not self._own_shadows.followed:
-            return built_in
+            return self._values_built_in.kernel(gpu, kind, draw.kernel, draw.rows, built_in)
         arguments = self._arguments_of_the_kernel(kind, draw.kernel)
         return self._own_shadows.kernel(
             gpu,
