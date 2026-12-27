@@ -108,7 +108,7 @@ class GeneratedMaterialShader:
             bodies[name] = bodies.get(name, "") + body
         called, to_read = set(), ["fragmentMain"]
         while to_read:
-            for name in bodies.keys() & set(re.findall(r"\b(\w+)\(", bodies.get(to_read.pop(), ""))) - called:
+            for name in bodies.keys() & set(re.findall(r"\b(\w+)(?:<\w+>)?\(", bodies.get(to_read.pop(), ""))) - called:
                 called.add(name)
                 to_read.append(name)
         return frozenset(called)
@@ -130,7 +130,7 @@ class GeneratedMaterialShader:
 
 
 #: A function of a shader as the generator writes it: its name and its body.
-_FUNCTION = re.compile(r"^\w+ (\w+)\([^;{]*\)[^;{]*\n\{\n(.*?)^\}", re.MULTILINE | re.DOTALL)
+_FUNCTION = re.compile(r"^\w+ (\w+)(?:<[^>]*>)?\([^;{]*\)[^;{]*\n\{\n(.*?)^\}", re.MULTILINE | re.DOTALL)
 
 
 # std140: the alignment and size of each MaterialX type a `cbuffer` holds.
