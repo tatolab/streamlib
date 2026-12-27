@@ -44,3 +44,11 @@ class PictureView(NamedTuple):
             return in_front
         matrix = numpy.array(self.camera.numbers, dtype=numpy.float64).reshape(4, 4)
         return in_front @ matrix[:3, :3].T + matrix[:3, 3]
+
+    def sizes_in_the_scene(self, sizes: "numpy.ndarray") -> "numpy.ndarray":
+        """`sizes`, rows of how far along the camera's own x, y and z, grown as much as the camera's
+        transform stretches each."""
+        if self.camera is None:
+            return sizes
+        matrix = numpy.array(self.camera.numbers, dtype=numpy.float64).reshape(4, 4)
+        return sizes * numpy.linalg.norm(matrix[:3, :3], axis=0)
