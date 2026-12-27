@@ -158,6 +158,8 @@ fn read_the_transmission<'image>(
         .volume()
         .map_or(0.0, |volume| volume.thickness_factor());
     inputs.push(format!("float inputs:thickness = {thickness}"));
+    // Glass reflects as the whole surface it is, wherever an image says how much it lets through.
+    inputs.push("token inputs:opacityMode = \"transparent\"".to_owned());
     let factor = transmission.transmission_factor();
     match transmission.transmission_texture() {
         Some(info) => {
