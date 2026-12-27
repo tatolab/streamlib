@@ -249,6 +249,11 @@ def test_each_point_lands_where_the_view_before_saw_it():
         assert numpy.allclose(landed, clip_before @ numpy.append(point, 1.0), rtol=1e-5, atol=1e-4)
 
 
+def test_a_corner_its_heights_move_was_where_the_records_before_moved_it():
+    assert "moved_before = moved_by_its_heights(records_before, record," in SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG
+    assert "+ moved_before, 1.0)" in SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG
+
+
 @pytest.mark.parametrize(
     ("source", "stage"),
     [

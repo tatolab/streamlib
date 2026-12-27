@@ -66,8 +66,9 @@ class DocumentInput:
 
     def shown(self, numbers: "Sequence[float]") -> Any:
         """The value `numbers`, one of them going to every component, in the shape it is shown;
-        the document's own where they are as many as no input of its kind takes, as it is drawn."""
-        if len(numbers) not in (1, self.count):
+        the document's own where they are as many as no input of its kind takes, or one no shader
+        holds, as it is drawn."""
+        if len(numbers) not in (1, self.count) or not _a_shader_holds(numbers):
             return self.value
         if self.count > 1:
             of_each = numbers if len(numbers) == self.count else [numbers[0]] * self.count
@@ -84,6 +85,12 @@ def _whole(number: float) -> int:
 
 #: The largest number a shader's 32-bit members hold.
 LARGEST_32_BIT_FLOAT = 3.4028234663852886e38
+
+
+def _a_shader_holds(numbers: "Sequence[float]") -> bool:
+    """Whether a shader's 32-bit members hold every one of `numbers`: neither too large nor no number."""
+    return all(abs(number) <= LARGEST_32_BIT_FLOAT for number in numbers)
+
 
 #: The inputs of a document's material, by name.
 DocumentInputs = dict[str, DocumentInput]
@@ -105,7 +112,7 @@ def members_given(
             kind, count = _KINDS.get(types.get(member, ""), ("", 0))
             if len(numbers) not in (1, count) or count == 0:
                 continue
-            if any(abs(number) > LARGEST_32_BIT_FLOAT for number in numbers):
+            if not _a_shader_holds(numbers):
                 continue
             if count > 1:
                 values[member] = tuple(numbers) if len(numbers) == count else (numbers[0],) * count
