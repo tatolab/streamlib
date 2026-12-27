@@ -65,8 +65,9 @@ struct lightshader {{
 }};
 {SCENE_LIGHTS_SLANG}
 // The light reaching the fragment, which it scatters by its color, `base`, beside the light it gives
-// off, `glow`: as far as it is `metal`, from the way it mirrors.
-float3 matte_light(VertexToFragment fragment, float metal, out float3 base, out float3 glow) {{
+// off, `glow`: as far as it is `metal`, from the way it mirrors. `lamps_reach` it, or only the light
+// from all around and what the scene bounces.
+float3 matte_light(VertexToFragment fragment, float metal, bool lamps_reach, out float3 base, out float3 glow) {{
     base = fragment.display_color;
     glow = float3(0.0, 0.0, 0.0);
     if (fragment.material >= 0) {{
@@ -83,10 +84,11 @@ float3 matte_light(VertexToFragment fragment, float metal, out float3 base, out 
     float sky = ambient_occlusion_reaching(fragment.clip_position, fragment.camera_depth,
                                            dot(base, float3(0.2126, 0.7152, 0.0722)));
     dome_light_reaches(position, surface_normal, fragment.clip_position.xy);
-    area_lights_reach(position, surface_normal);
     float3 lit_from = metal > 0.0 ? normalize(lerp(n, reflect(-toward, n), metal)) : n;
-    float3 light = domes_scattered({bindings.irradiance}, lit_from, min(sky, bounced.a)) + bounced.rgb
-                 + area_lights_reaching(n, toward, -1.0);
+    float3 light = domes_scattered({bindings.irradiance}, lit_from, min(sky, bounced.a)) + bounced.rgb;
+    if (!lamps_reach) return light;
+    area_lights_reach(position, surface_normal);
+    light += area_lights_reaching(n, toward, -1.0);
     for (int index = 0; index < numActiveLightSources(); index++) {{
         lightshader arriving;
         light_reaching(index, position, surface_normal, view.eye, arriving);
@@ -98,7 +100,7 @@ float3 matte_light(VertexToFragment fragment, float metal, out float3 base, out 
     st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
     discard_what_is_not_drawn(fragment);
     float3 base, glow;
-    float3 light = matte_light(fragment, 0.0, base, glow);
+    float3 light = matte_light(fragment, 0.0, true, base, glow);
     float opacity = blended_opacity(fragment);
     return float4(min(base * light + glow, {bindings.brightest!r}) * opacity, opacity);
 }}
