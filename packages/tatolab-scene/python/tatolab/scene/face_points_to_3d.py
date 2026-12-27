@@ -32,7 +32,8 @@ from .places_in_the_picture import PictureView
 #: points Face landmarks hands on are measured from, as `scene_drawing::face_filter` has it.
 FACE_POINTS_MIDDLE = (0.0, -0.676, 4.159)
 
-#: How far in front of the camera a face is before a head transform says, in centimeters.
+#: How far in front of the camera a face's own origin is before a head transform says, in
+#: centimeters, as Scene Render has it.
 HEAD_UNSEEN_AHEAD = 50.0
 
 #: The name the Tensor's one attribute has.
@@ -42,7 +43,7 @@ POSITIONS_ATTRIBUTE = "positions"
 def how_far_ahead_the_points_are(head: "Transform | None") -> float:
     """How far in front of the camera the middle of the face's points is, in centimeters."""
     if head is None:
-        return HEAD_UNSEEN_AHEAD
+        return HEAD_UNSEEN_AHEAD - FACE_POINTS_MIDDLE[2]
     toward_the_camera = numpy.array(head.numbers[8:12], dtype=numpy.float64)
     return -float(toward_the_camera @ (*FACE_POINTS_MIDDLE, 1.0))
 
