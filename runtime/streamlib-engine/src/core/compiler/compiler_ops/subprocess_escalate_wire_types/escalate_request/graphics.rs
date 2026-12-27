@@ -592,9 +592,8 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernel {
     pub(crate) fragment_spv_hex: String,
 
     /// Human-readable label the host gives the pipeline: it names this kernel
-    /// in RHI errors and in validation-layer messages. Outside the `kernel_id`
-    /// derivation — two registrations differing only in label are one pipeline,
-    /// and the first one's label is what the driver keeps.
+    /// in RHI errors and in validation-layer messages. Part of the `kernel_id`
+    /// derivation: two registrations differing only in label are two kernels.
     pub(crate) label: String,
 
     /// Fixed-function pipeline state plus attachment formats for the graphics
