@@ -432,26 +432,32 @@ impl VulkanGraphicsKernelInner {
                         count: 1,
                     });
                 }
-                (GraphicsBindingKind::SampledTexture, BindingResource::SampledImage { .. }) => {
+                (
+                    GraphicsBindingKind::SampledTexture,
+                    BindingResource::SampledImage { view, sampler },
+                ) => {
                     let idx = image_infos.len();
-                    for element in 0..spec.count {
-                        // An element left unset reads element 0's texture.
-                        let Some(BindingResource::SampledImage { view, sampler }) =
-                            pending.bindings.get(&(spec.binding, element)).or(Some(res))
-                        else {
+                    let sampled = |view: vk::ImageView, sampler: vk::Sampler| {
+                        vk::DescriptorImageInfo::builder()
+                            .sampler(sampler)
+                            .image_view(view)
+                            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+                            .build()
+                    };
+                    // An element left unset reads element 0's texture.
+                    image_infos.resize(idx + spec.count as usize, sampled(*view, *sampler));
+                    for (&(binding, element), set) in &pending.bindings {
+                        if binding != spec.binding || element >= spec.count {
+                            continue;
+                        }
+                        let BindingResource::SampledImage { view, sampler } = set else {
                             return Err(Error::GpuError(format!(
                                 "Graphics kernel '{}': element {element} of binding {} holds no \
                                  sampled texture",
                                 self.label, spec.binding
                             )));
                         };
-                        image_infos.push(
-                            vk::DescriptorImageInfo::builder()
-                                .sampler(*sampler)
-                                .image_view(*view)
-                                .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
-                                .build(),
-                        );
+                        image_infos[idx + element as usize] = sampled(*view, *sampler);
                     }
                     bindings_to_write.push(BindingToWrite {
                         binding: spec.binding,

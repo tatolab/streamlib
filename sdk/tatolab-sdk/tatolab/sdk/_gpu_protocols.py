@@ -783,7 +783,10 @@ class GraphicsKernel(Protocol):
 
     def draw(
         self,
-        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | bytes],
+        bindings: dict[
+            str,
+            GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | Mapping[int, GpuSurfaceHandle | str] | bytes,
+        ],
         color_targets: Sequence[GpuSurfaceHandle | str],
         extent: tuple[int, int],
         vertex_count: int | None = None,
@@ -806,7 +809,9 @@ class GraphicsKernel(Protocol):
 
         A binding the shaders declare as an array of textures, `Sampler2D
         textures[n]`, takes a list or tuple of 1 to `n` surfaces, one per
-        element in order; an element past them reads the first. Every other
+        element in order, or a dict of surfaces by the element each fills,
+        element 0 among them, so a draw that reads a few of a long array binds
+        only those; an element none fills reads element 0's. Every other
         binding takes one surface.
 
         One color target per entry of the kernel's

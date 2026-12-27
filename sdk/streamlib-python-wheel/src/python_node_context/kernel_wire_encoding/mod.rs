@@ -603,9 +603,10 @@ pub(super) enum WireBindingsOf {
     /// A draw pass: the resource is named by its surface id under `resource`
     /// until its list's resources are numbered, and a binding the shaders
     /// declare as an array of textures, `Sampler2D textures[n]`, takes a list
-    /// or tuple of textures, one per element in order, each sent as its own
-    /// entry naming its `element`; the host refuses a list of any other
-    /// length than the array's.
+    /// or tuple of textures, one per element in order, or a dict of textures
+    /// by the element each fills, each sent as its own entry naming its
+    /// `element`; the host refuses one past the array, and an element none
+    /// fills reads element 0's.
     GraphicsDraw,
     /// A dispatch pass: the resource is named by its surface id under
     /// `resource` until its list's resources are numbered, and each binding
@@ -645,6 +646,38 @@ fn push_wire_binding(
     wire_bindings.append(entry)
 }
 
+/// Each element of the array `bound_to` fills binding `name` with and what it is filled with: a list's
+/// or tuple's in order, a dict's by its keys; `None` where it is one resource.
+pub(super) fn elements_of_an_array_binding<'py>(
+    name: &str,
+    bound_to: &Bound<'py, PyAny>,
+) -> PyResult<Option<Vec<(usize, Bound<'py, PyAny>)>>> {
+    if let Ok(by_element) = bound_to.cast::<PyDict>() {
+        return by_element
+            .iter()
+            .map(|(element, resource)| {
+                let element = element.extract().map_err(|_| {
+                    PyTypeError::new_err(format!(
+                        "binding {name:?} was given a dict with the key {element}; its keys are \
+                         the elements of the array it fills, counted from 0"
+                    ))
+                })?;
+                Ok((element, resource))
+            })
+            .collect::<PyResult<_>>()
+            .map(Some);
+    }
+    if !bound_to.is_instance_of::<PyList>() && !bound_to.is_instance_of::<pyo3::types::PyTuple>() {
+        return Ok(None);
+    }
+    bound_to
+        .try_iter()?
+        .enumerate()
+        .map(|(element, resource)| Ok((element, resource?)))
+        .collect::<PyResult<_>>()
+        .map(Some)
+}
+
 /// One run's bindings as the wire carries them, each resolved by the kind the
 /// shaders declare it, in the shape `of` names. An `acceleration_structure`
 /// binding resolves through its own registry rather than through a surface, so
@@ -665,16 +698,15 @@ pub(super) fn supplied_kernel_bindings_to_wire<'py>(
         if of == WireBindingsOf::GraphicsDraw && kind == UNIFORM_BUFFER_BINDING_KIND_WIRE_NAME {
             continue;
         }
-        if bound_to.is_instance_of::<PyList>() || bound_to.is_instance_of::<pyo3::types::PyTuple>()
-        {
+        if let Some(elements) = elements_of_an_array_binding(&name, &bound_to)? {
             if of != WireBindingsOf::GraphicsDraw {
                 return Err(PyTypeError::new_err(format!(
-                    "binding {name:?} was given a list; this kernel binds one resource per \
-                     binding, so pass the one resource"
+                    "binding {name:?} was given an array of resources; this kernel binds one \
+                     resource per binding, so pass the one resource"
                 )));
             }
-            for (element, texture) in bound_to.try_iter()?.enumerate() {
-                let target_id = bound_surface_id(&format!("{name}[{element}]"), &texture?)?;
+            for (element, texture) in elements {
+                let target_id = bound_surface_id(&format!("{name}[{element}]"), &texture)?;
                 push_wire_binding(
                     &wire_bindings,
                     target_field_name,
