@@ -15,12 +15,18 @@
 //! the refill writes too, and skips a range it already passed, so a draw
 //! never reads geometry back from GPU memory. A batch of draws holds the
 //! helper's geometry buffers from that check through its submit, and notes its
-//! submission as one reading them. A refill waits for every such submission to
-//! complete with the buffers let go, then holds them for its copy, so no refill
-//! lands while a draw reads the buffer.
+//! submission as one reading them. A refill is submitted to the queue the draws
+//! run on, behind every one submitted before it and ahead of every one after,
+//! and waits for none of them; past the bytes a helper's refills may hold
+//! staged at once, it waits for every such submission to complete with the
+//! buffers let go, then holds them for its copy. Either way no refill lands
+//! while a draw reads the buffer.
+
+use std::sync::Arc;
 
 use super::super::handle_lifecycle::{
-    EscalateHandleRegistry, IndexBytesKeptOnTheHost, IndexRangeChecked, RegisteredHandle,
+    EscalateHandleRegistry, HelperBuffersReadOrWritten, IndexBytesKeptOnTheHost, IndexRangeChecked,
+    RegisteredHandle,
 };
 use super::super::pass_lists::DrawCountsForOneTick;
 use super::helper_buffers_rewritten_once_unread::hold_the_helper_buffers_once_no_submission_reads_their_geometry;
@@ -28,17 +34,17 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::Escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGeometryBufferUsage, EscalateRequestCreateGeometryBuffer,
     EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexBuffer,
-    EscalateRequestDrawPassIndexType, EscalateRequestDrawPassVertexBuffer,
-    EscalateRequestRefillGeometryBuffer,
+    EscalateRequestDrawPassIndexRanges, EscalateRequestDrawPassIndexType,
+    EscalateRequestDrawPassVertexBuffer, EscalateRequestRefillGeometryBuffer,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
 };
-use crate::core::context::{GpuContextLimitedAccess, OneOffAcquisitionShape};
+use crate::core::context::{GpuContext, GpuContextLimitedAccess, OneOffAcquisitionShape};
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{
-    Buffer, BufferUsages, IndexType, PixelBuffer, VertexInputAttribute, VertexInputBinding,
-    VertexInputRate, VertexInputState,
+    Buffer, BufferUsages, GpuQueueSubmissionsSnapshot, IndexRange, IndexType, PixelBuffer,
+    VertexInputAttribute, VertexInputBinding, VertexInputRate, VertexInputState,
 };
 use crate::vulkan::rhi::VulkanBufferLike as _;
 
@@ -108,8 +114,8 @@ fn create_geometry_buffer(
 }
 
 /// Copy the bytes the helper wrote into a pixel buffer it holds into a
-/// geometry buffer it holds, once every submission of the helper's draws that
-/// read its geometry buffers has completed.
+/// geometry buffer it holds, behind every submission of the helper's draws that
+/// read its geometry buffers.
 pub(in super::super) fn handle_refill_geometry_buffer(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -162,6 +168,29 @@ fn refill_geometry_buffer(
             destination.byte_size()
         )));
     }
+    let host_gpu_context = sandbox.host_inner();
+    // The stagings of the refills that have completed, which nothing else lets
+    // go of while a helper uploads a scene and draws nothing.
+    host_gpu_context.let_go_of_pass_list_holds_whose_submission_completed();
+    let mut geometry_buffers = registry.hold_the_helper_buffers();
+    let is_submitted_behind_the_draws =
+        geometry_buffers.a_refill_fits_beside_those_in_flight(byte_count, |refill| {
+            host_gpu_context
+                .device()
+                .every_queue_submission_in_snapshot_has_completed(refill)
+                .unwrap_or(false)
+        });
+    if is_submitted_behind_the_draws {
+        return submit_a_refill_behind_the_draws(
+            host_gpu_context,
+            &mut geometry_buffers,
+            &req.surface_id,
+            &destination,
+            byte_offset,
+            &bytes_read_from_the_staging(&staging, byte_count as usize)?,
+        );
+    }
+    drop(geometry_buffers);
     let mut geometry_buffers =
         hold_the_helper_buffers_once_no_submission_reads_their_geometry(sandbox, registry)?;
     geometry_buffers.note_a_refill_or_a_release();
@@ -187,6 +216,43 @@ fn refill_geometry_buffer(
         }
         _ => destination.copy_in_from_buffer_on_the_gpu(byte_offset, &staging, 0, byte_count)?,
     }
+    Ok(())
+}
+
+/// Submit a copy of `staged` into `destination`, the geometry buffer
+/// `surface_id` names, from `byte_offset`: the draws submitted before it read
+/// what the buffer held, and those checked once `geometry_buffers` are let go
+/// what it holds then.
+fn submit_a_refill_behind_the_draws(
+    host_gpu_context: &GpuContext,
+    geometry_buffers: &mut HelperBuffersReadOrWritten,
+    surface_id: &str,
+    destination: &Buffer,
+    byte_offset: u64,
+    staged: &[u8],
+) -> Result<()> {
+    if staged.is_empty() {
+        return Ok(());
+    }
+    geometry_buffers.note_a_refill_or_a_release();
+    let index_bytes_kept_on_the_host = geometry_buffers.index_bytes_kept_on_the_host();
+    let host_copy = index_bytes_kept_on_the_host
+        .host_copy_range_to_refill_forgetting_the_last_check(
+            surface_id,
+            byte_offset as usize,
+            staged.len(),
+        )?;
+    let copy = destination
+        .host_inner()
+        .submit_a_copy_in_of_host_bytes(byte_offset, staged)?;
+    if let Some(host_copy) = host_copy {
+        host_copy.copy_from_slice(staged);
+        index_bytes_kept_on_the_host.refilled(surface_id);
+    }
+    let submission = GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(copy.submission);
+    geometry_buffers.note_a_refill_in_flight(submission, staged.len() as u64);
+    host_gpu_context
+        .hold_until_the_submission_completes(submission, Box::new((copy, destination.clone())));
     Ok(())
 }
 
@@ -276,6 +342,9 @@ pub(super) struct IndexBufferBoundForOneDraw {
 pub(super) struct GeometryBoundForOneDraw {
     pub(super) vertex_buffers: Vec<VertexBufferBoundForOneDraw>,
     pub(super) index_buffer: Option<IndexBufferBoundForOneDraw>,
+    /// The ranges of the index buffer the draw reads, where it names a
+    /// buffer of them.
+    pub(super) index_ranges: Option<Arc<[IndexRange]>>,
 }
 
 /// The geometry one draw names: the buffers it pulls vertices and indices
@@ -285,6 +354,7 @@ pub(super) struct GeometryBoundForOneDraw {
 pub(super) struct GeometryOfOneDrawNamed<'draw> {
     pub(super) vertex_buffers: &'draw [EscalateRequestDrawPassVertexBuffer],
     pub(super) index_buffer: Option<&'draw EscalateRequestDrawPassIndexBuffer>,
+    pub(super) index_ranges: Option<&'draw EscalateRequestDrawPassIndexRanges>,
     pub(super) kind: &'draw EscalateRequestDrawPassDrawKind,
     pub(super) counts: DrawCountsForOneTick,
 }
@@ -406,9 +476,26 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'list>(
         }
     };
 
+    let index_ranges = match (named.index_ranges, is_indexed) {
+        (Some(named_ranges), true) => Some(index_ranges_one_draw_reads(
+            registry,
+            index_bytes_kept_on_the_host,
+            surface_id_of(named_ranges.resource)?,
+            named.counts,
+        )?),
+        (Some(_), false) => {
+            return Err(Error::Configuration(
+                "index_ranges is set on a non-indexed draw, which reads no index buffer"
+                    .to_string(),
+            ));
+        }
+        (None, _) => None,
+    };
+
     let geometry = GeometryBoundForOneDraw {
         vertex_buffers,
         index_buffer,
+        index_ranges,
     };
     check_every_vertex_and_instance_the_draw_reads_is_in_bounds(
         &geometry,
@@ -419,6 +506,62 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'list>(
         surface_id_of,
     )?;
     Ok(geometry)
+}
+
+/// The bytes one range takes in a buffer of index ranges: its first index and
+/// how many, each a little-endian `u32`.
+const INDEX_RANGE_BYTES: u64 = 8;
+
+/// The ranges `counts` names of the buffer of index ranges held under
+/// `surface_id`, read out of its host copy; refused where the buffer ends
+/// before the last of them, and for one reading an index outside those
+/// `counts` names. A range of no index is left out.
+fn index_ranges_one_draw_reads(
+    registry: &EscalateHandleRegistry,
+    index_bytes_kept_on_the_host: &IndexBytesKeptOnTheHost,
+    surface_id: &str,
+    counts: DrawCountsForOneTick,
+) -> Result<Arc<[IndexRange]>> {
+    let buffer =
+        resolve_geometry_buffer(registry, "index_ranges", surface_id, BufferUsages::INDEX)?;
+    let read_start = u64::from(counts.first_range) * INDEX_RANGE_BYTES;
+    let read_end = read_start + u64::from(counts.range_count) * INDEX_RANGE_BYTES;
+    if read_end > buffer.byte_size() {
+        return Err(Error::Configuration(format!(
+            "the draw reads index ranges {}..{} and index_ranges holds {}",
+            counts.first_range,
+            u64::from(counts.first_range) + u64::from(counts.range_count),
+            buffer.byte_size() / INDEX_RANGE_BYTES
+        )));
+    }
+    let may_read = u64::from(counts.first_index)
+        ..u64::from(counts.first_index) + u64::from(counts.index_count);
+    index_bytes_kept_on_the_host
+        .bytes_a_draw_may_read(surface_id, read_start..read_end)?
+        .as_chunks::<4>()
+        .0
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(u64::from(counts.first_range)..)
+        .map(|([first_index, index_count], position)| {
+            let range = IndexRange {
+                first_index: u32::from_le_bytes(*first_index),
+                index_count: u32::from_le_bytes(*index_count),
+            };
+            let reads = u64::from(range.first_index)
+                ..u64::from(range.first_index) + u64::from(range.index_count);
+            if range.index_count > 0 && (reads.start < may_read.start || may_read.end < reads.end) {
+                return Err(Error::Configuration(format!(
+                    "index range {position} reads indices {}..{}, and the draw reads within \
+                     {}..{}",
+                    reads.start, reads.end, may_read.start, may_read.end
+                )));
+            }
+            Ok(range)
+        })
+        .filter(|range| !matches!(range, Ok(range) if range.index_count == 0))
+        .collect()
 }
 
 fn declared_binding_list(declared_bindings: &[VertexInputBinding]) -> String {

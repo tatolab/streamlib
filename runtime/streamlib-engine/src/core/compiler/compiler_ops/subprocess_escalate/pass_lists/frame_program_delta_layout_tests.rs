@@ -271,6 +271,8 @@ fn a_tick_s_values_and_choices_are_read_out_of_the_arena_at_their_offsets() {
             index_count: 6,
             first_index: 2,
             vertex_offset: -4,
+            first_range: 6,
+            range_count: 7,
             instance_count: 2,
             first_instance: 5,
         }
@@ -319,6 +321,8 @@ fn a_tick_s_values_and_choices_are_read_out_of_the_arena_at_their_offsets() {
             index_count: 6,
             first_index: 2,
             vertex_offset: -4,
+            first_range: 6,
+            range_count: 7,
             instance_count: 2,
             first_instance: 5,
         })

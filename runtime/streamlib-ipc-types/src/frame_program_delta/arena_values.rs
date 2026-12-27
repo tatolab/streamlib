@@ -19,6 +19,10 @@ pub struct FrameProgramDrawCounts {
     pub vertex_offset: i32,
     pub instance_count: u32,
     pub first_instance: u32,
+    /// The first of the draw's index ranges read, where it names a buffer of
+    /// them.
+    pub first_range: u32,
+    pub range_count: u32,
 }
 
 /// The viewport and scissor of one draw: the viewport's origin, size and
@@ -107,7 +111,7 @@ impl FrameProgramArenaValue for FrameProgramDrawCounts {}
 impl FrameProgramArenaValue for FrameProgramViewportScissor {}
 impl FrameProgramArenaValue for FrameProgramGroupCount {}
 
-const _: () = assert!(FRAME_PROGRAM_DRAW_COUNTS_BYTES == 7 * 4);
+const _: () = assert!(FRAME_PROGRAM_DRAW_COUNTS_BYTES == 9 * 4);
 const _: () = assert!(std::mem::align_of::<FrameProgramDrawCounts>() == 4);
 const _: () = assert!(FRAME_PROGRAM_VIEWPORT_SCISSOR_BYTES == 10 * 4);
 const _: () = assert!(std::mem::align_of::<FrameProgramViewportScissor>() == 4);

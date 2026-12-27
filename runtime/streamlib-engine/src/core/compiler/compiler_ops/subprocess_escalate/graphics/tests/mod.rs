@@ -166,6 +166,7 @@ mod draws_sharing_a_rendering_scope_tests;
 mod frame_program_ticks_on_and_off_the_beat_measured_tests;
 #[cfg(target_os = "linux")]
 mod frame_programs_on_the_beat_compiled_at_one_point_tests;
+mod an_indexed_draw_reading_index_ranges_tests;
 mod geometry_buffer_draw_tests;
 mod geometry_buffer_refill_failure_tests;
 #[cfg(target_os = "linux")]
@@ -444,8 +445,11 @@ fn make_run_req(request_id: &str, kernel_id: &str, surface_uuid: &str) -> DrawRe
                 first_instance: 0,
                 first_index: 0,
                 vertex_offset: 0,
+                first_range: 0,
+                range_count: 0,
             },
             index_buffer: None,
+            index_ranges: None,
             depth_target_uuid: None,
             viewport: None,
             scissor: None,

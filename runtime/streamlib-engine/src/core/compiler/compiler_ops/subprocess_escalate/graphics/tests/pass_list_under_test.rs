@@ -10,11 +10,12 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::Escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateGraphicsBindingKind, EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram,
     EscalateRequestDrawPass, EscalateRequestDrawPassBinding, EscalateRequestDrawPassDraw,
-    EscalateRequestDrawPassIndexBuffer, EscalateRequestDrawPassIndexType,
-    EscalateRequestDrawPassScissor, EscalateRequestDrawPassUniformBuffer,
-    EscalateRequestDrawPassVertexBuffer, EscalateRequestDrawPassViewport, EscalateRequestExtent,
-    EscalateRequestExtentRule, EscalateRequestFrameProgramResource, EscalateRequestPass,
-    EscalateRequestPassTarget, EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
+    EscalateRequestDrawPassIndexBuffer, EscalateRequestDrawPassIndexRanges,
+    EscalateRequestDrawPassIndexType, EscalateRequestDrawPassScissor,
+    EscalateRequestDrawPassUniformBuffer, EscalateRequestDrawPassVertexBuffer,
+    EscalateRequestDrawPassViewport, EscalateRequestExtent, EscalateRequestExtentRule,
+    EscalateRequestFrameProgramResource, EscalateRequestPass, EscalateRequestPassTarget,
+    EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
 };
 
 /// One resource a test's draw binds, by surface id.
@@ -60,6 +61,8 @@ pub(super) struct DrawUnderTest {
     pub(super) uniform_buffers: Vec<EscalateRequestDrawPassUniformBuffer>,
     pub(super) draw: EscalateRequestDrawPassDraw,
     pub(super) index_buffer: Option<IndexBufferUnderTest>,
+    /// The surface id of the buffer of index ranges the draw reads.
+    pub(super) index_ranges: Option<String>,
     pub(super) depth_target_uuid: Option<String>,
     pub(super) viewport: Option<EscalateRequestDrawPassViewport>,
     pub(super) scissor: Option<EscalateRequestDrawPassScissor>,
@@ -229,6 +232,11 @@ fn draw_pass_of(
                 index_type: index_buffer.index_type.clone(),
                 offset: index_buffer.offset.clone(),
                 resource: resources.of(&index_buffer.surface_uuid),
+            }
+        }),
+        index_ranges: draw.index_ranges.as_deref().map(|surface_id| {
+            EscalateRequestDrawPassIndexRanges {
+                resource: resources.of(surface_id),
             }
         }),
         draw: draw.draw.clone(),
