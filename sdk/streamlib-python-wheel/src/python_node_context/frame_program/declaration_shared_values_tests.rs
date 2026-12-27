@@ -21,15 +21,15 @@ use super::tests::{StandInEngine, run_against_a_stand_in_parent, words_at};
 const DECLARE_THREE_DRAWS_SHARING_THEIR_VALUES: &str = r#"
 replies.append(retained(
     epoch=1,
-    arena_bytes=76,
+    arena_bytes=100,
     slots=[
         slot(0, "push_constants", 0, 16),
-        slot(0, "draw_counts", 16, 28),
+        slot(0, "draw_counts", 16, 36),
         slot(1, "push_constants", 0, 16),
-        slot(1, "draw_counts", 16, 28),
+        slot(1, "draw_counts", 16, 36),
         slot(2, "push_constants", 0, 16),
         slot(2, "uniform_buffer", 0, 16, uniform_buffer="values"),
-        slot(2, "draw_counts", 48, 28),
+        slot(2, "draw_counts", 64, 36),
     ],
 ))
 with program.declare() as declaration:
@@ -88,7 +88,7 @@ with program.frame() as frame:
         "the counts the first two draws read"
     );
     assert_eq!(
-        words_at(&delta, 48, 7),
+        words_at(&delta, 64, 7),
         vec![6, 0, 0, 0, 0, 5, 0],
         "the third draw's counts, its own six vertices kept"
     );
