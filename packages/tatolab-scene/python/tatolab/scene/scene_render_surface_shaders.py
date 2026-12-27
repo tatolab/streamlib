@@ -36,6 +36,7 @@ from .preview_surface_materialx import (
     shape_of,
     values_of,
 )
+from .scene_render_color_pass_outputs import laid_over_the_video
 from .scene_render_environment import SPECULAR_LEVELS
 from .scene_render_glass import GLASS_SLANG, showing_what_is_behind_it
 from .scene_render_shaders import SCENE_RENDER_OCCLUSION_READ_SLANG, SCENE_RENDER_SHARED_SLANG
@@ -94,8 +95,10 @@ def surface_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, binding
     """The Scene Render fragment stage of `shader`, that of `kind`, bound as `bindings` says."""
     if isinstance(kind.shader, MaterialXDocument):
         images = {name: f"{name}_image" for name in shader.textures if name not in ENVIRONMENT_TEXTURES}
-        return scene_render_fragment(shader, images, SCENE_RENDER_SHARED_SLANG, bindings, tint="fragment.tint")
-    return preview_surface_fragment(shader, bindings, kind.draws_glass)
+        fragment = scene_render_fragment(shader, images, SCENE_RENDER_SHARED_SLANG, bindings, tint="fragment.tint")
+    else:
+        fragment = preview_surface_fragment(shader, bindings, kind.draws_glass)
+    return laid_over_the_video(fragment) if kind.see_through else fragment
 
 
 def preview_surface_fragment(
