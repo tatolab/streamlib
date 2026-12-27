@@ -1,0 +1,65 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The plain tuples and lists the module hands values to Python as.
+
+use openusd::gf;
+use pyo3::prelude::*;
+
+use crate::drawing_textures::DrawingView;
+use crate::scene_drawing;
+
+/// `view` as `DrawingTextures.view` hands it back.
+pub(crate) fn py_drawing_view(view: &DrawingView) -> PyDrawingView {
+    (
+        view.clip_columns.concat(),
+        view.eye.into(),
+        view.forward.into(),
+        view.near,
+        view.far,
+        view.orthographic,
+    )
+}
+
+/// A box as `DrawingTextures.bounds` hands it over and `view` takes it back: its lowest and
+/// highest corners.
+pub(crate) type PyBounds = ((f64, f64, f64), (f64, f64, f64));
+
+pub(crate) fn py_bounds(bounds: gf::Range3d) -> PyBounds {
+    (tuple_of(bounds.min()), tuple_of(bounds.max()))
+}
+
+/// `point` as the tuple Python takes.
+pub(crate) fn tuple_of(point: gf::Vec3d) -> (f64, f64, f64) {
+    (point.x, point.y, point.z)
+}
+
+/// Three numbers, as Python passes a position, rotation, scale or color.
+pub(crate) type PyTriple = (f64, f64, f64);
+
+/// A pose as `SceneStage.pose_of` hands it over: its translate, rotate and scale.
+pub(crate) type PyPose = (PyTriple, PyTriple, PyTriple);
+
+/// A prim's pivot and its X, Y and Z axes, as `(pivot, (x, y, z))`.
+pub(crate) type PyPivotAndAxes = (PyTriple, (PyTriple, PyTriple, PyTriple));
+
+/// Each of `given` as its input and its numbers.
+pub(crate) fn named_numbers(
+    given: Vec<scene_drawing::GivenMaterialXValue>,
+) -> Vec<(String, Vec<f64>)> {
+    given
+        .into_iter()
+        .map(|value| (value.input, value.numbers))
+        .collect()
+}
+
+/// One material input as `SceneStage.material_inputs_of` hands it over.
+pub(crate) type PyMaterialInput<'py> = (&'static str, Option<Bound<'py, PyAny>>, Option<String>);
+
+/// `[x, y, z]` as the tuple Python takes.
+pub(crate) fn triple<T: Into<f64>>([x, y, z]: [T; 3]) -> PyTriple {
+    (x.into(), y.into(), z.into())
+}
+
+/// What `DrawingTextures.view` hands back.
+pub(crate) type PyDrawingView = (Vec<f32>, (f32, f32, f32), (f32, f32, f32), f32, f32, bool);
