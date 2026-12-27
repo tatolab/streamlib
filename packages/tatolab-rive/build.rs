@@ -108,13 +108,22 @@ fn main() {
     }
 
     let relative_build_output = "out/release";
+    let build_output = bridge_workspace.join(relative_build_output);
+    let build_arguments: Vec<&str> = RIVE_BUILD_ARGUMENTS
+        .into_iter()
+        .chain(target_platform.position_independent_build_argument())
+        .collect();
+    remove_a_build_output_made_with_other_arguments(
+        &build_output,
+        &build_arguments,
+        &bridge_workspace.join("build_arguments_of_the_output.txt"),
+    );
     let mut build_rive = target_platform.command_that_runs_a_script_of_rive_runtime(
         &rive_runtime_directory.join("build/build_rive.sh"),
     );
     let status = target_platform
         .let_git_write_long_paths(&mut build_rive)
-        .args(RIVE_BUILD_ARGUMENTS)
-        .args(target_platform.position_independent_build_argument())
+        .args(&build_arguments)
         .current_dir(&bridge_workspace)
         .env(
             RIVE_RUNTIME_DIRECTORY_ENVIRONMENT_VARIABLE,
@@ -125,7 +134,6 @@ fn main() {
         .expect("rive-runtime's build/build_rive.sh runs");
     assert!(status.success(), "rive-runtime's build failed: {status}");
 
-    let build_output = bridge_workspace.join(relative_build_output);
     if target_platform.the_consumer_rhi_links_vma() {
         give_the_rive_renderer_its_own_vma_symbols(
             &build_output
@@ -134,6 +142,27 @@ fn main() {
         );
     }
     link_every_static_library_in(&build_output, target_platform);
+}
+
+/// Remove a `build_output` that `build_rive.sh` made with other arguments, in
+/// name or in order, since it refuses to build over one; `record` holds the
+/// arguments of the output beside it.
+fn remove_a_build_output_made_with_other_arguments(
+    build_output: &Path,
+    build_arguments: &[&str],
+    record: &Path,
+) {
+    let build_arguments = build_arguments.join(" ");
+    if std::fs::read_to_string(record).is_ok_and(|recorded| recorded == build_arguments) {
+        return;
+    }
+    if build_output.exists() {
+        std::fs::remove_dir_all(build_output).unwrap_or_else(|removal_failure| {
+            panic!("removing {}: {removal_failure}", build_output.display())
+        });
+    }
+    std::fs::write(record, build_arguments)
+        .unwrap_or_else(|write_failure| panic!("writing {}: {write_failure}", record.display()));
 }
 
 /// The platforms rive-runtime's Vulkan renderer is built for; on macOS it

@@ -327,13 +327,9 @@ pub(crate) fn end_this_process_running_no_exit_handler(status: i32) -> ! {
 /// driver beneath the sessions still calling into it.
 #[cfg(target_os = "windows")]
 pub(crate) fn end_this_process_running_no_exit_handler(status: i32) -> ! {
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-    // SAFETY: the pseudo-handle names this process, which may always end itself.
-    unsafe { TerminateProcess(GetCurrentProcess(), status.cast_unsigned()) };
-    // `TerminateProcess` returns while the threads are still being stopped.
-    loop {
-        std::thread::park();
-    }
+    streamlib_runtime_client_contract::windows_process::end_this_process_running_no_exit_handler(
+        status,
+    )
 }
 
 /// Refused unless the node speaks this host's protocol.
