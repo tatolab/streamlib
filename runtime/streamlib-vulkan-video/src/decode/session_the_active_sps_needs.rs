@@ -9,6 +9,7 @@ use vulkanalia::vk;
 use super::SimpleDecoder;
 use super::types::DecodedPictureDelivery;
 use crate::VideoError;
+use crate::vulkan_video_session::is_larger_than_the_device_states;
 
 impl SimpleDecoder {
     /// The extent a session and its DPB images are created for: the
@@ -96,15 +97,16 @@ pub(super) fn refusal_naming_the_configured_extent_where_it_is_too_large(
         VideoError::CodedPictureLargerThanTheDeviceTakes {
             codec_operation,
             largest_coded_extent,
+            refusal,
             ..
         } if decoded_picture_delivery != DecodedPictureDelivery::ReadBackRgba
-            && (configured_extent.width > largest_coded_extent.width
-                || configured_extent.height > largest_coded_extent.height) =>
+            && is_larger_than_the_device_states(configured_extent, largest_coded_extent) =>
         {
             VideoError::ConfiguredDecodeExtentLargerThanTheDeviceTakes {
                 codec_operation,
                 configured_extent,
                 largest_coded_extent,
+                refusal,
             }
         }
         refusal => refusal,

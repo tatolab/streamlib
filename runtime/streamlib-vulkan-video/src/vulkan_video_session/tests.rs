@@ -554,9 +554,27 @@ fn a_picture_wider_or_taller_than_the_device_takes_is_refused_naming_the_codec_a
         assert_eq!(
             refusal.to_string(),
             format!(
-                "a picture coded at {width}x{height} is larger than this GPU takes: its {coding} \
-                 goes up to 4096x2304"
+                "a picture coded at {width}x{height} is larger than this GPU states it takes, \
+                 {coding} up to 4096x2304, and no session opened for it: {}",
+                a_driver_refusal()
             )
         );
     }
+}
+
+#[test]
+fn a_picture_larger_than_the_device_states_still_opens_the_session_the_driver_grants() {
+    let session = open_a_session_whatever_size_the_device_states(
+        vk::VideoCodecOperationFlagsKHR::ENCODE_H265,
+        vk::Extent2D {
+            width: 8192,
+            height: 1440,
+        },
+        THE_LARGEST_THE_DEVICE_TAKES,
+        || Ok("the session the driver granted"),
+    );
+    assert!(
+        matches!(session, Ok("the session the driver granted")),
+        "{session:?}"
+    );
 }

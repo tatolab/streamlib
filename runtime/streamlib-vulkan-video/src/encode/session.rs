@@ -639,9 +639,9 @@ impl SimpleEncoder {
     }
 }
 
-/// The encoder's refusal for a video session `VulkanVideoSession::new`
-/// refused: the session limit passes through as itself, so a caller can wait
-/// for a session to free, as does a picture too large, and any other refusal names the encoder session.
+/// The encoder's refusal for a video session that did not open. The session
+/// limit, which a caller can wait out, and a picture too large pass through as
+/// themselves; any other refusal names the encoder session.
 pub(super) fn encoder_session_creation_refusal(refusal: VideoError) -> VideoError {
     match refusal {
         VideoError::VideoSessionLimitReached { .. }

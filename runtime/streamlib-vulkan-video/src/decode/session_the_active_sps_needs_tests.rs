@@ -70,6 +70,7 @@ fn the_refusal_of_a_session_too_large(
             codec_operation: vk::VideoCodecOperationFlagsKHR::DECODE_H264,
             coded_extent: extent(8192, 8192),
             largest_coded_extent: extent(4096, 4096),
+            refusal: Box::new(VideoError::Rhi("the driver's words".to_owned())),
         },
         decoded_picture_delivery,
         configured_extent,
@@ -81,8 +82,8 @@ fn the_refusal_of_a_session_too_large(
 fn a_session_too_large_for_its_settings_is_refused_naming_them() {
     assert_eq!(
         the_refusal_of_a_session_too_large(ReadBackTwoPlane420, extent(8192, 8192)),
-        "the decoder's max_width 8192 and max_height 8192 are more than this GPU takes: its H.264 \
-         decode goes up to 4096x4096"
+        "the decoder's max_width 8192 and max_height 8192 are more than this GPU states it takes, \
+         H.264 decode up to 4096x4096, and no session opened for them: the driver's words"
     );
 }
 
@@ -95,8 +96,8 @@ fn a_session_too_large_for_its_pictures_is_refused_naming_them() {
     ] {
         assert_eq!(
             the_refusal_of_a_session_too_large(delivery, configured_extent),
-            "a picture coded at 8192x8192 is larger than this GPU takes: its H.264 decode goes up \
-             to 4096x4096"
+            "a picture coded at 8192x8192 is larger than this GPU states it takes, H.264 \
+             decode up to 4096x4096, and no session opened for it: the driver's words"
         );
     }
 }

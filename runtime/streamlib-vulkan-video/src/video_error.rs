@@ -47,19 +47,22 @@ pub enum VideoError {
         profile: &'static str,
         answer: vk::Result,
     },
-    /// A picture is coded wider or taller than the device takes in
-    /// `codec_operation`.
+    /// No session opened for pictures coded wider or taller than the device
+    /// states it takes in `codec_operation`; `refusal` is what stopped it.
     CodedPictureLargerThanTheDeviceTakes {
         codec_operation: vk::VideoCodecOperationFlagsKHR,
         coded_extent: vk::Extent2D,
         largest_coded_extent: vk::Extent2D,
+        refusal: Box<VideoError>,
     },
-    /// A decoder's configured `max_width` and `max_height` are more than the
-    /// device takes in `codec_operation`.
+    /// No session opened for a decoder's configured `max_width` and
+    /// `max_height`, which are more than the device states it takes in
+    /// `codec_operation`; `refusal` is what stopped it.
     ConfiguredDecodeExtentLargerThanTheDeviceTakes {
         codec_operation: vk::VideoCodecOperationFlagsKHR,
         configured_extent: vk::Extent2D,
         largest_coded_extent: vk::Extent2D,
+        refusal: Box<VideoError>,
     },
     /// The frame the encoder was handed as `submission_number` did not
     /// finish encoding within `waited`, so it was let go of unread instead
@@ -128,9 +131,11 @@ impl std::fmt::Display for VideoError {
                 codec_operation,
                 coded_extent,
                 largest_coded_extent,
+                refusal,
             } => write!(
                 f,
-                "a picture coded at {}x{} is larger than this GPU takes: its {} goes up to {}x{}",
+                "a picture coded at {}x{} is larger than this GPU states it takes, {} up to \
+                 {}x{}, and no session opened for it: {refusal}",
                 coded_extent.width,
                 coded_extent.height,
                 codec_operation_as_a_person_reads_it(*codec_operation),
@@ -141,10 +146,11 @@ impl std::fmt::Display for VideoError {
                 codec_operation,
                 configured_extent,
                 largest_coded_extent,
+                refusal,
             } => write!(
                 f,
-                "the decoder's max_width {} and max_height {} are more than this GPU takes: its \
-                 {} goes up to {}x{}",
+                "the decoder's max_width {} and max_height {} are more than this GPU states it \
+                 takes, {} up to {}x{}, and no session opened for them: {refusal}",
                 configured_extent.width,
                 configured_extent.height,
                 codec_operation_as_a_person_reads_it(*codec_operation),

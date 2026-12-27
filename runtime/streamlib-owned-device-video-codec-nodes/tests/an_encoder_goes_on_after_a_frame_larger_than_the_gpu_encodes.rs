@@ -95,7 +95,7 @@ fn an_encoder_goes_on_after_a_frame_larger_than_the_gpu_encodes() {
         .expect_err("the frame is too wide to encode");
     for named in [
         "a picture coded at 16896x256",
-        "its H.264 encode goes up to",
+        "H.264 encode up to",
         "every 16896x256 frame is discarded",
     ] {
         assert!(refusal.contains(named), "{named:?} is not in {refusal:?}");
