@@ -111,6 +111,28 @@ fn killing_a_childs_group_ends_what_a_launcher_that_lets_processes_leave_started
         spawn_outside_every_iceoryx2_listener_bind(&mut command).expect("the launcher starts");
     let started = the_process_id_written_after("started ", &mut launcher);
     assert!(the_process_exists(started));
+    assert!(the_process_is_the_child_or_runs_for_it(
+        started,
+        launcher.id()
+    ));
+    let mut another_child_command = Command::new("ping.exe");
+    another_child_command
+        .args(["-n", "120", "127.0.0.1"])
+        .stdout(Stdio::null());
+    detach_child_from_the_terminal_and_bind_its_lifetime_to_ours(&mut another_child_command);
+    let mut another_child = spawn_outside_every_iceoryx2_listener_bind(&mut another_child_command)
+        .expect("ping starts");
+    for (process_id, child_id) in [
+        (std::process::id(), launcher.id()),
+        (another_child.id(), launcher.id()),
+        (started, another_child.id()),
+    ] {
+        assert!(!the_process_is_the_child_or_runs_for_it(
+            process_id, child_id
+        ));
+    }
+    signal_the_process_group(another_child.id(), SignalToAChildProcess::Kill);
+    another_child.wait().expect("the killed ping is collected");
 
     signal_the_process_group(launcher.id(), SignalToAChildProcess::Kill);
 
