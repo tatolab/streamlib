@@ -749,6 +749,17 @@ impl PyDrawingTextures {
             .map(|bounds| (tuple_of(bounds.min()), tuple_of(bounds.max())))
     }
 
+    /// Where each mesh the bounds take in stands, as four little-endian float32s: the middle of
+    /// its box in the stage's space, and half the box's diagonal.
+    #[getter]
+    fn mesh_spheres<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        let spheres: Vec<u8> = (self.textures.mesh_spheres())
+            .flatten()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        PyBytes::new(python, &spheres)
+    }
+
     /// What a picture `width` by `height` pixels looks through, as `(clip_columns, eye,
     /// forward, near, far, orthographic)`: the sixteen numbers of the four columns that take a
     /// point to Vulkan's clip space, where the camera is, which way it looks, the depths it
