@@ -37,8 +37,6 @@ from .scene_render_frame_passes import (
     tone_map_pass,
 )
 from .scene_render_frame_program import (
-    EYE_BYTES,
-    BytesSeenFromTheEye,
     ExtentOf,
     FrameCopy,
     FramePlan,
@@ -132,6 +130,9 @@ class FrameParts:
     video_mask: ProgramExport
     depth: ProgramExport
     materialx_values: "ValuesAWireChanges" = field(default_factory=lambda: ValuesAWireChanges())
+    # The color pass's constants for each of its two parts, the same markers every frame, so the
+    # passes taking them hold from frame to frame.
+    color_constants: "tuple[PerFrame, PerFrame]" = field(default_factory=lambda: (PerFrame(b""), PerFrame(b"")))
 
     def owners(self) -> "dict[str, str]":
         """The part of the frame each texture the program holds belongs to, by its name."""
@@ -234,35 +235,18 @@ class ValuesAWireChanges:
         return drawn_by in self._changing
 
 
-def with_per_frame_uniforms(
-    passes: "list[FramePass]", eyes: "dict[bytes, PerFrame]", wired: ValuesAWireChanges
-) -> "list[FramePass]":
-    """`passes`, each MaterialX pass's uniform buffer taken per frame where it follows the eye:
-    declared once with the eye written into it per frame where it says where the eye lies, one
-    value of `eyes` for every pass seen from one eye, and whole otherwise, as where `wired` finds
-    its other values change from frame to frame too."""
+def with_wired_values_per_frame(passes: "list[FramePass]", wired: ValuesAWireChanges) -> "list[FramePass]":
+    """`passes`, each whose uniform buffer is declared once with the eye written into it per frame
+    taking it whole per frame instead where `wired` finds its other values change from frame to
+    frame too. Every other pass is handed on as it is."""
     laid_out = []
     for place, each in enumerate(passes):
-        bindings = dict(each.arguments["bindings"])
-        values = bindings.get(PIXEL_UNIFORM_BUFFER)
-        if isinstance(values, BytesSeenFromTheEye) and (eye := the_eye_at_each_offset(values)) is not None:
-            from_the_eye = PerFrameAt(bytes(values), eyes.setdefault(eye, PerFrame(eye)), values.eye_at)
-            changes = wired.changes((place, id(each.kernel)), from_the_eye.declared_once())
-            bindings[PIXEL_UNIFORM_BUFFER] = PerFrame(bytes(values)) if changes else from_the_eye
-        elif isinstance(values, bytes):
-            bindings[PIXEL_UNIFORM_BUFFER] = PerFrame(bytes(values))
-        laid_out.append(FramePass(each.name, each.kernel, {**each.arguments, "bindings": bindings}, each.enabled_by))
+        values = each.arguments["bindings"].get(PIXEL_UNIFORM_BUFFER)
+        if isinstance(values, PerFrameAt) and wired.changes((place, id(each.kernel)), values.data):
+            bindings = {**each.arguments["bindings"], PIXEL_UNIFORM_BUFFER: PerFrame(values.written())}
+            each = FramePass(each.name, each.kernel, {**each.arguments, "bindings": bindings}, each.enabled_by)
+        laid_out.append(each)
     return laid_out
-
-
-def the_eye_at_each_offset(values: BytesSeenFromTheEye) -> "bytes | None":
-    """The eye's bytes `values` holds at every offset it names, or `None` where it names none or
-    holds other bytes at one."""
-    held = {bytes(values[offset : offset + EYE_BYTES]) for offset in values.eye_at}
-    if len(held) != 1:
-        return None
-    (eye,) = held
-    return eye if len(eye) == EYE_BYTES else None
 
 
 def editor_view_light_passes(
@@ -337,15 +321,12 @@ def lay_out_the_frame(
     parts.materialx.plan(gpu, surfaces, frame.textures, view, copies.of_each_object)
     # The color pass draws in two parts around the passes drawing the opaque surfaces, the second in
     # turns with those drawing the see-through ones.
-    color_constants, laid_over_constants = (
-        PerFrame(
-            push_constants(
-                frame.textures, finish.color_view(view, extent), frame.card_slots, frame.face_point_count,
-                part, jitter_phase=finish.jitter_phase,
-            )
+    color_constants, laid_over_constants = parts.color_constants
+    for part, held in enumerate(parts.color_constants):
+        held.data = push_constants(
+            frame.textures, finish.color_view(view, extent), frame.card_slots, frame.face_point_count,
+            bool(part), jitter_phase=finish.jitter_phase,
         )
-        for part in (False, True)
-    )
     wrapped = LightWrap.PART in drawn_with
     wrap_passes, around = parts.wrap.passes(finished_light) if wrapped else ([], None)
     card_pass = parts.cards_through_the_view.pass_for(
@@ -362,15 +343,13 @@ def lay_out_the_frame(
         **parts.bounced.binding(gpu, targets[NEARNESS] if bounce_passes else None, bounced),
     }
     scene_draw_arguments, constants = frame.draw_arguments, frame.constants
-    eyes: "dict[bytes, PerFrame]" = {}
     parts.materialx_values.begin_a_frame()
-    surface_passes = with_per_frame_uniforms(
+    surface_passes = with_wired_values_per_frame(
         surfaces.passes(
             gpu, scene_draw_arguments, targets, whole, color_constants, {**frame.lit_by, **found_ahead}, view[1],
             copies.of_each_object, targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS],
             cards_laid_over(kernels.color, targets, whole, laid_over_constants, scene_draw_arguments),
         ),
-        eyes,
         parts.materialx_values,
     )
     tone_mapped = tone_map_pass(
