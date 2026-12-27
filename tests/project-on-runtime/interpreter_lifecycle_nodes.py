@@ -12,6 +12,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
 
 from tatolab.sdk import OutputPin, RuntimeContextLimitedAccess, Trigger, computed, log, node
@@ -126,6 +127,11 @@ def WorkerKeepingTeardownGoingProbe(
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         if worker_pid[0] is None:
+            if sys.platform == "win32":
+                worker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+                report("TEARDOWN_WORKER_PID", {"pid": worker.pid})
+                worker_pid[0] = worker.pid
+                return
             worker_pid[0] = os.fork()
             if worker_pid[0] == 0:
                 signal.signal(signal.SIGTERM, signal.SIG_IGN)

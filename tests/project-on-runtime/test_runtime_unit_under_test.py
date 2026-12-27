@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from platform_the_suite_runs_on import EXECUTABLE_FILE_NAME_SUFFIX
 from runtime_unit_under_test import (
     LEND_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT,
     MACHINE_DIRECTORIES_UNDER_A_TEST_ROOT_MARKER_FILE_NAME,
@@ -23,8 +24,8 @@ from runtime_unit_under_test import (
 def a_runtime_unit_laid_out_at(runtime_unit_directory: Path) -> None:
     """The two binaries and the lend's bootstrap, as empty files."""
     for relative_path in (
-        Path("bin/tatolabd"),
-        Path("bin/tatolab"),
+        Path(f"bin/tatolabd{EXECUTABLE_FILE_NAME_SUFFIX}"),
+        Path(f"bin/tatolab{EXECUTABLE_FILE_NAME_SUFFIX}"),
         LEND_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT / NODE_INTERPRETER_BOOTSTRAP_RELATIVE_TO_THE_LEND,
     ):
         (runtime_unit_directory / relative_path).parent.mkdir(parents=True, exist_ok=True)
@@ -53,4 +54,4 @@ def test_a_runtime_unit_carrying_the_marker_is_run(tmp_path: Path, monkeypatch: 
     located = locate_the_runtime_unit()
 
     assert isinstance(located, RuntimeUnitUnderTest), located
-    assert located.tatolabd_executable == tmp_path / "bin" / "tatolabd"
+    assert located.tatolabd_executable == tmp_path / "bin" / f"tatolabd{EXECUTABLE_FILE_NAME_SUFFIX}"
