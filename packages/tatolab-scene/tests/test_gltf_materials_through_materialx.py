@@ -161,6 +161,8 @@ def test_what_transmits_light_is_glass_and_what_blends_by_its_alpha_is_not(rows)
     assert drawn_with(blended)["alpha"] == (0.25,) and drawn_with(blended)["alpha_mode"] == (2,)
     assert drawn_with(cut)["alpha_mode"] == (1,) and cut["inputs"]["alpha"]["channel"] == "a"
     assert not any(map(hides_its_depth, (sheet, volume, blended, cut)))
+    assert volume["opacity_mode"] == "transparent", "glass reflects where its image lets the light through"
+    assert blended["opacity_mode"] == cut["opacity_mode"] == "presence"
 
 
 def test_an_edited_opacity_changes_how_much_light_a_transmitting_surface_lets_through(tmp_path: Path):
@@ -172,6 +174,17 @@ def test_an_edited_opacity_changes_how_much_light_a_transmitting_surface_lets_th
     (edited,) = stage.drawing_textures().preview_surface_materials
     assert drawn_with(edited)["transmission"] == pytest.approx((0.4,))
     assert hides_its_depth(edited) and not hides_its_depth(row)
+
+
+def test_each_call_of_a_surface_s_functions_holds_the_branch_of_its_own_kind_of_light(rows):
+    """Fail-without-fix: each of a surface's calls holds every branch, three times the lights and
+    shadows it draws with, and its shader takes over twice as long to build."""
+    source = generated_preview_surface_shader(shape_of(rows["Plain"]).textures, False, "gltf_pbr").pixel_source
+
+    assert "closureData.closureType" not in source
+    for kind in ("CLOSURE_TYPE_REFLECTION", "CLOSURE_TYPE_INDIRECT", "CLOSURE_TYPE_TRANSMISSION"):
+        assert f"mx_dielectric_bsdf<{kind}>(closureData, " in source
+    assert "mx_uniform_edf<CLOSURE_TYPE_EMISSION>(closureData, " in source
 
 
 @pytest.mark.parametrize("name", list(MATERIALS))
