@@ -177,7 +177,7 @@ pub(crate) fn the_exit_status_shows_a_crash(exit_status: &ExitStatus) -> bool {
 /// End this process with `exit_status`, running no exit hook, destructor or
 /// library's unload.
 pub(crate) fn end_this_process_running_no_exit_hook(exit_status: i32) -> ! {
-    // SAFETY: the pseudo-handle for this process needs no closing.
-    unsafe { TerminateProcess(GetCurrentProcess(), exit_status as u32) };
-    std::process::abort()
+    streamlib_runtime_client_contract::windows_process::end_this_process_running_no_exit_handler(
+        exit_status,
+    )
 }
