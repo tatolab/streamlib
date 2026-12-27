@@ -646,12 +646,15 @@ fn push_wire_binding(
     wire_bindings.append(entry)
 }
 
+/// Each element of an array binding that is filled, and what it is filled with.
+pub(super) type ArrayBindingElements<'py> = Vec<(usize, Bound<'py, PyAny>)>;
+
 /// Each element of the array `bound_to` fills binding `name` with and what it is filled with: a list's
 /// or tuple's in order, a dict's by its keys; `None` where it is one resource.
 pub(super) fn elements_of_an_array_binding<'py>(
     name: &str,
     bound_to: &Bound<'py, PyAny>,
-) -> PyResult<Option<Vec<(usize, Bound<'py, PyAny>)>>> {
+) -> PyResult<Option<ArrayBindingElements<'py>>> {
     if let Ok(by_element) = bound_to.cast::<PyDict>() {
         return by_element
             .iter()
