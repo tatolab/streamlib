@@ -146,7 +146,7 @@ mod tests {
         assert_eq!(command.get_current_dir(), Some(project_directory.path()));
         assert_eq!(
             command.get_program(),
-            project_directory.path().join(".venv/bin/python")
+            the_projects_venv_interpreter(project_directory.path())
         );
     }
 

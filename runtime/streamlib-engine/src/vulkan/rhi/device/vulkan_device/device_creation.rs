@@ -757,7 +757,7 @@ impl HostVulkanDevice {
             #[cfg(target_os = "windows")]
             physical_device_luid,
             #[cfg(target_os = "windows")]
-            d3d11_device_allocating_shared_textures: parking_lot::Mutex::new(None),
+            d3d11_device_shared_textures_are_reached_through: parking_lot::Mutex::new(None),
             min_storage_buffer_offset_alignment,
             #[cfg(target_os = "linux")]
             drm_modifier_table,

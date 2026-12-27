@@ -24,13 +24,11 @@ fn import_path(path: &str) -> NodeClassImportPath {
 
 /// A stand-in for a venv interpreter: a shell script that ignores its
 /// arguments, runs `body`, and exits however `body` does.
-#[cfg(unix)]
 struct StubNodeInterpreter {
     project_directory: tempfile::TempDir,
     project_environment: ProjectEnvironment,
 }
 
-#[cfg(unix)]
 impl StubNodeInterpreter {
     fn running(body: &str) -> Self {
         let project_directory =
@@ -93,12 +91,10 @@ impl StubNodeInterpreter {
 }
 
 /// A shell line printing `document` on standard output.
-#[cfg(unix)]
 fn print_on_standard_output(document: &serde_json::Value) -> String {
     format!("cat <<'DESCRIBED'\n{document}\nDESCRIBED")
 }
 
-#[cfg(unix)]
 fn a_described_good_type() -> serde_json::Value {
     serde_json::json!({
         "import_path": GOOD_TYPE,
@@ -113,7 +109,6 @@ fn a_described_good_type() -> serde_json::Value {
     })
 }
 
-#[cfg(unix)]
 #[test]
 #[serial]
 fn a_type_the_interpreter_describes_is_read_into_its_declaration() {
@@ -203,7 +198,6 @@ fn a_document_printed_before_exiting_is_read_while_an_escaped_descendant_holds_s
     );
 }
 
-#[cfg(unix)]
 #[test]
 #[serial]
 fn the_describe_holds_a_pipe_on_the_interpreters_standard_input() {
@@ -219,7 +213,6 @@ fn the_describe_holds_a_pipe_on_the_interpreters_standard_input() {
         .unwrap_or_else(|refusal| panic!("the describe's standard input is a pipe: {refusal}"));
 }
 
-#[cfg(unix)]
 #[test]
 #[serial]
 fn a_type_whose_module_will_not_import_is_refused_by_name_quoting_the_reason_it_was_given() {
@@ -244,7 +237,6 @@ fn a_type_whose_module_will_not_import_is_refused_by_name_quoting_the_reason_it_
     );
 }
 
-#[cfg(unix)]
 #[test]
 #[serial]
 fn a_class_carrying_no_node_stamp_is_refused_by_name() {
@@ -270,7 +262,6 @@ fn a_class_carrying_no_node_stamp_is_refused_by_name() {
 
 /// The reasons travel in the document, so a module imported after a
 /// refused one cannot push them out of the standard-error tail.
-#[cfg(unix)]
 #[test]
 #[serial]
 fn each_refused_type_is_quoted_with_its_own_reason_however_much_a_later_import_writes_to_standard_error()
@@ -308,7 +299,6 @@ fn each_refused_type_is_quoted_with_its_own_reason_however_much_a_later_import_w
 /// An interpreter that cannot load the lent runtime, refuses the build id,
 /// or crashes prints no document, so every type asked for is refused,
 /// naming the interpreter and quoting what it wrote.
-#[cfg(unix)]
 #[test]
 #[serial]
 fn an_interpreter_that_printed_no_document_refuses_every_type_naming_the_interpreter() {
@@ -333,7 +323,6 @@ fn an_interpreter_that_printed_no_document_refuses_every_type_naming_the_interpr
     );
 }
 
-#[cfg(unix)]
 #[test]
 #[serial]
 fn an_interpreter_that_does_not_exist_refuses_every_type_saying_the_projects_venv_was_not_made() {
@@ -358,7 +347,6 @@ fn an_interpreter_that_does_not_exist_refuses_every_type_saying_the_projects_ven
 
 /// A site hook that prints before the bootstrap reserves standard output
 /// leaves the document unparseable; the refusal quotes what was printed.
-#[cfg(unix)]
 #[test]
 #[serial]
 fn a_standard_output_that_is_not_a_document_is_refused_quoting_its_head_and_the_parse_error() {
@@ -384,7 +372,6 @@ fn a_standard_output_that_is_not_a_document_is_refused_quoting_its_head_and_the_
     );
 }
 
-#[cfg(unix)]
 #[test]
 #[serial]
 fn a_describe_past_its_bound_is_killed_with_its_group_and_refuses_every_type_naming_the_bound() {
@@ -408,6 +395,13 @@ fn a_describe_past_its_bound_is_killed_with_its_group_and_refuses_every_type_nam
         "the bound was not kept"
     );
     assert!(refusal.contains("within 0.3s"), "{refusal}");
+    #[cfg(unix)]
+    assert_the_describes_worker_is_gone(&stub);
+}
+
+/// The process id in `worker-pid`, as the shell knows it, is no longer a process.
+#[cfg(unix)]
+fn assert_the_describes_worker_is_gone(stub: &StubNodeInterpreter) {
     let worker_pid: libc::pid_t =
         std::fs::read_to_string(stub.project_directory.path().join("worker-pid"))
             .expect("the stub recorded its worker")
@@ -426,7 +420,6 @@ fn a_describe_past_its_bound_is_killed_with_its_group_and_refuses_every_type_nam
     }
 }
 
-#[cfg(unix)]
 #[test]
 #[serial]
 fn a_shutdown_requested_during_a_describe_kills_it_and_refuses_every_type_saying_so() {
@@ -467,7 +460,6 @@ fn a_shutdown_requested_during_a_describe_kills_it_and_refuses_every_type_saying
     assert!(refusal.contains("shutdown began"), "{refusal}");
 }
 
-#[cfg(unix)]
 #[test]
 #[serial]
 fn a_describe_its_host_interrupts_is_killed_and_refuses_every_type_saying_so() {
@@ -607,7 +599,6 @@ fn the_describe_command_carries_the_project_environment_and_no_nodes_variables()
 }
 
 /// What the command carries is what the interpreter it starts receives.
-#[cfg(unix)]
 #[test]
 #[serial]
 fn a_started_describe_receives_its_arguments_working_directory_and_python_path() {
@@ -627,15 +618,17 @@ fn a_started_describe_receives_its_arguments_working_directory_and_python_path()
     assert_eq!(
         std::fs::read_to_string(project_directory.join("arguments")).unwrap(),
         format!(
-            "-X\nutf8\n\
-                 /opt/tatolab/lib/tatolab/lend/tatolab/runtime/_node_interpreter_bootstrap.py\n\
-                 --describe\n{GOOD_TYPE}\n"
+            "-X\nutf8\n{}\n--describe\n{GOOD_TYPE}\n",
+            Path::new("/opt/tatolab/lib/tatolab/lend")
+                .join("tatolab/runtime/_node_interpreter_bootstrap.py")
+                .display()
         )
     );
     assert_eq!(
         std::fs::read_to_string(project_directory.join("python-path")).unwrap(),
         format!(
-            "/opt/tatolab/lib/tatolab/lend:{}",
+            "/opt/tatolab/lib/tatolab/lend{}{}",
+            if cfg!(windows) { ";" } else { ":" },
             project_directory.display()
         )
     );

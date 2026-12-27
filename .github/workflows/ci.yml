@@ -15,9 +15,10 @@ name: CI
 #                              doctests and test-root suites run off pull requests
 #   Compile (Windows)          every crate Windows is ready for compiles and is
 #                              lint-clean there, and the runtime's folders and
-#                              files are private to their user, and a running
-#                              runtime answers the command line; skipped like
-#                              the unit tests
+#                              files are private to their user, a running
+#                              runtime answers the command line, and the engine's
+#                              tests pass on a software GPU; skipped like the
+#                              unit tests
 #   Runtime unit (Windows)     the runtime unit builds on Windows, in debug and
 #                              release, and its programs start with nothing but
 #                              Windows' own folder on the PATH; on a pull request
@@ -83,6 +84,10 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
   HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+  # The skip line `runtime/streamlib-engine/tests/support/rig_only_capability_skip.rs`
+  # prints, and the closed list it may name; a unit test there holds both to it.
+  HARDWARE_TEST_SKIP_LINE_PREFIX: "hardware test skipped, needing "
+  HARDWARE_TEST_SKIP_LINE_REASONS: "Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device|timeline semaphore export|an async compute queue|memory export"
   NEXTEST_VERSION: 0.9.148
   # The runtime unit's cache entries. Bump to drop every unit cached so far.
   RUNTIME_UNIT_CACHE_GENERATION: 1
@@ -373,10 +378,6 @@ jobs:
       contents: read
       actions: write
     env:
-      # The skip line `runtime/streamlib-engine/tests/support/rig_only_capability_skip.rs`
-      # prints, and the closed list it may name; a unit test there holds both to it.
-      HARDWARE_TEST_SKIP_LINE_PREFIX: "hardware test skipped, needing "
-      HARDWARE_TEST_SKIP_LINE_REASONS: "Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device|timeline semaphore export|an async compute queue"
       # The one test build every test run of this job shares, so each after the first compiles
       # nothing.
       TEST_BUILD_SELECTION: >-
@@ -595,10 +596,15 @@ jobs:
     # Pinned: the Rust cache restored under `shared-key` was built with this
     # image's Visual Studio.
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
       actions: write
+    env:
+      ENGINE_TEST_BUILD_SELECTION: >-
+        -p streamlib-engine -p streamlib-media-builtins
+        --features streamlib-engine/hardware-tests,streamlib-media-builtins/hardware-tests
+        --lib --tests
     defaults:
       run:
         shell: bash
@@ -660,20 +666,53 @@ jobs:
         run: cargo test --locked -p streamlib-consumer-rhi --lib -- opaque_handle
 
       - name: Processes hand each other handles over the surface-share pipe
-        run: |
-          cargo test --locked -p streamlib-surface-client -p streamlib-gpu-frame-import-client
-          cargo test --locked -p streamlib-engine --lib -- linux_and_windows_surface_share
+        run: cargo test --locked -p streamlib-surface-client -p streamlib-gpu-frame-import-client
 
-      # The runner has no Vulkan driver, which the skipped tests need.
-      - name: Node processes start, answer over pipes, wake on messages and end with the runtime
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest@${{ env.NEXTEST_VERSION }}
+
+      - name: Cache the Vulkan loader build
+        uses: actions/cache@v6
+        with:
+          path: target/windows-vulkan-loader
+          key: windows-vulkan-loader-${{ hashFiles('xtask/src/stage_windows_bundled_vulkan_driver.rs') }}
+
+      # Builds the Vulkan loader with a pinned cmake.
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Stage the bundled Vulkan driver
+        run: cargo xtask stage-windows-bundled-vulkan-driver
+
+      # The Vulkan loader ignores VK_DRIVER_FILES in an elevated process, which
+      # every step here is, and reads the machine's registry in any.
+      - name: The engine's and the media built-ins' tests, on the bundled software GPU
+        env:
+          MSYS2_ARG_CONV_EXCL: "*"
+          VULKAN_DRIVERS_REGISTRY_KEY: HKLM\SOFTWARE\Khronos\Vulkan\Drivers
         run: |
-          cargo test --locked -p streamlib-engine --lib -- --skip gpu --skip frame_program_worker_tests \
-            child_process_lifetime subprocess_bridge node_interpreter_spawn_host \
-            core::execution:: timer_resolution_and_power_throttling iceoryx2::
+          bundled_vulkan_driver_directory="$PWD/sdk/streamlib-python-wheel/python/tatolab/runtime/_vulkan_driver"
+          bundled_vulkan_driver_manifest="$(cygpath -w "$bundled_vulkan_driver_directory/lvp_icd.x86_64.json")"
+          export PATH="$bundled_vulkan_driver_directory:$PATH"
+          reg add "$VULKAN_DRIVERS_REGISTRY_KEY" /v "$bundled_vulkan_driver_manifest" /t REG_DWORD /d 0 /f
+          trap 'reg delete "$VULKAN_DRIVERS_REGISTRY_KEY" /v "$bundled_vulkan_driver_manifest" /f' EXIT
+          # shellcheck disable=SC2086 # ENGINE_TEST_BUILD_SELECTION is a list of arguments.
+          cargo nextest run --locked --profile ci-windows $ENGINE_TEST_BUILD_SELECTION
+
+      - name: Every hardware-test skip names what this machine lacks from the closed list
+        run: >-
+          python scripts/ci/check_hardware_test_skip_lines.py
+          --skip-line-prefix "$HARDWARE_TEST_SKIP_LINE_PREFIX"
+          --skip-line-reasons "$HARDWARE_TEST_SKIP_LINE_REASONS"
+          --expected-device llvmpipe
+          target/nextest/ci-windows/junit.xml
 
       - name: A node on every beat starts its runs near the beat
         run: |
-          cargo test --locked -p streamlib-engine --lib -- --ignored --nocapture \
+          # shellcheck disable=SC2086 # ENGINE_TEST_BUILD_SELECTION is a list of arguments.
+          cargo test --locked $ENGINE_TEST_BUILD_SELECTION -- --ignored --nocapture \
             a_node_on_every_beat_starts_its_runs_near_the_beat
 
       - name: A project is read, written and linked to the core project
