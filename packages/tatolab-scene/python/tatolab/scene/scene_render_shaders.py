@@ -712,12 +712,35 @@ Drawn main(VertexToFragment fragment) {
     "THE_FLAG_WHAT_IS_LAID_OVER", f"{FLAG_WHAT_IS_LAID_OVER}u"
 )
 
-SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
+#: Whether a rect or disk light stands on the glowing surface at `p` facing `n`: near its plane,
+#: within its sides and facing the same way, as a set's lamps and screens are lit.
+A_LIGHT_STANDS_ON_IT_SLANG = """
+bool a_light_stands_on(float3 p, float3 n) {
+    for (uint light = 0u; light < view.light_count; light++) {
+        uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
+        float4 kind_and_intensity = texel_of(records, at);
+        if (kind_and_intensity.x < 1.5 || kind_and_intensity.x > 3.5 || kind_and_intensity.y <= 0.0) continue;
+        float3 off = p - texel_of(records, at + 2).xyz;
+        float3 across = texel_of(records, at + 4).xyz;
+        float3 up = texel_of(records, at + 5).xyz;
+        float2 sides = float2(length(across), length(up));
+        float reach = sides.x + sides.y;
+        if (reach <= 0.0 || dot(off, off) > 2.0 * reach * reach) continue;
+        float2 along = float2(abs(dot(off, across)), abs(dot(off, up))) / max(sides, 1e-6);
+        float3 facing = texel_of(records, at + 3).xyz;
+        // A strip bent along a desk leaves the flat light on it by some of its length.
+        if (dot(n, facing) > 0.5 && abs(dot(off, facing)) < 0.1 * reach && all(along < sides + 0.02 * reach)) return true;
+    }
+    return false;
+}
+"""
+
+SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + A_LIGHT_STANDS_ON_IT_SLANG + """
 // The roughness the reflections read a surface's reflection by, as the color pass shades it, or its
 // clear coat's where that is smoother:
-// -1 less it for a glowing surface, whose light the bounce takes for a lamp's, and 1 for a camera
-// card, whose video reflects nothing.
-float reflected_roughness(VertexToFragment fragment) {
+// -1 less it for a glowing surface, whose light the bounce takes for a lamp's, -3 less it for one a
+// light stands on, and 1 for a camera card, whose video reflects nothing.
+float reflected_roughness(VertexToFragment fragment, float3 n) {
     if (fragment.card != 0) return 1.0;
     if (fragment.material < 0) return 0.5;
     uint record = material_record(fragment.material);
@@ -726,7 +749,8 @@ float reflected_roughness(VertexToFragment fragment) {
     float roughness = saturate(material_input(input_texel(record, 3), st).x);
     float4 coat = texel_of(records, record);
     if (coat.z > 0.5) roughness = min(roughness, saturate(coat.w));
-    return max(glow.r, max(glow.g, glow.b)) > 0.0 ? -1.0 - roughness : roughness;
+    if (max(glow.r, max(glow.g, glow.b)) <= 0.0) return roughness;
+    return (a_light_stands_on(fragment.world_position, n) ? -3.0 : -1.0) - roughness;
 }
 
 // What the depth and normals pass draws: each pixel's nearness, and its surface's normal with
@@ -755,7 +779,7 @@ DepthAndNormal main(VertexToFragment fragment) {
     // In world space, turned to the side the eye sees, as the surfaces light it.
     float3 n = normalize(fragment.world_normal);
     if (dot(n, towards_the_eye(fragment)) < 0.0) n = -n;
-    result.normal = float4(n, reflected_roughness(fragment));
+    result.normal = float4(n, reflected_roughness(fragment, n));
     return result;
 }
 """
