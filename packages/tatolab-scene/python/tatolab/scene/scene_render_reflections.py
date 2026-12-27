@@ -15,7 +15,8 @@ surface's roughness over the length of the ray. Each pixel's march starts at its
 between its first two steps, so the steps' bands break into grain; a second pass smooths that
 grain over the pixels around each one that lie on its surface, more widely the rougher it is,
 and the anti-aliasing averages the rest as the offsets move from frame to frame. Its share fades
-out where the ray leaves the picture, runs back towards the camera or reaches past the scene drawn;
+out where the ray leaves the picture, runs back towards the camera, reaches past the scene drawn
+or meets a glowing surface a rect or disk light stands on, whose reflection is that light's;
 the surfaces take the dome's light for the rest. A first frame, with no frame before, takes
 the dome's light alone.
 """
@@ -325,6 +326,8 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
         return float4(0.0, 0.0, 0.0, 0.0);
     }}
     float4 hit_normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(int2(hit), 0));
+    // The light standing on a glowing surface is reflected by itself.
+    if (is_lit_for(hit_normal_and_roughness.w)) return float4(0.0, 0.0, 0.0, 0.0);
     // The back of a surface is not what the ray meets.
     if (dot(normalize(hit_normal_and_roughness.xyz), r) > 0.2) return float4(0.0, 0.0, 0.0, 0.0);
     float3 met = point_at(hit, hit_scene_depth);
