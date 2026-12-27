@@ -25,6 +25,7 @@ from materialx_stand_ins import (
     StandInKernel,
     a_scene_render_s_materials,
     copies_what_is_behind,
+    corners_drawn,
     drawn_by,
     is_matte,
     passes_until,
@@ -34,6 +35,7 @@ from materialx_stand_ins import (
 )
 from tatolab.scene import _native, scene_render_surfaces
 from tatolab.scene.preview_surface_materialx import (
+    MOST_SURFACES_A_DRAW,
     SurfaceShape,
     generated_preview_surface_shader,
     shape_of,
@@ -43,7 +45,6 @@ from tatolab.scene.scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORM
 from tatolab.scene.scene_render_frame_passes import HDR_COLOR_FORMAT
 from tatolab.scene.scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH
 from tatolab.scene.scene_render_materialx import BINDINGS, MaterialXMaterials
-from tatolab.scene.scene_render_see_through import LaidOverTurn
 from tatolab.scene.scene_render_surface_shaders import SurfaceKind, generated_shader, surface_fragment
 from tatolab.scene.scene_render_targets import COLOR_BLEND
 
@@ -161,14 +162,19 @@ def the_surfaces(tmp_path: Path) -> "_native.SceneStage":
 
 def value_of(materials: MaterialXMaterials, row: "dict[str, Any]", see_through: bool, values: bytes, member: str) -> "tuple[float, ...]":
     """`member` of `row`'s set of values in a draw's `cbuffer` bytes `values`, as its shader lays
-    them out: the index of the draw's first material, then a set for each material from it."""
-    shader = materials.surfaces.shader(SurfaceKind(shape_of(row), see_through))
-    (first_material,) = struct.unpack_from("<i", values, 0)
+    them out: how many sets it holds, the sets, and the index of each one's material."""
+    shader = materials.surfaces.shader(materials.surfaces.kinds[row["index"], see_through])
+    slot = materials_drawn(values, shader).index(row["index"])
     laid_out = next(each for each in shader.uniforms.members if each.name == member)
     count = {"float": 1, "integer": 1, "color3": 3, "vector3": 3}[laid_out.type_name]
     kind = "i" if laid_out.type_name == "integer" else "f"
-    at = 16 + (row["index"] - first_material) * shader.uniforms.size + laid_out.offset
-    return struct.unpack_from(f"<{count}{kind}", values, at)
+    return struct.unpack_from(f"<{count}{kind}", values, 16 + slot * shader.uniforms.size + laid_out.offset)
+
+
+def materials_drawn(values: bytes, shader: Any) -> "tuple[int, ...]":
+    """The index of the material of each set a draw's `cbuffer` bytes `values` hold."""
+    (count,) = struct.unpack_from("<i", values, 0)
+    return struct.unpack_from(f"<{count}i", values, 16 + shader.slots * shader.uniforms.size)
 
 
 def test_each_preview_surface_of_the_stage_is_handed_on_with_every_input_it_draws_with(tmp_path: Path):
@@ -205,7 +211,7 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
         assert request.arguments["depth_test"] == "less_or_equal" and request.arguments["depth_write"] is False
     assert "IMP_UsdPreviewSurface_surfaceshader" in opaque_request.arguments["fragment_source"], "MaterialX's own definition"
     assert "if (material_of(fragment) !=" not in opaque_request.arguments["fragment_source"], "one shader draws every surface"
-    assert "drawn_slot = material_of(fragment) - first_material;" in opaque_request.arguments["fragment_source"]
+    assert "drawn_slot = slot_of_the_material(material_of(fragment));" in opaque_request.arguments["fragment_source"]
     coated_draw, glass_draw = drawn
     assert len(gpu.index_buffers) == 1, "every draw reads one index buffer"
     assert coated_draw.arguments["index_buffer"] is glass_draw.arguments["index_buffer"] is gpu.index_buffers[0]
@@ -213,7 +219,7 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
     assert (coated_draw.arguments["first_index"], coated_draw.arguments["index_count"]) == (0, 3)
     assert gpu.index_buffers[0].indices(0, 3) == tuple(range(coated_first, coated_first + coated_count))
     first, count, _middle = rows["/Looks/Glass"]["see_through"][0]
-    assert (glass_draw.arguments["first_index"], glass_draw.arguments["index_count"]) == (3, count)
+    assert corners_drawn(glass_draw) == (3, count)
     assert gpu.index_buffers[0].indices(3, count) == tuple(range(first, first + count)), "the pane's corners"
     behind = {"behind_the_glass": "behind", "behind_the_glass_nearness": "nearness", "behind_the_glass_video": "shown behind"}
     assert set(coated_draw.arguments["bindings"]) == set(StandInKernel().binding_names) - set(behind)
@@ -326,12 +332,14 @@ def test_meshes_bound_to_no_material_are_drawn_in_their_own_color_through_the_sa
     assert set(rows) == {-1, 0}, "the one bound to none beside the one bound"
     gpu = StandInGpu()
 
-    (drawn,) = ready_passes(a_scene_render_s_materials(gpu), gpu, textures)
+    materials = a_scene_render_s_materials(gpu)
+    (drawn,) = ready_passes(materials, gpu, textures)
 
     assert drawn.arguments["index_count"] == 6, "one draw draws both"
     (request,) = gpu.requests
     assert "surface_tint" in request.arguments["fragment_source"]
-    assert struct.unpack_from("<i", values_of_the_draw(drawn), 0) == (-1,)
+    shader = materials.surfaces.shader(materials.surfaces.kinds[-1, False])
+    assert materials_drawn(values_of_the_draw(drawn), shader) == (-1, 0)
 
 
 def test_surfaces_past_what_one_kernel_draws_in_a_batch_are_drawn_by_another(tmp_path: Path):
@@ -339,8 +347,8 @@ def test_surfaces_past_what_one_kernel_draws_in_a_batch_are_drawn_by_another(tmp
     gpu = StandInGpu()
     materials = a_scene_render_s_materials(gpu)
     row = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Coated")
-    # Each past the slots of the draw before it.
-    many = [{**row, "index": 40 * at, "opaque": [(3 * at, 3)]} for at in range(DRAWS_OF_ONE_KERNEL_IN_A_BATCH + 2)]
+    draws, a_draw = DRAWS_OF_ONE_KERNEL_IN_A_BATCH + 2, MOST_SURFACES_A_DRAW
+    many = [{**row, "index": 40 * at, "opaque": [(3 * at, 3)]} for at in range(draws * a_draw)]
     drawing = SimpleNamespace(preview_surface_materials=many, materialx_materials=[], see_through=[], images_read=([], []))
 
     passes_until(materials, gpu, drawing, lambda drawn: bool(gpu.requests))
@@ -349,7 +357,7 @@ def test_surfaces_past_what_one_kernel_draws_in_a_batch_are_drawn_by_another(tmp
     assert [is_matte(each) for each in first] == [False] * DRAWS_OF_ONE_KERNEL_IN_A_BATCH + [True], (
         "those past the first kernel's draws wait matte in one"
     )
-    assert first[-1].arguments["index_count"] == 6
+    assert first[-1].arguments["index_count"] == 2 * a_draw * 3
     drawn = ready_passes(materials, gpu, drawing)
 
     drawn_with = Counter(each.kernel.label for each in drawn)
@@ -431,30 +439,6 @@ def test_the_glass_is_drawn_after_the_opaque_surfaces_over_a_copy_of_the_light_b
     assert copied.arguments["color_targets"] == ["behind", "shown behind"]
     assert drawn.arguments["color_targets"] == ["hdr", "shown", "video"], "it hides a card's video as it hides light"
     assert drawn.arguments["bindings"]["behind_the_glass_video"] == "shown behind", "never what it draws into"
-
-
-def test_each_layer_of_glass_shows_the_one_behind_it_however_many_draws_a_layer_takes(tmp_path: Path):
-    textures = the_surfaces(tmp_path).drawing_textures()
-    gpu = StandInGpu()
-    materials = a_scene_render_s_materials(gpu)
-    ready_passes(materials, gpu, textures)
-    row = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Glass")
-    _first, count, _middle = row["see_through"][0]
-    kind = SurfaceKind(shape_of(row), True)
-    # Eight panes, the farthest first, whose second material is past the slots of the first's draw.
-    panes = {at: (kind, {**row, "index": index}, at, count) for at, index in enumerate((0, 16, 1, 2, 3, 4, 5, 6))}
-
-    draws = materials.in_the_picture._laid_over([LaidOverTurn(None, list(panes))], panes, 4, by_kind=False)
-
-    assert [(list(draw.rows), draw.copied_before) for draw in draws] == [
-        ([0], True), ([16], False), ([1, 2], True), ([3, 4], True), ([5, 6], True)
-    ]
-
-    in_two_turns = [LaidOverTurn(None, [0, 2, 3]), LaidOverTurn((0, 3), [4, 5, 6, 7])]
-    draws = materials.in_the_picture._laid_over(in_two_turns, panes, 1, by_kind=False)
-    assert [(list(draw.rows), draw.copied_before, draw.turn) for draw in draws] == [([0, 1, 2], True, 0), ([3, 4, 5, 6], True, 1)], (
-        "glass drawn after what the color pass draws shows it, however few the layers"
-    )
 
 
 def test_the_eye_s_position_is_written_into_the_values_each_frame_it_moves_and_nothing_piles_up(tmp_path: Path):

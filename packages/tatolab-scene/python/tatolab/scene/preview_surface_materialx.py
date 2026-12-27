@@ -157,20 +157,24 @@ static float sky_visible = 1.0;
 static float3 surface_tint = float3(1.0, 1.0, 1.0);
 """
 
-#: The most surfaces one draw holds the values of.
+#: The most surfaces one draw holds the values of, where its shape asks for no other number.
 MOST_SURFACES_A_DRAW = 16
 
 #: The most bytes a `cbuffer` holds on every GPU the runtime draws on.
 _MOST_UNIFORM_BYTES = 16384
 
-#: Where the `cbuffer`'s first set of a surface's values starts, after the index of its material.
+#: Where the `cbuffer`'s first set of a surface's values starts, after how many sets it holds.
 _SLOTS_OFFSET = 16
+
+#: The bytes the index of one surface's material takes after the sets, four of them to a register.
+_MATERIAL_BYTES = 4
+_REGISTER_BYTES = 16
 
 #: The lines of the entry point that keep where the fragment is for the ambient occlusion, which slot
 #: of the `cbuffer` its surface's values are in, and what its color is multiplied by.
 OCCLUSION_ENTRY_LINES = (
     "    fragment_clip_position = fragment.clip_position;\n    fragment_camera_depth = fragment.camera_depth;\n"
-    "    drawn_slot = material_of(fragment) - first_material;\n"
+    "    drawn_slot = slot_of_the_material(material_of(fragment));\n"
     "    surface_tint = material_of(fragment) < 0 ? fragment.tint * fragment.display_color : fragment.tint;\n"
 )
 
@@ -190,6 +194,8 @@ class SurfaceShape(NamedTuple):
     model: str
     #: Whether what is behind it shows bent through it as glass.
     glass: bool
+    #: The most surfaces one draw of it holds the values of, fewer where their values are large.
+    slots: int = MOST_SURFACES_A_DRAW
 
 
 def shape_of(material: "dict[str, Any]") -> SurfaceShape:
@@ -308,14 +314,18 @@ def _turned_with_the_surface(doc: Any, name: str, along_the_surface: Any) -> Any
 
 
 def generated_preview_surface_shader(
-    textures: "tuple[tuple[str, str, bool], ...]", see_through: bool, model: str = "UsdPreviewSurface"
+    textures: "tuple[tuple[str, str, bool], ...]",
+    see_through: bool,
+    model: str = "UsdPreviewSurface",
+    most: int = MOST_SURFACES_A_DRAW,
 ) -> GeneratedMaterialShader:
     """The pixel shader MaterialX's Slang generator writes for a surface of `model` whose
     `textures` `SurfaceShape` names, every input a value of its `cbuffer` and each texture the drawing's image at an index a value
     of its own holds, `{texture}_image`; with `see_through`, the share of what is behind it the
     surface covers in alpha. The light passing through it is that share, and the dome's light it
     scatters is dimmed by the share of the sky it sees; the dome's light it reflects is dimmed by
-    `DOME_REFLECTION_OCCLUSION` where `scene_render_fragment` reads it."""
+    `DOME_REFLECTION_OCCLUSION` where `scene_render_fragment` reads it. It holds the values of up to
+    `most` surfaces."""
     shader = generated_shader_of(
         preview_surface_document(textures, model),
         f"a surface of `{model}`",
@@ -332,19 +342,23 @@ def generated_preview_surface_shader(
     read = {name: file for name, file in shader.textures.items() if name != _OCCLUSION_MAP}
     source = source.replace(f"Sampler2D {_OCCLUSION_MAP};\n", "", 1)
     shader = with_its_images_values(dataclasses.replace(shader, pixel_source=source, textures=read))
-    slots = max(1, min(MOST_SURFACES_A_DRAW, (_MOST_UNIFORM_BYTES - _SLOTS_OFFSET) // shader.uniforms.size))
+    fitting = (_MOST_UNIFORM_BYTES - _SLOTS_OFFSET - _REGISTER_BYTES) // (shader.uniforms.size + _MATERIAL_BYTES)
+    slots = max(1, min(most, fitting))
     return dataclasses.replace(shader, pixel_source=_values_for_each_slot(shader.pixel_source, slots), slots=slots)
 
 
-def values_of_a_draw(shader: GeneratedMaterialShader, first_material: int, values: "dict[int, bytes]") -> bytes:
+def values_of_a_draw(shader: GeneratedMaterialShader, values: "dict[int, bytes]") -> bytes:
     """The bytes of the `cbuffer` of a draw through `shader` of the surfaces whose values `values`
-    holds by their material's index, each as `PixelUniforms.packed` lays out one set: the index of
-    the first, then each set in the slot its index less the first names."""
-    data = bytearray(_SLOTS_OFFSET + shader.slots * shader.uniforms.size)
-    struct.pack_into("<i", data, 0, first_material)
-    for material, packed in values.items():
-        at = _SLOTS_OFFSET + (material - first_material) * shader.uniforms.size
-        data[at : at + len(packed)] = packed
+    holds by their material's index, each as `PixelUniforms.packed` lays out one set: how many they
+    are, each set by the order of the indices, and the indices, by which the shader finds its set."""
+    size = shader.uniforms.size
+    indices = _SLOTS_OFFSET + shader.slots * size
+    data = bytearray(indices + -(-shader.slots * _MATERIAL_BYTES // _REGISTER_BYTES) * _REGISTER_BYTES)
+    struct.pack_into("<i", data, 0, len(values))
+    for slot, material in enumerate(sorted(values)):
+        at = _SLOTS_OFFSET + slot * size
+        data[at : at + len(values[material])] = values[material]
+        struct.pack_into("<i", data, indices + slot * _MATERIAL_BYTES, material)
     return bytes(data)
 
 
@@ -453,26 +467,22 @@ def _colored_by_the_tint(source: str, model: SurfaceModel) -> str:
     return f"{source[:opened]}\n    float3 {name} = {name}_untinted * surface_tint;{source[opened:]}"
 
 
-def where_the_eye_lies(
-    shader: GeneratedMaterialShader, first_material: int = 0, materials: "Iterable[int]" = ()
-) -> "tuple[int, ...]":
+def where_the_eye_lies(shader: GeneratedMaterialShader, surfaces: int = 1) -> "tuple[int, ...]":
     """Each byte offset the eye's position lies at in the values `shader` reads: once, or, for a
     shader holding the values of several surfaces as `values_of_a_draw` lays them out, once in the
-    set of each of `materials`. None where the shader reads no eye."""
+    set of each of `surfaces` of them. None where the shader reads no eye."""
     member = next((each for each in shader.uniforms.members if each.name == "u_viewPosition"), None)
     if member is None:
         return ()
     if not shader.slots:
         return (member.offset,)
-    return tuple(
-        _SLOTS_OFFSET + (material - first_material) * shader.uniforms.size + member.offset for material in materials
-    )
+    return tuple(_SLOTS_OFFSET + slot * shader.uniforms.size + member.offset for slot in range(surfaces))
 
 
 def _values_for_each_slot(source: str, slots: int) -> str:
     """`source` with its `cbuffer`'s values held once for each of `slots` surfaces: the values a
-    struct, the `cbuffer` the index of the first surface's material and an array of them, and each
-    value read from the slot of the material of the fragment drawn, which the entry point keeps.
+    struct, the `cbuffer` an array of them and the index of each one's material in rising order, and
+    each value read from the slot of the material of the fragment drawn, which the entry point keeps.
     An array, such as MaterialX's light list, stays one for every surface."""
     opened = source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
     closed = source.index("}", source.index("{", opened)) + 1
@@ -482,8 +492,18 @@ def _values_for_each_slot(source: str, slots: int) -> str:
     read = "".join(f"#define {name} pixel_values[drawn_slot].{name}\n" for _type_name, name in members)
     replaced = (
         f"struct PixelValues\n{{\n{declared}}};\n"
-        f"cbuffer {PIXEL_UNIFORM_BUFFER}\n{{\n    int first_material;\n    PixelValues pixel_values[{slots}];\n{arrays}}}\n"
+        f"cbuffer {PIXEL_UNIFORM_BUFFER}\n{{\n    int surfaces_drawn;\n    PixelValues pixel_values[{slots}];\n"
+        f"    int4 materials_drawn[{-(-slots // 4)}];\n{arrays}}}\n"
         "static int drawn_slot;\n"
+        "int slot_of_the_material(int material)\n{\n"
+        "    int slot = 0;\n"
+        "    for (int left = surfaces_drawn; left > 1;)\n    {\n"
+        "        int half = left / 2;\n"
+        "        int middle = slot + half;\n"
+        "        if (materials_drawn[middle / 4][middle % 4] <= material) slot = middle;\n"
+        "        left -= half;\n"
+        "    }\n"
+        "    return slot;\n}\n"
         f"{read}"
     )
     return source[:opened] + replaced + source[closed:]

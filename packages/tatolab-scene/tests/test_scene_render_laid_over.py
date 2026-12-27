@@ -1,0 +1,203 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A Scene Render lays its see-through surfaces over each other farthest first from wherever they are
+seen, in passes that stay as they are: a camera moving among leaves and panes changes only which
+corners each draws, so the frame program is never declared again for another order."""
+
+from __future__ import annotations
+
+import random
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from materialx_stand_ins import (
+    StandInGpu,
+    a_scene_render_s_materials,
+    copies_what_is_behind,
+    corners_drawn,
+    draws_solid_parts,
+    every_pass,
+    is_matte,
+    ready_passes,
+)
+from tatolab.scene.preview_surface_materialx import SurfaceShape, generated_preview_surface_shader, shape_of, values_of
+from tatolab.scene.preview_surfaces_read_alike import read_as, shapes_read_alike
+from tatolab.scene.scene_render_frame_program import FramePlan, ListsWalked, structure_of
+from tatolab.scene.scene_render_glass import MOST_COPIES_BEHIND_THE_GLASS
+from tatolab.scene.scene_render_laid_over import MOST_PLACES, MeshLaidOver, PlacesLaidOver, copies_of, in_parts
+from test_preview_surfaces_through_materialx import the_surfaces
+
+
+def meshes_of(groups: str, turn: int = 0) -> "list[MeshLaidOver]":
+    """A mesh for each letter of `groups`, farthest first, `g` the only group of glass."""
+    known = "".join(sorted(set("abcg")))
+    return [MeshLaidOver(turn, known.index(each), each == "g", (3 * at, 3)) for at, each in enumerate(groups)]
+
+
+def drawn_in_places(places: PlacesLaidOver) -> "list[tuple[str, int]]":
+    return [
+        ("copy" if place.group is None else "abcg"[place.group], len(place.corners)) for place in places.places if place.used
+    ]
+
+
+def test_each_mesh_is_drawn_after_those_behind_it_in_the_first_place_of_its_group():
+    places = PlacesLaidOver()
+
+    places.take(in_parts(meshes_of("aabacb"), 1, 8), 3, lambda parts: 8)
+
+    assert drawn_in_places(places) == [("a", 2), ("b", 1), ("a", 1), ("c", 1), ("b", 1)]
+    drawn = [corners for place in places.places for corners in place.corners]
+    assert drawn == [(3 * at, 3) for at in range(6)], "every mesh in its order"
+
+
+def test_another_order_keeps_the_places_and_one_needing_more_rounds_doubles_them():
+    places = PlacesLaidOver()
+    places.take(in_parts(meshes_of("abab"), 1, 8), 3, lambda parts: 8)
+    held = places.places
+    assert len(held) == 2 * 3
+
+    places.take(in_parts(meshes_of("bbca"), 1, 8), 3, lambda parts: 8)
+    assert places.places is held and drawn_in_places(places) == [("b", 2), ("c", 1), ("a", 1)]
+
+    places.take(in_parts(meshes_of("bababa"), 1, 8), 3, lambda parts: 8)
+    assert len(places.places) == 4 * 3
+    places.take(in_parts(meshes_of("ab"), 1, 8), 3, lambda parts: 8)
+    assert len(places.places) == 4 * 3, "an order needing fewer keeps them"
+
+
+def test_past_the_rounds_there_are_an_order_is_kept_from_stretch_to_stretch():
+    places = PlacesLaidOver()
+
+    _parts, needed = places.take(in_parts(meshes_of("babababa"), 1, 8), 3, lambda parts: 2)
+
+    assert needed == 5
+    assert drawn_in_places(places) == [("a", 2), ("b", 2), ("a", 2), ("b", 2)]
+
+
+def test_each_layer_of_glass_shows_the_one_behind_it():
+    parts = in_parts(meshes_of("ggagggagg"), 1, 4)
+    assert [[mesh.corners[0] // 3 for mesh in part] for part in parts[0]] == [[], [0, 1, 2], [3, 4], [5, 6, 7], [8]]
+    assert copies_of(parts) == 4
+
+    in_two_turns = in_parts([*meshes_of("gga"), *meshes_of("agg", turn=1)], 2, 1)
+    assert [[len(part) for part in of_a_turn] for of_a_turn in in_two_turns] == [[0, 3], [1, 2]], (
+        "glass drawn after what the color pass draws shows it, however few the layers"
+    )
+
+
+def a_street(tmp_path: Path, materials: int = 12, meshes: int = 40) -> "tuple[Any, list[Any]]":
+    """A drawing of `materials` see-through surfaces, leaves cut out by textures feeding other inputs
+    from one to the next and every fourth clear glass, strewn about, and views from all around it."""
+    textures = the_surfaces(tmp_path).drawing_textures()
+    pane = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Glass")
+    strewn = random.Random(7)
+
+    def texture(image: int, channel: str, srgb: bool = False) -> "dict[str, Any]":
+        return {"image": image, "channel": channel, "scale": [1.0] * 4, "bias": [0.0] * 4, "srgb": srgb, "wrap": ("repeat",) * 2}
+
+    rows, corner = [], 0
+    for index in range(materials):
+        middles = [tuple(strewn.uniform(-5.0, 5.0) for _ in range(3)) for _ in range(meshes)]
+        row = {**pane, "index": index, "path": f"/Looks/{index}"}
+        if index % 4:
+            fed = {
+                "opacity": texture(index, "a"),
+                "diffuseColor": texture(index, "rgb", srgb=True),
+                "roughness": texture(index, "g"),
+                "normal": texture(index, "rgb"),
+            }
+            kept = dict(list(fed.items())[: 1 + index % 4])
+            row = {**row, "inputs": {**pane["inputs"], **kept}, "opacity": None, "glass": False}
+        row["see_through"] = [(corner + 3 * at, 3, middle) for at, middle in enumerate(middles)]
+        corner += 3 * meshes
+        rows.append(row)
+    see_through = [mesh for row in rows for mesh in row["see_through"]]
+    drawing = SimpleNamespace(
+        preview_surface_materials=rows, materialx_materials=[], see_through=see_through, images_read=([[]] * materials, [])
+    )
+    views = []
+    for _ in range(12):
+        eye, forward = [tuple(strewn.uniform(-1.0, 1.0) for _ in range(3)) for _ in range(2)]
+        views.append(((), eye, forward, 0.1, 100.0, False))
+    return drawing, views
+
+
+def test_a_camera_turning_among_leaves_and_panes_never_changes_the_frame_program(tmp_path: Path):
+    drawing, views = a_street(tmp_path)
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    # Once, for the rounds their orders need and the kernels those need.
+    for _ in range(3):
+        for view in views:
+            ready_passes(materials, gpu, drawing, view=view)
+
+    lists = ListsWalked()
+    structures = [structure_of(FramePlan(every_pass(materials, gpu, drawing, view)), lists)[0] for view in views]
+
+    assert all(structure == structures[0] for structure in structures)
+    kinds = {materials.surfaces.kinds[row["index"], True] for row in drawing.preview_surface_materials}
+    assert len(kinds) == 2, "every leaf is drawn through one shader and every pane through another"
+    passes = every_pass(materials, gpu, drawing, views[0])
+    assert sum(map(copies_what_is_behind, passes)) == MOST_COPIES_BEHIND_THE_GLASS
+    assert len(passes) <= MOST_PLACES + MOST_COPIES_BEHIND_THE_GLASS + 1
+
+
+def test_every_mesh_is_drawn_once_whatever_the_order_and_the_solid_parts_take_in_them_all(tmp_path: Path):
+    drawing, views = a_street(tmp_path)
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, drawing, view=views[0])
+
+    for view in views:
+        passes = every_pass(materials, gpu, drawing, view)
+        enabled = materials.in_the_picture.enabled
+        solid, *laid_over = [each for each in passes if each.enabled_by is None or enabled[each.enabled_by]]
+        assert draws_solid_parts(solid) and not any(map(is_matte, laid_over))
+        runs = [corners_drawn(each) for each in laid_over if not copies_what_is_behind(each)]
+        assert [first for first, _ in runs] == [sum(count for _, count in runs[:at]) for at in range(len(runs))]
+        first, count = corners_drawn(solid)
+        assert (first, count) == (0, sum(count for _, count in runs))
+        assert sorted(gpu.index_buffers[-1].indices(first, count)) == list(range(12 * 40 * 3))
+
+
+def test_shapes_are_read_alike_where_one_shader_can_draw_them():
+    colored = SurfaceShape((("diffuseColor", "rgb", True), ("opacity", "a", False)), "UsdPreviewSurface", False)
+    rough = SurfaceShape((("opacity", "a", False), ("roughness", "g", False)), "UsdPreviewSurface", False)
+    otherwise = SurfaceShape((("opacity", "r", False),), "UsdPreviewSurface", False)
+    raised = SurfaceShape((("displacement", "r", False), ("opacity", "a", False)), "UsdPreviewSurface", False)
+    gray = SurfaceShape((("diffuseColor", "r", False),), "UsdPreviewSurface", False)
+    pane = SurfaceShape((), "UsdPreviewSurface", True)
+
+    drawn_as = shapes_read_alike([colored] * 5 + [rough, otherwise, raised, gray, pane])
+
+    alike = SurfaceShape(
+        (("diffuseColor", "rgb", True), ("opacity", "a", False), ("roughness", "g", False)), "UsdPreviewSurface", False, 8
+    )
+    assert drawn_as[colored] == drawn_as[rough] == alike
+    assert len(set(drawn_as.values())) == 5, "another channel, heights, a spread channel and glass are drawn apart"
+
+
+@pytest.mark.parametrize("name, channel, srgb, value", [
+    ("diffuseColor", "rgb", True, [0.18, 0.002, 1.5]), ("roughness", "g", False, [0.4]), ("normal", "rgb", False, [0.0, 0.0, 1.0]),
+])  # fmt: skip
+def test_a_value_read_through_a_texture_is_its_bias_whatever_the_texture_holds(
+    name: str, channel: str, srgb: bool, value: "list[float]"
+):
+    textures = ((name, channel, srgb),)
+    row = {"model": "UsdPreviewSurface", "inputs": {name: value}, "glass": False}
+
+    read = read_as(textures, row)
+
+    assert shape_of(read).textures == textures
+    held = values_of(generated_preview_surface_shader(textures, True), read)
+    assert held[f"{name}_texture_scale"] == (0.0,) * 4 and held[f"{name}_texture_file_image"] == 0
+    bias = held[f"{name}_texture_bias"]
+    assert isinstance(bias, tuple)
+    if srgb:
+        bias = tuple(each / 12.92 if each <= 0.04045 else ((each + 0.055) / 1.055) ** 2.4 for each in bias)
+    assert bias[: len(value)] == pytest.approx(tuple(value))
+    already = {**row, "inputs": {name: read["inputs"][name]}}
+    assert read_as(textures, already) == already
