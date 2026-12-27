@@ -248,7 +248,12 @@ fn a_gltf_hands_on_its_triangle_its_textured_material_its_light_and_its_camera()
     assert_eq!(drawing.lights.len(), 1, "{:?}", drawing.lights);
     let sun = &drawing.lights[0];
     assert_eq!(sun.path, "/Scene/Rig/Sun");
-    assert_eq!(sun.kind, DrawnLightKind::Distant);
+    assert_eq!(
+        sun.kind,
+        DrawnLightKind::Distant {
+            angle_degrees: 0.53
+        }
+    );
     assert_eq!((sun.color, sun.intensity), ([1.0, 0.5, 0.25], 3.0));
 
     let camera = drawing.camera.as_ref().expect("the camera");

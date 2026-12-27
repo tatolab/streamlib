@@ -17,6 +17,8 @@ mod browser_host_tab;
 mod browser_host_tab_connections;
 mod page_data_scripts_awaiting_the_loaded_document;
 mod tenant_profile_directory;
+#[cfg(windows)]
+mod windows_copies_of_painted_textures;
 #[cfg(target_os = "linux")]
 mod x_display_of_the_host;
 

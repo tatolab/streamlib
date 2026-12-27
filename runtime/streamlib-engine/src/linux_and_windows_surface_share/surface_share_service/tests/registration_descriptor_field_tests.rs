@@ -93,8 +93,8 @@ fn raw_handle_export_fields_round_trip_and_absence_stays_absent() {
 
 /// A `check_in` keeps the raw-handle export contract the same way a
 /// `register` does: an OPAQUE_FD pixel buffer checked in with both fields
-/// sees them echoed on lookup and check-out — index `0` included — and a
-/// check-in that states neither gets neither back.
+/// and an image layout sees them echoed on lookup and check-out — index `0` included — and a
+/// check-in that states neither gets neither back, its layout undefined.
 #[test]
 fn a_check_in_echoes_the_raw_handle_export_fields_it_states_and_no_others() {
     let state = SurfaceShareState::new();
@@ -122,6 +122,7 @@ fn a_check_in_echoes_the_raw_handle_export_fields_it_states_and_no_others() {
         "plane_offsets": [0u64],
         "vk_memory_type_index": 0u32,
         "exporting_device_uuid": "00112233445566778899aabbccddeeff",
+        "current_image_layout": 1,
     }));
     let bare_surface_id = check_in(serde_json::json!({
         "op": "check_in",
@@ -167,6 +168,8 @@ fn a_check_in_echoes_the_raw_handle_export_fields_it_states_and_no_others() {
         )
         .expect("request for the bare surface");
         close_every_fd(&bare_fds);
+        assert_eq!(stated_resp["current_image_layout"], 1, "{op}");
+        assert_eq!(bare_resp["current_image_layout"], 0, "{op}");
         assert!(bare_resp.get("vk_memory_type_index").is_none(), "{op}");
         assert!(bare_resp.get("exporting_device_uuid").is_none(), "{op}");
     }

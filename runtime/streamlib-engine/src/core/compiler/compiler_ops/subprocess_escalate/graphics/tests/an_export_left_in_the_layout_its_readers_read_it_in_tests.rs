@@ -23,6 +23,9 @@ fn an_export_drawn_into_is_answered_in_the_layout_a_draw_samples_it_in() {
         println!("an export's layout for its readers: no GPU — skipping");
         return;
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export(set_up.sandbox.host_inner()) {
+        return;
+    }
     let read_in = streamlib_consumer_rhi::VulkanLayout::SHADER_READ_ONLY_OPTIMAL.0;
     let exported = run_ok(
         &set_up.sandbox,

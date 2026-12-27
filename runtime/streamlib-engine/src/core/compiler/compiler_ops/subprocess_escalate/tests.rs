@@ -235,6 +235,9 @@ fn handle_escalate_op_end_to_end() {
             return;
         }
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export(&gpu) {
+        return;
+    }
     let sandbox = GpuContextLimitedAccess::new(gpu);
     let registry = EscalateHandleRegistry::new();
 

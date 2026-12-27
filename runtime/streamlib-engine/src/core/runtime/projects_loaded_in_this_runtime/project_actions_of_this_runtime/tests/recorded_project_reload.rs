@@ -90,7 +90,10 @@ fn reloading_holds_each_recorded_project_whose_venv_cannot_be_made_failed_and_ke
                     })
                     .expect("the project is recorded failed");
                 assert!(
-                    failed_because.contains(".venv/bin/python"),
+                    failed_because.contains(
+                        &*crate::core::runtime::the_projects_venv_interpreter(Path::new(""))
+                            .to_string_lossy()
+                    ),
                     "{failed_because}"
                 );
                 assert!(failed_because.contains("carries no uv"), "{failed_because}");
