@@ -729,12 +729,10 @@ impl PyDrawingTextures {
             .collect()
     }
 
-    /// The indices of the images each material's record names, by the material's index, then those
-    /// the lights' records name.
+    /// The images each material's record names, by its index, then those the lights' name.
     #[getter]
     fn images_read(&self) -> (Vec<Vec<usize>>, Vec<usize>) {
-        let read = &self.textures.images_read;
-        (read.by_material.clone(), read.by_lights.clone())
+        self.textures.images_read.indices()
     }
 
     /// Image `index` of `image_paths` as `(width, height, format)`, its format `rgba8_unorm`
