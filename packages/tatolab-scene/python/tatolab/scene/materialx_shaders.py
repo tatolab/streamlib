@@ -172,6 +172,39 @@ def rewritten_for_combined_samplers(source: str) -> tuple[str, list[str]]:
     return source[:opened] + hoisted + "\n" + block + source[closed:], textures
 
 
+#: A function that answers for one kind of light, reflected, let through, from the surroundings or
+#: given off, which its first argument says; where that argument is made; and a function's start.
+_LIT_FUNCTION = re.compile(r"^void (\w+)\(ClosureData closureData, ", re.M)
+_KIND_OF_LIGHT_MADE = re.compile(r"ClosureData closureData = makeClosureData\((\w+), ")
+_FUNCTION_START = re.compile(r"^\w[\w<> ]* \w+(?:<[^>]*>)?\([^;]*$")
+
+
+def written_for_each_kind_of_light(source: str) -> str:
+    """`source` with each function that is handed the kind of light it answers for compiled once
+    for each kind it is called with, holding that kind's own branch alone.
+
+    The generator calls each BSDF once for every kind and has it choose by a value the compiler
+    doesn't follow, so every call would hold every branch, the scene's lights and shadows in each:
+    two thirds of the shader, none of it ever run, and most of the time it takes to build."""
+    names = "|".join(_LIT_FUNCTION.findall(source))
+    if not names:
+        return source
+    called = re.compile(rf"\b({names})\(closureData, ")
+    source = _LIT_FUNCTION.sub(r"void \1<let KIND_OF_LIGHT : int>(ClosureData closureData, ", source)
+    kind, lines = "", []
+    for line in source.replace("closureData.closureType", "KIND_OF_LIGHT").split("\n"):
+        if made := _KIND_OF_LIGHT_MADE.search(line):
+            kind = made[1]
+        elif _FUNCTION_START.match(line):
+            kind = "KIND_OF_LIGHT" if "<let KIND_OF_LIGHT : int>" in line else ""
+        elif called.search(line):
+            if not kind:
+                raise MaterialXShaderNotGenerated(f"no kind of light is named where the shader calls `{line.strip()}`")
+            line = called.sub(rf"\1<{kind}>(closureData, ", line)
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def vertex_data_struct(source: str) -> str:
     """The `VertexData` struct the generated pixel shader reads its varyings from."""
     match = re.search(r"struct VertexData\s*\{[^}]*\}", source)
@@ -253,6 +286,7 @@ def generated_shader_of(
     pixel = shader.getStage(mx_gen.PIXEL_STAGE)
     source = shader.getSourceCode(mx_gen.PIXEL_STAGE)
     rewritten, texture_names = rewritten_for_combined_samplers(source)
+    rewritten = written_for_each_kind_of_light(rewritten)
 
     textures: "dict[str, str]" = {}
     declared = []
