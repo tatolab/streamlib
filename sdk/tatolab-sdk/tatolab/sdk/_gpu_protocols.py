@@ -451,6 +451,10 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         its binding names from them — those names are what `draw` resolves
         against. Re-creating an identical kernel is free of compilation.
 
+        One pass list draws a kernel 16 times at most. For more, create the
+        same kernel again under another `label`: it is a second kernel, and
+        draws as often again.
+
         Each stage takes `*_source` or `*_spirv`, never both.
 
         `color_attachment_formats` names one to four color formats, such as

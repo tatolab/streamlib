@@ -57,7 +57,12 @@ pub(super) fn digest_length_prefixed(hasher: &mut sha2::Sha256, bytes: &[u8]) {
 /// anyone remembering to add it, which a hand-enumerated digest cannot promise.
 /// The key never leaves this process, so its stability across builds buys
 /// nothing that would justify the alternative.
+///
+/// The label is in it too, so a caller tells two kernels of one pipeline apart
+/// by their labels: a pass list draws each kernel only so many times, and a
+/// second kernel of the same shaders draws as many again.
 pub(super) fn graphics_kernel_cache_key(
+    label: &str,
     stages: &[crate::core::rhi::GraphicsStage<'_>],
     push_constants: crate::core::rhi::GraphicsPushConstants,
     pipeline_state: &crate::core::rhi::GraphicsPipelineState,
@@ -66,6 +71,7 @@ pub(super) fn graphics_kernel_cache_key(
 ) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
+    digest_length_prefixed(&mut hasher, label.as_bytes());
     hasher.update((stages.len() as u64).to_le_bytes());
     for stage in stages {
         hasher.update((stage.stage as u32).to_le_bytes());
@@ -530,9 +536,8 @@ impl GpuContext {
     /// kernel id.
     ///
     /// `label` names the pipeline in RHI errors and validation-layer messages,
-    /// and is deliberately outside the cache key — two registrations differing
-    /// only in label are one pipeline, and the first one's label is the one the
-    /// driver keeps.
+    /// and is in the cache key: two registrations differing only in label are
+    /// two kernels, each drawing as often in a pass list as one kernel may.
     pub fn create_or_reuse_graphics_kernel(
         &self,
         label: &str,
@@ -549,6 +554,7 @@ impl GpuContext {
         // anything else — so every graphics kernel is built from both.
         let stages_the_kernel_was_built_from = GraphicsShaderStageFlags::VERTEX_FRAGMENT;
         let kernel_id = graphics_kernel_cache_key(
+            label,
             stages,
             declared_push_constants,
             pipeline_state,
