@@ -117,27 +117,11 @@ class PerFrame:
     data: bytes
 
 
-class BytesSeenFromTheEye(bytes):
-    """A uniform buffer's bytes that hold the eye's position, three float32s, at each byte offset
-    of `eye_at`: the bytes a frame program declares once, the eye written into them per frame."""
-
-    eye_at: "tuple[int, ...]"
-
-    def __new__(cls, data: bytes, eye_at: "tuple[int, ...]") -> "BytesSeenFromTheEye":
-        marked = super().__new__(cls, data)
-        marked.eye_at = tuple(eye_at)
-        return marked
-
-
-#: The bytes of the eye's position a uniform buffer holds: three float32s.
-EYE_BYTES = 12
-
-
 @dataclass(eq=False)
 class PerFrameAt:
     """A uniform buffer's bytes declared once, `data`, with `value`, bytes a frame may change,
-    written into them at each byte offset of `at`. The bytes `data` holds at those offsets are
-    `value`'s, and none other of its bytes changes from one frame to the next."""
+    written into them at each byte offset of `at`, over whatever `data` holds there. None other of
+    its bytes changes from one frame to the next."""
 
     data: bytes
     value: PerFrame
@@ -259,17 +243,31 @@ _LONG_LIST = 16
 class ListsWalked:
     """The long lists a plan's draws take that hold only what the program names by identity, such
     as a scene's hundreds of textures, each walked once for however many draws and frames take it.
-    What a list held is compared with what it holds now, so one written into is walked again."""
+    What a list held is compared with what it holds now, so one written into is walked again.
+
+    And the passes the plans hold, each walked once for as long as plans hand on the same pass: a
+    `FramePass` and its arguments never change once a plan has taken them, but for what the markers
+    within them hold."""
 
     def __init__(self) -> None:
+        # By its id, each pass and its walk: those of the plan before and of this one.
+        self._passes_before: "dict[int, tuple[Any, _PassWalked]]" = {}
+        self._passes_now: "dict[int, tuple[Any, _PassWalked]]" = {}
         # By its id, each list, what it held, and what it was walked to, or nothing where it must
         # be walked each time; those of the plan before and of this one.
         self._before: "dict[int, tuple[Any, tuple[Any, ...], tuple[_Same, ...] | None]]" = {}
         self._now: "dict[int, tuple[Any, tuple[Any, ...], tuple[_Same, ...] | None]]" = {}
 
     def begin_a_plan(self) -> None:
-        """Let go of the lists the plan before did not take."""
+        """Let go of the lists and the passes the plan before did not take."""
         self._before, self._now = self._now, {}
+        self._passes_before, self._passes_now = self._passes_now, {}
+
+    def walk_of(self, each: Any) -> "_PassWalked":
+        """What is known of the pass `each`, the same from plan to plan while they hand it on."""
+        held = self._passes_now.get(id(each)) or self._passes_before.get(id(each)) or (each, _PassWalked())
+        self._passes_now[id(each)] = held
+        return held[1]
 
     def walked(self, value: Any) -> "tuple[_Same, ...] | None":
         """What `value` is walked to, the same tuple while it holds the same, or `None` where it is
@@ -302,6 +300,21 @@ _MORE_THAN_THEIR_IDENTITY = (
 
 
 @dataclass
+class _PassWalked:
+    """One pass, walked: the per-frame values its arguments hold and the place each is taken at, and
+    their draw counts; then its part of the structure, and what it marked, each value beside its
+    place among the plan's and its size, which that part names."""
+
+    per_frame: "list[tuple[PerFrame, str]] | None" = None
+    draw_counts: "list[Counts]" = field(default_factory=list)
+    structure: "tuple[Any, ...] | None" = None
+    values: "list[tuple[PerFrame, int, int]]" = field(default_factory=list)
+    choices: "list[Choice]" = field(default_factory=list)
+    counts: "list[Counts]" = field(default_factory=list)
+    textures: "list[Any]" = field(default_factory=list)
+
+
+@dataclass
 class _Marked:
     """What a plan marks as changing from frame to frame, in the order its walk meets them."""
 
@@ -317,6 +330,36 @@ class _Marked:
     bytes_needed: int = 0
     #: The bytes of the per-frame values the plan lays out, those declared as they are left out.
     bytes_laid_out: int = 0
+    # The place of each of `values`, and of each of `textures`, by its id.
+    _places: "dict[int, int]" = field(default_factory=dict)
+    _textures_met: "set[int]" = field(default_factory=set)
+    #: Each value met here and its place, by its id.
+    met: "dict[int, tuple[PerFrame, int]]" = field(default_factory=dict)
+
+    def place_of(self, value: PerFrame) -> int:
+        """The place of `value` among the plan's, the next one where it is met first."""
+        place = self._places.setdefault(id(value), len(self.values))
+        if place == len(self.values):
+            self.values.append(value)
+        self.met[id(value)] = (value, place)
+        return place
+
+    def of_one_pass(self) -> "_Marked":
+        """Nothing marked yet, but for the places the plan's values have."""
+        return _Marked(lists=self.lists, values=self.values, _places=self._places)
+
+    def take_in(self, walk: "_PassWalked | _Marked") -> None:
+        """Note what `walk` marked after what is marked already."""
+        self.choices.extend(walk.choices)
+        self.counts.extend(walk.counts)
+        for texture in walk.textures:
+            self.meet(texture)
+
+    def meet(self, texture: Any) -> None:
+        """Note `texture`, which the program holds, once."""
+        if id(texture) not in self._textures_met:
+            self._textures_met.add(id(texture))
+            self.textures.append(texture)
 
 
 @dataclass(frozen=True)
@@ -344,9 +387,7 @@ def _walked(value: Any, marked: _Marked, mark: "Callable[[Any], Any] | None") ->
     and replaced by what `mark` makes of it; by its place in the structure where `mark` is
     `None`."""
     if isinstance(value, PerFrame):
-        if not any(value is seen for seen in marked.values):
-            marked.values.append(value)
-        place = next(index for index, seen in enumerate(marked.values) if seen is value)
+        place = marked.place_of(value)
         return ("per frame", place, len(value.data)) if mark is None else mark(value)
     if isinstance(value, PerFrameAt):
         written_in = _walked(value.value, marked, mark)
@@ -362,8 +403,7 @@ def _walked(value: Any, marked: _Marked, mark: "Callable[[Any], Any] | None") ->
         return ("counts", tuple(value.counts)) if mark is None else mark(value)
     if isinstance(value, (ProgramTexture, HistoryView, ProgramExport, ProgramImport)):
         texture = value.texture if isinstance(value, HistoryView) else value
-        if not any(texture is seen for seen in marked.textures):
-            marked.textures.append(texture)
+        marked.meet(texture)
         if mark is None:
             return (_Same(texture), value.view) if isinstance(value, HistoryView) else _Same(texture)
         return mark(value)
@@ -381,6 +421,21 @@ def _walked(value: Any, marked: _Marked, mark: "Callable[[Any], Any] | None") ->
     if value is None or isinstance(value, (bytes, str, int, float, bool)):
         return value
     return value if mark else _Same(value)
+
+
+def _structure_of_a_pass(each: Any, marked: _Marked) -> "tuple[Any, ...]":
+    """What of the pass `each` declares it, and what it marks noted in `marked`: walked once, and
+    the same again for as long as its values keep their places in the plan and their sizes."""
+    walk = marked.lists.walk_of(each)
+    if walk.structure is None or not all(
+        [marked.place_of(value) == place and len(value.data) == size for value, place, size in walk.values]
+    ):
+        alone = marked.of_one_pass()
+        walk.structure = ("draw", each.name, each.enabled_by, _Same(each.kernel), _walked(each.arguments, alone, None))
+        walk.values = [(value, place, len(value.data)) for value, place in alone.met.values()]
+        walk.choices, walk.counts, walk.textures = alone.choices, alone.counts, alone.textures
+    marked.take_in(walk)
+    return walk.structure
 
 
 def _entries(plan: FramePlan) -> "Iterator[tuple[str, Any]]":
@@ -440,18 +495,20 @@ def _place_named(name: str) -> str:
     return {"push_constants": "push constants", "bindings": ""}.get(name, f"uniform buffer `{name}`")
 
 
-def _per_frame_values_of(
-    value: Any, found: "dict[int, tuple[PerFrame, str]]", counts: "list[Counts]", lists: ListsWalked
-) -> None:
-    """Note in `found`, by its id, each `PerFrame` within `value` and the first place it is taken
-    at, once however many places take it, as the engine lays a value out once for every pass
-    taking it; and in `counts` each `Counts`, each of which is a value of its own."""
+def _per_frame_values_of(walk: _PassWalked, each: Any, lists: ListsWalked) -> "list[tuple[PerFrame, str]]":
+    """Each `PerFrame` the arguments of the pass `each` hold and the first place it is taken at, once
+    however many places take it, as the engine lays a value out once for every pass taking it; and
+    in `walk` each `Counts`, each of which is a value of its own."""
+    if walk.per_frame is None:
+        found: "dict[int, tuple[PerFrame, str]]" = {}
 
-    def noted(each: PerFrame, place: str) -> PerFrame:
-        found.setdefault(id(each), (each, place))
-        return each
+        def noted(value: PerFrame, place: str) -> PerFrame:
+            found.setdefault(id(value), (value, place))
+            return value
 
-    _with_each_per_frame(value, noted, lists, counts.append)
+        _with_each_per_frame(each.arguments, noted, lists, walk.draw_counts.append)
+        walk.per_frame = list(found.values())
+    return walk.per_frame
 
 
 def _aligned(size: int) -> int:
@@ -467,17 +524,19 @@ def _declare_those_taking_the_most_of_the_arena_as_they_are(
     as the engine lays it out. Answers the values declared as they are, and the bytes the
     plan's per-frame values needed."""
     found: "dict[int, tuple[PerFrame, str]]" = {}
-    counts: "list[Counts]" = []
+    counted = 0
     first_taken_by: "dict[int, tuple[int, str]]" = {}
     for pass_place, each in enumerate(plan.passes):
-        before = set(found)
-        _per_frame_values_of(each.arguments, found, counts, lists)
-        first_taken_by.update({key: (pass_place, each.name) for key in found if key not in before})
+        walk = lists.walk_of(each)
+        for value, place in _per_frame_values_of(walk, each, lists):
+            if id(value) not in found:
+                found[id(value)], first_taken_by[id(value)] = (value, place), (pass_place, each.name)
+        counted += len(walk.draw_counts)
 
     def taken(value: PerFrame) -> int:
         return _aligned(len(value.data))
 
-    total = sum(taken(value) for value, _ in found.values()) + len(counts) * _aligned(ARENA_DRAW_COUNTS_BYTES)
+    total = sum(taken(value) for value, _ in found.values()) + counted * _aligned(ARENA_DRAW_COUNTS_BYTES)
     needed = total
     if total <= ARENA_BYTES_FOR_VALUES:
         return [], needed
@@ -495,6 +554,8 @@ def _declare_those_taking_the_most_of_the_arena_as_they_are(
         type(each)(
             each.name, each.kernel, _with_each_per_frame(each.arguments, as_it_is_where_chosen, lists), each.enabled_by
         )
+        if any(id(value) in as_they_are for value, _ in _per_frame_values_of(lists.walk_of(each), each, lists))
+        else each
         for each in plan.passes
     ]
     return list(as_they_are.values()), needed
@@ -521,9 +582,7 @@ def structure_of(plan: FramePlan, lists: "ListsWalked | None" = None) -> "tuple[
                 ("copy", entry.name, entry.enabled_by, _walked([entry.source, entry.destination], marked, None))
             )
         else:
-            structure.append(
-                ("draw", entry.name, entry.enabled_by, _Same(entry.kernel), _walked(entry.arguments, marked, None))
-            )
+            structure.append(_structure_of_a_pass(entry, marked))
     return tuple(structure), marked
 
 
@@ -584,8 +643,9 @@ class SceneFrameProgram:
                 raise ProgramDeclarationRefused(
                     raised.reason, first_for_its_structure=first
                 ) from raised
-            self._structure, self._structure_refused = structure, None
-            self._as_they_are = marked.as_they_are
+            self._structure_refused, self._as_they_are = None, marked.as_they_are
+        # The latest of two alike, so the passes the next plan hands on again are compared at a glance.
+        self._structure = structure
         try:
             with self._program.frame() as frame:
                 self._set_the_values(frame, plan, marked)

@@ -22,6 +22,7 @@ from tatolab.scene.scene_render_frame_passes import (
     SHOWN_BEHIND_THE_GLASS,
     VIDEO_LIGHT,
 )
+from tatolab.scene.scene_render_frame_program import plainly
 from tatolab.scene.scene_render_instances import CopiesOfAnObject
 from tatolab.scene.scene_render_materialx import MaterialXMaterials
 
@@ -199,6 +200,11 @@ def drawn_by(
     return seen.passes(
         gpu, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, view[1], copies, "nearness", lambda cards: []
     )
+
+
+def values_of_the_draw(drawn: Any) -> bytes:
+    """The bytes of the uniform buffer `drawn` draws its surfaces with this frame."""
+    return plainly(drawn.arguments["bindings"]["pixelCB"])
 
 
 def is_matte(drawn: Any) -> bool:
