@@ -21,7 +21,9 @@ use super::retained_frame_program_under_test::{
     a_registered_texture, a_surface, paint_once,
 };
 use super::*;
-use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::MOST_BYTES_OF_REFILLS_IN_FLIGHT;
+use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::{
+    HelperBuffersReadOrWritten, MOST_BYTES_OF_REFILLS_IN_FLIGHT, MOST_REFILLS_IN_FLIGHT,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate::{
     ESCALATE_REQUEST_RPC, process_bridge_message,
 };
@@ -166,6 +168,61 @@ fn a_refill_past_what_may_be_staged_at_once_waits_for_the_tick_in_flight() {
         MOST_BYTES_OF_REFILLS_IN_FLIGHT as usize + 4,
         true,
     );
+}
+
+/// Refills of a few bytes each are bounded by how many are in flight, and those
+/// seen complete are forgotten.
+#[test]
+fn no_more_refills_are_in_flight_than_the_most_however_few_their_bytes() {
+    let mut buffers = HelperBuffersReadOrWritten::default();
+    for refill in 0..MOST_REFILLS_IN_FLIGHT {
+        assert!(
+            buffers.a_refill_fits_beside_those_in_flight(4, |_| false),
+            "refill {refill} fits"
+        );
+        buffers.note_a_refill_in_flight(Default::default(), 4);
+    }
+    assert!(!buffers.a_refill_fits_beside_those_in_flight(4, |_| false));
+    assert!(buffers.a_refill_fits_beside_those_in_flight(4, |_| true));
+}
+
+/// A helper that refills a buffer over and over and draws nothing holds the
+/// staging of the last refill alone once those before it completed.
+///
+/// Red with a refill letting go of nothing, as every staging stays held.
+#[test]
+fn refills_beside_no_draw_let_go_of_the_stagings_of_those_completed() {
+    let helper = HelperDeclaringPrograms::of_the_node("refilled_and_never_drawn");
+    let vertices = create_geometry_buffer_or_panic(
+        &helper.sandbox,
+        &helper.registry,
+        &corner_bytes(),
+        vec![EscalateGeometryBufferUsage::Vertex],
+    );
+    let staged = staged_in_a_pixel_buffer(&helper.sandbox, &helper.registry, &corner_bytes());
+    let host = helper.sandbox.host_inner();
+    host.let_go_of_pass_list_holds_whose_submission_completed();
+    let held_before = host.pass_list_holds_awaiting_their_submissions();
+    for refill in 0..4 {
+        let answer = answered(
+            &helper.sandbox,
+            &helper.registry,
+            EscalateRequest::RefillGeometryBuffer(EscalateRequestRefillGeometryBuffer {
+                request_id: format!("refill-{refill}"),
+                surface_id: vertices.clone(),
+                staging_surface_id: staged.clone(),
+                byte_offset: "0".to_string(),
+                byte_count: corner_bytes().len().to_string(),
+            }),
+        );
+        assert!(matches!(answer, EscalateResponse::Ok(_)), "{answer:?}");
+        assert_eq!(
+            host.pass_list_holds_awaiting_their_submissions(),
+            held_before + 1,
+            "refill {refill} is the one staging held"
+        );
+        host.wait_device_idle().expect("the refill completes");
+    }
 }
 
 /// Refill all `byte_count` bytes of a vertex buffer, the corners of a quad at

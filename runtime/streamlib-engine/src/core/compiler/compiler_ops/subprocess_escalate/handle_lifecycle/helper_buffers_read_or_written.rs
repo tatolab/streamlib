@@ -26,6 +26,11 @@ use crate::vulkan::rhi::HostVulkanBuffer;
 /// staging at a time is not staged whole.
 pub(crate) const MOST_BYTES_OF_REFILLS_IN_FLIGHT: u64 = 16 * 1024 * 1024;
 
+/// The most refills of its geometry buffers one helper has submitted and not
+/// seen complete, each holding a staging and a command buffer whatever its
+/// bytes: one past them waits as one past the bytes does.
+pub(crate) const MOST_REFILLS_IN_FLIGHT: usize = 256;
+
 /// One helper's buffers as its batches and its rewrites share them.
 #[derive(Default)]
 pub(crate) struct HelperBuffersReadOrWritten {
@@ -139,6 +144,9 @@ impl HelperBuffersReadOrWritten {
     ) -> bool {
         self.refills_in_flight
             .retain(|(submission, _)| !has_completed(submission));
+        if self.refills_in_flight.len() >= MOST_REFILLS_IN_FLIGHT {
+            return false;
+        }
         let in_flight: u64 = self.refills_in_flight.iter().map(|(_, bytes)| bytes).sum();
         in_flight.saturating_add(byte_count) <= MOST_BYTES_OF_REFILLS_IN_FLIGHT
     }

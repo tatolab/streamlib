@@ -167,6 +167,9 @@ fn refill_geometry_buffer(
         )));
     }
     let host_gpu_context = sandbox.host_inner();
+    // The stagings of the refills that have completed, which nothing else lets
+    // go of while a helper uploads a scene and draws nothing.
+    host_gpu_context.let_go_of_pass_list_holds_whose_submission_completed();
     let mut geometry_buffers = registry.hold_the_helper_buffers();
     let is_submitted_behind_the_draws =
         geometry_buffers.a_refill_fits_beside_those_in_flight(byte_count, |refill| {
