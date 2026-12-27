@@ -47,7 +47,7 @@ from tatolab.scene.scene_render_shadows import (
     TEXELS_PER_DOME_SUN,
     ShadowedLight,
     casting_shadows,
-    light_reaching_the_scene,
+    counting_for,
 )
 
 WIDTH, HEIGHT = 64, 32
@@ -308,7 +308,7 @@ def test_a_sun_casts_its_shadow_beside_the_lights(tmp_path: Path):
 
 
 def test_lights_and_suns_share_the_tiles_by_how_much_light_they_send_the_scene():
-    scene = (numpy.zeros(3), 1.0)
+    meshes = numpy.array([[0.0, 0.0, 0.0, 1.0]])
     lights = [
         ShadowedLight(index, SPHERE, 40.0 + index, 0.8, 0.1, numpy.array([0.0, 2.0, 0.0]), numpy.array([0.0, -1.0, 0.0]))
         for index in range(MOST_SHADOW_TILES)
@@ -316,11 +316,11 @@ def test_lights_and_suns_share_the_tiles_by_how_much_light_they_send_the_scene()
     bright = DomeSun(numpy.array([0.0, 1.0, 0.0]), 0.1, numpy.full(3, 100.0))
     faint = DomeSun(numpy.array([1.0, 0.0, 0.0]), 0.1, numpy.full(3, 0.01))
 
-    chosen_lights, chosen_suns = casting_shadows(lights, scene, [bright, faint], (1.0, 1.0, 1.0))
+    chosen_lights, chosen_suns = casting_shadows(lights, meshes, [bright, faint], (1.0, 1.0, 1.0))
 
     assert chosen_suns == [0], "the bright sun outshines every light, the faint one none"
     assert [light.index for light in chosen_lights] == list(range(MOST_SHADOW_TILES - 1, 0, -1))
-    assert light_reaching_the_scene(lights[4], scene) == pytest.approx(44.0 / 4.0)
+    assert counting_for(lights, [bright], (1.0, 1.0, 1.0), meshes)[4] == pytest.approx(44.0 / 4.0 / 100.0)
 
 
 #: The dome's light in its suns' shadows evaluated on the CPU, over cubes that send the same light

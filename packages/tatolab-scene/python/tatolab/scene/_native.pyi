@@ -346,6 +346,10 @@ class DrawingTextures:
     ) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None:
         """The box the stage's meshes fill, as `(lowest, highest)`, or `None` for a stage with
         nothing to draw."""
+    @property
+    def mesh_spheres(self) -> bytes:
+        """Where each mesh the bounds take in stands, as four little-endian float32s: the middle
+        of its box in the stage's space, and half the box's diagonal."""
     def view(
         self,
         width: int,
