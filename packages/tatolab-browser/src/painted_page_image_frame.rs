@@ -12,13 +12,12 @@ use tatolab_module_sdk::{
 
 /// A page paints sRGB: BT.709 primaries (1), the IEC 61966-2-1 curve (13),
 /// RGB samples (identity matrix, 0) at full range (1), as H.273 numbers them.
-pub const PAINTED_PAGE_H273_COLOR: ModuleHostImageFrameH273Color =
-    ModuleHostImageFrameH273Color {
-        primaries: 1,
-        transfer: 13,
-        matrix: 0,
-        range: 1,
-    };
+pub const PAINTED_PAGE_H273_COLOR: ModuleHostImageFrameH273Color = ModuleHostImageFrameH273Color {
+    primaries: 1,
+    transfer: 13,
+    matrix: 0,
+    range: 1,
+};
 
 /// The color space a painted page names: sRGB, for a display.
 pub const PAINTED_PAGE_COLOR_SPACE: &ColorSpaceName = AN_8_BIT_PICTURE_S_COLOR_SPACE;
