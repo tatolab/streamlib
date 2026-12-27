@@ -19,6 +19,7 @@ from .materialx_shaders import (
     SCENE_LIGHTS_SLANG,
     SceneRenderBindings,
 )
+from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS, laid_over_the_video
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_frame_passes import HDR_COLOR_FORMAT
 from .scene_render_own_shader import OwnShader, OwnShaderPart
@@ -104,7 +105,10 @@ class MatteKernels:
             fragment_source=fragment, label="scene-render-matte", **kernel_arguments
         )
         self._see_through = gpu.create_graphics_kernel(
-            fragment_source=fragment, label="scene-render-matte see-through", color_blend=COLOR_BLEND, **kernel_arguments
+            fragment_source=laid_over_the_video(fragment),
+            label="scene-render-matte see-through",
+            color_blend=COLOR_BLEND,
+            **{**kernel_arguments, "color_attachment_formats": COLOR_PASS_OUTPUT_FORMATS},
         )
         #: The shader the project names to read the shadows with.
         self.own_shader = OwnShader(
