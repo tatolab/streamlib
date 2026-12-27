@@ -54,6 +54,13 @@ def pytest_collection_modifyitems(config: pytest.Config, items: "list[pytest.Ite
                 raise pytest.UsageError(f"{item.nodeid}: linux_only_capability needs reason=")
             if sys.platform != "linux":
                 item.add_marker(pytest.mark.skip(reason=f"Linux-only: {reason}"))
+        missing_on_macos = item.get_closest_marker("missing_on_macos_capability")
+        if missing_on_macos is not None:
+            reason = missing_on_macos.kwargs.get("reason")
+            if not reason:
+                raise pytest.UsageError(f"{item.nodeid}: missing_on_macos_capability needs reason=")
+            if sys.platform == "darwin":
+                item.add_marker(pytest.mark.skip(reason=f"not on macOS: {reason}"))
         awaiting = item.get_closest_marker("awaiting_macos_parity")
         if awaiting is not None:
             issue = awaiting.kwargs.get("issue")
