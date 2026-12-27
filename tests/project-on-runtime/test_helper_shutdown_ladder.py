@@ -14,7 +14,6 @@ hang, a non-zero exit — are only visible to a parent.
 from __future__ import annotations
 
 import contextlib
-import os
 import signal
 import sys
 import threading
@@ -41,6 +40,7 @@ from interpreter_lifecycle_projects import (
     two_nodes_asleep_recording_their_teardown,
 )
 from node_module_whose_describe_holds_the_load import NodeModuleWhoseDescribeHoldsTheLoad
+from platform_the_suite_runs_on import kill_process_at_once
 from runtime_process_under_test import (
     ENGINE_STARTED_LOG_LINE,
     COMP_NEVER_STARTED_LOG_LINE_FRAGMENT,
@@ -247,7 +247,7 @@ def kill_a_tatolabd_holding_two_helpers_asleep_in_their_callbacks(
     tatolabd.await_marker("ASLEEP_IN_PROCESS", occurrence=2)
     helper_pids = sorted({report["pid"] for report in tatolabd.marker_payloads("ASLEEP_IN_PROCESS")})
     assert len(helper_pids) == 2, f"expected two helpers asleep:\n{tatolabd.recent_stderr()}"
-    tatolabd.send_signal(signal.SIGKILL)
+    tatolabd.kill_at_once()
     tatolabd.await_exit()
     return helper_pids
 
@@ -345,7 +345,7 @@ def test_a_process_the_app_started_never_holds_the_apps_output_past_its_exit(
         )
     finally:
         with contextlib.suppress(ProcessLookupError):
-            os.kill(survivor_pid, signal.SIGKILL)
+            kill_process_at_once(survivor_pid)
 
 
 @pytest.mark.requires_gpu
