@@ -31,6 +31,7 @@ from materialx_stand_ins import (
 )
 from tatolab.scene import _native, scene_render_surfaces
 from tatolab.scene.preview_surface_materialx import generated_preview_surface_shader, shape_of, values_of
+from tatolab.scene.scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from tatolab.scene.scene_render_frame_passes import HDR_COLOR_FORMAT
 from tatolab.scene.scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH
 from tatolab.scene.scene_render_materialx import MaterialXMaterials
@@ -190,8 +191,9 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
     assert len(gpu.requests) == 2, "the opaque surfaces' shader and the see-through one's, each asked for once"
     opaque_request, see_through_request = sorted(gpu.requests, key=lambda request: "color_blend" in request.arguments)
     assert see_through_request.arguments["color_blend"] == COLOR_BLEND, "laid over what is behind it"
+    assert opaque_request.arguments["color_attachment_formats"] == [HDR_COLOR_FORMAT]
+    assert see_through_request.arguments["color_attachment_formats"] == COLOR_PASS_OUTPUT_FORMATS
     for request in gpu.requests:
-        assert request.arguments["color_attachment_formats"] == [HDR_COLOR_FORMAT]
         assert request.arguments["depth_test"] == "less_or_equal" and request.arguments["depth_write"] is False
     assert "IMP_UsdPreviewSurface_surfaceshader" in opaque_request.arguments["fragment_source"], "MaterialX's own definition"
     assert "if (material_of(fragment) !=" not in opaque_request.arguments["fragment_source"], "one shader draws every surface"
@@ -205,7 +207,7 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
     first, count, _middle = rows["/Looks/Glass"]["see_through"][0]
     assert (glass_draw.arguments["first_index"], glass_draw.arguments["index_count"]) == (3, count)
     assert gpu.index_buffers[0].indices(3, count) == tuple(range(first, first + count)), "the pane's corners"
-    behind = {"behind_the_glass": "behind", "behind_the_glass_nearness": "nearness", "behind_the_glass_video": "video"}
+    behind = {"behind_the_glass": "behind", "behind_the_glass_nearness": "nearness", "behind_the_glass_video": "shown behind"}
     assert set(coated_draw.arguments["bindings"]) == set(StandInKernel().binding_names) - set(behind)
     assert {name: glass_draw.arguments["bindings"].get(name) for name in behind} == behind, "the glass alone reads it"
     coated_values = coated_draw.arguments["bindings"]["pixelCB"]
@@ -402,9 +404,11 @@ def test_the_glass_is_drawn_after_the_opaque_surfaces_over_a_copy_of_the_light_b
     assert [each.kernel for each in over] == [gpu.behind_the_glass.built, glass], (
         "the light behind the glass is copied, then the glass is drawn"
     )
-    copied, _drawn = over
-    assert copied.arguments["bindings"] == {"light_so_far": "hdr"}
-    assert copied.arguments["color_targets"] == ["behind"]
+    copied, drawn = over
+    assert copied.arguments["bindings"] == {"light_so_far": "hdr", "shown_so_far": "shown"}
+    assert copied.arguments["color_targets"] == ["behind", "shown behind"]
+    assert drawn.arguments["color_targets"] == ["hdr", "shown", "video"], "it hides a card's video as it hides light"
+    assert drawn.arguments["bindings"]["behind_the_glass_video"] == "shown behind", "never what it draws into"
 
 
 def test_each_layer_of_glass_shows_the_one_behind_it_however_many_draws_a_layer_takes(tmp_path: Path):

@@ -25,6 +25,8 @@ from materialx_stand_ins import (
     ready_passes,
 )
 from tatolab.scene import _native
+from tatolab.scene.scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
+from tatolab.scene.scene_render_frame_passes import HDR_COLOR_FORMAT
 from tatolab.scene.scene_render_instances import CopiesOfAnObject
 from tatolab.scene.scene_render_targets import COLOR_BLEND
 from test_materialx_shaders import PARQUET, the_parquet
@@ -133,6 +135,8 @@ def test_a_document_s_see_through_meshes_are_laid_over_what_is_behind_them_by_a_
     assert "color_blend" not in opaque_request.arguments
     buffer, first = over.arguments["index_buffer"], over.arguments["first_index"]
     assert buffer.indices(first, over.arguments["index_count"]) == (21, 22, 23, 18, 19, 20), "the farthest first"
+    assert over.arguments["color_targets"] == ["hdr", "shown", "video"], "it hides a card's video as it hides light"
+    _spirv_of(see_through_request.arguments["fragment_source"], tmp_path)
 
 
 def test_an_object_s_copies_are_drawn_as_many_times_as_there_are_of_them_without_another_plan(tmp_path: Path):
@@ -149,6 +153,30 @@ def test_an_object_s_copies_are_drawn_as_many_times_as_there_are_of_them_without
     assert of_the_copies.kernel is of_the_scene.kernel and len(gpu.requests) == 1
     _, more = drawn_by(materials, gpu, textures, copies={0: CopiesOfAnObject(9, 2)})
     assert more.arguments["draw_counts"].counts == {"instance_count": 9, "first_instance": 2}
+
+
+def _spirv_of(fragment: str, tmp_path: Path) -> "str | None":
+    """`fragment` as slangc compiles it to SPIR-V assembly, or `None` where there is no slangc."""
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        return None
+    (tmp_path / "fragment.slang").write_text(fragment)
+    compiled = subprocess.run(
+        [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv-asm"],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    return compiled.stdout
+
+
+def test_a_see_through_surface_waiting_for_its_kernel_hides_a_card_s_video_as_it_hides_light(tmp_path: Path):
+    gpu = StandInGpu()
+    a_scene_render_s_materials(gpu)
+
+    opaque, see_through = gpu.matte
+    assert opaque["color_attachment_formats"] == [HDR_COLOR_FORMAT]
+    assert see_through["color_attachment_formats"] == COLOR_PASS_OUTPUT_FORMATS
+    _spirv_of(see_through["fragment_source"], tmp_path)
 
 
 def a_document_of(tmp_path: Path, nodes: str) -> Path:
@@ -194,14 +222,8 @@ def test_a_kernel_chooses_samplers_only_for_what_its_own_shader_reads(
     assert warnings == []
     (request,) = gpu.requests
     assert set(request.arguments["samplers"]) == read | {"images", "clamped_images"}
-    slangc = shutil.which("slangc")
-    if slangc is None:
+    spirv = _spirv_of(request.arguments["fragment_source"], tmp_path)
+    if spirv is None:
         return
-    (tmp_path / "fragment.slang").write_text(request.arguments["fragment_source"])
-    compiled = subprocess.run(
-        [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv-asm"],
-        cwd=tmp_path, capture_output=True, text=True,
-    )
-    assert compiled.returncode == 0, compiled.stderr
-    declared = set(re.findall(r"OpDecorate %(\w+) Binding", compiled.stdout))
+    declared = set(re.findall(r"OpDecorate %(\w+) Binding", spirv))
     assert declared & {"environment_specular", "dome_suns_specular", "shadow_atlas"} == read
