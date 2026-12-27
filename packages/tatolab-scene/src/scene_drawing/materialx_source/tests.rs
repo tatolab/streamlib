@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use super::GivenMaterialXValue;
 use super::document::{DocumentImageRead, DocumentRoughness, MaterialXDocument};
 use crate::scene_drawing::{TextureChannel, TextureWrap};
 
@@ -366,4 +367,54 @@ fn a_document_that_is_not_xml_or_is_nested_past_use_is_refused() {
         assert!(MaterialXDocument::read(&document).is_err(), "{broken:.40}");
     }
     assert!(MaterialXDocument::read(&folder.path().join("absent.mtlx")).is_err());
+}
+
+#[test]
+fn a_given_value_of_as_many_numbers_as_its_input_does_not_take_is_left_out() {
+    let roughness_given = |written: &str, numbers: &[f64]| {
+        let mut document = the_document(&format!(
+            r#"<standard_surface name="surface" type="surfaceshader">{written}</standard_surface>"#
+        ));
+        document.give(&GivenMaterialXValue {
+            input: "surface:specular_roughness".to_owned(),
+            numbers: numbers.to_vec(),
+        });
+        document.reflected_roughness(Some("made"))
+    };
+    let input = r#"<input name="specular_roughness" type="float" value="0.05" />"#;
+    for (written, its_own) in [(input, 0.05), ("", 0.2)] {
+        assert_eq!(
+            [&[0.8][..], &[0.8, 0.3]].map(|numbers| roughness_given(written, numbers)),
+            [0.8, its_own].map(|value| Some(DocumentRoughness::Value(value))),
+        );
+    }
+}
+
+#[test]
+fn a_tiling_given_to_an_image_whose_document_writes_none_moves_where_it_is_read() {
+    let read_with = |tiling: &[f64]| {
+        let mut document = the_document(
+            r#"<standard_surface name="surface" type="surfaceshader">
+                 <input name="specular_roughness" type="float" nodename="rough" />
+               </standard_surface>
+               <tiledimage name="rough" type="float">
+                 <input name="file" type="filename" value="rough.png" />
+               </tiledimage>"#,
+        );
+        document.give(&GivenMaterialXValue {
+            input: "rough:uvtiling".to_owned(),
+            numbers: tiling.to_vec(),
+        });
+        let Some(DocumentRoughness::Image(read)) = document.reflected_roughness(Some("made"))
+        else {
+            panic!("an image");
+        };
+        read.at_the_surfaces_own_coordinates
+    };
+    assert!(!read_with(&[2.0, 2.0]));
+    assert!(read_with(&[1.0, 1.0]));
+    assert!(
+        read_with(&[2.0, 2.0, 2.0]),
+        "three numbers are not its value"
+    );
 }

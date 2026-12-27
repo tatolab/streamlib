@@ -18,7 +18,7 @@ from tatolab.sdk import Transform
 
 #: The most textures of one shape a frame program copies into that one node may hold, as the
 #: engine counts them.
-TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE = 32
+TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE = 40
 
 A_ROOM_WITH_A_FLOOR_USDA = """#usda 1.0
 (
@@ -551,6 +551,7 @@ def a_scene_render(
     width: "ValueInput | None" = None,
     editor: "EditorViewInputs | None" = None,
     cards: "ValueInput | None" = None,
+    material_pictures: "ValueInput | None" = None,
     face_points: "StatesArriving | None" = None,
     play_camera_time_samples: "ValueInput | None" = None,
     ambient_occlusion: "ValueInput | None" = None,
@@ -593,6 +594,7 @@ def a_scene_render(
         pick_at=editor.pick_at,
         view_prim=editor.view_prim,
         cards=cards or ValueInput([]),
+        material_pictures=material_pictures or ValueInput([]),
         face_points=face_points or StatesArriving(),
         render=render,
         scene_linear=ctx.scene_linear,

@@ -63,6 +63,16 @@
     },
     {
       "source": {
+        "node": "1c79dc5a-213b-43de-a3fd-6b3e54e330b1",
+        "port": "video"
+      },
+      "target": {
+        "node": "9314ca7e-d57a-4fe3-ad8d-66bbf20f873e",
+        "port": "material_pictures.0.picture"
+      }
+    },
+    {
+      "source": {
         "node": "5a27f99a-8f58-456b-8b67-5bcf3195d04c",
         "port": "graded"
       },
@@ -183,6 +193,8 @@
       "input_values": {
         "cards.0.prim": "/Set/Presenter",
         "height": 720,
+        "material_pictures.0.input": "emissiveColor",
+        "material_pictures.0.material": "/Set/Looks/Screen",
         "width": 1280
       },
       "name": "scene_render",
