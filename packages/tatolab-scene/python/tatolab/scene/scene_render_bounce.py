@@ -13,7 +13,8 @@ sectors, so light from behind a nearer surface is not counted twice (Therrien, L
 hemisphere they take from the dome, which would otherwise light the surface through them. The light
 of the frame before already holds the bounce found then, so the light bounces once more with each
 frame. A glowing surface sends its light as any other does, so a lamp or a screen in the picture
-lights what is around it. One whose light the picture does not hold sends none and hides nothing. The slices turn by a fixed 8x8 pattern of the
+lights what is around it; one a rect or disk light stands on is left to that light, so it lights
+nothing twice, and hides nothing. One whose light the picture does not hold sends none and hides nothing. The slices turn by a fixed 8x8 pattern of the
 pixel's place on the picture, never by the frame, so a still scene bounces the same light every
 frame, and the next two passes average each 8x8 block of pixels that lie on one surface, so the
 pattern does not show. No point sends light past `BRIGHTEST_BOUNCED`: what is brighter in a picture
@@ -158,6 +159,7 @@ _BOUNCE_VIEW_SLANG = f"""
 {SURFACE_ALPHA_SLANG}
 // The most light a point of a surface with `surface_alpha` among the normals sends.
 float brightest_sent(float surface_alpha) {{
+    if (is_lit_for(surface_alpha)) return 0.0;
     return min(glows(surface_alpha) ? origin.w * {BRIGHTEST_GLOW / BRIGHTEST_BOUNCED!r} : origin.w, {HDR_BRIGHTEST!r});
 }}
 
@@ -340,6 +342,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                 float nearness_there = {BOUNCE_NEARNESS_BINDING}.Load(int3(int2(at), 0)).r;
                 if (nearness_there <= 0.0) continue;
                 float4 normal_and_roughness = {BOUNCE_NORMALS_BINDING}.Load(int3(int2(at), 0));
+                if (is_lit_for(normal_and_roughness.w)) continue;
                 float depth_there = depth_of(nearness_there);
                 float3 met = point_at(at, depth_there);
                 float3 towards = met - p;
