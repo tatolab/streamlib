@@ -135,7 +135,7 @@ def crossings(cases: "list[tuple[float, float, float]]", scratch: Path) -> "list
 def test_the_glass_fragment_compiles_tinted_by_the_surface_s_base_color(shape, tmp_path: Path):
     fragment = preview_surface_fragment(generated_preview_surface_shader(shape, True), BINDINGS, True)
 
-    base_color = "diffuseColor_texture_rgb_cm_out" if shape else "usd_preview_surface_diffuseColor"
+    base_color = "diffuseColor_biased_out" if shape else "usd_preview_surface_diffuseColor"
     assert f"saturate(preview_surface_out.transparency), {base_color} * surface_tint, usd_preview_surface_ior);" in fragment
     slangc = shutil.which("slangc")
     if slangc is None:

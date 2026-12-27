@@ -22,6 +22,9 @@ use tatolab_module_sdk::{
 mod encode_session_the_gpu_outlasted;
 pub mod encoded_video_group_entry_gate;
 pub mod encoded_video_publication;
+mod frame_size_the_encoder_was_refused;
+#[cfg(test)]
+mod frame_size_the_encoder_was_refused_tests;
 pub mod image_frame_on_the_video_port;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod texture_imported_onto_the_encode_device;
