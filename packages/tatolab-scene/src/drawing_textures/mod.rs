@@ -328,8 +328,6 @@ fn flag(on: bool) -> f32 {
     f32::from(u8::from(on))
 }
 
-/// The transform a mesh's normals take under `world`: the inverse transpose of its rotation
-/// and scale, as rows, so a normal `n` lands at `n * N` as a point does.
 /// The texels a mesh record opens with: the rows of `world`, then the rows of its normal
 /// transform, each with what `after_the_normal_rows` sets after its three numbers.
 fn transform_texels(world: &Mat4d, after_the_normal_rows: [f32; 3]) -> [Texel; TRANSFORM_TEXELS] {
@@ -346,8 +344,10 @@ fn transform_texels(world: &Mat4d, after_the_normal_rows: [f32; 3]) -> [Texel; T
 /// How many texels of a mesh record `transform_texels` writes.
 const TRANSFORM_TEXELS: usize = 7;
 
+/// The transform a mesh's normals take under `world`: the inverse transpose of its rotation
+/// and scale, as rows, so a normal `n` lands at `n * N` as a point does.
 fn normal_transform(world: &Mat4d) -> [[f64; 3]; 3] {
-    let inverse = world.inverse().unwrap_or(Mat4d::IDENTITY);
+    let inverse = world.inverse_above(0.0).unwrap_or(Mat4d::IDENTITY);
     // Row `r` of the transpose of the inverse is column `r` of the inverse.
     std::array::from_fn(|row| std::array::from_fn(|column| inverse[(column, row)]))
 }
