@@ -149,7 +149,6 @@ REFLECTIONS_TRACE_FRAGMENT_SLANG = f"""
 
 static const uint MOST_STEPS = {MOST_MARCH_STEPS}u;
 static const uint HALVINGS = {CLOSING_IN_HALVINGS}u;
-static const float FADING_FROM = {ROUGHNESS_FADING_FROM};
 static const float FADED_BY = {ROUGHNESS_FADED_BY};
 static const float WIDEST_BLUR = {WIDEST_BLUR_PIXELS};
 static const uint BLUR_TAPS = {BLUR_TAP_COUNT}u;
@@ -333,8 +332,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     if (met_before.w <= 1e-6) return float4(0.0, 0.0, 0.0, 0.0);
     float2 uv_before = met_before.xy / met_before.w * 0.5 + 0.5;
     float share = fade_at_the_edge(uv_before) * fade_at_the_edge(hit / picture_size) * facing_away
-                * (1.0 - smoothstep(0.75, 1.0, behind_at * length_followed / farthest_reflected))
-                * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
+                * (1.0 - smoothstep(0.75, 1.0, behind_at * length_followed / farthest_reflected));
     if (share <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
     // The ray's share of the lobe's cone, which widens over the ray's length as wide as GGX's
     // alpha makes it, split between the rays the pixel's reflection averages.
@@ -427,6 +425,12 @@ float4 scene_reflection_reaching(float4 position, float depth) {{
     float traced_depth = 1.0 / (traced_for * (1.0 / view.near - 1.0 / view.far) + 1.0 / view.far);
     if (abs(traced_depth - depth) > 0.02 * depth + 1e-3) return float4(0.0, 0.0, 0.0, 0.0);
     return {SCENE_REFLECTIONS_BINDING}.Load(at);
+}}
+
+// How much of what was traced one of the surface's reflections shows, by its own `roughness`: a
+// smooth coat shows the scene and the rough surface below it the dome.
+float share_shown_by(float roughness) {{
+    return 1.0 - smoothstep({ROUGHNESS_FADING_FROM}, {ROUGHNESS_FADED_BY}, roughness);
 }}
 """
 

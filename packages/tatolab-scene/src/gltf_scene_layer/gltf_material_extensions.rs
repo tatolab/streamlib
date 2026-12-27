@@ -135,6 +135,11 @@ fn read_the_specular_reflection<'image>(
     inputs: &mut Vec<String>,
     textures: &mut Vec<TextureRead<'image>>,
 ) -> Result<(), String> {
+    // What bends no light reflects none, but `gltf_pbr` would still give it a bright rim.
+    if material.ior() == Some(1.0) {
+        inputs.push("float inputs:specularFactor = 0".to_owned());
+        return Ok(());
+    }
     let Some(specular) = material.specular() else {
         return Ok(());
     };

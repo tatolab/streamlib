@@ -713,7 +713,8 @@ Drawn main(VertexToFragment fragment) {
 )
 
 SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + """
-// The roughness the reflections read a surface's reflection by, as the color pass shades it:
+// The roughness the reflections read a surface's reflection by, as the color pass shades it, or its
+// clear coat's where that is smoother:
 // -1 less it for a glowing surface, whose light the bounce takes for a lamp's, and 1 for a camera
 // card, whose video reflects nothing.
 float reflected_roughness(VertexToFragment fragment) {
@@ -723,6 +724,8 @@ float reflected_roughness(VertexToFragment fragment) {
     float2 st = fragment.texture_coordinates;
     float3 glow = material_input(input_texel(record, 4), st).rgb;
     float roughness = saturate(material_input(input_texel(record, 3), st).x);
+    float4 coat = texel_of(records, record);
+    if (coat.z > 0.5) roughness = min(roughness, saturate(coat.w));
     return max(glow.r, max(glow.g, glow.b)) > 0.0 ? -1.0 - roughness : roughness;
 }
 

@@ -198,6 +198,14 @@ def test_glass_that_states_no_volume_bends_light_only_where_its_shape_is_closed(
     assert bubble == 0.0, "a thickness the file states is kept"
 
 
+def test_a_surface_that_bends_no_light_reflects_none(tmp_path: Path):
+    air = {"KHR_materials_ior": {"ior": 1.0}, "KHR_materials_specular": {"specularTexture": {"index": 0}}}
+    path = a_gltf_file(tmp_path, {"Air": {"extensions": air}})
+    [row] = _native.SceneStage(str(path), "", str(tmp_path / "scratch")).drawing_textures().preview_surface_materials
+
+    assert drawn_with(row)["ior"] == (1.0,) and drawn_with(row)["specular"] == (0.0,)
+
+
 def test_what_transmits_light_is_glass_and_what_blends_by_its_alpha_is_not(rows):
     sheet, volume, blended, cut = (rows[name] for name in ("Sheet", "Volume", "Blended", "Cut"))
 
