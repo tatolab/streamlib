@@ -130,6 +130,7 @@ def assert_every_window_matches_the_contract(readings):
         assert reading["shape"] == [1, CONTRACT_WINDOW_SIZE]
 
 
+@pytest.mark.opens_a_default_audio_device(reason="the default microphone")
 def test_a_helper_placed_consumer_reads_exact_windows_at_the_rate_it_declared(
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):
@@ -160,6 +161,7 @@ def test_a_helper_placed_consumer_reads_exact_windows_at_the_rate_it_declared(
     )
 
 
+@pytest.mark.opens_a_default_audio_device(reason="the default microphone")
 def test_a_hop_below_the_window_rolls_at_the_hops_cadence_not_the_windows(
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
 ):

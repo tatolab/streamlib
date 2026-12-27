@@ -55,6 +55,19 @@ impl PlacedRecord {
 }
 
 impl DrawingTextures {
+    /// The middle of the box of each mesh the bounds take in, in the stage's space, and half the
+    /// box's diagonal.
+    pub fn mesh_spheres(&self) -> impl Iterator<Item = [f32; 4]> {
+        (self.placed_records.iter())
+            .map(PlacedRecord::framed_bounds)
+            .filter(|placed| !placed.is_empty())
+            .map(|placed| {
+                let middle: [f64; 3] = placed.midpoint().into();
+                let [x, y, z] = middle.map(|along| along as f32);
+                [x, y, z, (placed.size().length() / 2.0) as f32]
+            })
+    }
+
     /// This drawing with each mesh `worlds` names, by its prim path, at its world transform
     /// there: its records' transforms, the bounds and the see-through middles as a drawing of
     /// the stage lays them out. `None` where a record of one of those meshes does not move
