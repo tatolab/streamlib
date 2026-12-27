@@ -26,6 +26,8 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 # The named pipe channel every Tatolab process speaks over; it links no engine.
 streamlib-runtime-client-contract = { path = "../../../runtime/streamlib-runtime-client-contract" }
+# Opens a handle in the process at the other end of a pipe; it links no engine either.
+streamlib-surface-client = { path = "../../../runtime/streamlib-surface-client" }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",

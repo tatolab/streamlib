@@ -7,11 +7,13 @@
 //! Windows named pipe. Every message is a little-endian `u32` byte length, then
 //! that many bytes of one msgpack-encoded message. A descriptor a message
 //! carries over a Unix socket rides as `SCM_RIGHTS` on the write that sends the
-//! message's first byte; over a named pipe no message carries one. The node's
-//! first message is [`TabProtocolMessageFromNode::OpenTab`]; a host that speaks
+//! message's first byte; a named pipe carries none, so the host opens a handle
+//! in the node's process and the message names its value there. The node's first
+//! message is [`TabProtocolMessageFromNode::OpenTab`]; a host that speaks
 //! another [`TAB_PROTOCOL_VERSION`] refuses it by name.
 
 mod browser_host_tab_frame_slots;
+mod d3d11_texture_opened_in_the_node;
 #[cfg(target_os = "macos")]
 mod painted_iosurface_mach_channel;
 mod shared_memory_of_the_frame_slots;
@@ -21,6 +23,7 @@ mod tab_protocol_socket;
 pub use browser_host_tab_frame_slots::{
     BrowserHostTabFrameSlots, FRAME_SLOT_BYTES_PER_PIXEL, frame_slot_byte_size,
 };
+pub use d3d11_texture_opened_in_the_node::D3D11TextureOpenedInTheNode;
 #[cfg(target_os = "macos")]
 pub use painted_iosurface_mach_channel::{
     PaintedIOSurfaceReceiverOfTheNode, PaintedIOSurfaceSenderOfTheBrowserHost,
@@ -43,7 +46,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// The protocol version this build speaks; a peer speaking another is refused.
-pub const TAB_PROTOCOL_VERSION: u32 = 6;
+pub const TAB_PROTOCOL_VERSION: u32 = 7;
 
 /// The shared service name a node leases the browser host by.
 pub const BROWSER_HOST_SHARED_NATIVE_SERVICE_NAME: &str = "browser-host";
@@ -97,8 +100,8 @@ pub struct BrowserHostTabRequest {
     /// How many painted frames the host may hand the node before it is
     /// given one back.
     pub frame_slot_count: u32,
-    /// Paint into GPU textures handed over as DMA-BUFs on Linux or IOSurfaces
-    /// on macOS, each answered with
+    /// Paint into GPU textures handed over as DMA-BUFs on Linux, IOSurfaces on
+    /// macOS or shared Direct3D 11 textures on Windows, each answered with
     /// [`TabProtocolMessageFromNode::PaintedTextureCopied`], rather than into
     /// the frame slots.
     pub paint_into_shared_textures: bool,
@@ -193,11 +196,12 @@ pub enum TabProtocolMessageFromBrowserHost {
         row_stride_bytes: u32,
     },
     /// The page painted into a GPU texture: on Linux one DMA-BUF descriptor
-    /// per plane rides on the message, and on macOS the IOSurface crossed
-    /// first on the request's Mach port with no plane listed here. The page
-    /// paints into it again only once the node answers
-    /// [`TabProtocolMessageFromNode::PaintedTextureCopied`] or the host stops
-    /// waiting.
+    /// per plane rides on the message, on macOS the IOSurface crossed first on
+    /// the request's Mach port, and on Windows the message names the shared
+    /// Direct3D 11 texture the host copied the paint into; neither of the two
+    /// lists a plane here. The texture is painted into again only once the node
+    /// answers [`TabProtocolMessageFromNode::PaintedTextureCopied`] or, but for
+    /// Windows, the host stops waiting.
     TexturePainted {
         painted_texture_number: u64,
         width: u32,
@@ -208,6 +212,9 @@ pub enum TabProtocolMessageFromBrowserHost {
         plane_offsets_bytes: Vec<u64>,
         plane_strides_bytes: Vec<u64>,
         drm_format_modifier: u64,
+        /// Windows only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        d3d11_texture: Option<D3D11TextureOpenedInTheNode>,
     },
     /// The page opened an audio stream.
     AudioStreamStarted { sample_rate: u32, channels: u32 },
@@ -481,6 +488,21 @@ mod tests {
                 plane_offsets_bytes: vec![0],
                 plane_strides_bytes: vec![7680],
                 drm_format_modifier: 0,
+                d3d11_texture: None,
+            },
+            TabProtocolMessageFromBrowserHost::TexturePainted {
+                painted_texture_number: 8,
+                width: 1920,
+                height: 1080,
+                pixel_format: "bgra32".to_string(),
+                allocation_byte_size: 0,
+                plane_offsets_bytes: Vec::new(),
+                plane_strides_bytes: Vec::new(),
+                drm_format_modifier: 0,
+                d3d11_texture: Some(D3D11TextureOpenedInTheNode {
+                    shared_texture_number: 2,
+                    handle_value_in_the_node: 0x2a4,
+                }),
             },
             TabProtocolMessageFromBrowserHost::AudioStreamStarted {
                 sample_rate: 48_000,
@@ -546,6 +568,7 @@ mod tests {
             plane_offsets_bytes: vec![0, 16],
             plane_strides_bytes: vec![8, 8],
             drm_format_modifier: 0,
+            d3d11_texture: None,
         };
         assert_eq!(painted_two_plane_texture.attached_descriptor_count(), 2);
     }
@@ -693,8 +716,8 @@ mod tests {
 
     #[test]
     fn a_version_mismatch_names_both_versions() {
-        let refusal = refusal_of_another_tab_protocol_version(7);
+        let refusal = refusal_of_another_tab_protocol_version(8);
         assert!(refusal.contains(&format!("protocol {TAB_PROTOCOL_VERSION}")));
-        assert!(refusal.contains("speaks 7"));
+        assert!(refusal.contains("speaks 8"));
     }
 }

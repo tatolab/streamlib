@@ -627,12 +627,10 @@ fn assert_every_inherited_python_variable_is_kept_from_a_project_interpreter() {
         }
     }
 
-    #[cfg(unix)]
     assert_a_started_child_sees_no_python_variable_but_its_python_path();
 }
 
 /// `env` stands in for the interpreter, printing what it was started with.
-#[cfg(unix)]
 fn assert_a_started_child_sees_no_python_variable_but_its_python_path() {
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
@@ -658,7 +656,8 @@ fn assert_a_started_child_sees_no_python_variable_but_its_python_path() {
     assert_eq!(
         python_variables_the_child_saw,
         [format!(
-            "PYTHONPATH={LEND_DIRECTORY_FOR_TEST}:{}",
+            "PYTHONPATH={LEND_DIRECTORY_FOR_TEST}{}{}",
+            if cfg!(windows) { ";" } else { ":" },
             project_directory.path().display()
         )],
         "{environment_the_child_saw}"

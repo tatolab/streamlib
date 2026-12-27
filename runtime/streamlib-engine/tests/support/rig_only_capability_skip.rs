@@ -26,11 +26,14 @@ pub(crate) enum RigOnlyCapability {
     TimelineSemaphoreExport,
     /// A queue that computes beside the graphics queue.
     AsyncComputeQueue,
+    /// Memory of the GPU another process or graphics API opens, which lavapipe
+    /// shares on Linux and not on Windows.
+    MemoryExport,
 }
 
 impl RigOnlyCapability {
     /// Every capability, in the order the closed list states them.
-    pub(crate) const EVERY_RIG_ONLY_CAPABILITY: [RigOnlyCapability; 7] = [
+    pub(crate) const EVERY_RIG_ONLY_CAPABILITY: [RigOnlyCapability; 8] = [
         RigOnlyCapability::VulkanVideo,
         RigOnlyCapability::DmaBufModifiers,
         RigOnlyCapability::Cuda,
@@ -38,6 +41,7 @@ impl RigOnlyCapability {
         RigOnlyCapability::AudioDevice,
         RigOnlyCapability::TimelineSemaphoreExport,
         RigOnlyCapability::AsyncComputeQueue,
+        RigOnlyCapability::MemoryExport,
     ];
 
     /// The closed-list reason, spelled as `rig_only_capability(reason=…)` spells it.
@@ -50,6 +54,7 @@ impl RigOnlyCapability {
             RigOnlyCapability::AudioDevice => "an audio device",
             RigOnlyCapability::TimelineSemaphoreExport => "timeline semaphore export",
             RigOnlyCapability::AsyncComputeQueue => "an async compute queue",
+            RigOnlyCapability::MemoryExport => "memory export",
         }
     }
 }

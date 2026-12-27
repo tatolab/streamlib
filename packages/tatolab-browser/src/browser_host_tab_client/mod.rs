@@ -9,21 +9,19 @@
 //! none. When the host ends, the runtime starts it again and the tab is
 //! opened again in the new one.
 
-#[cfg(target_os = "linux")]
-use std::fs::File;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "macos")]
+use tatolab_browser_tab_protocol::PaintedIOSurfaceReceiverOfTheNode;
 use tatolab_browser_tab_protocol::{
     BROWSER_HOST_SHARED_NATIVE_SERVICE_NAME, BrowserHostTabFrameSlots, BrowserHostTabLogLevel,
     BrowserHostTabRequest, PageInputTrack, PageInputTrackKind, TAB_PROTOCOL_VERSION,
     TabProtocolMessageFromBrowserHost, TabProtocolMessageFromNode, TabProtocolMessageReader,
     TabProtocolMessageWriter, TabProtocolSocketFailure, connect_to_the_browser_host,
 };
-#[cfg(target_os = "macos")]
-use tatolab_browser_tab_protocol::{PaintedIOSurfaceReceiverOfTheNode, RetainedPaintedIOSurface};
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostChannelsBlock, ModuleHostHostMemoryPixels,
     ModuleHostHostMemoryPixelsToFill, ModuleHostInputPort, ModuleHostLogLevel,
@@ -40,13 +38,13 @@ use crate::page_data_messages::{
 };
 use crate::page_input_messages::{PageInputAudioBlock, PageInputVideoFrameExtent};
 use crate::painted_page_image_frame::image_frame_payload_descriptor_of_a_painted_page;
-#[cfg(unix)]
 use crate::painted_textures_adopted_by_the_node::{
     PaintedTextureHandedOver, PaintedTexturesAdoptedByTheNode,
 };
 
-#[cfg(unix)]
 mod painted_texture_publishing;
+
+use painted_texture_publishing::PaintedTextureKeptAliveBy;
 
 /// The `tracing` target this module's records carry.
 const BROWSER_LOG_TARGET: &str = "tatolab_browser";
@@ -84,13 +82,6 @@ const PAINTS_BETWEEN_REPORTS: u64 = 600;
 /// How long a tab asked to paint into textures has to hand the first one
 /// over before it opens again painting into frame slots.
 const FIRST_PAINTED_TEXTURE_BUDGET: Duration = Duration::from_secs(10);
-
-/// What a painted texture the node adopted is kept alive by: the DMA-BUF it
-/// was handed over as on Linux, the IOSurface on macOS.
-#[cfg(target_os = "linux")]
-type PaintedTextureKeptAliveBy = File;
-#[cfg(target_os = "macos")]
-type PaintedTextureKeptAliveBy = RetainedPaintedIOSurface;
 
 /// Why a connection to the host stopped being served.
 enum BrowserHostConnectionEnd {
@@ -201,14 +192,12 @@ struct BrowserHostTabOfOneNode {
 struct OpenBrowserHostTabConnection {
     reader: TabProtocolMessageReader,
     frame_slots: BrowserHostTabFrameSlots,
-    #[cfg(unix)]
     painted_textures_adopted:
         PaintedTexturesAdoptedByTheNode<ModuleHostSurface, PaintedTextureKeptAliveBy>,
     /// The Mach port painted IOSurfaces cross on, for a tab asked to paint
     /// into textures.
     #[cfg(target_os = "macos")]
     painted_iosurface_receiver: Option<PaintedIOSurfaceReceiverOfTheNode>,
-    #[cfg(unix)]
     painted_texture_copies_failed_in_a_row: u32,
     /// When the first painted texture is due, until one arrives; `None` for a
     /// tab painting into frame slots.
@@ -384,11 +373,9 @@ impl BrowserHostTabOfOneNode {
         Ok(OpenBrowserHostTabConnection {
             reader,
             frame_slots,
-            #[cfg(unix)]
             painted_textures_adopted: PaintedTexturesAdoptedByTheNode::default(),
             #[cfg(target_os = "macos")]
             painted_iosurface_receiver: painted_iosurface_receiver.map(|(_, receiver)| receiver),
-            #[cfg(unix)]
             painted_texture_copies_failed_in_a_row: 0,
             first_painted_texture_deadline: opened_painting_into_textures
                 .then(|| Instant::now() + FIRST_PAINTED_TEXTURE_BUDGET),
@@ -447,14 +434,6 @@ impl BrowserHostTabOfOneNode {
                 }
             };
             match message {
-                #[cfg(windows)]
-                TabProtocolMessageFromBrowserHost::TexturePainted { .. } => {
-                    return BrowserHostConnectionEnd::PaintedTextureRefused(
-                        "the browser host painted a texture, which no node takes on Windows"
-                            .to_string(),
-                    );
-                }
-                #[cfg(unix)]
                 TabProtocolMessageFromBrowserHost::TexturePainted {
                     painted_texture_number,
                     width,
@@ -464,7 +443,16 @@ impl BrowserHostTabOfOneNode {
                     plane_offsets_bytes,
                     plane_strides_bytes,
                     drm_format_modifier,
+                    #[cfg(windows)]
+                    d3d11_texture,
+                    ..
                 } => {
+                    #[cfg(windows)]
+                    let Some(d3d11_texture) = d3d11_texture else {
+                        return BrowserHostConnectionEnd::PaintedTextureRefused(
+                            "the browser host named no texture it painted".to_string(),
+                        );
+                    };
                     connection.first_painted_texture_deadline = None;
                     let published = self.publish_the_painted_texture(
                         connection,
@@ -478,6 +466,12 @@ impl BrowserHostTabOfOneNode {
                             plane_offsets_bytes,
                             plane_strides_bytes,
                             drm_format_modifier,
+                            #[cfg(windows)]
+                            shared_texture_number: d3d11_texture.shared_texture_number,
+                            // SAFETY: the host this node connected to sent the message, whose
+                            // handle is taken here alone.
+                            #[cfg(windows)]
+                            shared_texture_handle: unsafe { d3d11_texture.into_the_handle() },
                         },
                     );
                     connection.reader.discard_attached_descriptors();
@@ -766,6 +760,8 @@ impl BrowserHostTabOfOneNode {
     fn keep_the_tab_open(&self, mut connection: OpenBrowserHostTabConnection) {
         loop {
             let connection_end = self.serve_the_connection(&mut connection);
+            #[cfg(windows)]
+            connection.reader.close_the_handles_of_unread_messages();
             self.end_the_connection();
             if self.closing.load(Ordering::Acquire) || self.node_failed.load(Ordering::Acquire) {
                 return;
@@ -927,7 +923,7 @@ impl BrowserPageRendering {
             transparent_background: config.transparent_background,
             audio_sample_rate: config.audio_sample_rate,
             frame_slot_count: BROWSER_HOST_TAB_FRAME_SLOT_COUNT,
-            paint_into_shared_textures: cfg!(unix),
+            paint_into_shared_textures: true,
             painted_iosurface_mach_service_name: None,
             page_input_tracks: ports
                 .page_input_ports
@@ -951,7 +947,7 @@ impl BrowserPageRendering {
             writer_to_the_browser_host: Mutex::new(None),
             audio_stream: Mutex::new(None),
             first_frame_refusal_logged: AtomicBool::new(false),
-            paints_into_painted_textures: AtomicBool::new(cfg!(unix)),
+            paints_into_painted_textures: AtomicBool::new(true),
             node_failed: AtomicBool::new(false),
             closing: AtomicBool::new(false),
         });

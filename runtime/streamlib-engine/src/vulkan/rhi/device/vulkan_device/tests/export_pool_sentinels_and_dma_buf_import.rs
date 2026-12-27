@@ -52,6 +52,9 @@ fn every_export_pool_the_device_created_keeps_a_tiny_sentinel_for_its_life() {
     if device.opaque_handle_image_pool().is_some() {
         expected_labels.push("opaque_handle_image");
     }
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
+        return;
+    }
     if expected_labels.is_empty() {
         println!("Skipping — no export pools on this driver, so no sentinels expected");
         return;
@@ -126,6 +129,9 @@ fn an_export_pool_sentinel_dropped_before_the_device_frees_its_pool_allocation()
         Some(d) => d,
         None => return,
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export_by(&device) {
+        return;
+    }
     let Some(pinned_pool) = device.opaque_handle_buffer_pool_pinned_to_one_memory_type() else {
         println!("Skipping — no OPAQUE_FD buffer pool on this driver");
         return;
