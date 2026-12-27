@@ -14,6 +14,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from platform_the_suite_runs_on import (
+    RUNS_ON_WINDOWS,
+    VENV_INTERPRETER_RELATIVE_TO_THE_VENV,
+    link_directory,
+    link_file,
+)
 from project_clock_of_a_suite_comp import project_clock_of
 from runtime_unit_under_test import (
     PROJECT_ON_RUNTIME_SUITE_DIRECTORY,
@@ -264,7 +270,8 @@ def write_a_graph_document(
 def link_every_suite_directory_entry_into(project_directory: Path) -> None:
     for suite_entry in sorted(PROJECT_ON_RUNTIME_SUITE_DIRECTORY.iterdir()):
         if suite_entry.name not in SUITE_DIRECTORY_ENTRIES_A_WRITTEN_PROJECT_LINKS_NONE_OF:
-            (project_directory / suite_entry.name).symlink_to(suite_entry)
+            link = link_directory if suite_entry.is_dir() else link_file
+            link(project_directory / suite_entry.name, suite_entry)
 
 
 def write_a_one_comp_project_of_a_suite_comp_function(
@@ -303,7 +310,7 @@ def write_a_one_comp_project_of_a_suite_comp_function(
             f"one-comp project links"
         )
     project_directory.mkdir(parents=True)
-    (project_directory / ".venv").symlink_to(SUITE_VENV_PREFIX, target_is_directory=True)
+    link_directory(project_directory / ".venv", SUITE_VENV_PREFIX)
     link_every_suite_directory_entry_into(project_directory)
     write_the_project_file_unless_there(
         project_directory, qualified_name, project_clock_of(project_function)
@@ -427,8 +434,13 @@ def write_a_hand_written_graph_project(
     else:
         project_directory = reported_project_directory
         project_directory.mkdir(parents=True, exist_ok=True)
-    venv_interpreter = project_directory / ".venv" / "bin" / "python"
-    if not venv_interpreter.exists():
+    venv_interpreter = project_directory / ".venv" / VENV_INTERPRETER_RELATIVE_TO_THE_VENV
+    if not venv_interpreter.exists() and RUNS_ON_WINDOWS:
+        assert node_interpreter == SUITE_VENV_INTERPRETER, (
+            "a script cannot stand in for `python.exe`, so a project runs in the suite venv alone"
+        )
+        link_directory(project_directory / ".venv", SUITE_VENV_PREFIX)
+    elif not venv_interpreter.exists():
         venv_interpreter.parent.mkdir(parents=True)
         # The runtime takes a `.venv` holding none for one half removed.
         (project_directory / ".venv" / "pyvenv.cfg").touch()
@@ -458,7 +470,7 @@ def write_the_graph_documents_the_comp_py_compiles_to(project_directory: Path) -
         [str(SUITE_VENV_INTERPRETER), *PROJECT_PY_COMPILE_INVOCATION],
         cwd=project_directory,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=PROJECT_PY_COMPILE_TIMEOUT_SECONDS,
         check=False,
     )

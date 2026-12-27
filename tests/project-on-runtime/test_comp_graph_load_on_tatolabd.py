@@ -7,7 +7,6 @@ from __future__ import annotations
 import errno
 import inspect
 import os
-import signal
 import sys
 import time
 from collections.abc import Callable
@@ -534,7 +533,7 @@ def test_a_ctrl_c_during_a_loads_describe_ends_tatolabd_at_once(
         f"the load never reached the describe:\n{tatolabd.recent_stderr()}"
     )
     interrupted_at = time.monotonic()
-    tatolabd.send_signal(signal.SIGINT)
+    tatolabd.interrupt()
     exit_status = tatolabd.await_exit(timeout=15)
     interrupt_honored_within_seconds = time.monotonic() - interrupted_at
 
