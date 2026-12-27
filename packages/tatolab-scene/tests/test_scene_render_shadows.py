@@ -6,6 +6,7 @@ each drawing it takes up, and lights each surface by how much of each light reac
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from pathlib import Path
 from types import SimpleNamespace
@@ -143,12 +144,13 @@ def test_a_drawing_measures_its_lights_at_the_meshes_its_bounds_take_in(tmp_path
     assert meshes_measured_at(textures).tolist() == [[0.0, 0.0, 0.0, pytest.approx(math.sqrt(2.0))]]
 
 
-def test_a_panel_sees_the_whole_half_it_shines_into_while_the_atlas_has_the_tiles():
-    panel = a_light(0, RECT, 1.0)
+@pytest.mark.parametrize("facing", [(0.0, -1.0, 0.0), (0.0, 0.0, 2.0), (0.6, -0.5, 0.4), (-0.2, 0.9, 0.7)])
+def test_a_panel_sees_the_whole_half_it_shines_into_while_the_atlas_has_the_tiles(facing: "tuple[float, ...]"):
+    panel = dataclasses.replace(a_light(0, RECT, 1.0), facing=numpy.array(facing))
     tiles = tiles_of(panel, (numpy.zeros(3), 1.0), VIEWS_OF_A_HALF)
 
-    for way in numpy.random.default_rng(7).normal(size=(200, 3)):
-        point = (way[0], -abs(way[1]), way[2])
+    for point in numpy.random.default_rng(7).normal(size=(400, 3)):
+        point = point * (1.0 if point @ panel.facing > 0.0 else -1.0)
         # The view the color pass picks, by the first view's rows.
         x, y, _, ahead = numpy.array(tiles[0][:4]) @ numpy.array([*point, 1.0])
         if ahead * FOCAL_OF_A_CUBE_FACE >= max(abs(x), abs(y)):
@@ -157,7 +159,7 @@ def test_a_panel_sees_the_whole_half_it_shines_into_while_the_atlas_has_the_tile
             view = 1 if x > 0.0 else 2
         else:
             view = 3 if y > 0.0 else 4
-        assert numpy.abs(projected(tiles[view], point)[:2]).max() < 1.0, "it lies inside that view"
+        assert numpy.abs(projected(tiles[view], point)[:2]).max() <= FOCAL_OF_A_CUBE_FACE + 1e-9, "inside its face"
 
     bulb = a_light(1, SPHERE, 1.0)
     assert views_of_each([bulb, panel, panel], 4) == [6, VIEWS_OF_A_HALF, 1]

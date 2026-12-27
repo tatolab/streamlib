@@ -306,11 +306,16 @@ def perspective_tile(
     forward: "numpy.ndarray",
     field_of_view_degrees: float,
     bounds: "tuple[numpy.ndarray, float]",
+    right: "numpy.ndarray | None" = None,
 ) -> "list[list[float]]":
     """The texels of a view from `position` along `forward`, `field_of_view_degrees` wide and
-    reaching over the sphere `bounds`, its center and radius."""
+    reaching over the sphere `bounds`, its center and radius. Its tile's sides lie along `right`,
+    square to `forward`, where it is given."""
     forward = forward / numpy.linalg.norm(forward)
-    right, up = _axes_facing(forward)
+    if right is None:
+        right, up = _axes_facing(forward)
+    else:
+        up = numpy.cross(right, forward)
     focal = 1.0 / math.tan(math.radians(field_of_view_degrees) / 2.0)
     center, radius = bounds
     # The bounds' depths along the view, which a point off its axis lies nearer at than its
@@ -365,10 +370,11 @@ def tiles_of(light: ShadowedLight, bounds: "tuple[numpy.ndarray, float]", views:
     if views == VIEWS_OF_A_HALF:
         forward = light.facing / numpy.linalg.norm(light.facing)
         right, up = _axes_facing(forward)
-        # In the order the color pass picks them by.
+        # In the order the color pass picks them by, each turned as the cube is, whose faces they
+        # are: a tile turned otherwise misses its face's corners.
         return [
-            perspective_tile(light.position, way, CUBE_FACE_FIELD_OF_VIEW_DEGREES, bounds)
-            for way in (forward, right, -right, up, -up)
+            perspective_tile(light.position, way, CUBE_FACE_FIELD_OF_VIEW_DEGREES, bounds, across)
+            for way, across in ((forward, right), (right, up), (-right, up), (up, right), (-up, right))
         ]
     if views == 6:
         return [perspective_tile(light.position, face, CUBE_FACE_FIELD_OF_VIEW_DEGREES, bounds) for face in CUBE_FACES]
