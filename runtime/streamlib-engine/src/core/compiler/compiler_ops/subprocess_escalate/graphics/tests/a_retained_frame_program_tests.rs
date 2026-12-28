@@ -205,7 +205,7 @@ fn arena_values_reach_the_draw() {
         .find(|slot| slot.kind == EscalateResponseFrameProgramSlotKind::DrawCounts)
         .expect("the draw takes its counts per frame")
         .clone();
-    assert_eq!(counts_slot.size, 28);
+    assert_eq!(counts_slot.size, 36);
     let with_the_vertex_count = |delta: &mut crate::iceoryx2::FrameProgramDelta,
                                  vertex_count: u32| {
         let offset = counts_slot.offset as usize;

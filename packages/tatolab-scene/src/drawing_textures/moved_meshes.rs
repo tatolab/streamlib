@@ -12,6 +12,18 @@ use openusd::gf::{Mat4d, Range3d, Vec3d};
 use super::{DrawingTextures, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels};
 use crate::scene_drawing::is_at_or_under;
 
+/// Where a draw of the scene shows a mesh record's grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShownWhere {
+    /// Nowhere outside the box its corners fill, reached beyond by its heights.
+    InItsBox,
+    /// Where its shader places it: a mesh a skin or blend shapes move, a card, a background, a
+    /// face or a head occluder.
+    Anywhere,
+    /// Nowhere: an instanced object's mesh, which the draws of its copies show.
+    Nowhere,
+}
+
 /// Where one mesh record's grid stands, as a drawing places it again when its mesh moves.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlacedRecord {
@@ -30,6 +42,8 @@ pub struct PlacedRecord {
     /// false for a camera card, a background, a face, an instanced object's mesh or a skinned
     /// mesh, which a drawing of the stage places.
     pub moves_with_its_prim: bool,
+    /// Where a draw of the scene shows it.
+    pub shown: ShownWhere,
     /// Its index among the see-through meshes, for one drawn see-through.
     pub see_through: Option<usize>,
 }
@@ -60,10 +74,25 @@ impl PlacedRecord {
     pub(super) fn framed_bounds(&self) -> Range3d {
         self.placed_bounds()
             .filter(|_| self.framed)
-            .map_or(Range3d::EMPTY, |placed| {
-                let reach = Vec3d::from([self.heights_reach; 3]);
-                Range3d::new(placed.min() - reach, placed.max() + reach)
-            })
+            .map_or(Range3d::EMPTY, |placed| self.reached_beyond(placed))
+    }
+
+    /// `placed`, its placed box, as far as its heights reach beyond it.
+    fn reached_beyond(&self, placed: Range3d) -> Range3d {
+        let reach = Vec3d::from([self.heights_reach; 3]);
+        Range3d::new(placed.min() - reach, placed.max() + reach)
+    }
+
+    /// The middle of the box nothing of it is shown outside of, and half its widths; `None` for
+    /// one shown anywhere or nowhere.
+    fn box_shown_in(&self) -> Option<[f64; 6]> {
+        let placed = self
+            .placed_bounds()
+            .filter(|_| self.shown == ShownWhere::InItsBox)
+            .map(|placed| self.reached_beyond(placed))?;
+        let [x, y, z]: [f64; 3] = placed.midpoint().into();
+        let [wide, high, deep]: [f64; 3] = placed.size().into();
+        Some([x, y, z, wide / 2.0, high / 2.0, deep / 2.0])
     }
 
     /// The middle of its placed box, which orders the see-through meshes.
@@ -90,6 +119,21 @@ impl DrawingTextures {
                 (!filled.is_empty()).then_some(filled)
             })
             .collect()
+    }
+
+    /// Each mesh record's grid with corners, in the order they are laid out: its first corner,
+    /// where a draw of the scene shows it, and the middle and half the widths of the box it is
+    /// shown in, zeros for one shown anywhere or nowhere.
+    pub fn grids_shown(&self) -> impl Iterator<Item = (usize, ShownWhere, [f64; 6])> {
+        (self.vertices.grids.iter().zip(&self.placed_records))
+            .filter(|(grid, _)| !grid.corners.is_empty())
+            .map(|(grid, placed)| match placed.box_shown_in() {
+                Some(shown_in) => (grid.corners.start, ShownWhere::InItsBox, shown_in),
+                None if placed.shown == ShownWhere::Nowhere => {
+                    (grid.corners.start, ShownWhere::Nowhere, [0.0; 6])
+                }
+                None => (grid.corners.start, ShownWhere::Anywhere, [0.0; 6]),
+            })
     }
 
     /// The middle of the box of each mesh the bounds take in, in the stage's space, and half the

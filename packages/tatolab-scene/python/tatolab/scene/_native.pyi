@@ -283,6 +283,11 @@ class DrawingTextures:
     def instanced_boxes(self) -> list[tuple[tuple[float, float, float], tuple[float, float, float]] | None]:
         """The box each of `instanced` fills, as `bounds` gives one, or `None` for one of no corners."""
     @property
+    def meshes_shown(self) -> "list[bytes]":
+        """Each mesh laid out, in order, as three arrays: its first corner, a `uint32`; whether a
+        draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; and the
+        box's middle and half its widths, six `float64`."""
+    @property
     def see_through(self) -> list[tuple[int, int, tuple[float, float, float]]]:
         """Each see-through mesh's corners and where it stands, in the order they are laid out:
         `(first_corner, corner_count, (x, y, z))`, so a draw can lay them farthest first."""

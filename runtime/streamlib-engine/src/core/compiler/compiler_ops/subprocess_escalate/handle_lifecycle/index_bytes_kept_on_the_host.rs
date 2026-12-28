@@ -35,6 +35,38 @@ struct IndexBytesOfOneBuffer {
 }
 
 impl IndexBytesOfOneBuffer {
+    /// Refuse the buffer `surface_id` names where a refill left it holding
+    /// bytes the copy may not.
+    fn refuse_bytes_not_known_to_match(&self, surface_id: &str) -> Result<()> {
+        match self.span_not_known_to_match() {
+            None => Ok(()),
+            Some(span) => Err(Error::GpuError(format!(
+                "index buffer {surface_id:?} may hold indices its host copy does not, as \
+                 refills of bytes within {}..{} failed; it is drawn again once a refill of those \
+                 bytes succeeds",
+                span.start, span.end
+            ))),
+        }
+    }
+
+    /// The bytes `read` of the copy of the buffer `surface_id` names, refused
+    /// where they do not fit it.
+    fn bytes_at(&self, surface_id: &str, read: Range<u64>) -> Result<&[u8]> {
+        usize::try_from(read.start)
+            .ok()
+            .zip(usize::try_from(read.end).ok())
+            .and_then(|(start, end)| self.bytes.get(start..end))
+            .ok_or_else(|| {
+                Error::GpuError(format!(
+                    "bytes {}..{} are not inside the host copy of index buffer {surface_id:?}, \
+                     which holds {}",
+                    read.start,
+                    read.end,
+                    self.bytes.len()
+                ))
+            })
+    }
+
     /// The span of bytes the copy may not hold as the buffer does: those the
     /// refill in progress writes and those failed refills left unconfirmed.
     fn span_not_known_to_match(&self) -> Option<Range<usize>> {
@@ -163,33 +195,30 @@ impl IndexBytesKeptOnTheHost {
                 "no host copy of index buffer {surface_id:?} is kept to check its indices against"
             ))
         })?;
-        if let Some(span) = kept.span_not_known_to_match() {
-            return Err(Error::GpuError(format!(
-                "index buffer {surface_id:?} may hold indices its host copy does not, as \
-                 refills of bytes within {}..{} failed; it is drawn again once a refill of those \
-                 bytes succeeds",
-                span.start, span.end
-            )));
-        }
+        kept.refuse_bytes_not_known_to_match(surface_id)?;
         if kept.checked.is_some_and(|passed| passed.covers(&range)) {
             return Ok(());
         }
-        let bytes = usize::try_from(range.read_start)
-            .ok()
-            .zip(usize::try_from(range.read_end).ok())
-            .and_then(|(start, end)| kept.bytes.get(start..end))
-            .ok_or_else(|| {
-                Error::GpuError(format!(
-                    "bytes {}..{} are not inside the host copy of index buffer {surface_id:?}, \
-                     which holds {}",
-                    range.read_start,
-                    range.read_end,
-                    kept.bytes.len()
-                ))
-            })?;
-        check(bytes)?;
+        check(kept.bytes_at(surface_id, range.read_start..range.read_end)?)?;
         kept.checked = Some(range);
         Ok(())
+    }
+
+    /// The bytes `read` of `surface_id`'s copy, for a draw to read by. Refused
+    /// when no copy is kept, when a refill left the buffer holding bytes the
+    /// copy may not, or when they do not fit it.
+    pub(crate) fn bytes_a_draw_may_read(
+        &self,
+        surface_id: &str,
+        read: Range<u64>,
+    ) -> Result<&[u8]> {
+        let kept = self.by_surface_id.get(surface_id).ok_or_else(|| {
+            Error::GpuError(format!(
+                "no host copy of index buffer {surface_id:?} is kept to read"
+            ))
+        })?;
+        kept.refuse_bytes_not_known_to_match(surface_id)?;
+        kept.bytes_at(surface_id, read)
     }
 
     /// Drop the copy of `surface_id`, whose buffer was let go of.
