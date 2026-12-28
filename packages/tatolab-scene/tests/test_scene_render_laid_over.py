@@ -159,6 +159,9 @@ def test_a_camera_turning_among_leaves_and_panes_never_changes_the_frame_program
     assert sum(map(copies_what_is_behind, passes)) == MOST_COPIES_BEHIND_THE_GLASS
     assert len(passes) <= MOST_PLACES + MOST_COPIES_BEHIND_THE_GLASS + 1
     assert not any("index_ranges" in each.arguments for each in passes), "none follows the order the view gives"
+    assert not all(place.used for place in materials.in_the_picture._places.places), "some places draw nothing here"
+    counts = [each.arguments["draw_counts"].counts for each in passes if "draw_counts" in each.arguments]
+    assert not any("range_count" in each for each in counts), "a place that draws nothing names no range either"
 
 
 def test_every_mesh_is_drawn_once_whatever_the_order_and_the_solid_parts_take_in_them_all(tmp_path: Path):
