@@ -15,6 +15,7 @@ each trigger adds copies that keep the values they were added with until they le
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import replace
 from typing import Annotated, Any, Callable
 
@@ -40,7 +41,7 @@ from tatolab.sdk import (
 
 from .model import missing_shape, scene_with_the_object_added
 from .scene_state import AddedObject, MaterialState, ObjectCopies, SceneState
-from .spawned_copies import NANOSECONDS_PER_SECOND, SpawnedCopies
+from .spawned_copies import NANOSECONDS_PER_SECOND, Look, SpawnedCopies, ValuesOverTime
 
 #: The row an Instances node reports its live count in.
 COPIES_ROW_PATH = "/ObjectCopies"
@@ -164,14 +165,14 @@ def Instances(
     positions: InputPin[
         Annotated[
             Tensor,
-            StreamDelivery("newest"),
+            StreamDelivery("ordered"),
             Description("Where each copy is: a row of x, y and z for each, or one row for all"),
         ]
     ],
     sizes: InputPin[
         Annotated[
             Tensor,
-            StreamDelivery("newest"),
+            StreamDelivery("ordered"),
             Description(
                 "Each copy's size: one number, or one along each axis, for each copy or for all"
             ),
@@ -180,7 +181,7 @@ def Instances(
     colors: InputPin[
         Annotated[
             Tensor,
-            StreamDelivery("newest"),
+            StreamDelivery("ordered"),
             Description("What each copy's color is multiplied by: red, green and blue, for each copy or for all"),
             FormerlyNamed("colours"),
         ]
@@ -198,7 +199,9 @@ def Instances(
     spawn: InputPin[
         Annotated[
             Trigger,
-            Description("Each trigger adds a copy for each row of `positions`, or one, as the wires place it then"),
+            Description(
+                "Each trigger adds a copy for each row of `positions`, or one, as the wires place it on its tick"
+            ),
         ]
     ],
     lifetime: Input[
@@ -231,40 +234,50 @@ def Instances(
     new ones arrive; values it cannot read are said once and leave the ones before. From the
     first trigger on `spawn`, or while `lifetime` is set, the copies are those spawned."""
     newest: "SceneState | None" = None
-    held: "dict[str, numpy.ndarray | None]" = {"positions": None, "sizes": None, "colors": None}
+    held = {name: ValuesOverTime() for name in _VALUES}
     refused: "dict[str, str | None]" = {"positions": None, "sizes": None, "colors": None}
     read_shape: "tuple[str, str | None] | None" = None
     not_ready: "str | None" = None
     reported: "dict[str, Any] | None" = None
     spawned = SpawnedCopies()
+    fires: "deque[int]" = deque()
     pins = {"positions": positions, "sizes": sizes, "colors": colors}
 
     def take_up_the_values() -> None:
         for name, pin in pins.items():
-            arrived = pin.read()
-            if not isinstance(arrived, Tensor):
-                continue
-            try:
-                held[name] = values_of(arrived, _VALUES[name][0])
-                refused[name] = None
-            except ValueError as why:
-                refused[name] = f"`{name}` keeps its last values: {why}"
+            while isinstance(arrived := pin.read(), Tensor):
+                try:
+                    held[name].add(arrived.timestamp_ns, values_of(arrived, _VALUES[name][0]))
+                    refused[name] = None
+                except ValueError as why:
+                    refused[name] = f"`{name}` keeps its last values: {why}"
 
-    def copies_as_wired(count_wanted: "int | None") -> "tuple[bytes, int, str | None]":
-        positions_held = held["positions"]
-        rows = positions_held.shape[0] if positions_held is not None else 1
+    def copies_as_wired(
+        count_wanted: "int | None", values: "dict[str, numpy.ndarray | None]"
+    ) -> "tuple[bytes, int, str | None]":
+        rows = 1 if values["positions"] is None else values["positions"].shape[0]
         wanted = rows if count_wanted is None else count_wanted
-        return copies_numbers(min(wanted, MOST_COPIES), positions_held, held["sizes"], held["colors"])
+        return copies_numbers(min(wanted, MOST_COPIES), **values)
 
-    def take_up_the_triggers(now_ns: int) -> "str | None":
-        """Adds the copies the triggers waiting ask for and removes those whose time is up; hands
-        back why a trigger added fewer than it asked for."""
+    def take_up_the_triggers(look: Look) -> "str | None":
+        """Adds the copies the triggers ask for, each once the values of the tick it fired on are
+        here or that tick is over, and removes those whose time is up; hands back why a trigger
+        added fewer than it asked for."""
         short = None
-        while spawn.read() is not None:
-            numbers, _, short = copies_as_wired(None)
-            spawned.add(now_ns, numbers)
+        while (fire := spawn.read_message()) is not None:
+            fires.append(look.fired_at(fire.timestamp_ns))
+        while fires:
+            fired_at_ns, beat_ns = fires[0], look.beat_ns
+            its_tick_is_over = look.now_ns > fired_at_ns + beat_ns // 2
+            if not its_tick_is_over and any(each.is_one_tick_behind(fired_at_ns, beat_ns) for each in held.values()):
+                break
+            values = {name: each.for_a_trigger_at(fired_at_ns, beat_ns) for name, each in held.items()}
+            numbers, _, short = copies_as_wired(None, values)
+            spawned.add(fires.popleft(), numbers)
+        for each in held.values():
+            each.let_go_of_those_before(look.now_ns - look.since_the_last_ns - 2 * look.beat_ns)
         most = count.get()
-        spawned.remove(now_ns, lifetime.get(), MOST_COPIES if most is None else min(most, MOST_COPIES))
+        spawned.remove(look.now_ns, lifetime.get(), MOST_COPIES if most is None else min(most, MOST_COPIES))
         return short
 
     def each_look(ctx: RuntimeContextLimitedAccess) -> None:
@@ -273,7 +286,12 @@ def Instances(
         if isinstance(arrived, SceneState):
             newest = arrived
         take_up_the_values()
-        short = take_up_the_triggers(ctx.time if ctx.tick is None else ctx.tick.time_ns)
+        tick = ctx.tick
+        short = take_up_the_triggers(
+            Look(ctx.time)
+            if tick is None
+            else Look(tick.time_ns, tick.dt_ns // (tick.ticks_skipped + 1), tick.dt_ns)
+        )
         spawning = spawned.last_spawned_at_ns is not None or lifetime.get() is not None
         why = next((reason for reason in refused.values() if reason is not None), None)
         added: "AddedObject | None" = None
@@ -294,7 +312,9 @@ def Instances(
                     if spawning:
                         copies = spawned.as_the_copies_of(ctx.node_name)
                     else:
-                        numbers, _, short = copies_as_wired(count.get())
+                        numbers, _, short = copies_as_wired(
+                            count.get(), {name: each.newest for name, each in held.items()}
+                        )
                         copies = ObjectCopies(ctx.node_name, numbers)
                     drawn = copies.count
                     why = why or short
