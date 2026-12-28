@@ -151,7 +151,7 @@ def test_a_camera_turning_among_leaves_and_panes_never_changes_the_frame_program
     structures = [structure_of(FramePlan(every_pass(materials, gpu, drawing, view)), lists)[0] for view in views]
 
     assert all(structure == structures[0] for structure in structures)
-    seen = {materials.meshes.seen_through(view).tobytes() for view in views}
+    seen = {materials.meshes.seen_through(view)[0].tobytes() for view in views}
     assert len(seen) == len(views), "while each view sees other meshes"
     kinds = {materials.surfaces.kinds[row["index"], True] for row in drawing.preview_surface_materials}
     assert len(kinds) == 2, "every leaf is drawn through one shader and every pane through another"
