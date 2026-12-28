@@ -524,7 +524,7 @@ impl PythonPassList {
         self.record(RecordedPass {
             kind: RecordedPassKind::Dispatch(kernel.clone().unbind()),
             wire_entry: wire_entry.unbind(),
-            bound_surface_handles: bound_surface_handles(bindings),
+            bound_surface_handles: bound_surface_handles(bindings)?,
             held_until_the_list_runs: Vec::new(),
         })
     }
@@ -663,7 +663,7 @@ impl PythonPassList {
         self.record(RecordedPass {
             kind: RecordedPassKind::Draw(kernel.clone().unbind()),
             wire_entry: wire_entry.unbind(),
-            bound_surface_handles: bound_surface_handles(bindings),
+            bound_surface_handles: bound_surface_handles(bindings)?,
             held_until_the_list_runs,
         })
     }
