@@ -49,6 +49,15 @@ MATERIALS: "dict[str, dict[str, Any]]" = {
             "KHR_materials_emissive_strength": {"emissiveStrength": 4.0},
         },
     },
+    "Cloth": {
+        "extensions": {
+            "KHR_materials_sheen": {
+                "sheenColorFactor": [0.75, 0.5, 0.25],
+                "sheenRoughnessFactor": 0.5,
+                "sheenRoughnessTexture": {"index": 0},
+            }
+        }
+    },
     "Sheet": {"extensions": {"KHR_materials_transmission": {"transmissionFactor": 0.75}}},
     "Volume": {
         "alphaMode": "MASK",
@@ -146,6 +155,23 @@ def test_the_clearcoat_the_ior_the_specular_reflection_and_the_emissive_strength
     assert source.count("mx_normalmap_float(") >= 3, "the base and the coat each turn a map of their own with the surface"
 
 
+def test_the_sheen_of_a_cloth_reaches_the_shader_and_no_other_material_has_one(rows):
+    cloth, plain = rows["Cloth"], rows["Plain"]
+
+    assert drawn_with(cloth)["sheen_color"] == (0.75, 0.5, 0.25)
+    roughness = cloth["inputs"]["sheen_roughness"]
+    assert (roughness["channel"], roughness["scale"][3]) == ("a", 0.5)
+    assert drawn_with(plain)["sheen_color"] == (0.0, 0.0, 0.0) and drawn_with(plain)["sheen_roughness"] == (0.0,)
+
+
+def test_a_surface_that_bends_no_light_reflects_none(tmp_path: Path):
+    air = {"KHR_materials_ior": {"ior": 1.0}, "KHR_materials_specular": {"specularTexture": {"index": 0}}}
+    path = a_gltf_file(tmp_path, {"Air": {"extensions": air}})
+    [row] = _native.SceneStage(str(path), "", str(tmp_path / "scratch")).drawing_textures().preview_surface_materials
+
+    assert drawn_with(row)["ior"] == (1.0,) and drawn_with(row)["specular"] == (0.0,)
+
+
 def test_what_transmits_light_is_glass_and_what_blends_by_its_alpha_is_not(rows):
     sheet, volume, blended, cut = (rows[name] for name in ("Sheet", "Volume", "Blended", "Cut"))
 
@@ -203,7 +229,8 @@ def test_the_fragment_of_each_material_compiles(name: str, rows, tmp_path: Path)
 
     assert (BEHIND_THE_GLASS_BINDING in fragment) is row["glass"]
     if row["glass"]:
-        assert f"({SURFACE}_thickness > 0.0 ? {SURFACE}_ior : 1.0)" in fragment
+        bent = f"({SURFACE}_thickness > 0.0 ? {SURFACE}_ior : 1.0)"
+        assert f"{bent}, {SURFACE}_roughness, {SURFACE}_ior);" in fragment, "a sheet scatters light it does not bend"
     assert fragment.index("st_slopes = float4(ddx(") < fragment.rindex("discard_what_is_not_drawn(fragment);")
     (tmp_path / "fragment.slang").write_text(fragment)
     command = [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", "fragment.spv"]
