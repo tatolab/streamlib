@@ -281,10 +281,11 @@ fn a_roughness_the_document_gives_still_leaves_the_previews_texture_to_name_the_
     assert_eq!(material.texture_coordinates_primvar, "uv");
 }
 
+/// The values a material gives its document, each by the name of its input.
+type GivenValues = Vec<(String, Vec<f64>)>;
+
 /// The roughness `stage`'s floor reflects by, and the values its material gives its document.
-fn reflects_and_is_given(
-    stage: &SceneStage,
-) -> (Option<MaterialInput<f32>>, Vec<(String, Vec<f64>)>) {
+fn reflects_and_is_given(stage: &SceneStage) -> (Option<MaterialInput<f32>>, GivenValues) {
     let drawing = stage.drawing().unwrap();
     let materialx = drawing.materials[drawing.meshes[0].material.unwrap()]
         .materialx()
