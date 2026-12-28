@@ -165,6 +165,7 @@ class FrameParts:
         """A frame laid out from these was drawn at `extent` with the parts `drawn_with`, and is
         the one before the next."""
         self.shadows.drawn()
+        self.copies_shadows.drawn()
         self.finish.drawn(drawn_with, extent)
         self.motion.drawn()
         self.copies.drawn()
@@ -442,10 +443,11 @@ def lay_out_the_frame(
     drawn |= {SceneReflections.PART} if reflection_passes else set()
     drawn |= {BouncedLight.PART} if bounce_passes else set()
     drawn |= {LightWrap.PART} if wrapped else set()
+    rows_landing, rows_landing_enabled = parts.copies_shadows.landing()
     return FramePlan(
         passes,
-        # The cards' newest frames, landed ahead of the passes that read them.
-        copies_before=frame.card_landing.copies,
+        # The cards' newest frames and the copies' rows, landed ahead of the passes that read them.
+        copies_before=[*frame.card_landing.copies, *rows_landing],
         # Copied out: the next frame's reflections and bounce read the light, and other processes the depth.
         copies_after=[*light_kept, FrameCopy(targets[NEARNESS], parts.depth, COPY_OUT)],
         extent=extent,
@@ -456,6 +458,7 @@ def lay_out_the_frame(
             BouncedLight.FLAG: bounced,
             **surfaces.enabled,
             **frame.card_landing.enabled,
+            **rows_landing_enabled,
         },
         imported={**frame.card_landing.imported, **frame.face_points_imported},
         owners=parts.owners(),
