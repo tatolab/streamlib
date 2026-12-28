@@ -119,10 +119,7 @@ pub(super) fn push_material_records(records: &mut Vec<Texel>, drawing: &SceneDra
     for material in &drawing.materials {
         // Glass keeps the alpha cutting it away apart from its opacity, the share of light it
         // holds back.
-        let cut_away = material
-            .gltf_pbr()
-            .and_then(|gltf| gltf.transmitting.as_ref())
-            .filter(|glass| glass.alpha_cutoff > 0.0);
+        let cut_away = material.cut_away_glass();
         // The threshold, 1 where the opacity fades all of the surface's light or less than 0 by
         // the alpha glass is cut away below, 1 where a clear coat lies over the surface, and the
         // coat's roughness.
