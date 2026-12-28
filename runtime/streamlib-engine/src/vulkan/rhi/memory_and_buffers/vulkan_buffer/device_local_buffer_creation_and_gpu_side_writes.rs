@@ -16,11 +16,22 @@ use crate::core::{Error, Result};
 use crate::vulkan::rhi::device::vulkan_device::VmaFrameAllocationSource;
 use crate::vulkan::rhi::memory_and_buffers::vulkan_frame_allocation_device_memory_budget::DeviceMemoryBudgetAdmission;
 use crate::vulkan::rhi::{
-    HostVulkanDevice, RhiCommandRecorder, VulkanAccess, VulkanBufferLike, VulkanStage,
+    HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, RhiCommandRecorder, VulkanAccess,
+    VulkanBufferLike, VulkanStage,
 };
 
 use super::host_visible_buffer_creation_and_accessors::vk_buffer_usage_flags_of;
 use super::{HostVisibleAllocationIntent, HostVulkanBuffer};
+
+/// A copy of host bytes into a buffer, submitted and not waited for, with what
+/// it runs from: let go of once `submission` has completed, as a drop before
+/// that waits for it.
+pub(crate) struct CopyIntoABufferInFlight {
+    pub(crate) submission: HostVulkanQueueSubmissionsSnapshot,
+    // Ahead of the staging, whose memory it reads until the drop has waited.
+    _recorder: RhiCommandRecorder,
+    _staging: HostVulkanBuffer,
+}
 
 impl HostVulkanBuffer {
     /// A buffer of `byte_size` bytes for `usages` that draws read geometry
@@ -152,6 +163,37 @@ impl HostVulkanBuffer {
         self.copy_in_from_buffer_on_the_gpu(destination_offset, &staging, 0, bytes.len() as u64)
     }
 
+    /// Submit a copy of `bytes` into this buffer from `destination_offset`
+    /// through a transient host-visible staging buffer, without waiting for
+    /// it: it runs after everything submitted to the graphics queue before it
+    /// and ahead of everything after. The caller keeps this buffer and what is
+    /// handed back until the copy has completed.
+    #[tracing::instrument(level = "debug", skip(self, bytes), fields(byte_size = self.size, byte_count = bytes.len()))]
+    pub(crate) fn submit_a_copy_in_of_host_bytes(
+        &self,
+        destination_offset: u64,
+        bytes: &[u8],
+    ) -> Result<CopyIntoABufferInFlight> {
+        let staging = Self::new_transient_upload_staging_holding(&self.vulkan_device, bytes)?;
+        let mut recorder =
+            self.record_a_write_on_the_gpu("submit_a_copy_in_of_host_bytes", |recorder| {
+                recorder.record_copy_buffer_range_to_buffer(
+                    &staging,
+                    0,
+                    self,
+                    destination_offset,
+                    bytes.len() as u64,
+                )
+            })?;
+        recorder.submit()?;
+        self.fail_the_write_submitted_where_a_test_asked("submit_a_copy_in_of_host_bytes")?;
+        Ok(CopyIntoABufferInFlight {
+            submission: recorder.latest_submission(),
+            _recorder: recorder,
+            _staging: staging,
+        })
+    }
+
     /// The property flags of the memory type this buffer's allocation sits
     /// on. `None` for imported buffers, which have no VMA allocation here to
     /// read.
@@ -212,15 +254,27 @@ impl HostVulkanBuffer {
         }
     }
 
-    /// Record the transfer writes `record_the_writes` makes into this buffer
-    /// between a barrier after every earlier access to it, a draw's vertex
-    /// fetch included, and one publishing the writes to whoever reads next,
+    /// Record the transfer writes `record_the_writes` makes into this buffer,
     /// submit them, and wait for them to finish.
     fn write_on_the_gpu(
         &self,
         label: &str,
         record_the_writes: impl FnOnce(&mut RhiCommandRecorder) -> Result<()>,
     ) -> Result<()> {
+        self.record_a_write_on_the_gpu(label, record_the_writes)?
+            .submit_and_wait()?;
+        self.fail_the_write_submitted_where_a_test_asked(label)
+    }
+
+    /// Record the transfer writes `record_the_writes` makes into this buffer
+    /// between a barrier after every earlier access to it, a draw's vertex
+    /// fetch included, and one publishing the writes to whoever reads next,
+    /// for the caller to submit.
+    fn record_a_write_on_the_gpu(
+        &self,
+        label: &str,
+        record_the_writes: impl FnOnce(&mut RhiCommandRecorder) -> Result<()>,
+    ) -> Result<RhiCommandRecorder> {
         let mut recorder = RhiCommandRecorder::new(&self.vulkan_device, label)?;
         recorder.begin()?;
         recorder.record_buffer_barrier(
@@ -232,13 +286,27 @@ impl HostVulkanBuffer {
         )?;
         record_the_writes(&mut recorder)?;
         recorder.record_buffer_barrier_publishing_a_transfer_write(self)?;
-        recorder.submit_and_wait()?;
+        Ok(recorder)
+    }
+
+    /// Fail a write into this buffer whose commands `label` submitted, where a
+    /// test asked for it by [`Self::fail_the_next_gpu_write_after_submission`].
+    #[cfg_attr(
+        not(test),
+        allow(
+            clippy::unused_self,
+            reason = "only a test asks for the failure, by the buffer"
+        )
+    )]
+    fn fail_the_write_submitted_where_a_test_asked(&self, label: &str) -> Result<()> {
         #[cfg(test)]
         if super::gpu_write_failing_after_submission::taken_for(self.buffer()) {
             return Err(Error::GpuError(format!(
                 "{label}: the write was submitted and then failed, as a test asked"
             )));
         }
+        #[cfg(not(test))]
+        let _ = label;
         Ok(())
     }
 

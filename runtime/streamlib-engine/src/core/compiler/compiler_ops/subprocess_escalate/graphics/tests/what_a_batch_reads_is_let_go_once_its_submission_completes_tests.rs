@@ -22,7 +22,9 @@ use super::geometry_buffer_draw_tests::{
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
-use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::release_everything_a_torn_down_helper_held;
+use crate::core::compiler::compiler_ops::subprocess_escalate::handle_lifecycle::{
+    MOST_BYTES_OF_REFILLS_IN_FLIGHT, release_everything_a_torn_down_helper_held,
+};
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestAcquireTexture, EscalateRequestNodeOutputPool, EscalateRequestReleaseHandle,
 };
@@ -247,10 +249,14 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
     )
     .handle_id;
     let red_kernel = register_position_attribute_kernel(&sandbox, &registry);
+    // More bytes than a refill submitted behind the batch may copy, so the refill waits for it.
+    let past_what_a_refill_stages = MOST_BYTES_OF_REFILLS_IN_FLIGHT as usize + 4;
+    let mut left_half_corners = corner_bytes();
+    left_half_corners.resize(past_what_a_refill_stages, 0);
     let vertex_buffer = create_geometry_buffer_or_panic(
         &sandbox,
         &registry,
-        &corner_bytes(),
+        &left_half_corners,
         vec![EscalateGeometryBufferUsage::Vertex],
     );
     let index_buffer = create_geometry_buffer_or_panic(
@@ -279,7 +285,8 @@ fn what_a_batch_reads_outlives_its_helpers_release_resize_and_teardown() {
             .try_into()
             .expect("a pixel");
     // Staged now: an acquisition waits for the device to idle, which the held batch keeps it from.
-    let right_half_corners = bytes_of_the_corners(&RIGHT_HALF_QUAD_CORNERS);
+    let mut right_half_corners = bytes_of_the_corners(&RIGHT_HALF_QUAD_CORNERS);
+    right_half_corners.resize(past_what_a_refill_stages, 0);
     let refill_staging = staged_in_a_pixel_buffer(&sandbox, &registry, &right_half_corners);
 
     let mut held_batch = batch_under_test_of(
