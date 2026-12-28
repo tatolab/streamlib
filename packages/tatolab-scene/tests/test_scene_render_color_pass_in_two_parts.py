@@ -103,8 +103,14 @@ def flags_of(draw: "dict[str, Any]") -> int:
 
 
 def build_the_copy_behind_the_glass(gpu: Any) -> Any:
-    (request,) = [request for request in gpu.requested if request.arguments["label"] == "scene-render-behind-the-glass"]
-    return request.build()
+    """The kernel copying the light behind the glass, built with the one drawing its far sides."""
+    behind, _far_sides = (
+        request.build()
+        for label in ("scene-render-behind-the-glass", "scene-render-far-sides")
+        for request in gpu.requested
+        if request.arguments["label"] == label
+    )
+    return behind
 
 
 def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_kernel_is_ready(tmp_path: Path):

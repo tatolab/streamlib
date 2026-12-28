@@ -83,7 +83,7 @@ MOST_INSTANCED_OBJECTS = DRAWS_OF_ONE_KERNEL_IN_A_BATCH // 2 - 1
 
 #: The draw arguments a draw of copies leaves out: it draws its object's corners in their own
 #: order, not through the scene's index buffer.
-INDEXED = ("index_buffer", "index_type", "index_count", "first_index")
+INDEXED = ("index_buffer", "index_type", "index_count", "first_index", "index_ranges", "first_range", "range_count")
 
 
 def rows_of(

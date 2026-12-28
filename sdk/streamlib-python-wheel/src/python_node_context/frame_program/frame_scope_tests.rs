@@ -89,8 +89,8 @@ fn draw_counts_named_by_two_draws_are_merged_at_each_place_on_their_own() {
         r#"
 replies.append(retained(
     epoch=1,
-    arena_bytes=56,
-    slots=[slot(0, "draw_counts", 0, 28), slot(1, "draw_counts", 28, 28)],
+    arena_bytes=72,
+    slots=[slot(0, "draw_counts", 0, 36), slot(1, "draw_counts", 36, 36)],
 ))
 with program.declare() as declaration:
     counts = declaration.per_frame_draw_counts("counts")
@@ -108,7 +108,7 @@ with program.frame() as frame:
         "the first draw's counts"
     );
     assert_eq!(
-        words_at(&delta, 28, 7),
+        words_at(&delta, 36, 7),
         vec![6, 0, 0, 0, 0, 4, 0],
         "the second draw keeps its own vertex count"
     );
