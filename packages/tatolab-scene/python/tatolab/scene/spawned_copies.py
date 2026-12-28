@@ -2,17 +2,71 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The copies an Instances node's `spawn` added that are still alive: each keeps the place, size,
-color and label it was added with, and the oldest leaves first."""
+color and label it was added with, and the oldest leaves first.
+
+The nodes of a project run in no fixed order within a tick, so a trigger can arrive a tick before
+the place that was made with it, or a tick after. A copy therefore takes the values stamped with
+the tick its trigger was stamped with, not the newest there are when the trigger is read."""
 
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import dataclass
 from typing import Sequence
+
+import numpy
 
 from .scene_state import DEFAULT_LABEL_SIZE, NUMBERS_PER_COPY, ObjectCopies
 
 NANOSECONDS_PER_SECOND = 1_000_000_000
 _BYTES_PER_COPY = 4 * NUMBERS_PER_COPY
+
+
+@dataclass(frozen=True)
+class Look:
+    """When an Instances node looks: the time its run was due, one beat of the project, and how
+    long ago its run before was due, all in nanoseconds of project time."""
+
+    now_ns: int
+    beat_ns: int = 0
+    since_the_last_ns: int = 0
+
+    def fired_at(self, stamped_ns: int) -> int:
+        """When a trigger stamped `stamped_ns` and read now fired: its stamp where it fired since
+        about the look before, and now for one stamped by another clock or long ago."""
+        oldest = self.now_ns - self.since_the_last_ns - self.beat_ns
+        return stamped_ns if oldest <= stamped_ns <= self.now_ns + self.beat_ns // 2 else self.now_ns
+
+
+class ValuesOverTime:
+    """The newest value of one per-copy input, and those just before it, by their stamps."""
+
+    def __init__(self) -> None:
+        self._held: "deque[tuple[int, numpy.ndarray]]" = deque()
+
+    @property
+    def newest(self) -> "numpy.ndarray | None":
+        return self._held[-1][1] if self._held else None
+
+    def add(self, stamped_ns: int, values: "numpy.ndarray") -> None:
+        self._held.append((stamped_ns, values))
+
+    def for_a_trigger_at(self, fired_at_ns: int, beat_ns: int) -> "numpy.ndarray | None":
+        """The newest value stamped by the end of the tick a trigger fired on, or the oldest held."""
+        for stamped_ns, values in reversed(self._held):
+            if stamped_ns <= fired_at_ns + beat_ns // 2:
+                return values
+        return self._held[0][1] if self._held else None
+
+    def is_one_tick_behind(self, fired_at_ns: int, beat_ns: int) -> bool:
+        """Whether the newest value is of the ticks just before the one a trigger fired on, so the
+        value of that tick is probably still on its way."""
+        return bool(self._held) and fired_at_ns - 2 * beat_ns <= self._held[-1][0] < fired_at_ns - beat_ns // 2
+
+    def let_go_of_those_before(self, time_ns: int) -> None:
+        """Let go of the values no trigger from `time_ns` on takes."""
+        while len(self._held) > 1 and self._held[1][0] <= time_ns:
+            self._held.popleft()
 
 
 class SpawnedCopies:
