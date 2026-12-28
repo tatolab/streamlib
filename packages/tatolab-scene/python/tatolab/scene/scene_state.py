@@ -9,7 +9,7 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Buffer
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal, Self
 
 from tatolab.sdk import ColorInfo, Texture, named_pin_type
@@ -275,6 +275,19 @@ class SceneState:
     animated_at: "float | None" = None
     #: The live pictures the materials read, each after its material's name.
     pictures: "tuple[tuple[str, PictureOfAMaterial], ...]" = field(default_factory=tuple, compare=False)
+
+    def holding(self, material: MaterialState) -> "SceneState":
+        """This scene with `material` for its objects to name, and the frames it reads."""
+        return replace(
+            self,
+            materials=(
+                *(each for each in self.materials if each.name != material.name), replace(material, pictures=())
+            ),
+            pictures=(
+                *(each for each in self.pictures if each[0] != material.name),
+                *((material.name, picture) for picture in material.pictures),
+            ),
+        )
 
     @classmethod
     def from_bytes(cls, payload: Buffer) -> Self:
