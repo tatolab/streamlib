@@ -495,7 +495,8 @@ VertexToFragment main(Corner corner, uint vertex_index : SV_VulkanVertexID) {
     }
     output.tint = corner.copy_color.rgb;
     output.copy = corner.copy_size_and_number.w;
-    uint point = uint(corner.point + 0.5);
+    // A whole number up to 2^24: a half added to one past 2^23 would round to its neighbor.
+    uint point = uint(corner.point);
     apply_the_blend_shapes(records, record, point, position, normal);
     // The front a single-sided triangle is culled by turns with its corners: the provoking
     // corner's, which the fragment reads.
