@@ -9,7 +9,8 @@ shadow, or is copied, is not told by the view, so those draws take no ranges.
 
 Writing the ranges costs a moving camera more than the few meshes just beside the picture cost to
 draw, so those are drawn too, and the ranges are written again only once a mesh not among them
-comes into view, or much less is left to draw."""
+comes into view, or much less is left to draw. See-through meshes are all drawn, as those are
+ordered anew for nearly every view, and a range of each would then be written with them."""
 
 from __future__ import annotations
 
@@ -108,16 +109,26 @@ class RangesInView:
         self._written: "tuple[numpy.ndarray, int] | None" = None
         # The corners the index buffer holds, and the meshes' first corners, the ranges are laid out
         # from, then each range's mesh, first index and count.
-        self._laid_out_from: "tuple[Any, list[tuple[int, int]]] | None" = None
+        self._laid_out_from: "tuple[Any, list[tuple[int, int]], tuple[int, int] | None] | None" = None
         self._meshes = self._first_indices = self._counts = numpy.zeros(0, dtype=numpy.int64)
+        # What `which_ranges` answered of them.
+        self._which: "dict[tuple[int, int], dict[str, int]]" = {}
 
-    def take_up(self, gpu: Any, meshes: MeshesShown, runs: "list[tuple[int, int]]", view: Any) -> None:
+    def take_up(
+        self,
+        gpu: Any,
+        meshes: MeshesShown,
+        runs: "list[tuple[int, int]]",
+        view: Any,
+        whole: "tuple[int, int] | None" = None,
+    ) -> None:
         """Have the ranges draw at least what `view` may see of `meshes`, from an index buffer drawing each
-        `(first corner, corner count)` of `runs` in order."""
-        held = self._laid_out_from
-        if held is None or held[0] is not meshes.first_corners or (held[1] is not runs and held[1] != runs):
-            self._lay_out(meshes.first_corners, runs)
-            self._laid_out_from = (meshes.first_corners, runs)
+        `(first corner, corner count)` of `runs` in order, and always all of the run `whole`, whose
+        corners the buffer may hold in another order."""
+        held, laid_out_from = self._laid_out_from, (meshes.first_corners, runs, whole)
+        if held is None or held[0] is not meshes.first_corners or held[1:] != laid_out_from[1:]:
+            self._lay_out(*laid_out_from)
+            self._laid_out_from = laid_out_from
             self._written = None
         if not len(self._meshes):
             return
@@ -142,26 +153,35 @@ class RangesInView:
     def which_ranges(self, first_index: int, index_count: int) -> "dict[str, int]":
         """Which of the ranges draw the `index_count` indices from `first_index`, which begin and end
         with a mesh, as `draw` and a frame's draw counts take them."""
-        first, end = numpy.searchsorted(self._first_indices, [first_index, first_index + index_count]).tolist()
-        return {"first_range": first, "range_count": end - first}
+        which = self._which.get((first_index, index_count))
+        if which is None:
+            first, end = numpy.searchsorted(self._first_indices, [first_index, first_index + index_count]).tolist()
+            which = self._which[first_index, index_count] = {"first_range": first, "range_count": end - first}
+        return which
 
     def drawn_from(self, first_index: int, index_count: int) -> "dict[str, Any]":
         """What a draw of the `index_count` indices from `first_index` takes to draw only those in
         view."""
         return {"index_ranges": self._buffer, **self.which_ranges(first_index, index_count)}
 
-    def _lay_out(self, first_corners: "numpy.ndarray", runs: "list[tuple[int, int]]") -> None:
+    def _lay_out(
+        self, first_corners: "numpy.ndarray", runs: "list[tuple[int, int]]", whole: "tuple[int, int] | None"
+    ) -> None:
         starts, counts = numpy.array(runs, dtype=numpy.int64).reshape(-1, 2).T
         first_indices = numpy.cumsum(counts) - counts
         # The meshes each run draws of, from the one its first corner is in.
         first_mesh = numpy.maximum(numpy.searchsorted(first_corners, starts, side="right") - 1, 0)
         end_mesh = numpy.maximum(numpy.searchsorted(first_corners, starts + counts), first_mesh + 1)
+        if whole in runs:
+            # As the corners of no mesh are, which are always drawn.
+            first_mesh[runs.index(whole)] = len(first_corners)
+            end_mesh[runs.index(whole)] = len(first_corners) + 1
         drawn = end_mesh - first_mesh
         run = numpy.repeat(numpy.arange(len(drawn)), drawn)
         self._meshes = numpy.arange(drawn.sum()) - numpy.repeat(numpy.cumsum(drawn) - drawn, drawn) + first_mesh[run]
-        # A drawing of no mesh draws corners of none.
         bounds = numpy.append(first_corners, numpy.iinfo(numpy.int64).max)
-        begins = numpy.maximum(bounds[self._meshes], starts[run]) if len(first_corners) else starts[run]
+        of_no_mesh = self._meshes == len(first_corners)
+        begins = numpy.where(of_no_mesh, starts[run], numpy.maximum(bounds[self._meshes], starts[run]))
         ends = numpy.minimum(bounds[numpy.minimum(self._meshes + 1, len(first_corners))], (starts + counts)[run])
         self._first_indices = first_indices[run] + begins - starts[run]
-        self._counts = ends - begins
+        self._counts, self._which = ends - begins, {}

@@ -632,7 +632,7 @@ def SceneRender(
             except BaseException:
                 # A frame dropped at the frames-in-flight budget submits nothing from the fill
                 # dropped on, so the next frame uploads the newest state again, even the one drawn.
-                uploaded.forget_what_was_written()
+                uploaded.must_be_uploaded_again = True
                 raise
         except BaseException:
             # The state followed is given back, so the next frame takes the new one up again.
