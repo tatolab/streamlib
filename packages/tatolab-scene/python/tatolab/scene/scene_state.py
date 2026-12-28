@@ -42,6 +42,8 @@ class AddedObject:
     material: "str | None" = None
     drives: "tuple[DrivenAttribute, ...]" = ()
     animated_at: "float | None" = None
+    #: The UUID of the node adding it, empty where it is not known.
+    node: str = ""
 
     @classmethod
     def from_packed(cls, packed: Any) -> "AddedObject":
@@ -59,14 +61,14 @@ class AddedObject:
         animated_at = float(rest[4]) if len(rest) > 4 and rest[4] is not None else None
         return cls(
             str(name), str(shape), numbers, bool(visible), None if part is None else str(part), instanced, material,
-            drives, animated_at,
+            drives, animated_at, str(rest[5]) if len(rest) > 5 else "",
         )
 
     def packed(self) -> "list[Any]":
         placement = None if self.placement is None else list(self.placement)
         return [
             self.name, self.shape, placement, self.visible, self.part, self.instanced, self.material, list(self.drives),
-            self.animated_at,
+            self.animated_at, self.node,
         ]
 
 
@@ -220,6 +222,8 @@ class AddedLight:
     casts_shadow: bool = True
     shadow_softness: float = 1.0
     image: "str | None" = None
+    #: The UUID of the node adding it, empty where it is not known.
+    node: str = ""
 
     def __post_init__(self) -> None:
         if self.placement is not None and len(self.placement) != 16:
@@ -248,6 +252,8 @@ class AddedCamera:
     name: str
     placement: "tuple[float, ...] | None" = None
     field_of_view: float = 40.0
+    #: The UUID of the node adding it, empty where it is not known.
+    node: str = ""
 
     def __post_init__(self) -> None:
         if self.placement is not None and len(self.placement) != 16:

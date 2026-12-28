@@ -65,12 +65,13 @@ class ArrivingScenes:
 
 
 class NamedProjectContext(ProjectContext):
-    """A Model's context: its node's name, and a project that, as the runtime does, refuses an
+    """A Model's context: its node's name and UUID, and a project that, as the runtime does, refuses an
     asset whose file is missing."""
 
     def __init__(self, files: "dict[str, Path]", node_name: str) -> None:
         super().__init__(files)
         self.node_name = node_name
+        self.node_uuid = f"the-uuid-of-{node_name}"
 
     def asset_content_path(self, asset: str, from_project: "str | None" = None) -> str:
         path = super().asset_content_path(asset, from_project)
@@ -99,7 +100,7 @@ def test_a_model_sends_on_the_newest_scene_with_its_object_placed_where_place_at
     shape.value = None
     each_look(ctx)
 
-    placed = AddedObject("Shard", str(shard), tuple(MOVED.numbers))
+    placed = AddedObject("Shard", str(shard), tuple(MOVED.numbers), node="the-uuid-of-Shard")
     assert stage.writes[0] == SceneState("/scenes/set.usda", "", (placed,))
     assert stage.writes[1] == stage.writes[0], "between arrivals the newest scene is sent on again"
     assert stage.writes[2] == the_set, "with no shape picked the scene passes on as it arrived"
@@ -121,7 +122,7 @@ def test_each_model_adds_its_object_after_the_chain_before_it_and_a_scene_starts
 
 
 def test_the_added_objects_travel_on_the_wire_and_a_scene_without_them_reads_as_before():
-    added = AddedObject("logo", "/shapes/logo.glb", tuple(MOVED.numbers), visible=False)
+    added = AddedObject("logo", "/shapes/logo.glb", tuple(MOVED.numbers), visible=False, node="7c7c")
     drives = (("/Skeleton", "joint:Hip", tuple(MOVED.numbers)), ("", "blendShape:jawOpen", 0.5))
     part = AddedObject("lamp", "", None, part="/World/Lamp", drives=drives)
     state = SceneState("/scenes/set.usda", "", (added, part))
@@ -193,7 +194,7 @@ def test_a_model_with_a_part_drives_that_object_and_keeps_its_place_with_nothing
     place_at.value = MOVED
     each_look(ctx)
 
-    assert stage.writes[0].added == (AddedObject("Floor mover", "", None, True, "/World/Floor"),)
+    assert stage.writes[0].added == (AddedObject("Floor mover", "", None, True, "/World/Floor", node="the-uuid-of-Floor mover"),)
     opened = OpenedStage(stage.writes[0])
     opened.follow(stage.writes[0])
     assert tuple(opened.stage.world_transform_at("/World/Floor", 0.0)) == ONE_ALONG_X, "a part keeps its own place"
@@ -230,7 +231,9 @@ def test_a_model_whose_part_is_gone_passes_the_scene_on_names_what_is_there_and_
 
     part.value = "/World/Lamp"
     each_look(ctx)
-    assert stage.writes[-1].added == (AddedObject("Lamp mover", "", tuple(MOVED.numbers), True, "/World/Lamp"),)
+    assert stage.writes[-1].added == (
+        AddedObject("Lamp mover", "", tuple(MOVED.numbers), True, "/World/Lamp", node="the-uuid-of-Lamp mover"),
+    )
     assert ctx.ready_reports == 1
 
     room.write_text(LAMP_ONE_ALONG_X)
@@ -297,22 +300,22 @@ def test_the_open_stage_names_the_node_each_prim_is_of(tmp_path: Path):
     scene = SceneState(
         str(floor),
         added=(
-            AddedObject("Key 1", str(shard), None),
+            AddedObject("Key 1", str(shard), None, node="5e5e"),
             AddedObject("Mover", "", IDENTITY, True, "/World/Floor"),
             AddedObject("Key-1", str(shard), None, instanced=True),
         ),
-        lights=(AddedLight("Key 1.", "sphere"), AddedLight("7", "dome")),
+        lights=(AddedLight("Key 1.", "sphere", node="6d6d"), AddedLight("7", "dome")),
     )
     opened = OpenedStage(scene)
     assert opened.prims_of_the_nodes == []
 
     opened.follow(scene)
     assert opened.prims_of_the_nodes == [
-        {"path": "/Added/Key_1", "node": "Key 1", "is_its": "object"},
-        {"path": "/World/Floor", "node": "Mover", "is_its": "part"},
-        {"path": "/Added/Key_1_1", "node": "Key-1", "is_its": "copies"},
-        {"path": "/AddedLights/Key_1_", "node": "Key 1.", "is_its": "light"},
-        {"path": "/AddedLights/_7", "node": "7", "is_its": "light"},
+        {"path": "/Added/Key_1", "node": "Key 1", "node_id": "5e5e", "is_its": "object"},
+        {"path": "/World/Floor", "node": "Mover", "node_id": "", "is_its": "part"},
+        {"path": "/Added/Key_1_1", "node": "Key-1", "node_id": "", "is_its": "copies"},
+        {"path": "/AddedLights/Key_1_", "node": "Key 1.", "node_id": "6d6d", "is_its": "light"},
+        {"path": "/AddedLights/_7", "node": "7", "node_id": "", "is_its": "light"},
     ]
     opened.follow(SceneState(str(floor)))
     assert opened.prims_of_the_nodes == []

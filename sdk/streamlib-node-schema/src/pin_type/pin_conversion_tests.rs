@@ -166,6 +166,20 @@ fn a_node_type_of_more_pins_converts_between_each_pair_it_names() {
         ]
     );
     assert_eq!(descriptor.pin_conversion(), Ok(None));
+
+    descriptor.inputs.push(a_typed_port(
+        "inputs",
+        PinType::Integer { exact_size: None },
+    ));
+    let refusal = descriptor
+        .converting_between("inputs", "lit_ball")
+        .pin_conversions()
+        .expect_err("the count of the group's slots takes no wire")
+        .to_string();
+    assert!(
+        refusal.contains("its input `inputs` counts the slots of its pin group"),
+        "{refusal}"
+    );
 }
 
 #[test]

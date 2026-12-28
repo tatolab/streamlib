@@ -144,7 +144,7 @@ def test_a_pick_on_a_copy_names_the_shape_and_which_copy_it_is(tmp_path: Path):
     assert picked["path"] == "/Added/Dots/Mesh"
     assert picked["copy"] == 2
     nodes = ctx.contents_reports[-1][0]["properties"]["nodes"]
-    assert nodes == [{"path": "/Added/Dots", "node": "Dots", "is_its": "copies"}]
+    assert nodes == [{"path": "/Added/Dots", "node": "Dots", "node_id": "", "is_its": "copies"}]
 
 
 def test_a_picked_copy_is_followed_as_it_moves_and_older_ones_leave_until_it_leaves_itself(tmp_path: Path):
@@ -180,6 +180,39 @@ def test_a_picked_copy_is_followed_as_it_moves_and_older_ones_leave_until_it_lea
     assert picked_with([[5, 5, 5], [6, 6, 6]], left=3)["copy"] == 1, "a pick at a point since"
     editor.view_copy.value = 0
     assert picked_with([[5, 5, 5], [6, 6, 6]], left=3)["copy"] == 0
+
+
+def test_a_copy_asked_for_before_it_is_drawn_waits_for_it_until_a_newer_pick_or_another_scene(tmp_path: Path):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    room = the_room(tmp_path)
+    shard = tmp_path / "shard.usda"
+    shard.write_text(SHARD)
+    dots = AddedObject("Dots", str(shard), None, instanced=True)
+
+    def picked_among(count: int, left: int = 0, source: Path = room) -> "dict[str, Any] | None":
+        copies = replace(copies_of("Dots", [[each, 0, 0] for each in range(count)]), left=left)
+        states.waiting.append(scene_with_the_copies(SceneState(str(source)), dots, copies))
+        each_frame(ctx)
+        return ctx.contents_reports[-1][0]["properties"].get("picked")
+
+    editor.view_prim.value, editor.view_copy.value = "/Added/Dots", 2
+    assert picked_among(1) is None, "it has no third copy yet"
+    picked = picked_among(4, left=1)
+    assert picked is not None and picked["copy"] == 2, "its third copy once it has one"
+
+    other_room = tmp_path / "other_room.usda"
+    other_room.write_text(room.read_text())
+    picked = picked_among(3, left=10, source=other_room)
+    assert picked is not None and picked["copy"] == 2, "asked for again among the other scene's copies"
+
+    editor.view_copy.value = 5
+    kernel_labeled(ctx, "scene-render-pick").painting = (1.0, 0.0, 0.0, 0.0)  # the floor, mesh 0
+    editor.pick_at.value = Vector3(10.0, 10.0, 1)
+    picked = picked_among(3, left=10, source=other_room)
+    assert picked is not None and "copy" not in picked
+    assert picked_among(8, left=10, source=other_room) == picked, "the newer pick stays"
 
 
 def test_copies_nearer_and_farther_than_the_scene_are_within_the_depths_both_views_draw(

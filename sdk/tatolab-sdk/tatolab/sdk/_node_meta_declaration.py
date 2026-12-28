@@ -124,7 +124,7 @@ def _refuse_a_conversion_that_is_neither_true_nor_pins(
 def _names_of(into: object) -> "tuple[str, ...]":
     """The outputs `into` names, one or several; none when it is no name or names."""
     names = (into,) if isinstance(into, str) else into
-    if not isinstance(names, (list, tuple)):
+    if not isinstance(names, Sequence):
         return ()
     if not all(isinstance(name, str) and name.strip() for name in names):
         return ()

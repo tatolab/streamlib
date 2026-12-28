@@ -6,8 +6,9 @@
 from __future__ import annotations
 
 import re
+from collections import UserList
 from dataclasses import dataclass
-from typing import Annotated, Any, TypeVar
+from typing import Annotated, Any, TypeVar, get_type_hints
 
 import pytest
 
@@ -25,6 +26,7 @@ from tatolab.sdk import (
 from tatolab.sdk._node_declaration import (
     NODE_DECLARATION_CONVERSION_STAMP,
     NODE_DECLARATION_DECLARED_BY_STAMP,
+    NodeDeclarationDecorator,
 )
 
 
@@ -143,6 +145,12 @@ def test_a_conversion_keeps_its_category_and_description_beside_it():
     assert H264EncoderStatingItsMetaAbove.__tatolab_node_description__ == (  # pyright: ignore[reportAttributeAccessIssue]
         "Encodes pictures as H.264."
     )
+
+
+def test_the_outputs_a_pair_converts_into_may_be_any_sequence():
+    stamped = node.meta(conversion={"detections": UserList(["positions", "sizes"])})
+    assert callable(stamped)
+    assert "conversion" in get_type_hints(NodeDeclarationDecorator.meta)
 
 
 @pytest.mark.parametrize("not_true", [False, 1, "yes"])

@@ -14,11 +14,13 @@ import pytest
 
 from tatolab.scene.scene_camera import SceneCamera, scene_with_the_camera_added
 from tatolab.scene.scene_render_opened_stage import OpenedStage
+from tatolab.scene.scene_render_shadows import SHADOW_ATLAS_BINDING
 from tatolab.scene.scene_state import AddedCamera, AddedLight, SceneState
-from scene_render_stand_ins import a_scene_render
+from scene_render_stand_ins import a_scene_render, kernel_labeled
 from test_model_node import FLOOR, MOVED, ArrivingScenes, NamedProjectContext
 from test_scene_node import RecordingOutputPin, ValueInput
 from test_scene_render_cameras import a_scene_of_two_cameras, eye_of_the_picture
+from test_scene_render_shadows import matte_kernel, the_lit_room
 
 SIDE = AddedCamera("Side", tuple(MOVED.numbers))
 WHERE_THE_SIDE_STANDS = tuple(MOVED.numbers[index] for index in (3, 7, 11))
@@ -37,8 +39,8 @@ def test_a_camera_is_added_to_the_newest_scene_and_follows_its_inputs():
     each_look(NamedProjectContext({}, "Side"))
 
     first, second = stage.writes
-    assert first == replace(the_set, cameras=(AddedCamera("Side"),))
-    assert second == replace(the_set, cameras=(replace(SIDE, field_of_view=25.0),))
+    assert first == replace(the_set, cameras=(AddedCamera("Side", node="the-uuid-of-Side"),))
+    assert second == replace(the_set, cameras=(replace(SIDE, field_of_view=25.0, node="the-uuid-of-Side"),))
     assert SceneState.from_bytes(second.to_bytes()) == second
 
 
@@ -82,12 +84,33 @@ def test_a_camera_that_only_moves_is_placed_without_drawing_the_stage_again(tmp_
 
     assert placed is not None, "a camera's move takes no new drawing"
     assert placed.view(64, 32, None, None, "/AddedCameras/Side")[1] == (7.0, 8.0, 9.0)
-    assert opened.prims_of_the_nodes[-1] == {"path": "/AddedCameras/Side", "node": "Side", "is_its": "camera"}
+    assert opened.prims_of_the_nodes[-1] == {"path": "/AddedCameras/Side", "node": "Side", "node_id": "", "is_its": "camera"}
     zoomed = replace(moved, cameras=(moved.cameras[0], replace(moved.cameras[1], field_of_view=20.0)))
     assert opened.values_alone_changed_by(zoomed) is None
     assert opened.values_alone_changed_by(replace(moved, cameras=())) is None
     opened.follow(replace(moved, cameras=()))
     assert opened.stage.drawing_textures().cameras(64, 32) == []
+
+
+def test_a_camera_that_only_moves_leaves_the_shadows_as_they_are_drawn(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render(camera=ValueInput("/AddedCameras/Side"))
+    room = str(the_lit_room(tmp_path))
+    states.waiting.append(SceneState(room, cameras=(SIDE,)))
+    each_frame(ctx)
+    shadows = kernel_labeled(ctx, "scene-render-shadows")
+    surfaces = matte_kernel(ctx)
+    atlas = surfaces.draws[-1]["bindings"][SHADOW_ATLAS_BINDING]
+    assert len(shadows.draws) == 1
+
+    states.waiting.append(SceneState(room, cameras=(replace(SIDE, placement=ELSEWHERE),)))
+    each_frame(ctx)
+    assert eye_of_the_picture(ctx) == (7.0, 8.0, 9.0)
+    assert len(shadows.draws) == 1, "no light and no object moved"
+    assert surfaces.draws[-1]["bindings"][SHADOW_ATLAS_BINDING] is atlas
+
+    states.waiting.append(SceneState(room, cameras=(replace(SIDE, placement=ELSEWHERE, field_of_view=20.0),)))
+    each_frame(ctx)
+    assert len(shadows.draws) == 2, "anything else lays the scene out again"
 
 
 def test_its_field_of_view_is_what_the_picture_s_shorter_side_shows(tmp_path: Path):

@@ -25,11 +25,19 @@ PLACE_OF_A_CAMERA = "xformOp:transform"
 THE_WHOLE_SCENE = "/"
 
 
+def moves_cameras_alone(changed: "list[tuple[str, str]] | None") -> bool:
+    """Whether the attributes `changed`, as `OpenedStage.values_alone_changed_by` lists them, only
+    place cameras nodes added, which moves no object and no light."""
+    return bool(changed) and all(path.startswith("/AddedCameras/") for path, _ in changed)
+
+
 class PrimOfANode(TypedDict):
     """A prim of the open stage a node down the scene wire added, or the part it drives."""
 
     path: str
+    #: The name the node runs under, and its UUID, the `id` a graph names it by.
     node: str
+    node_id: str
     is_its: Literal["object", "copies", "part", "light", "camera"]
 
 
@@ -137,22 +145,24 @@ class OpenedStage:
             paths = iter(self.stage.replace_added(objects))
             self._objects_added = objects
             self._prims_of_the_objects = [
-                {"path": object_.part, "node": object_.name, "is_its": "part"}
+                {"path": object_.part, "node": object_.name, "node_id": object_.node, "is_its": "part"}
                 if object_.part is not None
-                else {"path": next(paths), "node": object_.name, "is_its": "copies" if object_.instanced else "object"}
+                else {"path": next(paths), "node": object_.name, "node_id": object_.node, "is_its": "copies" if object_.instanced else "object"}
                 for object_ in state.added
             ]
             self.state = replace(self.state, added=state.added)
         if state.lights != self.state.lights:
             paths = self.stage.replace_added_lights(state.lights)
             self._prims_of_the_lights = [
-                {"path": path, "node": light.name, "is_its": "light"} for path, light in zip(paths, state.lights)
+                {"path": path, "node": light.name, "node_id": light.node, "is_its": "light"}
+                for path, light in zip(paths, state.lights)
             ]
             self.state = replace(self.state, lights=state.lights)
         if state.cameras != self.state.cameras:
             paths = self.stage.replace_added_cameras(state.cameras)
             self._prims_of_the_cameras = [
-                {"path": path, "node": camera.name, "is_its": "camera"} for path, camera in zip(paths, state.cameras)
+                {"path": path, "node": camera.name, "node_id": camera.node, "is_its": "camera"}
+                for path, camera in zip(paths, state.cameras)
             ]
             self.state = replace(self.state, cameras=state.cameras)
         wanted = {
