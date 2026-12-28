@@ -64,11 +64,11 @@ impl SceneStage {
             });
         }
         let floats: Vec<f32> = numbers.iter().map(|number| *number as f32).collect();
-        let (type_name, value) = match floats.as_slice() {
-            &[number] => ("float", vt::Value::from(number)),
-            &[x, y] => ("float2", vt::Value::from(gf::Vec2f::from([x, y]))),
-            &[x, y, z] => ("float3", vt::Value::from(gf::Vec3f::from([x, y, z]))),
-            &[x, y, z, w] => ("float4", vt::Value::from(gf::Vec4f::from([x, y, z, w]))),
+        let (type_name, value) = match *floats.as_slice() {
+            [number] => ("float", vt::Value::from(number)),
+            [x, y] => ("float2", vt::Value::from(gf::Vec2f::from([x, y]))),
+            [x, y, z] => ("float3", vt::Value::from(gf::Vec3f::from([x, y, z]))),
+            [x, y, z, w] => ("float4", vt::Value::from(gf::Vec4f::from([x, y, z, w]))),
             _ => {
                 return Err(SceneRefusal::MisshapenMaterialValue {
                     input: input.to_owned(),
