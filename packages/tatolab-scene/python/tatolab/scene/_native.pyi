@@ -395,6 +395,7 @@ class DrawingTextures:
         height: int,
         framed: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
         camera_world: Sequence[float] | None = None,
+        copies: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
     ) -> tuple[
         list[float], tuple[float, float, float], tuple[float, float, float], float, float, bool
     ]:
@@ -406,13 +407,19 @@ class DrawingTextures:
 
         `camera_world`, a Transform's sixteen numbers row by row, places the stage's camera
         there with the same lens, as it stands at another time code; a stage without a camera
-        ignores it."""
+        ignores it. `copies`, the box the copies of its instanced objects fill together, is drawn
+        whole too, as `bounds` leaves them out."""
     @property
     def camera_path(self) -> str | None:
         """The path of the camera the drawing looks through, or `None` for a stage without
         one."""
     def editor_view(
-        self, width: int, height: int, camera: Sequence[float], field_of_view: float
+        self,
+        width: int,
+        height: int,
+        camera: Sequence[float],
+        field_of_view: float,
+        copies: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
     ) -> tuple[
         tuple[
             list[float], tuple[float, float, float], tuple[float, float, float], float, float, bool
@@ -425,7 +432,7 @@ class DrawingTextures:
         field of view is `field_of_view` degrees. Handed back as `(view, view_matrix,
         projection_matrix)`: `view` as `view` hands it back, and the two matrices as sixteen
         numbers row by row, each multiplying a column, that take a point from the stage's space
-        to the camera's and from there to Vulkan's clip space."""
+        to the camera's and from there to Vulkan's clip space. `copies` as `view` takes it."""
     def path_of_mesh(self, index: int) -> str | None:
         """The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
         `None` for an index no mesh has."""

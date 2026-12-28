@@ -25,7 +25,7 @@ use crate::drawing_textures::{
 };
 use crate::python_values::{
     PyBounds, PyDrawingView, PyMaterialInput, PyPivotAndAxes, PyPose, PyTriple, named_numbers,
-    py_bounds, py_drawing_view, triple, tuple_of,
+    py_bounds, py_drawing_view, range_of, triple, tuple_of,
 };
 use crate::scene_drawing::TextureTexels;
 use crate::scene_refusal::SceneRefusal;
@@ -863,28 +863,27 @@ impl PyDrawingTextures {
     /// `camera_world`, a Transform's sixteen numbers row by row, places the stage's camera
     /// there in place of where the drawing found it, with the same lens: the stage's camera at
     /// another time code. A stage without a camera ignores it.
-    #[pyo3(signature = (width, height, framed=None, camera_world=None))]
+    ///
+    /// `copies`, the box the copies of its instanced objects fill together, is drawn whole too, as
+    /// `bounds` leaves them out.
+    #[pyo3(signature = (width, height, framed=None, camera_world=None, copies=None))]
     fn view(
         &self,
         width: u32,
         height: u32,
         framed: Option<PyBounds>,
         camera_world: Option<[f64; 16]>,
+        copies: Option<PyBounds>,
     ) -> PyDrawingView {
-        let framed = framed.map(|(lowest, highest)| {
-            gf::Range3d::new(
-                <[f64; 3]>::from(lowest).into(),
-                <[f64; 3]>::from(highest).into(),
-            )
-        });
         // A Transform multiplies a column; a `Mat4d` takes a row vector on its left.
         let camera_world = camera_world.map(|numbers| gf::Mat4d(numbers).transpose());
         py_drawing_view(&drawing_textures::drawing_view(
             &self.textures,
             width,
             height,
-            framed,
+            framed.map(range_of),
             camera_world,
+            copies.map(range_of),
         ))
     }
 
@@ -903,14 +902,16 @@ impl PyDrawingTextures {
     /// projection_matrix)`: `view` as `view` hands it back, and the two matrices as sixteen
     /// numbers row by row, each multiplying a column, that take a point from the stage's space
     /// to the camera's and from there to Vulkan's clip space.
+    #[pyo3(signature = (width, height, camera, field_of_view, copies=None))]
     fn editor_view(
         &self,
         width: u32,
         height: u32,
         camera: [f64; 16],
         field_of_view: f64,
+        copies: Option<PyBounds>,
     ) -> (PyDrawingView, Vec<f64>, Vec<f64>) {
-        let view = self.editor_drawing_view(width, height, camera, field_of_view);
+        let view = self.editor_drawing_view(width, height, camera, field_of_view, copies);
         (
             py_drawing_view(&view),
             view.view.transpose().0.to_vec(),
@@ -935,6 +936,7 @@ impl PyDrawingTextures {
         height: u32,
         camera: [f64; 16],
         field_of_view: f64,
+        copies: Option<PyBounds>,
     ) -> DrawingView {
         // A Transform multiplies a column; a `Mat4d` takes a row vector on its left.
         let world = gf::Mat4d(camera).transpose();
@@ -946,6 +948,7 @@ impl PyDrawingTextures {
                 world,
                 vertical_field_of_view_degrees: field_of_view,
             },
+            copies.map(range_of),
         )
     }
 }

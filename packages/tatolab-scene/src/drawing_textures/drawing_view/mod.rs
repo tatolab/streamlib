@@ -103,6 +103,7 @@ pub fn drawing_view(
     height: u32,
     framed: Option<Range3d>,
     camera_world: Option<Mat4d>,
+    copies: Option<Range3d>,
 ) -> DrawingView {
     looked_through(
         textures,
@@ -112,6 +113,7 @@ pub fn drawing_view(
             framed,
             camera_world,
         },
+        copies,
     )
 }
 
@@ -122,8 +124,15 @@ pub fn editor_drawing_view(
     width: u32,
     height: u32,
     camera: &ViewCamera,
+    copies: Option<Range3d>,
 ) -> DrawingView {
-    looked_through(textures, width, height, LookingThrough::Editor(camera))
+    looked_through(
+        textures,
+        width,
+        height,
+        LookingThrough::Editor(camera),
+        copies,
+    )
 }
 
 /// Which camera a view looks through.
@@ -148,6 +157,7 @@ fn looked_through(
     width: u32,
     height: u32,
     looking: LookingThrough<'_>,
+    copies: Option<Range3d>,
 ) -> DrawingView {
     let aspect = f64::from(width.max(1)) / f64::from(height.max(1));
     let bounds = textures
@@ -215,10 +225,17 @@ fn looked_through(
     let eye = world.transform([0.0; 3].into());
     let forward = world.transform_dir([0.0, 0.0, -1.0].into()).normalize();
 
-    // How far ahead of the camera each corner of the scene's box is.
-    let ahead = bounds.corners().map(|corner| -view.transform(corner).z);
-    let nearest = ahead.into_iter().fold(f64::INFINITY, f64::min);
-    let farthest = ahead.into_iter().fold(f64::NEG_INFINITY, f64::max);
+    // How far ahead of the camera each corner of the scene's box is, and of its copies' box, which
+    // the scene's bounds leave out.
+    let ahead = [Some(bounds), copies]
+        .into_iter()
+        .flatten()
+        .flat_map(|drawn| drawn.corners())
+        .map(|corner| -view.transform(corner).z);
+    let (nearest, farthest) = ahead.fold(
+        (f64::INFINITY, f64::NEG_INFINITY),
+        |(nearest, farthest), depth| (nearest.min(depth), farthest.max(depth)),
+    );
     let (clip_near, clip_far) = clipping;
     // The camera's own near plane where it has a usable one, so geometry behind the eye never
     // pushes it out past what the camera sees.
@@ -307,3 +324,6 @@ fn looked_through(
         projection,
     }
 }
+
+#[cfg(test)]
+mod tests;
