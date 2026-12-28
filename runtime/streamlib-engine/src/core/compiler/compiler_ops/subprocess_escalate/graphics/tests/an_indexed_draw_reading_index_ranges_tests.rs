@@ -172,7 +172,7 @@ fn ranges_going_on_from_each_other_stay_strips_of_their_own() {
     let rendered = every_pixel_of(&sandbox, target.texture(), TARGET_SIDE);
     for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
         let quarter = pixel_index % TARGET_SIDE as usize / (TARGET_SIDE as usize / 4);
-        let expected = if quarter % 2 == 0 {
+        let expected = if quarter.is_multiple_of(2) {
             OPAQUE_RED_RGBA
         } else {
             TRANSPARENT_BLACK_RGBA
