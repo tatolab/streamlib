@@ -15,12 +15,16 @@
 //! the refill writes too, and skips a range it already passed, so a draw
 //! never reads geometry back from GPU memory. A batch of draws holds the
 //! helper's geometry buffers from that check through its submit, and notes its
-//! submission as one reading them. A refill waits for every such submission to
-//! complete with the buffers let go, then holds them for its copy, so no refill
-//! lands while a draw reads the buffer.
+//! submission as one reading them. A refill is submitted to the queue the draws
+//! run on, behind every one submitted before it and ahead of every one after,
+//! and waits for none of them; past the bytes a helper's refills may hold
+//! staged at once, it waits for every such submission to complete with the
+//! buffers let go, then holds them for its copy. Either way no refill lands
+//! while a draw reads the buffer.
 
 use super::super::handle_lifecycle::{
-    EscalateHandleRegistry, IndexBytesKeptOnTheHost, IndexRangeChecked, RegisteredHandle,
+    EscalateHandleRegistry, HelperBuffersReadOrWritten, IndexBytesKeptOnTheHost, IndexRangeChecked,
+    RegisteredHandle,
 };
 use super::super::pass_lists::DrawCountsForOneTick;
 use super::helper_buffers_rewritten_once_unread::hold_the_helper_buffers_once_no_submission_reads_their_geometry;
@@ -34,11 +38,11 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::{
     EscalateResponseErr, EscalateResponseOk,
 };
-use crate::core::context::{GpuContextLimitedAccess, OneOffAcquisitionShape};
+use crate::core::context::{GpuContext, GpuContextLimitedAccess, OneOffAcquisitionShape};
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{
-    Buffer, BufferUsages, IndexType, PixelBuffer, VertexInputAttribute, VertexInputBinding,
-    VertexInputRate, VertexInputState,
+    Buffer, BufferUsages, GpuQueueSubmissionsSnapshot, IndexType, PixelBuffer,
+    VertexInputAttribute, VertexInputBinding, VertexInputRate, VertexInputState,
 };
 use crate::vulkan::rhi::VulkanBufferLike as _;
 
@@ -108,8 +112,8 @@ fn create_geometry_buffer(
 }
 
 /// Copy the bytes the helper wrote into a pixel buffer it holds into a
-/// geometry buffer it holds, once every submission of the helper's draws that
-/// read its geometry buffers has completed.
+/// geometry buffer it holds, behind every submission of the helper's draws that
+/// read its geometry buffers.
 pub(in super::super) fn handle_refill_geometry_buffer(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
@@ -162,6 +166,29 @@ fn refill_geometry_buffer(
             destination.byte_size()
         )));
     }
+    let host_gpu_context = sandbox.host_inner();
+    // The stagings of the refills that have completed, which nothing else lets
+    // go of while a helper uploads a scene and draws nothing.
+    host_gpu_context.let_go_of_pass_list_holds_whose_submission_completed();
+    let mut geometry_buffers = registry.hold_the_helper_buffers();
+    let is_submitted_behind_the_draws =
+        geometry_buffers.a_refill_fits_beside_those_in_flight(byte_count, |refill| {
+            host_gpu_context
+                .device()
+                .every_queue_submission_in_snapshot_has_completed(refill)
+                .unwrap_or(false)
+        });
+    if is_submitted_behind_the_draws {
+        return submit_a_refill_behind_the_draws(
+            host_gpu_context,
+            &mut geometry_buffers,
+            &req.surface_id,
+            &destination,
+            byte_offset,
+            &bytes_read_from_the_staging(&staging, byte_count as usize)?,
+        );
+    }
+    drop(geometry_buffers);
     let mut geometry_buffers =
         hold_the_helper_buffers_once_no_submission_reads_their_geometry(sandbox, registry)?;
     geometry_buffers.note_a_refill_or_a_release();
@@ -187,6 +214,43 @@ fn refill_geometry_buffer(
         }
         _ => destination.copy_in_from_buffer_on_the_gpu(byte_offset, &staging, 0, byte_count)?,
     }
+    Ok(())
+}
+
+/// Submit a copy of `staged` into `destination`, the geometry buffer
+/// `surface_id` names, from `byte_offset`: the draws submitted before it read
+/// what the buffer held, and those checked once `geometry_buffers` are let go
+/// what it holds then.
+fn submit_a_refill_behind_the_draws(
+    host_gpu_context: &GpuContext,
+    geometry_buffers: &mut HelperBuffersReadOrWritten,
+    surface_id: &str,
+    destination: &Buffer,
+    byte_offset: u64,
+    staged: &[u8],
+) -> Result<()> {
+    if staged.is_empty() {
+        return Ok(());
+    }
+    geometry_buffers.note_a_refill_or_a_release();
+    let index_bytes_kept_on_the_host = geometry_buffers.index_bytes_kept_on_the_host();
+    let host_copy = index_bytes_kept_on_the_host
+        .host_copy_range_to_refill_forgetting_the_last_check(
+            surface_id,
+            byte_offset as usize,
+            staged.len(),
+        )?;
+    let copy = destination
+        .host_inner()
+        .submit_a_copy_in_of_host_bytes(byte_offset, staged)?;
+    if let Some(host_copy) = host_copy {
+        host_copy.copy_from_slice(staged);
+        index_bytes_kept_on_the_host.refilled(surface_id);
+    }
+    let submission = GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(copy.submission);
+    geometry_buffers.note_a_refill_in_flight(submission, staged.len() as u64);
+    host_gpu_context
+        .hold_until_the_submission_completes(submission, Box::new((copy, destination.clone())));
     Ok(())
 }
 

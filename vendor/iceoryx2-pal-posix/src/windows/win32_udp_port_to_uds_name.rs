@@ -22,16 +22,16 @@ use windows_sys::Win32::{
 
 use crate::posix::{c_string_length, types::*};
 use core::ffi::CStr;
-use core::hint::spin_loop;
 use iceoryx2_pal_concurrency_sync::atomic::Ordering;
 
 use iceoryx2_pal_concurrency_sync::atomic::AtomicU64;
 use iceoryx2_pal_concurrency_sync::cell::UnsafeCell;
 
 const IS_INITIALIZED: u64 = 0xaffedeadbeef;
-const INITIALIZATION_IN_PROGRESS: u64 = 0xbebebebebebebebe;
 const SHM_SEGMENT_NAME: &CStr = c"/port_to_uds_name_map";
 const SHM_SIZE: usize = core::mem::size_of::<PortToUdsNameMap>();
+// What Windows fills a new segment with.
+const ZEROED_ENTRY: u64 = 0;
 const UNINITIALIZED_ENTRY: u64 = 1;
 
 struct Entries<const N: usize> {
@@ -40,9 +40,15 @@ struct Entries<const N: usize> {
 }
 
 impl<const N: usize> Entries<N> {
-    fn initialize(&mut self) {
-        for i in 0..N {
-            self.aba_counters[i] = AtomicU64::new(UNINITIALIZED_ENTRY);
+    fn initialize(&self) {
+        for aba_counter in &self.aba_counters {
+            // Fails for an entry another process initialized, and may have set, before.
+            let _ = aba_counter.compare_exchange(
+                ZEROED_ENTRY,
+                UNINITIALIZED_ENTRY,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            );
         }
     }
 
@@ -129,24 +135,12 @@ struct PortToUdsNameMap {
 }
 
 impl PortToUdsNameMap {
-    fn initialize(&mut self) {
-        let current = self.init_check.load(Ordering::Relaxed);
-
-        match self.init_check.compare_exchange(
-            current,
-            INITIALIZATION_IN_PROGRESS,
-            Ordering::Relaxed,
-            Ordering::Relaxed,
-        ) {
-            Ok(_) => {
-                self.uds_names.initialize();
-                self.init_check.store(IS_INITIALIZED, Ordering::Relaxed);
-            }
-            Err(_) => {
-                while self.init_check.load(Ordering::Relaxed) != IS_INITIALIZED {
-                    spin_loop()
-                }
-            }
+    // Every process that opens the segment before it is initialized initializes all of it, so none
+    // reads a zeroed entry, and none waits for another that may have ended.
+    fn initialize(&self) {
+        if self.init_check.load(Ordering::Acquire) != IS_INITIALIZED {
+            self.uds_names.initialize();
+            self.init_check.store(IS_INITIALIZED, Ordering::Release);
         }
     }
 
@@ -210,16 +204,18 @@ impl Drop for PortToUds {
 
 impl PortToUds {
     pub fn new() -> Option<Self> {
+        Self::open(SHM_SEGMENT_NAME)
+    }
+
+    fn open(segment_name: &CStr) -> Option<Self> {
         let handle: HANDLE = 0;
-        let (shm_handle, last_error) = unsafe {
-            win32call! { CreateFileMappingA(handle, core::ptr::null::<SECURITY_ATTRIBUTES>(), PAGE_READWRITE | SEC_RESERVE, 0, SHM_SIZE as _, SHM_SEGMENT_NAME.as_ptr() as *const u8), ignore ERROR_ALREADY_EXISTS}
+        let (shm_handle, _) = unsafe {
+            win32call! { CreateFileMappingA(handle, core::ptr::null::<SECURITY_ATTRIBUTES>(), PAGE_READWRITE | SEC_RESERVE, 0, SHM_SIZE as _, segment_name.as_ptr() as *const u8), ignore ERROR_ALREADY_EXISTS}
         };
 
         if shm_handle == 0 {
             return None;
         }
-
-        let has_created_shm = last_error != ERROR_ALREADY_EXISTS;
 
         let (map_result, _) = unsafe {
             win32call! {MapViewOfFile(shm_handle, FILE_MAP_ALL_ACCESS, 0, 0, SHM_SIZE as _)}
@@ -243,11 +239,8 @@ impl PortToUds {
             return None;
         }
 
-        let map = map_result as *mut PortToUdsNameMap;
-
-        if has_created_shm {
-            unsafe { &mut *map }.initialize();
-        }
+        let map = map_result as *const PortToUdsNameMap;
+        unsafe { &*map }.initialize();
 
         Some(Self { shm_handle, map })
     }
@@ -330,9 +323,58 @@ impl PortToUds {
 
 #[cfg(test)]
 mod tests {
-    use crate::os::posix::win32_udp_port_to_uds_name::PATH_LENGTH;
+    use super::*;
 
-    use super::PortToUds;
+    fn zeroed_map() -> Box<PortToUdsNameMap> {
+        // Too large for the stack.
+        unsafe { Box::new_zeroed().assume_init() }
+    }
+
+    #[test]
+    fn win32_udp_port_to_uds_name_opened_before_its_creator_initializes_it_works() {
+        const NAME: &[u8] = b"/opened/before/initialized";
+        let segment_name = c"/port_to_uds_name_map_no_creator_initializes";
+        // Another process has created the segment, and does no more yet.
+        let (created_segment, _) = unsafe {
+            win32call! { CreateFileMappingA(0, core::ptr::null::<SECURITY_ATTRIBUTES>(), PAGE_READWRITE | SEC_RESERVE, 0, SHM_SIZE as _, segment_name.as_ptr() as *const u8)}
+        };
+        assert_ne!(created_segment, 0);
+
+        let sut = PortToUds::open(segment_name).unwrap();
+        assert!(!sut.contains(NAME));
+        assert!(sut.list(b"/opened").is_empty());
+        sut.set(12345, NAME);
+
+        let sut2 = PortToUds::open(segment_name).unwrap();
+        assert_eq!(sut2.get_port(NAME), 12345);
+        unsafe {
+            win32call! { CloseHandle(created_segment)}
+        };
+    }
+
+    #[test]
+    fn win32_udp_port_to_uds_name_opened_while_another_instance_initializes_it_keeps_what_is_set() {
+        const NAME: &[u8] = b"/set/while/initialized";
+        let map = zeroed_map();
+        // Another process has initialized the first entries, and no more yet.
+        for aba_counter in &map.uds_names.aba_counters[..100] {
+            aba_counter.store(UNINITIALIZED_ENTRY, Ordering::Relaxed);
+        }
+
+        map.initialize();
+        assert!(!map.contains(NAME));
+        map.set(12345, NAME);
+
+        // The other process goes on to initialize the rest.
+        Entries::initialize(&map.uds_names);
+        assert_eq!(map.get_port(NAME), 12345);
+        assert!(
+            map.uds_names
+                .aba_counters
+                .iter()
+                .all(|aba_counter| aba_counter.load(Ordering::Relaxed) != ZEROED_ENTRY)
+        );
+    }
 
     #[test]
     fn win32_udp_port_to_uds_name_set_and_get_works() {
