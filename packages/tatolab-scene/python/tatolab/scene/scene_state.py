@@ -100,14 +100,14 @@ class MaterialState:
     the document's first; or the scene file it is one of and its prim's path there, which begins
     with `/`.
 
-    `pictures` are the frames its inputs read this frame. Two states that differ in them alone are
-    equal, as with a `SceneState`'s copies."""
+    `pictures` are the frames its inputs read this frame. A state naming another frame is another
+    state, so an input it is wired into takes each frame up."""
 
     name: str
     document: str
     material: str = ""
     values: "tuple[GivenMaterialValue, ...]" = field(default_factory=tuple)
-    pictures: "tuple[PictureOfAMaterial, ...]" = field(default_factory=tuple, compare=False)
+    pictures: "tuple[PictureOfAMaterial, ...]" = field(default_factory=tuple)
 
     @classmethod
     def from_bytes(cls, payload: Buffer) -> Self:
@@ -231,9 +231,9 @@ class SceneState:
     """A Scene node's stage as a node opens it again: the scene file's path, the override layer's
     USDA text, and what the nodes down the scene wire add or drive, traveling as UTF-8 JSON.
 
-    `copies` places the copies of each instanced object this frame. Two states that differ in
-    them alone are equal: what the stage lays out is the same, and only where the copies are
-    drawn changes, so a renderer takes the copies up each frame without laying the stage out
+    `copies` places the copies of each instanced object this frame, and `pictures` are the
+    frames its materials read. Two states that differ in them alone are equal: what the stage
+    lays out is the same, so a renderer takes both up each frame without laying the stage out
     again."""
 
     source: str
@@ -241,8 +241,10 @@ class SceneState:
     added: "tuple[AddedObject, ...]" = field(default_factory=tuple)
     copies: "tuple[ObjectCopies, ...]" = field(default_factory=tuple, compare=False)
     lights: "tuple[AddedLight, ...]" = field(default_factory=tuple)
-    #: The materials the objects of `added` name.
+    #: The materials the objects of `added` name, none holding a picture.
     materials: "tuple[MaterialState, ...]" = field(default_factory=tuple)
+    #: The live pictures the materials read, each after its material's name.
+    pictures: "tuple[tuple[str, PictureOfAMaterial], ...]" = field(default_factory=tuple, compare=False)
 
     @classmethod
     def from_bytes(cls, payload: Buffer) -> Self:
@@ -257,6 +259,10 @@ class SceneState:
                 ObjectCopies(str(name), base64.b64decode(numbers)) for name, numbers in packed.get("copies", [])
             ),
             materials=tuple(MaterialState.from_packed(material) for material in packed.get("materials", [])),
+            pictures=tuple(
+                (str(material), PictureOfAMaterial.from_packed(picture))
+                for material, picture in packed.get("pictures", [])
+            ),
             lights=tuple(AddedLight.from_packed(light) for light in packed.get("lights", [])),
         )
 
@@ -273,6 +279,11 @@ class SceneState:
                 ),
                 **({"lights": [asdict(light) for light in self.lights]} if self.lights else {}),
                 **({"materials": [material.packed() for material in self.materials]} if self.materials else {}),
+                **(
+                    {"pictures": [[material, picture.packed()] for material, picture in self.pictures]}
+                    if self.pictures
+                    else {}
+                ),
             },
             separators=(",", ":"),
             allow_nan=False,

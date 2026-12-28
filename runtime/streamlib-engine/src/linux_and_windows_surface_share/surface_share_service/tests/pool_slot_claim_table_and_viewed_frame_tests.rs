@@ -260,6 +260,25 @@ fn a_claim_table_hand_over_maps_the_engines_rows_and_names_every_leased_slot() {
                     .lease_number()),
         "each row is listed under the lease its shared row carries"
     );
+    let (by_the_name_of_a_frame, fds_by_name) = send_request_with_fds(
+        &stream,
+        &serde_json::json!({
+            "op": SURFACE_SHARE_CLAIM_TABLE_OF_GPU_POOL_OP,
+            "surface_id": "slot-b#4",
+        }),
+        &[],
+        MAX_SURFACE_SHARE_HANDLES,
+    )
+    .expect("claim table request by a frame's name");
+    assert_eq!(
+        by_the_name_of_a_frame, reply,
+        "a frame's name answers the table its slot leases a row of, naming its pool"
+    );
+    assert_eq!(fds_by_name.len(), 1);
+    for fd in fds_by_name {
+        // SAFETY: the fd arrived over SCM_RIGHTS and is owned by nothing else.
+        drop(unsafe { OwnedFd::from_raw_fd(fd) });
+    }
     let [memfd] = reply_fds.as_slice() else {
         panic!("one memfd, got {reply_fds:?}");
     };
@@ -382,12 +401,20 @@ fn a_claim_table_hand_over_of_an_unknown_or_malformed_pool_is_refused() {
     let (_socket_dir, socket_path, mut service) = started_service(SurfaceShareState::new());
     let stream = connect_to_surface_share(&socket_path).expect("connect");
 
-    for pool in ["00112233445566778899aabbccddeeff", "not-a-pool"] {
+    for (field, pool) in [
+        (
+            SURFACE_SHARE_GPU_POOL_FIELD,
+            "00112233445566778899aabbccddeeff",
+        ),
+        (SURFACE_SHARE_GPU_POOL_FIELD, "not-a-pool"),
+        ("surface_id", "no-such-slot#1"),
+        ("surface_id", "no-published-frame"),
+    ] {
         let (reply, reply_fds) = send_request_with_fds(
             &stream,
             &serde_json::json!({
                 "op": SURFACE_SHARE_CLAIM_TABLE_OF_GPU_POOL_OP,
-                SURFACE_SHARE_GPU_POOL_FIELD: pool,
+                field: pool,
             }),
             &[],
             MAX_SURFACE_SHARE_HANDLES,

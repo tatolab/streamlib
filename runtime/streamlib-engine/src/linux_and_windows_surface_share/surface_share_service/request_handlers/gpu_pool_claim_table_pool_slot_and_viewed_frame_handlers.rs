@@ -5,7 +5,8 @@
 
 use super::*;
 
-/// Hand a peer the claim table a `GpuPoolSlotFrame` descriptor names: the
+/// Hand a peer the claim table a `GpuPoolSlotFrame` descriptor names, or the
+/// one covering a published frame named by its id: the
 /// table's shared memory, the column the peer's process claims in, and the pool slot
 /// key leased to each row. A peer past the table's last column is refused.
 pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_claim_table_of_gpu_pool(
@@ -13,25 +14,12 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
     request: &serde_json::Value,
     claimant: GpuPoolClaimantProcessId,
 ) -> (serde_json::Value, Vec<SurfaceHandleInTheTable>) {
-    let Some(pool_uuid) = request
-        .get(SURFACE_SHARE_GPU_POOL_FIELD)
-        .and_then(|value| value.as_str())
-        .and_then(gpu_pool_uuid_of_its_wire_name)
-    else {
-        return (
-            serde_json::json!({"error": "missing or malformed pool"}),
-            Vec::new(),
-        );
-    };
-    let Some(table) = state
-        .check_out_leases()
-        .gpu_pool_claim_tables()
-        .table_named(&pool_uuid)
-    else {
-        return (
-            serde_json::json!({"error": "no GPU pool holds that claim table"}),
-            Vec::new(),
-        );
+    let table = match the_gpu_pool_claim_table_a_request_names(
+        state.check_out_leases().gpu_pool_claim_tables(),
+        request,
+    ) {
+        Ok(table) => table,
+        Err(refusal) => return (serde_json::json!({"error": refusal}), Vec::new()),
     };
     let claimant_column = match table.claimant_column_of(claimant) {
         Ok(column) => column,
@@ -60,7 +48,7 @@ pub(in crate::linux_and_windows_surface_share::surface_share_service) fn handle_
         .collect();
     (
         serde_json::json!({
-            SURFACE_SHARE_GPU_POOL_FIELD: gpu_pool_uuid_wire_name(&pool_uuid),
+            SURFACE_SHARE_GPU_POOL_FIELD: gpu_pool_uuid_wire_name(&table.pool_uuid()),
             SURFACE_SHARE_CLAIMANT_COLUMN_FIELD: claimant_column.index(),
             SURFACE_SHARE_POOL_SLOTS_FIELD: pool_slots,
         }),
