@@ -5743,6 +5743,7 @@ dependencies = [
  "streamlib-slang-shader-compiler",
  "streamlib-surface-adapter",
  "streamlib-surface-client",
+ "streamlib-windows-virtual-camera-contract",
  "tatolab-module-sdk",
  "tatolab-vulkanalia",
  "tatolab-vulkanalia-vma",

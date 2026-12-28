@@ -36,6 +36,8 @@ pub mod windows_event;
 #[cfg(windows)]
 pub mod windows_local_application_data_folder;
 #[cfg(windows)]
+pub mod windows_named_objects_of_this_user;
+#[cfg(windows)]
 pub mod windows_named_pipe;
 #[cfg(windows)]
 pub mod windows_named_pipe_stream;

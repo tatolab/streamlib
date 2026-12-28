@@ -247,7 +247,8 @@ fn a_closed_playback_streams_handle_names_nothing_and_is_never_reused() {
 /// With a PipeWire daemon the camera node registers and offers an extent;
 /// without one — the CI container — the open is refused naming the door and
 /// why, never a bare failure. On macOS the camera is Tato Studio Camera's,
-/// refused naming it where the extension is not running or cannot add it.
+/// refused naming it where the extension is not running or cannot add it; on
+/// Windows it is Tato Studio Camera alone, so another name is refused.
 #[test]
 fn a_virtual_camera_opens_where_pipewire_answers_and_is_refused_by_name_elsewhere() {
     let module_host = module_host_lending_no_port("virtual_camera");
@@ -274,7 +275,7 @@ fn a_virtual_camera_opens_where_pipewire_answers_and_is_refused_by_name_elsewher
             );
             #[cfg(target_os = "linux")]
             assert!(refusal.contains("PipeWire camera backend"), "{refusal}");
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             assert!(refusal.contains("Tato Studio Camera"), "{refusal}");
         }
     }

@@ -87,6 +87,8 @@ pub mod sdk {
     // ---- Permission helpers ----
 
     pub mod permissions {
+        #[cfg(target_os = "windows")]
+        pub use streamlib_engine::windows_directshow_camera;
         pub use streamlib_engine::{request_audio_permission, request_camera_permission};
     }
 
@@ -153,6 +155,11 @@ pub mod sdk {
         /// camera output stream, and the runtime's request that activates it.
         #[cfg(target_os = "macos")]
         pub use streamlib_engine::apple_coremediaio_camera;
+
+        /// The virtual camera's Windows door, for the host table's virtual
+        /// camera output stream.
+        #[cfg(target_os = "windows")]
+        pub use streamlib_engine::windows_directshow_camera;
 
         /// Running the main thread's run loop while a helper's main thread
         /// waits, so CoreMediaIO's camera changes reach the process.

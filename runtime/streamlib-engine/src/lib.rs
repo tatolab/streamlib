@@ -210,6 +210,15 @@ pub mod apple_coremediaio_camera {
     };
 }
 
+/// The virtual camera's Windows door: the shared memory Tato Studio Camera's DLL reads in the
+/// program that opened the camera, fed YUY2 frames.
+#[cfg(target_os = "windows")]
+pub mod windows_directshow_camera {
+    pub use crate::windows::directshow_virtual_camera::{
+        DirectShowCameraRefusal, DirectShowCameraSender,
+    };
+}
+
 /// Waiting on the main thread while its run loop runs, for a process whose
 /// main thread otherwise only polls or sleeps and must still see a camera that
 /// appears later.
