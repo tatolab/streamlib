@@ -17,7 +17,7 @@ from .scene_state import SceneState
 
 
 #: The transform operation that places a node's object.
-PLACE_OF_AN_OBJECT = "xformOp:transform"
+PLACE_OF_AN_OBJECT = "xformOp:transform:placement"
 
 #: The prim every other of a stage is under, which the scene file's own animation plays from.
 THE_WHOLE_SCENE = "/"
