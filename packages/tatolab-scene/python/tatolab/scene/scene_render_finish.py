@@ -338,12 +338,14 @@ Finished main(float4 position : SV_Position) {{
     float moved = length(motion);
     // Just past a bright edge, some of the jitter's frames draw the light beside the pixel and some
     // draw none around it, which would throw away what the others gathered. Where the point stands
-    // still the box takes in the ring one pixel farther out, whose light no frame misses.
+    // still the box takes in the ring one pixel farther out, whose light no frame misses. What moves
+    // there is left out: the box would keep the light it left here as an outline beside it.
     if (moved == 0.0) {{
         for (int out_there = 0; out_there < 9; out_there++) {{
             if (out_there == 4) continue;
             int2 at = pixel + 2 * int2(out_there % 3 - 1, out_there / 3 - 1);
             at = clamp(at, int2(0, 0), int2(width, height) - 1);
+            if (length({FINISH_MOTION_BINDING}.Load(int3(at, 0)).xy) >= STANDS_STILL_WITHIN) continue;
             float video_share = saturate({FINISH_SHOWN_BINDING}.Load(int3(at, 0)).r);
             // A card's video none of which is drawn around the pixel is not the set's light.
             if (video_share > 0.0 && !any_video_around) continue;
