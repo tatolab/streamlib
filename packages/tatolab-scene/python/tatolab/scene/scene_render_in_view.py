@@ -5,7 +5,11 @@
 
 A mesh whose box lies wholly outside what the view sees is left out of the view's draws. One whose
 shader may place it outside its box, as a skin or a live card does, is always drawn. What casts a
-shadow, or is copied, is not told by the view, so those draws take no ranges."""
+shadow, or is copied, is not told by the view, so those draws take no ranges.
+
+Writing the ranges costs a moving camera more than the few meshes just beside the picture cost to
+draw, so those are drawn too, and the ranges are written again only once a mesh not among them
+comes into view, or much less is left to draw."""
 
 from __future__ import annotations
 
@@ -20,6 +24,13 @@ _SHOWN_IN_ITS_BOX, _SHOWN_NOWHERE = 0, 2
 #: the picture by less than a pixel.
 _WIDER_THAN_THE_PICTURE = 1.0 / 32.0
 
+#: How much wider than the picture the meshes are that are drawn once the ranges are written: several
+#: frames of a camera that turns.
+_WIDER_ONCE_WRITTEN = 1.0 / 4.0
+
+#: The share of the indices last written that may turn out not to be looked at before they are left out.
+_LEFT_OUT_FROM = 1.0 / 8.0
+
 #: The bytes a range takes: its first index and how many, each a `uint32`.
 _RANGE_BYTES = 8
 
@@ -33,8 +44,8 @@ class MeshesShown:
         self.first_corners = numpy.zeros(0, dtype=numpy.int64)
         self._shown = numpy.zeros(0, dtype=numpy.uint8)
         self._middles = self._halves = numpy.zeros((0, 3))
-        # The clip columns last looked through, and what they see.
-        self._seen: "tuple[Any, numpy.ndarray] | None" = None
+        # The clip columns last looked through, and what they see and what a little beside it.
+        self._seen: "tuple[Any, tuple[numpy.ndarray, numpy.ndarray]] | None" = None
 
     def take_up(self, textures: Any) -> None:
         """Hold the meshes of `textures`, a `DrawingTextures`."""
@@ -49,26 +60,39 @@ class MeshesShown:
         self._middles, self._halves = placed[:, :3], placed[:, 3:]
         self._of, self._seen = textures, None
 
-    def seen_through(self, view: Any) -> "numpy.ndarray":
-        """Whether `view`, as `DrawingTextures.view` hands it back, may see each mesh, and after
-        them whether it draws the corners of none, which it always does."""
+    def seen_through(self, view: Any) -> "tuple[numpy.ndarray, numpy.ndarray]":
+        """Whether `view`, as `DrawingTextures.view` hands it back, may see each mesh, and whether it
+        may once it has moved a little; after each, whether it draws the corners of none, which it
+        always does."""
         clip_columns = view[0]
         if self._seen is None or self._seen[0] != clip_columns:
             self._seen = (clip_columns, self._through(numpy.asarray(clip_columns, dtype=float).reshape(4, 4)))
         return self._seen[1]
 
-    def _through(self, clip_columns: "numpy.ndarray") -> "numpy.ndarray":
+    def _through(self, clip_columns: "numpy.ndarray") -> "tuple[numpy.ndarray, numpy.ndarray]":
         across, down, along, far = clip_columns
-        wide = far * (1.0 + _WIDER_THAN_THE_PICTURE)
         # Each plane bounding what is seen, a point on its inner side where the plane times it is
         # not negative: the picture's edges, then nearest and farthest.
-        planes = numpy.array([wide + across, wide - across, wide + down, wide - down, along, far - along])
-        reaches = self._middles @ planes[:, :3].T + planes[:, 3] + self._halves @ numpy.abs(planes[:, :3]).T
+        planes = numpy.array([far + across, far - across, far + down, far - down, along, far - along])
+        reaches = self._reaches(planes)
+        # An edge moves out by a share of how far in front of the eye the box reaches.
+        in_front = numpy.maximum(self._reaches(far[None]), 0.0)
+        edges = numpy.array([1.0, 1.0, 1.0, 1.0, 0.0, 0.0])
+        seen, beside = (
+            self._drawn_where((reaches + wider * in_front * edges < 0.0).any(axis=1))
+            for wider in (_WIDER_THAN_THE_PICTURE, _WIDER_ONCE_WRITTEN)
+        )
+        return seen, beside
+
+    def _reaches(self, planes: "numpy.ndarray") -> "numpy.ndarray":
+        """How far to the inner side of each of `planes` each mesh's box reaches."""
+        return self._middles @ planes[:, :3].T + planes[:, 3] + self._halves @ numpy.abs(planes[:, :3]).T
+
+    def _drawn_where(self, outside: "numpy.ndarray") -> "numpy.ndarray":
         # A box that is no number is taken as seen.
-        outside = (reaches < 0.0).any(axis=1)
-        seen = numpy.ones(len(self._shown) + 1, dtype=bool)
-        seen[:-1] = (self._shown != _SHOWN_NOWHERE) & ~((self._shown == _SHOWN_IN_ITS_BOX) & outside)
-        return seen
+        drawn = numpy.ones(len(self._shown) + 1, dtype=bool)
+        drawn[:-1] = (self._shown != _SHOWN_NOWHERE) & ~((self._shown == _SHOWN_IN_ITS_BOX) & outside)
+        return drawn
 
 
 class RangesInView:
@@ -79,32 +103,41 @@ class RangesInView:
 
     def __init__(self) -> None:
         self._buffer: Any = None
-        self._written = b""
+        # Which meshes the ranges the buffer holds draw, and how many indices, or `None` for a
+        # buffer that holds none of these ranges.
+        self._written: "tuple[numpy.ndarray, int] | None" = None
         # The corners the index buffer holds, and the meshes' first corners, the ranges are laid out
         # from, then each range's mesh, first index and count.
         self._laid_out_from: "tuple[Any, list[tuple[int, int]]] | None" = None
         self._meshes = self._first_indices = self._counts = numpy.zeros(0, dtype=numpy.int64)
 
     def take_up(self, gpu: Any, meshes: MeshesShown, runs: "list[tuple[int, int]]", view: Any) -> None:
-        """Have the ranges draw what `view` may see of `meshes`, from an index buffer drawing each
+        """Have the ranges draw at least what `view` may see of `meshes`, from an index buffer drawing each
         `(first corner, corner count)` of `runs` in order."""
         held = self._laid_out_from
         if held is None or held[0] is not meshes.first_corners or (held[1] is not runs and held[1] != runs):
             self._lay_out(meshes.first_corners, runs)
             self._laid_out_from = (meshes.first_corners, runs)
+            self._written = None
+        if not len(self._meshes):
+            return
+        seen, beside = (each[self._meshes] for each in meshes.seen_through(view))
+        drawn = int(self._counts @ beside)
+        if self._written is not None:
+            held_ranges, held_indices = self._written
+            if not (seen & ~held_ranges).any() and drawn >= held_indices * (1.0 - _LEFT_OUT_FROM):
+                return
         ranges = numpy.empty((len(self._meshes), 2), dtype="<u4")
         ranges[:, 0] = self._first_indices
-        ranges[:, 1] = self._counts * meshes.seen_through(view)[self._meshes]
+        ranges[:, 1] = self._counts * beside
         written = ranges.tobytes()
-        if not written or written == self._written:
-            return
         # Not known until the write lands, so one that fails is written again.
-        self._written = b""
+        self._written = None
         if self._buffer is None or self._buffer.byte_size < len(written):
             self._buffer = gpu.create_geometry_buffer(written.ljust(2 * len(written), b"\0"), ["index"])
         else:
             self._buffer.write(written)
-        self._written = written
+        self._written = (beside, drawn)
 
     def which_ranges(self, first_index: int, index_count: int) -> "dict[str, int]":
         """Which of the ranges draw the `index_count` indices from `first_index`, which begin and end

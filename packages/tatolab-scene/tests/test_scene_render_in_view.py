@@ -74,7 +74,7 @@ def corners_drawn(buffer: StandInBuffer, runs: "list[tuple[int, int]]", which: "
 def test_a_mesh_is_seen_where_its_box_reaches_into_the_picture(at: "tuple[float, float, float]", seen: bool):
     meshes = meshes_of((0, IN_ITS_BOX, (*at, 1.0, 1.0, 1.0)))
 
-    assert meshes.seen_through(ALONG_MINUS_Z).tolist() == [seen, True]
+    assert meshes.seen_through(ALONG_MINUS_Z)[0].tolist() == [seen, True]
 
 
 def test_a_mesh_shown_anywhere_is_always_seen_and_an_instanced_object_s_never():
@@ -82,7 +82,7 @@ def test_a_mesh_shown_anywhere_is_always_seen_and_an_instanced_object_s_never():
 
     meshes = meshes_of((0, ANYWHERE, behind), (3, NOWHERE, before))
 
-    assert meshes.seen_through(ALONG_MINUS_Z).tolist() == [True, False, True]
+    assert meshes.seen_through(ALONG_MINUS_Z)[0].tolist() == [True, False, True]
 
 
 def test_the_ranges_draw_the_meshes_in_view_in_the_order_the_index_buffer_holds_them():
@@ -115,6 +115,26 @@ def test_a_camera_that_turns_writes_what_the_ranges_hold_and_moves_none():
     assert (first, corners_drawn(buffer, runs, ranges.which_ranges(0, 6))) == ([0, 1, 2], [3, 4, 5])
     assert ranges.drawn_from(0, 6) == drawn_from
     assert gpu.index_buffers == [buffer]
+
+
+def test_the_ranges_are_written_again_once_a_mesh_they_leave_out_is_seen_or_much_less_is_left():
+    # Before the camera, just beside the picture, and well beside it.
+    middles = ((0.0, 0.0, -10.0), (12.5, 0.0, -10.0), (30.0, 0.0, -10.0))
+    meshes = meshes_of(*((3 * at, IN_ITS_BOX, (*middle, 1.0, 1.0, 1.0)) for at, middle in enumerate(middles)))
+    runs = [(0, 9)]
+    gpu, ranges = StandInGpu(), RangesInView()
+
+    def drawn_moved(by: float) -> "list[int]":
+        across, *others = ALONG_MINUS_Z[0]
+        ranges.take_up(gpu, meshes, runs, (((*across[:3], -by), *others), *ALONG_MINUS_Z[1:]))
+        return corners_drawn(gpu.index_buffers[0], runs, ranges.which_ranges(0, 9))
+
+    assert drawn_moved(0.0) == [0, 1, 2, 3, 4, 5], "what is just beside the picture is drawn too"
+    written = bytes(gpu.index_buffers[0].data)
+    assert drawn_moved(2.0) == [0, 1, 2, 3, 4, 5]
+    assert bytes(gpu.index_buffers[0].data) == written
+    assert drawn_moved(20.0) == [3, 4, 5, 6, 7, 8], "the last has come into view"
+    assert drawn_moved(40.0) == [6, 7, 8], "nothing new is seen and half is left"
 
 
 def test_a_drawing_of_no_mesh_draws_every_corner():
