@@ -6033,6 +6033,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "streamlib-windows-virtual-camera-contract"
+version = "0.68.82"
+
+[[package]]
 name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6375,6 +6379,15 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tatolab-directshow-camera"
+version = "0.68.82"
+dependencies = [
+ "streamlib-windows-virtual-camera-contract",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

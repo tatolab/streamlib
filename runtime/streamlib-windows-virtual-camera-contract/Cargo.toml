@@ -1,0 +1,18 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+[package]
+name = "streamlib-windows-virtual-camera-contract"
+description = "What the runtime and the camera DLL it registers with Windows agree on: the shared memory pictures cross in, the formats the camera offers, how a picture and the still card are drawn in them, and the registry entries that list the camera."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish = false
+
+# The camera DLL loads into other people's programs, so this crate depends on nothing.
+[dependencies]
+
+[lints]
+workspace = true
