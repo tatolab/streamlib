@@ -17,8 +17,9 @@ use streamlib_ipc_types::{
 };
 use streamlib_surface_client::{
     GpuPoolClaimTableHandOver, SURFACE_SHARE_CLAIM_TABLE_OF_GPU_POOL_OP,
-    SURFACE_SHARE_GPU_POOL_FIELD, gpu_pool_uuid_wire_name, published_frame_id_of_pool_slot,
-    refusal_the_surface_share_service_answered, split_pool_slot_and_frame_generation,
+    SURFACE_SHARE_GPU_POOL_FIELD, gpu_pool_uuid_of_its_wire_name, gpu_pool_uuid_wire_name,
+    published_frame_id_of_pool_slot, refusal_the_surface_share_service_answered,
+    split_pool_slot_and_frame_generation,
 };
 
 use crate::messages_that_brought_frames::{
@@ -26,6 +27,8 @@ use crate::messages_that_brought_frames::{
     MessageThatBroughtAFrame,
 };
 use crate::{SurfaceShareConnectionOfThisImporter, SurfaceShareTransferredHandle};
+
+mod frames_known_by_their_name_alone;
 
 /// Live claims kept before the dead entries are swept.
 const LIVE_CLAIMS_HELD_BEFORE_A_SWEEP: usize = 256;
@@ -132,6 +135,24 @@ impl From<GpuPoolFrameHoldRefusal> for String {
     }
 }
 
+/// The refusal of `published_frame_id`, whose slot moved past it as `recycled`
+/// says.
+fn the_refusal_of_a_recycled_frame(
+    published_frame_id: &str,
+    recycled: &GpuPoolFrameRecycled,
+) -> GpuPoolFrameHoldRefusal {
+    GpuPoolFrameHoldRefusal::Recycled(format!(
+        "frame {published_frame_id:?} was recycled: its slot publishes generation {}{}, and a \
+         published frame is never answered with newer pixels",
+        recycled.published_generation,
+        if recycled.slot_was_retiring {
+            " and is being handed out again"
+        } else {
+            ""
+        }
+    ))
+}
+
 /// The slot a claim table row was leased to when this importer was handed
 /// the table, under the lease that row carried.
 struct PoolSlotLeasedARow {
@@ -145,6 +166,8 @@ struct PoolSlotLeasedARow {
 pub struct GpuPoolClaimTablesOfThisImporter {
     claim_tables_by_pool: Mutex<HashMap<[u8; 16], Arc<GpuPoolClaimTableOfThisImporter>>>,
     pools_whose_claim_table_was_refused: Mutex<HashSet<[u8; 16]>>,
+    /// The pool slots no claim table covers, asked for by their key.
+    pool_slot_keys_in_no_claim_table: Mutex<HashSet<String>>,
     leased_slot_by_pool_and_row: Mutex<HashMap<([u8; 16], u32), PoolSlotLeasedARow>>,
     newest_frame_by_pool_slot_key: Mutex<HashMap<String, GpuPoolSlotFrameDescriptorBody>>,
     message_that_brought_a_frame_by_pool_slot_key: Mutex<HashMap<String, MessageThatBroughtAFrame>>,
@@ -505,18 +528,9 @@ impl GpuPoolClaimTablesOfThisImporter {
                     None => Ok(None),
                 }
             }
-            GpuPoolFrameClaimAttemptOfThisImporter::Recycled(recycled) => {
-                Err(GpuPoolFrameHoldRefusal::Recycled(format!(
-                    "frame {published_frame_id:?} was recycled: its slot publishes generation {}{}, \
-                     and a published frame is never answered with newer pixels",
-                    recycled.published_generation,
-                    if recycled.slot_was_retiring {
-                        " and is being handed out again"
-                    } else {
-                        ""
-                    }
-                )))
-            }
+            GpuPoolFrameClaimAttemptOfThisImporter::Recycled(recycled) => Err(
+                the_refusal_of_a_recycled_frame(published_frame_id, &recycled),
+            ),
         }
     }
 
@@ -587,23 +601,45 @@ impl GpuPoolClaimTablesOfThisImporter {
         surface_share_connection: &SurfaceShareConnectionOfThisImporter<PoolSlotImport>,
     ) -> Result<(), GpuPoolClaimTableHandOverFailure> {
         let pool_wire_name = gpu_pool_uuid_wire_name(&pool);
-        let (reply, received_handles) = surface_share_connection
-            .request(&serde_json::json!({
+        self.fetch_the_claim_table_a_request_names(
+            &serde_json::json!({
                 "op": SURFACE_SHARE_CLAIM_TABLE_OF_GPU_POOL_OP,
                 SURFACE_SHARE_GPU_POOL_FIELD: pool_wire_name,
-            }))
+            }),
+            &format!("GPU pool {pool_wire_name}"),
+            surface_share_connection,
+        )
+    }
+
+    /// Send `request`, a `claim_table_of_gpu_pool`, and take in the table of
+    /// the pool the reply names; `whose` says in a refusal what it was asked of.
+    fn fetch_the_claim_table_a_request_names<PoolSlotImport: Clone + Send + Sync + 'static>(
+        &self,
+        request: &serde_json::Value,
+        whose: &str,
+        surface_share_connection: &SurfaceShareConnectionOfThisImporter<PoolSlotImport>,
+    ) -> Result<(), GpuPoolClaimTableHandOverFailure> {
+        let (reply, received_handles) = surface_share_connection
+            .request(request)
             .map_err(GpuPoolClaimTableHandOverFailure::RequestFailed)?;
         if let Some(refusal) = refusal_the_surface_share_service_answered(&reply) {
             return Err(GpuPoolClaimTableHandOverFailure::Refused(format!(
-                "the surface-share service refused the claim table of GPU pool \
-                 {pool_wire_name}: {refusal}"
+                "the surface-share service refused the claim table of {whose}: {refusal}"
             )));
         }
+        let pool = reply
+            .get(SURFACE_SHARE_GPU_POOL_FIELD)
+            .and_then(|value| value.as_str())
+            .and_then(gpu_pool_uuid_of_its_wire_name)
+            .ok_or_else(|| {
+                GpuPoolClaimTableHandOverFailure::Refused(format!(
+                    "the claim table hand-over of {whose} named no pool"
+                ))
+            })?;
         let claim_table_shared_rows_handle =
             received_handles.into_iter().next().ok_or_else(|| {
                 GpuPoolClaimTableHandOverFailure::Refused(format!(
-                    "the claim table hand-over of GPU pool {pool_wire_name} carried no handle to \
-                     the table's memory"
+                    "the claim table hand-over of {whose} carried no handle to the table's memory"
                 ))
             })?;
         let hand_over = GpuPoolClaimTableHandOver::from_reply(&reply)

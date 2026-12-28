@@ -399,3 +399,48 @@ fn a_claim_table_request_that_failed_is_asked_again_on_the_next_frame() {
     }
     assert!(!row_lease.row().is_claimed());
 }
+
+/// A frame no read brought this helper, named by a message of a node's own
+/// type, is held in its pool's claim table and named to a frame program: the
+/// table is asked for by the frame's name, once, and no checkout is taken.
+#[test]
+fn a_frame_known_by_its_name_alone_is_held_and_imported_through_its_pools_claim_table() {
+    let share = SurfaceShareUnderTest::start("claim-table-by-name");
+    let mut claim_tables_of_the_pool = GpuPoolClaimTablesOfOnePool::named("claim-table-by-name");
+    let row_lease = claim_tables_of_the_pool
+        .lease_a_row_for_a_slot(
+            share.check_out_leases().gpu_pool_claim_tables(),
+            POOL_SLOT_KEY,
+        )
+        .expect("the pool leases its slot a row");
+    let exchange_client =
+        share.exchange_client_labeled_importing_on("claim-table-by-name", Ok([0; 16]));
+    let import_of = |surface_id: &str| {
+        Python::attach(|python| {
+            exchange_client
+                .descriptor_for_an_import_of_the_pooled_gpu_frame_named(python, surface_id)
+        })
+    };
+
+    for generation in 1..=2 {
+        row_lease.row().publish_generation(generation);
+        let surface_id = format!("{POOL_SLOT_KEY}#{generation}");
+        let held = exchange_client
+            .claim_surface_against_producer_reuse(&surface_id)
+            .expect("the named frame is held");
+        assert!(row_lease.row().is_claimed());
+        assert_eq!(
+            import_of(&surface_id),
+            Some(the_frame_of(&row_lease, generation))
+        );
+        drop(held);
+        assert!(!row_lease.row().is_claimed());
+        if generation == 1 {
+            share.stop_the_service();
+        }
+    }
+    assert!(
+        import_of("a-slot-of-no-pool#1").is_none(),
+        "a frame no table covers is named to no program"
+    );
+}
