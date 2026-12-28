@@ -785,7 +785,7 @@ class GraphicsKernel(Protocol):
         self,
         bindings: dict[
             str,
-            GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | Mapping[int, GpuSurfaceHandle | str] | bytes,
+            GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | dict[int, GpuSurfaceHandle | str] | bytes,
         ],
         color_targets: Sequence[GpuSurfaceHandle | str],
         extent: tuple[int, int],
