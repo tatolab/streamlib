@@ -216,7 +216,7 @@ impl MaterialXDocument {
     }
 
     /// Take `given` as the value of the input it names, where the document has its node and
-    /// computes no other value for it.
+    /// computes no other value for it, and where a shader can hold it there.
     pub(super) fn give(&mut self, given: &GivenMaterialXValue) {
         let mut names: Vec<&str> = given.input.split(':').collect();
         let Some(input) = names.pop() else {
@@ -237,6 +237,12 @@ impl MaterialXDocument {
             .children
             .iter_mut()
             .find(|child| child.category == "input" && child.attribute("name") == Some(input));
+        let holds_words = held
+            .as_ref()
+            .is_some_and(|held| matches!(held.attribute("type"), Some("filename" | "string")));
+        if holds_words || !given.numbers.iter().all(|&n| (n as f32).is_finite()) {
+            return;
+        }
         // The shader leaves out a value of as many numbers as its input does not take, bar one,
         // which goes to every component.
         let taken = match &held {

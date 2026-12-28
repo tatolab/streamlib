@@ -713,15 +713,15 @@ impl DrawingTextures {
                 thickness_within,
                 displacement,
             } = grid_corners;
+            let heights = heights_moving(drawing, mesh, grid_kind);
             let mut placed = PlacedRecord {
                 world: mesh.world,
                 local_bounds: *local_bounds,
                 framed: grid_kind.is_framed(),
-                heights_reach: match displacement {
-                    Some(_) => heights_moving(drawing, mesh, grid_kind)
-                        .map_or(0.0, |heights| heights.reach()),
-                    None => 0.0,
-                },
+                heights_reach: displacement
+                    .and(heights)
+                    .map_or(0.0, |heights| heights.reach(&drawing.textures)),
+                has_heights: heights.is_some(),
                 moves_with_its_prim: matches!(grid_kind, DrawnGridKind::Mesh)
                     && mesh.skin.is_none(),
                 shown: match grid_kind {
