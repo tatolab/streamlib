@@ -735,6 +735,7 @@ def SceneRender(
                 *editor_view_light_passes(
                     gpu, frame_kernels.color, frame_parts, editor_targets, view_size, view, drawing_textures,
                     (constants, laid_over_constants), draw_arguments, lit_by,
+                    uploaded.in_view(gpu, "editor indices", materialx.meshes, view),
                 ),
                 tone_map_pass(
                     tone_map_kernel,
@@ -901,6 +902,8 @@ def SceneRender(
                 **drawn_this_frame,
                 "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view),
             }
+            materialx.meshes.take_up(drawing_textures)
+            in_view = uploaded.in_view(gpu, "indices", materialx.meshes, view)
             scene_motion.take_up(
                 FrameMeasured(view, extent, (opened.state.source, drawing_textures.camera_path), played_camera.time_code),
                 length_across(opened.framed),
@@ -909,7 +912,7 @@ def SceneRender(
         frame_inputs = FrameInputs(
             extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
             card_images.landing().beside(pictures.landing()), exposure.get(), light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
-            reflections.get() or bounced_light.get(), held_face_points.frames_imported(),
+            reflections.get() or bounced_light.get(), held_face_points.frames_imported(), in_view,
         )
         passes_began = time.perf_counter()
         # The passes in the order they draw, one frame of the program, submitted once:

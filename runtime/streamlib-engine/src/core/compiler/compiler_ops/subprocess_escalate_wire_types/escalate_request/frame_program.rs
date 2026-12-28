@@ -578,6 +578,18 @@ pub(crate) struct EscalateRequestDrawPassIndexBuffer {
     pub(crate) resource: u32,
 }
 
+/// The geometry buffer an indexed draw reads the ranges of its indices from:
+/// two little-endian `uint32` a range, its first index and how many. The draw
+/// reads `draw.range_count` of them from `draw.first_range`, one after
+/// another, each within the indices `draw` names.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestDrawPassIndexRanges {
+    /// A geometry buffer created with `index` usage, by its place in the
+    /// list's resources.
+    pub(crate) resource: u32,
+}
+
 /// One offscreen draw of a registered graphics kernel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -610,6 +622,11 @@ pub(crate) struct EscalateRequestDrawPass {
     /// Present exactly when `draw.kind` is `draw_indexed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) index_buffer: Option<EscalateRequestDrawPassIndexBuffer>,
+
+    /// The ranges of its indices an indexed draw reads; all of them when left
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) index_ranges: Option<EscalateRequestDrawPassIndexRanges>,
 
     /// The draw call itself.
     pub(crate) draw: EscalateRequestDrawPassDraw,
@@ -670,6 +687,10 @@ pub(crate) struct EscalateRequestDrawPassDraw {
 
     pub(crate) first_instance: u32,
 
+    /// The first range of `index_ranges` the draw reads.
+    #[serde(default)]
+    pub(crate) first_range: u32,
+
     pub(crate) first_vertex: u32,
 
     pub(crate) index_count: u32,
@@ -677,6 +698,10 @@ pub(crate) struct EscalateRequestDrawPassDraw {
     pub(crate) instance_count: u32,
 
     pub(crate) kind: EscalateRequestDrawPassDrawKind,
+
+    /// How many ranges of `index_ranges` the draw reads.
+    #[serde(default)]
+    pub(crate) range_count: u32,
 
     pub(crate) vertex_count: u32,
 
