@@ -25,12 +25,6 @@ PLACE_OF_A_CAMERA = "xformOp:transform"
 THE_WHOLE_SCENE = "/"
 
 
-def moves_cameras_alone(changed: "list[tuple[str, str]] | None") -> bool:
-    """Whether the attributes `changed`, as `OpenedStage.values_alone_changed_by` lists them, only
-    place cameras nodes added, which moves no object and no light."""
-    return bool(changed) and all(path.startswith("/AddedCameras/") for path, _ in changed)
-
-
 class PrimOfANode(TypedDict):
     """A prim of the open stage a node down the scene wire added, or the part it drives."""
 
@@ -118,6 +112,12 @@ class OpenedStage:
                 changed.update(self.stage.attributes_played_under(under))
         return sorted(changed)
 
+    def moves_cameras_alone(self, changed: "list[tuple[str, str]] | None") -> bool:
+        """Whether the attributes `changed`, as `values_alone_changed_by` lists them, only place
+        cameras nodes added, which moves no object and no light."""
+        placing_a_camera = {(prim["path"], PLACE_OF_A_CAMERA) for prim in self._prims_of_the_cameras}
+        return bool(changed) and placing_a_camera.issuperset(changed or ())
+
     def follow(self, state: SceneState) -> None:
         """Make the open stage what `state` says: its override layer replaced, and each object,
         light, camera and material the nodes added, and each attribute they drive, as `state` has it.
@@ -151,6 +151,9 @@ class OpenedStage:
                 for object_ in state.added
             ]
             self.state = replace(self.state, added=state.added)
+        # A node replaced by another of its name brings the same objects under its own UUID.
+        for object_, prim in zip(state.added, self._prims_of_the_objects):
+            prim["node_id"] = object_.node
         if state.lights != self.state.lights:
             paths = self.stage.replace_added_lights(state.lights)
             self._prims_of_the_lights = [

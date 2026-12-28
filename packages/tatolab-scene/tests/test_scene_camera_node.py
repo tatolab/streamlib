@@ -79,6 +79,9 @@ def test_a_camera_that_only_moves_is_placed_without_drawing_the_stage_again(tmp_
 
     changed = opened.values_alone_changed_by(moved)
     assert changed == [("/AddedCameras/Side", "xformOp:transform")]
+    assert opened.moves_cameras_alone(changed)
+    in_a_file_s_own = ("/AddedCameras/Box", "xformOp:transform")
+    assert not opened.moves_cameras_alone([*changed, in_a_file_s_own]), "a file's own object casts a shadow"
     opened.follow(moved)
     placed = opened.stage.drawing_textures_with_moved_prims(drawing, changed)
 

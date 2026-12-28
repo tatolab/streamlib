@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -317,5 +318,8 @@ def test_the_open_stage_names_the_node_each_prim_is_of(tmp_path: Path):
         {"path": "/AddedLights/Key_1_", "node": "Key 1.", "node_id": "6d6d", "is_its": "light"},
         {"path": "/AddedLights/_7", "node": "7", "node_id": "", "is_its": "light"},
     ]
+    under_its_name = replace(scene, added=(replace(scene.added[0], node="8c8c"), *scene.added[1:]))
+    opened.follow(under_its_name)
+    assert opened.prims_of_the_nodes[0]["node_id"] == "8c8c", "another node took the name"
     opened.follow(SceneState(str(floor)))
     assert opened.prims_of_the_nodes == []
