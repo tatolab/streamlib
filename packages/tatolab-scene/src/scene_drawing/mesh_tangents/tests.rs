@@ -57,17 +57,45 @@ fn a_tangent_runs_the_way_s_does_and_its_sign_says_which_way_t_runs() {
 
 #[test]
 fn a_triangle_mapping_no_area_of_its_texture_takes_a_tangent_at_a_right_angle_to_its_normal() {
-    let unmapped = Square {
-        texture_coordinates: vec![[0.0, 0.0]; 6],
-        ..square(true)
-    };
-    for tangent in tangents_of(&unmapped).iter() {
-        let [x, y, z, w] = *tangent;
-        assert!(
-            ((x * x + y * y + z * z).sqrt() - 1.0).abs() < 1e-5,
-            "{tangent:?}"
-        );
-        assert!(z.abs() < 1e-5, "at a right angle to +Z: {tangent:?}");
-        assert!(w == 1.0 || w == -1.0);
+    // The square turned to face each way.
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    for normal in [
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0],
+        [-1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [half, 0.0, half],
+    ] {
+        let [ax, ay, az, _] = tangent_perpendicular_to(normal);
+        let [nx, ny, nz] = normal;
+        let along = [ny * az - nz * ay, nz * ax - nx * az, nx * ay - ny * ax];
+        let flat = square(true);
+        let unmapped = Square {
+            positions: flat
+                .positions
+                .iter()
+                .map(|&[x, y, _]| {
+                    [
+                        x * ax + y * along[0],
+                        x * ay + y * along[1],
+                        x * az + y * along[2],
+                    ]
+                })
+                .collect(),
+            normals: vec![normal; 6],
+            texture_coordinates: vec![[0.0, 0.0]; 6],
+        };
+        for tangent in tangents_of(&unmapped).iter() {
+            let [x, y, z, w] = *tangent;
+            assert!(
+                ((x * x + y * y + z * z).sqrt() - 1.0).abs() < 1e-5,
+                "{tangent:?}"
+            );
+            assert!(
+                (x * nx + y * ny + z * nz).abs() < 1e-5,
+                "at a right angle to {normal:?}: {tangent:?}"
+            );
+            assert!(w == 1.0 || w == -1.0);
+        }
     }
 }
