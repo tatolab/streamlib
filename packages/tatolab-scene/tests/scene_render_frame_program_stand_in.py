@@ -396,6 +396,14 @@ class FrameProgramStandIn:
             if (enabled_by is None or flags.get(enabled_by, True)) and reads_an_unnamed_import(arguments):
                 raise self._refused(f"the {kind} {name!r} reads an import this frame names no frame for")
 
+        for kind, _, arguments, name, _ in declaration.entries:
+            # As the engine does, in the draws this frame leaves out too, and in the counts declared.
+            counted = {**arguments, **(values.get(id(arguments.get("draw_counts"))) or {})}
+            ranged = {each for each in ("first_range", "range_count") if counted.get(each) is not None}
+            assert not ranged or arguments.get("index_ranges") is not None, (
+                f"the {kind} {name!r} names {sorted(ranged)} and no index_ranges"
+            )
+
         drawn: "list[Any]" = []
         names: "list[str]" = []
         for index, (kind, kernel, arguments, name, enabled_by) in enumerate(declaration.entries):

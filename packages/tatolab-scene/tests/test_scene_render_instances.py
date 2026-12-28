@@ -15,14 +15,25 @@ import numpy
 import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labeled, the_room
-from tatolab.scene import scene_render_instances
+from tatolab.scene import scene_render, scene_render_instances
 from tatolab.scene.instances import copies_numbers, scene_with_the_copies
 from tatolab.scene.scene_render_instances import FLOATS_PER_ROW, MOST_INSTANCED_OBJECTS, instance_rows
+from tatolab.scene.scene_render_push_constants import push_constants
 from tatolab.scene.scene_render_shadows import MOST_SHADOW_TILES
 from tatolab.scene.scene_state import AddedObject, ObjectCopies, SceneState
 from tatolab.sdk import Vector3
 from test_model_node import SHARD
 from test_scene_render_shadows import the_lit_room
+
+
+A_CAMERA_160_AWAY = """
+def Camera "Camera"
+{
+    float2 clippingRange = (0.1, 10000)
+    double3 xformOp:translate = (0, 0, 160)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+}
+"""
 
 
 def copies_of(name: str, positions: "list[list[float]]") -> ObjectCopies:
@@ -169,6 +180,42 @@ def test_a_picked_copy_is_followed_as_it_moves_and_older_ones_leave_until_it_lea
     assert picked_with([[5, 5, 5], [6, 6, 6]], left=3)["copy"] == 1, "a pick at a point since"
     editor.view_copy.value = 0
     assert picked_with([[5, 5, 5], [6, 6, 6]], left=3)["copy"] == 0
+
+
+def test_copies_nearer_and_farther_than_the_scene_are_within_the_depths_both_views_draw(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 0.0, 160.0), (0.0, 0.0, 0.0))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    room = the_room(tmp_path)
+    room.write_text(room.read_text() + A_CAMERA_160_AWAY)
+    depths: "list[tuple[float, float]]" = []
+
+    def noting_the_depths(textures: Any, view: Any, *rest: Any) -> bytes:
+        depths.append((view[3], view[4]))
+        return push_constants(textures, view, *rest)
+
+    monkeypatch.setattr(scene_render, "push_constants", noting_the_depths)
+    states.waiting.append(with_dots(str(room), tmp_path, [[0, 0, 120], [0, 0, -240]]))
+    each_frame(ctx)
+    assert len(depths) == 3, "the picture's, and the editor view's two parts"
+    assert all(near <= 40 and far >= 400 for near, far in depths), depths
+
+    depths.clear()
+    states.waiting.append(with_dots(str(room), tmp_path, [[0, 0, 0]]))
+    each_frame(ctx)
+    assert depths and all(near > 150 and far < 170 for near, far in depths), "the copies drawn before no longer count"
+
+
+def test_the_box_of_the_copies_holds_each_at_its_size_mirrored_ones_too():
+    numbers, _, _ = copies_numbers(
+        2, numpy.array([[0, 0, 0], [10, 0, 0]], numpy.float32), numpy.array([[1, 1, 1], [-3, 2, 1]], numpy.float32), None
+    )
+    box = scene_render_instances.box_of_the_copies(ObjectCopies("Dots", numbers), ((0, -1, 0), (1, 1, 2)))
+    assert box == ((0, -2, 0), (10, 2, 2))
+    assert scene_render_instances.box_around([box, ((-5, 0, 0), (0, 0, 9))]) == ((-5, -2, 0), (10, 2, 9))
+    assert scene_render_instances.box_around([]) is None
 
 
 def test_past_the_most_instanced_objects_the_first_are_drawn_and_the_rest_warned_of_once(
