@@ -408,19 +408,20 @@ def test_views_of_a_new_height_whose_fill_fails_leave_the_views_handed_out_last_
     monkeypatch: pytest.MonkeyPatch, refusing: str, failure: type
 ):
     gpu = GpuStandIn()
+    drawing = SimpleNamespace(instanced=[])
     shadows = Shadows(kernel=None, suns=SimpleNamespace(in_the_stage=lambda textures: []))
     monkeypatch.setattr(scene_render_shadows, "shadow_views_of", lambda textures, suns, casting=True: views_of_rows(1))
-    handed_out = shadows.take_up(gpu, None)[SHADOW_VIEWS_BINDING]
+    handed_out = shadows.take_up(gpu, drawing)[SHADOW_VIEWS_BINDING]
     monkeypatch.setattr(scene_render_shadows, "shadow_views_of", lambda textures, suns, casting=True: views_of_rows(2))
     gpu.refusing = refusing
 
     with pytest.raises(failure):
-        shadows.take_up(gpu, None)
+        shadows.take_up(gpu, drawing)
 
     assert not handed_out.closed, "the surfaces still read the views handed out last"
     taller = [texture for texture in gpu.acquired if texture.format == "rgba32_float" and texture.height == 2]
     assert [texture.closed for texture in taller] == [True], "the views the fill failed on are let go"
-    assert shadows.take_up(gpu, None)[SHADOW_VIEWS_BINDING].height == 2
+    assert shadows.take_up(gpu, drawing)[SHADOW_VIEWS_BINDING].height == 2
     assert handed_out.closed, "views replaced once the new ones are filled are let go"
 
 

@@ -24,18 +24,21 @@ use crate::scene_drawing::{
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
-    ADDED_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE,
-    AddedObject, DRIVEN_LAYER_FILE_NAME, DrivenPart, EMPTY_SCENE_FILE_NAME,
-    GLTF_SCENE_LAYER_FILE_NAME, OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME,
+    ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME, ADDED_MATERIALS_LAYER_FILE_NAME,
+    AN_EMPTY_ADDED_LAYER, AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE, AddedPrim,
+    DRIVEN_LAYER_FILE_NAME, EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME,
+    OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME, ReferencedFile,
     WIRED_LAYER_FILE_NAME, a_wired_layer_over_the_override_layer, defined_prim, layer_path,
-    refuse_an_unreadable_override_layer, reloaded, transposed, usda_of_the_added_objects,
-    usda_of_the_driven_parts, written_into,
+    refuse_an_unreadable_override_layer, transposed, written_into,
 };
+
+use played_animation::PlayedAnimations;
 
 use kept_geometry::{LayerOpinions, leaves_the_geometry_as_it_is};
 
 pub use crate::scene_drawing::prim_pose::PrimPose;
 pub use driven_value::DrivenValue;
+pub use played_animation::AnimationSpan;
 
 /// The file kinds a Scene node opens, by extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,14 +83,15 @@ pub struct SceneStage {
     override_layer: String,
     /// The override layer's file, which a replaced override layer is written over.
     override_layer_file: PathBuf,
-    /// The layer each file added as an object is referenced from, by its file: a USD file
-    /// itself, and the USD layer a glTF or GLB file was read into.
-    added_gltf_layers: RefCell<std::collections::HashMap<PathBuf, PathBuf>>,
+    /// What each file added as an object is referenced from, by its file.
+    added_files: RefCell<std::collections::HashMap<PathBuf, ReferencedFile>>,
     /// Each added object's prim, file and whether it is drawn, then each driven part's, as the
     /// added and driven layers last held them.
-    added_prims: RefCell<Vec<(String, PathBuf, bool)>>,
+    added_prims: RefCell<Vec<AddedPrim>>,
     /// The prim of each added object drawn as many copies, as the added layer last held them.
     instanced_prims: RefCell<Vec<String>>,
+    /// Each material a node handed on: its prim's path, the file it is of and its name there.
+    added_materials: RefCell<Vec<(String, PathBuf, String)>>,
     /// The textures the stage's drawings have decoded, kept while it is open.
     decoded_textures: RefCell<DecodedTextures>,
     /// A number no other stage's geometry has, which a new one replaces whenever an edit or a
@@ -96,6 +100,8 @@ pub struct SceneStage {
     /// Each mesh's triangles, blend shapes and skin as its geometry at `geometry_generation`
     /// binds them.
     bound_geometry: RefCell<BoundGeometry>,
+    /// What the animations being played move.
+    played_animations: RefCell<PlayedAnimations>,
 }
 
 /// How many geometry generations every stage has taken, which numbers the next.
@@ -187,7 +193,12 @@ impl SceneStage {
         )?;
         let override_layer_path = layer_path(&override_layer)?;
         refuse_an_unreadable_override_layer(override_layer_path)?;
-        for file_name in [ADDED_LAYER_FILE_NAME, DRIVEN_LAYER_FILE_NAME] {
+        for file_name in [
+            ADDED_LAYER_FILE_NAME,
+            ADDED_LIGHTS_LAYER_FILE_NAME,
+            ADDED_MATERIALS_LAYER_FILE_NAME,
+            DRIVEN_LAYER_FILE_NAME,
+        ] {
             written_into(scratch_folder, file_name, AN_EMPTY_ADDED_LAYER)?;
         }
         let wired_layer = written_into(
@@ -210,12 +221,14 @@ impl SceneStage {
             stage,
             override_layer,
             override_layer_file,
-            added_gltf_layers: RefCell::default(),
+            added_files: RefCell::default(),
             added_prims: RefCell::default(),
             instanced_prims: RefCell::default(),
+            added_materials: RefCell::default(),
             decoded_textures: RefCell::default(),
             geometry_generation: Cell::new(a_new_geometry_generation()),
             bound_geometry: RefCell::default(),
+            played_animations: RefCell::default(),
         })
     }
 
@@ -241,40 +254,6 @@ impl SceneStage {
         layer.reload(true).map_err(SceneRefusal::stage)?;
         if !LayerOpinions::of(&layer.borrow())?.differs_in_no_geometry_from(&before) {
             self.geometry_generation.set(a_new_geometry_generation());
-        }
-        Ok(())
-    }
-
-    /// Replace the objects nodes down the scene wire added with `objects`, each a prim under
-    /// `/Added` referencing its file, and the parts of the scene they drive with `parts`,
-    /// without reading the scene file again.
-    pub fn replace_added(
-        &self,
-        objects: &[AddedObject],
-        parts: &[DrivenPart],
-    ) -> Result<(), SceneRefusal> {
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
-        let added = {
-            let mut converted = self.added_gltf_layers.borrow_mut();
-            usda_of_the_added_objects(objects, folder, &mut converted)?
-        };
-        let driven = usda_of_the_driven_parts(parts, &self.stage)?;
-        reloaded(&self.stage, folder, DRIVEN_LAYER_FILE_NAME, &driven)?;
-        reloaded(&self.stage, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
-        // An object or part moved keeps the meshes drawn and their layout; one added, let go
-        // of, given another file, hidden or shown changes them.
-        let mut drawn = added.prims;
-        drawn.extend(
-            parts
-                .iter()
-                .map(|part| (part.path.clone(), PathBuf::new(), part.visible)),
-        );
-        // Drawing an object as copies, or no longer, moves its meshes in the layout.
-        if *self.added_prims.borrow() != drawn || *self.instanced_prims.borrow() != added.instanced
-        {
-            self.geometry_generation.set(a_new_geometry_generation());
-            self.added_prims.replace(drawn);
-            self.instanced_prims.replace(added.instanced);
         }
         Ok(())
     }
@@ -389,21 +368,6 @@ impl SceneStage {
             return Ok(None);
         };
         prim_pose::pose_of(&prim, &ops).map(Some)
-    }
-
-    /// The part of the prim at `prim_path`'s pose, `translate`, `rotate` or `scale`, that its
-    /// `attribute` sets: one of USD's common transform operations its `xformOpOrder` lists.
-    /// `None` for any other attribute, or a prim with no transform of its own.
-    pub fn pose_part_set_by(
-        &self,
-        prim_path: &str,
-        attribute: &str,
-    ) -> Result<Option<&'static str>, SceneRefusal> {
-        let Some((_, ops)) = self.transformable_prim(prim_path)? else {
-            return Ok(None);
-        };
-        let listed = ops.order.iter().any(|op| op.as_str() == attribute);
-        Ok(listed.then(|| prim_pose::part_name(attribute)).flatten())
     }
 
     /// Where the prim at `prim_path` has its own origin and axes in the stage, as an editor draws
@@ -556,7 +520,7 @@ impl SceneStage {
         &self,
         prim_path: &str,
     ) -> Result<Vec<(String, [f64; 16])>, SceneRefusal> {
-        Ok(joint_poses_of(&self.defined_prim(prim_path)?)?
+        Ok(joint_poses_of(&self.stage, &self.defined_prim(prim_path)?)?
             .into_iter()
             .map(|(attribute, pose)| (attribute, transposed(pose.0)))
             .collect())
@@ -981,7 +945,9 @@ where
 {
     attribute.get::<T>().map_err(SceneRefusal::stage)
 }
+mod added_by_nodes;
 mod driven_value;
 mod kept_geometry;
 mod materialx_inputs;
 mod moved_meshes;
+mod played_animation;

@@ -43,7 +43,7 @@ pub use meshes_in_instances::LeftOutOfInstances;
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{
     RESET_XFORM_STACK, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, is_a_transform_operation,
-    prim_pose, transform_time_span, world_transform, world_transform_at,
+    order_of, prim_pose, transform_time_span, world_transform, world_transform_at,
 };
 pub(crate) use skinning::joint_poses_of;
 pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
@@ -177,13 +177,16 @@ impl SceneDrawing {
     /// Which of `instanced` the mesh at `path` is under, by its index there; `None` for a mesh
     /// drawn once.
     pub fn instanced_object_of(&self, path: &str) -> Option<usize> {
-        self.instanced.iter().position(|prim| {
-            path == prim
-                || path
-                    .strip_prefix(prim.as_str())
-                    .is_some_and(|rest| rest.starts_with('/'))
-        })
+        self.instanced
+            .iter()
+            .position(|prim| is_at_or_under(path, prim))
     }
+}
+
+/// Whether the prim at `path` is the one at `prim` or under it.
+pub(crate) fn is_at_or_under(path: &str, prim: &str) -> bool {
+    path.strip_prefix(prim)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// A dome light's image, which lights the scene from every direction.
@@ -330,6 +333,12 @@ impl DrawnMaterial {
             MaterialShading::GltfPbrInMaterialX(inputs) => Some(inputs),
             _ => None,
         }
+    }
+
+    /// Its glass, where its alpha cuts it away, apart from its opacity.
+    pub(crate) fn cut_away_glass(&self) -> Option<&GltfTransmission> {
+        let glass = self.gltf_pbr()?.transmitting.as_ref()?;
+        (glass.alpha_cutoff > 0.0).then_some(glass)
     }
 }
 

@@ -128,7 +128,7 @@ fn per_point(
 /// The `SkelAnimation` prim animating the skeleton a mesh is bound to, `holders` being the
 /// mesh and each prim above it, nearest first: the `skel:animationSource` of that skeleton, or
 /// of the mesh or a prim above it.
-fn animation_of(
+pub(super) fn animation_of(
     stage: &usd::Stage,
     holders: &[usd::Prim],
 ) -> Result<Option<usd::Prim>, SceneRefusal> {

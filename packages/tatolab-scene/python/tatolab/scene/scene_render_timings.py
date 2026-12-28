@@ -36,6 +36,7 @@ SCENE_RENDER_TIMED_PARTS = (
     "sharpening",
     "light wrap",
     "tone map",
+    "labels",
     "editor view",
     "materialx",
     CARD_LANDING_COPY,
@@ -49,7 +50,7 @@ one submission as the CPU waits on it, the
 time the GPU spent on each of those passes by its name (the shadows only in a frame that draws
 them again, and each pass's draws of the instanced objects' copies with it) and on the copies
 landing the cards' pictures ahead of them and carrying the frame's pictures out after them, and
-drawing the editor view, the MaterialX pass's GPU time, and how long the frame's submission waited on the
+laying the labels of those copies over the pictures, drawing the editor view, the MaterialX pass's GPU time, and how long the frame's submission waited on the
 GPU. A node reports at most 24 named timings, `whole frame` among them."""
 
 

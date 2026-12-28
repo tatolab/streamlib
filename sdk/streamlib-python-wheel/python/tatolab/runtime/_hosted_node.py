@@ -362,12 +362,16 @@ def warn_of_each_value_stored_on_a_removed_input(
 ) -> None:
     """Say, for each value the project holds on an input the node had and has no more, that it is
     ignored and what its `removed_inputs` says to do instead. `stored_input_values` is every
-    value stored on the node, not only those of the inputs it still declares."""
+    value stored on the node, not only those of the inputs it still declares, one of a pin group
+    under the group's name, its element and its pin, such as `drives.0.value`."""
     removed_inputs: "dict[str, str]" = getattr(
         node_function, _NODE_DECLARATION_REMOVED_INPUTS_STAMP, {}
     )
     for name, instead in removed_inputs.items():
-        if stored_input_values.get(name) is not None:
+        if any(
+            value is not None and (stored == name or stored.startswith(f"{name}."))
+            for stored, value in stored_input_values.items()
+        ):
             log.warn(
                 f"the value set on `{name}` is ignored: `{node_function.__name__}` has no such "
                 f"input any more. {instead}",

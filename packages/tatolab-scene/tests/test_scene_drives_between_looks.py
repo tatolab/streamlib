@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A Scene node drives its prims with the numbers wired into it and sends its stage once a frame,
+"""A Scene node sends its stage once a frame,
 and hands on the prims they move, as its contents and `prims`, only at its slower looks; a newly
 chosen file opens at once, and one that cannot open is tried again only at a look."""
 
@@ -15,12 +15,11 @@ from tatolab.sdk import Asset
 from tatolab.sdk._node_declaration import NODE_DECLARATION_EXECUTION_STAMP
 
 import tatolab.scene
-from tatolab.scene import PrimInput, Scene
+from tatolab.scene import Scene
 
 from test_scene_node import (
     A_ROOM_USDA,
     ROOM_ASSET,
-    PrimInputs,
     ProjectContext,
     RecordingOutputPin,
     a_lens_scene,
@@ -53,7 +52,7 @@ class SteppedClock:
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> SteppedClock:
     stepped = SteppedClock()
-    monkeypatch.setattr(tatolab.scene, "time", stepped)
+    monkeypatch.setattr(tatolab.scene, "monotonic", stepped.monotonic)
     monkeypatch.setattr(tatolab.scene, "SCENE_INTERVAL_BETWEEN_LOOKS_MS", 200)
     return stepped
 
@@ -69,39 +68,7 @@ def test_the_scene_drives_once_on_each_tick_of_the_projects_beat():
     assert declared == {"mode": "continuous", "interval_ms": 0}
 
 
-def test_a_wired_number_reaches_the_stage_sent_at_the_next_frame_and_its_prims_at_the_next_look(
-    tmp_path: Path, clock: SteppedClock, quiet: None
-):
-    room = tmp_path / "room.usda"
-    room.write_text(A_ROOM_USDA)
-    ctx = ProjectContext({ROOM_ASSET.asset: room})
-    wired, stage = PrimInputs(), RecordingOutputPin()
-    each_frame, _, _, prims = a_scene_node(ROOM_ASSET, prim_inputs=wired, stage=stage)
-    each_frame(ctx)
-    opened_reports, opened_writes = len(ctx.contents_reports), len(prims.writes)
-
-    wired.elements = [PrimInput(prim="/World/Chair", attribute="weight", value=3.0)]
-    clock.seconds += 0.016
-    each_frame(ctx)
-
-    assert stage.writes[-1].driven == (("/World/Chair", "weight", 3.0),)
-    assert (len(ctx.contents_reports), len(prims.writes)) == (opened_reports, opened_writes), (
-        "the prims wait for the look"
-    )
-
-    wired.elements = [PrimInput(prim="/World/Chair", attribute="weight", value=4.0)]
-    clock.seconds += 0.016
-    each_frame(ctx)
-    assert stage.writes[-1].driven == (("/World/Chair", "weight", 4.0),)
-
-    clock.seconds += 0.2
-    each_frame(ctx)
-
-    assert len(ctx.contents_reports) == opened_reports + 1
-    assert len(prims.writes) == opened_writes + 1
-
-
-def test_a_frame_whose_wired_numbers_are_unchanged_hands_on_no_prims_at_the_look(
+def test_a_look_at_a_scene_nothing_changed_hands_on_no_prims(
     tmp_path: Path, clock: SteppedClock, quiet: None
 ):
     room = tmp_path / "room.usda"
@@ -154,16 +121,12 @@ def test_a_file_that_cannot_open_is_tried_again_only_at_a_look(
     assert prims.writes[-1] == ["/World Xform", "/World/Chair Xform translate=(1, 0, 0)"]
 
 
-def test_an_edit_between_looks_is_sent_with_the_newest_wired_number_and_handed_on_when_it_lands(
-    tmp_path: Path, clock: SteppedClock, quiet: None
-):
-    each_frame, ctx, overrides, prims, wired = a_lens_scene(tmp_path)
-    wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=0.5)]
+def test_an_edit_between_looks_is_handed_on_once_when_it_lands(tmp_path: Path, clock: SteppedClock, quiet: None):
+    each_frame, ctx, overrides, prims = a_lens_scene(tmp_path)
     each_frame(ctx)
     clock.seconds += 0.016
     answered = ctx.editor({"path": "/World/Lens", "properties": {"translate": [1, 2, 3]}})
-    for tint in (0.6, 0.7):
-        wired.elements = [PrimInput(prim="/World/Lens", attribute="tint", value=tint)]
+    for _ in range(2):
         clock.seconds += 0.016
         each_frame(ctx)
     handed_on = len(prims.writes)
@@ -173,13 +136,13 @@ def test_an_edit_between_looks_is_sent_with_the_newest_wired_number_and_handed_o
     each_frame(ctx)
 
     assert len(prims.writes) == handed_on + 1, "handed on once, as the value set lands"
-    assert prims.writes[-1][-1] == "/World/Lens Sphere translate=(1, 2, 3) tint=(0.7, 0.7, 0.7)"
+    assert prims.writes[-1][-1] == "/World/Lens Sphere translate=(1, 2, 3)"
 
 
 def test_an_edit_whose_value_set_never_comes_is_undone_at_the_first_look_past_its_wait(
     tmp_path: Path, clock: SteppedClock, quiet: None
 ):
-    each_frame, ctx, _, prims, _ = a_lens_scene(tmp_path)
+    each_frame, ctx, _, prims = a_lens_scene(tmp_path)
     each_frame(ctx)
     ctx.editor({"path": "/World/Lens", "properties": {"translate": [1, 2, 3]}})
 

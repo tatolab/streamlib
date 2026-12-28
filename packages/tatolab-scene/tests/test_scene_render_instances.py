@@ -14,14 +14,25 @@ import numpy
 import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import EditorViewInputs, a_camera_at, a_scene_render, kernel_labeled, the_room
-from tatolab.scene import scene_render_instances
+from tatolab.scene import scene_render, scene_render_instances
 from tatolab.scene.instances import copies_numbers, scene_with_the_copies
 from tatolab.scene.scene_render_instances import FLOATS_PER_ROW, MOST_INSTANCED_OBJECTS, instance_rows
+from tatolab.scene.scene_render_push_constants import push_constants
 from tatolab.scene.scene_render_shadows import MOST_SHADOW_TILES
 from tatolab.scene.scene_state import AddedObject, ObjectCopies, SceneState
 from tatolab.sdk import Vector3
 from test_model_node import SHARD
 from test_scene_render_shadows import the_lit_room
+
+
+A_CAMERA_160_AWAY = """
+def Camera "Camera"
+{
+    float2 clippingRange = (0.1, 10000)
+    double3 xformOp:translate = (0, 0, 160)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+}
+"""
 
 
 def copies_of(name: str, positions: "list[list[float]]") -> ObjectCopies:
@@ -74,20 +85,18 @@ def test_each_pass_drawing_the_scene_draws_the_copies_after_it_in_one_instanced_
         assert keeps_what_the_scene_drew(copies, scene), f"{label}'s copies draw over the scene, not in place of it"
 
 
-def test_the_scene_reads_rows_at_the_origin_one_per_tile_and_each_object_its_copies_then_per_tile():
+def test_the_scene_reads_rows_at_the_origin_one_per_tile_and_each_object_its_copies_after():
     first = copies_of("Dots", [[1, 2, 3], [4, 5, 6]])
-    data, first_rows = instance_rows([(2, first.numbers)], tiles=3)
+    data, first_rows = instance_rows([first, copies_of("More", [[7, 8, 9]])])
     rows = numpy.frombuffer(data, dtype="<f4").reshape(-1, FLOATS_PER_ROW)
 
     assert rows[:MOST_SHADOW_TILES, 3].tolist() == list(range(MOST_SHADOW_TILES)), "the scene's instances name their tile"
     assert rows[:MOST_SHADOW_TILES, 7].tolist() == [0] * MOST_SHADOW_TILES, "and draw no copy"
     assert rows[0, 4:7].tolist() == [1, 1, 1] and rows[0, 8:11].tolist() == [1, 1, 1]
-    flat, shadow = first_rows[0]
-    assert flat == MOST_SHADOW_TILES and shadow == MOST_SHADOW_TILES + 2
-    assert rows[flat : flat + 2, 0:3].tolist() == [[1, 2, 3], [4, 5, 6]]
-    assert rows[shadow : shadow + 6, 3].tolist() == [0, 0, 1, 1, 2, 2], "every copy into each tile in turn"
-    assert rows[shadow : shadow + 6, 7].tolist() == [1, 2, 1, 2, 1, 2]
-    assert len(rows) == MOST_SHADOW_TILES + 2 + 6
+    assert first_rows == [MOST_SHADOW_TILES, MOST_SHADOW_TILES + 2]
+    assert rows[MOST_SHADOW_TILES:, 0:3].tolist() == [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+    assert rows[MOST_SHADOW_TILES:, 7].tolist() == [1, 2, 1]
+    assert len(rows) == MOST_SHADOW_TILES + 3, "one row a copy, however many tiles it is drawn into"
 
 
 def test_copies_that_move_rewrite_their_texture_and_lay_nothing_out_again(tmp_path: Path):
@@ -117,43 +126,6 @@ def test_a_scene_with_no_copies_draws_the_scene_alone(tmp_path: Path):
     assert draws_through(kernel_labeled(ctx, "scene-render-color")) == []
 
 
-def test_copies_that_move_cast_their_shadows_again_into_every_tile(tmp_path: Path):
-    each_frame, ctx, states, _, _ = a_scene_render()
-    room = the_lit_room(tmp_path)
-    states.waiting.append(with_dots(room, tmp_path, [[0, 0, 0], [1, 0, 0]]))
-    each_frame(ctx)
-    each_frame(ctx)
-    shadows = kernel_labeled(ctx, "scene-render-shadows")
-    assert len(shadows.draws) == 2, "the scene, then the copies, once until something changes"
-    assert shadows.draws[1]["instance_count"] == 2 * 6, "both copies into each of the bulb's six views"
-    assert rows_read_by(shadows.draws[1])[:, 3].tolist() == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]
-    assert keeps_what_the_scene_drew(shadows.draws[1], shadows.draws[0]), "the copies' shadows join the scene's"
-
-    states.waiting.append(with_dots(room, tmp_path, [[3, 0, 0], [1, 0, 0]]))
-    each_frame(ctx)
-
-    assert len(shadows.draws) == 4, "moved copies draw the shadows again"
-
-
-def test_copies_that_moved_in_a_dropped_frame_cast_their_shadows_in_the_next(tmp_path: Path):
-    each_frame, ctx, states, _, _ = a_scene_render()
-    room = the_lit_room(tmp_path)
-    states.waiting.append(with_dots(room, tmp_path, [[0, 0, 0], [1, 0, 0]]))
-    each_frame(ctx)
-    shadows = kernel_labeled(ctx, "scene-render-shadows")
-    drawn_before = len(shadows.draws)
-
-    states.waiting.append(with_dots(room, tmp_path, [[3, 0, 0], [1, 0, 0]]))
-    ctx.gpu_limited_access.refusing = "past the budget"
-    with pytest.raises(FrameDroppedStandIn):
-        each_frame(ctx)
-    assert len(shadows.draws) == drawn_before, "the dropped frame draws nothing"
-    each_frame(ctx)
-
-    assert len(shadows.draws) == drawn_before + 2, "the next draws the scene's shadows and the copies'"
-    assert rows_read_by(shadows.draws[-1])[:2, 0].tolist() == [3, 1], "where the copies moved to"
-
-
 def test_a_pick_on_a_copy_names_the_shape_and_which_copy_it_is(tmp_path: Path):
     editor = EditorViewInputs()
     editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
@@ -170,6 +142,44 @@ def test_a_pick_on_a_copy_names_the_shape_and_which_copy_it_is(tmp_path: Path):
     picked = ctx.contents_reports[-1][0]["properties"]["picked"]
     assert picked["path"] == "/Added/Dots/Mesh"
     assert picked["copy"] == 2
+    nodes = ctx.contents_reports[-1][0]["properties"]["nodes"]
+    assert nodes == [{"path": "/Added/Dots", "node": "Dots", "is_its": "copies"}]
+
+
+def test_copies_nearer_and_farther_than_the_scene_are_within_the_depths_both_views_draw(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 0.0, 160.0), (0.0, 0.0, 0.0))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    room = the_room(tmp_path)
+    room.write_text(room.read_text() + A_CAMERA_160_AWAY)
+    depths: "list[tuple[float, float]]" = []
+
+    def noting_the_depths(textures: Any, view: Any, *rest: Any) -> bytes:
+        depths.append((view[3], view[4]))
+        return push_constants(textures, view, *rest)
+
+    monkeypatch.setattr(scene_render, "push_constants", noting_the_depths)
+    states.waiting.append(with_dots(str(room), tmp_path, [[0, 0, 120], [0, 0, -240]]))
+    each_frame(ctx)
+    assert len(depths) == 3, "the picture's, and the editor view's two parts"
+    assert all(near <= 40 and far >= 400 for near, far in depths), depths
+
+    depths.clear()
+    states.waiting.append(with_dots(str(room), tmp_path, [[0, 0, 0]]))
+    each_frame(ctx)
+    assert depths and all(near > 150 and far < 170 for near, far in depths), "the copies drawn before no longer count"
+
+
+def test_the_box_of_the_copies_holds_each_at_its_size_mirrored_ones_too():
+    numbers, _, _ = copies_numbers(
+        2, numpy.array([[0, 0, 0], [10, 0, 0]], numpy.float32), numpy.array([[1, 1, 1], [-3, 2, 1]], numpy.float32), None
+    )
+    box = scene_render_instances.box_of_the_copies(ObjectCopies("Dots", numbers), ((0, -1, 0), (1, 1, 2)))
+    assert box == ((0, -2, 0), (10, 2, 2))
+    assert scene_render_instances.box_around([box, ((-5, 0, 0), (0, 0, 9))]) == ((-5, -2, 0), (10, 2, 9))
+    assert scene_render_instances.box_around([]) is None
 
 
 def test_past_the_most_instanced_objects_the_first_are_drawn_and_the_rest_warned_of_once(
@@ -197,11 +207,11 @@ def test_past_the_most_instanced_objects_the_first_are_drawn_and_the_rest_warned
 
 def test_the_copies_are_timed_with_the_pass_they_add_to_keeping_the_node_within_its_named_timings():
     from tatolab.scene.scene_render_frame_passes import FramePass
-    from tatolab.scene.scene_render_instances import CopiesDrawn
+    from tatolab.scene.scene_render_instances import CopiesDrawn, CopiesOfAnObject, CopiesOfTheCorners
     from tatolab.scene.scene_render_timings import SCENE_RENDER_TIMED_PARTS
 
     drawn = CopiesDrawn()
-    drawn._drawn = [(0, 3, 2, 16, 18)]
+    drawn.each_object = [CopiesOfTheCorners(0, 3, CopiesOfAnObject(2, 16))]
     scene = FramePass("color", object(), {"color_targets": [], "vertex_buffers": []})
     assert [each.name for each in drawn.with_the_copies(scene)] == ["color", "color"]
     assert len(SCENE_RENDER_TIMED_PARTS) + 1 <= 24, "a node reports at most 24 named timings, `whole frame` among them"

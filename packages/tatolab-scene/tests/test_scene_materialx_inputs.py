@@ -22,11 +22,10 @@ from materialx_stand_ins import (
     ready_passes,
     values_of_the_draw,
 )
-from tatolab.scene import PrimInput, _numbers_for
-from tatolab.scene.materialx_inputs import DocumentInput, members_given
+from tatolab.scene.materialx_inputs import DocumentInput, members_given, numbers_for
 from tatolab.scene.materialx_relief import generated_material_shader
 from tatolab.sdk import Asset
-from test_scene_node import PrimInputs, ProjectContext, a_scene_node, logged, warned
+from test_scene_node import ProjectContext, a_scene_node, logged, warned
 
 __all__ = ["logged", "warned"]
 
@@ -102,8 +101,7 @@ class AFloor:
         (tmp_path / "parquet.mtlx").write_text(document)
         (tmp_path / "floor.usda").write_text(FLOOR_USDA)
         self.ctx = ProjectContext({FLOOR_ASSET.asset: tmp_path / "floor.usda"})
-        self.wires = PrimInputs()
-        self.each_frame, _, self.overrides, self.prims = a_scene_node(FLOOR_ASSET, prim_inputs=self.wires)
+        self.each_frame, _, self.overrides, self.prims = a_scene_node(FLOOR_ASSET)
 
     def row(self, path: str) -> Any:
         return next(row for row in self.ctx.contents_reports[-1] if row["path"] == path)
@@ -207,26 +205,6 @@ def test_an_edit_an_input_does_not_take_is_refused_saying_what_it_does(floor: AF
     assert floor.overrides.value == ""
 
 
-def test_a_wire_drives_an_input_live_and_marks_it(floor: AFloor):
-    floor.look_until_described()
-    floor.wires.elements = [
-        PrimInput(prim=PARQUET_MATERIAL, attribute="inputs:surface:coat_color", value=0.5),
-        PrimInput(prim=PARQUET_MATERIAL, attribute="inputs:surface:metalness", value=0.75),
-    ]
-    floor.each_frame(floor.ctx)
-
-    parquet = floor.row(PARQUET_MATERIAL)
-    assert parquet["properties"]["surface:metalness"] == 0.75
-    assert parquet["properties"]["surface:coat_color"] == [0.5, 0.5, 0.5], "a number goes to each component"
-    assert parquet["wired"] == {
-        "surface:coat_color": {"input": "prim_inputs", "element": 0},
-        "surface:metalness": {"input": "prim_inputs", "element": 1},
-    }
-    floor.wires.elements = []
-    floor.each_frame(floor.ctx)
-    assert floor.row(PARQUET_MATERIAL)["properties"]["surface:metalness"] == 0.3
-
-
 def test_a_document_materialx_writes_no_shader_for_is_named_once_and_shows_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, logged: "list[str]", warned: "list[str]"
 ):
@@ -275,14 +253,14 @@ def test_a_given_value_is_drawn_with_in_the_shader_already_built(
 
 def test_whole_numbers_and_vectors_an_input_cannot_hold_are_not_drawn_with():
     octaves = DocumentInput({"label": "Octaves", "kind": "integer", "default": 3}, 1)
-    assert [_numbers_for(octaves, value) for value in (8, 1 << 24, (1 << 24) + 1, 1 << 31)] == [(8.0,), (float(1 << 24),), None, None]
+    assert [numbers_for(octaves, value) for value in (8, 1 << 24, (1 << 24) + 1, 1 << 31)] == [(8.0,), (float(1 << 24),), None, None]
     assert octaves.shown([float(1 << 31)]) == (1 << 31) - 1, "a file may hold a greater one"
     coat = DocumentInput({"label": "Coat Color", "kind": "color", "default": [1.0, 0.5, 0.25]}, 3)
     assert [coat.shown(value) for value in ([0.5], [0.1, 0.2])] == [[0.5] * 3, [1.0, 0.5, 0.25]]
     metalness = DocumentInput({"label": "Metalness", "kind": "number", "default": 0.0}, 1)
     too_large = (1e39, -1e39, float("nan"))
     assert [metalness.shown([value]) for value in (0.5, 1e39, float("nan"))] == [0.5, 0.0, 0.0], "as it is drawn"
-    assert _numbers_for(metalness, 0.8) == (0.8,) and not any(_numbers_for(metalness, value) for value in too_large)
+    assert numbers_for(metalness, 0.8) == (0.8,) and not any(numbers_for(metalness, value) for value in too_large)
 
 
 def test_an_edit_refused_while_the_inputs_are_read_still_has_them_shown(floor: AFloor):

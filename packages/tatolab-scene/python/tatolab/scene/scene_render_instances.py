@@ -16,9 +16,10 @@ The rows, `INSTANCE_INPUT` as the vertex stage reads them:
 - first `MOST_SHADOW_TILES` rows an instance drawing the scene reads, at the origin, at size 1,
   white, each naming its own index as the shadow atlas's tile it draws into, so the shadow pass's
   instances draw the scene into each tile in turn;
-- then each object's copies, one row each, drawn by every pass but the shadows;
-- then, while the shadows are drawn, each object's copies again for each tile, tile after tile,
-  so the shadow pass draws every copy into each tile.
+- then each object's copies, one row each.
+
+The shadow pass draws every copy into each tile, reading its row from a texture instead, as
+`scene_render_copies_shadows` says, so a copy that moves writes one row however many tiles there are.
 """
 
 from __future__ import annotations
@@ -59,11 +60,23 @@ WHERE_THE_FRAME_BEFORE_HAD_EACH_COPY = [
 ]
 
 
+#: The lowest and the highest corner of a box.
+Box = tuple[tuple[float, ...], tuple[float, ...]]
+
+
 class CopiesOfAnObject(NamedTuple):
     """How many copies an instanced object has, and where their instances' rows start."""
 
     copies: int
     first_instance: int
+
+
+class CopiesOfTheCorners(NamedTuple):
+    """An instanced object's corners and the copies of it drawn."""
+
+    first_corner: int
+    corner_count: int
+    copies: CopiesOfAnObject
 
 
 #: The most draws of one graphics kernel one batch holds, as the engine counts them.
@@ -74,7 +87,7 @@ MOST_INSTANCED_OBJECTS = DRAWS_OF_ONE_KERNEL_IN_A_BATCH // 2 - 1
 
 #: The draw arguments a draw of copies leaves out: it draws its object's corners in their own
 #: order, not through the scene's index buffer.
-_INDEXED = ("index_buffer", "index_type", "index_count", "first_index", "index_ranges", "first_range", "range_count")
+INDEXED = ("index_buffer", "index_type", "index_count", "first_index", "index_ranges", "first_range", "range_count")
 
 
 def rows_of(
@@ -97,60 +110,62 @@ def rows_of(
     return rows
 
 
-def placed_the_frame_before(values: "numpy.ndarray", numbers_before: "bytes | None") -> "numpy.ndarray":
-    """Where the frame before, which drew an object's copies as `numbers_before`, had each copy of
-    `values` and its size there; a copy it did not draw is where it is now."""
+def placed_the_frame_before(values: "numpy.ndarray", left: int, copies_before: "ObjectCopies | None") -> "numpy.ndarray":
+    """Where the frame before, which drew an object's copies as `copies_before`, had each copy of
+    `values` and its size there, `left` copies having left before the first of them; a copy it did
+    not draw is where it is now."""
     placed = values[:, 0:6].copy()
-    if numbers_before is not None:
-        before = numpy.frombuffer(numbers_before, dtype="<f4").reshape(-1, NUMBERS_PER_COPY)
-        both = min(len(before), len(placed))
-        placed[:both] = before[:both, 0:6]
+    if copies_before is not None:
+        left_since = left - copies_before.left
+        before = numpy.frombuffer(copies_before.numbers, dtype="<f4").reshape(-1, NUMBERS_PER_COPY)
+        if left_since >= 0:
+            before = before[left_since:]
+            both = min(len(before), len(placed))
+            placed[:both] = before[:both, 0:6]
     return placed
 
 
 def instance_rows(
-    counts_and_numbers: "Sequence[tuple[int, bytes]]", tiles: int, numbers_before: "Sequence[bytes | None]" = ()
-) -> "tuple[bytes, list[tuple[int, int]]]":
-    """The instances buffer's rows for the objects whose copies are `counts_and_numbers`, each its
-    count and its copies' `NUMBERS_PER_COPY` floats apiece, with `tiles` shadow tiles drawn, and
-    where each object's rows start: those every pass but the shadows draws, then those the
-    shadow pass draws. `numbers_before` holds each object's copies as the frame before drew them,
-    `None` for one it did not draw, and nothing where no motion is measured."""
+    copies_of_each: "Sequence[ObjectCopies]", copies_before: "Sequence[ObjectCopies | None]" = ()
+) -> "tuple[bytes, list[int]]":
+    """The instances buffer's rows for the objects whose copies are `copies_of_each`, and where
+    each object's rows start. `copies_before` holds each object's copies as the frame before drew
+    them, `None` for one it did not draw, and nothing where no motion is measured."""
     scene = numpy.arange(MOST_SHADOW_TILES)
-    parts = [rows_of(scene, numpy.zeros((MOST_SHADOW_TILES, 3)), numpy.ones((MOST_SHADOW_TILES, 3)), numpy.zeros(MOST_SHADOW_TILES), numpy.ones((MOST_SHADOW_TILES, 3)))]
-    first_rows: "list[tuple[int, int]]" = []
-    placed = []
-    for count, numbers in counts_and_numbers:
-        values = numpy.frombuffer(numbers, dtype="<f4").reshape(count, NUMBERS_PER_COPY)
-        placed.append((count, values))
+    ones = numpy.ones((MOST_SHADOW_TILES, 3))
+    parts = [rows_of(scene, numpy.zeros((MOST_SHADOW_TILES, 3)), ones, numpy.zeros(MOST_SHADOW_TILES), ones)]
+    first_rows: "list[int]" = []
     row = MOST_SHADOW_TILES
-    flat_first = []
-    for index, (count, values) in enumerate(placed):
-        flat_first.append(row)
-        before = numbers_before[index] if index < len(numbers_before) else None
+    for index, copies in enumerate(copies_of_each):
+        count = copies.count
+        values = numpy.frombuffer(copies.numbers, dtype="<f4").reshape(count, NUMBERS_PER_COPY)
+        before = copies_before[index] if index < len(copies_before) else None
         parts.append(
             rows_of(
                 numpy.zeros(count), values[:, 0:3], values[:, 3:6], numpy.arange(1, count + 1), values[:, 6:9],
-                placed_the_frame_before(values, before),
+                placed_the_frame_before(values, copies_of_each[index].left, before),
             )
         )
+        first_rows.append(row)
         row += count
-    for (count, values), first in zip(placed, flat_first):
-        shadow_first = row
-        if tiles:
-            tile = numpy.repeat(numpy.arange(tiles), count)
-            parts.append(
-                rows_of(
-                    tile,
-                    numpy.tile(values[:, 0:3], (tiles, 1)),
-                    numpy.tile(values[:, 3:6], (tiles, 1)),
-                    numpy.tile(numpy.arange(1, count + 1), tiles),
-                    numpy.tile(values[:, 6:9], (tiles, 1)),
-                )
-            )
-            row += count * tiles
-        first_rows.append((first, shadow_first))
     return numpy.concatenate(parts).tobytes(), first_rows
+
+
+def box_of_the_copies(copies: ObjectCopies, box: "Box") -> Box:
+    """The box `copies` fill together, of an object whose meshes fill `box` where it stands."""
+    values = numpy.frombuffer(copies.numbers, dtype="<f4").reshape(-1, NUMBERS_PER_COPY).astype(numpy.float64)
+    # A size below zero turns the object over.
+    corners = [values[:, 0:3] + values[:, 3:6] * numpy.asarray(corner) for corner in box]
+    lowest, highest = numpy.minimum(*corners).min(axis=0), numpy.maximum(*corners).max(axis=0)
+    return tuple(lowest.tolist()), tuple(highest.tolist())
+
+
+def box_around(boxes: "Sequence[Box]") -> "Box | None":
+    """The box around every one of `boxes`, `None` for none."""
+    if not boxes:
+        return None
+    lowest, highest = numpy.array(boxes).transpose(1, 0, 2)
+    return tuple(lowest.min(axis=0).tolist()), tuple(highest.max(axis=0).tolist())
 
 
 def as_drawn(rows: bytes) -> bytes:
@@ -169,33 +184,39 @@ class CopiesDrawn:
         # What of the rows written says what a frame draws, without where the frame before had it.
         self._written_as_drawn: "bytes | None" = None
         # Each object's copies as this frame draws them, and as the last frame drawn did.
-        self._placed_now: "dict[str, bytes]" = {}
-        self._placed_before: "dict[str, bytes]" = {}
-        # Each drawn object's corners, how many copies it has, and where its rows start for every
-        # pass but the shadows and for the shadow pass, in the drawing's order.
-        self._drawn: "list[tuple[int, int, int, int, int]]" = []
+        self._placed_now: "dict[str, ObjectCopies]" = {}
+        self._placed_before: "dict[str, ObjectCopies]" = {}
+        #: Each drawn object's corners and its copies, in the drawing's order.
+        self.each_object: "list[CopiesOfTheCorners]" = []
         #: How many copies each drawn object has and where their rows start, by the object's place
         #: among the drawing's instanced ones, for the passes drawing its surfaces.
         self.of_each_object: "dict[int, CopiesOfAnObject]" = {}
+        #: The box every copy drawn stands in, which the scene's own bounds leave out; `None` while
+        #: none is drawn.
+        self.box: "Box | None" = None
+        # The box each object's meshes fill, of the drawing they were read from, and the box of its
+        # copies, by the copies it was found for.
+        self._object_boxes: "tuple[Any, list[Box | None]]" = (None, [])
+        self._boxes: "dict[str, tuple[ObjectCopies, Box, Box]]" = {}
         # Whether it warned of a scene with more instanced objects than it draws, once for good.
         self._warned_past_the_most = False
 
     def take_up(
-        self, gpu: Any, textures: Any, added: "Sequence[AddedObject]", copies: "Sequence[ObjectCopies]", tiles: int
+        self, gpu: Any, textures: Any, added: "Sequence[AddedObject]", copies: "Sequence[ObjectCopies]"
     ) -> bool:
         """Place the copies of each instanced object `textures` lays out, as `copies` names them
-        by the object of `added` they are of, with `tiles` shadow tiles drawn; an object no copies
-        name has none. Whether what the copies draw changed, which a pass drawn only after a
-        change, such as the shadows, draws again for. Raises `RuntimeError` when the GPU refuses the buffer,
-        keeping the copies placed before."""
+        by the object of `added` they are of; an object no copies name has none. Whether what the
+        copies draw changed, which a pass drawn only after a change, such as their shadows, draws
+        again for. Raises `RuntimeError` when the GPU refuses the buffer, keeping the copies placed
+        before."""
         names = [object_.name for object_ in added if object_.instanced and object_.part is None]
         by_name = {each.name: each for each in copies}
-        laid_out: "list[tuple[int, int, int, bytes, str]]" = []
+        laid_out: "list[tuple[int, int, ObjectCopies]]" = []
         places: "list[int]" = []
         for index, (_, first_corner, corner_count) in enumerate(textures.instanced):
             each = by_name.get(names[index]) if index < len(names) else None
             if each is not None and each.count and corner_count:
-                laid_out.append((first_corner, corner_count, each.count, each.numbers, each.name))
+                laid_out.append((first_corner, corner_count, each))
                 places.append(index)
         if len(laid_out) > MOST_INSTANCED_OBJECTS:
             if not self._warned_past_the_most:
@@ -206,11 +227,10 @@ class CopiesDrawn:
                 )
             laid_out = laid_out[:MOST_INSTANCED_OBJECTS]
         rows, first_rows = instance_rows(
-            [(count, numbers) for _, _, count, numbers, _ in laid_out],
-            tiles,
-            [self._placed_before.get(name) for *_, name in laid_out],
+            [each for *_, each in laid_out],
+            [self._placed_before.get(each.name) for *_, each in laid_out],
         )
-        self._placed_now = {name: numbers for *_, numbers, name in laid_out}
+        self._placed_now = {each.name: each for *_, each in laid_out}
         held = self._buffer
         if held is None or held.byte_size < len(rows):
             # Room for twice what is needed, so a count that climbs frame by frame is not made
@@ -226,14 +246,30 @@ class CopiesDrawn:
             changed = False
         if changed:
             self._written_as_drawn = as_drawn(rows)
-        self._drawn = [
-            (first_corner, corner_count, count, first, shadow_first)
-            for (first_corner, corner_count, count, *_), (first, shadow_first) in zip(laid_out, first_rows)
+        self.each_object = [
+            CopiesOfTheCorners(first_corner, corner_count, CopiesOfAnObject(each.count, first))
+            for (first_corner, corner_count, each), first in zip(laid_out, first_rows)
         ]
-        self.of_each_object = {
-            place: CopiesOfAnObject(count, first) for place, (_, _, count, first, _) in zip(places, self._drawn)
-        }
+        self.of_each_object = {place: each.copies for place, each in zip(places, self.each_object)}
+        self._find_the_box(textures, [(place, each) for place, (*_, each) in zip(places, laid_out)])
         return changed
+
+    def _find_the_box(self, textures: Any, drawn: "list[tuple[int, ObjectCopies]]") -> None:
+        """Find the box the copies `drawn` stand in, each beside its object's place among those
+        `textures` lays out, again only for those that changed."""
+        if drawn and self._object_boxes[0] is not textures:
+            self._object_boxes = (textures, textures.instanced_boxes)
+        boxes: "dict[str, tuple[ObjectCopies, Box, Box]]" = {}
+        for place, copies in drawn:
+            of_the_object = self._object_boxes[1][place]
+            if of_the_object is None:
+                continue
+            held = self._boxes.get(copies.name)
+            if held is None or held[0] is not copies or held[1] != of_the_object:
+                held = (copies, of_the_object, box_of_the_copies(copies, of_the_object))
+            boxes[copies.name] = held
+        self._boxes = boxes
+        self.box = box_around([box for *_, box in boxes.values()])
 
     def drawn(self) -> None:
         """The copies placed last were drawn: the next frame's motion is measured from them."""
@@ -245,11 +281,16 @@ class CopiesDrawn:
         corners'."""
         return self._buffer
 
-    def with_the_copies(self, drawn: FramePass, tiles: int = 0) -> "list[FramePass]":
+    @property
+    def rows_as_drawn(self) -> "numpy.ndarray":
+        """What of each copy's row says what a frame draws, object after object."""
+        written = numpy.frombuffer(self._written or b"", dtype="<f4").reshape(-1, FLOATS_PER_ROW)
+        return written[MOST_SHADOW_TILES:, :FLOATS_DRAWN_PER_ROW]
+
+    def with_the_copies(self, drawn: FramePass) -> "list[FramePass]":
         """`drawn`, a pass drawing the scene, then a draw through its kernel of each instanced
-        object's copies over what it drew, into each of `tiles` shadow tiles for the shadow pass;
-        `drawn` alone while no object has a copy."""
-        arguments = {name: value for name, value in drawn.arguments.items() if name not in _INDEXED}
+        object's copies over what it drew; `drawn` alone while no object has a copy."""
+        arguments = {name: value for name, value in drawn.arguments.items() if name not in INDEXED}
         # Each target is kept as the draw of the scene left it: a target a draw does not keep is
         # cleared before it.
         depth = arguments.get("depth_target")
@@ -263,28 +304,25 @@ class CopiesDrawn:
                     drawn.kernel,
                     {
                         **arguments,
-                        "first_vertex": first_corner,
-                        "vertex_count": corner_count,
+                        "first_vertex": each.first_corner,
+                        "vertex_count": each.corner_count,
                         # How many copies there are, and where their rows start, change from
                         # frame to frame without another draw.
                         "draw_counts": Counts(
-                            {
-                                "instance_count": count * tiles if tiles else count,
-                                "first_instance": shadow_first if tiles else first,
-                            }
+                            {"instance_count": each.copies.copies, "first_instance": each.copies.first_instance}
                         ),
                         "keep": kept,
                     },
                     drawn.enabled_by,
                 )
-                for first_corner, corner_count, count, first, shadow_first in self._drawn
+                for each in self.each_object
             ),
         ]
 
     @property
     def counts(self) -> "list[int]":
         """How many copies each drawn object has, in the drawing's order."""
-        return [count for _, _, count, _, _ in self._drawn]
+        return [each.copies.copies for each in self.each_object]
 
 
 def mesh_and_copy_drawn_at(picked: Any, at: Any) -> "tuple[int, int | None]":

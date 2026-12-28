@@ -8,10 +8,15 @@ The shape is added once, as a Model adds its object, marked to be drawn as copie
 values travel beside it as the scene's `copies`. Scene Render lays the shape out once and draws
 all of its copies in one instanced draw per pass, so a count that changes or copies that move
 each frame rewrite only where the copies are, never the scene's layout.
+
+The copies follow the values wired in, or, with a trigger wired into `spawn` or a `lifetime` set,
+each trigger adds copies that keep the values they were added with until they leave.
 """
 
 from __future__ import annotations
 
+from collections import deque
+from dataclasses import replace
 from typing import Annotated, Any, Callable
 
 import numpy
@@ -24,20 +29,25 @@ from tatolab.sdk import (
     Input,
     InputPin,
     NumberRange,
+    NumberUnit,
     OutputPin,
     RuntimeContextLimitedAccess,
     StreamDelivery,
     Tensor,
     TensorGpuAttribute,
+    Trigger,
     node,
 )
 
 from .model import missing_shape, scene_with_the_object_added
-from .scene_state import AddedObject, ObjectCopies, SceneState
+from .scene_state import DEFAULT_LABEL_SIZE, AddedObject, MaterialState, ObjectCopies, SceneState
+from .spawned_copies import NANOSECONDS_PER_SECOND, Look, SpawnedCopies, ValuesOverTime
 
 #: The row an Instances node reports its live count in.
 COPIES_ROW_PATH = "/ObjectCopies"
 COPIES_ROW_KIND = "Instances"
+#: The property of that row holding the project time, in seconds, `spawn` last fired at.
+LAST_SPAWNED_AT = "last_spawned_at_seconds"
 
 #: The most copies one Instances node draws.
 MOST_COPIES = 100_000
@@ -100,14 +110,25 @@ def copies_numbers(
     return numbers.tobytes(), count, why
 
 
-def scene_with_the_copies(arrived: "SceneState | None", added: "AddedObject | None", copies: "ObjectCopies | None") -> SceneState:
+def labels_of(count: int, labels: "tuple[str, ...]") -> "tuple[str, ...]":
+    """The labels of `count` copies: one of `labels` for each in turn, or the only one for all."""
+    return labels * count if len(labels) == 1 else labels[:count]
+
+
+def scene_with_the_copies(
+    arrived: "SceneState | None",
+    added: "AddedObject | None",
+    copies: "ObjectCopies | None",
+    material: "MaterialState | None" = None,
+) -> SceneState:
     """`arrived` with `added`, an instanced object, added after what the chain before added, and
-    its `copies` in place of any of its name the scene held; as it arrived where nothing is added."""
-    scene = scene_with_the_object_added(arrived, added)
+    its `copies` in place of any of its name the scene held; as it arrived where nothing is added.
+    With a `material`, the copies are drawn with it."""
+    scene = scene_with_the_object_added(arrived, added, material)
     if added is None or copies is None:
         return scene
     others = tuple(each for each in scene.copies if each.name != added.name)
-    return SceneState(scene.source, scene.overrides, scene.driven, scene.added, (*others, copies))
+    return replace(scene, copies=(*others, copies))
 
 
 @node.meta(
@@ -126,9 +147,18 @@ def scene_with_the_copies(arrived: "SceneState | None", added: "AddedObject | No
         "Tensor's first attribute, and the count and the values can change every frame. With "
         "nothing in `positions` every copy sits at the origin, at size 1 and in the shape's "
         "own colors.\n\n"
-        "The node reports its live count. Scene Render draws the copies with shadows, and "
-        "names the copy a pick lands on. The copies are drawn in the shape's own materials; one "
-        "drawn through MaterialX is drawn in its preview colors."
+        "Wire a list of texts into `labels`, such as Detections to boxes' `labels`, to draw one "
+        "over each copy, facing the camera, `label_size` large in the scene: one for each copy in "
+        "turn, or one for all of them. An empty text, or a copy past the end of the list, draws none. "
+        "It draws Latin, Greek and Cyrillic letters, digits and common signs, and a box for any "
+        "other character.\n\n"
+        "Wire a Trigger into `spawn` to add copies as events happen: each one adds a copy for "
+        "each row of `positions`, or one copy with nothing wired there, which keeps the place, "
+        "size, color and label it was added with until `lifetime` seconds of project time have gone by. "
+        "`count` is then the most alive at once, the oldest leaving first.\n\n"
+        "The node reports its live count and when `spawn` last fired. Scene Render draws the copies with shadows, and "
+        "names the copy a pick lands on. The copies are drawn in the shape's own materials, or with "
+        "a Material node's linked to `material`."
     ),
 )
 @node(execution="continuous")
@@ -145,14 +175,14 @@ def Instances(
     positions: InputPin[
         Annotated[
             Tensor,
-            StreamDelivery("newest"),
+            StreamDelivery("ordered"),
             Description("Where each copy is: a row of x, y and z for each, or one row for all"),
         ]
     ],
     sizes: InputPin[
         Annotated[
             Tensor,
-            StreamDelivery("newest"),
+            StreamDelivery("ordered"),
             Description(
                 "Each copy's size: one number, or one along each axis, for each copy or for all"
             ),
@@ -161,16 +191,57 @@ def Instances(
     colors: InputPin[
         Annotated[
             Tensor,
-            StreamDelivery("newest"),
+            StreamDelivery("ordered"),
             Description("What each copy's color is multiplied by: red, green and blue, for each copy or for all"),
             FormerlyNamed("colours"),
         ]
     ],
+    labels: InputPin[
+        Annotated[
+            list[str],
+            StreamDelivery("newest"),
+            Description("The text drawn over each copy, one for each or one for all; an empty one draws none"),
+        ]
+    ],
+    label_size: Input[
+        Annotated[
+            float,
+            NumberRange(minimum=0.0),
+            Description("The size of the labels' text, as a font's size is counted, in the scene's units"),
+        ]
+    ] = Input(DEFAULT_LABEL_SIZE),
     count: Input[
         Annotated[
             int | None,
             NumberRange(minimum=0, maximum=MOST_COPIES),
-            Description("How many copies are drawn; with none, as many as `positions` holds rows"),
+            Description(
+                "How many copies are drawn; with none, as many as `positions` holds rows. While copies are "
+                "spawned, the most alive at once"
+            ),
+        ]
+    ] = Input(None),
+    spawn: InputPin[
+        Annotated[
+            Trigger,
+            Description(
+                "Each trigger adds a copy for each row of `positions`, or one, as the wires place it on its tick"
+            ),
+        ]
+    ],
+    lifetime: Input[
+        Annotated[
+            float | None,
+            NumberRange(minimum=0.0),
+            NumberUnit("s"),
+            Description(
+                "How long a spawned copy stays; with none, it stays. Once set, only spawned copies are drawn"
+            ),
+        ]
+    ] = Input(None),
+    material: Input[
+        Annotated[
+            MaterialState | None,
+            Description("A Material node's `material` the copies are drawn with; with none, the shape's own"),
         ]
     ] = Input(None),
     visible: Input[Annotated[bool, Description("Whether the copies are drawn")]] = Input(True),
@@ -182,27 +253,61 @@ def Instances(
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Sends on as `stage`, at every look, the newest scene arrived on `scene` with `shape` added
-    to be drawn as copies, each placed, sized and colored by the newest values that arrived;
+    to be drawn as copies, each placed, sized, colored and labeled by the newest values that arrived;
     the scene as it arrived while no shape is picked. Each input keeps its newest values until
-    new ones arrive; values it cannot read are said once and leave the ones before."""
+    new ones arrive; values it cannot read are said once and leave the ones before. From the
+    first trigger on `spawn`, or while `lifetime` is set, the copies are those spawned."""
     newest: "SceneState | None" = None
-    held: "dict[str, numpy.ndarray | None]" = {"positions": None, "sizes": None, "colors": None}
+    held = {name: ValuesOverTime() for name in _VALUES}
     refused: "dict[str, str | None]" = {"positions": None, "sizes": None, "colors": None}
     read_shape: "tuple[str, str | None] | None" = None
     not_ready: "str | None" = None
-    reported: "int | None" = None
+    reported: "dict[str, Any] | None" = None
+    spawned = SpawnedCopies()
+    held_labels: "tuple[str, ...]" = ()
+    fires: "deque[int]" = deque()
     pins = {"positions": positions, "sizes": sizes, "colors": colors}
 
     def take_up_the_values() -> None:
+        nonlocal held_labels
+        texts = labels.read()
+        if texts is not None:
+            held_labels = tuple(texts)
         for name, pin in pins.items():
-            arrived = pin.read()
-            if not isinstance(arrived, Tensor):
-                continue
-            try:
-                held[name] = values_of(arrived, _VALUES[name][0])
-                refused[name] = None
-            except ValueError as why:
-                refused[name] = f"`{name}` keeps its last values: {why}"
+            while isinstance(arrived := pin.read(), Tensor):
+                try:
+                    held[name].add(arrived.timestamp_ns, values_of(arrived, _VALUES[name][0]))
+                    refused[name] = None
+                except ValueError as why:
+                    refused[name] = f"`{name}` keeps its last values: {why}"
+
+    def copies_as_wired(
+        count_wanted: "int | None", values: "dict[str, numpy.ndarray | None]"
+    ) -> "tuple[bytes, int, str | None]":
+        rows = 1 if values["positions"] is None else values["positions"].shape[0]
+        wanted = rows if count_wanted is None else count_wanted
+        return copies_numbers(min(wanted, MOST_COPIES), **values)
+
+    def take_up_the_triggers(look: Look) -> "str | None":
+        """Adds the copies the triggers ask for, each once the values of the tick it fired on are
+        here or that tick is over, and removes those whose time is up; hands back why a trigger
+        added fewer than it asked for."""
+        short = None
+        while (fire := spawn.read_message()) is not None:
+            fires.append(look.fired_at(fire.timestamp_ns))
+        while fires:
+            fired_at_ns, beat_ns = fires[0], look.beat_ns
+            its_tick_is_over = look.now_ns > fired_at_ns + beat_ns // 2
+            if not its_tick_is_over and any(each.is_one_tick_behind(fired_at_ns, beat_ns) for each in held.values()):
+                break
+            values = {name: each.for_a_trigger_at(fired_at_ns, beat_ns) for name, each in held.items()}
+            numbers, copies, short = copies_as_wired(None, values)
+            spawned.add(fires.popleft(), numbers, labels_of(copies, held_labels))
+        for each in held.values():
+            each.let_go_of_those_before(look.now_ns - look.since_the_last_ns - 2 * look.beat_ns)
+        most = count.get()
+        spawned.remove(look.now_ns, lifetime.get(), MOST_COPIES if most is None else min(most, MOST_COPIES))
+        return short
 
     def each_look(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal newest, read_shape, not_ready, reported
@@ -210,6 +315,13 @@ def Instances(
         if isinstance(arrived, SceneState):
             newest = arrived
         take_up_the_values()
+        tick = ctx.tick
+        short = take_up_the_triggers(
+            Look(ctx.time)
+            if tick is None
+            else Look(tick.time_ns, tick.dt_ns // (tick.ticks_skipped + 1), tick.dt_ns)
+        )
+        spawning = spawned.last_spawned_at_ns is not None or lifetime.get() is not None
         why = next((reason for reason in refused.values() if reason is not None), None)
         added: "AddedObject | None" = None
         copies: "ObjectCopies | None" = None
@@ -226,26 +338,30 @@ def Instances(
                 if read_shape[1] is not None:
                     why = read_shape[1]
                 else:
-                    wanted = count.get()
-                    positions_held = held["positions"]
-                    copies_wanted = wanted if wanted is not None else (
-                        positions_held.shape[0] if positions_held is not None else 1
-                    )
-                    numbers, drawn, short = copies_numbers(
-                        min(copies_wanted, MOST_COPIES), positions_held, held["sizes"], held["colors"]
-                    )
+                    if spawning:
+                        copies = spawned.as_the_copies_of(ctx.node_name, label_size.get())
+                    else:
+                        numbers, placed, short = copies_as_wired(
+                            count.get(), {name: each.newest for name, each in held.items()}
+                        )
+                        copies = ObjectCopies(
+                            ctx.node_name, numbers, labels=labels_of(placed, held_labels), label_size=label_size.get()
+                        )
+                    drawn = copies.count
                     why = why or short
                     added = AddedObject(ctx.node_name, path, None, visible.get(), None, instanced=True)
-                    copies = ObjectCopies(ctx.node_name, numbers)
-        stage.write(scene_with_the_copies(newest, added, copies))
+        stage.write(scene_with_the_copies(newest, added, copies, material.get()))
         if why != not_ready:
             if why is None:
                 ctx.report_ready()
             else:
                 ctx.report_not_ready(f"Instances draws what it can: {why}")
             not_ready = why
-        if drawn != reported:
-            ctx.report_contents([{"path": COPIES_ROW_PATH, "kind": COPIES_ROW_KIND, "properties": {"count": drawn}}])
-            reported = drawn
+        properties: "dict[str, Any]" = {"count": drawn}
+        if spawned.last_spawned_at_ns is not None:
+            properties[LAST_SPAWNED_AT] = spawned.last_spawned_at_ns / NANOSECONDS_PER_SECOND
+        if properties != reported:
+            ctx.report_contents([{"path": COPIES_ROW_PATH, "kind": COPIES_ROW_KIND, "properties": properties}])
+            reported = properties
 
     return each_look
