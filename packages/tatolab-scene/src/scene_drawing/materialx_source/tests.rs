@@ -464,6 +464,31 @@ fn a_given_value_of_as_many_numbers_as_its_input_does_not_take_is_left_out() {
 }
 
 #[test]
+fn a_number_given_to_a_file_or_too_large_for_a_shader_is_left_out() {
+    let mut document = the_document(
+        r#"<image name="picture" type="color3">
+             <input name="file" type="filename" value="picture.png" />
+           </image>
+           <standard_surface name="surface" type="surfaceshader">
+             <input name="specular_roughness" type="float" value="0.05" />
+           </standard_surface>"#,
+    );
+    let files = document.image_files();
+    for (input, number) in [("picture:file", 0.5), ("surface:specular_roughness", 1e39)] {
+        document.give(&GivenMaterialXValue {
+            input: input.to_owned(),
+            numbers: vec![number],
+        });
+    }
+
+    assert_eq!(document.image_files(), files);
+    assert_eq!(
+        document.reflected_roughness(Some("made")),
+        Some(DocumentRoughness::Value(0.05))
+    );
+}
+
+#[test]
 fn a_tiling_given_to_an_image_whose_document_writes_none_moves_where_it_is_read() {
     let read_with = |tiling: &[f64]| {
         let mut document = the_document(
