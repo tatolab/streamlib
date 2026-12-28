@@ -63,7 +63,7 @@ fn a_unit_carrying(dll_contents: &str) -> tempfile::TempDir {
     let carried = tempfile::tempdir().unwrap();
     for architecture in ProgramArchitecture::EVERY {
         let dll = dll_in(carried.path(), architecture);
-        std::fs::create_dir_all(dll.parent().unwrap()).unwrap();
+        create_an_owner_only_directory_and_its_missing_parents(dll.parent().unwrap()).unwrap();
         std::fs::write(dll, format!("{dll_contents} {architecture:?}")).unwrap();
     }
     carried
