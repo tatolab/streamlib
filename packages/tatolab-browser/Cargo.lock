@@ -1261,6 +1261,7 @@ dependencies = [
  "serde",
  "serde_json",
  "streamlib-node-schema",
+ "streamlib-windows-virtual-camera-contract",
  "thiserror",
  "tracing",
  "uuid",
@@ -1280,6 +1281,10 @@ dependencies = [
  "streamlib-runtime-client-contract",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "streamlib-windows-virtual-camera-contract"
+version = "0.68.82"
 
 [[package]]
 name = "strsim"
