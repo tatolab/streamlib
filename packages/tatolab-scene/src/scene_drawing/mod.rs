@@ -541,6 +541,33 @@ impl TextureTexels {
         }
     }
 
+    /// The least and the greatest the texels' `channel` may hold: 0 to 1 for eight-bit texels, and
+    /// for floats 0 or what they do hold past it, whichever is farther.
+    pub(crate) fn range_of(&self, channel: TextureChannel) -> [f32; 2] {
+        // The bits of a half are its sign, then its size in the order of the sizes.
+        const SIGN: u16 = 0x8000;
+        let Self::Rgba16Float(halves) = self else {
+            return [0.0, 1.0];
+        };
+        let (below, above) =
+            halves
+                .iter()
+                .skip(channel.index())
+                .step_by(4)
+                .fold((0, 0), |(below, above), &bits| {
+                    let size = (bits & !SIGN).min(half::f16::MAX.to_bits());
+                    if bits & SIGN == 0 {
+                        (below, size.max(above))
+                    } else {
+                        (size.max(below), above)
+                    }
+                });
+        [
+            -half::f16::from_bits(below).to_f32(),
+            half::f16::from_bits(above).to_f32(),
+        ]
+    }
+
     /// The mean of the texels' `channel`, its first where it is several, 0 to 1 for eight-bit
     /// texels, each made linear first where `srgb` says they are sRGB; `None` for a texture with
     /// none. Floats are linear already.
