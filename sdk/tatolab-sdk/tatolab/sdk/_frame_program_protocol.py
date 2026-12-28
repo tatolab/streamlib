@@ -405,13 +405,14 @@ class FrameProgramFrame(Protocol):
     def import_frame(
         self, imported: PassListTexture, frame: GpuSurfaceHandle | TensorGpuAttribute | str
     ) -> None:
-        """Have the imported slot `imported` read `frame` this frame: a pooled frame this node
-        read or acquired, as its surface handle, its surface id, or the GPU attribute of a
-        Tensor a read returned. A frame a node on another rate wrote is read once the GPU has
-        finished it, and the slot's frame before it until then, so this frame never waits for
-        that node; a node that writes one every tick of the beat is on this one's rate, however
-        far behind its frames are read. A slot the frame names no frame for imports nothing, and
-        the frame runs where no pass it runs reads the slot: each pass naming it disabled, or
+        """Have the imported slot `imported` read `frame` this frame: a pooled frame this node read
+        or acquired, or one a message of its own type names, as its surface handle, its surface id,
+        or the GPU attribute of a Tensor a read returned. The node holds a frame named by a message
+        with `claim_surface_against_producer_reuse`. A frame a node on another rate wrote is read
+        once the GPU has finished it, and the slot's frame before it until then, so this frame never
+        waits for that node; a node that writes one every tick of the beat is on this one's rate,
+        however far behind its frames are read. A slot the frame names no frame for imports nothing,
+        and the frame runs where no pass it runs reads the slot: each pass naming it disabled, or
         reading another candidate its selector chooses."""
         ...
 
