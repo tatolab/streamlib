@@ -19,6 +19,7 @@ mod mesh_tangents;
 mod meshes_in_instances;
 mod prim_transform;
 mod skinning;
+mod surface_heights;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -46,6 +47,7 @@ pub(crate) use prim_transform::{
 };
 pub(crate) use skinning::joint_poses_of;
 pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
+pub use surface_heights::SurfaceHeights;
 
 use crate::scene_refusal::SceneRefusal;
 use mesh_parts::MeshParts;
@@ -472,6 +474,16 @@ impl TextureChannel {
             Self::G => "g",
             Self::B => "b",
             Self::A => "a",
+        }
+    }
+
+    /// Which of a texel's four numbers the channel is, the first of all three colors'.
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::Rgb | Self::R => 0,
+            Self::G => 1,
+            Self::B => 2,
+            Self::A => 3,
         }
     }
 }

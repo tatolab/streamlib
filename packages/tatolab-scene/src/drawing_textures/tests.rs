@@ -5,7 +5,7 @@ use super::*;
 use crate::scene_drawing::{
     DrawnBackground, DrawnBlendShapes, DrawnCamera, DrawnCard, DrawnLight, DrawnLightKind,
     DrawnMaterial, DrawnMesh, DrawnTexture, MaterialShading, OpacityMode, SpecularInputs,
-    TextureTexels,
+    TextureChannel, TextureRead, TextureTexels, TextureWrap,
 };
 use openusd::gf::Vec3d;
 
