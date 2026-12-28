@@ -31,7 +31,7 @@ use streamlib_surface_client::{
     SURFACE_SHARE_POOL_SLOTS_FIELD, SURFACE_SHARE_RETIRED_POOL_SLOTS_FIELD,
     SURFACE_SHARE_THE_PROCESS_ASKING_ACQUIRED_IT_TO_WRITE_FIELD,
     SurfaceShareMachMessageReceiveBuffer, SurfaceShareMachSenderAuditIdentity,
-    check_in_surface_share_mach_service, gpu_pool_uuid_of_its_wire_name, gpu_pool_uuid_wire_name,
+    check_in_surface_share_mach_service, gpu_pool_uuid_wire_name,
     receive_surface_share_mach_traffic, request_dead_name_notification,
     send_surface_share_mach_message, split_pool_slot_and_frame_generation,
 };
@@ -47,7 +47,7 @@ use crate::core::context::surfaces_and_their_stores::surface_share_wire_verbs::{
     parse_vk_image_create_info_fields, record_check_out_lease_or_refusal,
     refusal_of_a_retired_frame_id, release_what_a_closed_connection_held, requested_runtime_id,
     requested_surface_id, stated_current_image_layout,
-    tensor_layout_of_a_storage_buffer_registration,
+    tensor_layout_of_a_storage_buffer_registration, the_gpu_pool_claim_table_a_request_names,
 };
 use crate::core::context::{GpuPoolClaimantProcessId, SurfaceCheckOutLeaseHolderId};
 

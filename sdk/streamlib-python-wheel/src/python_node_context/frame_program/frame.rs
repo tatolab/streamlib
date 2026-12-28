@@ -563,10 +563,10 @@ impl PythonFrameProgramFrame {
             tick_of_the_run_in_progress(),
         );
         let descriptor = exchange_client
-            .descriptor_of_the_pooled_gpu_frame_named(&surface_id)
+            .descriptor_for_an_import_of_the_pooled_gpu_frame_named(frame.py(), &surface_id)
             .ok_or_else(|| {
                 PyValueError::new_err(format!(
-                    "{surface_id} is not a pooled frame this helper read or acquired, so no \
+                    "{surface_id} is not a frame of a pool whose claim table covers it, so no \
                      imported slot can name it"
                 ))
             })?;
