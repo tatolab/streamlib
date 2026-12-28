@@ -337,12 +337,6 @@ impl DrawnMaterial {
             _ => None,
         }
     }
-
-    /// Its glass, where its alpha cuts it away, apart from its opacity.
-    pub(crate) fn cut_away_glass(&self) -> Option<&GltfTransmission> {
-        let glass = self.gltf_pbr()?.transmitting.as_ref()?;
-        (glass.alpha_cutoff > 0.0).then_some(glass)
-    }
 }
 
 /// What a glTF file's material holds past its Preview Surface.
