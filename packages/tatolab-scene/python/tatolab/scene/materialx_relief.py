@@ -7,7 +7,8 @@ MaterialX's generator writes no displacement into a pixel shader, so the shader 
 map its material's displacement reads, and finds along the eye's ray where that ray first meets the
 heights: every image of the material is then read from there, so near parts of the relief hide far
 ones and the whole shifts as the camera moves. The same heights are walked towards each light for
-the short shadows they cast on each other.
+the short shadows they cast on each other. A material that reads no normal map is lit by the slope
+of its heights.
 
 Where the drawing divides the mesh and moves its corners by the same heights, as
 `displaced_surfaces` does, the outline, the depth and the shadows on the rest of the scene are the
@@ -57,6 +58,12 @@ _VALUES: "dict[str, tuple[str, Any]]" = {
     "relief_tile_size": ("vector2", (1.0, 1.0)),
 }
 
+#: Where the generated shader takes the normal it is lit by, for a material without a normal map.
+_NORMAL_LIT_BY = "geomprop_Nworld_out1 = normalize(vd.normalWorld);"
+
+#: The inputs of MaterialX's surface shaders a normal map feeds.
+_NORMAL_INPUTS = ("normal", "geometry_normal")
+
 _SLANG_TYPES = {"float": "float", "vector2": "float2", "vector4": "float4"}
 
 #: The inputs of a `tiledimage` that place its image, and the value of a relief each is.
@@ -93,7 +100,15 @@ def with_the_documents_relief(
     except HeightMapNotRead as why:
         warn(f"Scene Render draws the MaterialX material {material.getName()} of {document.name} flat: {why}")
         return shader
-    return shader if heights is None else with_a_relief(shader, heights)
+    return shader if heights is None else with_a_relief(shader, heights, _reads_a_normal_map(material))
+
+
+def _reads_a_normal_map(material: Any) -> bool:
+    """Whether anything feeds the normal of a surface shader `material` draws."""
+    return any(
+        (fed := edge.getConnectingElement()) is not None and fed.getName() in _NORMAL_INPUTS
+        for edge in material.traverseGraph()
+    )
 
 
 class HeightMapNotRead(Exception):
@@ -164,13 +179,18 @@ def _held_by(given: Any) -> Any:
     return _held_by(interface) if interface is not None else given
 
 
-def with_a_relief(shader: GeneratedMaterialShader, heights: HeightMap) -> GeneratedMaterialShader:
+def with_a_relief(
+    shader: GeneratedMaterialShader, heights: HeightMap, has_a_normal_map: bool
+) -> GeneratedMaterialShader:
     """`shader` with the values and texture of a relief read from `heights`, and the Slang that draws
-    it, which `scene_render_fragment` runs. A shader that reads nothing at the surface's coordinates
+    it, which `scene_render_fragment` runs. Unless it `has_a_normal_map`, which holds the same bumps,
+    it is lit by the slope of the heights. A shader that reads nothing at the surface's coordinates
     has nothing for a relief to shift, and is left as it is."""
     if "texcoord_0" not in shader.vertex_data_struct:
         return shader
     source = shader.pixel_source.replace(IMAGE_READ, _IMAGE_READ_UNDER_A_RELIEF, 1)
+    if not has_a_normal_map:
+        source = source.replace(_NORMAL_LIT_BY, "geomprop_Nworld_out1 = relief_lit_normal();")
     opened = source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
     closed = source.index("}", source.index("{", opened))
     ended = source.index(";", closed) + 1 if source[closed + 1 :].lstrip().startswith(";") else closed + 1
@@ -288,6 +308,15 @@ float2 relief_coordinates(float2 coordinates, float4 slopes, float3 world_across
     return relief_seen_at;
 }
 
+// The normal of heights that climb by `climbs` from one pixel to the next across and down, standing
+// on a surface of `surface_normal` whose place changes by `world_across` and `world_down` there.
+float3 relief_normal_climbing(float2 climbs, float3 surface_normal, float3 world_across, float3 world_down) {
+    float corner = dot(world_across, cross(world_down, surface_normal));
+    if (abs(corner) < 1e-3 * length(cross(world_across, world_down))) return surface_normal;
+    float3 climb = climbs.x * cross(world_down, surface_normal) + climbs.y * cross(surface_normal, world_across);
+    return normalize(surface_normal - climb / corner);
+}
+
 // How much of a light towards `light` reaches the point of the relief the eye sees past the heights
 // around it: 1 where none stands in its way, down to 0 behind one by a twelfth of the relief.
 float relief_shadow(float3 light) {
@@ -311,16 +340,40 @@ float relief_shadow(float3 light) {
 #: relief is found from what the fragment is handed.
 _RELIEF_READ_SLANG = f"""
 static float relief_level = 0.0;
+// Where the fragment lies, for the slope of the heights there.
+static float3 relief_surface_normal;
+static float3 relief_world_across;
+static float3 relief_world_down;
+static float4 relief_flat_slopes;
+static float2 relief_texels;
+static float2 relief_coordinates_seen;
 
 // The height map's own coordinates at the surface's, as MaterialX's `tiledimage` places an image.
 float2 relief_map_coordinates(float2 coordinates) {{
     return (coordinates * relief_tiling - relief_offset) / relief_image_size * relief_tile_size;
 }}
 
-float relief_height_at(float2 coordinates) {{
-    float2 at = relief_map_coordinates(coordinates);
+// The height at `at`, in the map's own coordinates.
+float relief_height_in_the_map(float2 at) {{
     float4 texel = {RELIEF_HEIGHTS}.SampleLevel(float2(at.x, 1.0 - at.y), relief_level);
     return relief_scale * dot(texel, relief_channel) + relief_bias;
+}}
+
+float relief_height_at(float2 coordinates) {{
+    return relief_height_in_the_map(relief_map_coordinates(coordinates));
+}}
+
+// The normal of the relief at the point the eye sees, from the heights two texels to each side of it
+// at the level they are read at: nearer ones would show the steps of a map of 8 bits as ripples.
+float3 relief_lit_normal() {{
+    float2 at = relief_map_coordinates(relief_coordinates_seen);
+    float2 apart = min(2.0 * exp2(max(relief_level, 0.0)) / relief_texels, 0.25);
+    float2 climb = float2(
+        relief_height_in_the_map(at + float2(apart.x, 0.0)) - relief_height_in_the_map(at - float2(apart.x, 0.0)),
+        relief_height_in_the_map(at + float2(0.0, apart.y)) - relief_height_in_the_map(at - float2(0.0, apart.y))) / (2.0 * apart);
+    climb *= relief_tiling / relief_image_size * relief_tile_size;
+    float2 climbs = float2(dot(climb, relief_flat_slopes.xy), dot(climb, relief_flat_slopes.zw));
+    return relief_normal_climbing(climbs, relief_surface_normal, relief_world_across, relief_world_down);
 }}
 
 // The coordinates every image of the material is read at for the fragment at `coordinates` and
@@ -332,7 +385,14 @@ float2 relief_reaching(float2 coordinates, float3 world, float3 surface_normal, 
     float2 texels = float2(width, height) * relief_tiling / relief_image_size * relief_tile_size;
     float2 across = slopes.xy * texels, down = slopes.zw * texels;
     relief_level = 0.5 * log2(max(max(dot(across, across), dot(down, down)), 1e-12));
-    float2 seen = relief_coordinates(coordinates, slopes, ddx(world), ddy(world), surface_normal, eye, displaced);
+    relief_surface_normal = surface_normal;
+    relief_world_across = ddx(world);
+    relief_world_down = ddy(world);
+    relief_flat_slopes = slopes;
+    relief_texels = float2(width, height);
+    float2 seen = relief_coordinates(
+        coordinates, slopes, relief_world_across, relief_world_down, surface_normal, eye, displaced);
+    relief_coordinates_seen = seen;
     // Each image is read at the footprint the flat surface has, not at one spanning the edges
     // between a near part of the relief and a far one.
     float2 seen_across = ddx(seen), seen_down = ddy(seen);

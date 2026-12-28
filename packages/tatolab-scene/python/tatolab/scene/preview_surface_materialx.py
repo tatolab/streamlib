@@ -377,8 +377,9 @@ def generated_preview_surface_shader(
         dimmed_by_occlusion=True,
         see_through=see_through,
     )
-    if any(name == DISPLACEMENT for name, _channel, _srgb in textures):
-        shader = with_a_relief(shader, HeightMap(DISPLACEMENT))
+    read_from_images = {name for name, _channel, _srgb in textures}
+    if DISPLACEMENT in read_from_images:
+        shader = with_a_relief(shader, HeightMap(DISPLACEMENT), has_a_normal_map="normal" in read_from_images)
     source = _transmission_as_coverage(shader.pixel_source)
     source = _occlusion_dims_the_dome(source, SURFACE_MODELS[model])
     read = {name: file for name, file in shader.textures.items() if name != _OCCLUSION_MAP}
