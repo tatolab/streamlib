@@ -26,7 +26,7 @@ impl SceneStage {
     ) -> Result<Vec<String>, SceneRefusal> {
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
         let added = {
-            let mut converted = self.added_gltf_layers.borrow_mut();
+            let mut converted = self.added_files.borrow_mut();
             usda_of_the_added_objects(objects, folder, &mut converted)?
         };
         let driven = usda_of_the_driven_parts(parts, &self.stage)?;
@@ -72,7 +72,7 @@ impl SceneStage {
     ) -> Result<Vec<String>, SceneRefusal> {
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
         let (usda, paths) = {
-            let mut converted = self.added_gltf_layers.borrow_mut();
+            let mut converted = self.added_files.borrow_mut();
             usda_of_the_added_materials(materials, folder, &mut converted)?
         };
         reloaded(&self.stage, folder, ADDED_MATERIALS_LAYER_FILE_NAME, &usda)?;
