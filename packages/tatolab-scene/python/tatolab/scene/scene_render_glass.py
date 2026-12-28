@@ -120,7 +120,7 @@ static float glass_scatter;
 static float glass_turn;
 
 float3 dome_through_the_glass(float3 way) {{
-    float level = {SPECULAR_LEVELS - 1}.0 * glass_roughness * (2.0 - glass_roughness);
+    float level = glass_scatter > 0.0 ? {SPECULAR_LEVELS - 1}.0 * glass_roughness * (2.0 - glass_roughness) : 0.0;
     return {SPECULAR_BINDING}.SampleLevel(way, level).rgb * dome_radiance() + light_from_all_around();
 }}
 
@@ -168,7 +168,7 @@ float video_behind_the_glass(float2 uv) {{
 
 // The picture's light around a place on it, averaged over what rough glass at `depth` scatters
 // from a surface `apart` from it: a disc on the picture, of taps on a spiral, less what stands in
-// front of the glass.
+// front of the glass and what of it is video, which the glass is laid over instead.
 float4 light_scattered_from(float2 uv, float apart, float depth) {{
     float4 light = {BEHIND_THE_GLASS_BINDING}.SampleLevel(uv, 0.0);
     float away = (view.flags & FLAG_ORTHOGRAPHIC) != 0u ? 1.0 : max(depth + apart, view.near);
@@ -186,7 +186,7 @@ float4 light_scattered_from(float2 uv, float apart, float depth) {{
         float2 at = saturate(uv + float2(cos(angle), sin(angle)) * out_to * widest);
         float held = depth_behind_the_glass(at);
         if (held > 0.0 && held < depth) continue;
-        float weight = exp(-2.0 * out_to * out_to);
+        float weight = exp(-2.0 * out_to * out_to) * (1.0 - saturate(video_behind_the_glass(at)));
         sum += {BEHIND_THE_GLASS_BINDING}.SampleLevel(at, 0.0) * weight;
         weights += weight;
     }}

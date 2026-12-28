@@ -18,6 +18,7 @@ import numpy
 import pytest
 
 from tatolab.scene.preview_surface_materialx import generated_preview_surface_shader
+from tatolab.scene.scene_render_environment import SPECULAR_BINDING
 from tatolab.scene.scene_render_glass import (
     BEHIND_THE_GLASS_BINDING,
     GLASS_SLANG,
@@ -143,6 +144,40 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         fragment.camera_depth = fragment.world_position.z;
         results[2 * at] = float4(light_through_the_glass(fragment, 1.0, float3(1.0, 0.5, 0.25)), 0.0);
         results[2 * at + 1] = float4(0.0, 0.0, 0.0, 0.0);
+    }
+}
+"""
+
+SCATTERING_HARNESS = """
+// A picture of a wall 4 in front of the eye, a bright video filling its right half, and a dome each
+// of whose levels sends its own number.
+struct Eye { float4 clip_column_0; float4 clip_column_1; uint flags; float near; };
+static const Eye view = { float4(1.0, 0.0, 0.0, 0.0), float4(0.0, 1.0, 0.0, 0.0), 0u, 0.1 };
+static const uint FLAG_ORTHOGRAPHIC = 1u;
+struct Picture {
+    void GetDimensions(out uint width, out uint height) { width = 1920u; height = 1080u; }
+    float4 SampleLevel(float2 uv, float level) { return uv.x > 0.5 ? float4(9.0, 9.0, 9.0, 1.0) : float4(0.25, 0.25, 0.25, 1.0); }
+};
+struct Dome { float4 SampleLevel(float3 way, float level) { return float4(level, level, level, 1.0); } };
+static const Picture THE_PICTURE = {};
+static const Dome THE_DOME = {};
+float dome_radiance() { return 1.0; }
+float3 light_from_all_around() { return float3(0.0, 0.0, 0.0); }
+float depth_behind_the_glass(float2 uv) { return 4.0; }
+float video_behind_the_glass(float2 uv) { return uv.x > 0.5 ? 1.0 : 0.0; }
+static float glass_roughness;
+static float glass_scatter;
+static float glass_turn = 0.0;
+THE_FUNCTION
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int at = 0; at < THE_COUNT; at++) {
+        glass_roughness = cases[at].y;
+        glass_scatter = cases[at].z;
+        results[2 * at] = light_scattered_from(float2(cases[at].x, 0.5), 2.0, 2.0);
+        results[2 * at + 1] = float4(dome_through_the_glass(float3(0.0, 0.0, 1.0)), 0.0);
     }
 }
 """
@@ -326,3 +361,15 @@ def test_a_shell_shows_its_far_side_straight_behind_and_is_tinted_by_it_once_mor
     assert left == pytest.approx(behind, abs=1e-5), "a sheet has no far side"
     if thickness > 0.0:
         assert right == pytest.approx((0.1, 0.2, 0.3), abs=1e-5), "its stripe hides what is behind it"
+
+
+def test_rough_glass_beside_a_video_scatters_none_of_it_and_glass_that_scatters_nothing_keeps_the_dome_sharp(tmp_path: Path):
+    functions = the_function("float3 dome_through_the_glass(") + the_function("float4 light_scattered_from(")
+    harness = SCATTERING_HARNESS.replace("THE_FUNCTION", functions)
+    harness = harness.replace("THE_PICTURE", BEHIND_THE_GLASS_BINDING).replace("THE_DOME", SPECULAR_BINDING)
+
+    rough, unscattered = evaluated(harness, [(0.49, 0.5, 0.35), (0.49, 0.5, 0.0)], tmp_path)
+
+    assert rough[0, :3] == pytest.approx((0.25, 0.25, 0.25), abs=1e-5), "the wall's light alone"
+    assert rough[1, 0] > 1.0, "a rough surface blurs the dome"
+    assert unscattered[1, 0] == 0.0, "one of index 1 bends nothing, however rough"
