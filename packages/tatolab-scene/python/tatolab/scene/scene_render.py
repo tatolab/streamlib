@@ -730,7 +730,7 @@ def SceneRender(
             return None
         editor_size_refused = None
         view, view_matrix, projection_matrix = drawing_textures.editor_view(
-            *view_size, list(seen_from.numbers), view_field_of_view.get()
+            *view_size, list(seen_from.numbers), view_field_of_view.get(), instanced_copies.box
         )
         constants, laid_over_constants = (
             push_constants(drawing_textures, view, card_slots, held_face_points.count, part) for part in (False, True)
@@ -912,7 +912,7 @@ def SceneRender(
             drawn_this_frame["vertex_buffers"] = [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer]
             through = scene_cameras.looked_through(drawing_textures, camera.get())
             camera_world = played_camera.camera_world_for_this_frame(play_camera_time_samples.get(), opened.stage, through)
-            view = drawing_textures.view(frame_width, frame_height, opened.framed, camera_world, through)
+            view = drawing_textures.view(frame_width, frame_height, opened.framed, camera_world, through, instanced_copies.box)
             constants = PerFrame(push_constants(drawing_textures, view, card_slots, held_face_points.count))
             draw_arguments = {
                 **drawn_this_frame,

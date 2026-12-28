@@ -29,6 +29,14 @@ pub(crate) fn py_bounds(bounds: gf::Range3d) -> PyBounds {
     (tuple_of(bounds.min()), tuple_of(bounds.max()))
 }
 
+/// The box Python handed over as `bounds`.
+pub(crate) fn range_of((lowest, highest): PyBounds) -> gf::Range3d {
+    gf::Range3d::new(
+        <[f64; 3]>::from(lowest).into(),
+        <[f64; 3]>::from(highest).into(),
+    )
+}
+
 /// `point` as the tuple Python takes.
 pub(crate) fn tuple_of(point: gf::Vec3d) -> (f64, f64, f64) {
     (point.x, point.y, point.z)

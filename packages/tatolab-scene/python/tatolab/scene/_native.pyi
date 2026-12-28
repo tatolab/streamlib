@@ -396,6 +396,7 @@ class DrawingTextures:
         framed: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
         camera_world: Sequence[float] | None = None,
         camera: str | None = None,
+        copies: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
     ) -> tuple[
         list[float], tuple[float, float, float], tuple[float, float, float], float, float, bool
     ]:
@@ -408,13 +409,19 @@ class DrawingTextures:
         `camera` is the path of the camera to look through, the stage's first for `None` and for
         one the stage does not have. `camera_world`, a Transform's sixteen numbers row by row,
         places it there with the same lens, as it stands at another time code; a stage without a
-        camera ignores it."""
+        camera ignores it. `copies`, the box the copies of its instanced objects fill together,
+        is drawn whole too, as `bounds` leaves them out."""
     def cameras(self, width: int, height: int) -> list[tuple[str, float, float, bool]]:
         """Every camera of the stage, in prim order, as `(path, half_width, half_height,
         orthographic)`: half of what a picture `width` by `height` pixels shows through it, at a
         distance of one from a perspective camera and at any from an orthographic one."""
     def editor_view(
-        self, width: int, height: int, camera: Sequence[float], field_of_view: float
+        self,
+        width: int,
+        height: int,
+        camera: Sequence[float],
+        field_of_view: float,
+        copies: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
     ) -> tuple[
         tuple[
             list[float], tuple[float, float, float], tuple[float, float, float], float, float, bool
@@ -427,7 +434,7 @@ class DrawingTextures:
         field of view is `field_of_view` degrees. Handed back as `(view, view_matrix,
         projection_matrix)`: `view` as `view` hands it back, and the two matrices as sixteen
         numbers row by row, each multiplying a column, that take a point from the stage's space
-        to the camera's and from there to Vulkan's clip space."""
+        to the camera's and from there to Vulkan's clip space. `copies` as `view` takes it."""
     def path_of_mesh(self, index: int) -> str | None:
         """The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
         `None` for an index no mesh has."""
