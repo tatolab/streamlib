@@ -38,3 +38,18 @@ fn shared_memory_and_events_name_this_user_system_and_administrators_alone() {
         );
     }
 }
+
+#[test]
+fn shared_memory_already_there_is_taken_from_this_user_and_from_no_other_account() {
+    const ANOTHER_ACCOUNT: &str = "S-1-5-21-1-2-3-1001";
+    let name = a_name_no_other_run_has("owned");
+    let _first = create_shared_memory_only_this_user_opens(&name, 4096).unwrap();
+
+    let found = create_shared_memory_only_this_user_opens(&name, 4096).unwrap();
+
+    assert!(found.was_there_already);
+    let refusal = refuse_an_object_not_owned_by(ANOTHER_ACCOUNT, &found.handle).unwrap_err();
+    assert_eq!(refusal.kind(), io::ErrorKind::PermissionDenied);
+    let this_user = this_users_security_identifier().unwrap();
+    assert!(refusal.to_string().contains(this_user), "{refusal}");
+}

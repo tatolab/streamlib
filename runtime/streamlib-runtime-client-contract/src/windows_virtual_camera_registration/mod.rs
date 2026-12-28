@@ -13,24 +13,29 @@ use std::path::{Path, PathBuf};
 
 use streamlib_windows_virtual_camera_contract::registration::{
     CAMERA_DLL_FILE_NAME, ProgramArchitecture, RegistryData, camera_dll_path_key,
-    entries_registering, keys_the_camera_is_registered_under,
+    entries_registering, keys_shared_with_other_cameras, keys_the_camera_is_registered_under,
 };
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_ALL_ACCESS, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY, KEY_WRITE,
     REG_BINARY, REG_OPTION_NON_VOLATILE, REG_SAM_FLAGS, REG_SZ, RRF_RT_REG_SZ, RegCloseKey,
-    RegCreateKeyExW, RegDeleteKeyExW, RegDeleteTreeW, RegGetValueW, RegOpenKeyExW, RegSetValueExW,
+    RegCreateKeyExW, RegDeleteKeyExW, RegDeleteTreeW, RegGetValueW, RegOpenKeyExW,
+    RegQueryInfoKeyW, RegSetValueExW,
 };
 
 use crate::fnv1a_64::fnv1a_64;
+use crate::once_no_program_holds_it::{
+    remove_a_folder_once_no_program_holds_it, remove_an_empty_folder_once_no_program_holds_it,
+};
 use crate::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
+use crate::owner_only_file_written_whole::write_an_owner_only_file_whole;
 use crate::windows_local_application_data_folder::{
     LocalApplicationDataFolderRefusal, this_users_local_tatolab_folder,
 };
 use crate::windows_user::nul_terminated_utf16;
 
 /// The folder inside `%LOCALAPPDATA%\Tatolab` that holds one folder per version of the DLLs.
-const INSTALLED_CAMERAS_FOLDER_NAME: &str = "virtual-camera";
+pub const INSTALLED_CAMERAS_FOLDER_NAME: &str = "virtual-camera";
 
 /// Why the camera was not listed, or not taken off the list.
 #[derive(Debug, thiserror::Error)]
@@ -41,6 +46,8 @@ pub enum VirtualCameraRegistrationRefusal {
     NoLocalFolder(#[from] LocalApplicationDataFolderRefusal),
     #[error("the camera cannot be written to {path}: {error}")]
     DllNotInstalled { path: PathBuf, error: io::Error },
+    #[error("the camera cannot be listed from {path:?}, which is not written in Unicode")]
+    DllPathNotUnicode { path: PathBuf },
     #[error(r"the registry refused a change to HKEY_CURRENT_USER\{key}: {error}")]
     RegistryRefused { key: String, error: io::Error },
     #[error(
@@ -120,7 +127,12 @@ impl RegistryOfOneArchitecture {
     }
 
     fn register(&self, dll_path: &Path) -> Result<(), VirtualCameraRegistrationRefusal> {
-        for entry in entries_registering(&dll_path.display().to_string()) {
+        let dll_path_text = dll_path.to_str().ok_or_else(|| {
+            VirtualCameraRegistrationRefusal::DllPathNotUnicode {
+                path: dll_path.to_owned(),
+            }
+        })?;
+        for entry in entries_registering(dll_path_text) {
             self.make_key(&entry.key)
                 .and_then(|key| set_value(&key, entry.value_name, &entry.data))
                 .map_err(refused_a_change_to(&entry.key))?;
@@ -132,7 +144,27 @@ impl RegistryOfOneArchitecture {
         for key in keys_the_camera_is_registered_under() {
             self.delete_key(&key).map_err(refused_a_change_to(&key))?;
         }
+        for key in keys_shared_with_other_cameras() {
+            self.delete_key_where_empty(&key)
+                .map_err(refused_a_change_to(&key))?;
+        }
         Ok(())
+    }
+
+    /// Delete `key` where it is there and holds neither a value nor another key.
+    fn delete_key_where_empty(&self, key: &str) -> io::Result<()> {
+        match self.open_key(key, KEY_READ)? {
+            Some(opened) if is_empty(&opened)? => {}
+            _ => return Ok(()),
+        }
+        // Windows refuses to delete a key that was given another meanwhile.
+        self.delete_key_alone(key)
+    }
+
+    fn delete_key_alone(&self, key: &str) -> io::Result<()> {
+        let key = nul_terminated_utf16(OsStr::new(key));
+        // SAFETY: the key is nul-terminated.
+        succeeded(unsafe { RegDeleteKeyExW(self.this_users_root, key.as_ptr(), self.view, 0) })
     }
 
     /// Delete `key` and everything under it, where it is there.
@@ -143,9 +175,7 @@ impl RegistryOfOneArchitecture {
         // SAFETY: the key is open, and a null name empties it.
         succeeded(unsafe { RegDeleteTreeW(opened.0, std::ptr::null()) })?;
         drop(opened);
-        let key = nul_terminated_utf16(OsStr::new(key));
-        // SAFETY: the key is nul-terminated.
-        succeeded(unsafe { RegDeleteKeyExW(self.this_users_root, key.as_ptr(), self.view, 0) })
+        self.delete_key_alone(key)
     }
 }
 
@@ -199,6 +229,28 @@ fn set_value(key: &OpenRegistryKey, name: &str, data: &RegistryData) -> io::Resu
     })
 }
 
+fn is_empty(key: &OpenRegistryKey) -> io::Result<bool> {
+    let (mut keys_inside, mut values) = (0, 0);
+    // SAFETY: the key is open, the two counts are live, and the rest may be null.
+    succeeded(unsafe {
+        RegQueryInfoKeyW(
+            key.0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            &mut keys_inside,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut values,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    })?;
+    Ok(keys_inside == 0 && values == 0)
+}
+
 /// The text of `key`'s default value, or `None` where it has none.
 fn default_text_of(key: &OpenRegistryKey) -> io::Result<Option<String>> {
     const LONGEST_PATH_UTF16_UNITS: usize = 32_768;
@@ -248,9 +300,10 @@ pub fn register_the_camera_for_this_user(
     )
 }
 
-/// Take the camera off this user's list and remove its DLLs, but for one a program still has
-/// loaded.
-pub fn unregister_the_camera_for_this_user() -> Result<(), VirtualCameraRegistrationRefusal> {
+/// Take the camera off this user's list and remove its DLLs, answering the folders left because a
+/// program still has a DLL in them loaded.
+pub fn unregister_the_camera_for_this_user()
+-> Result<Vec<PathBuf>, VirtualCameraRegistrationRefusal> {
     unregister_the_camera(
         &this_users_local_tatolab_folder()?.join(INSTALLED_CAMERAS_FOLDER_NAME),
         &every_architectures_registry(),
@@ -285,7 +338,8 @@ fn register_the_camera(
         }
         return Err(refusal);
     }
-    remove_every_installed_camera_but(Some(&installed_folder), installed_cameras_folder);
+    let _until_a_later_install =
+        remove_every_installed_camera_but(Some(&installed_folder), installed_cameras_folder);
     Ok(installed_folder)
 }
 
@@ -311,12 +365,14 @@ fn refuse_an_architecture_given_another_ones_dll(
 fn unregister_the_camera(
     installed_cameras_folder: &Path,
     registries: &[RegistryOfOneArchitecture],
-) -> Result<(), VirtualCameraRegistrationRefusal> {
+) -> Result<Vec<PathBuf>, VirtualCameraRegistrationRefusal> {
     registries
         .iter()
         .try_for_each(RegistryOfOneArchitecture::unregister)?;
-    remove_every_installed_camera_but(None, installed_cameras_folder);
-    Ok(())
+    Ok(remove_every_installed_camera_but(
+        None,
+        installed_cameras_folder,
+    ))
 }
 
 fn dll_in(folder: &Path, architecture: ProgramArchitecture) -> PathBuf {
@@ -357,29 +413,39 @@ fn write_the_dll(path: &Path, contents: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         create_an_owner_only_directory_and_its_missing_parents(folder)?;
     }
-    let written_first = path.with_extension(format!("{}.partial", std::process::id()));
-    std::fs::write(&written_first, contents)?;
-    std::fs::rename(&written_first, path).inspect_err(|_| {
-        let _leftover = std::fs::remove_file(&written_first);
-    })
+    write_an_owner_only_file_whole(path, contents)
 }
 
-/// Remove the installed cameras other than `kept`. One a program has loaded stays until a later
-/// install or removal finds it let go.
-fn remove_every_installed_camera_but(kept: Option<&Path>, installed_cameras_folder: &Path) {
-    let Ok(folders) = std::fs::read_dir(installed_cameras_folder) else {
-        return;
+/// Remove the installed cameras other than `kept`, answering the folders that stay: a DLL a program
+/// has loaded cannot be removed until a later install or removal finds it let go.
+fn remove_every_installed_camera_but(
+    kept: Option<&Path>,
+    installed_cameras_folder: &Path,
+) -> Vec<PathBuf> {
+    let folders = match std::fs::read_dir(installed_cameras_folder) {
+        Ok(folders) => folders,
+        Err(missing) if missing.kind() == io::ErrorKind::NotFound => return Vec::new(),
+        Err(_) => return vec![installed_cameras_folder.to_owned()],
     };
-    for folder in folders.flatten().map(|entry| entry.path()) {
-        if Some(folder.as_path()) != kept
-            && let Err(refused) = std::fs::remove_dir_all(&folder)
-        {
-            tracing::debug!(folder = %folder.display(), %refused, "an earlier camera stays");
-        }
+    let still_there: Vec<PathBuf> = folders
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|folder| Some(folder.as_path()) != kept)
+        .filter(|folder| {
+            remove_a_folder_once_no_program_holds_it(folder)
+                .inspect_err(|refused| {
+                    tracing::debug!(folder = %folder.display(), %refused, "an earlier camera stays");
+                })
+                .is_err()
+        })
+        .collect();
+    if kept.is_none()
+        && still_there.is_empty()
+        && remove_an_empty_folder_once_no_program_holds_it(installed_cameras_folder).is_err()
+    {
+        return vec![installed_cameras_folder.to_owned()];
     }
-    if kept.is_none() {
-        let _where_a_loaded_one_is_left = std::fs::remove_dir(installed_cameras_folder);
-    }
+    still_there
 }
 
 #[cfg(test)]

@@ -76,12 +76,23 @@ fn folders_in(folder: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Shared to read, and not to write or delete.
+fn held_as_a_program_holds_a_dll_it_loaded(dll: &Path) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 1;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(dll)
+        .unwrap()
+}
+
 #[test]
 fn each_architecture_is_registered_with_the_dll_built_for_it_and_removed_whole() {
     let registry = RegistryOfTheTest::new("registered-and-removed");
     let unit = a_unit_carrying("the camera");
     let user = tempfile::tempdir().unwrap();
-    let cameras = user.path().join("virtual-camera");
+    let cameras = user.path().join(INSTALLED_CAMERAS_FOLDER_NAME);
 
     let installed = register_the_camera(unit.path(), &cameras, &registry.registries()).unwrap();
 
@@ -101,10 +112,14 @@ fn each_architecture_is_registered_with_the_dll_built_for_it_and_removed_whole()
         );
     }
 
-    unregister_the_camera(&cameras, &registry.registries()).unwrap();
+    let left = unregister_the_camera(&cameras, &registry.registries()).unwrap();
+    assert_eq!(left, Vec::<PathBuf>::new());
     assert!(!cameras.exists());
     for registry in registry.registries() {
-        for key in [camera_class_key(), camera_listing_key()] {
+        for key in [camera_class_key(), camera_listing_key()]
+            .into_iter()
+            .chain(keys_shared_with_other_cameras())
+        {
             assert!(
                 registry.open_key(&key, KEY_READ).unwrap().is_none(),
                 "{key}"
@@ -120,16 +135,7 @@ fn an_update_never_touches_a_dll_a_program_has_loaded() {
     let user = tempfile::tempdir().unwrap();
     let old_unit = a_unit_carrying("the old camera");
     let old = register_the_camera(old_unit.path(), user.path(), &registry.registries()).unwrap();
-    // Held as Windows holds a DLL a program loaded: shared to read, and not to write or delete.
-    let loaded = {
-        use std::os::windows::fs::OpenOptionsExt;
-        const FILE_SHARE_READ: u32 = 1;
-        std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(dll_in(&old, ProgramArchitecture::X64))
-            .unwrap()
-    };
+    let loaded = held_as_a_program_holds_a_dll_it_loaded(&dll_in(&old, ProgramArchitecture::X64));
     assert_eq!(
         register_the_camera(old_unit.path(), user.path(), &registry.registries()).unwrap(),
         old
@@ -147,6 +153,70 @@ fn an_update_never_touches_a_dll_a_program_has_loaded() {
     drop(loaded);
     register_the_camera(new_unit.path(), user.path(), &registry.registries()).unwrap();
     assert_eq!(folders_in(user.path()), [new]);
+}
+
+#[test]
+fn a_removal_names_the_folder_a_program_still_has_open_and_the_next_one_finishes_it() {
+    let registry = RegistryOfTheTest::new("still-open");
+    let user = tempfile::tempdir().unwrap();
+    let cameras = user.path().join(INSTALLED_CAMERAS_FOLDER_NAME);
+    let unit = a_unit_carrying("the camera");
+    let installed = register_the_camera(unit.path(), &cameras, &registry.registries()).unwrap();
+    let loaded =
+        held_as_a_program_holds_a_dll_it_loaded(&dll_in(&installed, ProgramArchitecture::X86));
+
+    let left = unregister_the_camera(&cameras, &registry.registries()).unwrap();
+
+    assert_eq!(left, [installed]);
+    assert_eq!(registry.registered_dll_paths(), [None, None]);
+    drop(loaded);
+    let left = unregister_the_camera(&cameras, &registry.registries()).unwrap();
+    assert_eq!(left, Vec::<PathBuf>::new());
+    assert!(!cameras.exists());
+}
+
+#[test]
+fn a_removal_leaves_another_camera_of_this_users_listed() {
+    let registry = RegistryOfTheTest::new("another-camera");
+    let user = tempfile::tempdir().unwrap();
+    let [listed_cameras, category] = keys_shared_with_other_cameras();
+    let another_camera = format!(r"{listed_cameras}\{{another}}");
+    let [first, second] = <[_; 2]>::try_from(registry.registries()).ok().unwrap();
+    first.make_key(&another_camera).unwrap();
+    let a_value = RegistryData::Text("someone's".to_owned());
+    set_value(&second.make_key(&category).unwrap(), "", &a_value).unwrap();
+    let unit = a_unit_carrying("the camera");
+    register_the_camera(unit.path(), user.path(), &registry.registries()).unwrap();
+
+    unregister_the_camera(user.path(), &registry.registries()).unwrap();
+
+    let is_there = |registry: &RegistryOfOneArchitecture, key: &str| {
+        registry.open_key(key, KEY_READ).unwrap().is_some()
+    };
+    assert!(is_there(&first, &another_camera));
+    assert!(is_there(&second, &category));
+    assert!(!is_there(&second, &listed_cameras));
+}
+
+#[test]
+fn a_dll_path_not_written_in_unicode_is_refused_naming_it() {
+    use std::os::windows::ffi::OsStringExt;
+    const HALF_A_SURROGATE_PAIR: u16 = 0xD800;
+    let registry = RegistryOfTheTest::new("not-unicode");
+    let folder =
+        Path::new(r"C:\Users").join(std::ffi::OsString::from_wide(&[HALF_A_SURROGATE_PAIR]));
+    let dll_path = dll_in(&folder, ProgramArchitecture::X64);
+
+    let refusal = registry.registries()[0].register(&dll_path).unwrap_err();
+
+    assert!(
+        matches!(
+            &refusal,
+            VirtualCameraRegistrationRefusal::DllPathNotUnicode { path } if *path == dll_path
+        ),
+        "{refusal}"
+    );
+    assert_eq!(registry.registered_dll_paths(), [None, None]);
 }
 
 #[test]

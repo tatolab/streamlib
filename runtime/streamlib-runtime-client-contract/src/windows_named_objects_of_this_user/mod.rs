@@ -7,13 +7,20 @@
 
 use std::ffi::OsStr;
 use std::io;
-use std::os::windows::io::{FromRawHandle, OwnedHandle, RawHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{
+    ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, INVALID_HANDLE_VALUE,
+};
+use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
+use windows_sys::Win32::Security::{OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID};
 use windows_sys::Win32::System::Memory::{CreateFileMappingW, PAGE_READWRITE};
 use windows_sys::Win32::System::Threading::CreateEventW;
 
-use crate::windows_user::{SecurityDescriptorOwnedByThisUser, nul_terminated_utf16};
+use crate::windows_user::{
+    MemoryWindowsAllocated, SecurityDescriptorOwnedByThisUser, nul_terminated_utf16,
+    security_identifier_as_text, this_users_security_identifier,
+};
 
 /// An object made, or found there already.
 #[derive(Debug)]
@@ -42,7 +49,9 @@ pub fn create_an_event_only_this_user_opens(name: &str) -> io::Result<NamedObjec
     }
 }
 
-/// `byte_count` bytes of memory shared as `name`, zeros where nothing was there already.
+/// `byte_count` bytes of memory shared as `name`, zeros where nothing was there already. Memory
+/// another account made under the name is refused: Windows opens it whatever access was asked for
+/// here, and that account reads what is written into it.
 pub fn create_shared_memory_only_this_user_opens(
     name: &str,
     byte_count: u32,
@@ -52,7 +61,7 @@ pub fn create_shared_memory_only_this_user_opens(
     let name = nul_terminated_utf16(OsStr::new(name));
     // SAFETY: the name is nul-terminated, the attributes and the descriptor they point at outlive
     // the call, and the invalid handle asks for memory no file backs.
-    unsafe {
+    let memory = unsafe {
         made_or_found(CreateFileMappingW(
             INVALID_HANDLE_VALUE,
             &security_descriptor.attributes(),
@@ -60,6 +69,45 @@ pub fn create_shared_memory_only_this_user_opens(
             0,
             byte_count,
             name.as_ptr(),
+        ))?
+    };
+    if memory.was_there_already {
+        refuse_an_object_not_owned_by(this_users_security_identifier()?, &memory.handle)?;
+    }
+    Ok(memory)
+}
+
+/// Refuse the object `handle` unless `account`, a security identifier, owns it.
+fn refuse_an_object_not_owned_by(account: &str, handle: &OwnedHandle) -> io::Result<()> {
+    let mut owner: PSID = std::ptr::null_mut();
+    let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: the handle is open, `owner` receives a pointer into the descriptor, and `descriptor`
+    // an allocation taken over below.
+    let status = unsafe {
+        GetSecurityInfo(
+            handle.as_raw_handle(),
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &mut owner,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut descriptor,
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return Err(io::Error::from_raw_os_error(status as i32));
+    }
+    // SAFETY: the call above allocated it for this caller to free with `LocalFree`.
+    let _descriptor = unsafe { MemoryWindowsAllocated::taking_over(descriptor) };
+    // SAFETY: the owner's identifier lives in the descriptor, freed after this.
+    let owner = unsafe { security_identifier_as_text(owner)? };
+    if owner == account {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("the Windows account {owner} already made one of the same name"),
         ))
     }
 }
