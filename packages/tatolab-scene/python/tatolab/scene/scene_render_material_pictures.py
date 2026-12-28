@@ -87,15 +87,14 @@ class PicturesDownTheWire:
         elements of `material_pictures` after a Scene Render's own."""
         elements: "list[_PictureDownTheWire]" = []
         read: "dict[MaterialInputName, tuple[str, int]]" = {}
-        for material in scene.materials:
-            path = prims.get(material.name)
+        for material, picture in scene.pictures:
+            path = prims.get(material)
             if path is None:
                 continue
-            for picture in material.pictures:
-                frame, name = picture.frame, (path, picture.input)
-                read[name] = (frame.surface_id, frame.timestamp_ns)
-                arrived = self._read.get(name) != read[name]
-                elements.append(_PictureDownTheWire(_NewestFrame(frame if arrived else None), *name))
+            frame, name = picture.frame, (path, picture.input)
+            read[name] = (frame.surface_id, frame.timestamp_ns)
+            arrived = self._read.get(name) != read[name]
+            elements.append(_PictureDownTheWire(_NewestFrame(frame if arrived else None), *name))
         self._read = read
         return elements
 

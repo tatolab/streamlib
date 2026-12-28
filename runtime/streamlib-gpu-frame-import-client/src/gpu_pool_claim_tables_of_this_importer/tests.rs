@@ -379,3 +379,57 @@ fn two_links_ticks_apart_leave_a_pool_written_every_tick_so() {
         assert!(!follows(a_slower_tick), "written every fourth tick");
     }
 }
+
+/// A connection to no service, for what makes no request.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn a_connection_to_no_service() -> SurfaceShareConnectionOfThisImporter<()> {
+    SurfaceShareConnectionOfThisImporter::new("no-such-surface-share-service".into())
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[test]
+fn a_frame_known_by_its_name_alone_is_claimed_and_never_noted_as_read() {
+    let (tables, engine_side, pool) = a_table_and_its_engine_side();
+    let connection = a_connection_to_no_service();
+    engine_side.rows()[3].publish_generation(5);
+
+    assert_eq!(
+        tables.descriptor_of_a_frame_known_by_its_name_alone("slot-d#5", &connection),
+        Some(the_frame(pool, 3, 5))
+    );
+    let claim = tables
+        .claim_a_frame_known_by_its_name_alone("slot-d#5", &connection)
+        .unwrap()
+        .expect("the table handed over covers the frame");
+    assert!(engine_side.rows()[3].is_claimed());
+    assert!(
+        tables.descriptor_of_the_frame_named("slot-d#5").is_none()
+            && tables.live_claim_of("slot-d#5").is_none(),
+        "a CPU import of the frame still checks it out, which waits for its writes"
+    );
+    drop(claim);
+    assert!(!engine_side.rows()[3].is_claimed());
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[test]
+fn a_frame_known_by_its_name_alone_is_refused_once_recycled_and_left_to_a_checkout_before() {
+    let (tables, engine_side, _pool) = a_table_and_its_engine_side();
+    let connection = a_connection_to_no_service();
+    engine_side.rows()[3].publish_generation(6);
+
+    assert!(matches!(
+        tables.claim_a_frame_known_by_its_name_alone("slot-d#5", &connection),
+        Err(GpuPoolFrameHoldRefusal::Recycled(words)) if words.contains("publishes generation 6")
+    ));
+    for held_by_a_checkout in ["slot-d#7", "slot-of-no-pool#1", "not-a-published-frame"] {
+        assert!(
+            tables
+                .claim_a_frame_known_by_its_name_alone(held_by_a_checkout, &connection)
+                .unwrap()
+                .is_none(),
+            "{held_by_a_checkout}"
+        );
+    }
+    assert!(!engine_side.rows()[3].is_claimed());
+}
