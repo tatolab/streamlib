@@ -336,12 +336,12 @@ pub fn sender_id_in(words: &SharedPictureWords) -> Option<u64> {
 /// is offered before it opens the camera.
 pub fn size_of_the_newest_picture_in(words: &SharedPictureWords) -> Option<(u32, u32)> {
     sender_id_in(words)?;
-    let slot_index = words[header_word::NEWEST_SLOT].load(Ordering::Acquire) as usize;
-    if slot_index >= PICTURE_SLOTS {
-        return None;
-    }
-    let slot = slot_words(words, slot_index);
     for _ in 0..READS_OF_ONE_PICTURE {
+        let slot_index = words[header_word::NEWEST_SLOT].load(Ordering::Acquire) as usize;
+        if slot_index >= PICTURE_SLOTS {
+            return None;
+        }
+        let slot = slot_words(words, slot_index);
         let sequence = slot[slot_word::SEQUENCE].load(Ordering::Acquire);
         let (width, height) = (
             slot[slot_word::WIDTH].load(Ordering::Relaxed),

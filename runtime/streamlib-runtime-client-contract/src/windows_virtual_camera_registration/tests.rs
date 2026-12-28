@@ -290,3 +290,32 @@ fn architectures_that_share_one_registry_are_refused_and_left_with_no_camera() {
     );
     assert_eq!(registry.registered_dll_paths(), [None, None]);
 }
+
+#[test]
+fn a_registration_that_cannot_be_read_is_left_as_it_is() {
+    let registry = RegistryOfTheTest::new("not-read");
+    let unit = a_unit_carrying("the camera");
+    let user = tempfile::tempdir().unwrap();
+    let [x64, x86] = &registry.registries()[..] else {
+        unreachable!("a registry for each architecture")
+    };
+    let not_a_path = x86.make_key(&camera_dll_path_key()).unwrap();
+    set_value(&not_a_path, "", &RegistryData::Binary(vec![1, 2, 3])).unwrap();
+
+    let refusal = register_the_camera(
+        unit.path(),
+        &user.path().join(INSTALLED_CAMERAS_FOLDER_NAME),
+        &registry.registries(),
+    )
+    .unwrap_err();
+
+    assert!(
+        matches!(
+            refusal,
+            VirtualCameraRegistrationRefusal::RegistryRefused { .. }
+        ),
+        "{refusal}"
+    );
+    assert_eq!(x64.registered_dll_path().unwrap(), None);
+    assert!(x86.registered_dll_path().is_err());
+}
