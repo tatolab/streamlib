@@ -137,6 +137,19 @@ def test_the_ranges_are_written_again_once_a_mesh_they_leave_out_is_seen_or_much
     assert drawn_moved(40.0) == [6, 7, 8], "nothing new is seen and half is left"
 
 
+def test_what_a_view_orders_anew_is_all_drawn_and_leaves_the_ranges_as_they_are():
+    before, behind = (0.0, 0.0, -10.0, 1.0, 1.0, 1.0), (0.0, 0.0, 10.0, 1.0, 1.0, 1.0)
+    meshes = meshes_of(*((3 * at, IN_ITS_BOX, box) for at, box in enumerate((behind, before, behind, before, behind))))
+    gpu, ranges = StandInGpu(), RangesInView()
+    whole = (6, 6)
+
+    ranges.take_up(gpu, meshes, [(0, 6), whole, (12, 3)], ALONG_MINUS_Z, whole)
+
+    (buffer,) = gpu.index_buffers
+    as_ordered = [(0, 6), (9, 3), (6, 3), (12, 3)]
+    assert corners_drawn(buffer, as_ordered, ranges.which_ranges(0, 15)) == [3, 4, 5, 9, 10, 11, 6, 7, 8]
+
+
 def test_a_drawing_of_no_mesh_draws_every_corner():
     gpu, ranges = StandInGpu(), RangesInView()
 
