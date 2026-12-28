@@ -410,6 +410,8 @@ fn a_tick_s_draw_counts_past_the_vertex_buffer_are_refused_naming_the_index() {
         index_count: LEFT_HALF_QUAD_INDICES.len() as u32,
         first_index: 0,
         vertex_offset: 2,
+        first_range: 0,
+        range_count: 0,
         instance_count: 1,
         first_instance: 0,
     };

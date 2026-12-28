@@ -5,7 +5,9 @@
 //! kernel.
 
 use crate::core::Result;
-use crate::core::rhi::{IndexType, Texture};
+use std::sync::Arc;
+
+use crate::core::rhi::{IndexRange, IndexType, Texture};
 use crate::vulkan::rhi::VulkanBufferLike;
 
 use super::{PendingState, VulkanGraphicsKernel};
@@ -136,6 +138,12 @@ impl StagedGraphicsDrawBindings {
         self.kernel
             .host_inner()
             .stage_index_buffer(&mut self.staged, buffer, offset, index_type)
+    }
+
+    /// Have an indexed draw read `ranges` of the index buffer, one after
+    /// another, in place of the stretch its call names.
+    pub(crate) fn set_index_ranges(&mut self, ranges: Arc<[IndexRange]>) {
+        self.staged.read_the_index_ranges(ranges);
     }
 
     /// What this draw staged, with each uniform buffer filled into the buffer

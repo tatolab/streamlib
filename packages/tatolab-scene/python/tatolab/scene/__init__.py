@@ -18,7 +18,7 @@ import os
 import shutil
 import tempfile
 import weakref
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from time import monotonic
 from typing import Annotated, Any, Callable, Mapping, NamedTuple
@@ -521,7 +521,8 @@ def Scene(
         chosen = scene.get()
 
         def rows_of(stage: _native.SceneStage) -> "list[NodeContentsRow]":
-            return rows_of_the_prims(stage, documents.of)
+            # Asked once for each document, as inputs read between two materials' rows would be told of to one.
+            return rows_of_the_prims(stage, cache(documents.of))
 
         if chosen is None:
             if opened is not None:
