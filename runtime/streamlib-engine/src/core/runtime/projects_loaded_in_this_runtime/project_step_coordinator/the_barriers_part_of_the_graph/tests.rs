@@ -42,7 +42,6 @@ fn a_link_into_an_island_is_a_link_to_the_node_that_reads_the_island() {
     assert_eq!(read_at.len(), 1);
     assert_eq!(read_at[0].source_node_run_id, source);
     assert_eq!(read_at[0].destination_node_run_id, reader.to_string());
-    assert!(!read_at[0].carries_what_a_function_node_answers);
     assert_ne!(
         read_at[0].link_id,
         into_the_island.to_string(),

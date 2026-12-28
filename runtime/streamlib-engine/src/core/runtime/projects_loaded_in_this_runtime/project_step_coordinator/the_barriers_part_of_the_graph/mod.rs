@@ -16,15 +16,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use parking_lot::{Mutex, RwLock};
 
-use crate::core::compiler::compiler_ops::function_node_pool::is_the_function_node_pool_type;
 use crate::core::compiler::compiler_ops::shader_node_island::where_a_link_into_a_fused_shader_node_is_read;
 use crate::core::context::{BeatSourceNameCast, NodesOnTheBeatAndTheirLinks, ProjectClock};
 use crate::core::graph::display_view_of_a_viewer::{
     is_a_link_of_a_display_view_of_a_viewer, is_the_display_view_of_a_viewer_type,
 };
 use crate::core::graph::{
-    FunctionNodePromotedToItsOwnProcessComponent, Graph, GraphEdgeWithComponents, GraphNode,
-    GraphNodeWithComponents, GraphWeight, Link,
+    Graph, GraphEdgeWithComponents, GraphNode, GraphNodeWithComponents, GraphWeight, Link,
     LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, NodeMetrics,
     OutOfProcessLinkWiringComponent, StepProgressOfOneNode, StepProgressOfOneNodeComponent,
     StepProgressReadingOfOneNode,
@@ -70,9 +68,6 @@ pub(super) struct OneLinkOfTheGraph {
     pub(super) link_id: String,
     pub(super) source_node_run_id: String,
     pub(super) destination_node_run_id: String,
-    /// Whether its source is a helper evaluating function nodes: one in a process of its own,
-    /// or a function node pool, whose answer for a tick each node on that tick reads.
-    pub(super) carries_what_a_function_node_answers: bool,
 }
 
 impl OneLinkOfTheGraph {
@@ -203,16 +198,10 @@ impl BeatSourceResolution {
 /// node is fused into, or the node it feeds itself.
 fn a_link_where_it_is_read(graph: &Graph, link: &Link) -> Vec<OneLinkOfTheGraph> {
     let source = link.source().node_run_id();
-    let carries_what_a_function_node_answers =
-        graph.traversal().v(source).first().is_some_and(|node| {
-            node.has::<FunctionNodePromotedToItsOwnProcessComponent>()
-                || is_the_function_node_pool_type(&node.node_type)
-        });
     let read_at = |link_id: String, destination: &str| OneLinkOfTheGraph {
         link_id,
         source_node_run_id: source.to_string(),
         destination_node_run_id: destination.to_owned(),
-        carries_what_a_function_node_answers,
     };
     if let Some(read_through) =
         link.get::<LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent>()
