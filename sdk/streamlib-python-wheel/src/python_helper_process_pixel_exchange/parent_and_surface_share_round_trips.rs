@@ -329,13 +329,17 @@ impl HelperProcessGpuExchangeClient {
     /// The cheap half of [`Self::resolve_surface`]: the checkout is what mints
     /// the lease, and a holder that only needs the frame to hold still owes no
     /// Vulkan import for it. A pooled frame its pool's claim table covers is
-    /// claimed in that table with no request; any other is checked out, and the
-    /// plane fds the service delivers alongside the claim close with this call.
+    /// claimed in that table with no request, whether this helper read it or
+    /// knows it by its name alone; any other is checked out, and the plane fds
+    /// the service delivers alongside the claim close with this call.
     pub(crate) fn claim_surface_against_producer_reuse(
         self: &Arc<Self>,
         surface_id: &str,
     ) -> PyResult<HelperSurfaceHeldAgainstProducerReuse> {
         if let Some(claimed) = self.claim_in_its_pool_claim_table(surface_id)? {
+            return Ok(HelperSurfaceHeldAgainstProducerReuse::GpuPoolClaim(claimed));
+        }
+        if let Some(claimed) = self.claim_a_pooled_gpu_frame_known_by_its_name_alone(surface_id)? {
             return Ok(HelperSurfaceHeldAgainstProducerReuse::GpuPoolClaim(claimed));
         }
         let (response, _transferred_handles_released_by_scope) =
