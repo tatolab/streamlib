@@ -9,8 +9,8 @@ use super::super::tests::a_material;
 use super::*;
 use crate::drawing_textures::{DrawingTextures, EarlierLayout, FLOATS_PER_CORNER, TEXELS_PER_MESH};
 use crate::scene_drawing::{
-    DrawnTexture, MaterialInput, MaterialShading, TextureChannel, TextureRead, TextureTexels,
-    TextureWrap,
+    DrawnMaterial, DrawnTexture, MaterialInput, MaterialShading, TextureChannel, TextureRead,
+    TextureTexels, TextureWrap,
 };
 
 /// `triangles` of corners, each its position and texture coordinates, drawn with material 0, each
@@ -79,8 +79,15 @@ fn divided_as(texels_a_side: f32, size: f32) -> Displacement {
     Displacement {
         texels_a_side,
         texels: [size; 2],
-        tiling: [1.0; 2],
+        size: [size; 2],
+        moves_like: 0,
     }
+}
+
+/// `mesh` divided as `displacement` says, the only part of its mesh.
+fn divided_alone(mesh: &DrawnMesh, displacement: &Displacement) -> DividedCorners {
+    let edges = EdgesOfAMesh::of(&[(mesh, Some(displacement))]);
+    divided_corners(mesh, displacement, &edges)
 }
 
 /// How far across the mesh every triangle of `divided` reaches, by the area of all of them.
@@ -135,6 +142,44 @@ fn a_scene_of_large_height_maps_stays_within_what_they_may_add() {
 }
 
 #[test]
+fn a_flat_mesh_gives_up_its_triangles_before_a_curved_one() {
+    // Two walls that meet at a fold, beside a flat one.
+    let at = |x: f32, y: f32, z: f32, s: f32| ([x, y, z], [s, y]);
+    let folded = a_mesh(&[
+        [
+            at(0.0, 0.0, 0.0, 0.0),
+            at(1.0, 0.0, 0.0, 1.0),
+            at(1.0, 1.0, 0.0, 1.0),
+        ],
+        [
+            at(1.0, 0.0, 0.0, 1.0),
+            at(1.0, 0.0, 1.0, 2.0),
+            at(1.0, 1.0, 1.0, 2.0),
+        ],
+    ]);
+    let mut drawing = displaced(a_wall(), 1024, 0.05);
+    drawing.meshes.push(folded);
+    let drawn: Vec<_> = drawing
+        .meshes
+        .iter()
+        .map(|mesh| (mesh, DrawnGridKind::Mesh))
+        .collect();
+
+    let divided = displacements(&drawing, &drawn.iter().collect::<Vec<_>>(), drawn.len());
+
+    let [flat, curved] = [0, 1].map(|index| divided[index].unwrap().texels_a_side);
+    assert!(flat > 2.0 * curved, "{flat} beside {curved}");
+    let part = flat / 1024.0;
+    assert!(part <= 8.0 * 0.05, "a flat one's heights still show");
+    let triangles: usize = divided
+        .iter()
+        .zip(&drawing.meshes)
+        .map(|(displacement, mesh)| displacement.unwrap().triangles_of(mesh))
+        .sum();
+    assert!(triangles <= MOST_DISPLACED_TRIANGLES, "{triangles}");
+}
+
+#[test]
 fn a_height_map_read_higher_keeps_the_vertices() {
     let mut drawing = displaced(a_wall(), 64, 0.05);
     drawing.geometry_generation = Some(7);
@@ -155,7 +200,7 @@ fn the_parts_cover_the_triangle_and_wind_as_it_does() {
         ([1.0, 0.0, 0.0], [3.0, 0.0]),
         ([0.0, 1.0, 0.0], [-0.5, 7.0 - 0.02]),
     ]]);
-    let divided = divided_corners(&mesh, &divided_as(1.0, 1.0));
+    let divided = divided_alone(&mesh, &divided_as(1.0, 1.0));
 
     assert!(
         (area_of(&divided) - 0.5).abs() < 1e-5,
@@ -192,7 +237,7 @@ fn a_fold_shared_by_two_walls_is_moved_as_one() {
         [fold[0], ([1.0, 0.0, 0.0], [1.0, 0.0]), fold[1]],
         [fold[1], ([0.0, 0.0, 1.0], [-3.0, 0.0]), fold[0]],
     ]);
-    let divided = divided_corners(&mesh, &divided_as(1.0, 9.0));
+    let divided = divided_alone(&mesh, &divided_as(1.0, 9.0));
     let moves = moves_by_place(&divided);
 
     let along_the_fold: Vec<_> = moves
@@ -209,6 +254,91 @@ fn a_fold_shared_by_two_walls_is_moved_as_one() {
         assert_eq!(moved.as_slice(), [packed_direction(between)]);
     }
     assert!(moves.values().all(|moved| moved.len() == 1));
+}
+
+/// Which way each of two walls that meet at a fold, each with a material of its own, has the
+/// corners along the fold moved, with the second's material as `change` leaves it.
+fn moves_along_a_fold_between_two_materials(change: impl Fn(&mut DrawnMaterial)) -> [Vec<u32>; 2] {
+    let at = |x: f32, y: f32, z: f32, s: f32| ([x, y, z], [s, y]);
+    let one = a_mesh(&[[
+        at(0.0, 0.0, 0.0, 1.0),
+        at(1.0, 0.0, 0.0, 2.0),
+        at(0.0, 1.0, 0.0, 1.0),
+    ]]);
+    let mut other = a_mesh(&[[
+        at(0.0, 0.0, 0.0, 1.0),
+        at(0.0, 1.0, 0.0, 1.0),
+        at(0.0, 0.0, 1.0, 0.0),
+    ]]);
+    other.part = 1;
+    other.material = Some(1);
+    let mut drawing = displaced(one, 8, 0.5);
+    drawing.meshes.push(other);
+    let mut material = drawing.materials[0].clone();
+    change(&mut material);
+    drawing.materials.push(material);
+
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+
+    let mut moves = [const { Vec::new() }; 2];
+    for corner in textures.vertices.floats.as_chunks::<FLOATS_PER_CORNER>().0 {
+        if corner[0] == 0.0 && corner[2] == 0.0 {
+            moves[corner[3] as usize].push(corner[THE_POINT] as u32);
+        }
+    }
+    moves
+}
+
+/// Where a corner's floats hold its point, or the way it is moved.
+const THE_POINT: usize = 13;
+
+#[test]
+fn a_fold_between_two_materials_of_the_same_heights_is_moved_as_one() {
+    let moves = moves_along_a_fold_between_two_materials(|_| ());
+
+    let between = packed_direction(normalized([1.0, 0.0, 1.0]));
+    for part in moves {
+        assert!(part.len() > 4 && part.iter().all(|&moved| moved == between));
+    }
+}
+
+#[test]
+fn a_fold_between_two_materials_of_other_heights_stays_where_it_is() {
+    let higher = |material: &mut DrawnMaterial| {
+        material.displacement.as_mut().unwrap().scale = [0.7; 4];
+    };
+    let flat = |material: &mut DrawnMaterial| material.displacement = None;
+
+    for [one, other] in [
+        moves_along_a_fold_between_two_materials(higher),
+        moves_along_a_fold_between_two_materials(flat),
+    ] {
+        assert!(!one.is_empty() && one.iter().all(|&moved| moved == 0));
+        assert!(!other.is_empty() && other.iter().all(|&moved| moved == 0));
+    }
+}
+
+#[test]
+fn a_mesh_with_heights_is_laid_out_again_when_its_size_changes_and_not_when_it_moves() {
+    let first = DrawingTextures::of(&displaced(a_wall(), 64, 0.05), EarlierLayout::default());
+    let moved_to = |world: Mat4d| {
+        let worlds = HashMap::from([("/Wall".to_owned(), world)]);
+        first.with_meshes_moved(&worlds)
+    };
+
+    assert!(moved_to(Mat4d::translation([3.0, 0.0, 4.0])).is_some());
+    assert!(moved_to(Mat4d::scale([2.0, 1.0, 1.0])).is_none());
+}
+
+#[test]
+fn heights_reach_as_far_as_a_map_of_floats_holds() {
+    let mut drawing = displaced(a_wall(), 1, 0.02);
+    let halves = [0.0, 10.0, 0.0, 1.0, 0.0, -20.0, 0.0, 1.0].map(half::f16::from_f32);
+    drawing.textures[0].texels =
+        TextureTexels::Rgba16Float(halves.map(half::f16::to_bits).to_vec().into());
+    let heights = drawing.materials[0].heights().unwrap();
+
+    assert!((heights.reach(&drawing.textures) - 0.4).abs() < 1e-3);
 }
 
 fn normal_x(mesh: &DrawnMesh, corner: usize) -> f32 {
@@ -229,7 +359,7 @@ fn a_seam_whose_sides_read_other_parts_of_the_map_stays_where_it_is() {
         ])
     };
     let moved_on_the_seam = |right: f32| -> Vec<bool> {
-        moves_by_place(&divided_corners(&seamed(right), &divided_as(1.0, 4.0)))
+        moves_by_place(&divided_alone(&seamed(right), &divided_as(1.0, 4.0)))
             .into_iter()
             .filter(|(place, _)| place[0] == 0)
             .map(|(_, moved)| moved != [0])
@@ -242,6 +372,7 @@ fn a_seam_whose_sides_read_other_parts_of_the_map_stays_where_it_is() {
         [true; 5],
         "a whole repeat apart is one place"
     );
+    assert_eq!(moved_on_the_seam(0.1), [false; 5], "two fifths of a texel");
 }
 
 #[test]
@@ -261,7 +392,7 @@ fn a_seam_whose_sides_are_divided_unalike_stays_where_it_is_all_along() {
         ],
     ]);
 
-    let divided = divided_corners(&mesh, &divided_as(2.0, 8.0));
+    let divided = divided_alone(&mesh, &divided_as(2.0, 8.0));
 
     let mut on_the_seam = 0;
     for (position, &moved) in divided.positions.iter().zip(&divided.moved_along) {
