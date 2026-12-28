@@ -160,7 +160,8 @@ def test_what_transmits_light_is_glass_and_what_blends_by_its_alpha_is_not(rows)
     assert held["alpha_mode"] == (1,) and held["alpha_cutoff"] == pytest.approx((0.4,))
     assert drawn_with(blended)["alpha"] == (0.25,) and drawn_with(blended)["alpha_mode"] == (2,)
     assert drawn_with(cut)["alpha_mode"] == (1,) and cut["inputs"]["alpha"]["channel"] == "a"
-    assert not any(map(hides_its_depth, (sheet, volume, blended, cut)))
+    assert hides_its_depth(volume), "its image says where it lets little light through, so any of it may"
+    assert not any(map(hides_its_depth, (sheet, blended, cut)))
     assert volume["opacity_mode"] == "transparent", "glass reflects where its image lets the light through"
     assert blended["opacity_mode"] == cut["opacity_mode"] == "presence"
 
