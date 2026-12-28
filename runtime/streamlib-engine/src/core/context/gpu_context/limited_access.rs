@@ -155,6 +155,25 @@ impl GpuContextLimitedAccess {
         self.escalate_then(allocate, |_| Ok(()))
     }
 
+    /// Build a kernel with full access, outside the escalate gate and waiting
+    /// for no work on the device.
+    ///
+    /// A driver may take seconds to build one pipeline, and a tick that
+    /// allocates enters the gate, so a build behind it would stop the picture
+    /// for as long. `build` submits no GPU work, and may run beside another
+    /// build and beside whatever holds the gate: Vulkan lets any thread create
+    /// an object of the device, and the context's kernel caches keep one kernel
+    /// of two built at once.
+    pub(crate) fn build_a_kernel_outside_the_escalate_gate<F, T>(&self, build: F) -> Result<T>
+    where
+        F: FnOnce(&GpuContextFullAccess) -> Result<T>,
+    {
+        build(&GpuContextFullAccess::counting_one_offs_against_the_node(
+            self.host_inner().clone(),
+            self.one_off_acquisitions_of_the_node.clone(),
+        ))
+    }
+
     /// Run `f` with full access behind the escalate gate, then
     /// `wait_for_the_gpu` before the gate opens.
     fn escalate_then<F, T>(
