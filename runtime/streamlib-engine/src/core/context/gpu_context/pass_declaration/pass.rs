@@ -7,7 +7,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::{HistoryView, KernelInterface, ResourceIndex};
-use crate::core::rhi::{DrawCall, DrawIndexedCall, IndexType};
+use crate::core::rhi::{DrawCall, DrawIndexedCall, IndexRange, IndexType};
 
 /// The pipeline stages an access happens in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -477,6 +477,9 @@ pub(crate) struct UniformBufferFill {
 pub(crate) struct RasterPass {
     pub(crate) kernel: DeclaredKernel,
     pub(crate) draw: RasterDraw,
+    /// The stretches of the index buffer an indexed draw reads, one after
+    /// another, in place of the one `draw` names.
+    pub(crate) index_ranges: Option<Arc<[IndexRange]>>,
     pub(crate) extent: (u32, u32),
     pub(crate) push_constants: Vec<u8>,
     pub(crate) uniform_buffers: Vec<UniformBufferFill>,

@@ -6,7 +6,9 @@
 
 use super::tests::{a_drawing_with_blend_shapes, a_material, a_read_of, a_triangle, texel};
 use super::*;
-use crate::scene_drawing::{DrawnCard, OpacityMode, TextureChannel};
+use crate::scene_drawing::{
+    DrawnCard, GltfPbrInputs, GltfTransmission, MaterialShading, OpacityMode, TextureChannel,
+};
 
 /// The lenses, a cut-out leaf, a textured veil and the frame, in that order on the stage.
 fn glasses() -> SceneDrawing {
@@ -399,4 +401,42 @@ fn a_material_record_says_whether_a_clear_coat_lies_over_the_surface_and_how_rou
     let record = |material: usize| textures.first_material_texel + material * TEXELS_PER_MATERIAL;
     assert_eq!(texel(&textures.records, record(0))[2..], [1.0, 0.125]);
     assert_eq!(texel(&textures.records, record(1))[2], 0.0, "no coat");
+}
+
+#[test]
+fn a_material_record_of_glass_holds_the_alpha_that_cuts_it_away_apart_from_its_opacity() {
+    let mut drawing = glasses();
+    let glass = |alpha_cutoff: f32| {
+        MaterialShading::GltfPbrInMaterialX(Box::new(GltfPbrInputs {
+            transmitting: Some(GltfTransmission {
+                alpha: MaterialInput::Texture(a_read_of(0, TextureChannel::A)),
+                alpha_cutoff,
+                thickness: 0.0,
+            }),
+            specular: MaterialInput::Value(1.0),
+            specular_color: MaterialInput::Value([1.0; 3]),
+            sheen_color: MaterialInput::Value([0.0; 3]),
+            sheen_roughness: MaterialInput::Value(0.0),
+            clearcoat_normal: None,
+        }))
+    };
+    drawing.materials[0].shading = glass(0.5);
+    drawing.materials[3].shading = glass(0.0);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let record = |material: usize| textures.first_material_texel + material * TEXELS_PER_MATERIAL;
+    let alpha = |material: usize| record(material) + 1 + 7 * TEXELS_PER_MATERIAL_INPUT;
+
+    assert_eq!(texel(&textures.records, record(0))[..2], [0.0, -0.5]);
+    assert_eq!(
+        texel(&textures.records, alpha(0))[3],
+        1.0,
+        "read from an image"
+    );
+    assert_eq!(texel(&textures.records, alpha(0) + 4)[0], 4.0, "its alpha");
+    assert_eq!(
+        texel(&textures.records, record(3))[1],
+        0.0,
+        "blended, not cut"
+    );
+    assert_eq!(texel(&textures.records, alpha(3)), [1.0, 1.0, 1.0, 0.0]);
 }

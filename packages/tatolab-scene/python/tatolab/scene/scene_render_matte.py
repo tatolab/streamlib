@@ -34,6 +34,17 @@ from .scene_render_shaders import SCENE_RENDER_OCCLUSION_READ_SLANG, SCENE_RENDE
 from .scene_render_targets import COLOR_BLEND
 
 
+def matte_light_slang(bindings: SceneRenderBindings, shadow_read: str) -> str:
+    """What a fragment stage bound as `bindings` says, its shadows read by `shadow_read`, declares to
+    call `matte_light` by."""
+    before, after = _around_the_shadows(bindings)
+    return before + shadow_read + after[: after.index(_ENTRY)]
+
+
+#: How the matte fragment stage's entry point begins.
+_ENTRY = "float4 main(VertexToFragment fragment) : SV_Target0 {"
+
+
 def _around_the_shadows(bindings: SceneRenderBindings) -> "tuple[str, str]":
     """The matte fragment stage bound as `bindings` says, before and after its shadows' Slang."""
     before = f"""{SCENE_RENDER_SHARED_SLANG}
@@ -53,11 +64,12 @@ struct lightshader {{
     float3 direction;
 }};
 {SCENE_LIGHTS_SLANG}
-float4 main(VertexToFragment fragment) : SV_Target0 {{
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
-    discard_what_is_not_drawn(fragment);
-    float3 base = fragment.display_color;
-    float3 glow = float3(0.0, 0.0, 0.0);
+// The light reaching the fragment, which it scatters by its color, `base`, beside the light it gives
+// off, `glow`: as far as it is `metal`, from the way it mirrors. `lamps_reach` it, or only the light
+// from all around and what the scene bounces.
+float3 matte_light(VertexToFragment fragment, float metal, bool lamps_reach, out float3 base, out float3 glow) {{
+    base = fragment.display_color;
+    glow = float3(0.0, 0.0, 0.0);
     if (fragment.material >= 0) {{
         uint record = material_record(fragment.material);
         base = material_input(input_texel(record, 0), fragment.texture_coordinates).rgb;
@@ -72,14 +84,23 @@ float4 main(VertexToFragment fragment) : SV_Target0 {{
     float sky = ambient_occlusion_reaching(fragment.clip_position, fragment.camera_depth,
                                            dot(base, float3(0.2126, 0.7152, 0.0722)));
     dome_light_reaches(position, surface_normal, fragment.clip_position.xy);
+    float3 lit_from = metal > 0.0 ? normalize(lerp(n, reflect(-toward, n), metal)) : n;
+    float3 light = domes_scattered({bindings.irradiance}, lit_from, min(sky, bounced.a)) + bounced.rgb;
+    if (!lamps_reach) return light;
     area_lights_reach(position, surface_normal);
-    float3 light = domes_scattered({bindings.irradiance}, n, min(sky, bounced.a)) + bounced.rgb
-                 + area_lights_reaching(n, toward, -1.0);
+    light += area_lights_reaching(n, toward, -1.0);
     for (int index = 0; index < numActiveLightSources(); index++) {{
         lightshader arriving;
         light_reaching(index, position, surface_normal, view.eye, arriving);
-        light += arriving.intensity * max(dot(n, arriving.direction), 0.0) / PI;
+        light += arriving.intensity * max(dot(n, arriving.direction), 0.0) / PI * (1.0 - metal);
     }}
+    return light;
+}}
+{_ENTRY}
+    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    discard_what_is_not_drawn(fragment);
+    float3 base, glow;
+    float3 light = matte_light(fragment, 0.0, true, base, glow);
     float opacity = blended_opacity(fragment);
     return float4(min(base * light + glow, {bindings.brightest!r}) * opacity, opacity);
 }}

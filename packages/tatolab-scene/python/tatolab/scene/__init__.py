@@ -21,7 +21,7 @@ import tempfile
 import time
 import weakref
 from dataclasses import dataclass
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import Annotated, Any, Callable, Mapping, NamedTuple
 
@@ -731,7 +731,8 @@ def Scene(
         def rows_of(stage: _native.SceneStage) -> "list[NodeContentsRow]":
             nonlocal marked
             marked = marks()
-            return rows_of_the_prims(stage, marked, warn_of_an_unshown_wire, documents.of)
+            # Asked once for each document, as inputs read between two materials' rows would be told of to one.
+            return rows_of_the_prims(stage, marked, warn_of_an_unshown_wire, cache(documents.of))
         if chosen is None:
             if opened is not None:
                 ctx.report_contents(None)
