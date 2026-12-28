@@ -21,8 +21,8 @@ import numpy
 
 from . import _native
 from .scene_render_color_pass_bindings import SHADOW_ATLAS_BINDING_NUMBER
-from .scene_render_frame_passes import CARD_LANDING_COPY, FramePass
-from .scene_render_frame_program import Counts, FrameCopy
+from .scene_render_frame_passes import FramePass
+from .scene_render_frame_program import Counts
 from .scene_render_instances import FLOATS_DRAWN_PER_ROW, INDEXED, CopiesDrawn
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
 from .scene_render_shadows import (
@@ -135,12 +135,10 @@ class CopiesShadows:
         self._rows: Any = None
         self._rows_filled_through = TexelsCopiedInOnTheGpu()
         self._written: "bytes | None" = None
-        #: The pixel buffer holding the rows no frame has copied into their texture yet.
-        self._to_copy_in: "int | None" = None
 
     def take_up(self, gpu: Any, copies: CopiesDrawn, shadows: Shadows) -> None:
-        """Write the rows of `copies` as they are now, which the next frame copies in ahead of its
-        passes, where the atlas `shadows` lays them over is drawn next. Raises `RuntimeError` when the GPU refuses the texture, keeping the one held."""
+        """Write the rows of `copies` as they are now where the atlas `shadows` lays them over is
+        drawn next. Raises `RuntimeError` when the GPU refuses the texture, keeping the one held."""
         if shadows.with_copies is None or not copies.each_object:
             return
         texels = texels_of_the_rows(copies.rows_as_drawn, shadows.tiles)
@@ -148,8 +146,8 @@ class CopiesShadows:
             return
         width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
         height = len(texels) // (16 * width)
-        # Written again next frame, whatever keeps this one from being written.
-        self._written = self._to_copy_in = None
+        # Written again next frame, whatever keeps this fill from the GPU.
+        self._written = None
         if self._rows is None or self._rows.height != height:
             made = gpu.acquire_texture(
                 width, height, COPIES_ROWS_FORMAT, COPIED_INTO_AND_SAMPLED_USAGE, stays_in_the_node=True
@@ -157,24 +155,8 @@ class CopiesShadows:
             if self._rows is not None:
                 self._rows.close()
             self._rows = made
-        self._to_copy_in = self._rows_filled_through.write(gpu, self._rows, texels, numpy.float32)
+        self._rows_filled_through.fill(gpu, self._rows, texels, numpy.float32)
         self._written = texels
-
-    def landing(self) -> "tuple[list[FrameCopy], dict[str, bool]]":
-        """The copies landing the rows in their texture, one from each pixel buffer they are
-        written into in turn, and the flag of each: on for the one written last, until a frame
-        ran with it."""
-        if self._rows is None:
-            return [], {}
-        flags = [f"copies' rows land from {place}" for place in range(len(self._rows_filled_through.pixel_buffers))]
-        return [
-            FrameCopy(pixel_buffer, self._rows, CARD_LANDING_COPY, flag)
-            for pixel_buffer, flag in zip(self._rows_filled_through.pixel_buffers, flags)
-        ], {flag: place == self._to_copy_in for place, flag in enumerate(flags)}
-
-    def drawn(self) -> None:
-        """A frame ran, the rows' copy with it."""
-        self._to_copy_in = None
 
     def passes(
         self, copies: CopiesDrawn, shadows: Shadows, draw_arguments: "dict[str, Any]", constants: Any
