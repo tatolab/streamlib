@@ -389,3 +389,14 @@ fn a_material_record_says_whether_its_opacity_fades_all_of_its_light() {
     assert_eq!(texel(&textures.records, record(0))[1], 1.0, "presence");
     assert_eq!(texel(&textures.records, record(1))[1], 0.0, "transparent");
 }
+
+#[test]
+fn a_material_record_says_whether_a_clear_coat_lies_over_the_surface_and_how_rough_it_is() {
+    let mut drawing = glasses();
+    drawing.materials[0].specular.clearcoat = MaterialInput::Value(0.5);
+    drawing.materials[0].specular.clearcoat_roughness = MaterialInput::Value(0.125);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let record = |material: usize| textures.first_material_texel + material * TEXELS_PER_MATERIAL;
+    assert_eq!(texel(&textures.records, record(0))[2..], [1.0, 0.125]);
+    assert_eq!(texel(&textures.records, record(1))[2], 0.0, "no coat");
+}

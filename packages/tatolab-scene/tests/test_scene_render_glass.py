@@ -67,6 +67,26 @@ int main() {
 }
 """
 
+KEPT_HARNESS = """
+THE_FUNCTION
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int at = 0; at < THE_COUNT; at++) {
+        // As `CROSSING_HARNESS` reads it, kept in by the far side once.
+        float4 one = cases[at];
+        float3 n = float3(0.0, 0.0, 1.0);
+        float3 inside, out_of, let_out_at;
+        float crossed = across_the_glass(n, float3(sin(one.x), 0.0, cos(one.x)), one.y, one.z, THE_IOR, inside, out_of);
+        float3 met_at = float3(0.0, 0.0, 0.0);
+        float3 way = let_out_of_the_near_side(met_at, n, inside * crossed, reflect(inside, -out_of), crossed, one.y,
+                                              one.z, THE_IOR, let_out_at);
+        results[2 * at] = float4(way, 0.0);
+        results[2 * at + 1] = float4(let_out_at, 0.0);
+    }
+}
+"""
 
 MEETING_HARNESS = """
 // An eye at the origin looking along z over a floor 1 below it, in a picture 1080 pixels high, with
@@ -78,7 +98,7 @@ float depth_behind_the_glass(float2 uv) {
     return below > 0.02 ? 1.0 / below : 0.0;
 }
 float video_behind_the_glass(float2 uv) { return 0.0; }
-float3 light_behind_the_glass(float2 uv, float3 way) { return float3(uv, 1.0); }
+float3 light_behind_the_glass(float2 uv, float3 way, float apart, float depth) { return float3(uv, 1.0); }
 float3 dome_through_the_glass(float3 way) { return float3(0.0, 0.0, 0.0); }
 THE_FUNCTION
 RWStructuredBuffer<float4> cases;
@@ -136,7 +156,9 @@ def test_the_glass_fragment_compiles_tinted_by_the_surface_s_base_color(shape, t
     fragment = preview_surface_fragment(generated_preview_surface_shader(shape, True), BINDINGS, True)
 
     base_color = "diffuseColor_biased_out" if shape else "usd_preview_surface_diffuseColor"
-    assert f"saturate(preview_surface_out.transparency), {base_color} * surface_tint, usd_preview_surface_ior);" in fragment
+    ior, roughness = "usd_preview_surface_ior", "usd_preview_surface_roughness"
+    drawn = f"saturate(preview_surface_out.transparency), {base_color} * surface_tint, {ior}, {roughness}, {ior});"
+    assert drawn in fragment
     slangc = shutil.which("slangc")
     if slangc is None:
         pytest.skip("slangc is not on PATH to compile the fragment with")
@@ -169,6 +191,26 @@ def test_a_ray_crosses_a_flat_pane_to_its_far_side_and_leaves_the_way_it_came(tm
         assert (inside * crossed)[2] == pytest.approx(-thickness, abs=1e-6), "at the far side"
         assert out_of == pytest.approx((0.0, 0.0, -1.0), abs=1e-6)
         assert IOR * inside[0] == pytest.approx(-math.sin(angle), abs=1e-5), "bent by Snell's law, and back again"
+
+
+def test_light_the_far_side_keeps_in_bends_as_the_near_side_lets_it_out(tmp_path: Path):
+    diameter, thickness = 0.8, 0.1
+    angles = [0.1, 0.5, 1.2]
+    cases = [(angle, diameter, 2.0 / diameter) for angle in angles] + [(angle, thickness, 0.0) for angle in angles]
+    functions = the_function("float across_the_glass(") + the_function("float3 let_out_of_the_near_side(")
+    harness = KEPT_HARNESS.replace("THE_FUNCTION", functions).replace("THE_IOR", str(IOR))
+
+    results = evaluated(harness, cases, tmp_path)[:, :, :3]
+
+    for angle, (way, let_out_at) in zip(angles, results[:3]):
+        center = numpy.array([0.0, 0.0, -diameter / 2.0])
+        assert numpy.linalg.norm(let_out_at - center) == pytest.approx(diameter / 2.0, abs=1e-5), "on the ball"
+        # Each side turns it by the angle it comes in at less that inside, and the far side turns it back.
+        turned = math.pi + 2.0 * angle - 4.0 * math.asin(math.sin(angle) / IOR)
+        assert way @ (-math.sin(angle), 0.0, -math.cos(angle)) == pytest.approx(math.cos(turned), abs=1e-5)
+    for angle, (way, let_out_at) in zip(angles, results[3:]):
+        assert let_out_at[2] == pytest.approx(0.0, abs=1e-6), "at the near side"
+        assert way == pytest.approx((-math.sin(angle), 0.0, math.cos(angle)), abs=1e-5), "as a mirror sends it"
 
 
 @pytest.mark.parametrize("post", [-1.0, 0.4])
