@@ -17,7 +17,6 @@ fn links(pairs: &[(&str, &str)]) -> Vec<OneLinkOfTheGraph> {
             link_id: format!("{source}->{destination}"),
             source_node_run_id: source.to_string(),
             destination_node_run_id: destination.to_string(),
-            carries_what_a_function_node_answers: false,
         })
         .collect()
 }
@@ -162,57 +161,51 @@ fn a_rewiring_takes_a_link_off_the_beat_and_a_node_off_it() {
     );
 }
 
-/// `links`, those from a node in `function_nodes` bringing what a function node answers.
-fn links_with_function_nodes(
-    pairs: &[(&str, &str)],
-    function_nodes: &[&str],
-) -> Vec<OneLinkOfTheGraph> {
-    let mut links = links(pairs);
-    for link in &mut links {
-        link.carries_what_a_function_node_answers =
-            function_nodes.contains(&link.source_node_run_id.as_str());
-    }
-    links
-}
-
-/// A Timer feeding a Lag feeding a Scene Render, which a poll and another Scene Render feed too:
-/// each waits on the function node feeding it, and on nothing else.
+/// A mover feeding a Scene Camera feeding a Scene Render, which a grade following another Scene
+/// Render and a poll feed too: each waits on what writes on each tick, and not on the poll.
+///
+/// Fail-without-fix: tell a node on the beat only the function nodes feeding it, and Scene Render
+/// draws some ticks with the camera of the tick before.
 #[test]
-fn a_node_on_the_beat_waits_on_the_function_nodes_feeding_it_and_on_nothing_else() {
-    let waited_on = links_each_node_on_the_beat_waits_on(
-        &node_ids(&["timer", "lag", "scene_render", "mirror"]),
-        &links_with_function_nodes(
-            &[
-                ("timer", "lag"),
-                ("lag", "scene_render"),
-                ("mirror", "scene_render"),
-                ("off_the_beat", "scene_render"),
-            ],
-            &["timer", "lag", "off_the_beat"],
-        ),
+fn a_node_on_the_beat_waits_on_each_node_writing_on_the_beat_that_feeds_it() {
+    let on_the_beat = node_ids(&["mover", "scene_camera", "scene_render", "mirror"]);
+    let links = links(&[
+        ("mover", "scene_camera"),
+        ("scene_camera", "scene_render"),
+        ("mirror", "grade"),
+        ("grade", "scene_render"),
+        ("poll", "scene_render"),
+        ("poll", "detector"),
+        ("detector", "scene_render"),
+    ]);
+    let followed = beat_inbound_links_of_each_reactive_node(
+        &on_the_beat,
+        &node_ids(&["grade", "detector"]),
+        &links,
     );
 
     assert_eq!(
-        waited_on,
+        links_each_node_on_the_beat_waits_on(&on_the_beat, &followed, &links),
         expected(&[
-            ("lag", &["timer->lag"]),
             ("mirror", &[]),
-            ("scene_render", &["lag->scene_render"]),
-            ("timer", &[]),
+            ("mover", &[]),
+            ("scene_camera", &["mover->scene_camera"]),
+            (
+                "scene_render",
+                &["scene_camera->scene_render", "grade->scene_render"]
+            ),
         ])
     );
 }
 
-/// Two function nodes feeding each other wait on neither link between them, which would hold
-/// both; the one outside the cycle is waited on.
+/// Two nodes feeding each other wait on neither link between them, which would hold both; the one
+/// outside the cycle is waited on.
 #[test]
 fn a_node_on_the_beat_waits_on_no_link_that_closes_a_cycle() {
     let waited_on = links_each_node_on_the_beat_waits_on(
         &node_ids(&["timer", "lag", "speed"]),
-        &links_with_function_nodes(
-            &[("timer", "lag"), ("lag", "speed"), ("speed", "lag")],
-            &["timer", "lag", "speed"],
-        ),
+        &BTreeMap::new(),
+        &links(&[("timer", "lag"), ("lag", "speed"), ("speed", "lag")]),
     );
 
     assert_eq!(

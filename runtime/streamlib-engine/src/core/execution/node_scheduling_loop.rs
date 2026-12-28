@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::continuous_runs_on_device_frame_ticks::{
     WhyTheRunsOnDeviceFrameTicksEnded, run_continuous_scheduling_on_device_frame_ticks,
 };
-use super::continuous_runs_on_what_function_nodes_answer::tick_once_the_links_waited_on_brought_it;
+use super::continuous_runs_on_what_feeds_them::RunsOnWhatFeedsThem;
 use super::continuous_schedule::WhatTheTickCounts;
 pub use super::continuous_schedule::{
     ContinuousPace, ContinuousSchedule, next_continuous_deadline_ns,
@@ -143,8 +143,8 @@ pub trait NodeSchedulingLoopHost {
 
     /// The inbound links this node waits on for each tick of its project's
     /// beat, as the runtime last told it: a reactive node's from nodes on the
-    /// beat, and those of a continuous node on the beat that bring what a
-    /// function node answers. `None` until told.
+    /// beat or following it, and likewise those of a continuous node on the
+    /// beat. `None` until told.
     fn beat_inbound_link_ids(&self) -> Option<Arc<[String]>> {
         None
     }
@@ -445,6 +445,8 @@ fn run_continuous_scheduling_on_the_interval_grid(
         ticks_of_its_runs(pace)
     };
     let mut ticks_skipped_before_this_run = 0;
+    let beat_period = Duration::from_nanos(u64::try_from(pace.period_ns()).unwrap_or(0));
+    let mut runs_on_what_feeds_them = RunsOnWhatFeedsThem::default();
 
     loop {
         match wait_for_a_deadline_or_a_control(
@@ -469,16 +471,15 @@ fn run_continuous_scheduling_on_the_interval_grid(
                 Some(last) if on_the_beat => ticks_passed_over_between(last.index, index_due),
                 _ => ticks_skipped_before_this_run,
             };
-            let mut tick = ticks.of_a_run_due(index_due, schedule.deadline_ns(), ticks_skipped);
+            let tick = ticks.of_a_run_due(index_due, schedule.deadline_ns(), ticks_skipped);
             if on_the_beat {
-                tick = tick_once_the_links_waited_on_brought_it(host, tick, pace.period_ns());
-            }
-            run_on_a_tick(tick, || host.process(false));
-            if on_the_beat {
+                runs_on_what_feeds_them.run_once_its_links_brought(host, tick, beat_period);
                 *last_beat_tick_run = Some(ProjectBeatTick {
                     index: index_due,
                     pace_ns: tick.pace_ns,
                 });
+            } else {
+                run_on_a_tick(tick, || host.process(false));
             }
         }
 
