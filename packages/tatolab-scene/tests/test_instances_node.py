@@ -7,7 +7,9 @@ copy or one for all, the count following the positions unless it is set."""
 
 from __future__ import annotations
 
+import random
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal, cast
 
 import numpy
@@ -15,16 +17,17 @@ import pytest
 
 from tatolab.scene.instances import Instances, copies_numbers, scene_with_the_copies, values_of
 from tatolab.scene.scene_state import NUMBERS_PER_COPY, AddedObject, ObjectCopies, SceneState
-from tatolab.sdk import Asset, Tensor
+from tatolab.scene.spawned_copies import NANOSECONDS_PER_SECOND
+from tatolab.sdk import Asset, Message, Tensor
 from test_model_node import SHARD, ArrivingScenes, NamedProjectContext
 from test_scene_node import RecordingOutputPin, ValueInput
 
 SHARD_ASSET = Asset("5d0c2b1a-3e4f-4a6b-8c7d-9e0f1a2b3c4d")
 
 
-def a_tensor(values: "list[Any]") -> Tensor:
+def a_tensor(values: "list[Any]", stamped_ns: int = 0) -> Tensor:
     # A numpy array speaks DLPack, as a CPU attribute does.
-    return Tensor({"values": cast(Any, numpy.array(values, dtype=numpy.float32))}, 0)
+    return Tensor({"values": cast(Any, numpy.array(values, dtype=numpy.float32))}, stamped_ns)
 
 
 def numbers_of(copies: ObjectCopies) -> "numpy.ndarray":
@@ -42,16 +45,19 @@ class ArrivingValues:
 
 
 class ArrivingTriggers:
-    """The `spawn` input: `waiting` triggers are read one at a time."""
+    """The `spawn` input: `waiting` triggers, stamped `stamped_ns`, are read one at a time."""
 
     def __init__(self, waiting: int = 0) -> None:
         self.waiting = waiting
+        self.stamped_ns = 0
 
-    def read(self) -> "Literal[True] | None":
+    def read_message(self) -> "Message[Literal[True]] | None":
         if not self.waiting:
             return None
         self.waiting -= 1
-        return True
+        return Message(
+            payload=True, timestamp_ns=self.stamped_ns, starts_group=True, lost_since_last_read=0, inbound_link="every"
+        )
 
 
 def an_instances_node(
@@ -113,7 +119,7 @@ def test_a_tensor_of_one_value_reads_as_one_value_for_all_and_one_of_the_wrong_w
 
 
 def test_the_shape_is_added_to_be_drawn_as_copies_their_count_following_the_positions(tmp_path: Path):
-    positions = ArrivingValues(a_tensor([[0, 0, 0], [1, 0, 0], [2, 0, 0]]), None, a_tensor([[5, 5, 5]]))
+    positions = ArrivingValues(a_tensor([[0, 0, 0], [1, 0, 0], [2, 0, 0]]), None, None, a_tensor([[5, 5, 5]]))
     each_look, ctx, stage, _ = an_instances_node(tmp_path, positions)
 
     each_look(ctx)
@@ -147,7 +153,7 @@ def test_a_count_set_draws_that_many_copies_whatever_the_positions_hold(tmp_path
 
 
 def test_values_it_cannot_read_are_said_and_leave_the_values_before(tmp_path: Path):
-    positions = ArrivingValues(a_tensor([[0, 0, 0], [1, 1, 1]]), a_tensor([[1, 2]]))
+    positions = ArrivingValues(a_tensor([[0, 0, 0], [1, 1, 1]]), None, a_tensor([[1, 2]]))
     each_look, ctx, stage, _ = an_instances_node(tmp_path, positions)
 
     each_look(ctx)
@@ -198,7 +204,9 @@ def test_spawned_on_a_steady_trigger_the_count_alive_settles_at_the_rate_times_t
 
 def test_a_spawned_copy_keeps_the_values_it_was_added_with_and_the_oldest_leaves_first(tmp_path: Path):
     triggers = ArrivingTriggers(1)
-    positions = ArrivingValues(a_tensor([[1, 0, 0]]), a_tensor([[2, 0, 0], [3, 0, 0]]), a_tensor([[9, 9, 9]]))
+    positions = ArrivingValues(
+        a_tensor([[1, 0, 0]]), None, a_tensor([[2, 0, 0], [3, 0, 0]]), None, a_tensor([[9, 9, 9]])
+    )
     each_look, ctx, stage, most = an_instances_node(tmp_path, positions, spawn=triggers, lifetime=10.0)
 
     look_at(each_look, ctx, 0)
@@ -236,7 +244,7 @@ def test_each_copy_takes_its_own_label_or_the_one_for_all_and_keeps_it_until_oth
 
 def test_a_spawned_copy_keeps_the_label_it_was_added_with(tmp_path: Path):
     triggers = ArrivingTriggers(1)
-    positions = ArrivingValues(a_tensor([[1, 0, 0], [2, 0, 0]]), a_tensor([[3, 0, 0]]))
+    positions = ArrivingValues(a_tensor([[1, 0, 0], [2, 0, 0]]), None, a_tensor([[3, 0, 0]]))
     labels = ArrivingValues(["first"], ["second"])
     each_look, ctx, stage, most = an_instances_node(tmp_path, positions, spawn=triggers, labels=labels)
     look_at(each_look, ctx, 0)
@@ -246,6 +254,54 @@ def test_a_spawned_copy_keeps_the_label_it_was_added_with(tmp_path: Path):
     look_at(each_look, ctx, 1)
     copies = stage.writes[-1].copies[0]
     assert copies.labels == ("first", "second") and numbers_of(copies)[:, 0].tolist() == [2, 3]
+
+
+TICKS_A_SECOND = 30
+
+
+def the_tick(index: int) -> int:
+    return round(index * NANOSECONDS_PER_SECOND / TICKS_A_SECOND)
+
+
+def test_copies_spawn_evenly_whatever_order_the_nodes_run_in_within_a_tick(tmp_path: Path):
+    order = random.Random(1003)
+    positions, triggers = ArrivingValues(), ArrivingTriggers()
+    each_look, ctx, stage, _ = an_instances_node(tmp_path, positions, spawn=triggers, lifetime=1.0)
+    late: "list[Tensor | list[str] | None]" = []
+    fired_late = False
+    alive = []
+    for tick in range(300):
+        now_ns = the_tick(tick)
+        # A point that moves one along each tick, stamped a little after the tick's own time.
+        moved = a_tensor([[tick, 0, 0]], now_ns + order.randrange(3_000_000))
+        fires = tick % 3 == 0
+        runs_before_the_point, runs_before_the_trigger = order.random() < 0.4, order.random() < 0.4
+        positions.values = late if runs_before_the_point else [*late, moved]
+        late = [moved] if runs_before_the_point else []
+        triggers.waiting = int(fired_late) + int(fires and not runs_before_the_trigger)
+        triggers.stamped_ns = the_tick(tick - 1) if fired_late else now_ns
+        fired_late = fires and runs_before_the_trigger
+        ctx.tick = SimpleNamespace(time_ns=now_ns, dt_ns=the_tick(1), ticks_skipped=0)
+        each_look(ctx)
+        alive.append(numbers_of(stage.writes[-1].copies[0])[:, 0].tolist())
+
+    for tick, places in enumerate(alive):
+        assert all(place % 3 == 0 for place in places), "each copy stands where the point was on its trigger's tick"
+        assert places == list(range(int(places[0]), int(places[0]) + 3 * len(places), 3)) if places else tick < 3
+        assert tick < 40 or len(places) in (9, 10), "a trigger is taken up at most one tick late"
+
+
+def test_a_trigger_stamped_by_another_clock_spawns_now_at_the_newest_place(tmp_path: Path):
+    triggers = ArrivingTriggers(1)
+    triggers.stamped_ns = 5
+    each_look, ctx, stage, _ = an_instances_node(
+        tmp_path, ArrivingValues(a_tensor([[1, 0, 0]], 1), a_tensor([[2, 0, 0]], 2)), spawn=triggers, lifetime=1.0
+    )
+    ctx.tick = SimpleNamespace(time_ns=the_tick(900), dt_ns=the_tick(1), ticks_skipped=0)
+    each_look(ctx)
+
+    assert numbers_of(stage.writes[-1].copies[0])[:, 0].tolist() == [2]
+    assert ctx.contents_reports[-1][0]["properties"]["last_spawned_at_seconds"] == 30
 
 
 def test_with_a_lifetime_set_no_copy_is_drawn_before_the_first_trigger(tmp_path: Path):
