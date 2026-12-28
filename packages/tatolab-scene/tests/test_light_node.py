@@ -1,0 +1,121 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A Light node adds its light to the scene on the scene wire, and passes on what the chain before
+it added."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tatolab.scene.light import Light, linear_light_of, scene_with_the_light_added
+from tatolab.scene.model import scene_with_the_object_added
+from tatolab.scene.scene_render_opened_stage import OpenedStage
+from tatolab.scene.scene_state import AddedLight, AddedObject, ObjectCopies, SceneState
+from tatolab.sdk import Asset, Color
+from test_model_node import FLOOR, MOVED, ArrivingScenes, NamedProjectContext
+from test_scene_node import RecordingOutputPin, ValueInput
+
+SKY = Asset("8a1f7c22-60d3-4b0e-9a55-2f6f0c1d7e90")
+
+INPUTS: "dict[str, Any]" = {
+    "kind": "distant",
+    "place_at": None,
+    "color": Color(1.0, 1.0, 1.0),
+    "intensity": 1.0,
+    "size": 1.0,
+    "height": None,
+    "angle": 0.53,
+    "cone_angle": 30.0,
+    "cone_softness": 0.0,
+    "shadow": True,
+    "shadow_softness": 1.0,
+    "image": None,
+    "visible": True,
+}
+
+
+def a_light_node(*arriving: "SceneState | None", **inputs: Any) -> "tuple[Any, dict[str, ValueInput], RecordingOutputPin]":
+    pins = {name: ValueInput(value) for name, value in {**INPUTS, **inputs}.items()}
+    stage = RecordingOutputPin()
+    return Light.__wrapped__(scene=ArrivingScenes(*arriving), stage=stage, **pins), pins, stage
+
+
+def test_a_light_is_added_to_the_newest_scene_and_follows_its_inputs(tmp_path: Path):
+    the_set = SceneState("/scenes/set.usda", added=(AddedObject("Chair", "chair.usda", None),))
+    each_look, pins, stage = a_light_node(the_set, None, kind="rect", size=3.0, intensity=20.0, color=Color(1.0, 0.5, 0.0))
+    ctx = NamedProjectContext({}, "Key")
+
+    each_look(ctx)
+    pins["place_at"].value = MOVED
+    pins["height"].value = 0.5
+    each_look(ctx)
+
+    first, second = stage.writes
+    assert (first.source, first.added) == (the_set.source, the_set.added)
+    (light,) = first.lights
+    assert (light.name, light.kind, light.placement, light.intensity) == ("Key", "rect", None, 20.0)
+    assert (light.width, light.height) == (3.0, 3.0), "with no height a rect is as tall as it is wide"
+    assert light.color == pytest.approx((1.0, 0.21404, 0.0), abs=1e-5)
+    assert second.lights[0].placement == tuple(MOVED.numbers) and second.lights[0].height == 0.5
+    assert first != second, "Scene Render takes a moved light up"
+
+
+def test_lights_and_objects_down_the_wire_keep_each_other():
+    key, fill = AddedLight("Key", "spot"), AddedLight("Fill", "disk", image=None)
+    scene = scene_with_the_light_added(None, key)
+    assert scene == SceneState("", lights=(key,)), "with nothing linked the scene starts at the Light"
+    scene = scene_with_the_object_added(scene, AddedObject("Chair", "chair.usda", None))
+    scene = scene_with_the_light_added(scene, fill)
+
+    assert scene.lights == (key, fill) and len(scene.added) == 1
+    brighter = AddedLight("Key", "spot", intensity=5.0)
+    assert scene_with_the_light_added(scene, brighter).lights == (fill, brighter)
+
+
+def test_a_scene_with_lights_travels_as_it_is():
+    light = AddedLight("Sky", "dome", tuple(MOVED.numbers), False, (0.1, 0.2, 0.3), 2.0, image="/skies/dusk.hdr")
+    scene = SceneState("/scenes/set.usda", copies=(ObjectCopies("Dots", bytes(36)),), lights=(light, AddedLight("Sun", "distant")))
+    arrived = SceneState.from_bytes(scene.to_bytes())
+    assert arrived == scene and arrived.copies == scene.copies
+    assert b"lights" not in SceneState("/scenes/set.usda").to_bytes()
+
+
+def test_a_dome_with_no_image_in_the_project_lights_without_it_and_says_so(tmp_path: Path):
+    sky = tmp_path / "dusk.hdr"
+    each_look, pins, stage = a_light_node(kind="dome", image=SKY)
+    ctx = NamedProjectContext({SKY.asset: sky}, "Sky")
+
+    each_look(ctx)
+    assert stage.writes[-1].lights[0].image is None
+    assert len(ctx.not_ready) == 1 and "its image is not in the project" in ctx.not_ready[0]
+    sky.write_bytes(b"")
+    each_look(ctx)
+    assert stage.writes[-1].lights[0].image == str(sky)
+    assert ctx.ready_reports == 1
+    pins["kind"].value = "sphere"
+    each_look(ctx)
+    assert stage.writes[-1].lights[0].image is None
+
+
+def test_the_open_stage_takes_up_added_lights_and_lets_them_go(tmp_path: Path):
+    floor = tmp_path / "floor.usda"
+    floor.write_text(FLOOR)
+    lit = SceneState(str(floor), lights=(AddedLight("Key", "sphere", tuple(MOVED.numbers)),))
+    opened = OpenedStage(lit)
+
+    opened.follow(lit)
+    assert opened.state == lit
+    moved = SceneState(str(floor), lights=(AddedLight("Key", "sphere"),))
+    assert opened.values_alone_changed_by(lit) == []
+    assert opened.values_alone_changed_by(moved) is None, "a light moved is drawn again from the stage"
+    assert opened.stage.drawing_textures().light_count == 1
+    opened.follow(SceneState(str(floor)))
+    assert opened.state.lights == ()
+
+
+def test_a_color_is_read_as_srgb():
+    assert linear_light_of(Color(0.0, 0.04, 1.0)) == pytest.approx((0.0, 0.04 / 12.92, 1.0))

@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 12
+    "x-contract-revision": 13
   },
   "methods": [
     {
@@ -12504,7 +12504,7 @@
         "properties": {
           "input": {
             "type": "string",
-            "description": "The node's input the wire comes in on, by name, such as `prim_inputs`."
+            "description": "The node's input the wire comes in on, by name, such as `inputs`."
           },
           "element": {
             "type": "integer",
@@ -12517,7 +12517,7 @@
           "input",
           "element"
         ],
-        "description": "Where the wire driving a node's contents row's property comes in: an element of one of the\nnode's pin groups, such as a Scene's `prim_inputs`."
+        "description": "Where the wire driving a node's contents row's property comes in: an element of one of the\nnode's pin groups, such as a Material's `inputs`."
       },
       "PropertyDescriptionOnTheWire": {
         "type": "object",

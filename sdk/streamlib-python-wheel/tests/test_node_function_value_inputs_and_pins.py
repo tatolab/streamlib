@@ -467,7 +467,13 @@ def test_a_running_helpers_node_function_is_built_from_its_setup_values_and_take
     assert not lifecycle_thread.is_alive()
 
 
-@node.meta(removed_inputs={"glow": "Add a Glow node after this one.", "haze": "Set nothing."})
+@node.meta(
+    removed_inputs={
+        "glow": "Add a Glow node after this one.",
+        "haze": "Set nothing.",
+        "drives": "Add a Drive node after this one.",
+    }
+)
 @node(execution="continuous", interval_ms=5)
 def HadAGlow(*, gain: Input[float] = Input(1.0)) -> None:
     return None
@@ -488,7 +494,7 @@ def test_a_value_stored_on_an_input_the_node_had_is_ignored_and_says_what_to_do_
         {
             "cmd": "setup",
             "capability": "full",
-            "input_values": {"gain": 2.0, "glow": True},
+            "input_values": {"gain": 2.0, "glow": True, "drives.0.prim": "/World", "drives.1.prim": "/Set"},
             "ports": {"input_values": {"gain": 2.0}},
         }
     )

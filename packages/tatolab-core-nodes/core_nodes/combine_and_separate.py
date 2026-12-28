@@ -1,7 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Nodes that make a Color or a Vector from numbers, and split one into its numbers.
+"""Nodes that make a Color, a Vector or a Transform from numbers, and split a Color or a Vector
+into its numbers.
 
 Their node and pin names are fixed: saved documents and the upgrade that merges saved numbers
 into one Color or Vector name them. One pair of Vector nodes serves every size: `result` feeds
@@ -11,9 +12,10 @@ reads each missing component as 0.
 
 from __future__ import annotations
 
+import math
 from typing import NamedTuple
 
-from tatolab.sdk import Color, Vector4, node
+from tatolab.sdk import Color, Transform, Vector4, node
 
 
 class ColorComponents(NamedTuple):
@@ -67,3 +69,34 @@ def CombineVector(  # noqa: N802
 def SeparateVector(vector: Vector4 = Vector4(0.0, 0.0, 0.0, 0.0)) -> VectorComponents:  # noqa: N802
     """`vector`'s x, y, z and w."""
     return VectorComponents(vector.x, vector.y, vector.z, vector.w)
+
+
+@node.meta(
+    category="Math",
+    description=(
+        "Make a Transform from numbers: a place, a turn in degrees about X, then Y, then Z, and "
+        "a scale. It feeds the `place_at` of a Model node, or a joint of its character."
+    ),
+)
+@node
+def CombineTransform(  # noqa: N802
+    x: float = 0.0,
+    y: float = 0.0,
+    z: float = 0.0,
+    turn_x: float = 0.0,
+    turn_y: float = 0.0,
+    turn_z: float = 0.0,
+    scale: float = 1.0,
+) -> Transform:
+    """The Transform that scales by `scale`, turns about X, Y and Z, then moves by `x`, `y`, `z`."""
+    (sx, cx), (sy, cy), (sz, cz) = (
+        (math.sin(angle), math.cos(angle)) for angle in map(math.radians, (turn_x, turn_y, turn_z))
+    )
+    return Transform(
+        (
+            scale * cz * cy, scale * (cz * sy * sx - sz * cx), scale * (cz * sy * cx + sz * sx), x,
+            scale * sz * cy, scale * (sz * sy * sx + cz * cx), scale * (sz * sy * cx - cz * sx), y,
+            scale * -sy, scale * cy * sx, scale * cy * cx, z,
+            0.0, 0.0, 0.0, 1.0,
+        )
+    )

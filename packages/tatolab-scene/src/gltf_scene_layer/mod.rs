@@ -4,8 +4,10 @@
 //! A glTF or GLB scene read into one USD layer, as USDA text: its node hierarchy as `Xform`
 //! prims with their transforms, each triangle primitive as a `Mesh` with its points, faces,
 //! normals, texture coordinates and tangents bound to its material, its metallic-roughness materials as
-//! Preview Surface materials reading its images, and its cameras and punctual lights.
+//! Preview Surface materials reading its images, its cameras and punctual lights, and its first
+//! animation as time samples.
 
+mod gltf_animations;
 mod gltf_cameras_and_lights;
 mod gltf_material_extensions;
 mod gltf_materials;
@@ -38,17 +40,14 @@ pub use gltf_morph_targets::BLEND_SHAPE_WEIGHT_NAMESPACE;
 /// `scratch_folder` for its textures to read.
 pub fn usda_of_the_gltf_scene(path: &Path, scratch_folder: &Path) -> Result<String, SceneRefusal> {
     let unreadable = |reason: String| SceneRefusal::unreadable(path, reason);
-    let bytes = std::fs::read(path).map_err(|failure| unreadable(failure.to_string()))?;
-    let gltf::Gltf { document, blob } =
-        gltf::Gltf::from_slice(&bytes).map_err(|failure| unreadable(failure.to_string()))?;
-    let buffers = document
-        .buffers()
-        .map(|buffer| buffer_bytes(&buffer, blob.as_deref(), path))
-        .collect::<Result<Vec<_>, String>>()
-        .map_err(unreadable)?;
+    let gltf::Gltf { document, blob } = gltf_file(path)?;
+    let buffers = bytes_of_each_buffer(&document, blob.as_deref(), path)?;
     let images = gltf_materials::image_files(&document, &buffers, path, scratch_folder)
         .map_err(unreadable)?;
-    let mut layer = UsdaLayer::default();
+    let mut layer = UsdaLayer {
+        animation: gltf_animations::Animation::first_of(&document, &buffers),
+        ..UsdaLayer::default()
+    };
     layer.write_header();
     layer
         .prim("Xform", GLTF_SCENE_ROOT_PRIM, 0, |layer| {
@@ -69,6 +68,34 @@ pub fn usda_of_the_gltf_scene(path: &Path, scratch_folder: &Path) -> Result<Stri
         })
         .map_err(unreadable)?;
     Ok(layer.text)
+}
+
+/// How long the first animation of the glTF or GLB file at `path` is, in seconds, or `None` where
+/// it moves nothing.
+pub fn animation_length_of_the_gltf_scene(path: &Path) -> Result<Option<f64>, SceneRefusal> {
+    let gltf::Gltf { document, blob } = gltf_file(path)?;
+    if document.animations().len() == 0 {
+        return Ok(None);
+    }
+    let buffers = bytes_of_each_buffer(&document, blob.as_deref(), path)?;
+    Ok(gltf_animations::Animation::first_of(&document, &buffers).length())
+}
+
+fn gltf_file(path: &Path) -> Result<gltf::Gltf, SceneRefusal> {
+    let bytes = std::fs::read(path).map_err(|failure| SceneRefusal::unreadable(path, failure))?;
+    gltf::Gltf::from_slice(&bytes).map_err(|failure| SceneRefusal::unreadable(path, failure))
+}
+
+fn bytes_of_each_buffer<'blob>(
+    document: &gltf::Document,
+    blob: Option<&'blob [u8]>,
+    path: &Path,
+) -> Result<Vec<Cow<'blob, [u8]>>, SceneRefusal> {
+    document
+        .buffers()
+        .map(|buffer| buffer_bytes(&buffer, blob, path))
+        .collect::<Result<Vec<_>, String>>()
+        .map_err(|reason| SceneRefusal::unreadable(path, reason))
 }
 
 /// The bytes of one glTF buffer: the GLB's binary chunk as it is, a base64 data URI decoded, or
@@ -139,14 +166,25 @@ struct UsdaLayer {
     skins: gltf_skins::Skins,
     /// The path each node was written at, by its index, which names a skin's joints.
     node_paths: HashMap<usize, String>,
+    /// What the file's first animation moves.
+    animation: gltf_animations::Animation,
 }
 
 impl UsdaLayer {
     fn write_header(&mut self) {
         let _ = writeln!(
             self.text,
-            "#usda 1.0\n(\n    defaultPrim = \"{GLTF_SCENE_ROOT_PRIM}\"\n    metersPerUnit = 1\n    upAxis = \"Y\"\n)\n"
+            "#usda 1.0\n(\n    defaultPrim = \"{GLTF_SCENE_ROOT_PRIM}\"\n    metersPerUnit = 1\n    upAxis = \"Y\""
         );
+        if let Some(length) = self.animation.length() {
+            let rate = gltf_animations::TIME_CODES_PER_SECOND;
+            let _ = writeln!(
+                self.text,
+                "    timeCodesPerSecond = {rate}\n    startTimeCode = 0\n    endTimeCode = {}",
+                length * rate
+            );
+        }
+        self.text.push_str(")\n\n");
     }
 
     /// One `def <type_name> "<name>"` prim at `depth`, its body written by `body`.
@@ -261,22 +299,14 @@ impl UsdaLayer {
         self.node_paths.insert(node.index(), path.clone());
         self.prim("Xform", &name, depth, |layer| {
             let inner = depth + 1;
-            // glTF's matrix is column-major, and USD writes a `matrix4d` row by row with the
-            // translation in its last row: glTF's columns, in order.
-            let columns = node.transform().matrix();
-            layer.list(
-                inner,
-                "matrix4d xformOp:transform",
-                ['(', ')'],
-                columns,
-                |text, [x, y, z, w]| {
-                    let _ = write!(text, "({x}, {y}, {z}, {w})");
-                },
-            );
-            layer.line(
-                inner,
-                "uniform token[] xformOpOrder = [\"xformOp:transform\"]",
-            );
+            // A joint nothing is drawn under only poses its skeleton, which animates on its own.
+            let moves = layer.animation.places(node.index())
+                && gltf_animations::holds_something_drawn(node, GLTF_DEEPEST_NODE_NESTING - depth);
+            if moves {
+                layer.write_animated_transform(node, inner);
+            } else {
+                layer.write_transform(node, inner);
+            }
             let mut child_names = HashSet::new();
             if let Some(camera) = node.camera() {
                 layer.write_camera(&camera, inner, &mut child_names)?;
@@ -287,6 +317,7 @@ impl UsdaLayer {
             if let Some(mesh) = node.mesh() {
                 let target_names = gltf_morph_targets::target_names(&mesh);
                 layer.write_blend_shape_weights(node, &mesh, &target_names, inner);
+                layer.write_animated_weights(node.index(), &target_names, inner);
                 // A skinned mesh is placed by its skin's joints, not by the node that holds it.
                 let skeleton_path = node
                     .skin()
@@ -304,6 +335,26 @@ impl UsdaLayer {
                 layer.write_node(&child, buffers, &path, inner, &mut child_names)
             })
         })
+    }
+
+    /// `node`'s transform as the file rests, at `depth`.
+    fn write_transform(&mut self, node: &gltf::Node, depth: usize) {
+        // glTF's matrix is column-major, and USD writes a `matrix4d` row by row with the
+        // translation in its last row: glTF's columns, in order.
+        let columns = node.transform().matrix();
+        self.list(
+            depth,
+            "matrix4d xformOp:transform",
+            ['(', ')'],
+            columns,
+            |text, [x, y, z, w]| {
+                let _ = write!(text, "({x}, {y}, {z}, {w})");
+            },
+        );
+        self.line(
+            depth,
+            "uniform token[] xformOpOrder = [\"xformOp:transform\"]",
+        );
     }
 
     /// One triangle primitive as a `Mesh` under the node `holder` describes.

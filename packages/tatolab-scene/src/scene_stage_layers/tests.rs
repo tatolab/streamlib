@@ -27,6 +27,7 @@ fn an_object_of(shape: &Path) -> AddedObject {
         ],
         visible: true,
         instanced: false,
+        material: None,
     }
 }
 

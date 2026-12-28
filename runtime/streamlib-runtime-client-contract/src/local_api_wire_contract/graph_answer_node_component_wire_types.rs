@@ -172,11 +172,11 @@ pub enum PropertyKindOnTheWire {
 }
 
 /// Where the wire driving a node's contents row's property comes in: an element of one of the
-/// node's pin groups, such as a Scene's `prim_inputs`.
+/// node's pin groups, such as a Material's `inputs`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct WiredPropertyOnTheWire {
-    /// The node's input the wire comes in on, by name, such as `prim_inputs`.
+    /// The node's input the wire comes in on, by name, such as `inputs`.
     pub input: String,
     /// Which element of that input, from 0.
     pub element: u32,

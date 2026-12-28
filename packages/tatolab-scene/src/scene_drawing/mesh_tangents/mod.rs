@@ -44,12 +44,16 @@ pub fn generated_tangents(
         .collect()
 }
 
-/// `tangent` where it is a direction, or one at a right angle to `normal` where MikkTSpace
-/// found none, as for a triangle whose texture coordinates are all the same.
+/// `tangent` where it is a direction along the surface, or one at a right angle to `normal` where
+/// MikkTSpace found none, as for a triangle whose texture coordinates are all the same: it hands +X
+/// back for those, which on a surface facing +X stands straight out of it.
 fn usable_or_perpendicular(tangent: [f32; 4], normal: [f32; 3]) -> [f32; 4] {
     let [x, y, z, w] = tangent;
-    let length_squared = x * x + y * y + z * z;
-    if length_squared.is_finite() && length_squared > 1e-12 && w.is_finite() {
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let length_squared = dot([x, y, z], [x, y, z]);
+    let out_of_the_surface = dot([x, y, z], normal).powi(2);
+    let is_a_direction = length_squared.is_finite() && length_squared > 1e-12 && w.is_finite();
+    if is_a_direction && out_of_the_surface <= 1e-4 * length_squared * dot(normal, normal) {
         return [x, y, z, if w < 0.0 { -1.0 } else { 1.0 }];
     }
     tangent_perpendicular_to(normal)

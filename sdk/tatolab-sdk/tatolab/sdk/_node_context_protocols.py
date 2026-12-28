@@ -464,9 +464,9 @@ class StoreScopedToThisNode(Protocol):
 
 class WiredProperty(TypedDict):
     """Where the wire driving a property of a `NodeContentsRow` comes in: an element of one of
-    the node's pin groups, such as a Scene's `prim_inputs`."""
+    the node's pin groups, such as a Material's `inputs`."""
 
-    #: The node's input the wire comes in on, by name, such as `prim_inputs`.
+    #: The node's input the wire comes in on, by name, such as `inputs`.
     input: str
     #: Which element of that input, from 0.
     element: int
@@ -647,7 +647,7 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
         `/`-separated from the top, `kind` in the node's own words, `properties` (optional)
         what a client shows and edits, by name, as JSON values, and `wired` (optional) which of
         those properties a wire into the node drives, by name, each as
-        `{"input": "prim_inputs", "element": 0}`. The graph shows the rows on the node until
+        `{"input": "inputs", "element": 0}`. The graph shows the rows on the node until
         the next report, and `None` takes them away. Raises `ValueError` for a row of any other
         shape.
         """

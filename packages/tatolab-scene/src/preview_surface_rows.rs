@@ -10,7 +10,7 @@ use pyo3::types::PyDict;
 use crate::drawing_textures::{
     CopiedCorners, MaterialXCorners, PreviewSurfaceCorners, SurfaceCorners,
 };
-use crate::named_numbers;
+use crate::python_values::named_numbers;
 use crate::scene_drawing::{
     CLEARCOAT, CLEARCOAT_ROUGHNESS, DIFFUSE_COLOR, DrawnMaterial, EMISSIVE_COLOR, GltfPbrInputs,
     IOR, METALLIC, MaterialInput, NORMAL, OCCLUSION, OPACITY, OpacityMode, ROUGHNESS,

@@ -55,6 +55,24 @@ fn each_instanced_objects_meshes_are_laid_out_together_after_the_meshes_drawn_on
 }
 
 #[test]
+fn each_instanced_object_fills_the_box_of_its_own_meshes() {
+    let mut drawing = a_scene_with_two_instanced_objects();
+    drawing.meshes[4].world = Mat4d::translation([0.0, 5.0, 0.0]);
+    drawing.instanced.push("/Added/Empty".to_owned());
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+
+    let [Some(dots), Some(sparks), None] = textures.instanced_boxes()[..] else {
+        panic!("the dots and the sparks fill boxes, and nothing the empty one");
+    };
+    assert_eq!(
+        dots.min(),
+        sparks.min(),
+        "both hold a triangle at the origin"
+    );
+    assert_eq!(dots.max().y, sparks.max().y + 5.0, "the dots' tip is 5 up");
+}
+
+#[test]
 fn an_instanced_meshs_record_names_its_object_from_one_and_a_mesh_drawn_once_names_none() {
     let textures = DrawingTextures::of(
         &a_scene_with_two_instanced_objects(),

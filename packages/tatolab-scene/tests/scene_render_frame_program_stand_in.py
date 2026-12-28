@@ -397,8 +397,9 @@ class FrameProgramStandIn:
                 raise self._refused(f"the {kind} {name!r} reads an import this frame names no frame for")
 
         for kind, _, arguments, name, _ in declaration.entries:
-            # As the engine does, in the draws this frame leaves out too.
-            ranged = {"first_range", "range_count"} & set(values.get(id(arguments.get("draw_counts"))) or {})
+            # As the engine does, in the draws this frame leaves out too, and in the counts declared.
+            counted = {**arguments, **(values.get(id(arguments.get("draw_counts"))) or {})}
+            ranged = {each for each in ("first_range", "range_count") if counted.get(each) is not None}
             assert not ranged or arguments.get("index_ranges") is not None, (
                 f"the {kind} {name!r} names {sorted(ranged)} and no index_ranges"
             )

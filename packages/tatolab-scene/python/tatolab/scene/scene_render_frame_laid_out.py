@@ -44,12 +44,14 @@ from .scene_render_frame_program import (
     PerFrameAt,
     ProgramExport,
 )
+from .scene_render_labels import SceneLabels
 from .scene_render_light_wrap import LightWrap
 from .scene_render_motion import SceneMotion
 from .scene_render_bounce import BouncedLight
 from .scene_render_occlusion import AmbientOcclusion
 from .scene_render_push_constants import push_constants
 from .scene_render_reflections import SCENE_REFLECTIONS_NEARNESS_BINDING, SceneReflections
+from .scene_render_copies_shadows import CopiesShadows
 from .scene_render_shadows import Shadows
 from .scene_render_surfaces import CardsLaidOver
 
@@ -111,6 +113,7 @@ class FrameParts:
     """What draws each part of a frame, and the frame's own targets and exports."""
 
     shadows: Shadows
+    copies_shadows: CopiesShadows
     card_shadows: Any
     motion: SceneMotion
     occlusion: AmbientOcclusion
@@ -120,6 +123,7 @@ class FrameParts:
     wrap: LightWrap
     materialx: Any
     copies: Any
+    labels: SceneLabels
     cards_through_the_view: Any
     environment_light: Any
     targets: ProgramTargets
@@ -380,11 +384,8 @@ def lay_out_the_frame(
         depths.insert(0, (targets[NEARNESS_BEHIND_THE_GLASS], PerFrame(behind)))
     # Each pass drawing the scene draws each instanced object's copies after it.
     passes = [
-        *(
-            drawn
-            for shadow_pass in parts.shadows.pass_while_stale(scene_draw_arguments, constants)
-            for drawn in copies.with_the_copies(shadow_pass, parts.shadows.tiles)
-        ),
+        *parts.shadows.pass_while_stale(scene_draw_arguments, constants),
+        *parts.copies_shadows.passes(copies, parts.shadows, scene_draw_arguments, constants),
         *parts.card_shadows.passes(scene_draw_arguments, constants),
         *(
             drawn
@@ -427,6 +428,13 @@ def lay_out_the_frame(
             parts.video_mask,
             targets[CARD_LIGHT] if card_pass is not None else None,
         ),
+        # The labels last, over the pictures as they are handed on; seen through glass that hides
+        # the depth of what is behind it.
+        *parts.labels.passes(
+            gpu, view, extent, whole,
+            targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS],
+            parts.render, parts.scene_linear, parts.video_mask,
+        ),
     ]
     drawn = {THE_FRAME}
     drawn |= {AmbientOcclusion.PART} if occluded else set()
@@ -443,6 +451,7 @@ def lay_out_the_frame(
         extent=extent,
         enabled={
             Shadows.FLAG: parts.shadows.stale,
+            Shadows.COPIES_FLAG: parts.shadows.the_copies_must_be_drawn,
             SceneReflections.FLAG: traced,
             BouncedLight.FLAG: bounced,
             **surfaces.enabled,

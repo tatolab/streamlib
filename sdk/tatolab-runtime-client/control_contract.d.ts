@@ -1535,11 +1535,11 @@ export interface NodeContentsRowOnTheWire {
 
 /**
  * Where the wire driving a node's contents row's property comes in: an element of one of the
- * node's pin groups, such as a Scene's `prim_inputs`.
+ * node's pin groups, such as a Material's `inputs`.
  */
 export interface WiredPropertyOnTheWire {
   /**
-   * The node's input the wire comes in on, by name, such as `prim_inputs`.
+   * The node's input the wire comes in on, by name, such as `inputs`.
    */
   input: string;
   /**
@@ -8771,7 +8771,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 12;
+export declare const CONTROL_CONTRACT_REVISION: 13;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
