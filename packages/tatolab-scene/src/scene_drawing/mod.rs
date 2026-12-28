@@ -346,6 +346,10 @@ pub struct GltfPbrInputs {
     pub specular: MaterialInput<f32>,
     /// The color a dielectric reflects seen head on.
     pub specular_color: MaterialInput<[f32; 3]>,
+    /// The color of the sheen of a cloth's fibers, black for none.
+    pub sheen_color: MaterialInput<[f32; 3]>,
+    /// How rough that sheen is, 0 to 1.
+    pub sheen_roughness: MaterialInput<f32>,
     /// The clearcoat's tangent-space normal map, read in -1..1 after its scale and bias.
     pub clearcoat_normal: Option<TextureRead>,
 }
