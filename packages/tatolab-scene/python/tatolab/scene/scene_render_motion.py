@@ -141,6 +141,11 @@ SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG = _replaced(
             moved_before = moved_by_its_heights({RECORDS_BEFORE_BINDING}, record, int(drawn_as.x), point,
                                                 corner.texture_coordinates, corner.copy_size_before.xyz,
                                                 height_before);
+        }} else if (any(corner.copy_size_before.xyz != copy_size)) {{
+            // The way heights stand on a copy goes by its size.
+            float height_before;
+            moved_before = moved_by_its_heights(records, record, int(drawn_as.x), point, corner.texture_coordinates,
+                                                corner.copy_size_before.xyz, height_before);
         }}
         float4 at_before = float4(placed_before * corner.copy_size_before.xyz + corner.copy_at_before.xyz
                                   + moved_before, 1.0);
