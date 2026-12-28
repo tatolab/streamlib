@@ -40,7 +40,7 @@ pub use deformations::Deformations;
 pub(crate) use deformations::{deformation_texel_count, deformation_texels_of};
 pub use materialx_corners::MaterialXCorners;
 use materialx_corners::note_the_materialx_corners;
-pub use moved_meshes::PlacedRecord;
+pub use moved_meshes::{PlacedRecord, ShownWhere};
 pub use preview_surface_corners::PreviewSurfaceCorners;
 use preview_surface_corners::note_the_preview_surface_corners;
 use surface_corners::CornersDrawn;
@@ -725,6 +725,13 @@ impl DrawingTextures {
                 has_heights: heights.is_some(),
                 moves_with_its_prim: matches!(grid_kind, DrawnGridKind::Mesh)
                     && mesh.skin.is_none(),
+                shown: match grid_kind {
+                    DrawnGridKind::Mesh if mesh.skin.is_none() && mesh.blend_shapes.is_none() => {
+                        ShownWhere::InItsBox
+                    }
+                    DrawnGridKind::Instanced { .. } => ShownWhere::Nowhere,
+                    _ => ShownWhere::Anywhere,
+                },
                 see_through: None,
             };
             bounds = bounds.union(placed.framed_bounds());

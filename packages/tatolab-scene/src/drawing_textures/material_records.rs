@@ -14,7 +14,7 @@ use crate::scene_drawing::{
 pub const TEXELS_PER_MATERIAL_INPUT: usize = 5;
 
 /// The material inputs, in the order a material record holds them.
-const MATERIAL_INPUTS: usize = 7;
+const MATERIAL_INPUTS: usize = 8;
 
 /// How many texels a material takes in the records texture: its opacity threshold, then each
 /// input, then its height map.
@@ -117,9 +117,19 @@ fn most_of(input: &MaterialInput<f32>) -> f32 {
 /// Pushes each of the drawing's materials' texels onto `records`.
 pub(super) fn push_material_records(records: &mut Vec<Texel>, drawing: &SceneDrawing) {
     for material in &drawing.materials {
-        // The threshold, 1 where the opacity fades all of the surface's light, 1 where a clear
-        // coat lies over the surface, and the coat's roughness.
-        let presence = f32::from(u8::from(material.opacity_mode == OpacityMode::Presence));
+        // Glass keeps the alpha cutting it away apart from its opacity, the share of light it
+        // holds back.
+        let cut_away = material
+            .gltf_pbr()
+            .and_then(|gltf| gltf.transmitting.as_ref())
+            .filter(|glass| glass.alpha_cutoff > 0.0);
+        // The threshold, 1 where the opacity fades all of the surface's light or less than 0 by
+        // the alpha glass is cut away below, 1 where a clear coat lies over the surface, and the
+        // coat's roughness.
+        let presence = match cut_away {
+            Some(glass) => -glass.alpha_cutoff,
+            None => flag(material.opacity_mode == OpacityMode::Presence),
+        };
         let coated = most_of(&material.specular.clearcoat) > 0.0;
         let coat_roughness = if coated {
             most_of(&material.specular.clearcoat_roughness)
@@ -142,6 +152,10 @@ pub(super) fn push_material_records(records: &mut Vec<Texel>, drawing: &SceneDra
             input_texel(&material.emissive, rgb),
             optional_texture_texel(NORMAL.default, material.normal.as_ref()),
             optional_texture_texel([OCCLUSION.default; 3], material.occlusion.as_ref()),
+            input_texel(
+                cut_away.map_or(&MaterialInput::Value(1.0), |glass| &glass.alpha),
+                number,
+            ),
         ];
         for (value, read) in inputs {
             records.push(value);
