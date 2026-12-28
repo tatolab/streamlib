@@ -61,6 +61,9 @@ pub(crate) const TICKS_A_SILENT_BEAT_INBOUND_LINK_IS_WAITED_FOR: i64 = 4;
 /// finishes, so a picture that never can be drawn does not run it for good.
 pub(crate) const RUNS_AGAIN_WITHOUT_AN_INPUT: u32 = 64;
 
+/// How many of the latest ticks tell whether a link brings nearly every one.
+const TICKS_A_LINK_IS_JUDGED_BY: i64 = 8;
+
 /// The ticks [`BeatTicksALinkBrought`] tells apart: one for each of its bits.
 const TICKS_A_LINKS_BITS_REACH_BACK: usize = u64::BITS as usize;
 
@@ -123,6 +126,24 @@ impl BeatTicksALinkBrought {
         }
     }
 
+    /// Whether a link that first brought `first_brought` is about to bring tick `tick`: it has not
+    /// reached it, and of the [`TICKS_A_LINK_IS_JUDGED_BY`] ticks before it, or those since its
+    /// first, it passed over one at most. A link that brings every other tick, or stopped, is not.
+    pub(crate) fn is_about_to_bring(self, tick: i64, first_brought: i64) -> bool {
+        if self.newest >= tick {
+            return false;
+        }
+        let ticks_judged_by = tick
+            .saturating_sub(first_brought)
+            .clamp(1, TICKS_A_LINK_IS_JUDGED_BY);
+        let brought_back_from_the_tick_before = shifted_left(
+            self.brought_back_from_the_newest,
+            tick.saturating_sub(1).saturating_sub(self.newest),
+        );
+        let brought = brought_back_from_the_tick_before & !shifted_left(u64::MAX, ticks_judged_by);
+        ticks_judged_by - i64::from(brought.count_ones()) <= 1 && brought != 0
+    }
+
     /// The newest of these ticks among the `ticks_since_the_last_run` newest,
     /// those later than the tick the node last ran on, if any; `None` when
     /// that run was on the newest of these ticks or a later one.
@@ -156,6 +177,12 @@ impl TimesOfTheTicksALinkBrought {
             self.newest_last.pop_front();
         }
         self.newest_last.push_back(tick);
+    }
+
+    /// The oldest tick still noted: the first the link brought, until more came after it than
+    /// are noted.
+    pub(crate) fn oldest(&self) -> Option<i64> {
+        self.newest_last.front().map(|brought| brought.index)
     }
 
     /// The pace time the message that brought tick `tick` carried, in nanoseconds.
@@ -193,11 +220,6 @@ pub(crate) struct BeatTicksTheLiveLinksBrought {
 }
 
 impl BeatTicksTheLiveLinksBrought {
-    /// Whether every live link brought tick `tick` or a later one.
-    pub(crate) fn every_live_link_reached(self, tick: i64) -> bool {
-        self.every_live_link_brought.newest >= tick
-    }
-
     fn joined(self, other: Self) -> Self {
         Self {
             every_live_link_brought: self

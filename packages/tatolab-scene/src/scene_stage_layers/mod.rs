@@ -7,7 +7,7 @@
 //! names one; the added layer, which holds each object such a node added; the lights layer, which
 //! holds each light a Light node added; the cameras layer, which holds each camera a Scene Camera
 //! node added; and the empty root a scene that starts at such a node opens
-//! on.
+//! on. A layer replaced while the stage is open is replaced in memory, its file left as it was.
 //!
 //! The session layer stack is, strongest first, the wired layer, the driven layer, the override
 //! layer, the added layer and the lights layer. A wire is stronger than an edit, as a driven part is, and an edit
@@ -25,6 +25,7 @@ mod added_cameras;
 mod added_lights;
 mod added_materials;
 mod driven_parts;
+mod layers_in_memory;
 
 pub(crate) use added_cameras::usda_of_the_added_cameras;
 pub use added_cameras::{ADDED_CAMERAS_PRIM_NAME, AddedCamera};
@@ -34,6 +35,7 @@ pub(crate) use added_materials::usda_of_the_added_materials;
 pub use added_materials::{ADDED_MATERIALS_PRIM_NAME, AddedMaterial};
 pub use driven_parts::DrivenPart;
 pub(crate) use driven_parts::usda_of_the_driven_parts;
+pub(crate) use layers_in_memory::{LayersInMemory, ReadsLayersInMemory};
 
 use crate::gltf_scene_layer::{unique_prim_name, usda_of_the_gltf_scene};
 use crate::scene_drawing::{RESET_XFORM_STACK, XFORM_OP_ORDER, order_of};
@@ -357,24 +359,6 @@ pub(crate) fn defined_prim(stage: &usd::Stage, prim_path: &str) -> Result<usd::P
         .map_err(SceneRefusal::stage)?
         .then_some(prim)
         .ok_or_else(no_such_prim)
-}
-
-/// Write `usda` as `file_name` in `folder`, a layer of `stage`'s session layer stack, and have
-/// the stage read it again.
-pub(crate) fn reloaded(
-    stage: &usd::Stage,
-    folder: &Path,
-    file_name: &str,
-    usda: &str,
-) -> Result<(), SceneRefusal> {
-    let written = written_into(folder, file_name, usda)?;
-    stage
-        .layer(layer_path(&written)?)
-        .map_err(SceneRefusal::stage)?
-        .ok_or(SceneRefusal::NoAddedLayer)?
-        .reload(true)
-        .map_err(SceneRefusal::stage)?;
-    Ok(())
 }
 
 /// Write `rows`, a USD `matrix4d`'s rows, as USDA text into `text`.
