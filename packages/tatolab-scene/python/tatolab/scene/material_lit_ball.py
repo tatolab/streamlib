@@ -194,12 +194,11 @@ class LitBall:
     def show(self, ctx: RuntimeContextLimitedAccess, material: MaterialState) -> None:
         """Draw the ball with `material` where it is due to be drawn again."""
         now = time.monotonic()
-        wanted = (material, [(each.input, each.frame.surface_id, each.frame.timestamp_ns) for each in material.pictures])
         since = now - self._drawn_at
-        if since < (SECONDS_BETWEEN_DRAWINGS if wanted == self._drawn else SECONDS_BETWEEN_CHANGES_DRAWN):
+        if since < (SECONDS_BETWEEN_DRAWINGS if material == self._drawn else SECONDS_BETWEEN_CHANGES_DRAWN):
             return
-        self._drawn_at, self._drawn = now, wanted
+        self._drawn_at, self._drawn = now, material
         ball = AddedObject("Ball", "", None, part=BALL, material=material.name)
-        self._scene.state = SceneState(str(self._stage), added=(ball,), materials=(material,))
+        self._scene.state = SceneState(str(self._stage), added=(ball,)).holding(material)
         self._draw(_OfTheMaterial(ctx))
         ctx.report_timing(LIT_BALL_TIMING, (time.monotonic() - now) * 1000.0)
