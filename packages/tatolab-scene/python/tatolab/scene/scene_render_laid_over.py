@@ -42,13 +42,10 @@ class Place:
     group: "int | None"
     flag: "str | None"
     corners: "list[tuple[int, int]]" = field(default_factory=list)
-    # Any counts do for a place that draws nothing.
-    counts: Counts = field(
-        default_factory=lambda: Counts({"first_index": 0, "index_count": 3, "first_range": 0, "range_count": 0})
-    )
+    # Any corners do for a place that draws nothing. They name no range, as its draw reads none,
+    # which the engine asks of every draw a program declares.
+    counts: Counts = field(default_factory=lambda: Counts({"first_index": 0, "index_count": 3}))
     used: bool = False
-
-
 
 
 def in_parts(meshes: "list[MeshLaidOver]", turns: int, layers: int) -> "list[list[list[MeshLaidOver]]]":
