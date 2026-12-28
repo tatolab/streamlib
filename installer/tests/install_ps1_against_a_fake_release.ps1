@@ -7,8 +7,9 @@
 # as it was when it ends.
 #
 # A unit's programs are one stand-in: `--version` prints the name and version it
-# is of, and anything else sleeps, so the process runs from its build's folder as
-# a real runtime does.
+# is of, `enable-virtual-camera --remove` removes the camera's folder as the real
+# one does, and without arguments it sleeps, so the process runs from its
+# build's folder as a real runtime does.
 
 param(
     # The PowerShell to run the installer in: `powershell` for the one Windows carries, `pwsh` for PowerShell 7.
@@ -53,11 +54,20 @@ using System;
 using System.IO;
 using System.Threading;
 static class StandInProgram {
-    static void Main(string[] arguments) {
+    static int Main(string[] arguments) {
         string program = System.Reflection.Assembly.GetExecutingAssembly().Location;
         string version = File.ReadAllText(Path.Combine(Path.GetDirectoryName(program), "..\\stand-in-version")).Trim();
         Console.WriteLine(Path.GetFileNameWithoutExtension(program) + " " + version);
         if (arguments.Length == 0) Thread.Sleep(Timeout.Infinite);
+        if (string.Join(" ", arguments) == "enable-virtual-camera --remove") return RemoveTheCamera();
+        return 0;
+    }
+    static int RemoveTheCamera() {
+        string cameras = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "Tatolab\\virtual-camera");
+        if (File.Exists(Path.Combine(cameras, "refused"))) { Console.Error.WriteLine("the registry refused a change"); return 1; }
+        if (Directory.Exists(cameras) && !File.Exists(Path.Combine(cameras, "open-in-a-program"))) Directory.Delete(cameras, true);
+        Console.WriteLine("Tato Studio Camera is removed.");
+        return 0;
     }
 }
 '@)
@@ -266,15 +276,38 @@ try {
     Assert-That ((Get-CurrentBuild) -eq $buildF) "current does not stand for $buildF after a stopped -Uninstall"
     Write-Pass 'an -Uninstall stopped by an open file removes no build in part, and the next release installs over it'
 
+    # --- -Uninstall has the camera removed before the builds that can ---
+    $installedCameras = Join-Path $localApplicationData 'Tatolab\virtual-camera'
+    $openInAProgram = Join-Path $installedCameras 'open-in-a-program'
+    New-Item -ItemType File -Path $openInAProgram -Force | Out-Null
+    $uninstalledUnderACall = Invoke-Installer '-Uninstall'
+    Assert-That (-not $uninstalledUnderACall.Succeeded) '-Uninstall went ahead while a program had the camera open'
+    Assert-That ($uninstalledUnderACall.Words -like '*a program still has Tato Studio Camera open*close it, then uninstall again*') "the -Uninstall refusal does not name the camera: $($uninstalledUnderACall.Output)"
+    Assert-That (Test-BuildIsInstalled $buildF) 'a -Uninstall refused for the camera removed the build that removes it'
+    Remove-Item -LiteralPath $openInAProgram
+    Write-Pass '-Uninstall refuses while a program has the camera open, and keeps the builds'
+
     # --- -Uninstall leaves the state folder ---
     $recordedProject = Join-Path $localApplicationData 'Tatolab\projects\a-recorded-project'
     New-Item -ItemType File -Path $recordedProject -Force | Out-Null
     $uninstalled = Invoke-Installer '-Uninstall'
     Assert-That $uninstalled.Succeeded "-Uninstall failed: $($uninstalled.Output)"
     Assert-That (-not (Test-Path -LiteralPath $installFolder)) '-Uninstall left the installed builds'
+    Assert-That (-not (Test-Path -LiteralPath $installedCameras)) '-Uninstall left the camera'
+    Assert-That ($uninstalled.Words -like '*Tato Studio Camera is removed.*') "-Uninstall did not say the camera is removed: $($uninstalled.Output)"
     Assert-That (Test-Path -LiteralPath $recordedProject) '-Uninstall removed the state folder'
     Assert-That ((Get-PersonsPath) -ceq $pathOfTheTest) "-Uninstall did not put the Path back: $(Get-PersonsPath)"
-    Write-Pass '-Uninstall removes the files and the Path entry, and leaves the state folder'
+    Write-Pass '-Uninstall removes the camera, the files and the Path entry, and leaves the state folder'
+
+    # --- a camera no installed build can remove does not keep the builds ---
+    $installedAgain = Invoke-Installer
+    Assert-That $installedAgain.Succeeded "installing after -Uninstall failed: $($installedAgain.Output)"
+    New-Item -ItemType File -Path (Join-Path $installedCameras 'refused') -Force | Out-Null
+    $uninstalledWithoutTheCamera = Invoke-Installer '-Uninstall'
+    Assert-That $uninstalledWithoutTheCamera.Succeeded "-Uninstall failed over the camera: $($uninstalledWithoutTheCamera.Output)"
+    Assert-That (-not (Test-Path -LiteralPath $installFolder)) '-Uninstall left the builds over the camera'
+    Assert-That ($uninstalledWithoutTheCamera.Words -like '*Tato Studio Camera stays among your cameras*the registry refused a change*') "-Uninstall did not say the camera stays: $($uninstalledWithoutTheCamera.Output)"
+    Write-Pass '-Uninstall says so where no installed build can remove the camera, and removes the rest'
 } finally {
     if ($null -ne $standInRuntime -and -not $standInRuntime.HasExited) { Stop-Process -Id $standInRuntime.Id; $standInRuntime.WaitForExit() }
     if ($null -ne $releaseServer) { Stop-Process -Id $releaseServer.Id -ErrorAction SilentlyContinue }

@@ -15,7 +15,7 @@
 #
 #   & ([scriptblock]::Create((irm https://get.tatolab.com/install.ps1))) -Uninstall
 #
-# which removes the installed files and never %LOCALAPPDATA%\Tatolab, where the
+# which takes Tato Studio Camera off your cameras, removes the installed files and never %LOCALAPPDATA%\Tatolab, where the
 # runtime keeps its projects and logs.
 #
 # -Channel dev|nightly|stable installs the version that release channel serves:
@@ -321,6 +321,29 @@ param(
         Write-Host '  tatolab new my-project'
     }
 
+    # Takes Tato Studio Camera off the person's cameras, which only an installed `tatolab` does.
+    function Remove-VirtualCamera {
+        $installedCameras = Join-Path $env:LOCALAPPDATA 'Tatolab\virtual-camera'
+        $isInstalled = Test-Path -LiteralPath $installedCameras
+        # Windows PowerShell makes words on standard error an error of this session's.
+        $ErrorActionPreference = 'Continue'
+        $words = ''
+        foreach ($build in @(Get-BuildAJunctionStandsFor 'current') + @(Get-InstalledBuilds)) {
+            if (-not $build) { continue }
+            $tatolab = Join-Path $installFolder "$build\bin\tatolab.exe"
+            if (-not (Test-Path -LiteralPath $tatolab)) { continue }
+            $words = "$(& $tatolab enable-virtual-camera --remove 2>&1 | Out-String)".Trim()
+            if ($LASTEXITCODE -ne 0) { continue }
+            if (Test-Path -LiteralPath $installedCameras) {
+                Stop-WithARefusal "a program still has Tato Studio Camera open, from $installedCameras; close it, then uninstall again"
+            }
+            if ($isInstalled) { Write-Host $words }
+            return
+        }
+        # A build from before the camera has no way to remove it.
+        if ($isInstalled) { Write-Host "Tato Studio Camera stays among your cameras, as no installed tatolab could remove it. $words" }
+    }
+
     function Uninstall-Tatolab {
         foreach ($installedBuild in @(Get-InstalledBuilds)) {
             $runningPrograms = @(Get-ProgramsRunningFrom $installedBuild)
@@ -328,6 +351,7 @@ param(
                 Stop-WithARefusal "$($runningPrograms -join ', ') is running from Tatolab $installedBuild in $installFolder; stop it, then uninstall"
             }
         }
+        Remove-VirtualCamera
         foreach ($installedBuild in @(Get-InstalledBuilds)) {
             if (-not (Remove-BuildNothingUses $installedBuild)) {
                 Stop-WithARefusal "a program still has files of Tatolab $installedBuild in $installFolder open; close it, then uninstall again"
