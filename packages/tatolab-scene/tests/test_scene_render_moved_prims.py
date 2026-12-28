@@ -231,7 +231,7 @@ def test_a_state_moving_objects_and_changing_driven_values_alone_names_each_it_c
     ]
     moved = (2.0, *PLACED[1:])
     assert changed(driving("/World/Floor", ("xformOp:translate", 1.0), ("glow", 0.0), placement=moved)) == [
-        ("/World/Floor", "xformOp:transform")
+        ("/World/Floor", "xformOp:transform:placement")
     ]
 
 
