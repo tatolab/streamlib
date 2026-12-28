@@ -27,9 +27,19 @@ const PAGE: &str = include_str!("a_browser_shows_the_picture.html");
 const BROWSER_SHOWS_BOTH_PICTURES_WITHIN: Duration = Duration::from_secs(90);
 const EACH_PICTURE_IS_SENT_FOR: Duration = Duration::from_secs(1);
 
-/// A luma a project sends, and the gray a browser shows for it.
-const DARK: (u8, u8) = (60, 51);
-const LIGHT: (u8, u8) = (200, 214);
+struct PlainPicture {
+    luma_sent: u8,
+    gray_shown: u8,
+}
+
+const DARK: PlainPicture = PlainPicture {
+    luma_sent: 60,
+    gray_shown: 51,
+};
+const LIGHT: PlainPicture = PlainPicture {
+    luma_sent: 200,
+    gray_shown: 214,
+};
 const GRAY_TOLERANCE: u8 = 8;
 
 #[test]
@@ -59,22 +69,22 @@ fn assert_the_browser_shows_each_picture(browser: &Path, project: &SendingProjec
     let profile = tempfile::tempdir().unwrap();
     let _running = RunningBrowser::open(browser, profile.path(), &page_address);
     let mut reported = Vec::new();
-    let mut shown = [DARK, LIGHT].map(|(luma, gray)| (luma, gray, false));
+    let mut pictures = [(DARK, false), (LIGHT, false)];
     let deadline = Instant::now() + BROWSER_SHOWS_BOTH_PICTURES_WITHIN;
-    while shown.iter().any(|(_, _, seen)| !seen) {
+    while pictures.iter().any(|(_, seen)| !seen) {
         assert!(
             Instant::now() < deadline,
             "{} did not show both pictures: {reported:?}",
             browser.display()
         );
-        for (luma, gray, seen) in &mut shown {
-            for report in reports_while_sending(project, *luma, &reports) {
+        for (picture, seen) in &mut pictures {
+            for report in reports_while_sending(project, picture.luma_sent, &reports) {
                 assert!(
                     !report.starts_with("failed"),
                     "{}: {report}",
                     browser.display()
                 );
-                *seen |= is_a_pixel_of(&report, *gray);
+                *seen |= is_a_pixel_of(&report, picture.gray_shown);
                 reported.push(report);
             }
         }
@@ -148,8 +158,8 @@ impl RunningBrowser {
 
 impl Drop for RunningBrowser {
     fn drop(&mut self) {
-        self.0.kill().unwrap();
-        self.0.wait().unwrap();
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 
@@ -199,7 +209,7 @@ fn answer(connection: TcpStream, reports: &Sender<String>) -> std::io::Result<()
 /// COM passes over what is registered for one user in a program running at a higher level, as each
 /// one a build machine's administrator starts does.
 fn lower_this_process_to_what_an_app_a_person_opens_runs_at() {
-    let mut medium_level = [0_u8; SECURITY_MAX_SID_SIZE as usize];
+    let mut medium_level = [0_u32; SECURITY_MAX_SID_SIZE as usize / size_of::<u32>()];
     let medium_level_sid = PSID(medium_level.as_mut_ptr().cast());
     let mut sid_bytes = SECURITY_MAX_SID_SIZE;
     unsafe {

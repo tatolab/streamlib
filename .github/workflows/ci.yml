@@ -835,9 +835,12 @@ jobs:
             reg query "$CAMERA_CLASS" "$registry_view"
           done
           ls -R "$installed_cameras"
-          if [ "${{ matrix.profile }}" = debug ]; then
+          browsers_show_the_camera() {
             cargo test --locked -p tatolab-directshow-camera --test a_program_opens_the_camera -- \
-              --ignored --nocapture every_installed_browser_shows_each_picture_a_project_sends
+              --ignored --nocapture every_installed_browser_shows_each_picture_a_project_sends 2>&1
+          }
+          if [ "${{ matrix.profile }}" = debug ]; then
+            browsers_show_the_camera
           fi
 
           "$studio/bin/tatolab.exe" enable-virtual-camera --remove
@@ -852,6 +855,10 @@ jobs:
           if [ -e "$installed_cameras" ]; then
             echo "::error::$installed_cameras is still there"
             exit 1
+          fi
+          if [ "${{ matrix.profile }}" = debug ]; then
+            browsers_without_it="$(browsers_show_the_camera || true)"
+            grep -F 'failed Error: the browser lists []' <<< "$browsers_without_it"
           fi
 
       # The search is of the folders the package adds alone, so a runtime this
