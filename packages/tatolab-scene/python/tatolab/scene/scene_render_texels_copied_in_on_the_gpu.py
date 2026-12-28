@@ -26,7 +26,8 @@ class TexelsCopiedInOnTheGpu:
     format, made again when the texture changes shape."""
 
     def __init__(self) -> None:
-        self._pixel_buffers: "list[Any]" = []
+        #: The pixel buffers, in the order they are written in turn.
+        self.pixel_buffers: "list[Any]" = []
         self._shape: "tuple[int, int, str] | None" = None
         self._next = 0
 
@@ -35,7 +36,15 @@ class TexelsCopiedInOnTheGpu:
         row after row, into `texture` once every frame submitted before it is done reading it.
         The copy is submitted without waiting on the GPU; the write lock on the pixel buffer may
         still wait for the GPU's copy out of it of the fill that last went through it."""
-        pixel_buffer = self._next_pixel_buffer(gpu, texture)
+        place = self.write(gpu, texture, texels, dtype)
+        with gpu.pass_list() as copy:
+            copy.copy(self.pixel_buffers[place], texture)
+
+    def write(self, gpu: Any, texture: Any, texels: bytes, dtype: Any) -> int:
+        """Write `texels`, as `fill` takes them, into the next of the pixel buffers, for a frame
+        to copy into `texture` itself ahead of its passes. Answers its place among them."""
+        place = self._next_place(gpu, texture)
+        pixel_buffer = self.pixel_buffers[place]
         pixel_buffer.lock(read_only=False)
         try:
             pixel_buffer.as_numpy()[:, :] = numpy.frombuffer(texels, dtype=dtype).reshape(
@@ -43,10 +52,9 @@ class TexelsCopiedInOnTheGpu:
             )
         finally:
             pixel_buffer.unlock()
-        with gpu.pass_list() as copy:
-            copy.copy(pixel_buffer, texture)
+        return place
 
-    def _next_pixel_buffer(self, gpu: Any, texture: Any) -> Any:
+    def _next_place(self, gpu: Any, texture: Any) -> int:
         shape = (texture.width, texture.height, texture.format)
         if shape != self._shape:
             # Made before the ones held are let go, so a refusal leaves them as they were.
@@ -59,13 +67,13 @@ class TexelsCopiedInOnTheGpu:
                     pixel_buffer.close()
                 raise
             self.close()
-            self._pixel_buffers, self._shape = made, shape
-        pixel_buffer = self._pixel_buffers[self._next % len(self._pixel_buffers)]
+            self.pixel_buffers, self._shape = made, shape
+        place = self._next % len(self.pixel_buffers)
         self._next += 1
-        return pixel_buffer
+        return place
 
     def close(self) -> None:
         """Let go of the pixel buffers; the engine frees each once no copy reads it."""
-        for pixel_buffer in self._pixel_buffers:
+        for pixel_buffer in self.pixel_buffers:
             pixel_buffer.close()
-        self._pixel_buffers, self._shape, self._next = [], None, 0
+        self.pixel_buffers, self._shape, self._next = [], None, 0
