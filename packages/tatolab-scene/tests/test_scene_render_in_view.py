@@ -1,0 +1,165 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A view of Scene Render draws only the meshes it may see: those whose box reaches into the picture,
+and any its shader may place elsewhere. As the camera moves, which ranges its draws read stays, and
+only what the ranges hold is written."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import numpy
+import pytest
+from materialx_stand_ins import StandInBuffer, StandInGpu
+from scene_render_stand_ins import a_scene_render, kernel_labeled, matte_kernel
+from tatolab.scene import _native
+from tatolab.scene.scene_render_in_view import MeshesShown, RangesInView
+from tatolab.scene.scene_render_see_through import indices_of
+from tatolab.scene.scene_state import SceneState
+
+IN_ITS_BOX, ANYWHERE, NOWHERE = 0, 1, 2
+
+#: Looks along -Z from the origin, as wide as it is tall, a right angle across, from 1 to 100.
+ALONG_MINUS_Z = (
+    ((1.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, -100.0 / 99.0, -100.0 / 99.0), (0.0, 0.0, -1.0, 0.0)),
+    (0.0, 0.0, 0.0),
+    (0.0, 0.0, -1.0),
+    1.0,
+    100.0,
+    False,
+)
+
+
+def meshes_of(*meshes: "tuple[int, int, tuple[float, ...]]") -> MeshesShown:
+    """The meshes of a drawing, each its first corner, where it is shown and its box's middle and
+    half its widths."""
+    first_corners, shown, boxes = zip(*meshes) if meshes else ((), (), ())
+    held = MeshesShown()
+    held.take_up(
+        SimpleNamespace(
+            meshes_shown=[
+                numpy.array(first_corners, dtype="<u4").tobytes(),
+                bytes(shown),
+                numpy.array(boxes, dtype="<f8").tobytes(),
+            ]
+        )
+    )
+    return held
+
+
+def corners_drawn(buffer: StandInBuffer, runs: "list[tuple[int, int]]", which: "dict[str, int]") -> "list[int]":
+    """The corners the ranges `which` of `buffer` draw from an index buffer of `runs`."""
+    ranges = numpy.frombuffer(bytes(buffer.data), dtype="<u4").reshape(-1, 2)
+    indices = numpy.frombuffer(indices_of(runs), dtype="<u4")
+    read = ranges[which["first_range"] :][: which["range_count"]]
+    return [corner for first, count in read.tolist() for corner in indices[first : first + count].tolist()]
+
+
+@pytest.mark.parametrize(
+    ("at", "seen"),
+    [
+        ((0.0, 0.0, -10.0), True),
+        ((0.0, 0.0, 10.0), False),
+        ((10.9, 0.0, -10.0), True),
+        ((14.0, 0.0, -10.0), False),
+        ((0.0, -14.0, -10.0), False),
+        ((0.0, 0.0, -100.5), True),
+        ((0.0, 0.0, -102.0), False),
+        ((float("nan"), 0.0, 0.0), True),
+    ],
+)
+def test_a_mesh_is_seen_where_its_box_reaches_into_the_picture(at: "tuple[float, float, float]", seen: bool):
+    meshes = meshes_of((0, IN_ITS_BOX, (*at, 1.0, 1.0, 1.0)))
+
+    assert meshes.seen_through(ALONG_MINUS_Z).tolist() == [seen, True]
+
+
+def test_a_mesh_shown_anywhere_is_always_seen_and_an_instanced_object_s_never():
+    before, behind = (0.0, 0.0, -10.0, 1.0, 1.0, 1.0), (0.0, 0.0, 10.0, 1.0, 1.0, 1.0)
+
+    meshes = meshes_of((0, ANYWHERE, behind), (3, NOWHERE, before))
+
+    assert meshes.seen_through(ALONG_MINUS_Z).tolist() == [True, False, True]
+
+
+def test_the_ranges_draw_the_meshes_in_view_in_the_order_the_index_buffer_holds_them():
+    before, behind = (0.0, 0.0, -10.0, 1.0, 1.0, 1.0), (0.0, 0.0, 10.0, 1.0, 1.0, 1.0)
+    meshes = meshes_of((0, IN_ITS_BOX, before), (6, IN_ITS_BOX, behind), (9, IN_ITS_BOX, before), (12, IN_ITS_BOX, before))
+    # The first mesh, then the last, then the two between them.
+    runs = [(0, 6), (12, 3), (6, 6)]
+    gpu, ranges = StandInGpu(), RangesInView()
+
+    ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z)
+
+    (buffer,) = gpu.index_buffers
+    assert corners_drawn(buffer, runs, ranges.which_ranges(0, 15)) == [0, 1, 2, 3, 4, 5, 12, 13, 14, 9, 10, 11]
+    assert corners_drawn(buffer, runs, ranges.which_ranges(6, 3)) == [12, 13, 14], "a draw of one mesh"
+    assert corners_drawn(buffer, runs, ranges.which_ranges(9, 3)) == [], "and of one not seen"
+
+
+def test_a_camera_that_turns_writes_what_the_ranges_hold_and_moves_none():
+    meshes = meshes_of(*((3 * at, IN_ITS_BOX, (0.0, 0.0, side, 1.0, 1.0, 1.0)) for at, side in enumerate((-10.0, 10.0))))
+    turned = (tuple((x, y, -z, w) for x, y, z, w in ALONG_MINUS_Z[0]), *ALONG_MINUS_Z[1:])
+    runs = [(0, 6)]
+    gpu, ranges = StandInGpu(), RangesInView()
+    ranges.take_up(gpu, meshes, runs, ALONG_MINUS_Z)
+    (buffer,) = gpu.index_buffers
+    first = corners_drawn(buffer, runs, ranges.which_ranges(0, 6))
+    drawn_from = ranges.drawn_from(0, 6)
+
+    ranges.take_up(gpu, meshes, runs, turned)
+
+    assert (first, corners_drawn(buffer, runs, ranges.which_ranges(0, 6))) == ([0, 1, 2], [3, 4, 5])
+    assert ranges.drawn_from(0, 6) == drawn_from
+    assert gpu.index_buffers == [buffer]
+
+
+def test_a_drawing_of_no_mesh_draws_every_corner():
+    gpu, ranges = StandInGpu(), RangesInView()
+
+    ranges.take_up(gpu, meshes_of(), [(0, 3)], ALONG_MINUS_Z)
+
+    assert corners_drawn(gpu.index_buffers[0], [(0, 3)], ranges.which_ranges(0, 3)) == [0, 1, 2]
+
+
+TWO_BOXES = """#usda 1.0
+( upAxis = "Y" )
+def Camera "Camera" { }
+def Mesh "Before" {
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, -5), (1, 0, -5), (0, 1, -5)]
+}
+def Mesh "Behind" {
+    int[] faceVertexCounts = [3, 3]
+    int[] faceVertexIndices = [0, 1, 2, 0, 1, 2]
+    point3f[] points = [(0, 0, 5), (1, 0, 5), (0, 1, 5)]
+}
+"""
+
+
+def drawn_by(draw: "dict[str, Any]") -> "list[int]":
+    ranges = numpy.frombuffer(bytes(draw["index_ranges"].data), dtype="<u4").reshape(-1, 2)
+    indices = numpy.frombuffer(bytes(draw["index_buffer"].data), dtype="<u4")
+    read = ranges[draw["first_range"] :][: draw["range_count"]].tolist()
+    window = (draw.get("first_index", 0), draw.get("first_index", 0) + draw["index_count"])
+    assert all(window[0] <= first and first + count <= window[1] for first, count in read), "as the engine asks"
+    return [corner for first, count in read for corner in indices[first : first + count].tolist()]
+
+
+def test_each_pass_of_the_scene_leaves_out_the_mesh_behind_the_camera(tmp_path: Path):
+    scene = tmp_path / "scene.usda"
+    scene.write_text(TWO_BOXES)
+    corners = _native.SceneStage(str(scene), "", str(tmp_path)).drawing_textures().corner_count
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(scene)))
+
+    each_frame(ctx)
+
+    assert corners == 9
+    for label in ("scene-render-depth", "scene-render-color"):
+        assert drawn_by(kernel_labeled(ctx, label).draws[0]) == [0, 1, 2], label
+    assert [drawn_by(draw) for draw in matte_kernel(ctx).draws] == [[0, 1, 2]]

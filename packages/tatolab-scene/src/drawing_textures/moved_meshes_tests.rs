@@ -133,3 +133,51 @@ fn a_skinned_mesh_is_placed_only_by_a_layout() {
 
     assert_eq!(first.with_meshes_moved(&worlds), None);
 }
+
+#[test]
+fn a_mesh_is_shown_in_its_box_where_it_stands_now_and_an_instanced_objects_nowhere() {
+    let first = DrawingTextures::of(
+        &a_floor_a_pane_and_a_dot(&HashMap::new()),
+        EarlierLayout::default(),
+    );
+    let worlds = HashMap::from([(
+        "/World/Floor".to_owned(),
+        Mat4d::translation([0.0, -5.0, 0.0]),
+    )]);
+
+    let moved = first
+        .with_meshes_moved(&worlds)
+        .expect("it is not instanced");
+
+    let shown = |textures: &DrawingTextures| textures.grids_shown().collect::<Vec<_>>();
+    let [floor, dot, pane] = shown(&first)[..] else {
+        panic!("three meshes, the see-through one last");
+    };
+    assert_eq!([floor.0, dot.0, pane.0], [0, 3, 6]);
+    assert_eq!(
+        [floor.1, dot.1, pane.1],
+        [
+            ShownWhere::InItsBox,
+            ShownWhere::Nowhere,
+            ShownWhere::InItsBox
+        ]
+    );
+    assert_eq!(shown(&moved)[0].2[1], floor.2[1] - 5.0);
+    assert_eq!(shown(&moved)[2], pane);
+}
+
+#[test]
+fn a_mesh_its_skin_moves_is_shown_anywhere() {
+    let mut drawing = a_floor_a_pane_and_a_dot(&HashMap::new());
+    drawing.meshes[0].skin = Some(DrawnSkin {
+        skeleton: "/World/Skeleton".to_owned(),
+        joint_indices: vec![[0; INFLUENCES_PER_POINT]; 3].into(),
+        joint_weights: vec![[1.0, 0.0, 0.0, 0.0]; 3].into(),
+        joint_transforms: vec![Mat4d::IDENTITY],
+    });
+
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+
+    let shown = textures.grids_shown().next().map(|(_, shown, _)| shown);
+    assert_eq!(shown, Some(ShownWhere::Anywhere));
+}

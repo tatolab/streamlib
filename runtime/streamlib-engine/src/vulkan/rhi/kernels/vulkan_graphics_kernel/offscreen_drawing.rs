@@ -5,7 +5,7 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::core::rhi::{
-    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsDynamicState, ScissorRect,
+    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsDynamicState, IndexRange, ScissorRect,
     VertexInputState, Viewport,
 };
 use crate::core::{Error, Result};
@@ -362,14 +362,21 @@ impl VulkanGraphicsKernelInner {
                     );
                 }
                 DrawKind::DrawIndexed(d) => {
-                    self.device.cmd_draw_indexed(
-                        command_buffer,
-                        d.index_count,
-                        d.instance_count,
-                        d.first_index,
-                        d.vertex_offset,
-                        d.first_instance,
-                    );
+                    let the_calls_own = [IndexRange {
+                        first_index: d.first_index,
+                        index_count: d.index_count,
+                    }];
+                    let ranges = pending.index_ranges.as_deref().unwrap_or(&the_calls_own);
+                    for range in ranges {
+                        self.device.cmd_draw_indexed(
+                            command_buffer,
+                            range.index_count,
+                            d.instance_count,
+                            range.first_index,
+                            d.vertex_offset,
+                            d.first_instance,
+                        );
+                    }
                 }
             }
         }
