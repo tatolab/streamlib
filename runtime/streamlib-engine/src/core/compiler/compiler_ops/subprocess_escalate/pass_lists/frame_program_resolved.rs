@@ -670,6 +670,8 @@ impl From<&EscalateRequestDrawPassDraw> for DrawCountsForOneTick {
             vertex_offset: draw.vertex_offset,
             instance_count: draw.instance_count,
             first_instance: draw.first_instance,
+            first_range: draw.first_range,
+            range_count: draw.range_count,
         }
     }
 }
