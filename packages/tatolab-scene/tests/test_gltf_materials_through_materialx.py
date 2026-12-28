@@ -180,6 +180,9 @@ def test_what_transmits_light_is_glass_and_what_blends_by_its_alpha_is_not(rows)
     assert drawn_with(cut)["alpha_mode"] == (1,) and cut["inputs"]["alpha"]["channel"] == "a"
     assert hides_its_depth(volume), "its image says where it lets little light through, so any of it may"
     assert not any(map(hides_its_depth, (sheet, blended, cut)))
+    only_copied = {**volume, "see_through": [], "copied": [(0, 0, 3, True)]}
+    assert hides_its_depth(only_copied), "an instanced object's glass hides its depth as a mesh's does"
+    assert not hides_its_depth({**only_copied, "copied": [(0, 0, 3, False)]})
     assert volume["opacity_mode"] == "transparent", "glass reflects where its image lets the light through"
     assert blended["opacity_mode"] == cut["opacity_mode"] == "presence"
 
