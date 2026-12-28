@@ -424,6 +424,9 @@ fn a_fill_or_a_sampler_or_a_chain_that_cannot_be_is_refused_by_name() {
         println!("a_fill_or_a_sampler_that_cannot_be: no GPU — skipping");
         return;
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export(sandbox.host_inner()) {
+        return;
+    }
     let registry = EscalateHandleRegistry::new();
 
     let one_level = acquired_with_levels(&sandbox, &registry, 64, 1);

@@ -7,9 +7,21 @@
 
 use std::collections::HashMap;
 
-use openusd::gf::{Mat4d, Range3d};
+use openusd::gf::{Mat4d, Range3d, Vec3d};
 
 use super::{DrawingTextures, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels};
+
+/// Where a draw of the scene shows a mesh record's grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShownWhere {
+    /// Nowhere outside the box its corners fill, reached beyond by its heights.
+    InItsBox,
+    /// Where its shader places it: a mesh a skin or blend shapes move, a card, a background, a
+    /// face or a head occluder.
+    Anywhere,
+    /// Nowhere: an instanced object's mesh, which the draws of its copies show.
+    Nowhere,
+}
 
 /// Where one mesh record's grid stands, as a drawing places it again when its mesh moves.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,14 +30,36 @@ pub struct PlacedRecord {
     pub world: Mat4d,
     /// The box its corners fill in its own space; empty for a grid with none.
     pub local_bounds: Range3d,
+    /// How far beyond its corners its material's heights reach, in the stage's units.
+    pub heights_reach: f64,
+    /// Whether its material has heights that move it, or would were it smaller: how finely it is
+    /// divided for them goes by its size.
+    pub has_heights: bool,
     /// Whether the drawing's bounds take it in.
     pub framed: bool,
     /// Whether its world transform is its mesh prim's own, which a move of that prim sets alone:
     /// false for a camera card, a background, a face, an instanced object's mesh or a skinned
     /// mesh, which a drawing of the stage places.
     pub moves_with_its_prim: bool,
+    /// Where a draw of the scene shows it.
+    pub shown: ShownWhere,
     /// Its index among the see-through meshes, for one drawn see-through.
     pub see_through: Option<usize>,
+}
+
+/// How much of its size a move may take from a mesh or give it and leave it as large.
+const AS_LARGE_WITHIN: f64 = 1e-6;
+
+/// Whether a mesh placed at `one` is as large along each of its axes as at `other`.
+fn is_as_large(one: &Mat4d, other: &Mat4d) -> bool {
+    let along = |world: &Mat4d, axis: usize| {
+        let at = |column: usize| world[(axis, column)];
+        at(0).hypot(at(1)).hypot(at(2))
+    };
+    (0..3).all(|axis| {
+        let (one, other) = (along(one, axis), along(other, axis));
+        (one - other).abs() <= AS_LARGE_WITHIN * one.max(other)
+    })
 }
 
 impl PlacedRecord {
@@ -39,7 +73,25 @@ impl PlacedRecord {
     pub(super) fn framed_bounds(&self) -> Range3d {
         self.placed_bounds()
             .filter(|_| self.framed)
-            .unwrap_or(Range3d::EMPTY)
+            .map_or(Range3d::EMPTY, |placed| self.reached_beyond(placed))
+    }
+
+    /// `placed`, its placed box, as far as its heights reach beyond it.
+    fn reached_beyond(&self, placed: Range3d) -> Range3d {
+        let reach = Vec3d::from([self.heights_reach; 3]);
+        Range3d::new(placed.min() - reach, placed.max() + reach)
+    }
+
+    /// The middle of the box nothing of it is shown outside of, and half its widths; `None` for
+    /// one shown anywhere or nowhere.
+    fn box_shown_in(&self) -> Option<[f64; 6]> {
+        let placed = self
+            .placed_bounds()
+            .filter(|_| self.shown == ShownWhere::InItsBox)
+            .map(|placed| self.reached_beyond(placed))?;
+        let [x, y, z]: [f64; 3] = placed.midpoint().into();
+        let [wide, high, deep]: [f64; 3] = placed.size().into();
+        Some([x, y, z, wide / 2.0, high / 2.0, deep / 2.0])
     }
 
     /// The middle of its placed box, which orders the see-through meshes.
@@ -50,6 +102,34 @@ impl PlacedRecord {
 }
 
 impl DrawingTextures {
+    /// Each mesh record's grid with corners, in the order they are laid out: its first corner,
+    /// where a draw of the scene shows it, and the middle and half the widths of the box it is
+    /// shown in, zeros for one shown anywhere or nowhere.
+    pub fn grids_shown(&self) -> impl Iterator<Item = (usize, ShownWhere, [f64; 6])> {
+        (self.vertices.grids.iter().zip(&self.placed_records))
+            .filter(|(grid, _)| !grid.corners.is_empty())
+            .map(|(grid, placed)| match placed.box_shown_in() {
+                Some(shown_in) => (grid.corners.start, ShownWhere::InItsBox, shown_in),
+                None if placed.shown == ShownWhere::Nowhere => {
+                    (grid.corners.start, ShownWhere::Nowhere, [0.0; 6])
+                }
+                None => (grid.corners.start, ShownWhere::Anywhere, [0.0; 6]),
+            })
+    }
+
+    /// The middle of the box of each mesh the bounds take in, in the stage's space, and half the
+    /// box's diagonal.
+    pub fn mesh_spheres(&self) -> impl Iterator<Item = [f32; 4]> {
+        (self.placed_records.iter())
+            .map(PlacedRecord::framed_bounds)
+            .filter(|placed| !placed.is_empty())
+            .map(|placed| {
+                let middle: [f64; 3] = placed.midpoint().into();
+                let [x, y, z] = middle.map(|along| along as f32);
+                [x, y, z, (placed.size().length() / 2.0) as f32]
+            })
+    }
+
     /// This drawing with each mesh `worlds` names, by its prim path, at its world transform
     /// there: its records' transforms, the bounds and the see-through middles as a drawing of
     /// the stage lays them out. `None` where a record of one of those meshes does not move
@@ -68,7 +148,8 @@ impl DrawingTextures {
             .enumerate()
         {
             if let Some(world) = worlds.get(path) {
-                if !placed.moves_with_its_prim {
+                let is_divided_as_it_was = !placed.has_heights || is_as_large(&placed.world, world);
+                if !placed.moves_with_its_prim || !is_divided_as_it_was {
                     return None;
                 }
                 placed.world = *world;
@@ -82,15 +163,23 @@ impl DrawingTextures {
                 moved.see_through.get_mut(index)?.middle = placed.middle();
             }
         }
-        // A Preview Surface's see-through meshes are copies of the drawing's, each found by its
+        // A material's see-through meshes are copies of the drawing's, each found by its
         // first corner, so they stand where the drawing's do.
         let middles: HashMap<usize, [f64; 3]> = moved
             .see_through
             .iter()
             .map(|mesh| (mesh.first_corner, mesh.middle))
             .collect();
-        for gathered in &mut moved.preview_surface_corners {
-            for mesh in &mut gathered.see_through {
+        let of_preview_surfaces = moved
+            .preview_surface_corners
+            .iter_mut()
+            .map(|surface| &mut surface.corners);
+        let of_documents = moved
+            .materialx_corners
+            .iter_mut()
+            .map(|surface| &mut surface.corners);
+        for corners in of_preview_surfaces.chain(of_documents) {
+            for mesh in &mut corners.see_through {
                 mesh.middle = *middles.get(&mesh.first_corner)?;
             }
         }

@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION;
 
 /// What `graph`'s `comp` argument says.
-pub const GRAPH_COMP_ARGUMENT_DESCRIPTION: &str = "The comp whose own level to export, by the asset UUID `list_comps` answers, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name.";
+pub const GRAPH_COMP_ARGUMENT_DESCRIPTION: &str = "The comp whose own level to export, by the asset UUID `list_comps` answers, or as `<project id>/<comp UUID>` when two open copies of a project hold it, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name.";
 
 /// `describe_runtime`'s params: none.
 #[derive(Debug, Default, Deserialize, JsonSchema)]

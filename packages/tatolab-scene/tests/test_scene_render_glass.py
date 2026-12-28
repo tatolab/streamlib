@@ -18,15 +18,15 @@ import numpy
 import pytest
 
 from tatolab.scene.preview_surface_materialx import generated_preview_surface_shader
+from tatolab.scene.scene_render_environment import SPECULAR_BINDING
 from tatolab.scene.scene_render_glass import (
     BEHIND_THE_GLASS_BINDING,
     GLASS_SLANG,
     MOST_COPIES_BEHIND_THE_GLASS,
     copies_before,
-    is_glass,
 )
 from tatolab.scene.scene_render_materialx import BINDINGS
-from tatolab.scene.scene_render_preview_surfaces import preview_surface_fragment
+from tatolab.scene.scene_render_surface_shaders import preview_surface_fragment
 
 TINTED = (("diffuseColor", "rgb", True),)
 IOR = 1.5
@@ -68,6 +68,26 @@ int main() {
 }
 """
 
+KEPT_HARNESS = """
+THE_FUNCTION
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int at = 0; at < THE_COUNT; at++) {
+        // As `CROSSING_HARNESS` reads it, kept in by the far side once.
+        float4 one = cases[at];
+        float3 n = float3(0.0, 0.0, 1.0);
+        float3 inside, out_of, let_out_at;
+        float crossed = across_the_glass(n, float3(sin(one.x), 0.0, cos(one.x)), one.y, one.z, THE_IOR, inside, out_of);
+        float3 met_at = float3(0.0, 0.0, 0.0);
+        float3 way = let_out_of_the_near_side(met_at, n, inside * crossed, reflect(inside, -out_of), crossed, one.y,
+                                              one.z, THE_IOR, let_out_at);
+        results[2 * at] = float4(way, 0.0);
+        results[2 * at + 1] = float4(let_out_at, 0.0);
+    }
+}
+"""
 
 MEETING_HARNESS = """
 // An eye at the origin looking along z over a floor 1 below it, in a picture 1080 pixels high, with
@@ -79,7 +99,7 @@ float depth_behind_the_glass(float2 uv) {
     return below > 0.02 ? 1.0 / below : 0.0;
 }
 float video_behind_the_glass(float2 uv) { return 0.0; }
-float3 light_behind_the_glass(float2 uv, float3 way) { return float3(uv, 1.0); }
+float3 light_behind_the_glass(float2 uv, float3 way, float apart, float depth) { return float3(uv, 1.0); }
 float3 dome_through_the_glass(float3 way) { return float3(0.0, 0.0, 0.0); }
 THE_FUNCTION
 RWStructuredBuffer<float4> cases;
@@ -90,6 +110,74 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         // The way of a ray leaving the glass 2 in front of the eye.
         results[2 * at] = float4(light_met_behind_the_glass(float3(0.0, 0.0, 2.0), normalize(cases[at].xyz), THE_NEAR_SIDE), 0.0);
         results[2 * at + 1] = float4(0.0, 0.0, 0.0, 0.0);
+    }
+}
+"""
+
+SHELL_HARNESS = """
+// A ball 2 across, 3 in front of an eye at the origin looking along z, red to the light passing its
+// far side, a stripe of which, right of the middle, lets no light through.
+struct VertexToFragment { float3 world_position; float3 world_normal; float camera_depth; };
+static float glass_curvature = 1.0;
+float3 towards_the_eye(VertexToFragment fragment) { return normalize(-fragment.world_position); }
+float3 on_the_picture(float3 at) { return at; }
+float glass_thickness(VertexToFragment fragment) { return THE_THICKNESS; }
+float depth_behind_the_glass(float2 uv) { return 9.0; }
+float3 light_behind_the_glass(float2 uv, float3 way, float apart, float depth) { return float3(0.8, 0.8, 0.8); }
+float3 light_met_behind_the_glass(float3 at, float3 way, float depth) { return float3(0.0, 0.0, 0.0); }
+float3 dome_through_the_glass(float3 way) { return float3(0.0, 0.0, 0.0); }
+float clear_fresnel(float cosine, float ior) { return 0.0; }
+float3 let_out_of_the_near_side(float3 a, float3 b, float3 c, float3 d, float e, float f, float g, float h, out float3 at) { at = a; return a; }
+float4 far_side_of_the_glass(float3 at, float crossed, float thickness, out float found) {
+    found = abs(length(at - float3(0.0, 0.0, 3.0)) - 1.0) < 1e-3 && at.z > 3.0 ? 1.0 : 0.0;
+    return at.x > 0.0 ? float4(0.1, 0.2, 0.3, 1.0) * found : float4(0.0, 0.0, 0.0, 0.0);
+}
+THE_FUNCTION
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int at = 0; at < THE_COUNT; at++) {
+        VertexToFragment fragment;
+        fragment.world_normal = normalize(cases[at].xyz);
+        fragment.world_position = float3(0.0, 0.0, 3.0) + fragment.world_normal;
+        fragment.camera_depth = fragment.world_position.z;
+        results[2 * at] = float4(light_through_the_glass(fragment, 1.0, float3(1.0, 0.5, 0.25)), 0.0);
+        results[2 * at + 1] = float4(0.0, 0.0, 0.0, 0.0);
+    }
+}
+"""
+
+SCATTERING_HARNESS = """
+// A picture of a wall 4 in front of the eye, a bright video filling its right half, and a dome each
+// of whose levels sends its own number.
+struct Eye { float4 clip_column_0; float4 clip_column_1; uint flags; float near; };
+static const Eye view = { float4(1.0, 0.0, 0.0, 0.0), float4(0.0, 1.0, 0.0, 0.0), 0u, 0.1 };
+static const uint FLAG_ORTHOGRAPHIC = 1u;
+struct Picture {
+    void GetDimensions(out uint width, out uint height) { width = 1920u; height = 1080u; }
+    float4 SampleLevel(float2 uv, float level) { return uv.x > 0.5 ? float4(9.0, 9.0, 9.0, 1.0) : float4(0.25, 0.25, 0.25, 1.0); }
+};
+struct Dome { float4 SampleLevel(float3 way, float level) { return float4(level, level, level, 1.0); } };
+static const Picture THE_PICTURE = {};
+static const Dome THE_DOME = {};
+float dome_radiance() { return 1.0; }
+float3 light_from_all_around() { return float3(0.0, 0.0, 0.0); }
+float depth_behind_the_glass(float2 uv) { return 4.0; }
+float video_behind_the_glass(float2 uv) { return uv.x > 0.5 ? 1.0 : 0.0; }
+static float glass_roughness;
+static float glass_scatter;
+static float glass_turn = 0.0;
+THE_FUNCTION
+RWStructuredBuffer<float4> cases;
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    for (int at = 0; at < THE_COUNT; at++) {
+        glass_roughness = cases[at].y;
+        glass_scatter = cases[at].z;
+        results[2 * at] = light_scattered_from(float2(cases[at].x, 0.5), 2.0, 2.0);
+        results[2 * at + 1] = float4(dome_through_the_glass(float3(0.0, 0.0, 1.0)), 0.0);
     }
 }
 """
@@ -136,8 +224,10 @@ def crossings(cases: "list[tuple[float, float, float]]", scratch: Path) -> "list
 def test_the_glass_fragment_compiles_tinted_by_the_surface_s_base_color(shape, tmp_path: Path):
     fragment = preview_surface_fragment(generated_preview_surface_shader(shape, True), BINDINGS, True)
 
-    base_color = "diffuseColor_texture_rgb_cm_out" if shape else "usd_preview_surface_diffuseColor"
-    assert f"saturate(preview_surface_out.transparency), {base_color}, usd_preview_surface_ior);" in fragment
+    base_color = "diffuseColor_biased_out" if shape else "usd_preview_surface_diffuseColor"
+    ior, roughness = "usd_preview_surface_ior", "usd_preview_surface_roughness"
+    drawn = f"saturate(preview_surface_out.transparency), {base_color} * surface_tint, float3(1.0, 1.0, 1.0), {ior}, {roughness}, {ior});"
+    assert drawn in fragment
     slangc = shutil.which("slangc")
     if slangc is None:
         pytest.skip("slangc is not on PATH to compile the fragment with")
@@ -172,17 +262,40 @@ def test_a_ray_crosses_a_flat_pane_to_its_far_side_and_leaves_the_way_it_came(tm
         assert IOR * inside[0] == pytest.approx(-math.sin(angle), abs=1e-5), "bent by Snell's law, and back again"
 
 
+def test_light_the_far_side_keeps_in_bends_as_the_near_side_lets_it_out(tmp_path: Path):
+    diameter, thickness = 0.8, 0.1
+    angles = [0.1, 0.5, 1.2]
+    cases = [(angle, diameter, 2.0 / diameter) for angle in angles] + [(angle, thickness, 0.0) for angle in angles]
+    functions = the_function("float across_the_glass(") + the_function("float3 let_out_of_the_near_side(")
+    harness = KEPT_HARNESS.replace("THE_FUNCTION", functions).replace("THE_IOR", str(IOR))
+
+    results = evaluated(harness, cases, tmp_path)[:, :, :3]
+
+    for angle, (way, let_out_at) in zip(angles, results[:3]):
+        center = numpy.array([0.0, 0.0, -diameter / 2.0])
+        assert numpy.linalg.norm(let_out_at - center) == pytest.approx(diameter / 2.0, abs=1e-5), "on the ball"
+        # Each side turns it by the angle it comes in at less that inside, and the far side turns it back.
+        turned = math.pi + 2.0 * angle - 4.0 * math.asin(math.sin(angle) / IOR)
+        assert way @ (-math.sin(angle), 0.0, -math.cos(angle)) == pytest.approx(math.cos(turned), abs=1e-5)
+    for angle, (way, let_out_at) in zip(angles, results[3:]):
+        assert let_out_at[2] == pytest.approx(0.0, abs=1e-6), "at the near side"
+        assert way == pytest.approx((-math.sin(angle), 0.0, math.cos(angle)), abs=1e-5), "as a mirror sends it"
+
+
+MET_BEHIND_THE_GLASS = the_function("float where_it_goes_behind(") + the_function("float3 light_met_behind_the_glass(")
+
+
 @pytest.mark.parametrize("post", [-1.0, 0.4])
 def test_a_ray_leaving_the_glass_shows_the_floor_where_it_meets_it_past_what_it_goes_behind(post: float, tmp_path: Path):
     ways = [(across, -down, 1.0) for across in (-0.5, -0.3, 0.2) for down in numpy.linspace(0.2, 0.9, 40)]
-    harness = MEETING_HARNESS.replace("THE_FUNCTION", the_function("float3 light_met_behind_the_glass(")).replace("THE_POST", str(post))
+    harness = MEETING_HARNESS.replace("THE_FUNCTION", MET_BEHIND_THE_GLASS).replace("THE_POST", str(post))
     harness = harness.replace("THE_NEAR_SIDE", "2.0")
 
     results = evaluated(harness, ways, tmp_path)[:, 0]
 
     for (across, up, _along), (u, v, lit, _rest) in zip(ways, results):
         depth = 2.0 - 1.0 / up
-        expected = across * (depth - 2.0) / depth * 0.5 + 0.5
+        expected = across_where_it_meets_the_floor((across, up, _along))
         if abs(expected - post) < 0.03:
             continue
         assert lit == 1.0, "met the picture, not the dome"
@@ -190,26 +303,41 @@ def test_a_ray_leaving_the_glass_shows_the_floor_where_it_meets_it_past_what_it_
         assert v == pytest.approx(1.0 / depth * 0.5 + 0.5, abs=4e-3)
 
 
+def across_where_it_meets_the_floor(way: "tuple[float, float, float]") -> float:
+    """How far across the picture of `MEETING_HARNESS` a ray leaving the glass `way` meets the floor."""
+    depth = 2.0 - 1.0 / way[1]
+    return way[0] * (depth - 2.0) / depth * 0.5 + 0.5
+
+
+def test_a_ray_that_meets_the_floor_behind_something_nearer_shows_the_floor_beside_it(tmp_path: Path):
+    # The post hides where each ray meets the floor, and the ray goes on below it past the post.
+    post = 0.4
+    ways = [(across, -down, 1.0) for across in (-0.6, -0.5, -0.4) for down in numpy.linspace(0.2, 1.2, 60)]
+    hidden = [way for way in ways if abs(across_where_it_meets_the_floor(way) - post) < 0.018]
+    assert hidden, "some of the rays meet the floor behind the post"
+    harness = MEETING_HARNESS.replace("THE_FUNCTION", MET_BEHIND_THE_GLASS).replace("THE_POST", str(post))
+
+    results = evaluated(harness.replace("THE_NEAR_SIDE", "2.0"), hidden, tmp_path)[:, 0]
+
+    for way, (u, v, lit, _rest) in zip(hidden, results):
+        met = 1.0 / (2.0 - 1.0 / way[1]) * 0.5 + 0.5
+        assert lit == 1.0, "met the picture, not the dome"
+        assert u == pytest.approx(post - 0.02, abs=4e-3), "just past the post's edge"
+        assert v == pytest.approx(met, abs=0.1), "about as far down the floor"
+
+
 @pytest.mark.parametrize("near_side, sunk_in", [(0.9, True), (1.5, False)])
 def test_glass_sunk_into_a_thing_shows_it_where_the_ray_starts_and_not_a_thing_before_the_glass(
     near_side: float, sunk_in: bool, tmp_path: Path
 ):
     # The post, 1 from the eye, stands across the middle of the picture, where the ray starts.
-    harness = MEETING_HARNESS.replace("THE_FUNCTION", the_function("float3 light_met_behind_the_glass("))
+    harness = MEETING_HARNESS.replace("THE_FUNCTION", MET_BEHIND_THE_GLASS)
     harness = harness.replace("THE_POST", "0.5").replace("THE_NEAR_SIDE", str(near_side))
 
     ((u, v, lit, _rest), _unused), = evaluated(harness, [(-0.5, -0.5, 1.0)], tmp_path)
 
     assert lit == 1.0
     assert ((u, v) == pytest.approx((0.5, 0.5), abs=1e-6)) == sunk_in
-
-
-def test_a_surface_whose_opacity_a_texture_feeds_is_a_coverage_and_not_glass():
-    coverage = (("opacity", "a", False),)
-
-    assert is_glass(()) and is_glass(TINTED)
-    assert not is_glass(coverage)
-    assert BEHIND_THE_GLASS_BINDING not in preview_surface_fragment(generated_preview_surface_shader(coverage, True), BINDINGS)
 
 
 def test_the_light_behind_the_glass_is_copied_at_most_so_often_evenly_between_its_draws():
@@ -221,3 +349,27 @@ def test_the_light_behind_the_glass_is_copied_at_most_so_often_evenly_between_it
     assert copies_before([True] * 6) == [True] * 6, "a ball in front of another shows it"
     assert copies_before([True] * 6, 4) == [True, False, True, True, False, True], "no copy is left over"
     assert copies_before([True] * 3, 1) == [True, False, False]
+
+
+@pytest.mark.parametrize("thickness, behind", [(2.0, (0.8, 0.4, 0.2)), (0.0, (0.8, 0.8, 0.8))])
+def test_a_shell_shows_its_far_side_straight_behind_and_is_tinted_by_it_once_more(thickness: float, behind, tmp_path: Path):
+    functions = the_function("float across_the_glass(") + the_function("float3 light_through_the_glass(")
+    harness = SHELL_HARNESS.replace("THE_FUNCTION", functions).replace("THE_THICKNESS", str(thickness))
+
+    left, right = evaluated(harness, [(-0.3, 0.1, -1.0), (0.4, 0.1, -1.0)], tmp_path)[:, 0, :3]
+
+    assert left == pytest.approx(behind, abs=1e-5), "a sheet has no far side"
+    if thickness > 0.0:
+        assert right == pytest.approx((0.1, 0.2, 0.3), abs=1e-5), "its stripe hides what is behind it"
+
+
+def test_rough_glass_beside_a_video_scatters_none_of_it_and_glass_that_scatters_nothing_keeps_the_dome_sharp(tmp_path: Path):
+    functions = the_function("float3 dome_through_the_glass(") + the_function("float4 light_scattered_from(")
+    harness = SCATTERING_HARNESS.replace("THE_FUNCTION", functions)
+    harness = harness.replace("THE_PICTURE", BEHIND_THE_GLASS_BINDING).replace("THE_DOME", SPECULAR_BINDING)
+
+    rough, unscattered = evaluated(harness, [(0.49, 0.5, 0.35), (0.49, 0.5, 0.0)], tmp_path)
+
+    assert rough[0, :3] == pytest.approx((0.25, 0.25, 0.25), abs=1e-5), "the wall's light alone"
+    assert rough[1, 0] > 1.0, "a rough surface blurs the dome"
+    assert unscattered[1, 0] == 0.0, "one of index 1 bends nothing, however rough"

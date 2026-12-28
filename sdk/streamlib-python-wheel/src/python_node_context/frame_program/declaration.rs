@@ -301,6 +301,8 @@ fn draw_counts_named_by(draw: &Bound<'_, PyAny>) -> PyResult<FrameProgramDrawCou
         vertex_offset: draw.get_item("vertex_offset")?.extract()?,
         instance_count: count("instance_count")?,
         first_instance: count("first_instance")?,
+        first_range: count("first_range")?,
+        range_count: count("range_count")?,
     })
 }
 
@@ -635,6 +637,9 @@ impl PythonFrameProgramDeclaration {
         enabled_by = None,
         draw_counts = None,
         viewport_scissor = None,
+        index_ranges = None,
+        range_count = None,
+        first_range = 0,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -666,6 +671,9 @@ impl PythonFrameProgramDeclaration {
         enabled_by: Option<&str>,
         draw_counts: Option<&Bound<'_, PythonFrameProgramValue>>,
         viewport_scissor: Option<&Bound<'_, PythonFrameProgramValue>>,
+        index_ranges: Option<&Bound<'_, PyAny>>,
+        range_count: Option<u32>,
+        first_range: u32,
     ) -> PyResult<()> {
         let _running = self.a_builder_runs(PassKind::Draw)?;
         let mut taken = TakenByThePass::of_the_pass(self.list.get().passes_recorded());
@@ -749,6 +757,9 @@ impl PythonFrameProgramDeclaration {
         arguments.set_item("index_count", index_count)?;
         arguments.set_item("first_index", first_index)?;
         arguments.set_item("vertex_offset", vertex_offset)?;
+        arguments.set_item("index_ranges", index_ranges)?;
+        arguments.set_item("range_count", range_count)?;
+        arguments.set_item("first_range", first_range)?;
         arguments.set_item("depth_target", depth_target)?;
         arguments.set_item("keep", keep)?;
         arguments.set_item("color_target_mip_levels", color_target_mip_levels)?;

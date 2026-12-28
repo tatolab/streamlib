@@ -7,7 +7,17 @@ passes after it keep the set's light apart from the video."""
 
 from __future__ import annotations
 
-from .scene_render_frame_passes import HDR_BRIGHTEST
+import re
+
+from .scene_render_frame_passes import (
+    HDR_BRIGHTEST,
+    HDR_COLOR_FORMAT,
+    SHOWN_AS_IT_ARRIVES_FORMAT,
+    VIDEO_LIGHT_FORMAT,
+)
+
+#: The formats of the targets `COLOR_PASS_OUTPUTS_SLANG` writes.
+COLOR_PASS_OUTPUT_FORMATS = [HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT, VIDEO_LIGHT_FORMAT]
 
 #: The color pass's outputs and the functions its fragment stage returns them through.
 COLOR_PASS_OUTPUTS_SLANG = f"""
@@ -45,5 +55,27 @@ Drawn drawn_as_it_arrives(float3 video, float coverage) {{
     result.shown_as_it_arrives = float4(coverage, 0.0, 0.0, coverage);
     result.video = float4(light, coverage);
     return result;
+}}
+"""
+
+#: The entry point with the attribute naming its stage: a function another entry point calls must not
+#: keep it, or Slang takes it for a second entry point and reads a layout its inputs do not have.
+_ENTRY_POINT_DRAWING_LIGHT = re.compile(
+    r"(?:\[shader\(\"fragment\"\)\]\s*)?float4 main\(VertexToFragment fragment\) : SV_Target0?\b"
+)
+
+
+def laid_over_the_video(source: str) -> str:
+    """`source`, a fragment stage returning the light of a see-through surface, premultiplied by its
+    coverage in alpha, laid over the camera cards behind it as over the set: it hides as much of
+    their video as of the light."""
+    light_only, entries = _ENTRY_POINT_DRAWING_LIGHT.subn("float4 light_drawn(VertexToFragment fragment)", source)
+    if entries != 1:
+        raise ValueError("the fragment stage has no one entry point returning the light it draws")
+    return f"""{light_only}
+{COLOR_PASS_OUTPUTS_SLANG}
+Drawn main(VertexToFragment fragment) {{
+    float4 seen = light_drawn(fragment);
+    return drawn_over(seen.rgb, seen.a);
 }}
 """

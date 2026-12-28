@@ -6,7 +6,9 @@
 
 use super::tests::{a_drawing_with_blend_shapes, a_material, a_read_of, a_triangle, texel};
 use super::*;
-use crate::scene_drawing::{DrawnCard, OpacityMode};
+use crate::scene_drawing::{
+    DrawnCard, GltfPbrInputs, GltfTransmission, MaterialShading, OpacityMode, TextureChannel,
+};
 
 /// The lenses, a cut-out leaf, a textured veil and the frame, in that order on the stage.
 fn glasses() -> SceneDrawing {
@@ -236,6 +238,47 @@ fn a_drawing_whose_see_through_mesh_turns_opaque_keeps_the_deformations_laid_out
     );
 }
 
+/// Fail-without-fix: the deformations of the meshes drawn before are kept, and the other mesh's
+/// record names texels that hold none of its own.
+#[test]
+fn a_drawing_of_other_deformed_meshes_lays_the_deformations_out_again() {
+    let mut drawing = glasses_with_blend_shapes();
+    let before = DrawingTextures::of(&drawing, EarlierLayout::default());
+    drawing.meshes[1].blend_shapes = drawing.meshes[0].blend_shapes.clone();
+
+    let after = DrawingTextures::of(
+        &drawing,
+        EarlierLayout {
+            deformations: Some(before.deformations.clone()),
+            ..EarlierLayout::default()
+        },
+    );
+
+    assert!(!Arc::ptr_eq(&before.deformations, &after.deformations));
+}
+
+#[test]
+fn the_parts_of_a_mesh_share_its_deformations() {
+    let whole = glasses_with_blend_shapes();
+    let mut in_parts = whole.clone();
+    let part = DrawnMesh {
+        part: 1,
+        ..in_parts.meshes[0].clone()
+    };
+    in_parts.meshes.insert(1, part);
+
+    let whole = DrawingTextures::of(&whole, EarlierLayout::default());
+    let in_parts = DrawingTextures::of(&in_parts, EarlierLayout::default());
+
+    assert_eq!(in_parts.deformations.texture, whole.deformations.texture);
+    let blend_shapes_at = |drawn: usize| texel(&in_parts.records, drawn * TEXELS_PER_MESH + 9)[0];
+    let lenses: Vec<_> = (0..in_parts.mesh_paths.len())
+        .filter(|&drawn| in_parts.mesh_paths[drawn] == "/World/Lenses")
+        .map(blend_shapes_at)
+        .collect();
+    assert_eq!(lenses, [0.0, 0.0]);
+}
+
 /// Where in a corner's floats the index of its mesh's record is, after its position.
 const RECORD_OFFSET: usize = 3;
 
@@ -347,4 +390,53 @@ fn a_material_record_says_whether_its_opacity_fades_all_of_its_light() {
     let record = |material: usize| textures.first_material_texel + material * TEXELS_PER_MATERIAL;
     assert_eq!(texel(&textures.records, record(0))[1], 1.0, "presence");
     assert_eq!(texel(&textures.records, record(1))[1], 0.0, "transparent");
+}
+
+#[test]
+fn a_material_record_says_whether_a_clear_coat_lies_over_the_surface_and_how_rough_it_is() {
+    let mut drawing = glasses();
+    drawing.materials[0].specular.clearcoat = MaterialInput::Value(0.5);
+    drawing.materials[0].specular.clearcoat_roughness = MaterialInput::Value(0.125);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let record = |material: usize| textures.first_material_texel + material * TEXELS_PER_MATERIAL;
+    assert_eq!(texel(&textures.records, record(0))[2..], [1.0, 0.125]);
+    assert_eq!(texel(&textures.records, record(1))[2], 0.0, "no coat");
+}
+
+#[test]
+fn a_material_record_of_glass_holds_the_alpha_that_cuts_it_away_apart_from_its_opacity() {
+    let mut drawing = glasses();
+    let glass = |alpha_cutoff: f32| {
+        MaterialShading::GltfPbrInMaterialX(Box::new(GltfPbrInputs {
+            transmitting: Some(GltfTransmission {
+                alpha: MaterialInput::Texture(a_read_of(0, TextureChannel::A)),
+                alpha_cutoff,
+                thickness: 0.0,
+            }),
+            specular: MaterialInput::Value(1.0),
+            specular_color: MaterialInput::Value([1.0; 3]),
+            sheen_color: MaterialInput::Value([0.0; 3]),
+            sheen_roughness: MaterialInput::Value(0.0),
+            clearcoat_normal: None,
+        }))
+    };
+    drawing.materials[0].shading = glass(0.5);
+    drawing.materials[3].shading = glass(0.0);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let record = |material: usize| textures.first_material_texel + material * TEXELS_PER_MATERIAL;
+    let alpha = |material: usize| record(material) + 1 + 7 * TEXELS_PER_MATERIAL_INPUT;
+
+    assert_eq!(texel(&textures.records, record(0))[..2], [0.0, -0.5]);
+    assert_eq!(
+        texel(&textures.records, alpha(0))[3],
+        1.0,
+        "read from an image"
+    );
+    assert_eq!(texel(&textures.records, alpha(0) + 4)[0], 4.0, "its alpha");
+    assert_eq!(
+        texel(&textures.records, record(3))[1],
+        0.0,
+        "blended, not cut"
+    );
+    assert_eq!(texel(&textures.records, alpha(3)), [1.0, 1.0, 1.0, 0.0]);
 }

@@ -39,6 +39,7 @@ from tatolab.sdk import (
 )
 
 from .each_inference_recorded import RECORD_EACH_INFERENCE_DESCRIPTION, each_inference_recorded
+from .gpu_a_model_runs_on import gpu_a_model_runs_on
 from .background_seen import BackgroundSeen
 from .body_part_values import (
     BODY_PARTS_MODEL_INPUT_SIDE,
@@ -67,12 +68,7 @@ def loaded_body_parts_segmenter() -> TfliteGraphInTorch:
 
     from .tflite_graph_in_torch import TfliteGraphInTorch
 
-    device = torch.accelerator.current_accelerator(check_available=True)
-    if device is None:
-        raise RuntimeError(
-            "torch sees no usable GPU, and Segment body parts reads the frame where the engine "
-            "left it, on the GPU"
-        )
+    device = gpu_a_model_runs_on("Segment body parts")
     segmenter = TfliteGraphInTorch(
         mediapipe_model_file(BODY_PARTS_SEGMENTER_MODEL), device, torch.float32
     ).eval()

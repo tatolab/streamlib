@@ -35,6 +35,7 @@ use streamlib_vulkan_video::{
 use crate::VideoCodecNodeIdentity;
 use crate::encode_session_the_gpu_outlasted::EncodeSessionTheGpuOutlasted;
 use crate::encoded_video_publication::EncodedFramesCollected;
+use crate::frame_size_the_encoder_was_refused::FrameSizeTheEncoderWasRefused;
 use crate::image_frame_on_the_video_port::{
     ImageFrameReadByTheEncoder, ImageFrameStatedByItsMessage,
 };
@@ -193,6 +194,7 @@ pub struct VideoEncodeOnADevice {
     imported_textures: TexturesImportedOntoTheEncodeDevice,
     minted_session: Option<VideoEncodeSessionMintedFromAFrame>,
     session_mint_gate: VideoCodecRetryGate,
+    frame_size_refused_for_good: FrameSizeTheEncoderWasRefused,
     next_frame_must_be_a_sync_point: bool,
     /// Set when a session is minted and cleared once a frame's outcome
     /// reports it, so a mint whose first frame failed is still reported.
@@ -226,6 +228,7 @@ impl VideoEncodeOnADevice {
             imported_textures: TexturesImportedOntoTheEncodeDevice::default(),
             minted_session: None,
             session_mint_gate: VideoCodecRetryGate::default(),
+            frame_size_refused_for_good: FrameSizeTheEncoderWasRefused::default(),
             next_frame_must_be_a_sync_point: false,
             session_minted_and_not_yet_reported: false,
             frames_not_checked_out: 0,
@@ -331,6 +334,8 @@ impl VideoEncodeOnADevice {
         as_a_sync_point: bool,
     ) -> Result<VideoFrameEncodeOutcome, String> {
         let node_type_name = self.node.node_type_name;
+        self.frame_size_refused_for_good
+            .refuse_a_frame_of_the_size_refused(frame.width, frame.height)?;
         if self.minted_session.is_none()
             && !self.session_mint_gate.a_try_may_be_made_at(Instant::now())
         {
@@ -764,8 +769,11 @@ impl VideoEncodeOnADevice {
                     ));
                 }
                 Err(VideoCodecRefusal::ForGood(mint_failure)) => {
-                    self.session_mint_gate.failed_for_good();
-                    return Err(format!("{mint_failure}; every later frame is discarded"));
+                    return Err(self.frame_size_refused_for_good.record_the_size_refused(
+                        frame.width,
+                        frame.height,
+                        &mint_failure,
+                    ));
                 }
             }
         }

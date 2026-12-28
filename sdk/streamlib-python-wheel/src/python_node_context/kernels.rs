@@ -17,8 +17,8 @@ use super::geometry_buffer::PythonGeometryBuffer;
 use super::gpu_surface_handle::PythonGpuSurfaceHandle;
 use super::graphics_draws::GraphicsDrawCall;
 use super::kernel_wire_encoding::{
-    WireBindingsOf, encode_lowercase_hex, require_declared_push_constant_size,
-    supplied_kernel_bindings_to_wire,
+    WireBindingsOf, elements_of_an_array_binding, encode_lowercase_hex,
+    require_declared_push_constant_size, supplied_kernel_bindings_to_wire,
 };
 
 /// One binding of a registered kernel as reflection found it: the shaders'
@@ -156,7 +156,7 @@ impl PythonComputeKernel {
         self.refuse_if_released()?;
         let (wire_bindings, push_constants_hex) =
             self.validated_wire_dispatch(python, bindings, push_constants)?;
-        order_tensor_device_writes_ahead_of_the_kernel(python, &bound_surface_handles(bindings))?;
+        order_tensor_device_writes_ahead_of_the_kernel(python, &bound_surface_handles(bindings)?)?;
         let dispatch = crate::python_helper_process_pixel_exchange::dispatch_pass_wire_entry(
             python,
             &self.kernel_id,
@@ -277,6 +277,9 @@ impl PythonGraphicsKernel {
         keep = None,
         color_target_mip_levels = None,
         color_target_array_layers = None,
+        index_ranges = None,
+        range_count = None,
+        first_range = 0,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -303,6 +306,9 @@ impl PythonGraphicsKernel {
         keep: Option<&Bound<'_, PyAny>>,
         color_target_mip_levels: Option<Vec<u32>>,
         color_target_array_layers: Option<Vec<u32>>,
+        index_ranges: Option<PyRef<'_, PythonGeometryBuffer>>,
+        range_count: Option<u32>,
+        first_range: u32,
     ) -> PyResult<()> {
         let call = GraphicsDrawCall {
             bindings,
@@ -319,13 +325,16 @@ impl PythonGraphicsKernel {
             index_count,
             first_index,
             vertex_offset,
+            index_ranges,
+            range_count,
+            first_range,
             depth_target,
             keep,
             color_target_mip_levels,
             color_target_array_layers,
         };
         let wire_entry = self.validated_wire_draw(python, &call)?;
-        order_tensor_device_writes_ahead_of_the_kernel(python, &bound_surface_handles(bindings))?;
+        order_tensor_device_writes_ahead_of_the_kernel(python, &bound_surface_handles(bindings)?)?;
         // A lone draw hands no times on; the next list hands on these.
         self.helper_process_exchange_client
             .run_one_pass(python, &wire_entry)
@@ -428,16 +437,25 @@ impl PythonAccelerationStructureHandle {
     }
 }
 
-/// The surface handles a binding dict binds; an id string or an acceleration
-/// structure is not one.
+/// The surface handles a binding dict binds, each element of an array of them
+/// included; an id string or an acceleration structure is not one.
 pub(super) fn bound_surface_handles(
     bindings: &Bound<'_, PyDict>,
-) -> Vec<Py<PythonGpuSurfaceHandle>> {
-    bindings
-        .values()
-        .iter()
-        .filter_map(|bound_to| bound_to.extract::<Py<PythonGpuSurfaceHandle>>().ok())
-        .collect()
+) -> PyResult<Vec<Py<PythonGpuSurfaceHandle>>> {
+    let mut handles = Vec::new();
+    for (name, bound_to) in bindings.iter() {
+        let name: String = name.extract()?;
+        let bound = match elements_of_an_array_binding(&name, &bound_to)? {
+            Some(elements) => elements.into_iter().map(|(_, element)| element).collect(),
+            None => vec![bound_to],
+        };
+        handles.extend(
+            bound
+                .iter()
+                .filter_map(|resource| resource.extract::<Py<PythonGpuSurfaceHandle>>().ok()),
+        );
+    }
+    Ok(handles)
 }
 
 /// Order every CUDA or torch-MPS write taken through these handles' tensors

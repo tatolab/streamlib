@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled, the_room
+from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled, matte_kernel, the_room
 from tatolab.scene import SceneState, scene_render_own_shader
 from tatolab.scene.scene_render_occlusion import (
     AMBIENT_OCCLUSION_BINDING,
@@ -91,7 +91,7 @@ def test_the_project_s_shader_finds_the_occlusion_once_its_kernel_is_built(tmp_p
     assert len(project.built_in.draws) == 1
     smoothed = kernel_labeled(project.ctx, "scene-render-occlusion-smoothing").draws[-1]
     assert smoothed["bindings"]["occlusion_scanned"] is draw["color_targets"][0]
-    color = project.ctx.gpu_full_access.kernels[0].draws[-1]
+    color = matte_kernel(project.ctx).draws[-1]
     assert color["bindings"][AMBIENT_OCCLUSION_BINDING] is smoothed["color_targets"][0]
     assert request.arguments["color_attachment_formats"] == [OCCLUSION_FORMAT]
     assert project.said == []

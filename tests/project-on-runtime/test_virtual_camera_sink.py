@@ -18,7 +18,6 @@ frame's extent carrying the frame's own stamp. That is the whole contract, so
 the test speaks it directly.
 """
 
-import fcntl
 import mmap
 import os
 import shutil
@@ -30,6 +29,8 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
+
+fcntl = pytest.importorskip("fcntl", reason="the reader side is V4L2, which Windows has not")
 
 from conftest import ProjectRunWithNoVulkanDriverOutcome, TatolabdUnderTest
 from runtime_process_under_test import RuntimeProcessUnderTest

@@ -3,25 +3,38 @@
 
 //! The protocol between a `BrowserSource` node and the machine's browser host.
 //!
-//! Each node opens one Unix socket connection to the host per tab. Every
-//! message is a little-endian `u32` byte length, then that many bytes of one
-//! msgpack-encoded message. A descriptor a message carries rides as
-//! `SCM_RIGHTS` on the write that sends the message's first byte. The node's
-//! first message is [`TabProtocolMessageFromNode::OpenTab`]; a host that speaks
+//! Each node opens one connection to the host per tab, over a Unix socket or a
+//! Windows named pipe. Every message is a little-endian `u32` byte length, then
+//! that many bytes of one msgpack-encoded message. A descriptor a message
+//! carries over a Unix socket rides as `SCM_RIGHTS` on the write that sends the
+//! message's first byte; a named pipe carries none, so the host opens a handle
+//! in the node's process and the message names its value there. The node's first
+//! message is [`TabProtocolMessageFromNode::OpenTab`]; a host that speaks
 //! another [`TAB_PROTOCOL_VERSION`] refuses it by name.
 
 mod browser_host_tab_frame_slots;
+mod d3d11_texture_opened_in_the_node;
 #[cfg(target_os = "macos")]
 mod painted_iosurface_mach_channel;
+mod shared_memory_of_the_frame_slots;
+mod tab_connection;
 mod tab_protocol_socket;
 
 pub use browser_host_tab_frame_slots::{
     BrowserHostTabFrameSlots, FRAME_SLOT_BYTES_PER_PIXEL, frame_slot_byte_size,
 };
+pub use d3d11_texture_opened_in_the_node::D3D11TextureOpenedInTheNode;
 #[cfg(target_os = "macos")]
 pub use painted_iosurface_mach_channel::{
     PaintedIOSurfaceReceiverOfTheNode, PaintedIOSurfaceSenderOfTheBrowserHost,
     RetainedPaintedIOSurface,
+};
+pub use shared_memory_of_the_frame_slots::SharedMemoryHandedOver;
+#[cfg(any(test, feature = "test-support"))]
+pub use tab_connection::a_pair_of_tab_connections;
+pub use tab_connection::{
+    DescriptorAMessageBrought, DescriptorLentToAMessage, TabConnection, TabConnectionListener,
+    connect_to_the_browser_host,
 };
 pub use tab_protocol_socket::{
     MOST_TAB_PROTOCOL_MESSAGE_BYTES, TabProtocolMessageReader, TabProtocolMessageWriter,
@@ -33,7 +46,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// The protocol version this build speaks; a peer speaking another is refused.
-pub const TAB_PROTOCOL_VERSION: u32 = 6;
+pub const TAB_PROTOCOL_VERSION: u32 = 7;
 
 /// The shared service name a node leases the browser host by.
 pub const BROWSER_HOST_SHARED_NATIVE_SERVICE_NAME: &str = "browser-host";
@@ -87,8 +100,8 @@ pub struct BrowserHostTabRequest {
     /// How many painted frames the host may hand the node before it is
     /// given one back.
     pub frame_slot_count: u32,
-    /// Paint into GPU textures handed over as DMA-BUFs on Linux or IOSurfaces
-    /// on macOS, each answered with
+    /// Paint into GPU textures handed over as DMA-BUFs on Linux, IOSurfaces on
+    /// macOS or shared Direct3D 11 textures on Windows, each answered with
     /// [`TabProtocolMessageFromNode::PaintedTextureCopied`], rather than into
     /// the frame slots.
     pub paint_into_shared_textures: bool,
@@ -159,8 +172,9 @@ pub enum BrowserHostTabLogLevel {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TabProtocolMessageFromBrowserHost {
-    /// The page is open. The tab's frame slots ride on this message as one
-    /// descriptor, [`BrowserHostTabFrameSlots`] of the request's extent.
+    /// The page is open. The tab's frame slots, [`BrowserHostTabFrameSlots`]
+    /// of the request's extent, ride on this message as one descriptor over a
+    /// Unix socket and are named by it over a named pipe.
     TabOpened {
         tab_protocol_version: u32,
         browser_host_process_id: u32,
@@ -168,6 +182,9 @@ pub enum TabProtocolMessageFromBrowserHost {
         /// `false` where this host shares none, and the page is then painted
         /// into the frame slots.
         paints_into_shared_textures: bool,
+        /// The name the node maps the frame slots by, Windows only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        frame_slots_shared_memory_name: Option<String>,
     },
     /// The host did not open the page, and why.
     TabRefused { reason: String },
@@ -179,11 +196,12 @@ pub enum TabProtocolMessageFromBrowserHost {
         row_stride_bytes: u32,
     },
     /// The page painted into a GPU texture: on Linux one DMA-BUF descriptor
-    /// per plane rides on the message, and on macOS the IOSurface crossed
-    /// first on the request's Mach port with no plane listed here. The page
-    /// paints into it again only once the node answers
-    /// [`TabProtocolMessageFromNode::PaintedTextureCopied`] or the host stops
-    /// waiting.
+    /// per plane rides on the message, on macOS the IOSurface crossed first on
+    /// the request's Mach port, and on Windows the message names the shared
+    /// Direct3D 11 texture the host copied the paint into; neither of the two
+    /// lists a plane here. The texture is painted into again only once the node
+    /// answers [`TabProtocolMessageFromNode::PaintedTextureCopied`] or, but for
+    /// Windows, the host stops waiting.
     TexturePainted {
         painted_texture_number: u64,
         width: u32,
@@ -194,6 +212,9 @@ pub enum TabProtocolMessageFromBrowserHost {
         plane_offsets_bytes: Vec<u64>,
         plane_strides_bytes: Vec<u64>,
         drm_format_modifier: u64,
+        /// Windows only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        d3d11_texture: Option<D3D11TextureOpenedInTheNode>,
     },
     /// The page opened an audio stream.
     AudioStreamStarted { sample_rate: u32, channels: u32 },
@@ -221,7 +242,10 @@ impl TabProtocolMessageFromBrowserHost {
     /// How many descriptors ride on this message.
     pub fn attached_descriptor_count(&self) -> usize {
         match self {
-            Self::TabOpened { .. } => 1,
+            Self::TabOpened {
+                frame_slots_shared_memory_name,
+                ..
+            } => usize::from(frame_slots_shared_memory_name.is_none()),
             Self::TexturePainted {
                 plane_offsets_bytes,
                 ..
@@ -438,6 +462,13 @@ mod tests {
                 tab_protocol_version: TAB_PROTOCOL_VERSION,
                 browser_host_process_id: 41,
                 paints_into_shared_textures: true,
+                frame_slots_shared_memory_name: None,
+            },
+            TabProtocolMessageFromBrowserHost::TabOpened {
+                tab_protocol_version: TAB_PROTOCOL_VERSION,
+                browser_host_process_id: 41,
+                paints_into_shared_textures: false,
+                frame_slots_shared_memory_name: Some(r"Local\tatolab-slots-41".to_string()),
             },
             TabProtocolMessageFromBrowserHost::TabRefused {
                 reason: "no".to_string(),
@@ -457,6 +488,21 @@ mod tests {
                 plane_offsets_bytes: vec![0],
                 plane_strides_bytes: vec![7680],
                 drm_format_modifier: 0,
+                d3d11_texture: None,
+            },
+            TabProtocolMessageFromBrowserHost::TexturePainted {
+                painted_texture_number: 8,
+                width: 1920,
+                height: 1080,
+                pixel_format: "bgra32".to_string(),
+                allocation_byte_size: 0,
+                plane_offsets_bytes: Vec::new(),
+                plane_strides_bytes: Vec::new(),
+                drm_format_modifier: 0,
+                d3d11_texture: Some(D3D11TextureOpenedInTheNode {
+                    shared_texture_number: 2,
+                    handle_value_in_the_node: 0x2a4,
+                }),
             },
             TabProtocolMessageFromBrowserHost::AudioStreamStarted {
                 sample_rate: 48_000,
@@ -522,8 +568,23 @@ mod tests {
             plane_offsets_bytes: vec![0, 16],
             plane_strides_bytes: vec![8, 8],
             drm_format_modifier: 0,
+            d3d11_texture: None,
         };
         assert_eq!(painted_two_plane_texture.attached_descriptor_count(), 2);
+    }
+
+    #[test]
+    fn a_tab_opened_that_names_its_frame_slots_carries_no_descriptor() {
+        assert_eq!(
+            TabProtocolMessageFromBrowserHost::TabOpened {
+                tab_protocol_version: 1,
+                browser_host_process_id: 1,
+                paints_into_shared_textures: false,
+                frame_slots_shared_memory_name: Some(r"Local\tatolab-slots-1".to_string()),
+            }
+            .attached_descriptor_count(),
+            0
+        );
     }
 
     #[test]
@@ -533,6 +594,7 @@ mod tests {
                 tab_protocol_version: 1,
                 browser_host_process_id: 1,
                 paints_into_shared_textures: false,
+                frame_slots_shared_memory_name: None,
             }
             .attached_descriptor_count(),
             1
@@ -654,8 +716,8 @@ mod tests {
 
     #[test]
     fn a_version_mismatch_names_both_versions() {
-        let refusal = refusal_of_another_tab_protocol_version(7);
+        let refusal = refusal_of_another_tab_protocol_version(8);
         assert!(refusal.contains(&format!("protocol {TAB_PROTOCOL_VERSION}")));
-        assert!(refusal.contains("speaks 7"));
+        assert!(refusal.contains("speaks 8"));
     }
 }

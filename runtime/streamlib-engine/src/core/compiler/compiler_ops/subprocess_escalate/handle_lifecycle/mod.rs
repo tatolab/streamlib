@@ -24,6 +24,10 @@ use compute_kernel_registrations_of_one_helper::ComputeKernelRegistrationsOfOneH
 pub(crate) use helper_buffers_read_or_written::{
     GeometryRefillGeneration, HelperBuffersReadOrWritten,
 };
+#[cfg(test)]
+pub(crate) use helper_buffers_read_or_written::{
+    MOST_BYTES_OF_REFILLS_IN_FLIGHT, MOST_REFILLS_IN_FLIGHT,
+};
 use host_waits_on_gpu_work_of_one_helper::HostWaitsOnGpuWorkOfOneHelper;
 pub(crate) use index_bytes_kept_on_the_host::{IndexBytesKeptOnTheHost, IndexRangeChecked};
 pub(crate) use kernels_over_the_helpers_own_descriptor_rings::KernelTheHelperRuns;

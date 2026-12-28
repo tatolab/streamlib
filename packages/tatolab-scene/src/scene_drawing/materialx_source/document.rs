@@ -9,10 +9,20 @@ use std::path::Path;
 
 use quick_xml::events::Event;
 
+use super::GivenMaterialXValue;
 use crate::scene_drawing::{TextureChannel, TextureWrap};
 
 /// How many connections a roughness is followed through, to stop at a loop.
 const CONNECTION_HOPS: usize = 32;
+
+/// The inputs of two numbers that place an image, read whether a document writes them or not. Every
+/// other input read where a document does not write it takes one number.
+const INPUTS_THAT_PLACE_AN_IMAGE: [&str; 4] = [
+    "uvtiling",
+    "uvoffset",
+    "realworldimagesize",
+    "realworldtilesize",
+];
 
 /// How deep elements sit inside one another before a document is refused: a node graph's input is
 /// four deep, and what walks the elements goes one call deeper with each.
@@ -47,6 +57,16 @@ pub(super) struct DocumentImageRead {
     /// Whether the image is read at the surface's own texture coordinates, or at others, such as
     /// ones scaled to tile it.
     pub(super) at_the_surfaces_own_coordinates: bool,
+}
+
+/// The heights a material's `displacement` reads from an image, as `SurfaceHeights` puts them.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct DocumentHeights {
+    /// The file as MaterialX reads it: the `fileprefix` in force, then the input's value.
+    pub(super) file: String,
+    pub(super) scale: f32,
+    pub(super) tiling: [f32; 2],
+    pub(super) offset: [f32; 2],
 }
 
 /// One element of a document and what is inside it.
@@ -195,6 +215,66 @@ impl MaterialXDocument {
         })
     }
 
+    /// Take `given` as the value of the input it names, where the document has its node and
+    /// computes no other value for it, and where a shader can hold it there.
+    pub(super) fn give(&mut self, given: &GivenMaterialXValue) {
+        let mut names: Vec<&str> = given.input.split(':').collect();
+        let Some(input) = names.pop() else {
+            return;
+        };
+        let mut node = &mut self.root;
+        for name in names {
+            let Some(inside) = node
+                .children
+                .iter_mut()
+                .find(|child| child.attribute("name") == Some(name))
+            else {
+                return;
+            };
+            node = inside;
+        }
+        let held = node
+            .children
+            .iter_mut()
+            .find(|child| child.category == "input" && child.attribute("name") == Some(input));
+        let holds_words = held
+            .as_ref()
+            .is_some_and(|held| matches!(held.attribute("type"), Some("filename" | "string")));
+        if holds_words || !given.numbers.iter().all(|&n| (n as f32).is_finite()) {
+            return;
+        }
+        // The shader leaves out a value of as many numbers as its input does not take, bar one,
+        // which goes to every component.
+        let taken = match &held {
+            Some(held) => held.attribute("type").and_then(components_of),
+            None if INPUTS_THAT_PLACE_AN_IMAGE.contains(&input) => Some(2),
+            None => Some(1),
+        };
+        if given.numbers.len() != 1 && taken.is_some_and(|count| count != given.numbers.len()) {
+            return;
+        }
+        let value = given
+            .numbers
+            .iter()
+            .map(f64::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        match held {
+            Some(held) => {
+                held.attributes.retain(|(name, _)| name != "value");
+                held.attributes.push(("value".to_owned(), value));
+            }
+            None => node.children.push(Element {
+                category: "input".to_owned(),
+                attributes: vec![
+                    ("name".to_owned(), input.to_owned()),
+                    ("value".to_owned(), value),
+                ],
+                ..Element::default()
+            }),
+        }
+    }
+
     /// Every file a `filename` input of the document names, each after the `fileprefix` in force
     /// where it is, in the order the document names them, each once.
     pub(super) fn image_files(&self) -> Vec<String> {
@@ -207,15 +287,11 @@ impl MaterialXDocument {
     /// by: a number, or an image's channel. `None` where its surface is of none of
     /// `SURFACES_THAT_REFLECT`, or the document computes its roughness some other way.
     pub(super) fn reflected_roughness(&self, material: Option<&str>) -> Option<DocumentRoughness> {
-        let material = self.root.children.iter().find(|child| {
-            child.category == "surfacematerial"
-                && material.is_none_or(|name| child.attribute("name") == Some(name))
-        })?;
         let FeedingNode {
             node: surface,
             within,
             ..
-        } = self.node_feeding(material.input("surfaceshader")?, &self.root)?;
+        } = self.node_feeding(self.material(material)?.input("surfaceshader")?, &self.root)?;
         let &(_, input, default) = SURFACES_THAT_REFLECT
             .iter()
             .find(|(category, ..)| *category == surface.category)?;
@@ -223,6 +299,101 @@ impl MaterialXDocument {
             return Some(DocumentRoughness::Value(default));
         };
         self.number_of(input, within, TextureChannel::R)
+    }
+
+    /// The document's material `named`, or its first.
+    fn material(&self, named: Option<&str>) -> Option<&Element> {
+        self.root.children.iter().find(|child| {
+            child.category == "surfacematerial"
+                && named.is_none_or(|name| child.attribute("name") == Some(name))
+        })
+    }
+
+    /// The heights the document's material `material`, or its first, is displaced by: an `image`
+    /// or a `tiledimage` of one float, read at the surface's own coordinates. `None` for a
+    /// material with no `displacement`, or with one made some other way.
+    pub(super) fn heights(&self, material: Option<&str>) -> Option<DocumentHeights> {
+        let displacement = self.node_feeding(
+            self.material(material)?.input("displacementshader")?,
+            &self.root,
+        )?;
+        if displacement.node.category != "displacement" {
+            return None;
+        }
+        let scale = self.numbers_given(displacement.node, displacement.within, "scale", [1.0])?[0];
+        let FeedingNode { node, within, .. } = self.node_feeding(
+            displacement.node.input("displacement")?,
+            displacement.within,
+        )?;
+        if node.attribute("type") != Some("float") || !self.reads_the_surfaces_own(node, within) {
+            return None;
+        }
+        let (tiling, offset) = match node.category.as_str() {
+            "image" => ([1.0; 2], [0.0; 2]),
+            "tiledimage" => {
+                let pair = |name, default| self.numbers_given(node, within, name, [default; 2]);
+                let (tiling, offset) = (pair("uvtiling", 1.0)?, pair("uvoffset", 0.0)?);
+                let (image, tile) = (
+                    pair("realworldimagesize", 1.0)?,
+                    pair("realworldtilesize", 1.0)?,
+                );
+                // The coordinates times the tiling, less the offset, over the image's size and
+                // times the tile's.
+                let placed = |axis: usize, value: f32| value / image[axis] * tile[axis];
+                (
+                    std::array::from_fn(|axis| placed(axis, tiling[axis])),
+                    std::array::from_fn(|axis| placed(axis, offset[axis])),
+                )
+            }
+            _ => return None,
+        };
+        let mut file = node.input("file")?;
+        if let Some(name) = file.attribute("interfacename") {
+            file = within.input(name)?;
+        }
+        Some(DocumentHeights {
+            file: file.file_named()?,
+            scale,
+            tiling,
+            offset,
+        })
+    }
+
+    /// The numbers `node`, in `within`, is given for its input `name`, `default` where it is given
+    /// none, and `None` where they are computed or are not numbers.
+    fn numbers_given<const N: usize>(
+        &self,
+        node: &Element,
+        within: &Element,
+        name: &str,
+        default: [f32; N],
+    ) -> Option<[f32; N]> {
+        let Some(given) = self.given_value(node, within, name)? else {
+            return Some(default);
+        };
+        let numbers: Vec<f32> = given
+            .split(',')
+            .map(|number| number.trim().parse().ok())
+            .collect::<Option<_>>()?;
+        // One number goes to every component.
+        if let [every] = numbers[..] {
+            return Some([every; N]);
+        }
+        numbers.try_into().ok()
+    }
+
+    /// Whether `node`, an image in `within`, is read at the surface's own first coordinates.
+    fn reads_the_surfaces_own(&self, node: &Element, within: &Element) -> bool {
+        node.input("texcoord").is_none_or(|coordinates| {
+            self.node_feeding(coordinates, within).is_some_and(
+                |FeedingNode { node, within, .. }| {
+                    node.category == "texcoord"
+                        && self
+                            .given_value(node, within, "index")
+                            .is_some_and(|index| index.is_none_or(|index| index.trim() == "0"))
+                },
+            )
+        })
     }
 
     /// The node `connection`, an input or output of something in `within`, is connected to.
@@ -298,7 +469,7 @@ impl MaterialXDocument {
             }
             if input.attribute("nodename").is_none() && input.attribute("nodegraph").is_none() {
                 let numbers = input.numbers()?;
-                let number = numbers.get(index_of(channel)).or(numbers.first())?;
+                let number = numbers.get(channel.index()).or(numbers.first())?;
                 return Some(DocumentRoughness::Value(*number));
             }
             let feeding = self.node_feeding(input, within)?;
@@ -317,13 +488,19 @@ impl MaterialXDocument {
                     match channels_of(input.attribute("type")?)? {
                         // One number goes to every channel of what it is made into.
                         1 => channel = TextureChannel::R,
-                        held if index_of(channel) < held => {}
+                        held if channel.index() < held => {}
                         _ => return None,
                     }
                 }
                 "extract" => {
                     let index = self.given_value(node, within, "index")?.unwrap_or("0");
-                    channel = channel_at(index.trim().parse().ok()?)?;
+                    // An index given over the document's own is written as a decimal number.
+                    let index: f64 = index.trim().parse().ok()?;
+                    let index = index.round_ties_even();
+                    if !(0.0..=3.0).contains(&index) {
+                        return None;
+                    }
+                    channel = channel_at(index as usize)?;
                     input = node.input("in")?;
                 }
                 "separate2" | "separate3" | "separate4" => {
@@ -378,22 +555,12 @@ impl MaterialXDocument {
                 })
             })
         };
-        let own_coordinates = node.input("texcoord").is_none_or(|coordinates| {
-            self.node_feeding(coordinates, within).is_some_and(
-                |FeedingNode { node, within, .. }| {
-                    node.category == "texcoord"
-                        && self
-                            .given_value(node, within, "index")
-                            .is_some_and(|index| index.is_none_or(|index| index.trim() == "0"))
-                },
-            )
-        });
         Some(DocumentImageRead {
             file: file.file_named()?,
             channel,
             srgb,
             wrap: [wrap("uaddressmode")?, wrap("vaddressmode")?],
-            at_the_surfaces_own_coordinates: own_coordinates
+            at_the_surfaces_own_coordinates: self.reads_the_surfaces_own(node, within)
                 && is_all("uvtiling", 1.0)
                 && is_all("uvoffset", 0.0)
                 && node.input("realworldimagesize").is_none()
@@ -403,6 +570,14 @@ impl MaterialXDocument {
 }
 
 /// How many channels a value of MaterialX's `type_name` has, for the types an image can hold.
+/// How many numbers a value of the type `type_name` is, or `None` for one that is no number.
+fn components_of(type_name: &str) -> Option<usize> {
+    match type_name {
+        "integer" | "boolean" => Some(1),
+        _ => channels_of(type_name),
+    }
+}
+
 fn channels_of(type_name: &str) -> Option<usize> {
     match type_name {
         "float" => Some(1),
@@ -410,15 +585,6 @@ fn channels_of(type_name: &str) -> Option<usize> {
         "color3" | "vector3" => Some(3),
         "color4" | "vector4" => Some(4),
         _ => None,
-    }
-}
-
-fn index_of(channel: TextureChannel) -> usize {
-    match channel {
-        TextureChannel::Rgb | TextureChannel::R => 0,
-        TextureChannel::G => 1,
-        TextureChannel::B => 2,
-        TextureChannel::A => 3,
     }
 }
 

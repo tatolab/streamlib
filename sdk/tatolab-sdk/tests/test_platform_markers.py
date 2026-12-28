@@ -4,9 +4,9 @@
 """The platform markers are held to a closed list.
 
 `linux_only_capability` names only its closed list, so a test red on macOS cannot
-be quietly skipped. `rig_only_capability` names only what a CI runner cannot
-give, so a test red on the bundled software device cannot be quietly moved to
-the rig. `awaiting_macos_parity` names only a ticket an active
+be quietly skipped, and `missing_on_macos_capability` likewise.
+`rig_only_capability` names only what a CI runner cannot give, so a test red on
+the bundled software device cannot be quietly moved to the rig. `awaiting_macos_parity` names only a ticket an active
 change still lists under `## Tickets`, so the mark cannot outlive the work it
 waits on.
 """
@@ -28,7 +28,6 @@ MARKED_TEST_DIRECTORIES = (
 )
 
 LINUX_ONLY_CAPABILITY_CLOSED_LIST_REASONS = {
-    "MoltenVK has no VK_KHR_ray_tracing_pipeline",
     "VirtualCameraSink is v4l2loopback",
     "DMA-BUF and OPAQUE_FD are Linux file-descriptor handles",
     "the CUDA Array Interface is CUDA",
@@ -41,6 +40,10 @@ LINUX_ONLY_CAPABILITY_CLOSED_LIST_REASONS = {
     "only Linux hands SIGINT back when a run ends",
 }
 
+MISSING_ON_MACOS_CAPABILITY_CLOSED_LIST_REASONS = {
+    "MoltenVK has no VK_KHR_ray_tracing_pipeline",
+}
+
 RIG_ONLY_CAPABILITY_CLOSED_LIST_REASONS = {
     "Vulkan Video",
     "DMA-BUF modifiers",
@@ -49,14 +52,17 @@ RIG_ONLY_CAPABILITY_CLOSED_LIST_REASONS = {
     "an audio device",
     "timeline semaphore export",
     "an async compute queue",
+    "memory export",
 }
 
 CLOSED_LIST_REASONS_BY_REASONED_MARKER_NAME = {
     "linux_only_capability": LINUX_ONLY_CAPABILITY_CLOSED_LIST_REASONS,
+    "missing_on_macos_capability": MISSING_ON_MACOS_CAPABILITY_CLOSED_LIST_REASONS,
     "rig_only_capability": RIG_ONLY_CAPABILITY_CLOSED_LIST_REASONS,
 }
 WHAT_AN_UNLISTED_REASON_HIDES_BY_REASONED_MARKER_NAME = {
-    "linux_only_capability": "a test red on macOS for any other reason is a parity bug",
+    "linux_only_capability": "a test red elsewhere for any other reason is a parity bug",
+    "missing_on_macos_capability": "a test red on macOS for any other reason is a parity bug",
     "rig_only_capability": (
         "a test red on the bundled software device for any other reason is an engine or "
         "wheel bug"

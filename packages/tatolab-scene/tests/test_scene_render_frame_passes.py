@@ -22,6 +22,7 @@ from scene_render_stand_ins import (
     a_camera_at,
     a_scene_render,
     kernel_labeled,
+    matte_kernel,
     the_room,
 )
 from tatolab.scene import SceneState
@@ -149,10 +150,11 @@ def test_the_editor_view_is_tone_mapped_into_its_own_picture_and_reports_no_pass
             scan_kernel,
             smoothing_kernel,
             color_kernel,
+            matte_kernel(ctx),
             tone_map_kernel,
             kernel_labeled(ctx, "scene-render-scene-linear"),
         ],
-        [color_kernel, tone_map_kernel],
+        [color_kernel, matte_kernel(ctx), tone_map_kernel],
     ]
     editor_light, _, _ = color_kernel.draws[-1]["color_targets"]
     assert (editor_light.width, editor_light.height) == (48, 36)

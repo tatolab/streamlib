@@ -572,3 +572,16 @@ fn a_compute_registration_chooses_a_sampler_only_for_a_sampled_binding_it_declar
         "{refusal}"
     );
 }
+
+/// A driver may take seconds to build a pipeline, and a tick that allocates
+/// enters the escalate gate, so a registration never enters it.
+#[test]
+fn a_compute_kernel_is_registered_while_the_escalate_gate_is_held() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_compute_kernel_is_registered_while_the_gate_is_held: no GPU — skipping");
+        return;
+    };
+    run_frames_with_the_escalate_gate_held(&sandbox, "registration", |_| {
+        EscalateResponse::Ok(register_read_one_write_another(&sandbox))
+    });
+}

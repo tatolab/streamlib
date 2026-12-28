@@ -85,6 +85,10 @@ RIG_ONLY_CAPABILITY_BY_EXAMPLE: dict[str, pytest.MarkDecorator | None] = {
     "virtual-set": NEEDS_A_CAMERA,
 }
 
+#: The examples a CI runner plays that open the machine's own microphone.
+EXAMPLES_OPENING_THE_MICROPHONE_ANYWHERE = {"paint-pulse"}
+OPENS_THE_MICROPHONE = pytest.mark.opens_a_default_audio_device(reason="the default microphone")
+
 #: The variable from the runtime's environment an example needs and what it names, for an example
 #: that takes a credential no repository holds. Unset, the example is skipped naming it.
 ENVIRONMENT_VARIABLE_AN_EXAMPLE_NEEDS: dict[str, tuple[str, str]] = {
@@ -170,7 +174,10 @@ def each_example_with_what_it_needs() -> list[Any]:
         pytest.param(
             example,
             id=example,
-            marks=[rig_only_capability] if rig_only_capability else [],
+            marks=[
+                *([rig_only_capability] if rig_only_capability else []),
+                *([OPENS_THE_MICROPHONE] if example in EXAMPLES_OPENING_THE_MICROPHONE_ANYWHERE else []),
+            ],
         )
         for example, rig_only_capability in sorted(
             RIG_ONLY_CAPABILITY_BY_EXAMPLE.items()

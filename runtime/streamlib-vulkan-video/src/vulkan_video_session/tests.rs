@@ -477,3 +477,104 @@ fn a_video_session_refused_for_anything_else_names_the_call() {
         "{refusal}"
     );
 }
+
+const THE_LARGEST_THE_DEVICE_TAKES: vk::Extent2D = vk::Extent2D {
+    width: 4096,
+    height: 2304,
+};
+
+fn a_driver_refusal() -> VideoError {
+    VideoError::Rhi("create_video_session_khr failed".to_owned())
+}
+
+#[test]
+fn a_session_refused_for_pictures_the_device_takes_keeps_the_drivers_words() {
+    let refusal = refusal_naming_the_coded_extent_where_it_is_too_large(
+        a_driver_refusal(),
+        vk::VideoCodecOperationFlagsKHR::ENCODE_H264,
+        THE_LARGEST_THE_DEVICE_TAKES,
+        THE_LARGEST_THE_DEVICE_TAKES,
+    );
+    assert_eq!(refusal.to_string(), a_driver_refusal().to_string());
+}
+
+#[test]
+fn a_session_refused_at_the_session_limit_can_still_be_waited_out_for_a_picture_too_large() {
+    let refusal = refusal_naming_the_coded_extent_where_it_is_too_large(
+        VideoError::VideoSessionLimitReached {
+            session_label: "encode/session".to_owned(),
+        },
+        vk::VideoCodecOperationFlagsKHR::ENCODE_H264,
+        vk::Extent2D {
+            width: 8192,
+            height: 1440,
+        },
+        THE_LARGEST_THE_DEVICE_TAKES,
+    );
+    assert!(
+        matches!(refusal, VideoError::VideoSessionLimitReached { .. }),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn a_picture_wider_or_taller_than_the_device_takes_is_refused_naming_the_codec_and_both_sizes() {
+    for (codec_operation, coding, width, height) in [
+        (
+            vk::VideoCodecOperationFlagsKHR::ENCODE_H264,
+            "H.264 encode",
+            4112,
+            1440,
+        ),
+        (
+            vk::VideoCodecOperationFlagsKHR::ENCODE_H265,
+            "H.265 encode",
+            1440,
+            2320,
+        ),
+        (
+            vk::VideoCodecOperationFlagsKHR::DECODE_H264,
+            "H.264 decode",
+            4112,
+            2320,
+        ),
+        (
+            vk::VideoCodecOperationFlagsKHR::DECODE_H265,
+            "H.265 decode",
+            8320,
+            1440,
+        ),
+    ] {
+        let refusal = refusal_naming_the_coded_extent_where_it_is_too_large(
+            a_driver_refusal(),
+            codec_operation,
+            vk::Extent2D { width, height },
+            THE_LARGEST_THE_DEVICE_TAKES,
+        );
+        assert_eq!(
+            refusal.to_string(),
+            format!(
+                "a picture coded at {width}x{height} is larger than this GPU states it takes, \
+                 {coding} up to 4096x2304, and no session opened for it: {}",
+                a_driver_refusal()
+            )
+        );
+    }
+}
+
+#[test]
+fn a_picture_larger_than_the_device_states_still_opens_the_session_the_driver_grants() {
+    let session = open_a_session_whatever_size_the_device_states(
+        vk::VideoCodecOperationFlagsKHR::ENCODE_H265,
+        vk::Extent2D {
+            width: 8192,
+            height: 1440,
+        },
+        THE_LARGEST_THE_DEVICE_TAKES,
+        || Ok("the session the driver granted"),
+    );
+    assert!(
+        matches!(session, Ok("the session the driver granted")),
+        "{session:?}"
+    );
+}
