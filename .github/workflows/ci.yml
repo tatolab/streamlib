@@ -816,7 +816,7 @@ jobs:
           done
 
       # The command runs from a copy laid out as Tato Studio's installer lays it out.
-      - name: The virtual camera is listed for this user from beside the command, and removed
+      - name: The virtual camera is listed for this user from beside the command, shown by a browser, and removed
         env:
           MSYS2_ARG_CONV_EXCL: "*"
           CAMERA_CLASS: HKCU\Software\Classes\CLSID\{C429903D-443B-4828-8C0A-21F63F469EAE}
@@ -835,6 +835,10 @@ jobs:
             reg query "$CAMERA_CLASS" "$registry_view"
           done
           ls -R "$installed_cameras"
+          if [ "${{ matrix.profile }}" = debug ]; then
+            cargo test --locked -p tatolab-directshow-camera --test a_program_opens_the_camera -- \
+              --ignored --nocapture every_installed_browser_shows_each_picture_a_project_sends
+          fi
 
           "$studio/bin/tatolab.exe" enable-virtual-camera --remove
           for registry_view in /reg:64 /reg:32; do

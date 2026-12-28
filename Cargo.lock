@@ -6389,6 +6389,7 @@ name = "tatolab-directshow-camera"
 version = "0.68.82"
 dependencies = [
  "streamlib-windows-virtual-camera-contract",
+ "tempfile",
  "windows",
  "windows-core",
 ]

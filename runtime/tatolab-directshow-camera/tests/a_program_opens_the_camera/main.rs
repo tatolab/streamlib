@@ -6,6 +6,7 @@
 
 #![cfg(windows)]
 
+mod a_browser_shows_the_picture;
 mod graph_that_will_not_reconnect;
 mod receivers_own_allocators;
 mod receiving_filter;
