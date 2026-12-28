@@ -158,6 +158,7 @@ def test_a_camera_turning_among_leaves_and_panes_never_changes_the_frame_program
     passes = every_pass(materials, gpu, drawing, views[0])
     assert sum(map(copies_what_is_behind, passes)) == MOST_COPIES_BEHIND_THE_GLASS
     assert len(passes) <= MOST_PLACES + MOST_COPIES_BEHIND_THE_GLASS + 1
+    assert not any("index_ranges" in each.arguments for each in passes), "none follows the order the view gives"
 
 
 def test_every_mesh_is_drawn_once_whatever_the_order_and_the_solid_parts_take_in_them_all(tmp_path: Path):
