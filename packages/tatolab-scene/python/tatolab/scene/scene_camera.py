@@ -96,6 +96,7 @@ def SceneCamera(
             name=ctx.node_name,
             placement=None if placed is None else tuple(placed.numbers),
             field_of_view=field_of_view.get(),
+            node=ctx.node_uuid,
         )
         stage.write(scene_with_the_camera_added(newest, camera))
 

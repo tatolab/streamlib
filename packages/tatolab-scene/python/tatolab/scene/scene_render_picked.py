@@ -28,6 +28,12 @@ class PickedInTheView:
         """Forget what was picked, as another stage opens."""
         self.__init__()
 
+    def forget_the_copy(self) -> None:
+        """Forget which copy was picked, as another stage opens, whose copies are numbered anew."""
+        self._copy_taken = None
+        if self._picked is not None and self._picked[2] is not None:
+            self._picked = None
+
     def take_up(
         self,
         point: "Vector3 | None",
@@ -40,16 +46,19 @@ class PickedInTheView:
         object's path and its place, each once it is asked for anew. A pick that raises is not
         taken, so the next frame picks again."""
         path, place = copy_asked
-        if path is None or place is None:
+        asked = None if path is None or place is None else (path, place)
+        if asked is None:
             self._copy_taken = None
-        elif (path, place) != self._copy_taken:
-            copy = copies.copy_picked(nodes, path, place)
+        elif asked != self._copy_taken:
+            copy = copies.copy_picked(nodes, *asked)
             # Its object may not be drawn yet, so a later frame asks again.
             if copy is not None:
-                self._copy_taken, self._picked = (path, place), (0, path, copy)
+                self._copy_taken, self._picked = asked, (0, asked[0], copy)
         if point is not None and point != self._point_taken:
             path, place = mesh_drawn_at(point)
             self._point_taken, self._picked = point, (point.z, path, copies.copy_picked(nodes, path, place))
+            # A copy asked for before and still not drawn no longer takes this pick's place.
+            self._copy_taken = asked
 
     def reported(
         self, copies: CopiesDrawn, placement_of: "Callable[[str | None], dict[str, Any]]"

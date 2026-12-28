@@ -286,6 +286,16 @@ impl NodeDescriptor {
             .iter()
             .find(|port| port.name == port_name)
             .ok_or_else(|| refused(format!("it has no {direction} `{named}`")))?;
+        if direction == "input"
+            && self
+                .pin_groups
+                .iter()
+                .any(|group| group.is_counted_by(&port.name))
+        {
+            return Err(refused(format!(
+                "its {direction} `{named}` counts the slots of its pin group, which takes no wire"
+            )));
+        }
         let resolved = port
             .declared_pin()
             .and_then(|declared| declared.into_resolved())

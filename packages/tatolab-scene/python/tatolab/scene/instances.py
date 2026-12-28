@@ -354,7 +354,7 @@ def Instances(
                         )
                     drawn = copies.count
                     why = why or short
-                    added = AddedObject(ctx.node_name, path, None, visible.get(), None, instanced=True)
+                    added = AddedObject(ctx.node_name, path, None, visible.get(), None, instanced=True, node=ctx.node_uuid)
         stage.write(scene_with_the_copies(newest, added, copies, material.get()))
         if why != not_ready:
             if why is None:

@@ -46,6 +46,9 @@ pub const NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_N
 
 pub const NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_NODE_NAME";
 
+/// The environment variable carrying the hosted node's UUID, the one its project's graph keeps.
+pub const NODE_INTERPRETER_NODE_UUID_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_NODE_UUID";
+
 /// The environment variable carrying the id of the open project the
 /// hosted node runs in.
 pub const NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE: &str = "STREAMLIB_PROJECT_ID";

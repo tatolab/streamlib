@@ -127,7 +127,7 @@ def test_the_shape_is_added_to_be_drawn_as_copies_their_count_following_the_posi
     each_look(ctx)
 
     first = stage.writes[0]
-    assert first.added == (AddedObject("Dots", str(tmp_path / "shard.usda"), None, True, None, instanced=True),)
+    assert first.added == (AddedObject("Dots", str(tmp_path / "shard.usda"), None, True, None, instanced=True, node="the-uuid-of-Dots"),)
     (copies,) = first.copies
     assert copies.name == "Dots" and copies.count == 3
     assert numbers_of(copies)[:, 0].tolist() == [0, 1, 2]

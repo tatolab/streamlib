@@ -335,13 +335,15 @@ class CopiesDrawn:
 
     def copy_picked(self, nodes: "Sequence[PrimOfANode]", path: "str | None", copy: "int | None") -> "CopyPicked | None":
         """The copy at place `copy` this frame of the object `nodes` says the prim at `path` is of;
-        `None` where it is of none."""
+        `None` where it is of none, or where the object has no copy there."""
         if path is None or copy is None:
             return None
         for prim in nodes:
             if prim["is_its"] == "copies" and (path == prim["path"] or path.startswith(f"{prim['path']}/")):
                 placed = self._placed_now.get(prim["node"])
-                return None if placed is None else CopyPicked(placed.name, placed.left + copy)
+                if placed is None or not 0 <= copy < placed.count:
+                    return None
+                return CopyPicked(placed.name, placed.left + copy)
         return None
 
     def report_of(self, picked: CopyPicked) -> "dict[str, Any]":

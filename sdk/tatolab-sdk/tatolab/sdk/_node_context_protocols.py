@@ -558,12 +558,19 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
 
     @property
     def node_id(self) -> str:
-        """This node's id, the one `graph` renders on the node."""
+        """This node's id on this run of its project, another on the next."""
+        ...
+
+    @property
+    def node_uuid(self) -> str:
+        """This node's UUID, the `id` `graph` renders on the node, the same on every run."""
         ...
 
     @property
     def node_name(self) -> str:
-        """This node's name in its comp's graph, the same on every run of the project."""
+        """The name this node runs under, unique in its project and the same on every run: its
+        name in its comp's graph after each comp's it is placed through, `main-camera` for the
+        node `camera` of the comp `main`."""
         ...
 
     @property

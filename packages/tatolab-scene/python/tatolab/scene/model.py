@@ -338,7 +338,7 @@ def Model(
                 why = f"the scene it drives {driven} in does not open: {failure}"
             if why is not None:
                 return None, why
-            return AddedObject(name, "", placement, visible.get(), driven), None
+            return AddedObject(name, "", placement, visible.get(), driven, node=ctx.node_uuid), None
         picked = shape.get()
         if picked is None:
             return None, None
@@ -349,7 +349,7 @@ def Model(
         why = why_shape_adds_nothing(path)
         if why is not None:
             return None, why
-        return AddedObject(name, path, placement, visible.get()), None
+        return AddedObject(name, path, placement, visible.get(), node=ctx.node_uuid), None
 
     def with_its_animation(ctx: RuntimeContextLimitedAccess, added: "AddedObject | None") -> "AddedObject | None":
         """`added` with its file's own animation where it is now; a part's is its scene's."""

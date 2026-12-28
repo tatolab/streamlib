@@ -110,7 +110,7 @@ from .scene_render_frame_program import (
     ProgramTextureRefused,
     SceneFrameProgram,
 )
-from .scene_render_opened_stage import OpenedStage
+from .scene_render_opened_stage import OpenedStage, moves_cameras_alone
 from .scene_render_description import SCENE_RENDER_DESCRIPTION, SCENE_RENDER_REMOVED_INPUTS
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_motion import (
@@ -615,14 +615,16 @@ def SceneRender(
             if changed_values is not None:
                 textures = following.stage.drawing_textures_with_moved_prims(drawing_textures, changed_values)
             if textures is None:
-                textures = following.stage.drawing_textures()
+                textures, changed_values = following.stage.drawing_textures(), None
             framed = following.framed if following.framed is not None else textures.bounds
             try:
                 environment_light.hold_what_every_scene_reads(ctx.gpu_limited_access)
                 uploaded_drawing = uploaded.upload(ctx.gpu_limited_access, textures)
                 # Its views are written only once their texture is in hand, so a refusal leaves
                 # the last drawing's in place.
-                shadowed_by = card_shadows.take_up(ctx.gpu_limited_access, textures, scene_shadows)
+                # No shadow follows a camera a node adds, so those drawn are kept.
+                shadows_stand = moves_cameras_alone(changed_values) and not scene_shadows.must_be_taken_up_again
+                shadowed_by = lit_by if shadows_stand else card_shadows.take_up(ctx.gpu_limited_access, textures, scene_shadows)
                 area_lit_by = area_light_table.binding(ctx.gpu_limited_access)
             except Exception:
                 # The upload may have written part of the new drawing over what the last one
@@ -645,12 +647,10 @@ def SceneRender(
                 following.follow(kept)
             raise
         # Everything is in hand: the stage, its drawing and what it is drawn from change together.
+        if following is not opened:
+            picked.forget_the_copy()
         opened, drawing_textures, drawn_from = following, textures, uploaded_drawing
-        lit_by = {
-            **environment_light.bindings(ctx.gpu_limited_access, textures),
-            **shadowed_by,
-            **area_lit_by,
-        }
+        lit_by = {**shadowed_by, **environment_light.bindings(ctx.gpu_limited_access, textures), **area_lit_by}
         card_shadows.taken_up(scene_shadows)
         opened.framed = framed
         for missing in drawn_without(textures):
