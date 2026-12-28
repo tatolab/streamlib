@@ -4,10 +4,11 @@
 use super::*;
 use std::sync::atomic::AtomicBool;
 
-fn fresh_memory() -> Vec<AtomicU32> {
-    (0..SHARED_PICTURE_MEMORY_WORDS)
+fn fresh_memory() -> Box<SharedPictureWords> {
+    let words: Box<[AtomicU32]> = (0..SHARED_PICTURE_MEMORY_WORDS)
         .map(|_| AtomicU32::new(0))
-        .collect()
+        .collect();
+    words.try_into().unwrap()
 }
 
 fn a_plain_picture(width: u32, height: u32, value: u8) -> Vec<u8> {
@@ -53,7 +54,7 @@ fn the_layout_a_released_dll_reads_never_moves() {
 #[test]
 fn a_picture_with_padded_rows_arrives_packed() {
     let memory = fresh_memory();
-    let sender = SharedPictureSender::start(&memory[..], 7).unwrap();
+    let sender = SharedPictureSender::start(&*memory, 7);
     let rows = [1, 2, 3, 4, 99, 99, 5, 6, 7, 8];
     sender.send(2, 2, &rows, 6).unwrap();
 
@@ -81,7 +82,7 @@ fn a_reader_holds_nothing_before_the_first_picture_and_once_the_sender_stops() {
     let memory = fresh_memory();
     let mut reader = SharedPictureReader::default();
     assert_eq!(reader.read(&memory), SharedPictureFound::Nothing);
-    let sender = SharedPictureSender::start(&memory[..], 1).unwrap();
+    let sender = SharedPictureSender::start(&*memory, 1);
     assert_eq!(reader.read(&memory), SharedPictureFound::Nothing);
     sender.send(4, 2, &a_plain_picture(4, 2, 9), 8).unwrap();
     assert_eq!(reader.read(&memory), SharedPictureFound::ANewOne);
@@ -93,13 +94,13 @@ fn a_reader_holds_nothing_before_the_first_picture_and_once_the_sender_stops() {
 #[test]
 fn a_new_sender_takes_over_what_one_killed_as_it_wrote_left() {
     let memory = fresh_memory();
-    let killed = SharedPictureSender::start(&memory[..], 1).unwrap();
+    let killed = SharedPictureSender::start(&*memory, 1);
     killed.send(4, 2, &a_plain_picture(4, 2, 1), 8).unwrap();
     memory[slot_word_of_the_first_slot(slot_word::SEQUENCE)].store(5, Ordering::Relaxed);
     let mut reader = SharedPictureReader::default();
     assert_eq!(reader.read(&memory), SharedPictureFound::Nothing);
 
-    let next = SharedPictureSender::start(&memory[..], 2).unwrap();
+    let next = SharedPictureSender::start(&*memory, 2);
     next.send(2, 2, &a_plain_picture(2, 2, 3), 4).unwrap();
     assert_eq!(reader.read(&memory), SharedPictureFound::ANewOne);
     assert_eq!(reader.picture().unwrap().width, 2);
@@ -113,10 +114,11 @@ fn a_new_sender_takes_over_what_one_killed_as_it_wrote_left() {
 #[test]
 fn a_picture_the_memory_cannot_carry_is_refused() {
     let memory = fresh_memory();
-    let sender = SharedPictureSender::start(&memory[..], 1).unwrap();
+    let sender = SharedPictureSender::start(&*memory, 1);
     for (width, height) in [(3, 2), (0, 2), (2, 0), (4098, 2), (4096, 2306)] {
         let refusal = sender.send(width, height, &[], 0).unwrap_err().to_string();
         assert!(refusal.contains(&format!("{width}x{height}")), "{refusal}");
+        assert!(refusal.contains("no larger than 4096x2304"), "{refusal}");
     }
     assert!(picture_words(2160, 3840).is_some(), "a tall picture fits");
     assert!(
@@ -128,23 +130,9 @@ fn a_picture_the_memory_cannot_carry_is_refused() {
 }
 
 #[test]
-fn memory_of_any_other_size_is_neither_written_nor_read() {
-    let short = vec![AtomicU32::new(LAYOUT_MARK)];
-    assert!(SharedPictureSender::start(&short[..], 1).is_none());
-    assert_eq!(
-        SharedPictureReader::default().read(&short),
-        SharedPictureFound::Nothing
-    );
-    assert_eq!(
-        SharedPictureReader::default().read(&[]),
-        SharedPictureFound::Nothing
-    );
-}
-
-#[test]
 fn whatever_a_field_claims_the_reader_stays_inside_the_memory() {
     let memory = fresh_memory();
-    let sender = SharedPictureSender::start(&memory[..], 1).unwrap();
+    let sender = SharedPictureSender::start(&*memory, 1);
     let hostile = [0, 1, 3, 4095, 4097, 0x7fff_ffff, 0x8000_0000, u32::MAX];
     for (word, holds_a_picture_after) in [
         (header_word::LAYOUT_MARK, false),
@@ -156,7 +144,7 @@ fn whatever_a_field_claims_the_reader_stays_inside_the_memory() {
     ] {
         for value in hostile {
             sender.stop();
-            let sender = SharedPictureSender::start(&memory[..], 1).unwrap();
+            let sender = SharedPictureSender::start(&*memory, 1);
             sender.send(4, 2, &a_plain_picture(4, 2, 9), 8).unwrap();
             memory[word].store(value, Ordering::Relaxed);
             let mut reader = SharedPictureReader::default();
@@ -183,7 +171,7 @@ fn a_reader_racing_a_sender_never_sees_a_picture_of_two() {
     let (width, height) = (640, 360);
     std::thread::scope(|threads| {
         threads.spawn(|| {
-            let sender = SharedPictureSender::start(&memory[..], 1).unwrap();
+            let sender = SharedPictureSender::start(&*memory, 1);
             for number in 0..2000_u32 {
                 // The width follows the value, so a torn header shows too.
                 let value = (number % 251) as u8;

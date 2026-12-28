@@ -8,7 +8,8 @@ use std::mem::ManuallyDrop;
 use std::sync::{Arc, Mutex};
 
 use streamlib_windows_virtual_camera_contract::camera_format::{
-    CameraFormatAtARate, LONGEST_PICTURE_INTERVAL, SHORTEST_PICTURE_INTERVAL,
+    CameraFormatAtARate, DEFAULT_PICTURE_INTERVAL, LONGEST_PICTURE_INTERVAL,
+    SHORTEST_PICTURE_INTERVAL,
 };
 use windows::Win32::Foundation::{
     E_INVALIDARG, E_NOTIMPL, E_POINTER, E_UNEXPECTED, S_FALSE, S_OK, SIZE,
@@ -24,36 +25,36 @@ use windows::Win32::Media::KernelStreaming::{IKsPropertySet, IKsPropertySet_Impl
 use windows::Win32::Media::MediaFoundation::{
     AM_MEDIA_TYPE, AMPROPSETID_Pin, CLSID_MemoryAllocator, FORMAT_VideoInfo, PIN_CATEGORY_CAPTURE,
 };
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemAlloc};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::core::{
-    GUID, HRESULT, IUnknownImpl, Interface, OutRef, PWSTR, Ref, Result, Weak, implement,
+    GUID, HRESULT, IUnknownImpl, Interface, OutRef, PCWSTR, PWSTR, Ref, Result, Weak, implement, w,
 };
 
 use crate::camera_filter::copy_leaving_a_nul_at_the_end;
 use crate::camera_state::{CameraState, ConnectionToTheReceivingPin};
-use crate::com_boundary::{KeepsTheDllLoaded, locked, stopping_panics};
+use crate::com_boundary::{
+    KeepsTheDllLoaded, copied_for_the_caller_to_free, locked, stopping_panics,
+};
 use crate::enumerators::MediaTypeWalk;
 use crate::media_type::{
     allocated_media_type_to_give_away, format_named_in_full, leaves_open,
-    lending_the_media_type_of, media_type_to_give_away,
+    lending_the_media_type_of, media_type_to_give_away, pixels_a_row_named_for,
 };
 
 /// The pin's name and its identifier alike.
-pub(crate) const CAPTURE_PIN_NAME: &[u16] = &[
-    b'C' as u16,
-    b'a' as u16,
-    b'p' as u16,
-    b't' as u16,
-    b'u' as u16,
-    b'r' as u16,
-    b'e' as u16,
-];
+const CAPTURE_PIN_NAME: PCWSTR = w!("Capture");
+
+pub(crate) fn capture_pin_name() -> &'static [u16] {
+    // SAFETY: the literal lives as long as the DLL and ends in a nul.
+    unsafe { CAPTURE_PIN_NAME.as_wide() }
+}
 
 /// `KSPROPERTY_SUPPORT_GET`.
 const PROPERTY_CAN_BE_READ: u32 = 1;
 
-/// How many pictures may be with the receiver at once, where it asks for no number.
-const PICTURE_BUFFERS: i32 = 4;
+/// How many pictures may be with the receiver at once, unless it asks for more.
+const FEWEST_PICTURE_BUFFERS: i32 = 4;
+const MOST_PICTURE_BUFFERS: i32 = 32;
 
 #[implement(IPin, IAMStreamConfig, IKsPropertySet)]
 pub(crate) struct CameraPin {
@@ -99,7 +100,8 @@ impl CameraPin {
     }
 }
 
-/// Agree with the receiving pin on what pictures are passed in: its own allocator, or DirectShow's.
+/// Agree with the receiving pin on what pictures are passed in: its own allocator, or DirectShow's
+/// where it has none or its own will not hold these pictures.
 fn agree_on_an_allocator(
     picture_input: &IMemInputPin,
     format: CameraFormatAtARate,
@@ -108,20 +110,28 @@ fn agree_on_an_allocator(
     unsafe {
         let asked_for = picture_input.GetAllocatorRequirements().unwrap_or_default();
         let wanted = ALLOCATOR_PROPERTIES {
-            cBuffers: asked_for.cBuffers.clamp(PICTURE_BUFFERS, 32),
+            cBuffers: asked_for
+                .cBuffers
+                .clamp(FEWEST_PICTURE_BUFFERS, MOST_PICTURE_BUFFERS),
             cbBuffer: format.format.picture_bytes() as i32,
             cbAlign: asked_for.cbAlign.max(1),
             cbPrefix: asked_for.cbPrefix.max(0),
         };
-        let allocator = picture_input
+        let settled_on = |allocator: IMemAllocator| {
+            let agreed = allocator.SetProperties(&wanted)?;
+            if agreed.cbBuffer < wanted.cbBuffer || agreed.cBuffers < 1 {
+                return Err(VFW_E_BUFFER_OVERFLOW.into());
+            }
+            picture_input.NotifyAllocator(&allocator, false)?;
+            Ok(allocator)
+        };
+        picture_input
             .GetAllocator()
-            .or_else(|_| CoCreateInstance(&CLSID_MemoryAllocator, None, CLSCTX_INPROC_SERVER))?;
-        let agreed = allocator.SetProperties(&wanted)?;
-        if agreed.cbBuffer < wanted.cbBuffer || agreed.cBuffers < 1 {
-            return Err(VFW_E_BUFFER_OVERFLOW.into());
-        }
-        picture_input.NotifyAllocator(&allocator, false)?;
-        Ok(allocator)
+            .and_then(settled_on)
+            .or_else(|_| {
+                CoCreateInstance(&CLSID_MemoryAllocator, None, CLSCTX_INPROC_SERVER)
+                    .and_then(settled_on)
+            })
     }
 }
 
@@ -186,11 +196,13 @@ impl IPin_Impl for CameraPin_Impl {
     }
 
     fn ConnectedTo(&self) -> Result<IPin> {
-        locked(&self.state)
-            .connection
-            .as_ref()
-            .map(|connection| connection.receiving_pin.clone())
-            .ok_or_else(|| VFW_E_NOT_CONNECTED.into())
+        stopping_panics(|| {
+            locked(&self.state)
+                .connection
+                .as_ref()
+                .map(|connection| connection.receiving_pin.clone())
+                .ok_or_else(|| VFW_E_NOT_CONNECTED.into())
+        })
     }
 
     fn ConnectionMediaType(&self, media_type: *mut AM_MEDIA_TYPE) -> Result<()> {
@@ -228,7 +240,7 @@ impl IPin_Impl for CameraPin_Impl {
                 dir: PINDIR_OUTPUT,
                 ..Default::default()
             };
-            copy_leaving_a_nul_at_the_end(CAPTURE_PIN_NAME, &mut described.achName);
+            copy_leaving_a_nul_at_the_end(capture_pin_name(), &mut described.achName);
             // SAFETY: DirectShow hands a slot for the description, which takes the reference to
             // the filter over.
             unsafe { info.write(described) };
@@ -241,30 +253,24 @@ impl IPin_Impl for CameraPin_Impl {
     }
 
     fn QueryId(&self) -> Result<PWSTR> {
-        let units = CAPTURE_PIN_NAME.len();
-        // SAFETY: the allocation holds the name and its nul, checked before they are written; the
-        // caller frees it.
-        unsafe {
-            let id = CoTaskMemAlloc((units + 1) * size_of::<u16>()).cast::<u16>();
-            if id.is_null() {
-                return Err(windows::Win32::Foundation::E_OUTOFMEMORY.into());
-            }
-            id.copy_from_nonoverlapping(CAPTURE_PIN_NAME.as_ptr(), units);
-            id.add(units).write(0);
-            Ok(PWSTR(id))
-        }
+        stopping_panics(|| {
+            let id: Vec<u16> = capture_pin_name().iter().copied().chain([0]).collect();
+            copied_for_the_caller_to_free(&id).map(PWSTR)
+        })
     }
 
     fn QueryAccept(&self, media_type: *const AM_MEDIA_TYPE) -> HRESULT {
         let accepted = stopping_panics(|| {
             let state = locked(&self.state);
             // SAFETY: DirectShow hands a media type.
-            let named = unsafe { format_named_in_full(media_type, &state.formats_offered) };
-            // A connected receiver may not change the format under way.
-            Ok(match (&state.connection, named) {
-                (Some(connection), Some(named)) => named.format == connection.format.format,
-                (None, Some(_)) => true,
-                (_, None) => false,
+            Ok(unsafe {
+                match &state.connection {
+                    // A connected receiver may ask for longer rows and for no other change.
+                    Some(connection) => {
+                        pixels_a_row_named_for(connection.format.format, media_type).is_some()
+                    }
+                    None => format_named_in_full(media_type, &state.formats_offered).is_some(),
+                }
             })
         });
         if accepted.unwrap_or(false) {
@@ -307,7 +313,7 @@ impl IPin_Impl for CameraPin_Impl {
 impl IAMStreamConfig_Impl for CameraPin_Impl {
     fn SetFormat(&self, media_type: *const AM_MEDIA_TYPE) -> Result<()> {
         stopping_panics(|| {
-            let (receiving_pin, graph) = {
+            let (asked_for, receiving_pin, graph) = {
                 let mut state = locked(&self.state);
                 // SAFETY: the program hands a media type.
                 let asked_for = unsafe { format_named_in_full(media_type, &state.formats_offered) }
@@ -319,7 +325,7 @@ impl IAMStreamConfig_Impl for CameraPin_Impl {
                     }
                     Some(connection) => {
                         let receiving_pin = connection.receiving_pin.clone();
-                        (receiving_pin, state.graph().ok_or(E_UNEXPECTED)?)
+                        (asked_for, receiving_pin, state.graph().ok_or(E_UNEXPECTED)?)
                     }
                     None => {
                         state.format_asked_for = Some(asked_for);
@@ -327,17 +333,15 @@ impl IAMStreamConfig_Impl for CameraPin_Impl {
                     }
                 }
             };
-            // SAFETY: both filters are in the graph, and the media type is the program's.
-            unsafe {
-                if receiving_pin.QueryAccept(media_type) != S_OK {
-                    return Err(VFW_E_INVALIDMEDIATYPE.into());
-                }
-                let mut state = locked(&self.state);
-                state.format_asked_for = format_named_in_full(media_type, &state.formats_offered);
-                drop(state);
-                let this_pin: IPin = self.to_interface();
-                graph.Reconnect(&this_pin)
+            // SAFETY: the media type is the program's, and lives for the call.
+            if unsafe { receiving_pin.QueryAccept(media_type) } != S_OK {
+                return Err(VFW_E_INVALIDMEDIATYPE.into());
             }
+            let asked_for_before = locked(&self.state).format_asked_for.replace(asked_for);
+            let this_pin: IPin = self.to_interface();
+            // SAFETY: both filters are in the graph.
+            unsafe { graph.Reconnect(&this_pin) }
+                .inspect_err(|_| locked(&self.state).format_asked_for = asked_for_before)
         })
     }
 
@@ -401,9 +405,7 @@ impl IAMStreamConfig_Impl for CameraPin_Impl {
                     .unwrap_or(i32::MAX),
                 ..Default::default()
             };
-            let given = allocated_media_type_to_give_away(at(
-                streamlib_windows_virtual_camera_contract::camera_format::DEFAULT_PICTURE_INTERVAL,
-            ))?;
+            let given = allocated_media_type_to_give_away(at(DEFAULT_PICTURE_INTERVAL))?;
             // SAFETY: the program hands a slot for the media type, which it frees, and a buffer as
             // long as `GetNumberOfCapabilities` said, of any alignment.
             unsafe {

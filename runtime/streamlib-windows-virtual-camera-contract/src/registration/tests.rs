@@ -47,6 +47,11 @@ fn removing_the_keys_removes_every_entry() {
     for entry in entries_registering(DLL_PATH) {
         assert!(removed.iter().any(|key| entry.key.starts_with(key)));
     }
+    let category = r"Software\Classes\CLSID\{860BB310-5D01-11D0-BD3B-00A0C911CE86}";
+    assert_eq!(
+        keys_shared_with_other_cameras(),
+        [format!(r"{category}\Instance"), category.to_owned()]
+    );
 }
 
 #[test]

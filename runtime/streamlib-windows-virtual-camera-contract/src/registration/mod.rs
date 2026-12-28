@@ -85,13 +85,30 @@ pub fn camera_dll_path_key() -> String {
     format!(r"{}\InprocServer32", camera_class_key())
 }
 
+fn video_input_device_category_key() -> String {
+    format!(
+        r"Software\Classes\CLSID\{}",
+        braced(VIDEO_INPUT_DEVICE_CATEGORY)
+    )
+}
+
+fn video_input_devices_key() -> String {
+    format!(r"{}\Instance", video_input_device_category_key())
+}
+
 /// The key that lists the camera among DirectShow's.
 pub fn camera_listing_key() -> String {
     format!(
-        r"Software\Classes\CLSID\{}\Instance\{}",
-        braced(VIDEO_INPUT_DEVICE_CATEGORY),
+        r"{}\{}",
+        video_input_devices_key(),
         braced(TATO_STUDIO_CAMERA_CLASS_ID)
     )
+}
+
+/// The keys above the listing, innermost first, which registration makes where no other camera of
+/// this user's has: each removed only while nothing else is in it.
+pub fn keys_shared_with_other_cameras() -> [String; 2] {
+    [video_input_devices_key(), video_input_device_category_key()]
 }
 
 /// The keys registration makes, each removed with everything under it: the listing first, so no

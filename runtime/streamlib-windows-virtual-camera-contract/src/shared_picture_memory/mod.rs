@@ -34,11 +34,16 @@ pub const LAYOUT_VERSION: u32 = 1;
 pub const HEADER_WORDS: usize = 32;
 pub const SLOT_HEADER_WORDS: usize = 16;
 pub const PICTURE_SLOTS: usize = 3;
-/// One 4096 by 2304 YUY2 picture.
-pub const PICTURE_CAPACITY_WORDS: usize = 4096 * 2304 / 2;
+/// The largest YUY2 picture a slot holds, given as a wide one.
+const LARGEST_PICTURE_WIDTH: usize = 4096;
+const LARGEST_PICTURE_HEIGHT: usize = 2304;
+pub const PICTURE_CAPACITY_WORDS: usize = LARGEST_PICTURE_WIDTH * LARGEST_PICTURE_HEIGHT / 2;
 pub const SLOT_WORDS: usize = SLOT_HEADER_WORDS + PICTURE_CAPACITY_WORDS;
 pub const SHARED_PICTURE_MEMORY_WORDS: usize = HEADER_WORDS + PICTURE_SLOTS * SLOT_WORDS;
 pub const SHARED_PICTURE_MEMORY_BYTES: usize = SHARED_PICTURE_MEMORY_WORDS * 4;
+
+/// The whole of the shared memory.
+pub type SharedPictureWords = [AtomicU32; SHARED_PICTURE_MEMORY_WORDS];
 
 /// The longest side of a picture, whichever way round it is.
 pub const LONGEST_PICTURE_SIDE: u32 = 4096;
@@ -100,7 +105,8 @@ pub fn refuse_a_picture_the_memory_cannot_carry(
         Some(_) => Ok(()),
         None => Err(PictureRefused(format!(
             "a {width}x{height} picture does not fit the camera: the width must be even, neither \
-             side longer than {LONGEST_PICTURE_SIDE}, and the whole no larger than 4096x2304"
+             side longer than {LONGEST_PICTURE_SIDE}, and the whole no larger than \
+             {LARGEST_PICTURE_WIDTH}x{LARGEST_PICTURE_HEIGHT}"
         ))),
     }
 }
@@ -111,13 +117,9 @@ pub struct SharedPictureSender<SharedMemory> {
     words: SharedMemory,
 }
 
-impl<SharedMemory: Deref<Target = [AtomicU32]>> SharedPictureSender<SharedMemory> {
-    /// Start sending into `words`, fresh zeros or what an earlier sender left; `None` where they
-    /// are not the whole memory.
-    pub fn start(words: SharedMemory, sender_id: u64) -> Option<Self> {
-        if words.len() != SHARED_PICTURE_MEMORY_WORDS {
-            return None;
-        }
+impl<SharedMemory: Deref<Target = SharedPictureWords>> SharedPictureSender<SharedMemory> {
+    /// Start sending into `words`, fresh zeros or what an earlier sender left.
+    pub fn start(words: SharedMemory, sender_id: u64) -> Self {
         words[header_word::A_PROJECT_SENDS].store(0, Ordering::Release);
         words[header_word::NEWEST_SLOT].store(NO_PICTURE_YET, Ordering::Release);
         words[header_word::SENDER_ID_LOW].store(sender_id as u32, Ordering::Release);
@@ -125,7 +127,7 @@ impl<SharedMemory: Deref<Target = [AtomicU32]>> SharedPictureSender<SharedMemory
         words[header_word::LAYOUT_VERSION].store(LAYOUT_VERSION, Ordering::Release);
         words[header_word::LAYOUT_MARK].store(LAYOUT_MARK, Ordering::Release);
         words[header_word::A_PROJECT_SENDS].store(1, Ordering::Release);
-        Some(Self { words })
+        Self { words }
     }
 
     /// Make `yuyv_rows`, `height` rows `stride_bytes` apart, the newest picture.
@@ -189,7 +191,7 @@ impl<SharedMemory: Deref<Target = [AtomicU32]>> SharedPictureSender<SharedMemory
     }
 }
 
-fn slot_words(words: &[AtomicU32], slot_index: usize) -> &[AtomicU32] {
+fn slot_words(words: &SharedPictureWords, slot_index: usize) -> &[AtomicU32] {
     let start = HEADER_WORDS + slot_index * SLOT_WORDS;
     &words[start..start + SLOT_WORDS]
 }
@@ -244,7 +246,7 @@ impl SharedPictureReader {
 
     /// Take the newest picture out of `words`. A picture overwritten each time it is copied leaves
     /// the reader with the one it held.
-    pub fn read(&mut self, words: &[AtomicU32]) -> SharedPictureFound {
+    pub fn read(&mut self, words: &SharedPictureWords) -> SharedPictureFound {
         let found = self.try_to_read(words);
         if found == SharedPictureFound::Nothing {
             self.forget_the_picture();
@@ -252,7 +254,7 @@ impl SharedPictureReader {
         found
     }
 
-    fn try_to_read(&mut self, words: &[AtomicU32]) -> SharedPictureFound {
+    fn try_to_read(&mut self, words: &SharedPictureWords) -> SharedPictureFound {
         let Some(sender_id) = sender_id_in(words) else {
             return SharedPictureFound::Nothing;
         };
@@ -316,10 +318,9 @@ fn copy_words_into(copy: &mut Vec<u32>, words: &[AtomicU32]) -> Option<()> {
 }
 
 /// The sender `words` says is sending, or `None` where none is or the layout is another.
-pub fn sender_id_in(words: &[AtomicU32]) -> Option<u64> {
+pub fn sender_id_in(words: &SharedPictureWords) -> Option<u64> {
     let word = |index: usize| words[index].load(Ordering::Acquire);
-    if words.len() != SHARED_PICTURE_MEMORY_WORDS
-        || word(header_word::LAYOUT_MARK) != LAYOUT_MARK
+    if word(header_word::LAYOUT_MARK) != LAYOUT_MARK
         || word(header_word::LAYOUT_VERSION) != LAYOUT_VERSION
         || word(header_word::A_PROJECT_SENDS) != 1
     {
@@ -333,7 +334,7 @@ pub fn sender_id_in(words: &[AtomicU32]) -> Option<u64> {
 
 /// The size of the newest picture in `words`, or `None` where no project sends one: what a program
 /// is offered before it opens the camera.
-pub fn size_of_the_newest_picture_in(words: &[AtomicU32]) -> Option<(u32, u32)> {
+pub fn size_of_the_newest_picture_in(words: &SharedPictureWords) -> Option<(u32, u32)> {
     sender_id_in(words)?;
     let slot_index = words[header_word::NEWEST_SLOT].load(Ordering::Acquire) as usize;
     if slot_index >= PICTURE_SLOTS {

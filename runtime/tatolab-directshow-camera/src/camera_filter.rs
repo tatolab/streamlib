@@ -17,7 +17,7 @@ use windows::Win32::Media::IReferenceClock;
 use windows::Win32::System::Com::IPersist_Impl;
 use windows::core::{GUID, IUnknownImpl, Interface, PCWSTR, PWSTR, Ref, Result, implement};
 
-use crate::camera_pin::{CAPTURE_PIN_NAME, CameraPin};
+use crate::camera_pin::{CameraPin, capture_pin_name};
 use crate::camera_state::CameraState;
 use crate::com_boundary::{KeepsTheDllLoaded, locked, stopping_panics};
 use crate::dll_entry_points::CAMERA_CLASS;
@@ -28,6 +28,9 @@ use crate::picture_stream::PictureStream;
 pub(crate) struct CameraFilter {
     state: Arc<Mutex<CameraState>>,
     capture_pin: OnceLock<IPin>,
+    /// Held through a whole change of state, so two at once neither start two streams on the one
+    /// allocator nor have one stopped as the other counts on it. Never taken with `state` held.
+    changes_of_state_take_turns: Mutex<()>,
     _keeps_the_dll_loaded: KeepsTheDllLoaded,
 }
 
@@ -36,6 +39,7 @@ impl CameraFilter {
         Self {
             state: Arc::new(Mutex::new(CameraState::of_a_camera_just_opened())),
             capture_pin: OnceLock::new(),
+            changes_of_state_take_turns: Mutex::new(()),
             _keeps_the_dll_loaded: KeepsTheDllLoaded::new(),
         }
     }
@@ -51,7 +55,9 @@ impl CameraFilter {
         };
         if let Some(connection) = connection {
             let picture_stream = PictureStream::start(connection)?;
-            locked(&self.state).picture_stream = Some(picture_stream);
+            // Let go of with the lock given back, as dropping a stream waits for its thread.
+            let replaced = locked(&self.state).picture_stream.replace(picture_stream);
+            drop(replaced);
         }
         Ok(())
     }
@@ -95,6 +101,7 @@ impl IPersist_Impl for CameraFilter_Impl {
 impl IMediaFilter_Impl for CameraFilter_Impl {
     fn Stop(&self) -> Result<()> {
         stopping_panics(|| {
+            let _turn = locked(&self.changes_of_state_take_turns);
             self.have_no_more_pictures_handed_on();
             locked(&self.state).filter_state = State_Stopped;
             Ok(())
@@ -103,6 +110,7 @@ impl IMediaFilter_Impl for CameraFilter_Impl {
 
     fn Pause(&self) -> Result<()> {
         stopping_panics(|| {
+            let _turn = locked(&self.changes_of_state_take_turns);
             self.have_pictures_handed_on()?;
             let mut state = locked(&self.state);
             if let Some(picture_stream) = &state.picture_stream {
@@ -115,6 +123,7 @@ impl IMediaFilter_Impl for CameraFilter_Impl {
 
     fn Run(&self, started_at: i64) -> Result<()> {
         stopping_panics(|| {
+            let _turn = locked(&self.changes_of_state_take_turns);
             self.have_pictures_handed_on()?;
             let mut state = locked(&self.state);
             if let Some(picture_stream) = &state.picture_stream {
@@ -126,23 +135,27 @@ impl IMediaFilter_Impl for CameraFilter_Impl {
     }
 
     fn GetState(&self, _milliseconds_to_wait: u32) -> Result<FILTER_STATE> {
-        Ok(locked(&self.state).filter_state)
+        stopping_panics(|| Ok(locked(&self.state).filter_state))
     }
 
     fn SetSyncSource(&self, reference_clock: Ref<'_, IReferenceClock>) -> Result<()> {
-        let earlier_clock = std::mem::replace(
-            &mut locked(&self.state).reference_clock,
-            reference_clock.cloned(),
-        );
-        drop(earlier_clock);
-        Ok(())
+        stopping_panics(|| {
+            let earlier_clock = std::mem::replace(
+                &mut locked(&self.state).reference_clock,
+                reference_clock.cloned(),
+            );
+            drop(earlier_clock);
+            Ok(())
+        })
     }
 
     fn GetSyncSource(&self) -> Result<IReferenceClock> {
-        locked(&self.state)
-            .reference_clock
-            .clone()
-            .ok_or_else(|| VFW_E_NO_CLOCK.into())
+        stopping_panics(|| {
+            locked(&self.state)
+                .reference_clock
+                .clone()
+                .ok_or_else(|| VFW_E_NO_CLOCK.into())
+        })
     }
 }
 
@@ -154,7 +167,7 @@ impl IBaseFilter_Impl for CameraFilter_Impl {
     fn FindPin(&self, id: &PCWSTR) -> Result<IPin> {
         stopping_panics(|| {
             // SAFETY: DirectShow hands a null-terminated name, or null.
-            if id.is_null() || unsafe { id.as_wide() } != CAPTURE_PIN_NAME {
+            if id.is_null() || unsafe { id.as_wide() } != capture_pin_name() {
                 return Err(VFW_E_NOT_FOUND.into());
             }
             self.capture_pin()

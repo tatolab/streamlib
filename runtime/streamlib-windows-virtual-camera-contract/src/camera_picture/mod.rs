@@ -100,6 +100,31 @@ fn rectangle_the_source_fills(source: (u32, u32), drawn: (u32, u32)) -> FilledRe
     }
 }
 
+/// The two source rows a drawn one falls between: `weight_of_lower` is in 256ths.
+struct RowsToBlend<'source> {
+    upper: &'source [u32],
+    lower: &'source [u32],
+    weight_of_lower: u32,
+}
+
+impl RowsToBlend<'_> {
+    /// The sample at `column`, where `sample` reads one source sample of a row.
+    fn sample_at(&self, column: &SourcePosition, sample: impl Fn(&[u32], usize) -> u32) -> u8 {
+        let between =
+            |first: u32, second: u32, weight: u32| first * (256 - weight) + second * weight;
+        let along = |samples: &[u32]| {
+            between(
+                sample(samples, column.index),
+                sample(samples, column.next),
+                column.weight_of_next,
+            )
+        };
+        // The sum keeps 16 fraction bits.
+        let sum = between(along(self.upper), along(self.lower), self.weight_of_lower);
+        ((sum + 32768) >> 16) as u8
+    }
+}
+
 /// How pictures of one size are drawn in one format, worked out once and kept.
 #[derive(Debug)]
 struct Drawing {
@@ -145,19 +170,10 @@ impl Drawing {
         else {
             return;
         };
-        let (upper, lower) = (source_row(row.index), source_row(row.next));
-        let between =
-            |first: u32, second: u32, weight: u32| first * (256 - weight) + second * weight;
-        // `sample` reads one source sample of a row; the sum keeps 16 fraction bits.
-        let blended = |column: &SourcePosition, sample: &dyn Fn(&[u32], usize) -> u32| {
-            let along = |samples: &[u32]| {
-                between(
-                    sample(samples, column.index),
-                    sample(samples, column.next),
-                    column.weight_of_next,
-                )
-            };
-            ((between(along(upper), along(lower), row.weight_of_next) + 32768) >> 16) as u8
+        let between = RowsToBlend {
+            upper: source_row(row.index),
+            lower: source_row(row.next),
+            weight_of_lower: row.weight_of_next,
         };
         let luma = |samples: &[u32], x: usize| (samples[x / 2] >> (x % 2 * 16)) & 0xff;
         let u = |samples: &[u32], x: usize| (samples[x] >> 8) & 0xff;
@@ -169,10 +185,10 @@ impl Drawing {
             .zip(self.luma_columns.as_chunks::<2>().0)
         {
             *macropixel = u32::from_le_bytes([
-                blended(&luma_columns[0], &luma),
-                blended(chroma_column, &u),
-                blended(&luma_columns[1], &luma),
-                blended(chroma_column, &v),
+                between.sample_at(&luma_columns[0], luma),
+                between.sample_at(chroma_column, u),
+                between.sample_at(&luma_columns[1], luma),
+                between.sample_at(chroma_column, v),
             ]);
         }
     }

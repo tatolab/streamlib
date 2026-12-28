@@ -4,14 +4,17 @@
 //! A camera format as the `AM_MEDIA_TYPE` DirectShow passes between filters.
 
 use std::mem::ManuallyDrop;
+use std::ptr::NonNull;
 
 use streamlib_windows_virtual_camera_contract::camera_format::{
     CameraFormat, CameraFormatAtARate, VIDEO_INFO_HEADER_BYTES,
 };
-use windows::Win32::Foundation::E_OUTOFMEMORY;
+use windows::Win32::Media::DirectShow::IMediaSample;
 use windows::Win32::Media::MediaFoundation::{AM_MEDIA_TYPE, FORMAT_VideoInfo, MEDIATYPE_Video};
-use windows::Win32::System::Com::{CoTaskMemAlloc, CoTaskMemFree};
+use windows::Win32::System::Com::CoTaskMemFree;
 use windows::core::{GUID, Result};
+
+use crate::com_boundary::copied_for_the_caller_to_free;
 
 /// The media subtype of a FourCC: `MEDIATYPE_Video` with its first field replaced.
 fn media_subtype_of(four_character_code: u32) -> GUID {
@@ -48,16 +51,8 @@ pub(crate) fn lending_the_media_type_of<Answer>(
 
 /// `format` as a media type whose format block the receiver frees with `CoTaskMemFree`.
 pub(crate) fn media_type_to_give_away(format: CameraFormatAtARate) -> Result<AM_MEDIA_TYPE> {
-    let video_info_header = format.video_info_header();
-    // SAFETY: the allocation holds the header's bytes, checked before they are written.
-    unsafe {
-        let block = CoTaskMemAlloc(video_info_header.len()).cast::<u8>();
-        if block.is_null() {
-            return Err(E_OUTOFMEMORY.into());
-        }
-        block.copy_from_nonoverlapping(video_info_header.as_ptr(), video_info_header.len());
-        Ok(media_type_of(format, block))
-    }
+    copied_for_the_caller_to_free(&format.video_info_header())
+        .map(|header| media_type_of(format, header))
 }
 
 /// `format` as a media type the receiver frees whole, as `DeleteMediaType` does.
@@ -65,16 +60,72 @@ pub(crate) fn allocated_media_type_to_give_away(
     format: CameraFormatAtARate,
 ) -> Result<*mut AM_MEDIA_TYPE> {
     let media_type = media_type_to_give_away(format)?;
-    // SAFETY: the allocation holds one media type, checked before it is written.
-    unsafe {
-        let allocated = CoTaskMemAlloc(size_of::<AM_MEDIA_TYPE>()).cast::<AM_MEDIA_TYPE>();
-        if allocated.is_null() {
-            CoTaskMemFree(Some(media_type.pbFormat.cast_const().cast()));
-            return Err(E_OUTOFMEMORY.into());
-        }
-        allocated.write(media_type);
-        Ok(allocated)
+    let format_block = media_type.pbFormat;
+    copied_for_the_caller_to_free(&[media_type]).inspect_err(|_| {
+        // SAFETY: allocated above, and given to no one.
+        unsafe { CoTaskMemFree(Some(format_block.cast_const().cast())) }
+    })
+}
+
+/// A media type someone else allocated for this DLL to free.
+pub(crate) struct MediaTypeGivenToTheCamera(NonNull<AM_MEDIA_TYPE>);
+
+impl MediaTypeGivenToTheCamera {
+    /// The one the receiver attached to `sample`, a buffer of its allocator's, or `None` where it
+    /// attached none: how a display asks for later pictures in another layout.
+    pub(crate) fn attached_to(sample: &IMediaSample) -> Result<Option<Self>> {
+        // SAFETY: the call answers null or a media type its caller frees.
+        unsafe { sample.GetMediaType() }.map(|media_type| NonNull::new(media_type).map(Self))
     }
+
+    pub(crate) fn pixels_a_row_for(&self, format: CameraFormat) -> Option<u32> {
+        // SAFETY: a media type allocated whole, freed only when `self` drops.
+        unsafe { pixels_a_row_named_for(format, self.0.as_ptr()) }
+    }
+}
+
+impl Drop for MediaTypeGivenToTheCamera {
+    fn drop(&mut self) {
+        // SAFETY: frees each part once, as `DeleteMediaType` does.
+        unsafe {
+            let media_type = self.0.as_ptr();
+            CoTaskMemFree(Some((*media_type).pbFormat.cast_const().cast()));
+            ManuallyDrop::drop(&mut (*media_type).pUnk);
+            CoTaskMemFree(Some(media_type.cast_const().cast()));
+        }
+    }
+}
+
+/// The `VIDEOINFOHEADER` in `media_type`, or `None` where it holds another description, or none.
+fn video_info_header_in(media_type: &AM_MEDIA_TYPE) -> Option<&[u8]> {
+    if media_type.majortype != MEDIATYPE_Video
+        || media_type.formattype != FORMAT_VideoInfo
+        || media_type.pbFormat.is_null()
+        || (media_type.cbFormat as usize) < VIDEO_INFO_HEADER_BYTES
+    {
+        return None;
+    }
+    // SAFETY: the format block holds at least the header, by the check above.
+    Some(unsafe { std::slice::from_raw_parts(media_type.pbFormat, VIDEO_INFO_HEADER_BYTES) })
+}
+
+/// The pixels each row takes the room of where `media_type` names `format` with room to spare after
+/// its rows, or `None` where it names another.
+///
+/// # Safety
+///
+/// `media_type` is null or points at a media type whose format block is `cbFormat` bytes.
+pub(crate) unsafe fn pixels_a_row_named_for(
+    format: CameraFormat,
+    media_type: *const AM_MEDIA_TYPE,
+) -> Option<u32> {
+    // SAFETY: the caller's contract.
+    let media_type = unsafe { media_type.as_ref() }?;
+    let subtype = media_subtype_of(format.pixel_layout.four_character_code());
+    if media_type.subtype != subtype {
+        return None;
+    }
+    format.pixels_a_row_named_by(video_info_header_in(media_type)?)
 }
 
 /// The one of the `offered` formats `media_type` names in full, or `None`.
@@ -88,16 +139,7 @@ pub(crate) unsafe fn format_named_in_full(
 ) -> Option<CameraFormatAtARate> {
     // SAFETY: the caller's contract.
     let media_type = unsafe { media_type.as_ref() }?;
-    if media_type.majortype != MEDIATYPE_Video
-        || media_type.formattype != FORMAT_VideoInfo
-        || media_type.pbFormat.is_null()
-        || (media_type.cbFormat as usize) < VIDEO_INFO_HEADER_BYTES
-    {
-        return None;
-    }
-    // SAFETY: the format block holds at least the header, by the check above.
-    let header =
-        unsafe { std::slice::from_raw_parts(media_type.pbFormat, VIDEO_INFO_HEADER_BYTES) };
+    let header = video_info_header_in(media_type)?;
     let format = CameraFormatAtARate::of_video_info_header(header, offered)?;
     let subtype = media_subtype_of(format.format.pixel_layout.four_character_code());
     (media_type.subtype == subtype).then_some(format)

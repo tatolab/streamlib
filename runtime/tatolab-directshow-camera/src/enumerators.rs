@@ -34,35 +34,42 @@ impl Walk {
         self.next.load(Ordering::SeqCst).min(self.length)
     }
 
-    /// Step over up to `asked` items; the ones stepped over.
-    fn step(&self, asked: u32) -> std::ops::Range<usize> {
-        let from = self.position();
-        let to = from.saturating_add(asked as usize).min(self.length);
-        self.next.store(to, Ordering::SeqCst);
-        from..to
-    }
-
-    /// `IEnumXxxx::Next`: `give(item, slot)` writes each item stepped over into its slot.
+    /// `IEnumXxxx::Next`: `give(item, slot)` writes each item stepped over into its slot. An item
+    /// that cannot be given ends the walk before it, and refuses the call where it is the first.
     fn give_the_next(
         &self,
         asked: u32,
         given_count: *mut u32,
         mut give: impl FnMut(usize, usize) -> Result<()>,
     ) -> Result<HRESULT> {
+        let from = self.position();
+        let to = from.saturating_add(asked as usize).min(self.length);
         let mut given = 0;
-        for item in self.step(asked) {
-            give(item, given as usize)?;
+        let mut refusal = None;
+        for item in from..to {
+            if let Err(refused) = give(item, given) {
+                refusal = Some(refused);
+                break;
+            }
             given += 1;
         }
+        self.next.store(from + given, Ordering::SeqCst);
         // SAFETY: DirectShow hands a slot for the count, or null.
         if let Some(given_count) = unsafe { given_count.as_mut() } {
-            *given_count = given;
+            *given_count = given as u32;
         }
-        Ok(if given == asked { S_OK } else { S_FALSE })
+        match refusal {
+            Some(refusal) if given == 0 => Err(refusal),
+            _ if given == asked as usize => Ok(S_OK),
+            _ => Ok(S_FALSE),
+        }
     }
 
     fn skip(&self, asked: u32) -> Result<()> {
-        if self.step(asked).len() == asked as usize {
+        let from = self.position();
+        let to = from.saturating_add(asked as usize).min(self.length);
+        self.next.store(to, Ordering::SeqCst);
+        if to - from == asked as usize {
             Ok(())
         } else {
             Err(S_FALSE.into())
@@ -111,7 +118,7 @@ impl IEnumPins_Impl for PinWalk_Impl {
     }
 
     fn Skip(&self, asked: u32) -> Result<()> {
-        self.walk.skip(asked)
+        stopping_panics(|| self.walk.skip(asked))
     }
 
     fn Reset(&self) -> Result<()> {
@@ -166,7 +173,7 @@ impl IEnumMediaTypes_Impl for MediaTypeWalk_Impl {
     }
 
     fn Skip(&self, asked: u32) -> Result<()> {
-        self.walk.skip(asked)
+        stopping_panics(|| self.walk.skip(asked))
     }
 
     fn Reset(&self) -> Result<()> {

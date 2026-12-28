@@ -46,9 +46,59 @@ pub struct CameraFormat {
 
 impl CameraFormat {
     pub fn picture_bytes(self) -> usize {
-        self.width as usize * self.height as usize * self.pixel_layout.bits_per_pixel() as usize / 8
+        self.bytes_with_rows_of(self.width)
+    }
+
+    /// How long a picture is where each row takes the room of `pixels_a_row`.
+    pub fn bytes_with_rows_of(self, pixels_a_row: u32) -> usize {
+        pixels_a_row as usize * self.height as usize * self.pixel_layout.bits_per_pixel() as usize
+            / 8
+    }
+
+    /// The bytes of a row `pixels` wide, NV12's rows of chroma included.
+    fn row_bytes(self, pixels: u32) -> usize {
+        pixels as usize
+            * match self.pixel_layout {
+                PixelLayout::Yuy2 => 2,
+                PixelLayout::Nv12 => 1,
+            }
+    }
+
+    /// The pixels each row takes the room of where `header` names this format with room to spare
+    /// after its rows, or `None` where it names another. A display puts its own memory's row length
+    /// in the header's width, and may leave the picture's own width to the rectangles.
+    pub fn pixels_a_row_named_by(self, header: &[u8]) -> Option<u32> {
+        let named = PictureNamedByAHeader::read(header)?;
+        let pixels_a_row = named.format.width;
+        let is_this_format = named.format.pixel_layout == self.pixel_layout
+            && named.format.height == self.height
+            && named.rectangles_leave_whole(self.width, self.height);
+        (is_this_format
+            && pixels_a_row.is_multiple_of(4)
+            && (self.width..=LONGEST_ROW_PIXELS).contains(&pixels_a_row))
+        .then_some(pixels_a_row)
+    }
+
+    /// Move the packed rows at the start of `picture` to where rows of `pixels_a_row` begin;
+    /// `false` where `picture` has no room for them.
+    pub fn move_packed_rows_apart(self, picture: &mut [u8], pixels_a_row: u32) -> bool {
+        if pixels_a_row < self.width || picture.len() < self.bytes_with_rows_of(pixels_a_row) {
+            return false;
+        }
+        let (packed, apart) = (self.row_bytes(self.width), self.row_bytes(pixels_a_row));
+        if packed == 0 || packed == apart {
+            return true;
+        }
+        // The last first, as each moves toward the end.
+        for row in (0..self.picture_bytes() / packed).rev() {
+            picture.copy_within(row * packed..(row + 1) * packed, row * apart);
+        }
+        true
     }
 }
+
+/// The longest row a display's memory is taken to have.
+const LONGEST_ROW_PIXELS: u32 = 16_384;
 
 /// A picture's length at 30 a second, in DirectShow's units of 100 nanoseconds.
 pub const DEFAULT_PICTURE_INTERVAL: i64 = 333_333;
@@ -119,6 +169,44 @@ use video_info_header_offset as offset;
 
 const BITMAP_INFO_HEADER_BYTES: u32 = 40;
 
+/// A `VIDEOINFOHEADER` as a program wrote it, checked for nothing but its length and its layout.
+struct PictureNamedByAHeader {
+    format: CameraFormat,
+    picture_interval: i64,
+    /// The source rectangle, then the target one: left, top, right and bottom.
+    rectangles: [[u32; 4]; 2],
+}
+
+impl PictureNamedByAHeader {
+    fn read(header: &[u8]) -> Option<Self> {
+        let header = header.get(..VIDEO_INFO_HEADER_BYTES)?;
+        let word = |at: usize| {
+            u32::from_le_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
+        };
+        Some(Self {
+            format: CameraFormat {
+                pixel_layout: PixelLayout::of_four_character_code(word(
+                    offset::BITMAP_COMPRESSION,
+                ))?,
+                width: word(offset::BITMAP_WIDTH),
+                // A YUV picture is stored top row first whichever sign its height has.
+                height: (word(offset::BITMAP_HEIGHT) as i32).unsigned_abs(),
+            },
+            picture_interval: i64::from(word(offset::AVERAGE_TIME_PER_FRAME + 4)) << 32
+                | i64::from(word(offset::AVERAGE_TIME_PER_FRAME)),
+            rectangles: [offset::SOURCE_RECTANGLE, offset::TARGET_RECTANGLE]
+                .map(|rectangle| [0, 4, 8, 12].map(|side| word(rectangle + side))),
+        })
+    }
+
+    /// Whether both rectangles are the whole of a `width` by `height` picture, as an empty one is.
+    fn rectangles_leave_whole(&self, width: u32, height: u32) -> bool {
+        self.rectangles
+            .iter()
+            .all(|sides| [[0; 4], [0, 0, width, height]].contains(sides))
+    }
+}
+
 impl CameraFormatAtARate {
     pub fn bits_per_second(self) -> u32 {
         let bits_per_picture = self.format.picture_bytes() as u64 * 8;
@@ -166,37 +254,21 @@ impl CameraFormatAtARate {
     /// The format a program names with `header`, or `None` where it names none of `offered`. A
     /// rate the camera does not deliver at becomes the nearest one it does.
     pub fn of_video_info_header(header: &[u8], offered: &[CameraFormat]) -> Option<Self> {
-        let header = header.get(..VIDEO_INFO_HEADER_BYTES)?;
-        let word = |at: usize| {
-            u32::from_le_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
-        };
-        let width = word(offset::BITMAP_WIDTH);
-        // A YUV picture is stored top row first whichever sign its height has.
-        let height = (word(offset::BITMAP_HEIGHT) as i32).unsigned_abs();
-        let format = CameraFormat {
-            pixel_layout: PixelLayout::of_four_character_code(word(offset::BITMAP_COMPRESSION))?,
-            width,
-            height,
-        };
-        // An empty rectangle is the whole picture; the camera draws into no part of one.
-        let names_the_whole_picture = |rectangle: usize| {
-            let sides = [0, 4, 8, 12].map(|side| word(rectangle + side));
-            sides == [0; 4] || sides == [0, 0, width, height]
-        };
-        if !offered.contains(&format)
-            || !names_the_whole_picture(offset::SOURCE_RECTANGLE)
-            || !names_the_whole_picture(offset::TARGET_RECTANGLE)
+        let named = PictureNamedByAHeader::read(header)?;
+        let format = named.format;
+        // The camera draws into no part of a picture.
+        if !offered.contains(&format) || !named.rectangles_leave_whole(format.width, format.height)
         {
             return None;
         }
-        let asked_interval = i64::from(word(offset::AVERAGE_TIME_PER_FRAME + 4)) << 32
-            | i64::from(word(offset::AVERAGE_TIME_PER_FRAME));
         Some(Self {
             format,
-            picture_interval: if asked_interval <= 0 {
+            picture_interval: if named.picture_interval <= 0 {
                 DEFAULT_PICTURE_INTERVAL
             } else {
-                asked_interval.clamp(SHORTEST_PICTURE_INTERVAL, LONGEST_PICTURE_INTERVAL)
+                named
+                    .picture_interval
+                    .clamp(SHORTEST_PICTURE_INTERVAL, LONGEST_PICTURE_INTERVAL)
             },
         })
     }

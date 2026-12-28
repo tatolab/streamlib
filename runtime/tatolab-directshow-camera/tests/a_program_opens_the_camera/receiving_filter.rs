@@ -48,11 +48,16 @@ pub(crate) struct ReceivingFilter {
 
 impl ReceivingFilter {
     pub(crate) fn new() -> Self {
+        Self::whose_allocator_is(None)
+    }
+
+    pub(crate) fn whose_allocator_is(allocator: Option<IMemAllocator>) -> Self {
         let what_came = Arc::new(WhatCame::default());
         let pin = ComObject::new(ReceivingPin {
             filter: Mutex::new(std::ptr::null_mut()),
             connected_to: Mutex::new(None),
             what_came: Arc::clone(&what_came),
+            allocator,
         });
         let pin_interface: IPin = pin.to_interface();
         let filter: IBaseFilter = Receiver {
@@ -216,6 +221,7 @@ struct ReceivingPin {
     filter: Mutex<*mut std::ffi::c_void>,
     connected_to: Mutex<Option<IPin>>,
     what_came: Arc<WhatCame>,
+    allocator: Option<IMemAllocator>,
 }
 
 impl IPin_Impl for ReceivingPin_Impl {
@@ -308,7 +314,9 @@ impl IPin_Impl for ReceivingPin_Impl {
 
 impl IMemInputPin_Impl for ReceivingPin_Impl {
     fn GetAllocator(&self) -> Result<IMemAllocator> {
-        Err(VFW_E_NO_ALLOCATOR.into())
+        self.allocator
+            .clone()
+            .ok_or_else(|| VFW_E_NO_ALLOCATOR.into())
     }
     fn NotifyAllocator(&self, _: Ref<'_, IMemAllocator>, _: BOOL) -> Result<()> {
         Ok(())

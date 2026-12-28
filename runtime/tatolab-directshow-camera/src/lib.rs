@@ -5,8 +5,8 @@
 //!
 //! Windows loads this DLL into the program that opened the camera: a calling app, a browser, a
 //! recorder. So it holds no engine and no GPU, starts one thread while the camera plays and none
-//! otherwise, and lets no panic out: every entry a program calls goes through
-//! [`com_boundary::stopping_panics`].
+//! otherwise, and lets no panic out: every entry that locks, clones or
+//! allocates goes through [`com_boundary::stopping_panics`], and the others do nothing that panics.
 
 #[cfg(windows)]
 mod camera_filter;

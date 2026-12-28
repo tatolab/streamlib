@@ -3,12 +3,11 @@
 
 //! The reader's side of the shared memory: found when a project starts sending, let go when it stops.
 
-use std::sync::atomic::AtomicU32;
 use std::time::{Duration, Instant};
 
 use streamlib_windows_virtual_camera_contract::shared_picture_memory::{
-    SHARED_PICTURE_MEMORY_BYTES, SHARED_PICTURE_MEMORY_NAME, SHARED_PICTURE_MEMORY_WORDS,
-    SharedPictureFound, SharedPictureReader, YuyvPicture, sender_id_in, sender_presence_name,
+    SHARED_PICTURE_MEMORY_BYTES, SHARED_PICTURE_MEMORY_NAME, SharedPictureFound,
+    SharedPictureReader, SharedPictureWords, YuyvPicture, sender_id_in, sender_presence_name,
     size_of_the_newest_picture_in,
 };
 use windows::Win32::Foundation::HANDLE;
@@ -52,12 +51,10 @@ impl SharedPictureMemoryView {
         }
     }
 
-    fn words(&self) -> &[AtomicU32] {
+    fn words(&self) -> &SharedPictureWords {
         // SAFETY: the view is that many bytes, page-aligned, and lives as long as `self`. Another
         // process writes it meanwhile, which the atomics allow for.
-        unsafe {
-            std::slice::from_raw_parts(self.address.Value.cast(), SHARED_PICTURE_MEMORY_WORDS)
-        }
+        unsafe { &*self.address.Value.cast() }
     }
 }
 
@@ -74,7 +71,8 @@ pub(crate) fn size_a_project_sends_now() -> Option<(u32, u32)> {
     size_of_the_newest_picture_in(memory.words())
 }
 
-/// Whether the runtime that sends as `sender_id` still runs, killed ones included.
+/// Whether the runtime that sends as `sender_id` still runs. Windows closes the event of one that
+/// was killed, so that one counts as gone too.
 fn the_sender_runs(sender_id: u64) -> bool {
     let name = HSTRING::from(sender_presence_name(sender_id));
     // SAFETY: the name outlives the call, and the handle is closed at once.

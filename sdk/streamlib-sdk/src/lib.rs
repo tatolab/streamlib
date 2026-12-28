@@ -87,8 +87,6 @@ pub mod sdk {
     // ---- Permission helpers ----
 
     pub mod permissions {
-        #[cfg(target_os = "windows")]
-        pub use streamlib_engine::windows_directshow_camera;
         pub use streamlib_engine::{request_audio_permission, request_camera_permission};
     }
 

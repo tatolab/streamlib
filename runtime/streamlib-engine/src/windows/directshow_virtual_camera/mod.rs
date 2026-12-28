@@ -12,7 +12,6 @@ use std::ffi::c_void;
 use std::io;
 use std::ops::Deref;
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
-use std::sync::atomic::AtomicU32;
 
 use streamlib_runtime_client_contract::windows_named_objects_of_this_user::{
     create_an_event_only_this_user_opens, create_shared_memory_only_this_user_opens,
@@ -20,9 +19,9 @@ use streamlib_runtime_client_contract::windows_named_objects_of_this_user::{
 use streamlib_runtime_client_contract::windows_virtual_camera_registration::the_camera_is_registered_for_this_user;
 use streamlib_windows_virtual_camera_contract::TATO_STUDIO_CAMERA_NAME;
 use streamlib_windows_virtual_camera_contract::shared_picture_memory::{
-    PictureRefused, SHARED_PICTURE_MEMORY_BYTES, SHARED_PICTURE_MEMORY_NAME,
-    SHARED_PICTURE_MEMORY_WORDS, SharedPictureSender, THE_ONE_SENDER_NAME,
-    refuse_a_picture_the_memory_cannot_carry, sender_presence_name,
+    PictureRefused, SHARED_PICTURE_MEMORY_BYTES, SHARED_PICTURE_MEMORY_NAME, SharedPictureSender,
+    SharedPictureWords, THE_ONE_SENDER_NAME, refuse_a_picture_the_memory_cannot_carry,
+    sender_presence_name,
 };
 use windows_sys::Win32::System::Memory::{
     FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, UnmapViewOfFile,
@@ -126,12 +125,12 @@ impl WritableSharedPictureMemory {
 }
 
 impl Deref for WritableSharedPictureMemory {
-    type Target = [AtomicU32];
+    type Target = SharedPictureWords;
 
-    fn deref(&self) -> &[AtomicU32] {
+    fn deref(&self) -> &SharedPictureWords {
         // SAFETY: the view is that many bytes, page-aligned, and lives as long as `self`. Other
         // processes read it meanwhile, which the atomics allow for.
-        unsafe { std::slice::from_raw_parts(self.address.cast(), SHARED_PICTURE_MEMORY_WORDS) }
+        unsafe { &*self.address.cast() }
     }
 }
 
@@ -169,7 +168,9 @@ impl DirectShowCameraSender {
                 camera_name: camera_name.to_owned(),
             });
         }
-        if !the_camera_is_registered_for_this_user().map_err(call_failed("RegOpenKeyExW"))? {
+        if !the_camera_is_registered_for_this_user()
+            .map_err(call_failed("reading its registration"))?
+        {
             return Err(DirectShowCameraRefusal::CameraNotInstalled);
         }
         Self::start_sending()
@@ -185,8 +186,7 @@ impl DirectShowCameraSender {
         let presence = create_an_event_only_this_user_opens(&sender_presence_name(sender_id))
             .map_err(call_failed("CreateEventW"))?;
         let shared_pictures =
-            SharedPictureSender::start(WritableSharedPictureMemory::open()?, sender_id)
-                .expect("the view is as many words as the layout");
+            SharedPictureSender::start(WritableSharedPictureMemory::open()?, sender_id);
         Ok(Self {
             offered_extent: None,
             shared_pictures,

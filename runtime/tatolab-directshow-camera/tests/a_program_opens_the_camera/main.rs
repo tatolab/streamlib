@@ -6,13 +6,18 @@
 
 #![cfg(windows)]
 
+mod graph_that_will_not_reconnect;
+mod receivers_own_allocators;
 mod receiving_filter;
 mod sending_project;
 
 use std::ffi::c_void;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
+use graph_that_will_not_reconnect::GraphThatWillNotReconnect;
+use receivers_own_allocators::{AllocatorThatRefuses, AllocatorWithLongerRows};
 use receiving_filter::{ReceivedPicture, ReceivingFilter};
 use sending_project::SendingProject;
 use streamlib_windows_virtual_camera_contract::camera_format::{
@@ -22,18 +27,18 @@ use streamlib_windows_virtual_camera_contract::camera_format::{
 use streamlib_windows_virtual_camera_contract::camera_picture::{CameraPictureDrawer, still_card};
 use streamlib_windows_virtual_camera_contract::registration::TATO_STUDIO_CAMERA_CLASS_ID;
 use tato_studio_camera::dll_entry_points::{DllCanUnloadNow, DllGetClassObject};
-use windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, S_FALSE, S_OK};
+use windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, E_FAIL, S_FALSE, S_OK};
 use windows::Win32::Media::DirectShow::{
-    IAMStreamConfig, IBaseFilter, IGraphBuilder, IMediaControl, IPin, PIN_INFO, State_Running,
-    VFW_E_INVALIDMEDIATYPE, VFW_E_NOT_STOPPED, VIDEO_STREAM_CONFIG_CAPS,
+    IAMStreamConfig, IBaseFilter, IFilterGraph, IGraphBuilder, IMediaControl, IPin, PIN_INFO,
+    State_Running, VFW_E_INVALIDMEDIATYPE, VFW_E_NOT_STOPPED, VIDEO_STREAM_CONFIG_CAPS,
 };
 use windows::Win32::Media::KernelStreaming::IKsPropertySet;
 use windows::Win32::Media::MediaFoundation::{
     AM_MEDIA_TYPE, AMPROPSETID_Pin, CLSID_FilterGraph, PIN_CATEGORY_CAPTURE,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    IClassFactory,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemAlloc,
+    CoTaskMemFree, IClassFactory,
 };
 use windows::core::{GUID, Interface, w};
 
@@ -132,12 +137,15 @@ struct PlayingCamera {
 
 impl PlayingCamera {
     fn start(asked_for: Option<CameraFormatAtARate>) -> Self {
+        Self::start_into(ReceivingFilter::new(), asked_for)
+    }
+
+    fn start_into(receiver: ReceivingFilter, asked_for: Option<CameraFormatAtARate>) -> Self {
         let camera = open_the_camera();
         let camera_pin = the_one_pin_of(&camera);
         if let Some(asked_for) = asked_for {
             set_format(&camera_pin, asked_for).unwrap();
         }
-        let receiver = ReceivingFilter::new();
         unsafe {
             let graph: IGraphBuilder =
                 CoCreateInstance(&CLSID_FilterGraph, None, CLSCTX_INPROC_SERVER).unwrap();
@@ -189,6 +197,25 @@ fn set_format(pin: &IPin, format: CameraFormatAtARate) -> windows::core::Result<
         offered
     };
     unsafe { stream_config.SetFormat(&offered) }
+}
+
+/// What a graph does as it goes: connected, each pin keeps the other.
+fn disconnect_both(camera_pin: &IPin, receiving_pin: &IPin) {
+    unsafe {
+        camera_pin.Disconnect().unwrap();
+        receiving_pin.Disconnect().unwrap();
+    }
+}
+
+fn the_format_connected_with(pin: &IPin) -> Option<CameraFormatAtARate> {
+    unsafe {
+        let mut media_type = AM_MEDIA_TYPE::default();
+        pin.ConnectionMediaType(&mut media_type).ok()?;
+        let allocated = CoTaskMemAlloc(size_of::<AM_MEDIA_TYPE>()).cast::<AM_MEDIA_TYPE>();
+        assert!(!allocated.is_null());
+        allocated.write(media_type);
+        Some(format_taken_from(allocated))
+    }
 }
 
 fn format_of(pixel_layout: PixelLayout, width: u32, height: u32) -> CameraFormatAtARate {
@@ -281,6 +308,12 @@ fn a_format_the_camera_does_not_offer_or_a_change_while_it_plays_is_refused() {
     );
     playing.stop();
     set_format(&playing.camera_pin, smaller).unwrap();
+    // The graph connects the two again on a thread of its own.
+    let given_up_at = Instant::now() + SOON;
+    while the_format_connected_with(&playing.camera_pin) != Some(smaller) {
+        assert!(Instant::now() < given_up_at, "the change never came");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     playing.receiver.forget_what_came();
     unsafe {
         playing
@@ -291,6 +324,103 @@ fn a_format_the_camera_does_not_offer_or_a_change_while_it_plays_is_refused() {
             .unwrap()
     };
     assert_eq!(playing.wait_for_a_picture(|_| true).format, smaller);
+}
+
+#[test]
+fn a_change_the_graph_refuses_leaves_the_format_asked_for_before() {
+    let _one = one_at_a_time();
+    let camera = open_the_camera();
+    let camera_pin = the_one_pin_of(&camera);
+    let before = format_of(PixelLayout::Nv12, 640, 480);
+    set_format(&camera_pin, before).unwrap();
+    let receiver = ReceivingFilter::new();
+    let graph: IFilterGraph = GraphThatWillNotReconnect.into();
+    let stream_config: IAMStreamConfig = camera_pin.cast().unwrap();
+    unsafe {
+        camera.JoinFilterGraph(&graph, w!("Camera")).unwrap();
+        camera_pin.Connect(&receiver.pin, None).unwrap();
+        let refusal = set_format(&camera_pin, format_of(PixelLayout::Yuy2, 320, 240));
+        assert_eq!(refusal.unwrap_err().code(), E_FAIL);
+        disconnect_both(&camera_pin, &receiver.pin);
+        assert_eq!(
+            format_taken_from(stream_config.GetFormat().unwrap()),
+            before
+        );
+        camera.JoinFilterGraph(None, None).unwrap();
+    }
+}
+
+#[test]
+fn a_receiver_whose_own_allocator_refuses_the_pictures_gets_them_in_directshows() {
+    let _one = one_at_a_time();
+    let receiver = ReceivingFilter::whose_allocator_is(Some(AllocatorThatRefuses.into()));
+    let playing = PlayingCamera::start_into(receiver, None);
+    let picture = playing.wait_for_a_picture(|_| true);
+    assert!(picture.bytes == the_still_card_in(picture.format.format));
+}
+
+#[test]
+fn rows_are_as_long_as_the_receivers_buffers_ask_and_a_layout_unknown_ends_the_pictures() {
+    let _one = one_at_a_time();
+    for (pixel_layout, row_bytes, longer_row_bytes) in [
+        (PixelLayout::Yuy2, 1280, 1536),
+        (PixelLayout::Nv12, 640, 768),
+    ] {
+        let format = format_of(pixel_layout, 640, 360);
+        let (allocator, asks_for_no_known_layout) = AllocatorWithLongerRows::of(format, 768);
+        let receiver = ReceivingFilter::whose_allocator_is(Some(allocator));
+        let playing = PlayingCamera::start_into(receiver, Some(format));
+        let picture = playing.wait_for_a_picture(|_| true);
+        let card = the_still_card_in(format.format);
+        assert_eq!(
+            picture.bytes.len() / longer_row_bytes,
+            card.len() / row_bytes
+        );
+        for (row, card_row) in picture
+            .bytes
+            .chunks_exact(longer_row_bytes)
+            .zip(card.chunks_exact(row_bytes))
+        {
+            assert!(row[..row_bytes] == *card_row);
+        }
+        // The buffers after the one that asked name nothing, and are laid out as it asked.
+        let later = playing.wait_for_a_picture(|_| true);
+        assert_eq!(later.bytes.len(), picture.bytes.len());
+
+        asks_for_no_known_layout.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(500));
+        playing.receiver.forget_what_came();
+        assert!(
+            playing
+                .receiver
+                .wait_for_a_picture(Duration::from_millis(500), |_| true)
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn changes_of_state_asked_for_at_once_neither_hang_nor_lose_the_pictures() {
+    struct AskedFromAnyThread(IBaseFilter);
+    // SAFETY: DirectShow's filters are called from any thread.
+    unsafe impl Sync for AskedFromAnyThread {}
+
+    let _one = one_at_a_time();
+    let camera = AskedFromAnyThread(open_the_camera());
+    let camera_pin = the_one_pin_of(&camera.0);
+    let receiver = ReceivingFilter::new();
+    unsafe { camera_pin.Connect(&receiver.pin, None) }.unwrap();
+    for _ in 0..50 {
+        std::thread::scope(|threads| {
+            let camera = &camera;
+            threads.spawn(move || unsafe { camera.0.Pause() }.unwrap());
+            threads.spawn(move || unsafe { camera.0.Run(0) }.unwrap());
+        });
+        receiver.forget_what_came();
+        assert!(receiver.wait_for_a_picture(SOON, |_| true).is_some());
+        unsafe { camera.0.Stop() }.unwrap();
+    }
+    disconnect_both(&camera_pin, &receiver.pin);
 }
 
 #[test]
@@ -316,6 +446,9 @@ fn a_program_finds_the_capture_pin_and_the_filter_from_it() {
         assert_eq!((category, bytes), (PIN_CATEGORY_CAPTURE, 16));
 
         assert_eq!(camera.FindPin(w!("Capture")).unwrap(), pin);
+        let id = pin.QueryId().unwrap();
+        assert_eq!(id.to_string().unwrap(), "Capture");
+        CoTaskMemFree(Some(id.0.cast_const().cast()));
         assert!(camera.FindPin(w!("Preview")).is_err());
 
         let mut info = PIN_INFO::default();

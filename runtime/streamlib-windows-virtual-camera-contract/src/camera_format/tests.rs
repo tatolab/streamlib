@@ -116,3 +116,78 @@ fn a_header_naming_anything_else_is_refused() {
         &(-720_i32).to_le_bytes()
     )));
 }
+
+#[test]
+fn a_displays_longer_rows_are_read_and_anything_else_it_names_is_refused() {
+    let format = formats_offered(None)[0];
+    let named = yuy2_720p_at(DEFAULT_PICTURE_INTERVAL).video_info_header();
+    let with = |changes: &[(usize, &[u8])]| {
+        let mut changed = named;
+        for (at, bytes) in changes {
+            changed[*at..at + bytes.len()].copy_from_slice(bytes);
+        }
+        format.pixels_a_row_named_by(&changed)
+    };
+    assert_eq!(with(&[]), Some(1280));
+    let rows_of_1536: (usize, &[u8]) = (offset::BITMAP_WIDTH, &1536_i32.to_le_bytes());
+    assert_eq!(with(&[rows_of_1536]), Some(1536));
+    let whole_picture = [0_i32, 0, 1280, 720].map(i32::to_le_bytes).concat();
+    assert_eq!(
+        with(&[rows_of_1536, (offset::TARGET_RECTANGLE, &whole_picture)]),
+        Some(1536)
+    );
+    let another_size = [0_i32, 0, 1536, 720].map(i32::to_le_bytes).concat();
+    for refused in [
+        [rows_of_1536, (offset::TARGET_RECTANGLE, &another_size)],
+        [rows_of_1536, (offset::BITMAP_COMPRESSION, b"NV12")],
+        [
+            rows_of_1536,
+            (offset::BITMAP_HEIGHT, &719_i32.to_le_bytes()),
+        ],
+        [
+            rows_of_1536,
+            (offset::BITMAP_WIDTH, &1278_i32.to_le_bytes()),
+        ],
+        [
+            rows_of_1536,
+            (offset::BITMAP_WIDTH, &1276_i32.to_le_bytes()),
+        ],
+        [
+            rows_of_1536,
+            (offset::BITMAP_WIDTH, &(-1536_i32).to_le_bytes()),
+        ],
+        [
+            rows_of_1536,
+            (offset::BITMAP_WIDTH, &i32::MAX.to_le_bytes()),
+        ],
+    ] {
+        assert_eq!(with(&refused), None, "{refused:?}");
+    }
+    assert_eq!(format.pixels_a_row_named_by(&named[..87]), None);
+}
+
+#[test]
+fn rows_are_moved_apart_whole_and_only_where_there_is_room() {
+    let format = |pixel_layout| CameraFormat {
+        pixel_layout,
+        width: 4,
+        height: 2,
+    };
+    let mut yuy2: Vec<u8> = (1..=24).collect();
+    assert!(format(PixelLayout::Yuy2).move_packed_rows_apart(&mut yuy2, 6));
+    assert_eq!(yuy2[..8], [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(yuy2[12..20], [9, 10, 11, 12, 13, 14, 15, 16]);
+
+    let mut nv12: Vec<u8> = (1..=18).collect();
+    assert!(format(PixelLayout::Nv12).move_packed_rows_apart(&mut nv12, 6));
+    assert_eq!(
+        [&nv12[..4], &nv12[6..10], &nv12[12..16]].concat(),
+        (1..=12).collect::<Vec<u8>>()
+    );
+
+    let mut packed = vec![7; 16];
+    assert!(format(PixelLayout::Yuy2).move_packed_rows_apart(&mut packed, 4));
+    assert_eq!(packed, [7; 16]);
+    assert!(!format(PixelLayout::Yuy2).move_packed_rows_apart(&mut packed, 6));
+    assert!(!format(PixelLayout::Yuy2).move_packed_rows_apart(&mut packed, 2));
+}

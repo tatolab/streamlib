@@ -4,11 +4,11 @@
 //! A stand-in for the runtime: the shared memory and the presence event it holds while it sends.
 
 use std::ops::Deref;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use streamlib_windows_virtual_camera_contract::shared_picture_memory::{
-    SHARED_PICTURE_MEMORY_BYTES, SHARED_PICTURE_MEMORY_NAME, SHARED_PICTURE_MEMORY_WORDS,
-    SharedPictureSender, sender_presence_name,
+    SHARED_PICTURE_MEMORY_BYTES, SHARED_PICTURE_MEMORY_NAME, SharedPictureSender,
+    SharedPictureWords, sender_presence_name,
 };
 use windows::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::System::Memory::{
@@ -24,12 +24,10 @@ struct WritableView {
 }
 
 impl Deref for WritableView {
-    type Target = [AtomicU32];
+    type Target = SharedPictureWords;
 
-    fn deref(&self) -> &[AtomicU32] {
-        unsafe {
-            std::slice::from_raw_parts(self.address.Value.cast(), SHARED_PICTURE_MEMORY_WORDS)
-        }
+    fn deref(&self) -> &SharedPictureWords {
+        unsafe { &*self.address.Value.cast() }
     }
 }
 
@@ -77,7 +75,7 @@ impl SendingProject {
                 _mapping: mapping,
             };
             Self {
-                sender: SharedPictureSender::start(view, sender_id).unwrap(),
+                sender: SharedPictureSender::start(view, sender_id),
                 _presence: presence,
             }
         }
