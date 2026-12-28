@@ -21,7 +21,7 @@ from materialx_stand_ins import (
     StandInGpu,
     StandInTextures,
     a_scene_render_s_materials,
-    copies_what_is_behind,
+    copies_what_is_behind, draws_far_sides,
     drawn_by,
     ready_passes,
     values_of_the_draw,
@@ -532,7 +532,7 @@ def the_eye_is_marked_in_the_values_of(textures: Any) -> None:
         return [
             (each.arguments["bindings"]["pixelCB"], values_of_the_draw(each))
             for each in drawn_by(materials, gpu, textures, view_from(eye))
-            if not copies_what_is_behind(each)
+            if not copies_what_is_behind(each) and not draws_far_sides(each)
         ]
 
     for (_, first), (marked, second) in zip(drawn_from(near), drawn_from(far), strict=True):
