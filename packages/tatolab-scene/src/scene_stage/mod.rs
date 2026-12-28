@@ -27,8 +27,8 @@ use crate::scene_stage_layers::{
     ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME, ADDED_MATERIALS_LAYER_FILE_NAME,
     AN_EMPTY_ADDED_LAYER, AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE, AddedPrim,
     DRIVEN_LAYER_FILE_NAME, EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME,
-    OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME, WIRED_LAYER_FILE_NAME,
-    a_wired_layer_over_the_override_layer, defined_prim, layer_path,
+    OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME, ReferencedFile,
+    WIRED_LAYER_FILE_NAME, a_wired_layer_over_the_override_layer, defined_prim, layer_path,
     refuse_an_unreadable_override_layer, transposed, written_into,
 };
 
@@ -83,9 +83,8 @@ pub struct SceneStage {
     override_layer: String,
     /// The override layer's file, which a replaced override layer is written over.
     override_layer_file: PathBuf,
-    /// The layer each file added as an object is referenced from, by its file: a USD file
-    /// itself, and the USD layer a glTF or GLB file was read into.
-    added_gltf_layers: RefCell<std::collections::HashMap<PathBuf, PathBuf>>,
+    /// What each file added as an object is referenced from, by its file.
+    added_files: RefCell<std::collections::HashMap<PathBuf, ReferencedFile>>,
     /// Each added object's prim, file and whether it is drawn, then each driven part's, as the
     /// added and driven layers last held them.
     added_prims: RefCell<Vec<AddedPrim>>,
@@ -222,7 +221,7 @@ impl SceneStage {
             stage,
             override_layer,
             override_layer_file,
-            added_gltf_layers: RefCell::default(),
+            added_files: RefCell::default(),
             added_prims: RefCell::default(),
             instanced_prims: RefCell::default(),
             added_materials: RefCell::default(),

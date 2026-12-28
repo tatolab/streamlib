@@ -338,3 +338,49 @@ fn an_object_added_to_be_drawn_as_copies_names_its_prim_and_lets_go_of_it_once_d
         "an object drawn once again is no instanced object"
     );
 }
+
+/// A file whose default prim is grown, turned and moved by the operations `order` lists.
+fn a_shard_with_a_transform_of_its_own(order: &str) -> String {
+    A_SHARD_USDA.replace(
+        "def Xform \"Shard\"\n{\n",
+        &format!(
+            "def Xform \"Shard\"\n{{\n    double3 xformOp:translate = (0, 0, 5)\n    \
+             matrix4d xformOp:transform = ((0, 2, 0, 0), (-2, 0, 0, 0), (0, 0, 2, 0), (0, 0, 0, 1))\n    \
+             uniform token[] xformOpOrder = [{order}]\n"
+        ),
+    )
+}
+
+#[test]
+fn an_added_object_keeps_the_transform_its_file_gives_its_own_root() {
+    for order in [
+        "\"xformOp:translate\", \"xformOp:transform\"",
+        "\"!resetXformStack!\", \"xformOp:translate\", \"xformOp:transform\"",
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let shape = folder.path().join("shard.usda");
+        std::fs::write(&shape, a_shard_with_a_transform_of_its_own(order)).unwrap();
+        let stage = SceneStage::open(Path::new(""), "", &folder.path().join("scratch")).unwrap();
+        // Placed a second time, the operations come from what the first reading kept.
+        for across in [1.0, 3.0] {
+            stage
+                .replace_added(
+                    &[AddedObject {
+                        name: "shard".to_owned(),
+                        shape: shape.clone(),
+                        placement: moved_by(across, 0.0, 0.0),
+                        visible: true,
+                        instanced: false,
+                        material: None,
+                    }],
+                    &[],
+                )
+                .unwrap();
+            let world = stage.drawing().unwrap().meshes[0].world;
+            assert_eq!(origin_under(world), [across, 0.0, 5.0], "{order}");
+            // The corner one along x is turned to y and stands twice as far out.
+            let x_axis = [world[(0, 0)], world[(0, 1)], world[(0, 2)]];
+            assert_eq!(x_axis, [0.0, 2.0, 0.0], "{order}");
+        }
+    }
+}
