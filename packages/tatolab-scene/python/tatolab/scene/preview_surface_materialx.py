@@ -55,6 +55,9 @@ class SurfaceModel(NamedTuple):
     #: The function that implements the node, and its parameter holding the surface's own color.
     implementation: str
     color_parameter: str
+    #: What has to hold for the light each part of the implementation sends back to count, in the
+    #: implementation's own terms, by the part's name.
+    counts_where: "dict[str, str]"
 
 
 #: The surface node's name in each document, which its inputs' paths and values' names start
@@ -88,6 +91,11 @@ SURFACE_MODELS = {
         "diffuseColor * (1.0 - metallic)",
         "IMP_UsdPreviewSurface_surfaceshader",
         "diffuseColor",
+        {
+            "specular_bsdf1_out": "useSpecularWorkflow != 0",
+            "specular_bsdf2_out": "useSpecularWorkflow == 0 && metallic < 1.0",
+            "metalness_metal_bsdf_out": "useSpecularWorkflow == 0",
+        },
     ),
     "gltf_pbr": SurfaceModel(
         {
@@ -116,6 +124,12 @@ SURFACE_MODELS = {
         "base_color * (1.0 - metallic) * (1.0 - transmission)",
         "IMPL_gltf_pbr_surfaceshader",
         "base_color",
+        {
+            "metal_bsdf_out": "metallic > 0.0",
+            "reflection_bsdf_out": "metallic < 1.0",
+            "transmission_bsdf_out": "metallic < 1.0",
+            "diffuse_bsdf_out": "metallic < 1.0",
+        },
     ),
 }
 
@@ -358,6 +372,7 @@ def generated_preview_surface_shader(
     source = _transmission_as_coverage(shader.pixel_source)
     source = _occlusion_dims_the_dome(source, SURFACE_MODELS[model])
     source = _colored_by_the_tint(source, SURFACE_MODELS[model])
+    source = _without_what_counts_for_nothing(source, SURFACE_MODELS[model])
     read = {name: file for name, file in shader.textures.items() if name != _OCCLUSION_MAP}
     source = source.replace(f"Sampler2D {_OCCLUSION_MAP};\n", "", 1)
     shader = with_its_images_values(dataclasses.replace(shader, pixel_source=source, textures=read))
@@ -488,6 +503,18 @@ def _colored_by_the_tint(source: str, model: SurfaceModel) -> str:
     source = source.replace(declared, f"void {model.implementation}(float3 {name}_untinted, ")
     opened = source.index("{", source.index(f"void {model.implementation}(")) + 1
     return f"{source[:opened]}\n    float3 {name} = {name}_untinted * surface_tint;{source[opened:]}"
+
+
+def _without_what_counts_for_nothing(source: str, model: SurfaceModel) -> str:
+    """`source`, a shader of `model`, running each part of the surface only where the light it sends
+    back counts. MaterialX's node works out the metal and what is not metal for every light, and
+    then multiplies one of them by zero on nearly every surface."""
+    for part, counts in model.counts_where.items():
+        run = re.compile(rf"^( *)(mx_\w+<\w+>\(closureData, .*, {part}\);)$", re.M)
+        source, found = run.subn(rf"\1if ({counts}) \2", source)
+        if not found:
+            raise MaterialXShaderNotGenerated(f"the generated shader works out no `{part}`")
+    return source
 
 
 def where_the_eye_lies(shader: GeneratedMaterialShader, surfaces: int = 1) -> "tuple[int, ...]":
