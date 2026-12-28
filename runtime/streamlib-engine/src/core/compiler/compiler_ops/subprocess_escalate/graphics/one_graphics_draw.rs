@@ -34,9 +34,9 @@ use super::uniform_buffer_patched_at::{patched_at_checked, patched_for_one_tick}
 use super::viewport_and_scissor_checked::why_a_viewport_and_scissor_are_refused;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDrawPass, EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexBuffer,
-    EscalateRequestDrawPassSlots, EscalateRequestDrawPassUniformBuffer,
-    EscalateRequestDrawPassVertexBuffer, EscalateRequestExtent,
-    EscalateRequestPerFrameUniformBuffer, EscalateRequestSelectorChooses,
+    EscalateRequestDrawPassIndexRanges, EscalateRequestDrawPassSlots,
+    EscalateRequestDrawPassUniformBuffer, EscalateRequestDrawPassVertexBuffer,
+    EscalateRequestExtent, EscalateRequestPerFrameUniformBuffer, EscalateRequestSelectorChooses,
 };
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration, PassKind,
@@ -65,6 +65,7 @@ pub(in super::super) struct GraphicsDrawResolvedOnce {
     bindings: Vec<KernelBindingPlannedOverTheListsResources>,
     vertex_buffers: Vec<EscalateRequestDrawPassVertexBuffer>,
     index_buffer: Option<EscalateRequestDrawPassIndexBuffer>,
+    index_ranges: Option<EscalateRequestDrawPassIndexRanges>,
     kind: EscalateRequestDrawPassDrawKind,
     counts: DrawCountsForOneTick,
     geometry_checked: GeometryChecked,
@@ -435,6 +436,7 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
         depth_target,
         vertex_buffers,
         index_buffer,
+        index_ranges,
         draw,
         render_area: _,
         push_constants_hex,
@@ -480,10 +482,11 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
     let geometry = resolve_and_check_the_geometry_of_one_draw(
         registry,
         geometry_buffers.index_bytes_kept_on_the_host(),
-        kernel.vertex_input(),
+        &kernel,
         GeometryOfOneDrawNamed {
             vertex_buffers: &vertex_buffers,
             index_buffer: index_buffer.as_ref(),
+            index_ranges: index_ranges.as_ref(),
             kind: &kind,
             counts,
         },
@@ -559,6 +562,7 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
         bindings,
         vertex_buffers,
         index_buffer,
+        index_ranges,
         kind,
         counts,
         geometry_checked: GeometryChecked {
@@ -663,10 +667,11 @@ fn check_the_geometry_for_one_tick<'list>(
     let geometry = resolve_and_check_the_geometry_of_one_draw(
         registry,
         geometry_buffers.index_bytes_kept_on_the_host(),
-        resolved.kernel.vertex_input(),
+        &resolved.kernel,
         GeometryOfOneDrawNamed {
             vertex_buffers: &resolved.vertex_buffers,
             index_buffer: resolved.index_buffer.as_ref(),
+            index_ranges: resolved.index_ranges.as_ref(),
             kind: &resolved.kind,
             counts,
         },
@@ -951,6 +956,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
                 interface: Arc::clone(&resolved.interface),
             },
             draw: raster_draw,
+            index_ranges: geometry.index_ranges.clone(),
             extent: resolved.extent,
             push_constants,
             uniform_buffers,

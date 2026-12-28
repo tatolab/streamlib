@@ -1,0 +1,110 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""A MaterialX document's material draws with its values built into its shader once they have
+rested, and through the shader that reads them from the first other value on."""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from materialx_stand_ins import StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, ready_passes
+
+from tatolab.scene import scene_render_values_built_in
+from tatolab.scene.materialx_inputs import members_given
+from tatolab.scene.scene_render_materialx import BINDINGS
+from tatolab.scene.scene_render_surface_shaders import MaterialXDocument, SurfaceKind, generated_shader, surface_fragment
+from tatolab.scene.scene_render_values_built_in import with_values_built_in
+from test_scene_materialx_inputs import PARQUET, logged
+
+__all__ = ["logged"]
+
+IMAGES = [("parquet_diff.png", 2)]
+
+
+@pytest.fixture
+def document(tmp_path: Path) -> Path:
+    written = tmp_path / "parquet.mtlx"
+    written.write_text(PARQUET)
+    return written
+
+
+@pytest.fixture
+def rests(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scene_render_values_built_in, "RESTED_AFTER_SECONDS", 0.0)
+
+
+def draws_with_its_values_built_in(drawn) -> bool:
+    return drawn.kernel.label.endswith("with the values of /World/Looks/Parquet")
+
+
+def test_a_material_at_rest_draws_with_its_values_built_in_until_another_value(document: Path, rests, logged):
+    gpu, textures = StandInGpu(), StandInTextures(document, images=IMAGES)
+    materials = a_scene_render_s_materials(gpu)
+    (reading,) = ready_passes(materials, gpu, textures)
+    drawn_by(materials, gpu, textures)
+    (waiting,) = drawn_by(materials, gpu, textures)
+    assert len(gpu.requests) == 2 and waiting.kernel is reading.kernel, "it draws as before while the kernel is built"
+
+    gpu.build_all()
+    (built_in,) = drawn_by(materials, gpu, textures)
+    given = [("surface:metalness", [0.875])]
+    (edited,) = drawn_by(materials, gpu, StandInTextures(document, images=IMAGES, given=given))
+
+    assert draws_with_its_values_built_in(built_in)
+    assert edited.kernel is reading.kernel, "another value draws in the same frame"
+    (moved_since,) = drawn_by(materials, gpu, StandInTextures(document, images=IMAGES, given=given))
+    assert "surface_metalness_built_in = 0.875;" in gpu.requests[-1].arguments["fragment_source"]
+    gpu.build_all()
+    (at_rest,) = drawn_by(materials, gpu, StandInTextures(document, images=IMAGES, given=given))
+    assert not draws_with_its_values_built_in(moved_since) and draws_with_its_values_built_in(at_rest)
+
+
+def test_a_material_whose_values_have_not_rested_asks_for_no_other_kernel(document: Path, logged):
+    gpu, textures = StandInGpu(), StandInTextures(document, images=IMAGES)
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, textures)
+
+    for _frame in range(5):
+        drawn_by(materials, gpu, textures)
+
+    assert len(gpu.requests) == 1
+
+
+def test_a_refused_kernel_leaves_the_material_reading_its_values(document: Path, rests, logged):
+    gpu, textures = StandInGpu(), StandInTextures(document, images=IMAGES)
+    materials = a_scene_render_s_materials(gpu)
+    (reading,) = ready_passes(materials, gpu, textures)
+    drawn_by(materials, gpu, textures)
+    drawn_by(materials, gpu, textures)
+    gpu.requests[1].state, gpu.requests[1].refusal = "refused", "no room"
+
+    drawn = [drawn_by(materials, gpu, textures)[0] for _frame in range(4)]
+
+    assert all(each.kernel is reading.kernel for each in drawn) and len(gpu.requests) == 2
+    assert sum("no room" in line for line in logged) == 1
+
+
+def test_a_shader_with_its_values_built_in_compiles_to_far_less(document: Path, tmp_path: Path):
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        pytest.skip("slangc compiles the shaders")
+    kind = SurfaceKind(MaterialXDocument(str(document), None), False)
+    reading = generated_shader(kind)
+    built_in = with_values_built_in(reading, members_given(reading, [("surface:base_color", [0.25, 0.5, 0.75])]))
+    instructions = []
+    for name, shader in (("reading", reading), ("built_in", built_in)):
+        (tmp_path / f"{name}.slang").write_text(surface_fragment(kind, shader, BINDINGS))
+        compiled = subprocess.run(
+            [slangc, f"{name}.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv-asm", "-O3", "-o", f"{name}.asm"],
+            cwd=tmp_path, capture_output=True, text=True,
+        )
+        assert compiled.returncode == 0, compiled.stderr[-4000:]
+        instructions.append(len(re.findall(r"\bOp\w+", (tmp_path / f"{name}.asm").read_text())))
+
+    assert instructions[1] < instructions[0] / 2, "what its values turn off is left out"
+    assert built_in.uniforms == reading.uniforms, "its values lie where they did"
