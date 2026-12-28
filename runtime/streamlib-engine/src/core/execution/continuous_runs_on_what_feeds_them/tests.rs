@@ -90,7 +90,7 @@ fn a_run_goes_on_without_an_answer_after_part_of_a_tick() {
     );
 
     let part_of_a_tick = Duration::from_nanos(ProjectBeat::DEFAULT.period_ns_rounded() as u64)
-        / PART_OF_A_TICK_WAITED_AT_MOST as u32;
+        / PART_OF_A_TICK_WAITED_AT_MOST;
     assert!(waiting_since.elapsed() >= part_of_a_tick - Duration::from_millis(1));
 }
 
