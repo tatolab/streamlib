@@ -3,7 +3,7 @@
 
 //! The height map of a material, however the material names one.
 
-use super::{DrawnMaterial, MaterialShading, TextureChannel, TextureRead};
+use super::{DrawnMaterial, DrawnTexture, MaterialShading, TextureChannel, TextureRead};
 
 /// A height map a material's surface is displaced by, and how it is read. The height at texture
 /// coordinates `st`, in the stage's units along the surface's normal, is the map's `channel` at
@@ -20,9 +20,15 @@ pub struct SurfaceHeights {
 }
 
 impl SurfaceHeights {
-    /// The farthest a height moves the surface, for a map of 0 to 1.
-    pub(crate) fn reach(&self) -> f64 {
-        f64::from(self.bias.abs().max((self.bias + self.scale).abs()))
+    /// The farthest a height moves the surface, its map one of `textures`.
+    pub(crate) fn reach(&self, textures: &[DrawnTexture]) -> f64 {
+        let [least, most] = textures
+            .get(self.texture)
+            .map_or([0.0, 1.0], |map| map.texels.range_of(self.channel));
+        [least, most]
+            .map(|held| f64::from((self.bias + self.scale * held).abs()))
+            .into_iter()
+            .fold(f64::from(self.bias.abs()), f64::max)
     }
 
     /// The heights a Preview Surface's `read` gives, read past the map's edges as if it repeated.

@@ -336,10 +336,10 @@ struct WhatAPassListReads {
 ///
 /// The helper's buffers are held, when the list draws, from the first draw's
 /// declaration through the submit, and the submission is noted as one reading
-/// its geometry buffers, which a refill waits for; a draw's geometry is checked
-/// again where a refill or a release since it was last checked, or the tick's
-/// draw counts, may have moved it. They are taken before the context's lock
-/// over pass lists, and nothing takes that lock before a hold of the helper's
+/// its geometry buffers, which a refill of many bytes waits for and any other is
+/// submitted behind; a draw's geometry is checked again where a refill or a
+/// release since it was last checked, or the tick's draw counts, may have moved
+/// it. They are taken before the context's lock over pass lists, and nothing takes that lock before a hold of the helper's
 /// buffers, so the order cannot deadlock. The lock over the helper's lists is
 /// taken alone, before that hold and after it is let go, and by the answer at
 /// its collection inside it, never around either lock. What the list reads is
