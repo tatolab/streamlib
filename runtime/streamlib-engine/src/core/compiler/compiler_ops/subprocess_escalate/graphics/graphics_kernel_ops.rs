@@ -200,7 +200,7 @@ pub(in super::super) fn handle_register_graphics_kernel(
     ];
 
     let registered = sandbox
-        .escalate(|full| {
+        .build_a_kernel_outside_the_escalate_gate(|full| {
             let (kernel_id, kernel) = full.create_or_reuse_graphics_kernel(
                 &prepared.label,
                 &stages,
