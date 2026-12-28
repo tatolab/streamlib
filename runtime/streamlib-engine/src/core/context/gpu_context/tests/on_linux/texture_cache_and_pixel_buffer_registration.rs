@@ -45,6 +45,41 @@ fn the_kernel_id_tells_two_sampler_choices_over_one_module_apart() {
     );
 }
 
+/// A pass list draws one graphics kernel only so many times, so a caller asks
+/// for a second kernel of the same pipeline by another label.
+#[test]
+fn the_graphics_kernel_id_tells_two_labels_over_one_pipeline_apart() {
+    use crate::core::rhi::{
+        AttachmentFormats, ColorBlendState, ColorWriteMask, DepthStencilState,
+        GraphicsDynamicState, GraphicsPipelineState, GraphicsPushConstants, MultisampleState,
+        PrimitiveTopology, RasterizationState, TextureFormat, VertexInputState,
+    };
+    let pipeline_state = GraphicsPipelineState {
+        topology: PrimitiveTopology::TriangleList,
+        vertex_input: VertexInputState::None,
+        rasterization: RasterizationState::default(),
+        multisample: MultisampleState::default(),
+        depth_stencil: DepthStencilState::Disabled,
+        color_blend: ColorBlendState::Disabled {
+            color_write_mask: ColorWriteMask::RGBA,
+        },
+        attachment_formats: AttachmentFormats::color_only(TextureFormat::Rgba8Unorm),
+        dynamic_state: GraphicsDynamicState::ViewportScissor,
+    };
+    let labeled = |label| {
+        graphics_kernel_cache_key(
+            label,
+            &[],
+            GraphicsPushConstants::NONE,
+            &pipeline_state,
+            2,
+            &[],
+        )
+    };
+    assert_eq!(labeled("glass"), labeled("glass"));
+    assert_ne!(labeled("glass"), labeled("glass 2"));
+}
+
 /// #1262 OPAQUE_FD/CUDA producer surface — positive mint/export/wrap
 /// path plus the zeroed-cached-fields regression.
 ///

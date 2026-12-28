@@ -14,22 +14,19 @@ from typing import Any
 
 import pytest
 import tatolab.scene
+from materialx_stand_ins import (
+    StandInGpu,
+    StandInTextures,
+    a_scene_render_s_materials,
+    drawn_by,
+    ready_passes,
+    values_of_the_draw,
+)
 from tatolab.scene import PrimInput, _numbers_for
 from tatolab.scene.materialx_inputs import DocumentInput, members_given
 from tatolab.scene.materialx_relief import generated_material_shader
 from tatolab.sdk import Asset
 from test_scene_node import PrimInputs, ProjectContext, a_scene_node, logged, warned
-from test_scene_render_materialx import (
-    DRAW_ARGUMENTS,
-    LIT_BY,
-    TARGETS,
-    VIEW,
-    StandInGpu,
-    StandInTextures,
-    a_scene_render_s_materials,
-    passes_until,
-    drawn_by,
-)
 
 __all__ = ["logged", "warned"]
 
@@ -261,22 +258,18 @@ def test_a_given_value_is_drawn_with_in_the_shader_already_built(
 ):
     document = tmp_path / "parquet.mtlx"
     document.write_text(PARQUET)
-    gpu, textures, materials = StandInGpu(), StandInTextures(document), a_scene_render_s_materials()
-    ((index, path, held, material, _, corners, given),) = textures.materialx_materials
-    textures.materialx_materials = [(index, path, held, material, [("parquet_diff.png", 2)], corners, given)]
-    passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
-    gpu.requests[0].state = "ready"
-    passes_until(materials, gpu, textures, bool)
+    images = [("parquet_diff.png", 2)]
+    gpu, textures = StandInGpu(), StandInTextures(document, images=images)
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, textures)
 
-    textures.materialx_materials = [
-        (index, path, held, material, [("parquet_diff.png", 2)], corners, [("surface:metalness", [0.875])])
-    ]
-    (drawn,) = drawn_by(materials, gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW)
+    edited = StandInTextures(document, images=images, given=[("surface:metalness", [0.875])])
+    (drawn,) = drawn_by(materials, gpu, edited)
 
     metalness = next(
         member for member in generated_material_shader(document).uniforms.members if member.name == "surface_metalness"
     )
-    assert struct.unpack_from("<f", drawn.arguments["bindings"]["pixelCB"], metalness.offset) == (0.875,)
+    assert struct.unpack_from("<f", values_of_the_draw(drawn), metalness.offset) == (0.875,)
     assert len(gpu.requests) == 1, "another value asks for no other kernel"
 
 

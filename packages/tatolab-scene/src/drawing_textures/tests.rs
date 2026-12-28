@@ -57,7 +57,7 @@ fn a_drawing() -> SceneDrawing {
             displacement: None,
             texture_coordinates_primvar: "st".to_owned(),
             specular: SpecularInputs::default(),
-            shading: MaterialShading::ColorPass,
+            shading: MaterialShading::PreviewSurfaceInMaterialX,
         }],
         textures: vec![
             DrawnTexture {
@@ -133,7 +133,7 @@ pub(super) fn a_material(opacity: MaterialInput<f32>, opacity_threshold: f32) ->
         displacement: None,
         texture_coordinates_primvar: "st".to_owned(),
         specular: SpecularInputs::default(),
-        shading: MaterialShading::ColorPass,
+        shading: MaterialShading::PreviewSurfaceInMaterialX,
     }
 }
 
@@ -249,6 +249,18 @@ fn each_image_keeps_its_own_resolution_and_texels_in_the_order_the_records_name(
         .map(|image| (image.width, image.height))
         .collect();
     assert_eq!(sizes, [(4, 2), (2, 4)]);
+}
+
+#[test]
+fn the_images_read_are_those_the_records_name_once_each() {
+    let mut drawing = a_drawing();
+    let read =
+        |drawing: &SceneDrawing| DrawingTextures::of(drawing, EarlierLayout::default()).images_read;
+    assert_eq!(read(&drawing).by_material, [vec![0, 1]]);
+    assert_eq!(read(&drawing).by_lights, Vec::<usize>::new());
+
+    drawing.lights[0].texture = Some(1);
+    assert_eq!(read(&drawing).by_lights, [1]);
 }
 
 #[test]

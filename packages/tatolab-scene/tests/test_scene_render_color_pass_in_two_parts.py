@@ -1,10 +1,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""While the MaterialX passes draw every Preview Surface, a Scene Render's color pass draws in two
-parts: the first, then the MaterialX pass shading the opaque surfaces, then the second over what
-it shaded, keeping every target, then the see-through surfaces laid over it all. Until then the
-color pass draws once."""
+"""A Scene Render's color pass draws in two parts: the first, then the MaterialX pass shades the
+opaque surfaces over it, then the second draws the camera cards' soft edges over what it shaded,
+keeping every target, with the see-through surfaces laid over it all in their places among them."""
 
 from __future__ import annotations
 
@@ -15,14 +14,12 @@ from typing import Any
 
 import pytest
 
-import tatolab.scene.scene_render_materialx as materialx_module
-from scene_render_stand_ins import a_scene_render
+from scene_render_stand_ins import a_scene_render, kernel_labeled
 from test_scene_render_instances import SHARD, copies_of, with_dots
-from tatolab.scene.preview_surface_materialx import FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX, FLAG_WHAT_IS_LAID_OVER
 from tatolab.scene.instances import AddedObject, SceneState, scene_with_the_copies
 from tatolab.scene.scene_render_instances import MOST_INSTANCED_OBJECTS
 from tatolab.scene.scene_render_reflections import SCENE_REFLECTIONS_BINDING, SCENE_REFLECTIONS_NEARNESS_BINDING
-from tatolab.scene.scene_render_shaders import FLAG_WHAT_IS_BEHIND_THE_GLASS
+from tatolab.scene.scene_render_shaders import FLAG_WHAT_IS_BEHIND_THE_GLASS, FLAG_WHAT_IS_LAID_OVER
 
 DOME = Path(__file__).resolve().parents[3] / "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr"
 
@@ -101,11 +98,6 @@ A_CARD_EITHER_SIDE_OF_THE_PANE = "".join(
 )
 
 
-@pytest.fixture(autouse=True)
-def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(materialx_module.log, "info", lambda message, **attrs: None)
-
-
 def flags_of(draw: "dict[str, Any]") -> int:
     return struct.unpack_from("<I", draw["push_constants"], FLAGS_OFFSET)[0]
 
@@ -125,11 +117,16 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
 
     each_frame(ctx)
     (first_frame,) = [batch for batch in gpu.batches if color_kernel in batch][-1:]
-    assert first_frame.count(color_kernel) == 2, "until the kernels are ready the color pass draws once, then its copies"
-    assert not flags_of(color_kernel.draws[-1]) & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX
+    matte, see_through_matte = (
+        kernel_labeled(ctx, f"scene-render-matte{see_through}") for see_through in ("", " see-through")
+    )
+    drawn_as = (color_kernel, matte, see_through_matte)
+    assert [kernel for kernel in first_frame if kernel in drawn_as] == [
+        color_kernel, color_kernel, matte, matte, color_kernel, see_through_matte, color_kernel
+    ], "until the kernels are ready the surfaces, and then the copies, are drawn matte in the same places"
     deadline = time.monotonic() + 30.0
     def preview_surface_requests() -> "list[Any]":
-        return [request for request in gpu.requested if request.arguments["label"].startswith("materialx preview surface")]
+        return [request for request in gpu.requested if request.arguments["label"].startswith("materialx the UsdPreviewSurface surfaces")]
 
     while len(preview_surface_requests()) < 2:
         each_frame(ctx)
@@ -146,23 +143,20 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
     frame = [batch for batch in gpu.batches if color_kernel in batch][-1]
     order = [kernel for kernel in frame if kernel in (color_kernel, opaque, behind_the_glass, see_through)]
     assert order == [
-        color_kernel, color_kernel, opaque, color_kernel, color_kernel, behind_the_glass, see_through, color_kernel
+        color_kernel, color_kernel, opaque, opaque, color_kernel, behind_the_glass, see_through, color_kernel
     ], (
-        "the first part of the color pass, then its copies, then the second from the farthest: the card behind the pane "
-        "and the copies, the pane over a copy of the light behind it, and the card before it"
+        "the first part of the color pass and its copies, each shaded, then the second from the farthest: the card "
+        "behind the pane, the pane over a copy of the light behind it, and the card before it"
     )
     scene_draws = [draw for draw in color_kernel.draws[drawn_before:] if "first_instance" not in draw]
     copy_draws = [draw for draw in color_kernel.draws[drawn_before:] if "first_instance" in draw]
     first_part, far_card, near_card = scene_draws
-    assert [flags_of(draw) for draw in copy_draws] == [flags_of(first_part), flags_of(far_card)], (
-        "each part draws the copies after it, so a see-through copy is laid over in the second"
-    )
+    assert [flags_of(draw) for draw in copy_draws] == [flags_of(first_part)], "copies hold no card to lay over"
     assert all(draw["instance_count"] == 2 and "first_index" not in draw for draw in copy_draws)
-    assert flags_of(first_part) & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX
     assert not flags_of(first_part) & FLAG_WHAT_IS_LAID_OVER
     assert "keep" not in first_part, "the first part clears what it draws into"
     for card in (far_card, near_card):
-        assert flags_of(card) & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX and flags_of(card) & FLAG_WHAT_IS_LAID_OVER
+        assert flags_of(card) & FLAG_WHAT_IS_LAID_OVER
         assert card["keep"] == [*card["color_targets"], card["depth_target"]], (
             "the second part keeps every target it draws over"
         )
@@ -178,16 +172,15 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
     assert opaque.draws[-1]["keep"] == [first_part["color_targets"][0], first_part["depth_target"]]
 
 
-def test_the_materialx_passes_read_the_scene_s_reflections_the_color_pass_reads(tmp_path: Path):
+def test_every_surface_reads_the_scene_s_reflections_traced_this_frame(tmp_path: Path):
     scene = tmp_path / "floor_and_pane.usda"
     scene.write_text(A_FLOOR_AND_A_PANE_USDA)
     each_frame, ctx, states, _, _ = a_scene_render()
     states.waiting.append(with_dots(str(scene), tmp_path, [[0, 0, 0]]))
     gpu = ctx.gpu_limited_access
-    color_kernel = ctx.gpu_full_access.kernels[0]
 
     def preview_surface_requests() -> "list[Any]":
-        return [request for request in gpu.requested if request.arguments["label"].startswith("materialx preview surface")]
+        return [request for request in gpu.requested if request.arguments["label"].startswith("materialx the UsdPreviewSurface surfaces")]
 
     deadline = time.monotonic() + 30.0
     while len(preview_surface_requests()) < 2:
@@ -199,12 +192,12 @@ def test_the_materialx_passes_read_the_scene_s_reflections_the_color_pass_reads(
     each_frame(ctx)
     each_frame(ctx)
 
-    color = color_kernel.draws[-1]["bindings"]
-    assert color[SCENE_REFLECTIONS_BINDING].width == 64, "the reflections are traced this frame"
+    (traced,) = kernel_labeled(ctx, "scene-render-reflections-smoothing").draws[-1]["color_targets"]
+    nearness = kernel_labeled(ctx, "scene-render-depth").draws[-1]["color_targets"][0]
     for kernel in built:
         bindings = kernel.draws[-1]["bindings"]
-        assert bindings[SCENE_REFLECTIONS_BINDING] is color[SCENE_REFLECTIONS_BINDING]
-        assert bindings[SCENE_REFLECTIONS_NEARNESS_BINDING] is color[SCENE_REFLECTIONS_NEARNESS_BINDING]
+        assert bindings[SCENE_REFLECTIONS_BINDING] is traced
+        assert bindings[SCENE_REFLECTIONS_NEARNESS_BINDING] is nearness
 
 
 @pytest.mark.parametrize(
@@ -221,7 +214,7 @@ def test_glass_the_depth_pass_draws_reads_the_depth_of_what_is_behind_it_drawn_a
     gpu = ctx.gpu_limited_access
     depth_kernel = ctx.gpu_full_access.kernels[1]
     deadline = time.monotonic() + 30.0
-    while len(asked := [each for each in gpu.requested if each.arguments["label"].startswith("materialx preview surface")]) < 2:
+    while len(asked := [each for each in gpu.requested if each.arguments["label"].startswith("materialx the UsdPreviewSurface surfaces")]) < 2:
         each_frame(ctx)
         assert time.monotonic() < deadline, "the opaque and see-through shaders are asked for"
         time.sleep(0.01)
@@ -250,7 +243,7 @@ def test_as_many_instanced_objects_as_a_scene_render_draws_fit_beside_glass_the_
     gpu = ctx.gpu_limited_access
     color_kernel, depth_kernel = ctx.gpu_full_access.kernels[:2]
     deadline = time.monotonic() + 30.0
-    while len(asked := [each for each in gpu.requested if each.arguments["label"].startswith("materialx preview surface")]) < 2:
+    while len(asked := [each for each in gpu.requested if each.arguments["label"].startswith("materialx the UsdPreviewSurface surfaces")]) < 2:
         each_frame(ctx)
         assert time.monotonic() < deadline, "the opaque and see-through shaders are asked for"
         time.sleep(0.01)
@@ -262,5 +255,5 @@ def test_as_many_instanced_objects_as_a_scene_render_draws_fit_beside_glass_the_
     each_frame(ctx)
 
     frame = [batch for batch in gpu.batches if color_kernel in batch][-1]
-    assert frame.count(color_kernel) == 1 + 2 * MOST_INSTANCED_OBJECTS, "the scene once, and every object in both parts"
+    assert frame.count(color_kernel) == 1 + MOST_INSTANCED_OBJECTS, "the scene once, and every object"
     assert frame.count(depth_kernel) == 2 * (1 + MOST_INSTANCED_OBJECTS), "behind the glass, and with it"

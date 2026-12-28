@@ -285,6 +285,7 @@ class FrameProgramDeclaration(Protocol):
             | FrameProgramPatchedBytes
             | str
             | Sequence[GpuSurfaceHandle | PassListTexture | FrameProgramSelector | str]
+            | dict[int, GpuSurfaceHandle | PassListTexture | FrameProgramSelector | str]
             | bytes,
         ],
         color_targets: Sequence[GpuSurfaceHandle | PassListTexture | FrameProgramSelector | str],

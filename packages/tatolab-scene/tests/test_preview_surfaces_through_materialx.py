@@ -3,40 +3,49 @@
 
 """Every Preview Surface a Scene Render opens is translated to MaterialX's own `UsdPreviewSurface`
 and drawn through the shader MaterialX writes for it, its specular workflow, clearcoat, index of
-refraction, opacity and emission among its values, and the color pass leaves it to that shader
-once every surface's kernel is ready. A value edited or driven on the stage reaches the shader's
+refraction, opacity and emission among its values, and is drawn matte until its kernel is ready.
+A value edited or driven on the stage reaches the shader's
 values without another shader."""
 
 from __future__ import annotations
 
 import struct
-import time
+from collections import Counter
+from operator import is_
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 import tatolab.scene.scene_render_materialx as materialx_module
-from tatolab.scene import _native, scene_render_preview_surfaces
+from materialx_stand_ins import (
+    DRAW_ARGUMENTS,
+    StandInGpu,
+    StandInKernel,
+    a_scene_render_s_materials,
+    copies_what_is_behind,
+    corners_drawn,
+    drawn_by,
+    is_matte,
+    passes_until,
+    ready_passes,
+    values_of_the_draw,
+    view_from,
+)
+from tatolab.scene import _native, scene_render_surfaces
 from tatolab.scene.preview_surface_materialx import (
-    FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX,
+    MOST_SURFACES_A_DRAW,
+    SurfaceShape,
     generated_preview_surface_shader,
     shape_of,
     values_of,
 )
-from tatolab.scene.scene_render_frame_passes import (
-    BEHIND_THE_GLASS,
-    NEARNESS_BEHIND_THE_GLASS,
-    DEPTH_ATTACHMENT,
-    HDR_COLOR,
-    HDR_COLOR_FORMAT,
-    NEARNESS,
-    SHOWN_AS_IT_ARRIVES,
-)
-from tatolab.scene.scene_render_materialx import MaterialXMaterials
-from tatolab.scene.scene_render_push_constants import push_constants
-from tatolab.scene.scene_render_see_through import LaidOverTurn
-from tatolab.scene.scene_render_shaders import SCENE_RENDER_COLOR_FRAGMENT_SLANG
+from tatolab.scene.scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
+from tatolab.scene.scene_render_frame_passes import HDR_COLOR_FORMAT
+from tatolab.scene.scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH
+from tatolab.scene.scene_render_materialx import BINDINGS, MaterialXMaterials
+from tatolab.scene.scene_render_surface_shaders import SurfaceKind, generated_shader, surface_fragment
 from tatolab.scene.scene_render_targets import COLOR_BLEND
 
 DOME = Path(__file__).resolve().parents[3] / "examples/virtual-set/scenes/textures/studio_small_09_2k.hdr"
@@ -111,95 +120,36 @@ def Scope "Looks"
 """
 
 
-class StandInKernel:
-    binding_names = [
-        "records",
-        "images",
-        "environment_specular",
-        "environment_irradiance",
-        "shadow_views",
-        "shadow_atlas",
-        "ambient_occlusion",
-        "behind_the_glass",
-        "behind_the_glass_nearness",
-        "behind_the_glass_video",
-        "pixelCB",
-    ]
+#: A triangle bound to no material, in a color of its own, beside one bound.
+BARE_AND_BOUND_USDA = """#usda 1.0
 
-
-class StandInRequest:
-    def __init__(self, arguments: "dict[str, Any]") -> None:
-        self.arguments = arguments
-        self.state = "building"
-        self.refusal: "str | None" = None
-        self.built = StandInKernel()
-
-    def kernel(self) -> StandInKernel:
-        assert self.state == "ready"
-        return self.built
-
-
-class StandInBuffer:
-    def __init__(self, data: bytes) -> None:
-        self.data = bytearray(data)
-        self.byte_size = len(data)
-
-    def write(self, data: bytes, offset: int = 0) -> None:
-        assert offset + len(data) <= self.byte_size
-        self.data[offset : offset + len(data)] = data
-
-    def indices(self, first: int, count: int) -> "tuple[int, ...]":
-        return struct.unpack_from(f"<{count}I", self.data, 4 * first)
-
-
-class StandInGpu:
-    def __init__(self) -> None:
-        self.requests: "list[StandInRequest]" = []
-        self.index_buffers: "list[StandInBuffer]" = []
-
-    def request_graphics_kernel(self, **arguments: Any) -> StandInRequest:
-        if arguments["label"] == "scene-render-behind-the-glass":
-            self.behind_the_glass = StandInRequest(arguments)
-            self.behind_the_glass.state = "ready"
-            return self.behind_the_glass
-        self.requests.append(StandInRequest(arguments))
-        return self.requests[-1]
-
-    def create_geometry_buffer(self, data: bytes, usage: "list[str]") -> StandInBuffer:
-        assert usage == ["index"]
-        self.index_buffers.append(StandInBuffer(data))
-        return self.index_buffers[-1]
-
-
-DRAW_ARGUMENTS = {
-    "bindings": {"records": "records-texture", "images": ["image"], "deformations": "deformations-texture"},
-    "vertex_buffers": ["vertices"],
-    "index_buffer": "indices",
-    "index_type": "uint32",
-    "index_count": 9,
+def Mesh "Bare"
+{
+    color3f[] primvars:displayColor = [(0.8, 0.1, 0.1)]
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
 }
-TARGETS = {
-    HDR_COLOR: "hdr",
-    DEPTH_ATTACHMENT: "depth",
-    BEHIND_THE_GLASS: "behind",
-    NEARNESS_BEHIND_THE_GLASS: "nearness behind",
-    NEARNESS: "nearness",
-    SHOWN_AS_IT_ARRIVES: "video",
-}
-LIT_BY = {
-    "environment_specular": "specular-cube",
-    "environment_irradiance": "irradiance-cube",
-    "shadow_views": "views",
-    "shadow_atlas": "atlas",
-    "ambient_occlusion": "occlusion",
-    "area_light_table": "table",
-}
-VIEW = ((), (0.0, 0.0, 5.0), (0.0, 0.0, -1.0), 0.1, 100.0, False)
 
+def Mesh "Bound"
+{
+    rel material:binding = </Plain>
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(2, 0, 0), (3, 0, 0), (2, 1, 0)]
+}
 
-@pytest.fixture(autouse=True)
-def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(materialx_module.log, "info", lambda message, **attrs: None)
+def Material "Plain"
+{
+    token outputs:surface.connect = </Plain/Surface.outputs:surface>
+
+    def Shader "Surface"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        token outputs:surface
+    }
+}
+"""
 
 
 def the_surfaces(tmp_path: Path) -> "_native.SceneStage":
@@ -210,44 +160,21 @@ def the_surfaces(tmp_path: Path) -> "_native.SceneStage":
     return _native.SceneStage(scene, "", scratch)
 
 
-def a_scene_render_s_materials() -> MaterialXMaterials:
-    return MaterialXMaterials(
-        {"vertex_source": "vertex", "push_constant_size": 4, "vertex_input": [], "depth_test": "less", "cull_mode": "none", "samplers": {"images": {"filter": "linear"}, "clamped_images": {}}}
-    )
-
-
-def no_color_laid_over(indices: "tuple[int, int] | None", with_the_copies: bool) -> "list[Any]":
-    """The color pass's second part, left out."""
-    return []
-
-
-def ready_passes(materials: MaterialXMaterials, gpu: StandInGpu, textures: Any) -> "list[Any]":
-    """The passes once every kernel the surfaces ask for is built."""
-    deadline = time.monotonic() + 30.0
-    while not materials.preview_surfaces_ready(gpu, textures, VIEW, 7):
-        for request in gpu.requests:
-            request.state = "ready"
-        assert time.monotonic() < deadline, "the surfaces' kernels were never all ready"
-        time.sleep(0.01)
-    under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW, no_color_laid_over)
-    return under + [each for each in over if not copies_what_is_behind(each)]
-
-
-def copies_what_is_behind(drawn: Any) -> bool:
-    """Whether `drawn` copies the light behind the glass rather than drawing a surface."""
-    return drawn.arguments["color_targets"] == [TARGETS[BEHIND_THE_GLASS]]
-
-
 def value_of(materials: MaterialXMaterials, row: "dict[str, Any]", see_through: bool, values: bytes, member: str) -> "tuple[float, ...]":
     """`member` of `row`'s set of values in a draw's `cbuffer` bytes `values`, as its shader lays
-    them out: the index of the draw's first material, then a set for each material from it."""
-    shader = materials.preview_surfaces._generated[(shape_of(row), see_through)].result()[0]
-    (first_material,) = struct.unpack_from("<i", values, 0)
+    them out: how many sets it holds, the sets, and the index of each one's material."""
+    shader = materials.surfaces.shader(materials.surfaces.kinds[row["index"], see_through])
+    slot = materials_drawn(values, shader).index(row["index"])
     laid_out = next(each for each in shader.uniforms.members if each.name == member)
     count = {"float": 1, "integer": 1, "color3": 3, "vector3": 3}[laid_out.type_name]
     kind = "i" if laid_out.type_name == "integer" else "f"
-    at = 16 + (row["index"] - first_material) * shader.uniforms.size + laid_out.offset
-    return struct.unpack_from(f"<{count}{kind}", values, at)
+    return struct.unpack_from(f"<{count}{kind}", values, 16 + slot * shader.uniforms.size + laid_out.offset)
+
+
+def materials_drawn(values: bytes, shader: Any) -> "tuple[int, ...]":
+    """The index of the material of each set a draw's `cbuffer` bytes `values` hold."""
+    (count,) = struct.unpack_from("<i", values, 0)
+    return struct.unpack_from(f"<{count}i", values, 16 + shader.slots * shader.uniforms.size)
 
 
 def test_each_preview_surface_of_the_stage_is_handed_on_with_every_input_it_draws_with(tmp_path: Path):
@@ -270,19 +197,21 @@ def test_each_preview_surface_of_the_stage_is_handed_on_with_every_input_it_draw
 def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_values(tmp_path: Path):
     textures = the_surfaces(tmp_path).drawing_textures()
     rows = {row["path"]: row for row in textures.preview_surface_materials}
-    gpu, materials = StandInGpu(), a_scene_render_s_materials()
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
 
     drawn = ready_passes(materials, gpu, textures)
 
     assert len(gpu.requests) == 2, "the opaque surfaces' shader and the see-through one's, each asked for once"
     opaque_request, see_through_request = sorted(gpu.requests, key=lambda request: "color_blend" in request.arguments)
     assert see_through_request.arguments["color_blend"] == COLOR_BLEND, "laid over what is behind it"
+    assert opaque_request.arguments["color_attachment_formats"] == [HDR_COLOR_FORMAT]
+    assert see_through_request.arguments["color_attachment_formats"] == COLOR_PASS_OUTPUT_FORMATS
     for request in gpu.requests:
-        assert request.arguments["color_attachment_formats"] == [HDR_COLOR_FORMAT]
         assert request.arguments["depth_test"] == "less_or_equal" and request.arguments["depth_write"] is False
     assert "IMP_UsdPreviewSurface_surfaceshader" in opaque_request.arguments["fragment_source"], "MaterialX's own definition"
     assert "if (material_of(fragment) !=" not in opaque_request.arguments["fragment_source"], "one shader draws every surface"
-    assert "drawn_slot = material_of(fragment) - first_material;" in opaque_request.arguments["fragment_source"]
+    assert "drawn_slot = slot_of_the_material(material_of(fragment));" in opaque_request.arguments["fragment_source"]
     coated_draw, glass_draw = drawn
     assert len(gpu.index_buffers) == 1, "every draw reads one index buffer"
     assert coated_draw.arguments["index_buffer"] is glass_draw.arguments["index_buffer"] is gpu.index_buffers[0]
@@ -290,12 +219,12 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
     assert (coated_draw.arguments["first_index"], coated_draw.arguments["index_count"]) == (0, 3)
     assert gpu.index_buffers[0].indices(0, 3) == tuple(range(coated_first, coated_first + coated_count))
     first, count, _middle = rows["/Looks/Glass"]["see_through"][0]
-    assert (glass_draw.arguments["first_index"], glass_draw.arguments["index_count"]) == (3, count)
+    assert corners_drawn(glass_draw) == (3, count)
     assert gpu.index_buffers[0].indices(3, count) == tuple(range(first, first + count)), "the pane's corners"
-    behind = {"behind_the_glass": "behind", "behind_the_glass_nearness": "nearness", "behind_the_glass_video": "video"}
-    assert set(coated_draw.arguments["bindings"]) == set(StandInKernel.binding_names) - set(behind)
+    behind = {"behind_the_glass": "behind", "behind_the_glass_nearness": "nearness", "behind_the_glass_video": "shown behind"}
+    assert set(coated_draw.arguments["bindings"]) == set(StandInKernel().binding_names) - set(behind)
     assert {name: glass_draw.arguments["bindings"].get(name) for name in behind} == behind, "the glass alone reads it"
-    coated_values = coated_draw.arguments["bindings"]["pixelCB"]
+    coated_values = values_of_the_draw(coated_draw)
     coated = rows["/Looks/Coated"]
     assert value_of(materials, coated, False, coated_values, "usd_preview_surface_useSpecularWorkflow") == (1,)
     assert value_of(materials, coated, False, coated_values, "usd_preview_surface_specularColor") == pytest.approx((0.9, 0.6, 0.2))
@@ -303,7 +232,7 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
     assert value_of(materials, coated, False, coated_values, "usd_preview_surface_clearcoatRoughness") == pytest.approx((0.1,))
     assert value_of(materials, coated, False, coated_values, "usd_preview_surface_ior") == pytest.approx((1.33,))
     assert value_of(materials, coated, False, coated_values, "usd_preview_surface_emissiveColor") == pytest.approx((0.2, 0.0, 0.0))
-    glass_values = glass_draw.arguments["bindings"]["pixelCB"]
+    glass_values = values_of_the_draw(glass_draw)
     glass = rows["/Looks/Glass"]
     assert value_of(materials, glass, True, glass_values, "usd_preview_surface_opacity") == pytest.approx((0.25,))
     assert value_of(materials, glass, True, glass_values, "usd_preview_surface_opacityMode") == (0,)
@@ -311,7 +240,8 @@ def test_each_surface_draws_through_materialx_s_preview_surface_with_its_own_val
 
 def test_an_edited_input_reaches_the_shader_s_values_without_another_shader(tmp_path: Path):
     stage = the_surfaces(tmp_path)
-    gpu, materials = StandInGpu(), a_scene_render_s_materials()
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
     ready_passes(materials, gpu, stage.drawing_textures())
 
     stage.set_material_input("/World/Coated", "roughness", 0.9)
@@ -320,9 +250,9 @@ def test_an_edited_input_reaches_the_shader_s_values_without_another_shader(tmp_
     coated_draw, glass_draw = ready_passes(materials, gpu, textures)
 
     rows = {row["path"]: row for row in textures.preview_surface_materials}
-    coated_values = coated_draw.arguments["bindings"]["pixelCB"]
+    coated_values = values_of_the_draw(coated_draw)
     assert value_of(materials, rows["/Looks/Coated"], False, coated_values, "usd_preview_surface_roughness") == pytest.approx((0.9,))
-    glass_values = glass_draw.arguments["bindings"]["pixelCB"]
+    glass_values = values_of_the_draw(glass_draw)
     assert value_of(materials, rows["/Looks/Glass"], True, glass_values, "usd_preview_surface_opacity") == pytest.approx((0.6,))
     assert len(gpu.requests) == 2, "no shader is generated or built again"
     assert len(gpu.index_buffers) == 1, "the index buffer is kept"
@@ -330,17 +260,18 @@ def test_an_edited_input_reaches_the_shader_s_values_without_another_shader(tmp_
 
 def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     made: "list[list[tuple[int, int]]]" = []
-    indices_of = scene_render_preview_surfaces.indices_of
+    indices_of = scene_render_surfaces.indices_of
     monkeypatch.setattr(
-        scene_render_preview_surfaces, "indices_of", lambda corners: made.append(corners) or indices_of(corners)
+        scene_render_surfaces, "indices_of", lambda corners: made.append(corners) or indices_of(corners)
     )
     stage = the_surfaces(tmp_path)
-    gpu, materials = StandInGpu(), a_scene_render_s_materials()
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
     ready_passes(materials, gpu, stage.drawing_textures())
     ready_passes(materials, gpu, stage.drawing_textures())
     assert len(made) == 1, "the frames after the first make no indices, though the drawing was made again"
 
-    surfaces, (held,) = materials.preview_surfaces, gpu.index_buffers
+    surfaces, (held,) = materials.in_the_picture, gpu.index_buffers
     write, drawn = held.write, bytes(held.data)
 
     def fails(data: bytes, offset: int = 0) -> None:
@@ -356,39 +287,104 @@ def test_the_index_buffer_is_made_again_only_for_other_corners(tmp_path: Path, m
     assert bytes(held.data) == drawn, "a write that failed leaves no corners taken as held"
 
 
-def test_the_color_pass_leaves_the_surfaces_to_materialx_once_every_kernel_is_ready(tmp_path: Path):
+def test_the_surfaces_are_drawn_matte_until_each_one_s_kernel_is_ready(tmp_path: Path):
     textures = the_surfaces(tmp_path).drawing_textures()
-    gpu, materials = StandInGpu(), a_scene_render_s_materials()
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
 
-    assert materials.preview_surfaces_ready(gpu, textures, VIEW, 7) is False, "nothing is ready the first frame"
-    assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW, no_color_laid_over) == ([], [])
-    ready_passes(materials, gpu, textures)
-
-    flags = struct.unpack_from("<I", push_constants(textures, textures.view(64, 32), preview_surfaces_through_materialx=True), 4 * 16 + 4 * 3 + 4 + 4 * 3 + 4 * 2 + 4 * 2)[0]
-    assert flags & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX
-    assert "if (left_to_materialx(fragment)) return" in SCENE_RENDER_COLOR_FRAGMENT_SLANG
-    records = struct.unpack(f"<{len(textures.records) // 4}f", textures.records)
-    translated = [records[4 * (textures.first_material_texel + index * _native.DrawingTextures.TEXELS_PER_MATERIAL) + 2] for index in range(2)]
-    assert translated == [1.0, 1.0]
+    opaque, over = passes_until(materials, gpu, textures, lambda drawn: len(gpu.requests) == 2)
+    assert [opaque.kernel.label, over.kernel.label] == ["scene-render-matte", "scene-render-matte see-through"]
+    (opaque_request,) = [request for request in gpu.requests if "color_blend" not in request.arguments]
+    opaque_request.state = "ready"
+    opaque, over = drawn_by(materials, gpu, textures)
+    assert opaque.kernel is opaque_request.built, "each kind is drawn through its own shader once it is ready"
+    assert is_matte(over)
+    assert not any(is_matte(each) for each in ready_passes(materials, gpu, textures))
 
 
-def test_a_shader_that_cannot_be_built_leaves_every_surface_to_the_color_pass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_a_shader_that_cannot_be_built_leaves_its_surfaces_matte_and_the_others_as_they_are(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     warned: "list[str]" = []
     monkeypatch.setattr(materialx_module.log, "warning", lambda message, **attrs: warned.append(message))
     textures = the_surfaces(tmp_path).drawing_textures()
-    gpu, materials = StandInGpu(), a_scene_render_s_materials()
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    passes_until(materials, gpu, textures, lambda drawn: len(gpu.requests) == 2)
+    opaque_request, glass_request = sorted(gpu.requests, key=lambda request: "color_blend" in request.arguments)
+    opaque_request.state, opaque_request.refusal = "refused", "slangc said no"
+    glass_request.state = "ready"
 
-    deadline = time.monotonic() + 30.0
-    while len(gpu.requests) < 2:
-        materials.preview_surfaces_ready(gpu, textures, VIEW, 7)
-        assert time.monotonic() < deadline
-        time.sleep(0.01)
-    gpu.requests[0].state, gpu.requests[0].refusal = "refused", "slangc said no"
-    gpu.requests[1].state = "ready"
+    for _ in range(2):
+        opaque, _copied, glass = drawn_by(materials, gpu, textures)
+        assert is_matte(opaque) and glass.kernel is glass_request.built
+    assert warned == [
+        "Scene Render draws the UsdPreviewSurface surfaces reading no texture matte: slangc said no"
+    ]
 
-    assert materials.preview_surfaces_ready(gpu, textures, VIEW, 7) is False
-    assert materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW, no_color_laid_over) == ([], [])
-    assert warned == ["Scene Render draws its Preview Surfaces in its own shading: slangc said no"]
+
+def test_meshes_bound_to_no_material_are_drawn_in_their_own_color_through_the_same_shader(tmp_path: Path):
+    scene = tmp_path / "bare.usda"
+    scene.write_text(BARE_AND_BOUND_USDA)
+    (tmp_path / "scratch").mkdir()
+    textures = _native.SceneStage(scene, "", tmp_path / "scratch").drawing_textures()
+    rows = {row["index"]: row for row in textures.preview_surface_materials}
+    assert set(rows) == {-1, 0}, "the one bound to none beside the one bound"
+    gpu = StandInGpu()
+
+    materials = a_scene_render_s_materials(gpu)
+    (drawn,) = ready_passes(materials, gpu, textures)
+
+    assert drawn.arguments["index_count"] == 6, "one draw draws both"
+    (request,) = gpu.requests
+    assert "surface_tint" in request.arguments["fragment_source"]
+    shader = materials.surfaces.shader(materials.surfaces.kinds[-1, False])
+    assert materials_drawn(values_of_the_draw(drawn), shader) == (-1, 0)
+
+
+def test_surfaces_past_what_one_kernel_draws_in_a_batch_are_drawn_by_another(tmp_path: Path):
+    textures = the_surfaces(tmp_path).drawing_textures()
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    row = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Coated")
+    draws, a_draw = DRAWS_OF_ONE_KERNEL_IN_A_BATCH + 2, MOST_SURFACES_A_DRAW
+    many = [{**row, "index": 40 * at, "opaque": [(3 * at, 3)]} for at in range(draws * a_draw)]
+    drawing = SimpleNamespace(preview_surface_materials=many, materialx_materials=[], see_through=[], images_read=([], []))
+
+    passes_until(materials, gpu, drawing, lambda drawn: bool(gpu.requests))
+    gpu.requests[0].state = "ready"
+    first = passes_until(materials, gpu, drawing, lambda drawn: len(gpu.requests) == 2)
+    assert [is_matte(each) for each in first] == [False] * DRAWS_OF_ONE_KERNEL_IN_A_BATCH + [True], (
+        "those past the first kernel's draws wait matte in one"
+    )
+    assert first[-1].arguments["index_count"] == 2 * a_draw * 3
+    drawn = ready_passes(materials, gpu, drawing)
+
+    drawn_with = Counter(each.kernel.label for each in drawn)
+    assert list(drawn_with.values()) == [DRAWS_OF_ONE_KERNEL_IN_A_BATCH, 2]
+    one, other = gpu.requests
+    assert {name for name in one.arguments if one.arguments[name] != other.arguments[name]} == {"label"}
+
+
+def test_an_input_reading_an_image_past_those_the_shaders_read_is_drawn_as_if_it_were_white(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warned: "list[str]" = []
+    monkeypatch.setattr(materialx_module.log, "warning", lambda message, **attrs: warned.append(message))
+    textures = the_surfaces(tmp_path).drawing_textures()
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    row = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Coated")
+    most = _native.DrawingTextures.MOST_IMAGES
+    read = {"image": most, "channel": "g", "scale": [0.5] * 4, "bias": [0.25] * 4, "srgb": False, "wrap": ("clamp", "clamp")}
+    past = {**row, "inputs": {**row["inputs"], "roughness": read}}
+    drawing = SimpleNamespace(preview_surface_materials=[past], materialx_materials=[], see_through=[], images_read=([], []))
+
+    (drawn,) = ready_passes(materials, gpu, drawing)
+
+    values = values_of_the_draw(drawn)
+    assert value_of(materials, row, False, values, "usd_preview_surface_roughness") == pytest.approx((0.75,))
+    assert warned == [f"Scene Render draws roughness of /Looks/Coated without its image, past the first {most}"]
 
 
 def test_a_texture_read_is_the_drawing_s_image_through_its_scale_bias_and_wrap():
@@ -411,6 +407,20 @@ def test_a_texture_read_is_the_drawing_s_image_through_its_scale_bias_and_wrap()
     assert member("geomprop_UV0_index", "i") == (0,)
 
 
+@pytest.mark.parametrize("glass", [False, True])
+def test_a_see_through_surface_s_shader_has_one_entry_point_and_calls_no_other(glass: bool):
+    # Slang reads the layout of the inputs of every function naming a stage, which one that is
+    # called has none of: its compile crashed or never ended.
+    leaves = SurfaceShape((("diffuseColor", "rgb", True), ("opacity", "a", False)), "UsdPreviewSurface", glass)
+    kind = SurfaceKind(leaves, see_through=True)
+
+    source = surface_fragment(kind, generated_shader(kind), BINDINGS)
+
+    assert source.count("[shader(") <= 1
+    assert '[shader("fragment")]' not in source.split("float4 light_drawn(")[0].splitlines()[-2:]
+    assert source.count("light_drawn(") == 2
+
+
 def test_an_srgb_color_s_scale_and_bias_are_of_its_linear_color():
     scale, bias = [0.5, 0.25, 0.125, 1.0], [0.0, 0.5, 0.25, 0.0]
     color = {"image": 7, "channel": "rgb", "scale": scale, "bias": bias, "srgb": True, "wrap": ("clamp", "mirror")}
@@ -425,70 +435,73 @@ def test_an_srgb_color_s_scale_and_bias_are_of_its_linear_color():
     assert sorted(steps, key=entry.index) == list(steps)
 
 
-def test_the_opaque_surfaces_are_drawn_before_and_the_see_through_ones_after_the_color_pass_s_second_part(tmp_path: Path):
+def test_the_glass_is_drawn_after_the_opaque_surfaces_over_a_copy_of_the_light_behind_it(tmp_path: Path):
     textures = the_surfaces(tmp_path).drawing_textures()
-    gpu, materials = StandInGpu(), a_scene_render_s_materials()
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
     ready_passes(materials, gpu, textures)
 
-    under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW, no_color_laid_over)
+    opaque, *over = drawn_by(materials, gpu, textures)
 
-    assert [each.kernel for each in under] == [request.built for request in gpu.requests if "color_blend" not in request.arguments]
+    assert [opaque.kernel] == [request.built for request in gpu.requests if "color_blend" not in request.arguments]
     (glass,) = [request.built for request in gpu.requests if "color_blend" in request.arguments]
     assert [each.kernel for each in over] == [gpu.behind_the_glass.built, glass], (
         "the light behind the glass is copied, then the glass is drawn"
     )
-    copied, _drawn = over
-    assert copied.arguments["bindings"] == {"light_so_far": "hdr"}
-    assert copied.arguments["color_targets"] == ["behind"]
-
-
-def test_each_layer_of_glass_shows_the_one_behind_it_however_many_draws_a_layer_takes(tmp_path: Path):
-    textures = the_surfaces(tmp_path).drawing_textures()
-    materials = a_scene_render_s_materials()
-    ready_passes(materials, StandInGpu(), textures)
-    row = next(row for row in textures.preview_surface_materials if row["path"] == "/Looks/Glass")
-    _first, count, _middle = row["see_through"][0]
-    # Eight panes, the farthest first, whose second material is past the slots of the first's draw.
-    panes = {at: ({**row, "index": index}, at, count) for at, index in enumerate((0, 16, 1, 2, 3, 4, 5, 6))}
-
-    draws = materials.preview_surfaces._laid_over([LaidOverTurn(None, list(panes))], panes, 4)
-
-    assert [(list(draw.rows), draw.copied_before) for draw in draws] == [
-        ([0], True), ([16], False), ([1, 2], True), ([3, 4], True), ([5, 6], True)
-    ]
-
-    in_two_turns = [LaidOverTurn(None, [0, 2, 3]), LaidOverTurn((0, 3), [4, 5, 6, 7])]
-    draws = materials.preview_surfaces._laid_over(in_two_turns, panes, 1)
-    assert [(list(draw.rows), draw.copied_before, draw.turn) for draw in draws] == [([0, 1, 2], True, 0), ([3, 4, 5, 6], True, 1)], (
-        "glass drawn after what the color pass draws shows it, however few the layers"
-    )
+    copied, drawn = over
+    assert copied.arguments["bindings"] == {"light_so_far": "hdr", "shown_so_far": "shown"}
+    assert copied.arguments["color_targets"] == ["behind", "shown behind"]
+    assert drawn.arguments["color_targets"] == ["hdr", "shown", "video"], "it hides a card's video as it hides light"
+    assert drawn.arguments["bindings"]["behind_the_glass_video"] == "shown behind", "never what it draws into"
 
 
 def test_the_eye_s_position_is_written_into_the_values_each_frame_it_moves_and_nothing_piles_up(tmp_path: Path):
     textures = the_surfaces(tmp_path).drawing_textures()
     rows = {row["path"]: row for row in textures.preview_surface_materials}
-    gpu, materials = StandInGpu(), a_scene_render_s_materials()
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
     ready_passes(materials, gpu, textures)
 
     for step in range(5):
-        view = ((), (float(step), 0.5, 5.0), (0.0, 0.0, -1.0), 0.1, 100.0, False)
-        under, _over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, view, no_color_laid_over)
-        values = under[0].arguments["bindings"]["pixelCB"]
+        opaque, *_over = drawn_by(materials, gpu, textures, view_from((float(step), 0.5, 5.0)))
+        values = values_of_the_draw(opaque)
         assert value_of(materials, rows["/Looks/Coated"], False, values, "u_viewPosition") == pytest.approx((float(step), 0.5, 5.0))
-    assert len(materials.preview_surfaces._values_of_draws) == 2, "one set of values for each draw, whatever the eye did"
+    assert len(materials.in_the_picture._values_of_draws) == 2, "one set of values for each draw, whatever the eye did"
+
+
+def test_a_pass_holds_from_frame_to_frame_until_something_it_draws_with_changes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    textures = the_surfaces(tmp_path).drawing_textures()
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, textures)
+
+    def drawn(eye: "tuple[float, float, float]" = (0.0, 0.5, 5.0)) -> "list[Any]":
+        return [each for each in drawn_by(materials, gpu, textures, view_from(eye)) if not copies_what_is_behind(each)]
+
+    first = drawn()
+    assert all(map(is_, first, drawn())), "nothing changed"
+    assert all(map(is_, first, drawn((1.0, 0.5, 5.0)))), "the eye moved, and what lies before what did not"
+
+    lent, other = object(), {**DRAW_ARGUMENTS["bindings"], "images": ["another image"]}
+    monkeypatch.setitem(DRAW_ARGUMENTS, "vertex_buffers", [lent])
+    moved = drawn()
+    assert all(each.arguments["vertex_buffers"] == [lent] for each in moved), "another vertex buffer"
+    monkeypatch.setitem(DRAW_ARGUMENTS, "bindings", other)
+    assert [each.arguments["bindings"]["images"] for each in drawn()] == [{0: "another image"}] * len(moved)
+    other["images"][0] = "written into the same list"
+    assert [each.arguments["bindings"]["images"] for each in drawn()] == [{0: "written into the same list"}] * len(moved)
 
 
 def test_the_project_s_own_shadows_reach_every_surface_s_shader_which_draws_as_before_until_built(tmp_path: Path):
     textures = the_surfaces(tmp_path).drawing_textures()
-    materials, gpu = a_scene_render_s_materials(), StandInGpu()
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
     ready_passes(materials, gpu, textures)
     built_in = len(gpu.requests)
 
     def passes(shadow_read: "str | None") -> "list[Any]":
         materials.own_shadows.follow(shadow_read)
-        assert materials.preview_surfaces_ready(gpu, textures, VIEW, 7)
-        under, over = materials.passes(gpu, textures, DRAW_ARGUMENTS, TARGETS, (64, 32), b"constants", LIT_BY, VIEW, no_color_laid_over)
-        return [drawn.kernel for drawn in under + over if drawn.kernel is not gpu.behind_the_glass.built]
+        return [drawn.kernel for drawn in drawn_by(materials, gpu, textures) if not copies_what_is_behind(drawn)]
 
     before = passes(None)
     for _ in range(1 + built_in):

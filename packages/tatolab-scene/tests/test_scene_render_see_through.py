@@ -125,7 +125,7 @@ def test_what_the_color_pass_lays_over_is_drawn_in_turn_with_the_preview_surface
         "each turn starts at its own mesh in the index buffer"
     )
     assert in_at_most(turns, 3) == turns
-    assert in_at_most(turns, 2) == [LaidOverTurn((6, 9), [12]), LaidOverTurn((18, 15), [15, 27])]
+    assert in_at_most(turns, 2) == [LaidOverTurn((6, 18), [12, 15, 27]), LaidOverTurn((30, 3), [])]
     assert in_at_most(turns, 1) == [LaidOverTurn((6, 27), [12, 15, 27])]
 
 
@@ -196,7 +196,7 @@ def test_an_index_buffer_is_written_again_only_when_the_order_it_draws_in_change
     states.waiting.append(SceneState(str(scene)))
     editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
     each_frame(ctx)
-    rendered, in_the_editor = geometry(ctx, "index")
+    rendered, in_the_editor, *_ = geometry(ctx, "index")
     written = (rendered.writes, in_the_editor.writes)
     editor.camera.value = a_camera_at((0.3, 0.5, -8.0), (0.0, 0.5, 0.0))
     each_frame(ctx)
@@ -218,7 +218,7 @@ def test_an_index_buffer_whose_write_failed_after_landing_is_written_again(tmp_p
     states.waiting.append(SceneState(str(scene)))
     editor.camera.value = a_camera_at((0.0, 0.5, -8.0), (0.0, 0.5, 0.0))
     each_frame(ctx)
-    _, in_the_editor = geometry(ctx, "index")
+    _, in_the_editor, *_ = geometry(ctx, "index")
     as_first_drawn = drawn_in(bytes(in_the_editor.data))
     lands = in_the_editor.write
 

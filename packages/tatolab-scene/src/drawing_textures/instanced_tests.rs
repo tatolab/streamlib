@@ -90,7 +90,7 @@ fn an_instanced_mesh_whose_material_is_partly_transparent_is_never_laid_out_as_s
         displacement: None,
         texture_coordinates_primvar: "st".to_owned(),
         specular: SpecularInputs::default(),
-        shading: MaterialShading::ColorPass,
+        shading: MaterialShading::PreviewSurfaceInMaterialX,
     }];
     drawing.meshes[2].material = Some(0);
 

@@ -109,11 +109,9 @@ fn height_map_texels(heights: Option<&SurfaceHeights>) -> [Texel; TEXELS_PER_HEI
 /// Pushes each of the drawing's materials' texels onto `records`.
 pub(super) fn push_material_records(records: &mut Vec<Texel>, drawing: &SceneDrawing) {
     for material in &drawing.materials {
-        // The threshold, 1 where the opacity fades all of the surface's light, and 1 where
-        // MaterialX's own Preview Surface draws it.
+        // The threshold, and 1 where the opacity fades all of the surface's light.
         let presence = f32::from(u8::from(material.opacity_mode == OpacityMode::Presence));
-        let translated = f32::from(u8::from(material.translated_to_materialx()));
-        records.push([material.opacity_threshold, presence, translated, 0.0]);
+        records.push([material.opacity_threshold, presence, 0.0, 0.0]);
         let rgb = |value: [f32; 3]| value;
         let number = |value: f32| [value, value, value];
         let inputs: [(Texel, Option<&TextureRead>); MATERIAL_INPUTS] = [

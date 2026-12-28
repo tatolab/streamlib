@@ -22,6 +22,7 @@ from scene_render_stand_ins import (
     a_camera_at,
     a_scene_render,
     kernel_labeled,
+    matte_kernel,
     the_room,
 )
 from tatolab.scene import SceneState, scene_render_reflections
@@ -90,7 +91,7 @@ def test_a_first_frame_has_no_frame_before_and_reflects_only_the_dome(tmp_path: 
     each_frame(ctx)
 
     assert kernel_labeled(ctx, TRACE).draws == []
-    stand_in = ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][SCENE_REFLECTIONS_BINDING]
+    stand_in = matte_kernel(ctx).draws[-1]["bindings"][SCENE_REFLECTIONS_BINDING]
     assert (stand_in.width, stand_in.height) == (1, 1)
 
 
@@ -99,7 +100,7 @@ def test_each_frame_traces_from_its_depth_and_normals_and_the_light_kept_from_th
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     each_frame(ctx)
-    color_kernel, depth_kernel = ctx.gpu_full_access.kernels[:2]
+    surfaces, depth_kernel = matte_kernel(ctx), ctx.gpu_full_access.kernels[1]
 
     nearness, normals, _ = depth_kernel.draws[-1]["color_targets"]
     (trace,) = kernel_labeled(ctx, TRACE).draws
@@ -116,11 +117,11 @@ def test_each_frame_traces_from_its_depth_and_normals_and_the_light_kept_from_th
         REFLECTIONS_TRACED_BINDING: traced,
     }
     (smoothed,) = smoothing["color_targets"]
-    color_bindings = color_kernel.draws[-1]["bindings"]
+    color_bindings = surfaces.draws[-1]["bindings"]
     assert color_bindings[SCENE_REFLECTIONS_BINDING] is smoothed
     assert color_bindings[SCENE_REFLECTIONS_NEARNESS_BINDING] is nearness, "the surface they were traced for"
     # Not anti-aliased, the color pass's own light is what the finish keeps for the next frame.
-    color_light = color_kernel.draws[-1]["color_targets"][0]
+    color_light = surfaces.draws[-1]["color_targets"][0]
     assert kept.copied_from == color_light.surface_id
     assert block_of(trace)[16 + 24 : LAST_ROW] == pytest.approx(block_of(trace)[:16]), (
         "the frame before's view, a still camera's"
@@ -164,7 +165,7 @@ def test_turned_off_the_reflections_are_not_drawn_their_pictures_let_go_and_the_
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     each_frame(ctx)
-    color_kernel = ctx.gpu_full_access.kernels[0]
+    surfaces = matte_kernel(ctx)
     (trace,) = kernel_labeled(ctx, TRACE).draws
     (traced,) = trace["color_targets"]
     (smoothed,) = kernel_labeled(ctx, SMOOTHING).draws[-1]["color_targets"]
@@ -176,7 +177,7 @@ def test_turned_off_the_reflections_are_not_drawn_their_pictures_let_go_and_the_
 
     assert len(kernel_labeled(ctx, TRACE).draws) == 1 and len(kernel_labeled(ctx, SMOOTHING).draws) == 1
     assert traced.closed and smoothed.closed and kept.closed
-    stand_in = color_kernel.draws[-1]["bindings"][SCENE_REFLECTIONS_BINDING]
+    stand_in = surfaces.draws[-1]["bindings"][SCENE_REFLECTIONS_BINDING]
     assert (stand_in.width, stand_in.height) == (1, 1)
     assert all(destination is not kept for _, destination in ctx.gpu_limited_access.copies[copies_before:])
 
@@ -206,7 +207,7 @@ def test_a_gpu_refusing_the_reflections_draws_the_picture_without_them_warning_o
 
     assert len(render.writes) == 3, "the picture is still drawn"
     assert kernel_labeled(ctx, TRACE).draws == []
-    assert ctx.gpu_full_access.kernels[0].draws[-1]["bindings"][SCENE_REFLECTIONS_BINDING].width == 1
+    assert matte_kernel(ctx).draws[-1]["bindings"][SCENE_REFLECTIONS_BINDING].width == 1
     assert warned == ["Scene Render draws without reflections at 64x32: the GPU refused a rgba16_float texture"]
 
 
@@ -218,7 +219,7 @@ def test_the_editor_view_leaves_the_domes_reflection_whole(tmp_path: Path):
     each_frame(ctx)
     each_frame(ctx)
 
-    *_, frame_draw, editor_draw = ctx.gpu_full_access.kernels[0].draws
+    *_, frame_draw, editor_draw = matte_kernel(ctx).draws
     assert frame_draw["bindings"][SCENE_REFLECTIONS_BINDING].width == 64
     assert editor_draw["bindings"][SCENE_REFLECTIONS_BINDING].width == 1
     assert editor_draw["bindings"][SCENE_REFLECTIONS_NEARNESS_BINDING].width == 1

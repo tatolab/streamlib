@@ -6,7 +6,7 @@
 //! fallbacks, one whose `mtlx` render context names a document draws through that document, and
 //! one a glTF file is read into keeps the color pass's shading.
 
-use _native::drawing_textures::{DrawingTextures, EarlierLayout, TEXELS_PER_MATERIAL};
+use _native::drawing_textures::{DrawingTextures, EarlierLayout};
 use _native::scene_drawing::{DrawnMaterial, MaterialInput, SceneDrawing, SpecularInputs};
 use _native::scene_stage::SceneStage;
 
@@ -164,7 +164,7 @@ fn a_preview_surface_hands_on_its_specular_workflow_clearcoat_and_index_of_refra
 }
 
 #[test]
-fn each_translated_surface_s_meshes_are_gathered_and_its_record_says_so() {
+fn each_translated_surface_s_meshes_are_gathered() {
     let drawing = drawing_of("surfaces.usda", SURFACES_USDA);
 
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
@@ -172,23 +172,12 @@ fn each_translated_surface_s_meshes_are_gathered_and_its_record_says_so() {
     let gathered: Vec<(&str, usize)> = textures
         .preview_surface_corners
         .iter()
-        .map(|corners| (corners.drawn.path.as_str(), corners.opaque.len()))
+        .map(|corners| (corners.drawn.path.as_str(), corners.corners.opaque.len()))
         .collect();
     assert_eq!(
         gathered,
         vec![("/World/Looks/Coated", 1), ("/World/Looks/Plain", 1)]
     );
-    let translated_of = |path: &str| {
-        let index = drawing
-            .materials
-            .iter()
-            .position(|material| material.path == path)
-            .unwrap();
-        textures.records.texels
-            [(textures.first_material_texel + index * TEXELS_PER_MATERIAL) * 4 + 2]
-    };
-    assert_eq!(translated_of("/World/Looks/Coated"), 1.0);
-    assert_eq!(translated_of("/World/Looks/Documented"), 0.0);
 }
 
 #[test]

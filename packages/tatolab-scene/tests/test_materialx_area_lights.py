@@ -1,9 +1,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""A rect or disk light reaches a MaterialX material as it reaches the color pass: what
-`area_lights_reaching` adds to its environment is, for a surface that scatters and reflects alike,
-what the color pass's own loop over `area_light_reflected` lights it with. Both are compiled by
+"""A rect or disk light reaches a MaterialX material whole: what `area_lights_reaching` adds to its
+environment is, for a surface that scatters and reflects alike, what a loop over the lights adding
+each face's light lights it with. Both are compiled by
 slangc for the CPU and evaluated over records written here, with a constant for the fitted
 table's matrix, for a rect light's image and for the shadow."""
 
@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from tatolab.scene.materialx_shaders import AREA_LIGHTS_REACHING_SLANG
-from tatolab.scene.scene_render_area_lights import AREA_LIGHT_SLANG
+from tatolab.scene.scene_render_area_lights import AREA_LIGHT_FACES_SLANG
 
 NO_CONE = -2.0
 
@@ -75,11 +75,15 @@ struct Constant {
     float4 SampleLevel(float2 at, float level) { return texel; }
 };
 static Constant area_light_table;
-static Constant environment_dfg;
 float3 light_image_color(float3 c, float3 a, float3 u, uint image, bool srgb) { return float3(0.5, 0.25, 0.125); }
 float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_light, float3 light_position) { return 0.5; }
 THE_AREA_LIGHTS
 THE_REACHING
+// What a surface scattering `diffuse` and reflecting `mirrored` sends the eye of one face's light.
+float3 reflected(uint at, bool disk, float3 p, float3 n, float3 v, float3 radiance, float3 diffuse, float3 mirrored) {
+    FaceSeen face = face_seen(at, disk, p, n, v);
+    return radiance * (diffuse * landed_from(face) + mirrored * mirrored_from(face, 0.4));
+}
 RWStructuredBuffer<float4> results;
 [numthreads(1, 1, 1)]
 void evaluate(uint3 id : SV_DispatchThreadID) {
@@ -87,18 +91,16 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
     view.first_light_texel = 0u;
     records = 0;
     area_light_table.texel = float4(1.3, 0.2, -0.15, 0.9);
-    environment_dfg.texel = float4(0.7, 0.1, 0.0, 0.0);
     float3 p = float3(0.0, 0.0, 0.0);
     float3 surface_normal = float3(0.0, 1.0, 0.0);
     float3 n = normalize(float3(0.1, 1.0, 0.05));
     float3 eye = float3(0.0, 1.0, 3.0);
     float3 v = normalize(eye - p);
     float3 diffuse = float3(0.4, 0.5, 0.6);
-    float3 f0 = float3(0.04, 0.04, 0.04);
+    float3 mirrored = float3(0.13, 0.12, 0.11);
     area_lights_reach(p, surface_normal);
-    float3 compensation = 1.0 + f0 * (1.0 / 0.8 - 1.0);
     results[0] = float4(diffuse * area_lights_reaching(n, n, -1.0)
-                        + area_lights_reaching(n, v, 0.4) * (f0 * 0.7 + 0.1) * compensation, 0.0);
+                        + area_lights_reaching(n, v, 0.4) * mirrored, 0.0);
     float3 color = float3(0.0, 0.0, 0.0);
     for (uint light = 0u; light < view.light_count; light++) {
         uint at = light * TEXELS_PER_LIGHT;
@@ -112,7 +114,7 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
             float fade = max((1.0 - kind.z) * position_and_softness.w, 1e-4);
             radiance *= smoothstep(kind.z, kind.z + fade, dot(-l, texel_of(records, at + 3).xyz));
         }
-        color += area_light_reflected(at, kind.x > 2.5, p, n, v, radiance, diffuse, f0, 0.4);
+        color += reflected(at, kind.x > 2.5, p, n, v, radiance, diffuse, mirrored);
     }
     results[1] = float4(color, 0.0);
 }
@@ -141,7 +143,7 @@ def without_its_textures(area_lights: str) -> str:
 
 
 @pytest.mark.parametrize("scene", SCENES)
-def test_the_faces_light_a_materialx_material_as_they_light_the_color_pass(scene: str, tmp_path: Path) -> None:
+def test_the_faces_light_a_materialx_material_with_all_they_send(scene: str, tmp_path: Path) -> None:
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
@@ -151,7 +153,7 @@ def test_the_faces_light_a_materialx_material_as_they_light_the_color_pass(scene
     (tmp_path / "faces.slang").write_text(
         HARNESS.replace("THE_RECORDS", records)
         .replace("THE_LIGHT_COUNT", str(len(lights)))
-        .replace("THE_AREA_LIGHTS", without_its_textures(AREA_LIGHT_SLANG))
+        .replace("THE_AREA_LIGHTS", without_its_textures(AREA_LIGHT_FACES_SLANG))
         .replace("THE_REACHING", AREA_LIGHTS_REACHING_SLANG)
     )
     translated = subprocess.run(
@@ -166,6 +168,6 @@ def test_the_faces_light_a_materialx_material_as_they_light_the_color_pass(scene
     built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "faces", "faces.cpp"], cwd=tmp_path, capture_output=True, text=True)
     assert built.returncode == 0, built.stderr[-4000:]
     run = subprocess.run([str(tmp_path / "faces")], capture_output=True, text=True, check=True)
-    through_materialx, in_the_color_pass = [[float(number) for number in line.split()] for line in run.stdout.splitlines()]
-    assert through_materialx == pytest.approx(in_the_color_pass, rel=1e-5, abs=1e-7)
-    assert all(number > 0.0 for number in in_the_color_pass) == (scene not in DARK)
+    through_materialx, added_up = [[float(number) for number in line.split()] for line in run.stdout.splitlines()]
+    assert through_materialx == pytest.approx(added_up, rel=1e-5, abs=1e-7)
+    assert all(number > 0.0 for number in added_up) == (scene not in DARK)

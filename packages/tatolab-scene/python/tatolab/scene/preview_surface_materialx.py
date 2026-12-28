@@ -7,7 +7,7 @@ glTF file's material as one of its `gltf_pbr`.
 Each texture read becomes MaterialX's own `UsdUVTexture` node feeding the input it reads into, and
 every value, the textures' scale, bias and wrap included, is a value of the shader's `cbuffer`, so
 two surfaces whose textures feed the same inputs the same way share one shader, and a surface's
-values change without another. Its shader is changed in three ways beyond what every MaterialX
+values change without another. Its shader is changed in four ways beyond what every MaterialX
 material's is:
 
 - each texture is the drawing's image at an index the `cbuffer` holds, so one shader draws every
@@ -15,9 +15,10 @@ material's is:
 - light passing through a transmissive surface is how much of what lies behind it shows, written
   into alpha for the blend to lay the surface over it with, as MaterialX's own opacity method for
   transmission does, rather than the dome's light bent through it;
-- the share of the sky the surface sees, its own occlusion times the ambient occlusion the color
-  pass reads, dims the dome's light it scatters, and its reflection only by the color pass's
-  `specular_occlusion`, as the color pass dims them.
+- the share of the sky the surface sees, its own occlusion times the ambient occlusion, dims the dome's light it scatters, and its reflection only by the color pass's
+  `specular_occlusion`;
+- the surface's own color is multiplied by a copy's, and by the color a mesh bound to no material is
+  shown in.
 """
 
 from __future__ import annotations
@@ -39,7 +40,6 @@ from .materialx_shaders import (
     the_standard_libraries,
     with_its_images_values,
 )
-from .scene_render_frame_program import BytesSeenFromTheEye
 
 class SurfaceModel(NamedTuple):
     """One of MaterialX's surface nodes the drawing's materials are translated to."""
@@ -52,6 +52,9 @@ class SurfaceModel(NamedTuple):
     occlusion_parameter: str
     #: The share of each color the surface scatters, as the implementation's parameters say it.
     scattered: str
+    #: The function that implements the node, and its parameter holding the surface's own color.
+    implementation: str
+    color_parameter: str
 
 
 #: The surface node's name in each document, which its inputs' paths and values' names start
@@ -83,6 +86,8 @@ SURFACE_MODELS = {
         (),
         "float displacement, float occlusion, out surfaceshader out1)",
         "diffuseColor * (1.0 - metallic)",
+        "IMP_UsdPreviewSurface_surfaceshader",
+        "diffuseColor",
     ),
     "gltf_pbr": SurfaceModel(
         {
@@ -107,6 +112,8 @@ SURFACE_MODELS = {
         ("normal", "clearcoat_normal"),
         "float3 tangent, float occlusion, float transmission,",
         "base_color * (1.0 - metallic) * (1.0 - transmission)",
+        "IMPL_gltf_pbr_surfaceshader",
+        "base_color",
     ),
 }
 
@@ -145,70 +152,30 @@ DOME_SCATTER_OCCLUSION = "sky_visible"
 OCCLUSION_DECLARATIONS = """static float4 fragment_clip_position;
 static float fragment_camera_depth;
 static float sky_visible = 1.0;
+// What the surface's own color is multiplied by: a copy's color, and the color a mesh bound to no
+// material is shown in.
+static float3 surface_tint = float3(1.0, 1.0, 1.0);
 """
 
-#: The push-constant flag saying the MaterialX passes draw every Preview Surface this frame, so the
-#: color pass draws in two parts around the MaterialX pass that shades the opaque ones.
-FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX = 4
-
-#: The push-constant flag saying a color pass drawing in two parts draws its second: what is laid
-#: over the opaque surfaces and lets some of them show.
-FLAG_WHAT_IS_LAID_OVER = 8
-
-#: The color pass's test of whether a fragment is left to the MaterialX passes, and of which of its
-#: two parts draws a fragment.
-LEFT_TO_MATERIALX_SLANG = f"""
-static const uint FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX = {FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX}u;
-static const uint FLAG_WHAT_IS_LAID_OVER = {FLAG_WHAT_IS_LAID_OVER}u;
-
-// Whether the material of `record` blends a partly transparent surface over what is behind it, as
-// the drawing lays a see-through mesh out: no opacity threshold, and an opacity under 1 or read
-// from a texture.
-bool blends_over_what_is_behind(uint record) {{
-    float4 opacity = texel_of(records, input_texel(record, 1));
-    return texel_of(records, record).x <= 0.0 && (opacity.w > 0.5 || opacity.x < 1.0);
-}}
-
-// Whether `fragment` is of a Preview Surface the MaterialX passes draw this frame. While they draw
-// every Preview Surface the color pass draws in two parts: first everything that hides what is behind
-// it, an opaque Preview Surface black at its own depth, which the MaterialX pass after it shades,
-// a camera card within its soft edge and a see-through mesh where it is opaque, and a camera
-// background, which is behind everything and which a head occluder keeps where it hides what the
-// background stands behind; then, after that pass, only the cards' soft edges and the see-through
-// meshes where something shows through them, laid over what it shaded. Every other fragment either part draws is dropped,
-// as is a see-through Preview Surface, which a MaterialX pass lays over what is behind it. A copy
-// of an instanced object is drawn here whatever its material, as the MaterialX passes draw none,
-// in the part its material's see-through-ness puts it in.
-bool left_to_materialx(VertexToFragment fragment) {{
-    if ((view.flags & FLAG_PREVIEW_SURFACES_THROUGH_MATERIALX) == 0u) return false;
-    bool of_a_material = fragment.card == 0 && fragment.material >= 0;
-    uint record = of_a_material ? material_record(fragment.material) : 0u;
-    bool see_through = of_a_material && blends_over_what_is_behind(record);
-    bool laid_over = see_through && blended_opacity(fragment) < 1.0;
-    if (fragment.card != 0 && fragment.kind != GRID_KIND_BACKGROUND) {{
-        laid_over = card_coverage(card_mask(uint(abs(fragment.card)), card_st(fragment.texture_coordinates))) < 1.0;
-    }}
-    if (laid_over != ((view.flags & FLAG_WHAT_IS_LAID_OVER) != 0u)) discard;
-    if (!of_a_material || fragment.copy > 0.5 || fragment.kind != 0u || texel_of(records, record).z < 0.5) return false;
-    if (see_through) discard;
-    return true;
-}}
-"""
-
-#: The most surfaces one draw holds the values of.
+#: The most surfaces one draw holds the values of, where its shape asks for no other number.
 MOST_SURFACES_A_DRAW = 16
 
 #: The most bytes a `cbuffer` holds on every GPU the runtime draws on.
 _MOST_UNIFORM_BYTES = 16384
 
-#: Where the `cbuffer`'s first set of a surface's values starts, after the index of its material.
+#: Where the `cbuffer`'s first set of a surface's values starts, after how many sets it holds.
 _SLOTS_OFFSET = 16
 
-#: The lines of the entry point that keep where the fragment is for the ambient occlusion, and
-#: which slot of the `cbuffer` its surface's values are in.
+#: The bytes the index of one surface's material takes after the sets, four of them to a register.
+_MATERIAL_BYTES = 4
+_REGISTER_BYTES = 16
+
+#: The lines of the entry point that keep where the fragment is for the ambient occlusion, which slot
+#: of the `cbuffer` its surface's values are in, and what its color is multiplied by.
 OCCLUSION_ENTRY_LINES = (
     "    fragment_clip_position = fragment.clip_position;\n    fragment_camera_depth = fragment.camera_depth;\n"
-    "    drawn_slot = material_of(fragment) - first_material;\n"
+    "    drawn_slot = slot_of_the_material(material_of(fragment));\n"
+    "    surface_tint = material_of(fragment) < 0 ? fragment.tint * fragment.display_color : fragment.tint;\n"
 )
 
 
@@ -227,6 +194,8 @@ class SurfaceShape(NamedTuple):
     model: str
     #: Whether what is behind it shows bent through it as glass.
     glass: bool
+    #: The most surfaces one draw of it holds the values of, fewer where their values are large.
+    slots: int = MOST_SURFACES_A_DRAW
 
 
 def shape_of(material: "dict[str, Any]") -> SurfaceShape:
@@ -361,14 +330,18 @@ def _turned_with_the_surface(doc: Any, name: str, along_the_surface: Any) -> Any
 
 
 def generated_preview_surface_shader(
-    textures: "tuple[tuple[str, str, bool], ...]", see_through: bool, model: str = "UsdPreviewSurface"
+    textures: "tuple[tuple[str, str, bool], ...]",
+    see_through: bool,
+    model: str = "UsdPreviewSurface",
+    most: int = MOST_SURFACES_A_DRAW,
 ) -> GeneratedMaterialShader:
     """The pixel shader MaterialX's Slang generator writes for a surface of `model` whose
     `textures` `SurfaceShape` names, every input a value of its `cbuffer` and each texture the drawing's image at an index a value
     of its own holds, `{texture}_image`; with `see_through`, the share of what is behind it the
     surface covers in alpha. The light passing through it is that share, and the dome's light it
     scatters is dimmed by the share of the sky it sees; the dome's light it reflects is dimmed by
-    `DOME_REFLECTION_OCCLUSION` where `scene_render_fragment` reads it."""
+    `DOME_REFLECTION_OCCLUSION` where `scene_render_fragment` reads it. It holds the values of up to
+    `most` surfaces."""
     shader = generated_shader_of(
         preview_surface_document(textures, model),
         f"a surface of `{model}`",
@@ -382,22 +355,27 @@ def generated_preview_surface_shader(
         shader = with_a_relief(shader, HeightMap(DISPLACEMENT), has_a_normal_map="normal" in read_from_images)
     source = _transmission_as_coverage(shader.pixel_source)
     source = _occlusion_dims_the_dome(source, SURFACE_MODELS[model])
+    source = _colored_by_the_tint(source, SURFACE_MODELS[model])
     read = {name: file for name, file in shader.textures.items() if name != _OCCLUSION_MAP}
     source = source.replace(f"Sampler2D {_OCCLUSION_MAP};\n", "", 1)
     shader = with_its_images_values(dataclasses.replace(shader, pixel_source=source, textures=read))
-    slots = max(1, min(MOST_SURFACES_A_DRAW, (_MOST_UNIFORM_BYTES - _SLOTS_OFFSET) // shader.uniforms.size))
+    fitting = (_MOST_UNIFORM_BYTES - _SLOTS_OFFSET - _REGISTER_BYTES) // (shader.uniforms.size + _MATERIAL_BYTES)
+    slots = max(1, min(most, fitting))
     return dataclasses.replace(shader, pixel_source=_values_for_each_slot(shader.pixel_source, slots), slots=slots)
 
 
-def values_of_a_draw(shader: GeneratedMaterialShader, first_material: int, values: "dict[int, bytes]") -> bytes:
+def values_of_a_draw(shader: GeneratedMaterialShader, values: "dict[int, bytes]") -> bytes:
     """The bytes of the `cbuffer` of a draw through `shader` of the surfaces whose values `values`
-    holds by their material's index, each as `PixelUniforms.packed` lays out one set: the index of
-    the first, then each set in the slot its index less the first names."""
-    data = bytearray(_SLOTS_OFFSET + shader.slots * shader.uniforms.size)
-    struct.pack_into("<i", data, 0, first_material)
-    for material, packed in values.items():
-        at = _SLOTS_OFFSET + (material - first_material) * shader.uniforms.size
-        data[at : at + len(packed)] = packed
+    holds by their material's index, each as `PixelUniforms.packed` lays out one set: how many they
+    are, each set by the order of the indices, and the indices, by which the shader finds its set."""
+    size = shader.uniforms.size
+    indices = _SLOTS_OFFSET + shader.slots * size
+    data = bytearray(indices + -(-shader.slots * _MATERIAL_BYTES // _REGISTER_BYTES) * _REGISTER_BYTES)
+    struct.pack_into("<i", data, 0, len(values))
+    for slot, material in enumerate(sorted(values)):
+        at = _SLOTS_OFFSET + slot * size
+        data[at : at + len(values[material])] = values[material]
+        struct.pack_into("<i", data, indices + slot * _MATERIAL_BYTES, material)
     return bytes(data)
 
 
@@ -482,7 +460,7 @@ def _transmission_as_coverage(source: str) -> str:
 
 def _occlusion_dims_the_dome(source: str, model: SurfaceModel) -> str:
     """`source`, a shader of `model`, with the share of the sky the surface sees, its own occlusion times the ambient
-    occlusion at its fragment by the color pass's `ambient_occlusion_reaching`, in place of
+    occlusion at its fragment by the surfaces' `ambient_occlusion_reaching`, in place of
     MaterialX's ambient occlusion map: `DOME_SCATTER_OCCLUSION` dims the dome's light the surface
     scatters by it, and `DOME_REFLECTION_OCCLUSION` the dome's light it reflects."""
     if source.count(_OCCLUSION_LINE) != 1 or source.count(model.occlusion_parameter) != 1:
@@ -498,38 +476,34 @@ def _occlusion_dims_the_dome(source: str, model: SurfaceModel) -> str:
     )
 
 
-def where_the_eye_lies(
-    shader: GeneratedMaterialShader, first_material: int = 0, materials: "Iterable[int]" = ()
-) -> "tuple[int, ...]":
+def _colored_by_the_tint(source: str, model: SurfaceModel) -> str:
+    """`source`, a shader of `model`, with the surface's own color multiplied by `surface_tint`
+    before anything reads it."""
+    name = model.color_parameter
+    declared = f"void {model.implementation}(float3 {name}, "
+    if source.count(declared) != 1:
+        raise MaterialXShaderNotGenerated("the generated shader takes the surface's own color otherwise")
+    source = source.replace(declared, f"void {model.implementation}(float3 {name}_untinted, ")
+    opened = source.index("{", source.index(f"void {model.implementation}(")) + 1
+    return f"{source[:opened]}\n    float3 {name} = {name}_untinted * surface_tint;{source[opened:]}"
+
+
+def where_the_eye_lies(shader: GeneratedMaterialShader, surfaces: int = 1) -> "tuple[int, ...]":
     """Each byte offset the eye's position lies at in the values `shader` reads: once, or, for a
     shader holding the values of several surfaces as `values_of_a_draw` lays them out, once in the
-    set of each of `materials`. None where the shader reads no eye."""
+    set of each of `surfaces` of them. None where the shader reads no eye."""
     member = next((each for each in shader.uniforms.members if each.name == "u_viewPosition"), None)
     if member is None:
         return ()
     if not shader.slots:
         return (member.offset,)
-    return tuple(
-        _SLOTS_OFFSET + (material - first_material) * shader.uniforms.size + member.offset for material in materials
-    )
-
-
-def seen_from_the_eye(
-    shader: GeneratedMaterialShader, values: bytes, first_material: int, materials: "list[int]", eye: Any
-) -> BytesSeenFromTheEye:
-    """`values`, a draw's as `values_of_a_draw` lays them out, with `eye` the position each of
-    `materials`' sets is seen from, marked with where it was written."""
-    eye_at = where_the_eye_lies(shader, first_material, materials)
-    data = bytearray(values)
-    for at in eye_at:
-        struct.pack_into("<3f", data, at, *(float(number) for number in eye))
-    return BytesSeenFromTheEye(data, eye_at)
+    return tuple(_SLOTS_OFFSET + slot * shader.uniforms.size + member.offset for slot in range(surfaces))
 
 
 def _values_for_each_slot(source: str, slots: int) -> str:
     """`source` with its `cbuffer`'s values held once for each of `slots` surfaces: the values a
-    struct, the `cbuffer` the index of the first surface's material and an array of them, and each
-    value read from the slot of the material of the fragment drawn, which the entry point keeps.
+    struct, the `cbuffer` an array of them and the index of each one's material in rising order, and
+    each value read from the slot of the material of the fragment drawn, which the entry point keeps.
     An array, such as MaterialX's light list, stays one for every surface."""
     opened = source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
     closed = source.index("}", source.index("{", opened)) + 1
@@ -539,8 +513,18 @@ def _values_for_each_slot(source: str, slots: int) -> str:
     read = "".join(f"#define {name} pixel_values[drawn_slot].{name}\n" for _type_name, name in members)
     replaced = (
         f"struct PixelValues\n{{\n{declared}}};\n"
-        f"cbuffer {PIXEL_UNIFORM_BUFFER}\n{{\n    int first_material;\n    PixelValues pixel_values[{slots}];\n{arrays}}}\n"
+        f"cbuffer {PIXEL_UNIFORM_BUFFER}\n{{\n    int surfaces_drawn;\n    PixelValues pixel_values[{slots}];\n"
+        f"    int4 materials_drawn[{-(-slots // 4)}];\n{arrays}}}\n"
         "static int drawn_slot;\n"
+        "int slot_of_the_material(int material)\n{\n"
+        "    int slot = 0;\n"
+        "    for (int left = surfaces_drawn; left > 1;)\n    {\n"
+        "        int half = left / 2;\n"
+        "        int middle = slot + half;\n"
+        "        if (materials_drawn[middle / 4][middle % 4] <= material) slot = middle;\n"
+        "        left -= half;\n"
+        "    }\n"
+        "    return slot;\n}\n"
         f"{read}"
     )
     return source[:opened] + replaced + source[closed:]

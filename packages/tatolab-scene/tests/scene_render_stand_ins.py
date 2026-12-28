@@ -619,6 +619,12 @@ def kernel_labeled(ctx: ContextStandIn, label: str) -> RecordingKernel:
     return kernel
 
 
+def matte_kernel(ctx: ContextStandIn) -> RecordingKernel:
+    """The kernel drawing the opaque surfaces of a scene, matte: the stand-in GPU builds no surface's
+    own shader, so every one of them waits."""
+    return kernel_labeled(ctx, "scene-render-matte")
+
+
 def uploaded(ctx: ContextStandIn, texture_format: str, width: int) -> "list[TextureStandIn]":
     """The textures of `texture_format` and `width` acquired, oldest first."""
     return [

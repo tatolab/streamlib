@@ -33,9 +33,9 @@ from .scene_render_frame_passes import (
     BEHIND_THE_GLASS,
     HDR_COLOR,
     HDR_COLOR_FORMAT,
-    NEARNESS,
-    NEARNESS_BEHIND_THE_GLASS,
     SHOWN_AS_IT_ARRIVES,
+    SHOWN_AS_IT_ARRIVES_FORMAT,
+    SHOWN_BEHIND_THE_GLASS,
     FramePass,
 )
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
@@ -92,7 +92,7 @@ float glass_thickness(VertexToFragment fragment) {{
 }}
 
 float3 dome_through_the_glass(float3 way) {{
-    return {SPECULAR_BINDING}.SampleLevel(way, 0.0).rgb * dome_radiance();
+    return {SPECULAR_BINDING}.SampleLevel(way, 0.0).rgb * dome_radiance() + light_from_all_around();
 }}
 
 // The share of light a boundary between two clear materials reflects: `cosine` of the angle on
@@ -239,12 +239,22 @@ float4 glass_shows(VertexToFragment fragment, float3 reflected, float sheet, flo
 }}
 """
 
-#: The copy of the picture's light the glass reads.
+#: The copy of the picture's light the glass reads, and of how much of it is video.
 _COPIED_BINDING = "light_so_far"
+_COPIED_SHOWN_BINDING = "shown_so_far"
 _COPY_SLANG = f"""
 [[vk::binding(0, 0)]] Sampler2D {_COPIED_BINDING};
-float4 main(float4 position : SV_Position) : SV_Target0 {{
-    return {_COPIED_BINDING}.Load(int3(int2(position.xy), 0));
+[[vk::binding(1, 0)]] Sampler2D {_COPIED_SHOWN_BINDING};
+struct Copied {{
+    float4 light : SV_Target0;
+    float4 shown_as_it_arrives : SV_Target1;
+}};
+Copied main(float4 position : SV_Position) {{
+    int3 at = int3(int2(position.xy), 0);
+    Copied copied;
+    copied.light = {_COPIED_BINDING}.Load(at);
+    copied.shown_as_it_arrives = {_COPIED_SHOWN_BINDING}.Load(at);
+    return copied;
 }}
 """
 
@@ -265,7 +275,7 @@ class _GlassOf(NamedTuple):
 #: `gltf_pbr` has already done, and a glTF surface bounding no volume is a thin sheet.
 _GLASS_OF = {
     "IMP_UsdPreviewSurface_surfaceshader": _GlassOf(
-        "{opacityMode} == 0 && {opacityThreshold} <= 0.0", "{diffuseColor}", "{ior}"
+        "{opacityMode} == 0 && {opacityThreshold} <= 0.0", "{diffuseColor_untinted} * surface_tint", "{ior}"
     ),
     "IMPL_gltf_pbr_surfaceshader": _GlassOf(
         "{transmission} > 0.0", "float3(1.0, 1.0, 1.0)", "({thickness} > 0.0 ? {ior} : 1.0)"
@@ -281,10 +291,11 @@ _DROPS = "    discard_what_is_not_drawn(fragment);\n"
 
 def hides_its_depth(row: "dict[str, Any]") -> bool:
     """Whether the see-through meshes of `row`, a Preview Surface as
-    `DrawingTextures.preview_surface_materials` names it, are glass the depth pass draws in place
+    `DrawingTextures.preview_surface_materials` names it, copies included, are glass the depth pass draws in place
     of what is behind it. One of opacity mode `presence` bends no light, so it is not. Glass whose
     transmission a texture says may be, wherever the texture lets little enough light through."""
-    if not row["see_through"] or row["opacity_mode"] != "transparent":
+    shows_through = row["see_through"] or any(copies_show_through for *_, copies_show_through in row["copied"])
+    if not shows_through or row["opacity_mode"] != "transparent":
         return False
     if row["opacity"] is None:
         return row["glass"]
@@ -335,7 +346,7 @@ class LightBehindTheGlass:
         the engine refused it."""
         if self._request is None:
             self._request = gpu.request_graphics_kernel(
-                color_attachment_formats=[HDR_COLOR_FORMAT],
+                color_attachment_formats=[HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT],
                 vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
                 fragment_source=_COPY_SLANG,
                 label="scene-render-behind-the-glass",
@@ -345,13 +356,13 @@ class LightBehindTheGlass:
         return self._request.state == "ready"
 
     @staticmethod
-    def bindings(targets: Any, some_hides_its_depth: bool) -> "dict[str, Any]":
-        """What a see-through surface reads what is behind it through, in `targets`: its depth
-        apart from the picture's where some of the glass in the picture hides it."""
+    def bindings(targets: Any, nearness: Any) -> "dict[str, Any]":
+        """What a see-through surface reads what is behind it through: the light and the video
+        in `targets`, at the depths `nearness` holds."""
         return {
             BEHIND_THE_GLASS_BINDING: targets[BEHIND_THE_GLASS],
-            BEHIND_THE_GLASS_NEARNESS_BINDING: targets[NEARNESS_BEHIND_THE_GLASS if some_hides_its_depth else NEARNESS],
-            BEHIND_THE_GLASS_VIDEO_BINDING: targets[SHOWN_AS_IT_ARRIVES],
+            BEHIND_THE_GLASS_NEARNESS_BINDING: nearness,
+            BEHIND_THE_GLASS_VIDEO_BINDING: targets[SHOWN_BEHIND_THE_GLASS],
         }
 
     def copied(self, targets: Any, extent: Any) -> FramePass:
@@ -360,8 +371,8 @@ class LightBehindTheGlass:
             "materialx",
             self._request.kernel(),
             {
-                "bindings": {_COPIED_BINDING: targets[HDR_COLOR]},
-                "color_targets": [targets[BEHIND_THE_GLASS]],
+                "bindings": {_COPIED_BINDING: targets[HDR_COLOR], _COPIED_SHOWN_BINDING: targets[SHOWN_AS_IT_ARRIVES]},
+                "color_targets": [targets[BEHIND_THE_GLASS], targets[SHOWN_BEHIND_THE_GLASS]],
                 "extent": extent,
                 "vertex_count": 3,
             },

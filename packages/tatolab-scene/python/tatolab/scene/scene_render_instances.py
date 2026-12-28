@@ -23,7 +23,7 @@ The rows, `INSTANCE_INPUT` as the vertex stage reads them:
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from typing import Any, NamedTuple, Sequence
 
 import numpy
 
@@ -58,10 +58,18 @@ WHERE_THE_FRAME_BEFORE_HAD_EACH_COPY = [
     {"location": 11, "format": "rgba32_float", "offset": 64},
 ]
 
+
+class CopiesOfAnObject(NamedTuple):
+    """How many copies an instanced object has, and where their instances' rows start."""
+
+    copies: int
+    first_instance: int
+
+
 #: The most draws of one graphics kernel one batch holds, as the engine counts them.
 DRAWS_OF_ONE_KERNEL_IN_A_BATCH = 16
-#: The most instanced objects a Scene Render draws: the color pass and the depth pass each draw the
-#: scene at most twice a frame, each time once and then each object's copies, through one kernel.
+#: The most instanced objects a Scene Render draws: the depth pass draws the scene at most twice a
+#: frame, each time once and then each object's copies, through one kernel.
 MOST_INSTANCED_OBJECTS = DRAWS_OF_ONE_KERNEL_IN_A_BATCH // 2 - 1
 
 #: The draw arguments a draw of copies leaves out: it draws its object's corners in their own
@@ -166,6 +174,9 @@ class CopiesDrawn:
         # Each drawn object's corners, how many copies it has, and where its rows start for every
         # pass but the shadows and for the shadow pass, in the drawing's order.
         self._drawn: "list[tuple[int, int, int, int, int]]" = []
+        #: How many copies each drawn object has and where their rows start, by the object's place
+        #: among the drawing's instanced ones, for the passes drawing its surfaces.
+        self.of_each_object: "dict[int, CopiesOfAnObject]" = {}
         # Whether it warned of a scene with more instanced objects than it draws, once for good.
         self._warned_past_the_most = False
 
@@ -180,10 +191,12 @@ class CopiesDrawn:
         names = [object_.name for object_ in added if object_.instanced and object_.part is None]
         by_name = {each.name: each for each in copies}
         laid_out: "list[tuple[int, int, int, bytes, str]]" = []
+        places: "list[int]" = []
         for index, (_, first_corner, corner_count) in enumerate(textures.instanced):
             each = by_name.get(names[index]) if index < len(names) else None
             if each is not None and each.count and corner_count:
                 laid_out.append((first_corner, corner_count, each.count, each.numbers, each.name))
+                places.append(index)
         if len(laid_out) > MOST_INSTANCED_OBJECTS:
             if not self._warned_past_the_most:
                 self._warned_past_the_most = True
@@ -217,6 +230,9 @@ class CopiesDrawn:
             (first_corner, corner_count, count, first, shadow_first)
             for (first_corner, corner_count, count, *_), (first, shadow_first) in zip(laid_out, first_rows)
         ]
+        self.of_each_object = {
+            place: CopiesOfAnObject(count, first) for place, (_, _, count, first, _) in zip(places, self._drawn)
+        }
         return changed
 
     def drawn(self) -> None:

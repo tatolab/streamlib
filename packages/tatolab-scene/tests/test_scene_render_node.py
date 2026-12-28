@@ -20,14 +20,15 @@ import tatolab.scene.scene_render_opened_stage
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import (
     A_ROOM_WITH_A_FLOOR_USDA,
-    EditorViewInputs,
     THE_FLOOR_RAISED,
+    EditorViewInputs,
     ValueInput,
     a_camera_at,
     a_scene_render,
     geometry,
     image_copy_draws,
     kernel_labeled,
+    matte_kernel,
     the_room,
     uploaded,
 )
@@ -65,7 +66,7 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
     assert color_kernel.arguments["color_attachment_formats"] == ["rgba16_float", "rgba8_unorm", "rgba16_float"]
     assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float", "rg16_float"]
     vertices, instances = geometry(ctx, "vertex")
-    indices, editor_indices = geometry(ctx, "index")
+    indices, editor_indices, *_ = geometry(ctx, "index")
     for kernel in (color_kernel, depth_kernel):
         binding, instance_rows = kernel.arguments["vertex_input"]
         assert instance_rows["input_rate"] == "instance", "then each instance's row"
@@ -77,7 +78,7 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
         assert draw["extent"] == (64, 32)
         assert draw["depth_target"].format == "depth32_float"
         lit_by = (
-            {"environment_specular", "environment_irradiance", "environment_dfg", "shadow_views", "shadow_atlas", "card_shadow_atlas", "ambient_occlusion", "scene_reflections", "scene_reflections_nearness", "bounced_light", "bounced_light_nearness", "area_light_table", "dome_suns_specular", "dome_suns_irradiance"}
+            set()
             if kernel is color_kernel
             else {"records_before", "frame_before"}
         )
@@ -134,7 +135,7 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     second = [name for name, _ in ctx.timings]
     assert second == [
         "cards", "view and index buffer", "frame passes", "depth and normals", "occlusion",
-        "color", "tone map", "copy out", "gpu wait", "whole frame",
+        "color", "materialx", "tone map", "copy out", "gpu wait", "whole frame",
     ], "the scene is taken up once, and the first frame, with no frame before to reflect, is timed"
     assert set(second) - {"whole frame"} <= set(SCENE_RENDER_TIMED_PARTS)
 
@@ -142,7 +143,7 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
     each_frame(ctx)
     assert [name for name, _ in ctx.timings] == [
         "cards", "view and index buffer", "frame passes", "depth and normals", "occlusion",
-        "reflections", "color", "tone map", "copy out", "gpu wait", "whole frame",
+        "reflections", "color", "materialx", "tone map", "copy out", "gpu wait", "whole frame",
     ], "the second frame reflects the first"
 
 
@@ -160,7 +161,7 @@ def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
     trace_kernel = kernel_labeled(ctx, "scene-render-reflections")
     reflections_smoothing_kernel = kernel_labeled(ctx, "scene-render-reflections-smoothing")
     assert ctx.gpu_limited_access.batches == [
-        [depth_kernel, motion_kernel, scan_kernel, smoothing_kernel, color_kernel, tone_map_kernel, scene_linear_kernel],
+        [depth_kernel, motion_kernel, scan_kernel, smoothing_kernel, color_kernel, matte_kernel(ctx), tone_map_kernel, scene_linear_kernel],
         [
             depth_kernel,
             motion_kernel,
@@ -169,6 +170,7 @@ def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
             trace_kernel,
             reflections_smoothing_kernel,
             color_kernel,
+            matte_kernel(ctx),
             tone_map_kernel,
             scene_linear_kernel,
         ],
@@ -277,7 +279,7 @@ def test_a_moved_prim_writes_the_records_texture_alone_and_not_the_deformations(
     each_frame(ctx)
 
     vertices, _ = geometry(ctx, "vertex")
-    indices, _ = geometry(ctx, "index")
+    indices, *_ = geometry(ctx, "index")
     records, deformations = uploaded(ctx, "rgba32_float", 4096)[:2]
     assert not image_copy_draws(ctx), "the room reads no image, and a move uploads none"
     assert (vertices.writes, indices.writes, records.writes, deformations.writes) == (1, 1, 2, 1)
@@ -430,7 +432,7 @@ def test_an_index_buffer_the_gpu_refuses_leaves_the_last_drawing_drawn_from_the_
     room = str(the_room(tmp_path))
     states.waiting.append(SceneState(room))
     each_frame(ctx)
-    held_indices, _ = geometry(ctx, "index")
+    held_indices, *_ = geometry(ctx, "index")
     ctx.gpu_limited_access.refusing = "index"
     states.waiting.append(SceneState(room, a_crowd_of_triangles(4)))
     each_frame(ctx)

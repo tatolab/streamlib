@@ -21,7 +21,7 @@ from tatolab.scene import _native
 from tatolab.scene.preview_surface_materialx import SURFACE, generated_preview_surface_shader, shape_of, values_of
 from tatolab.scene.scene_render_glass import BEHIND_THE_GLASS_BINDING, hides_its_depth
 from tatolab.scene.scene_render_materialx import BINDINGS
-from tatolab.scene.scene_render_preview_surfaces import preview_surface_fragment
+from tatolab.scene.scene_render_surface_shaders import SurfaceKind, generated_shader, surface_fragment
 
 #: A white pixel.
 PNG = base64.b64decode(
@@ -162,6 +162,9 @@ def test_what_transmits_light_is_glass_and_what_blends_by_its_alpha_is_not(rows)
     assert drawn_with(cut)["alpha_mode"] == (1,) and cut["inputs"]["alpha"]["channel"] == "a"
     assert hides_its_depth(volume), "its image says where it lets little light through, so any of it may"
     assert not any(map(hides_its_depth, (sheet, blended, cut)))
+    only_copied = {**volume, "see_through": [], "copied": [(0, 0, 3, True)]}
+    assert hides_its_depth(only_copied), "an instanced object's glass hides its depth as a mesh's does"
+    assert not hides_its_depth({**only_copied, "copied": [(0, 0, 3, False)]})
     assert volume["opacity_mode"] == "transparent", "glass reflects where its image lets the light through"
     assert blended["opacity_mode"] == cut["opacity_mode"] == "presence"
 
@@ -194,9 +197,9 @@ def test_the_fragment_of_each_material_compiles(name: str, rows, tmp_path: Path)
     if slangc is None:
         pytest.skip("slangc is not on PATH to compile the fragment with")
     row = rows[name]
-    shader = generated_preview_surface_shader(shape_of(row).textures, bool(row["see_through"]), "gltf_pbr")
+    kind = SurfaceKind(shape_of(row), bool(row["see_through"]))
 
-    fragment = preview_surface_fragment(shader, BINDINGS, row["glass"])
+    fragment = surface_fragment(kind, generated_shader(kind), BINDINGS)
 
     assert (BEHIND_THE_GLASS_BINDING in fragment) is row["glass"]
     if row["glass"]:

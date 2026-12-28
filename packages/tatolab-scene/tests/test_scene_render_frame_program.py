@@ -17,6 +17,18 @@ import pytest
 
 from scene_render_frame_program_stand_in import ARENA_OVERFLOW
 from scene_render_stand_ins import GpuStandIn, RecordingKernel, ValueInput, a_scene_render, kernel_labeled, the_room
+from materialx_stand_ins import (
+    StandInGpu,
+    StandInTextures,
+    a_scene_render_s_materials,
+    copies_what_is_behind,
+    drawn_by,
+    ready_passes,
+    values_of_the_draw,
+    view_from,
+)
+from test_materialx_shaders import the_parquet
+from test_preview_surfaces_through_materialx import the_surfaces
 from tatolab.sdk import NodeOutputTextureRing
 from tatolab.scene import SceneState
 from tatolab.scene.scene_render_frame_passes import TONE_MAP_PUSH_CONSTANT_FORMAT, FramePass
@@ -24,11 +36,10 @@ from tatolab.scene.scene_render_frame_program import (
     ARENA_BYTES_FOR_VALUES,
     DECLARATION_RETRIED_AFTER_FRAMES,
     FRAME_PROGRAM_DELTA_ARENA_BYTES,
-    EYE_BYTES,
     WARNING_INTERVAL_SECONDS,
-    BytesSeenFromTheEye,
     Counts,
     FramePlan,
+    ListsWalked,
     PerFrame,
     PerFrameAt,
     ProgramTextureRefused,
@@ -509,70 +520,78 @@ def test_bytes_whose_written_value_is_declared_as_it_is_are_declared_whole_with_
     assert declared == bytes(32) + large.data + bytes(16), "the bytes with the value written in, as they are"
 
 
-def the_eye_s_bytes_lie_only_where_marked(first: bytes, second: bytes, eye: "tuple[float, float, float]") -> None:
-    """`second`, drawn from `eye`, marks where the eye lies, holds `eye` there, and every byte
-    that differs from `first`, the same buffer drawn from another eye, lies there."""
-    assert isinstance(second, BytesSeenFromTheEye), "the uniform buffer says where the eye lies"
-    assert second.eye_at, "it lies somewhere"
-    for offset in second.eye_at:
-        assert second[offset : offset + EYE_BYTES] == struct.pack("<3f", *eye), offset
-    changed = [at for at, (one, other) in enumerate(zip(first, second)) if one != other]
-    assert changed, "the eyes differ"
-    assert all(any(offset <= at < offset + EYE_BYTES for offset in second.eye_at) for at in changed), (
-        "every byte the eye changes lies where the uniform buffer says the eye lies"
-    )
-
-
-def test_a_preview_surface_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    import tatolab.scene.scene_render_materialx as materialx_module
-    import test_preview_surfaces_through_materialx as preview_surfaces
-
-    monkeypatch.setattr(materialx_module.log, "info", lambda message, **attrs: None)
-
-    textures = preview_surfaces.the_surfaces(tmp_path).drawing_textures()
-    gpu, materials = preview_surfaces.StandInGpu(), preview_surfaces.a_scene_render_s_materials()
-    preview_surfaces.ready_passes(materials, gpu, textures)
+def the_eye_is_marked_in_the_values_of(textures: Any) -> None:
+    """Each draw of the surfaces of `textures` marks where its uniform buffer holds the eye, which
+    alone changes with it."""
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, textures)
     near, far = (0.25, 0.5, 4.75), (-3.5, 1.75, 2.125)
 
-    def drawn_from(eye: "tuple[float, float, float]") -> "list[Any]":
-        view = ((), eye, (0.0, 0.0, -1.0), 0.1, 100.0, False)
-        under, over = materials.passes(
-            gpu, textures, preview_surfaces.DRAW_ARGUMENTS, preview_surfaces.TARGETS, (64, 32), b"constants",
-            preview_surfaces.LIT_BY, view, preview_surfaces.no_color_laid_over,
-        )
+    def drawn_from(eye: "tuple[float, float, float]") -> "list[tuple[PerFrameAt, bytes]]":
         return [
-            each.arguments["bindings"]["pixelCB"]
-            for each in under + over
-            if not preview_surfaces.copies_what_is_behind(each)
+            (each.arguments["bindings"]["pixelCB"], values_of_the_draw(each))
+            for each in drawn_by(materials, gpu, textures, view_from(eye))
+            if not copies_what_is_behind(each)
         ]
 
-    for first, second in zip(drawn_from(near), drawn_from(far), strict=True):
-        the_eye_s_bytes_lie_only_where_marked(first, second, far)
+    for (_, first), (marked, second) in zip(drawn_from(near), drawn_from(far), strict=True):
+        assert isinstance(marked, PerFrameAt) and marked.at, "the uniform buffer says where the eye lies"
+        assert marked.value.data == struct.pack("<3f", *far)
+        for offset in marked.at:
+            assert second[offset : offset + 12] == marked.value.data, offset
+        changed = [at for at, (one, other) in enumerate(zip(first, second)) if one != other]
+        assert changed, "the eyes differ"
+        assert all(any(offset <= at < offset + 12 for offset in marked.at) for at in changed)
 
 
-def test_a_materialx_document_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    import tatolab.scene.scene_render_materialx as materialx_module
-    import test_scene_render_materialx as documents
-    from test_materialx_shaders import PARQUET
+def test_a_preview_surface_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path):
+    the_eye_is_marked_in_the_values_of(the_surfaces(tmp_path).drawing_textures())
 
-    monkeypatch.setattr(materialx_module.log, "info", lambda message, **attrs: None)
-    document = tmp_path / "parquet.mtlx"
-    document.write_text(PARQUET)
-    gpu, textures, materials = documents.StandInGpu(), documents.StandInTextures(document), documents.a_scene_render_s_materials()
-    documents.passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
-    gpu.requests[0].state = "ready"
-    documents.passes_until(materials, gpu, textures, bool)
-    near, far = (0.25, 0.5, 4.75), (-3.5, 1.75, 2.125)
 
-    def drawn_from(eye: "tuple[float, float, float]") -> bytes:
-        view = ((), eye, (0.0, 0.0, -1.0), 0.1, 100.0, False)
-        (drawn,) = documents.drawn_by(
-            materials, gpu, textures, documents.DRAW_ARGUMENTS, documents.TARGETS, (64, 32), b"constants",
-            documents.LIT_BY, view,
-        )
-        return drawn.arguments["bindings"]["pixelCB"]
+def test_a_materialx_document_s_uniform_buffer_says_where_its_layout_holds_the_eye(tmp_path: Path):
+    the_eye_is_marked_in_the_values_of(StandInTextures(the_parquet(tmp_path)))
 
-    the_eye_s_bytes_lie_only_where_marked(drawn_from(near), drawn_from(far), far)
+
+class CountedReads(dict):
+    """A pass's arguments, counting how often they are walked."""
+
+    walked = 0
+
+    def items(self) -> Any:
+        self.walked += 1
+        return super().items()
+
+
+def test_a_pass_handed_on_from_frame_to_frame_is_walked_once_and_its_values_still_set():
+    kernel = RecordingKernel({"fragment_source": "[[vk::binding(0, 0)]] cbuffer pixelCB"})
+    program, gpu = SceneFrameProgram("the same pass"), GpuStandIn()
+    constants, counts = PerFrame(bytes(4)), Counts({"instance_count": 1})
+    held = FramePass("materialx", kernel, CountedReads(bindings={}, push_constants=constants, draw_counts=counts))
+    program.run(gpu, FramePlan([held]))
+    walked = held.arguments.walked
+
+    for frame in range(1, 5):
+        constants.data, counts.counts = struct.pack("<I", frame), {"instance_count": frame}
+        program.run(gpu, FramePlan([held]))
+
+    assert held.arguments.walked == walked, "only when it was declared"
+    assert len(gpu.frame_programs["the same pass"].declarations) == 1
+    assert kernel.draws[-1]["push_constants"] == struct.pack("<I", 4)
+    assert kernel.draws[-1]["instance_count"] == 4
+
+
+def test_a_pass_handed_on_behind_another_value_s_place_is_declared_with_its_own():
+    kernel = RecordingKernel({"fragment_source": "[[vk::binding(0, 0)]] cbuffer pixelCB"})
+    program, gpu = SceneFrameProgram("moved along"), GpuStandIn()
+    held = FramePass("materialx", kernel, {"bindings": {}, "push_constants": PerFrame(b"held")})
+    ahead = FramePass("depth", kernel, {"bindings": {}, "push_constants": PerFrame(b"next")})
+
+    program.run(gpu, FramePlan([held]))
+    program.run(gpu, FramePlan([ahead, held]))
+
+    assert len(gpu.frame_programs["moved along"].declarations) == 2
+    assert [draw["push_constants"] for draw in kernel.draws[-2:]] == [b"next", b"held"]
 
 
 @pytest.mark.parametrize("raised_in", ["the declaration", "the frame"])
@@ -593,3 +612,37 @@ def test_an_error_that_only_looks_like_a_refusal_is_raised_as_it_is(
         scene_program.run(GpuStandIn(), FramePlan(passes=[], extent=(8, 4)))
 
     assert raised.value is lookalike
+
+
+def test_a_scene_s_textures_are_walked_once_however_many_draws_and_frames_take_them():
+    # A scene binds its hundreds of textures in every draw: walked for each, they took most of the
+    # processor time of a frame.
+    textures = [object() for _ in range(448)]
+    kernel, lists = object(), ListsWalked()
+
+    def a_plan(bound: "list[object]") -> FramePlan:
+        return FramePlan([FramePass(f"draw {n}", kernel, {"bindings": {"textures": bound}}) for n in range(3)])
+
+    def walked(plan: FramePlan) -> "list[object]":
+        structure, _ = structure_of(plan, lists)
+        return [dict(dict(arguments)["bindings"])["textures"] for *_, arguments in structure]
+
+    first = walked(a_plan(textures))
+    later = [*walked(a_plan(textures)), *walked(a_plan(list(textures)))]
+    assert all(each is first[0] for each in [*first, *later])
+
+    textures[447] = object()
+    changed = walked(a_plan(textures))
+    assert changed[0] != first[0], "a list written into is another structure"
+    assert changed[0] == walked(a_plan(textures))[0]
+
+
+def test_a_long_list_holding_a_value_a_frame_changes_has_it_taken_per_frame():
+    value = PerFrame(bytes(64))
+    held = [*(object() for _ in range(40)), value]
+    lists = ListsWalked()
+    plan = FramePlan([FramePass("materialx", object(), {"bindings": {"held": held}})])
+
+    for _ in range(2):
+        _, marked = structure_of(plan, lists)
+        assert marked.values == [value]

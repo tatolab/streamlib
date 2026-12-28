@@ -27,12 +27,14 @@ mod drawing_view;
 mod drawn_grid_kind;
 mod environment;
 mod face_grid;
+mod images_read;
 mod laid_out_vertices;
 mod light_records;
 mod material_records;
 mod materialx_corners;
 mod moved_meshes;
 mod preview_surface_corners;
+mod surface_corners;
 
 pub use deformations::Deformations;
 pub(crate) use deformations::{deformation_texel_count, deformation_texels_of};
@@ -41,6 +43,8 @@ use materialx_corners::note_the_materialx_corners;
 pub use moved_meshes::PlacedRecord;
 pub use preview_surface_corners::PreviewSurfaceCorners;
 use preview_surface_corners::note_the_preview_surface_corners;
+use surface_corners::CornersDrawn;
+pub use surface_corners::{CopiedCorners, SurfaceCorners};
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -53,6 +57,7 @@ pub use environment::LaidOutEnvironment;
 use environment::laid_out_environment;
 pub use face_grid::FACE_GRID_CELLS;
 use face_grid::{CORNERS_PER_FACE, face_grid_count, face_grids};
+pub use images_read::ImagesRead;
 
 use displaced_surfaces::heights_moving;
 use drawn_grid_kind::DrawnGridKind;
@@ -164,21 +169,24 @@ impl FloatTexture {
     }
 }
 
-/// Whether `mesh`'s material blends a partly transparent surface over what is behind it: one
-/// with no opacity threshold whose opacity is under 1 or read from a texture. A mesh drawn as
-/// copies is drawn in its own draw, in the order it is laid out, so it is never laid out as one.
+/// Whether `mesh` is laid out after the rest, over what is behind it. A mesh drawn as copies is
+/// drawn in its own draw, in the order it is laid out, so it is never laid out as one.
 fn is_see_through(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
-    drawing.instanced_object_of(&mesh.path).is_none()
-        && mesh
-            .material
-            .and_then(|index| drawing.materials.get(index))
-            .is_some_and(|material| {
-                material.opacity_threshold <= 0.0
-                    && match material.opacity {
-                        MaterialInput::Value(opacity) => opacity < 1.0,
-                        MaterialInput::Texture(_) => true,
-                    }
-            })
+    drawing.instanced_object_of(&mesh.path).is_none() && blends_over_what_is_behind(drawing, mesh)
+}
+
+/// Whether `mesh`'s material blends a partly transparent surface over what is behind it: one
+/// with no opacity threshold whose opacity is under 1 or read from a texture.
+fn blends_over_what_is_behind(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
+    mesh.material
+        .and_then(|index| drawing.materials.get(index))
+        .is_some_and(|material| {
+            material.opacity_threshold <= 0.0
+                && match material.opacity {
+                    MaterialInput::Value(opacity) => opacity < 1.0,
+                    MaterialInput::Texture(_) => true,
+                }
+        })
 }
 
 /// How many texels `drawing`'s meshes' blend shape weights and joint transforms take in the
@@ -232,6 +240,8 @@ pub struct DrawingTextures {
     /// Every texture a material or a light reads, by the index its records name, each uploaded
     /// at its own resolution; its texels are shared with the stage's decoded textures.
     pub images: Vec<DrawnTexture>,
+    /// Which of `images` each material's and the lights' records name.
+    pub images_read: ImagesRead,
     /// The box the meshes fill in the stage's space, or `None` for a stage with no meshes.
     pub bounds: Option<Range3d>,
     /// Where each mesh record's grid stands, by its index, as `with_meshes_moved` places it.
@@ -258,11 +268,11 @@ pub struct DrawingTextures {
     pub instanced: Vec<(String, Range<usize>)>,
     /// The image a dome light lights the scene from, if one has a readable image.
     pub environment: Option<LaidOutEnvironment>,
-    /// Each material drawn through MaterialX and the corners of the meshes bound to it, in the
-    /// order the materials are listed.
+    /// Each material drawn through a MaterialX document of its own and the corners of the meshes
+    /// bound to it, in the order the materials are listed.
     pub materialx_corners: Vec<MaterialXCorners>,
     /// Each Preview Surface translated to MaterialX and the corners of the meshes bound to it,
-    /// in the order the materials are listed.
+    /// in the order the materials are listed, after those of the meshes bound to no material.
     pub preview_surface_corners: Vec<PreviewSurfaceCorners>,
 }
 
@@ -728,17 +738,33 @@ impl DrawingTextures {
                 corner_count: corners.len(),
                 middle: placed.middle(),
             });
-            if matches!(grid_kind, DrawnGridKind::Mesh) {
-                if see_through_mesh.is_none() {
-                    note_the_materialx_corners(&mut materialx_corners, drawing, mesh, corners);
+            let shaded = match grid_kind {
+                DrawnGridKind::Mesh => Some(match &see_through_mesh {
+                    Some(mesh) => CornersDrawn::SeeThrough(mesh.clone()),
+                    None => CornersDrawn::Opaque(corners.clone()),
+                }),
+                DrawnGridKind::Instanced { object } => Some(CornersDrawn::Copied(CopiedCorners {
+                    object,
+                    corners: corners.clone(),
+                    see_through: blends_over_what_is_behind(drawing, mesh),
+                })),
+                _ => None,
+            };
+            if let Some(shaded) = shaded {
+                if mesh
+                    .material
+                    .and_then(|index| drawing.materials.get(index))
+                    .is_some_and(|material| material.materialx().is_some())
+                {
+                    note_the_materialx_corners(&mut materialx_corners, drawing, mesh, shaded);
+                } else {
+                    note_the_preview_surface_corners(
+                        &mut preview_surface_corners,
+                        drawing,
+                        mesh,
+                        shaded,
+                    );
                 }
-                note_the_preview_surface_corners(
-                    &mut preview_surface_corners,
-                    drawing,
-                    mesh,
-                    corners,
-                    see_through_mesh.as_ref(),
-                );
             }
             placed.see_through = see_through_mesh.as_ref().map(|_| see_through_corners.len());
             placed_records.push(placed);
@@ -820,6 +846,7 @@ impl DrawingTextures {
             first_light_texel,
             light_count: drawing.lights.len(),
             images: drawing.textures.clone(),
+            images_read: ImagesRead::by(drawing),
             bounds: (!bounds.is_empty()).then_some(bounds),
             placed_records,
             reached_by_the_cards,

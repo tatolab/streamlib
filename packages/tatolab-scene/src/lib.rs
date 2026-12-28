@@ -563,45 +563,15 @@ impl PyDrawingTextures {
             .collect()
     }
 
-    /// Each material drawn through MaterialX, as `(material index, material path, document,
-    /// material name or None, [(image file as the document names it, image index)], [(first
-    /// corner, corner count)])`, the corners those of every mesh bound to it.
+    /// Each material drawn through a MaterialX document of its own, as a dictionary of its index,
+    /// path, document, images, the values the stage gives it and the corners of the meshes bound to
+    /// it, as `preview_surface_rows::materialx_row` lays it out.
     #[getter]
-    #[allow(clippy::type_complexity)]
-    fn materialx_materials(
-        &self,
-    ) -> Vec<(
-        usize,
-        String,
-        String,
-        Option<String>,
-        Vec<(String, usize)>,
-        Vec<(usize, usize)>,
-        Vec<(String, Vec<f64>)>,
-    )> {
+    fn materialx_materials<'py>(&self, python: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
         self.textures
             .materialx_corners
             .iter()
-            .map(|drawn| {
-                (
-                    drawn.material,
-                    drawn.path.clone(),
-                    drawn.materialx.document.clone(),
-                    drawn.materialx.material.clone(),
-                    drawn
-                        .materialx
-                        .images
-                        .iter()
-                        .map(|image| (image.file.clone(), image.texture))
-                        .collect(),
-                    drawn
-                        .corners
-                        .iter()
-                        .map(|corners| (corners.start, corners.len()))
-                        .collect(),
-                    named_numbers(drawn.materialx.given.clone()),
-                )
-            })
+            .map(|corners| preview_surface_rows::materialx_row(python, corners))
             .collect()
     }
 
@@ -686,6 +656,12 @@ impl PyDrawingTextures {
             .iter()
             .map(|image| image.path.clone())
             .collect()
+    }
+
+    /// The images each material's record names, by its index, then those the lights' name.
+    #[getter]
+    fn images_read(&self) -> (Vec<Vec<usize>>, Vec<usize>) {
+        self.textures.images_read.indices()
     }
 
     /// Image `index` of `image_paths` as `(width, height, format)`, its format `rgba8_unorm`

@@ -1,13 +1,16 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Each Preview Surface and glTF material a drawing translates to MaterialX, as the dictionaries the
-//! Python node builds its MaterialX document and fills its shader's values from.
+//! Each material a drawing draws through MaterialX, as the dictionaries the Python node builds its
+//! shader and fills its shader's values from.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::PyDict;
 
-use crate::drawing_textures::PreviewSurfaceCorners;
+use crate::drawing_textures::{
+    CopiedCorners, MaterialXCorners, PreviewSurfaceCorners, SurfaceCorners,
+};
+use crate::named_numbers;
 use crate::scene_drawing::{
     CLEARCOAT, CLEARCOAT_ROUGHNESS, DIFFUSE_COLOR, DrawnMaterial, EMISSIVE_COLOR, GltfPbrInputs,
     IOR, METALLIC, MaterialInput, NORMAL, OCCLUSION, OPACITY, OpacityMode, ROUGHNESS,
@@ -15,12 +18,11 @@ use crate::scene_drawing::{
 };
 
 /// `corners` as `{"index", "path", "model", "inputs", "opacity", "opacity_mode", "glass",
-/// "opaque", "see_through"}`: `model` the MaterialX node its surface is, and each input under the
+/// "opaque", "see_through", "copied"}`: `model` the MaterialX node its surface is, and each input under the
 /// name that node has for it as its value's numbers or its texture read. `opacity` is its number,
 /// or `None` where a texture feeds it, `opacity_mode` `transparent` or `presence`, `glass` whether
-/// what is behind it shows bent through it where the fragment lets light through, `opaque` each
-/// opaque mesh's `(first corner, corner count)` and `see_through` each see-through mesh's
-/// `(first corner, corner count, (x, y, z))`.
+/// what is behind it shows bent through it where the fragment lets light through, and its corners
+/// as `set_corners` names them. The index is -1 for the meshes bound to no material.
 pub fn preview_surface_row<'py>(
     python: Python<'py>,
     corners: &PreviewSurfaceCorners,
@@ -31,7 +33,7 @@ pub fn preview_surface_row<'py>(
         MaterialInput::Texture(_) => None,
     };
     let row = PyDict::new(python);
-    row.set_item("index", corners.material)?;
+    row.set_item("index", index_of(corners.material))?;
     row.set_item("path", &material.path)?;
     match material.gltf_pbr() {
         Some(gltf) => {
@@ -47,27 +49,64 @@ pub fn preview_surface_row<'py>(
     }
     row.set_item("opacity", opacity)?;
     row.set_item("opacity_mode", material.opacity_mode.as_str())?;
-    row.set_item(
-        "opaque",
-        PyList::new(
-            python,
-            corners
-                .opaque
-                .iter()
-                .map(|range| (range.start, range.len())),
-        )?,
-    )?;
-    row.set_item(
-        "see_through",
-        PyList::new(
-            python,
-            corners.see_through.iter().map(|mesh| {
-                let [x, y, z] = mesh.middle;
-                (mesh.first_corner, mesh.corner_count, (x, y, z))
-            }),
-        )?,
-    )?;
+    set_corners(&row, &corners.corners)?;
     Ok(row)
+}
+
+/// `corners` as `{"index", "path", "document", "material", "images", "given", "opaque",
+/// "see_through", "copied"}`: the MaterialX document the material draws through, the material of it
+/// or `None` for its first, each image as the document names its file with its index in the
+/// drawing's images, the values the stage gives the document's inputs, and its corners as
+/// `set_corners` names them.
+pub fn materialx_row<'py>(
+    python: Python<'py>,
+    corners: &MaterialXCorners,
+) -> PyResult<Bound<'py, PyDict>> {
+    let materialx = &corners.materialx;
+    let row = PyDict::new(python);
+    row.set_item("index", corners.material)?;
+    row.set_item("path", &corners.path)?;
+    row.set_item("document", &materialx.document)?;
+    row.set_item("material", materialx.material.as_deref())?;
+    let images: Vec<_> = materialx
+        .images
+        .iter()
+        .map(|image| (image.file.as_str(), image.texture))
+        .collect();
+    row.set_item("images", images)?;
+    row.set_item("given", named_numbers(materialx.given.clone()))?;
+    set_corners(&row, &corners.corners)?;
+    Ok(row)
+}
+
+/// The index a mesh's record names its material by: -1 for none.
+fn index_of(material: Option<usize>) -> i64 {
+    material.map_or(-1, |index| index as i64)
+}
+
+/// Set in `row` `opaque`, each opaque mesh's `(first corner, corner count)`, `see_through`, each
+/// see-through mesh's `(first corner, corner count, (x, y, z))`, and `copied`, each mesh drawn as an
+/// instanced object's copies' `(object, first corner, corner count, whether it is see-through)`.
+fn set_corners(row: &Bound<'_, PyDict>, corners: &SurfaceCorners) -> PyResult<()> {
+    let opaque = corners
+        .opaque
+        .iter()
+        .map(|range| (range.start, range.len()));
+    row.set_item("opaque", opaque.collect::<Vec<_>>())?;
+    let see_through = corners.see_through.iter().map(|mesh| {
+        let [x, y, z] = mesh.middle;
+        (mesh.first_corner, mesh.corner_count, (x, y, z))
+    });
+    row.set_item("see_through", see_through.collect::<Vec<_>>())?;
+    let copied = corners.copied.iter().map(|mesh| {
+        let CopiedCorners {
+            object,
+            corners,
+            see_through,
+        } = mesh;
+        (*object, corners.start, corners.len(), *see_through)
+    });
+    row.set_item("copied", copied.collect::<Vec<_>>())
 }
 
 /// The inputs of `material` as MaterialX's `UsdPreviewSurface` names them.

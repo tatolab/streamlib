@@ -451,6 +451,10 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         its binding names from them — those names are what `draw` resolves
         against. Re-creating an identical kernel is free of compilation.
 
+        One pass list draws a kernel 16 times at most. For more, create the
+        same kernel again under another `label`: it is a second kernel, and
+        draws as often again.
+
         Each stage takes `*_source` or `*_spirv`, never both.
 
         `color_attachment_formats` names one to four color formats, such as
@@ -779,7 +783,10 @@ class GraphicsKernel(Protocol):
 
     def draw(
         self,
-        bindings: dict[str, GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | bytes],
+        bindings: dict[
+            str,
+            GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | dict[int, GpuSurfaceHandle | str] | bytes,
+        ],
         color_targets: Sequence[GpuSurfaceHandle | str],
         extent: tuple[int, int],
         vertex_count: int | None = None,
@@ -802,7 +809,9 @@ class GraphicsKernel(Protocol):
 
         A binding the shaders declare as an array of textures, `Sampler2D
         textures[n]`, takes a list or tuple of 1 to `n` surfaces, one per
-        element in order; an element past them reads the first. Every other
+        element in order, or a dict of surfaces by the element each fills,
+        element 0 among them, so a draw that reads a few of a long array binds
+        only those; an element none fills reads element 0's. Every other
         binding takes one surface.
 
         One color target per entry of the kernel's
