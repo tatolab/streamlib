@@ -37,8 +37,8 @@ const WIDEST_PART_FOR_ITS_HEIGHTS: f64 = 8.0;
 /// The least cosine between a corner's normal and the first corner's in a mesh that counts as flat.
 const FLAT_WITHIN_COSINE: f32 = 0.999;
 
-/// How far apart two reads of a map may be, in repeats of it, and be of one place.
-const THE_SAME_PLACE_WITHIN: f32 = 1e-3;
+/// How far apart two reads of a map may be, in texels of it, and be of one place.
+const THE_SAME_PLACE_WITHIN: f32 = 0.25;
 
 /// How many steps each half of a packed direction takes.
 const DIRECTION_STEPS: f32 = 4095.0;
@@ -50,8 +50,12 @@ pub(super) struct Displacement {
     pub(super) texels_a_side: f32,
     /// The height map's texels across and down a unit of the mesh's texture coordinates.
     texels: [f32; 2],
-    /// The map's repeats across and down a unit of them.
-    tiling: [f32; 2],
+    /// The map's texels across and down one repeat of it.
+    size: [f32; 2],
+    /// The index of the first drawn grid of the same mesh whose material has the same heights: the
+    /// parts of a mesh, each with a material of its own, move an edge they share alike where it is
+    /// the same.
+    moves_like: usize,
 }
 
 impl Displacement {
@@ -63,6 +67,20 @@ impl Displacement {
 
     fn texels_along(&self, a: [f32; 2], b: [f32; 2]) -> f32 {
         ((b[0] - a[0]) * self.texels[0]).hypot((b[1] - a[1]) * self.texels[1])
+    }
+
+    /// The texel read at the texture coordinates `at`, counted over the map's repeats.
+    fn texel_at(&self, at: [f32; 2]) -> [f32; 2] {
+        [at[0] * self.texels[0], at[1] * self.texels[1]]
+    }
+
+    /// Whether the texels `one` and `other` are of one place of the map, which repeats.
+    fn is_one_place(&self, one: [f32; 2], other: [f32; 2]) -> bool {
+        (0..2).all(|axis| {
+            let apart = one[axis] - other[axis];
+            let repeats = (apart / self.size[axis]).round();
+            (apart - repeats * self.size[axis]).abs() <= THE_SAME_PLACE_WITHIN
+        })
     }
 
     /// How many triangles `mesh` is divided into.
@@ -79,6 +97,11 @@ impl Displacement {
     }
 }
 
+/// Whether heights move grids of `kind`.
+fn heights_may_move(kind: DrawnGridKind) -> bool {
+    matches!(kind, DrawnGridKind::Mesh | DrawnGridKind::Instanced { .. })
+}
+
 /// The heights of the material of `mesh`, a grid of `kind`, where they move its corners: not those
 /// of a mesh blend shapes or joints move, whose divided corners would be no points of it.
 pub(super) fn heights_moving(
@@ -86,10 +109,7 @@ pub(super) fn heights_moving(
     mesh: &DrawnMesh,
     kind: DrawnGridKind,
 ) -> Option<SurfaceHeights> {
-    if !matches!(kind, DrawnGridKind::Mesh | DrawnGridKind::Instanced { .. })
-        || mesh.blend_shapes.is_some()
-        || mesh.skin.is_some()
-    {
+    if !heights_may_move(kind) || mesh.blend_shapes.is_some() || mesh.skin.is_some() {
         return None;
     }
     drawing
@@ -117,18 +137,27 @@ pub(super) fn displacements(
         .enumerate()
         .map(|(index, (mesh, kind))| faces_drawn(mesh, *kind, index >= first_see_through).len())
         .collect();
+    let mut heights_of_each_mesh: HashMap<&str, Vec<(SurfaceHeights, usize)>> = HashMap::new();
     let mut divided: Vec<Option<Displacement>> = drawn
         .iter()
-        .map(|&&(mesh, kind)| {
+        .enumerate()
+        .map(|(index, &&(mesh, kind))| {
             let heights = heights_moving(drawing, mesh, kind)?;
             let map = drawing.textures.get(heights.texture)?;
+            let of_its_mesh = heights_of_each_mesh.entry(&mesh.path).or_default();
+            let alike = of_its_mesh.iter().find(|(held, _)| *held == heights);
+            let moves_like = alike.map_or(index, |&(_, first)| first);
+            if moves_like == index {
+                of_its_mesh.push((heights, index));
+            }
             Some(Displacement {
                 texels_a_side: FEWEST_TEXELS_A_SIDE,
                 texels: [
                     heights.tiling[0] * map.width as f32,
                     heights.tiling[1] * map.height as f32,
                 ],
-                tiling: heights.tiling,
+                size: [map.width as f32, map.height as f32],
+                moves_like,
             })
         })
         .collect();
@@ -174,7 +203,9 @@ pub(super) fn displacements(
     }
     for (displacement, widening) in divided.iter_mut().zip(&widenings) {
         displacement.take_if(|displacement| {
-            !widening.as_ref().is_some_and(|widening| widening.shows_at(displacement.texels_a_side))
+            !widening
+                .as_ref()
+                .is_some_and(|widening| widening.shows_at(displacement.texels_a_side))
         });
     }
     divided
@@ -214,11 +245,7 @@ fn widen_those_that_lose_least(
     let only = [true, false]
         .into_iter()
         .find(|is_flat| any_shows_wider(*is_flat));
-    for (displacement, widening) in divided
-        .iter_mut()
-        .flatten()
-        .zip(widenings.iter().flatten())
-    {
+    for (displacement, widening) in divided.iter_mut().flatten().zip(widenings.iter().flatten()) {
         let is_widened = only.is_none_or(|is_flat| {
             widening.is_flat == is_flat && shows_wider((&*displacement, widening))
         });
@@ -237,9 +264,11 @@ fn is_flat(mesh: &DrawnMesh) -> bool {
     let Some([x, y, z]) = mesh.normals.first().copied().map(normalized) else {
         return true;
     };
-    mesh.normals.iter().copied().map(normalized).all(|normal| {
-        x * normal[0] + y * normal[1] + z * normal[2] >= FLAT_WITHIN_COSINE
-    })
+    mesh.normals
+        .iter()
+        .copied()
+        .map(normalized)
+        .all(|normal| x * normal[0] + y * normal[1] + z * normal[2] >= FLAT_WITHIN_COSINE)
 }
 
 /// The most texels a side of the parts of `mesh` may span and be narrow enough for how far
@@ -283,27 +312,145 @@ pub(super) struct DividedCorners {
 }
 
 /// What the triangles at one point of the edges of a mesh say of it.
+#[derive(Debug)]
 struct AtAnEdge {
     normals: [f32; 3],
-    /// Where the first read the height map, in repeats of it.
+    /// Where the first read the height map, in texels of it.
     read_at: [f32; 2],
-    /// Whether another reads it elsewhere.
+    /// How the first moves, `None` for one no heights do.
+    moved_as: Option<MovedAs>,
+    /// Whether another moves otherwise, or reads the map elsewhere.
     torn: bool,
+}
+
+/// What corners at one place move alike by: which heights, and how fine a level of them is read.
+type MovedAs = (usize, u32);
+
+/// What the triangles at the edges of a mesh, all of its parts together, say of each point of them
+/// their heights would move, by `bits_of` the point.
+#[derive(Debug, Default)]
+pub(super) struct EdgesOfAMesh(HashMap<[u32; 3], AtAnEdge>);
+
+impl EdgesOfAMesh {
+    /// Those of the mesh whose `parts` are each divided as its displacement says, `None` for one no
+    /// heights move.
+    pub(super) fn of(parts: &[(&DrawnMesh, Option<&Displacement>)]) -> Self {
+        let mut at_the_edges: HashMap<[u32; 3], AtAnEdge> = HashMap::new();
+        // How many parts the first triangle at each edge divides it into, and the points of the
+        // edges another divides into another number: their sides meet only where neither is moved.
+        let mut parts_of_the_edges: HashMap<[[u32; 3]; 2], usize> = HashMap::new();
+        let mut divided_unalike: Vec<[u32; 3]> = Vec::new();
+        for (mesh, displacement) in parts {
+            let moved_as = displacement.map(|held| (held.moves_like, held.texels_a_side.to_bits()));
+            for ((positions, normals), coordinates) in mesh
+                .positions
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip(mesh.normals.as_chunks::<3>().0)
+                .zip(mesh.texture_coordinates.as_chunks::<3>().0)
+            {
+                for (edge, parts) in parts_of_each_edge(*displacement, coordinates)
+                    .into_iter()
+                    .enumerate()
+                {
+                    let mut ends = [edge, (edge + 1) % 3].map(|corner| bits_of(positions[corner]));
+                    ends.sort_unstable();
+                    let first = *parts_of_the_edges.entry(ends).or_insert(parts);
+                    if first != parts {
+                        divided_unalike.extend([first, parts].into_iter().flat_map(|parts| {
+                            (0..=parts).map(move |step| {
+                                bits_of(on_the_edge(positions, edge, step, parts).0)
+                            })
+                        }));
+                    }
+                    for step in 0..parts {
+                        let (position, shares) = on_the_edge(positions, edge, step, parts);
+                        let normal = normalized(mixed(normals, shares));
+                        let read_at = displacement
+                            .map_or([0.0; 2], |held| held.texel_at(mixed(coordinates, shares)));
+                        at_the_edges
+                            .entry(bits_of(position))
+                            .and_modify(|held| {
+                                held.normals =
+                                    std::array::from_fn(|axis| held.normals[axis] + normal[axis]);
+                                held.torn |= held.moved_as != moved_as
+                                    || displacement
+                                        .is_some_and(|by| !by.is_one_place(held.read_at, read_at));
+                            })
+                            .or_insert(AtAnEdge {
+                                normals: normal,
+                                read_at,
+                                moved_as,
+                                torn: false,
+                            });
+                    }
+                }
+            }
+        }
+        for point in divided_unalike {
+            if let Some(held) = at_the_edges.get_mut(&point) {
+                held.torn = true;
+            }
+        }
+        Self(at_the_edges)
+    }
+
+    /// The way the corners at `position` are moved, as `packed_direction` packs it, where the
+    /// triangles there are the mesh's.
+    fn moved_along(&self, position: [f32; 3]) -> Option<u32> {
+        self.0.get(&bits_of(position)).map(|held| {
+            if held.torn {
+                0
+            } else {
+                packed_direction(normalized(held.normals))
+            }
+        })
+    }
+}
+
+/// The parts of each mesh of `drawn` that has some of its corners moved, by its path, each divided
+/// as `displacements` says.
+pub(super) fn edges_of_the_moved_meshes<'a>(
+    drawn: &[&(&'a DrawnMesh, DrawnGridKind)],
+    displacements: &[Option<Displacement>],
+) -> HashMap<&'a str, EdgesOfAMesh> {
+    let mut parts: HashMap<&str, Vec<(&DrawnMesh, Option<&Displacement>)>> = HashMap::new();
+    for (&&(mesh, kind), displacement) in drawn.iter().zip(displacements) {
+        if heights_may_move(kind) {
+            parts
+                .entry(&mesh.path)
+                .or_default()
+                .push((mesh, displacement.as_ref()));
+        }
+    }
+    parts
+        .into_iter()
+        .filter(|(_, parts)| parts.iter().any(|(_, displacement)| displacement.is_some()))
+        .map(|(path, parts)| (path, EdgesOfAMesh::of(&parts)))
+        .collect()
+}
+
+/// How many parts each edge of the triangle of `coordinates` is divided into, one where nothing
+/// divides it.
+fn parts_of_each_edge(
+    displacement: Option<&Displacement>,
+    coordinates: &[[f32; 2]; 3],
+) -> [usize; 3] {
+    [(0, 1), (1, 2), (2, 0)]
+        .map(|(a, b)| displacement.map_or(1, |held| held.parts(coordinates[a], coordinates[b])))
 }
 
 /// A place on a triangle, by the share of each of its three corners.
 type Shares = [f32; 3];
 
-/// `mesh` divided as `displacement` says.
-pub(super) fn divided_corners(mesh: &DrawnMesh, displacement: &Displacement) -> DividedCorners {
+/// `mesh` divided as `displacement` says, the corners on `edges` of its mesh moved as they say.
+pub(super) fn divided_corners(
+    mesh: &DrawnMesh,
+    displacement: &Displacement,
+    edges: &EdgesOfAMesh,
+) -> DividedCorners {
     let mut divided = DividedCorners::default();
-    let mut at_the_edges: HashMap<[u32; 3], AtAnEdge> = HashMap::new();
-    // The index in `divided` of each corner on an edge of its mesh's triangle.
-    let mut on_an_edge: Vec<usize> = Vec::new();
-    // How many parts the first triangle at each edge divides it into, and the points of the edges
-    // another divides into another number: their sides meet only where neither is moved.
-    let mut parts_of_the_edges: HashMap<[[u32; 3]; 2], usize> = HashMap::new();
-    let mut divided_unalike: Vec<[u32; 3]> = Vec::new();
     for (((positions, normals), coordinates), tangents) in mesh
         .positions
         .as_chunks::<3>()
@@ -313,44 +460,13 @@ pub(super) fn divided_corners(mesh: &DrawnMesh, displacement: &Displacement) -> 
         .zip(mesh.texture_coordinates.as_chunks::<3>().0)
         .zip(mesh.tangents.as_chunks::<3>().0)
     {
-        let edge_parts = [(0, 1), (1, 2), (2, 0)]
-            .map(|(a, b)| displacement.parts(coordinates[a], coordinates[b]));
+        let edge_parts = parts_of_each_edge(Some(displacement), coordinates);
         let parts = edge_parts.into_iter().max().unwrap_or(1);
         let front = front_of(positions);
-        // Each point of its edges, each of the triangle's corners once.
-        for (edge, edge_parts) in edge_parts.into_iter().enumerate() {
-            let mut ends = [edge, (edge + 1) % 3].map(|corner| bits_of(positions[corner]));
-            ends.sort_unstable();
-            let first = *parts_of_the_edges.entry(ends).or_insert(edge_parts);
-            if first != edge_parts {
-                divided_unalike.extend([first, edge_parts].into_iter().flat_map(|parts| {
-                    (0..=parts)
-                        .map(move |step| bits_of(on_the_edge(positions, edge, step, parts).0))
-                }));
-            }
-            for step in 0..edge_parts {
-                let (position, shares) = on_the_edge(positions, edge, step, edge_parts);
-                let normal = normalized(mixed(normals, shares));
-                let [across, up] = mixed(coordinates, shares);
-                let read_at = [across * displacement.tiling[0], up * displacement.tiling[1]];
-                at_the_edges
-                    .entry(bits_of(position))
-                    .and_modify(|held| {
-                        held.normals =
-                            std::array::from_fn(|axis| held.normals[axis] + normal[axis]);
-                        held.torn |= !of_the_same_place(held.read_at, read_at);
-                    })
-                    .or_insert(AtAnEdge {
-                        normals: normal,
-                        read_at,
-                        torn: false,
-                    });
-            }
-        }
         for corner in corners_of_the_parts(parts) {
-            let (position, shares) = match edge_of(corner) {
+            let on_edge = edge_of(corner);
+            let (position, shares) = match on_edge {
                 Some(edge) => {
-                    on_an_edge.push(divided.positions.len());
                     // The nearest of the edge's own points.
                     let along = corner[(edge + 1) % 3];
                     let step = (along * edge_parts[edge] * 2 + parts) / (parts * 2);
@@ -368,25 +484,14 @@ pub(super) fn divided_corners(mesh: &DrawnMesh, displacement: &Displacement) -> 
             divided.texture_coordinates.push(read_at);
             let [x, y, z, _] = mixed(tangents, shares);
             divided.tangents.push([x, y, z, tangents[0][3]]);
-            divided.moved_along.push(packed_direction(normal));
+            let moved_with_the_edge = on_edge.and_then(|_| edges.moved_along(position));
+            divided
+                .moved_along
+                .push(moved_with_the_edge.unwrap_or_else(|| packed_direction(normal)));
         }
         divided
             .fronts
             .extend(std::iter::repeat_n(front, parts * parts));
-    }
-    for point in divided_unalike {
-        if let Some(held) = at_the_edges.get_mut(&point) {
-            held.torn = true;
-        }
-    }
-    for index in on_an_edge {
-        if let Some(held) = at_the_edges.get(&bits_of(divided.positions[index])) {
-            divided.moved_along[index] = if held.torn {
-                0
-            } else {
-                packed_direction(normalized(held.normals))
-            };
-        }
     }
     divided
 }
@@ -474,14 +579,6 @@ fn normalized(vector: [f32; 3]) -> [f32; 3] {
 /// `position` as what tells it from every other: adding zero makes minus zero zero.
 fn bits_of(position: [f32; 3]) -> [u32; 3] {
     position.map(|axis| (axis + 0.0).to_bits())
-}
-
-/// Whether a map that repeats is read at the same place at `one` as at `other`.
-fn of_the_same_place(one: [f32; 2], other: [f32; 2]) -> bool {
-    one.iter().zip(other).all(|(one, other)| {
-        let apart = one - other;
-        (apart - apart.round()).abs() <= THE_SAME_PLACE_WITHIN
-    })
 }
 
 /// `direction`, of unit length, as a whole number from 1 that a float holds exactly, or 0 for no
