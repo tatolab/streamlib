@@ -224,15 +224,16 @@ def test_a_material_naming_none_says_what_to_name_and_hands_nothing_on(tmp_path:
 def test_a_material_travels_on_the_wire_and_objects_and_copies_share_the_one(tmp_path: Path):
     steel = MaterialState("Steel", "steel.mtlx", "steel", (("", "inputs:a:b", (0.5,)),))
     playing = replace(steel, pictures=(PictureOfAMaterial("a:file", a_frame("camera-0", 7)),))
-    assert playing == steel, "another frame lays nothing out again"
+    assert playing != steel, "an input keeps the value it holds where an equal one arrives"
     read = MaterialState.from_bytes(playing.to_bytes())
     assert read == playing and read.pictures == playing.pictures
 
     scene = scene_with_the_object_added(None, AddedObject("Chair", "chair.usda", None), steel)
     scene = scene_with_the_copies(scene, AddedObject("Dots", "dot.usda", None, instanced=True), copies_of("Dots", [[0, 0, 0]]), playing)
     assert [added.material for added in scene.added] == ["Steel", "Steel"] and scene.materials == (steel,)
+    assert scene == replace(scene, pictures=()), "another frame lays nothing out again"
     scene = SceneState.from_bytes(scene.to_bytes())
-    assert scene.materials[0].pictures[0].frame.surface_id == "camera-0"
+    assert [(name, picture.frame.surface_id) for name, picture in scene.pictures] == [("Steel", "camera-0")]
     assert [added.material for added in scene.added] == ["Steel", "Steel"]
 
 
