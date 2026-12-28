@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The parts of a comp's live graph that change without a graph event — each node's drop and
-//! refusal counts, the raise its `process()` keeps, why it is not ready and what it holds, and
+//! refusal counts, the raise its `process()` keeps, why it is not ready, what it holds and which timings it reports, and
 //! each link's state — sampled per followed project so a control connection is sent
 //! `drops_raises_or_link_states_changed`.
 
@@ -16,8 +16,8 @@ use serde_json::{Map, Value};
 pub(crate) const COMP_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY: Duration =
     Duration::from_millis(500);
 
-/// The drops, raises, contents, background work and link states `graph` renders for one comp, keyed by node and
-/// link id.
+/// The drops, raises, contents, background work and link states `comp_graph` renders for one comp, keyed by node
+/// and link id, those of a node that places a comp holding the same of the graph it places.
 pub(crate) fn the_drops_raises_and_link_states_of_a_comp_graph(comp_graph: &Value) -> Value {
     let mut nodes = Map::new();
     for node in comp_graph["nodes"].as_array().into_iter().flatten() {
@@ -34,6 +34,10 @@ pub(crate) fn the_drops_raises_and_link_states_of_a_comp_graph(comp_graph: &Valu
                 components["not_ready_because"],
                 components["contents"],
                 components["background_work"],
+                the_names_of_the_timings_reported(components),
+                node["fragment"]
+                    .is_object()
+                    .then(|| the_drops_raises_and_link_states_of_a_comp_graph(&node["fragment"])),
             ]),
         );
     }
@@ -48,6 +52,17 @@ pub(crate) fn the_drops_raises_and_link_states_of_a_comp_graph(comp_graph: &Valu
         );
     }
     serde_json::json!({ "nodes": nodes, "links": links })
+}
+
+/// Which timings a node reports, without their values: a value changes each second, while a client
+/// that read the graph before the first one has to be told there is one to follow.
+fn the_names_of_the_timings_reported(components: &Value) -> Vec<&Value> {
+    let timings = components["metrics"]["timings"].as_array();
+    timings
+        .into_iter()
+        .flatten()
+        .map(|timing| &timing["name"])
+        .collect()
 }
 
 /// The drops, raises and link states one connection last sampled of each project it follows.
@@ -174,6 +189,51 @@ mod tests {
                 the_drops_raises_and_link_states_of_a_comp_graph(&changed),
                 unchanged
             );
+        }
+    }
+
+    /// Mental-revert: a client that read the graph before a node's first timing is never told of
+    /// one, or is told of every value each second.
+    #[test]
+    fn a_first_timing_changes_the_sample_and_a_later_value_of_it_does_not() {
+        let reporting = |timings: Value| {
+            let mut comp_graph = comp_graph(0, Value::Null, "wired");
+            comp_graph["nodes"][0]["components"]["metrics"]["timings"] = timings;
+            the_drops_raises_and_link_states_of_a_comp_graph(&comp_graph)
+        };
+        let first = reporting(json!([{ "name": "frame", "average_ms": 11.0 }]));
+
+        assert_ne!(reporting(json!([])), first);
+        assert_eq!(
+            reporting(json!([{ "name": "frame", "average_ms": 12.5 }])),
+            first
+        );
+    }
+
+    /// A project's graph holds its comp as one node, whose own nodes are the ones that change.
+    ///
+    /// Mental-revert: sampling only the outermost nodes never tells a client that a node inside a
+    /// comp took on contents or became ready, so its window shows what it read first.
+    #[test]
+    fn a_change_of_a_node_or_link_inside_a_placed_comp_changes_the_sample() {
+        let placed_twice_over = |inside: Value| {
+            let placing = |id: &str, fragment: Value| json!({ "nodes": [{ "id": id, "components": {}, "fragment": fragment }], "links": [] });
+            the_drops_raises_and_link_states_of_a_comp_graph(&placing(
+                "main",
+                placing("room", inside),
+            ))
+        };
+        let unchanged = placed_twice_over(comp_graph(0, Value::Null, "wired"));
+        let mut holding_a_chair = comp_graph(0, Value::Null, "wired");
+        holding_a_chair["nodes"][0]["components"]["contents"] =
+            json!([{ "path": "/World/Chair", "kind": "Mesh" }]);
+
+        assert_eq!(
+            placed_twice_over(comp_graph(0, Value::Null, "wired")),
+            unchanged
+        );
+        for changed in [holding_a_chair, comp_graph(0, Value::Null, "error")] {
+            assert_ne!(placed_twice_over(changed), unchanged);
         }
     }
 
