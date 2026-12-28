@@ -310,7 +310,7 @@ void discard_what_is_not_drawn(VertexToFragment fragment) {
 
 // Drop a fragment its material cuts away: below its opacity threshold, or, for a blended
 // material whose opacity fades all of its light, where it is wholly transparent. Clear glass is
-// kept, since it still reflects.
+// kept, since it still reflects, but where its own alpha cuts it away.
 void discard_what_its_material_cuts_away(VertexToFragment fragment) {
     if (fragment.material < 0) return;
     uint record = material_record(fragment.material);
@@ -319,6 +319,9 @@ void discard_what_its_material_cuts_away(VertexToFragment fragment) {
     if (cut_and_fade.x > 0.0) {
         if (opacity < cut_and_fade.x) discard;
     } else if (opacity <= 0.0 && cut_and_fade.y > 0.5) {
+        discard;
+    } else if (cut_and_fade.y < 0.0
+               && material_input(input_texel(record, 7), fragment.texture_coordinates).x < -cut_and_fade.y) {
         discard;
     }
 }

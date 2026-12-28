@@ -14,6 +14,7 @@ from tatolab.sdk import log
 
 from . import _native
 from .scene_render_images import CLAMPED_IMAGES_BINDING, IMAGES_BINDING, ImageKernels, UploadedImages
+from .scene_render_in_view import MeshesShown, RangesInView
 from .scene_render_see_through import (
     INDEX_BYTES,
     corners_in_order,
@@ -48,6 +49,8 @@ class UploadedDrawing:
         self._written: "dict[str, Any]" = {}
         # The pixel buffers each float texture is filled through, by its name.
         self._filled_through: "dict[str, TexelsCopiedInOnTheGpu]" = {}
+        # The ranges of each index buffer that a view draws, by the buffer's name.
+        self._in_view = {name: RangesInView() for name in INDEX_BUFFERS}
         # What the records are of, and their bytes, as uploaded last and as the last frame drawn
         # read them.
         self._records_now: "tuple[Any, bytes] | None" = None
@@ -151,6 +154,13 @@ class UploadedDrawing:
         if changed:
             self._write(name, runs, lambda: held.write(indices_of(changed), offset=at * INDEX_BYTES))
         return held
+
+    def in_view(self, gpu: Any, name: str, meshes: MeshesShown, view: Any) -> "dict[str, Any]":
+        """What a draw of the whole index buffer `name` takes beside it to draw only what `view`
+        may see of `meshes`, those of the drawing `index_buffer_for` last wrote it for."""
+        ranges = self._in_view[name]
+        ranges.take_up(gpu, meshes, self._written[name], view)
+        return ranges.drawn_from(0, sum(count for _, count in self._written[name]))
 
     def records_before(self, gpu: Any) -> "tuple[Any, bool]":
         """A texture as large as the records' for a draw to bind beside them, and whether it holds

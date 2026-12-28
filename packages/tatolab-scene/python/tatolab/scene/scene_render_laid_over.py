@@ -43,7 +43,9 @@ class Place:
     flag: "str | None"
     corners: "list[tuple[int, int]]" = field(default_factory=list)
     # Any counts do for a place that draws nothing.
-    counts: Counts = field(default_factory=lambda: Counts({"first_index": 0, "index_count": 3}))
+    counts: Counts = field(
+        default_factory=lambda: Counts({"first_index": 0, "index_count": 3, "first_range": 0, "range_count": 0})
+    )
     used: bool = False
 
 
