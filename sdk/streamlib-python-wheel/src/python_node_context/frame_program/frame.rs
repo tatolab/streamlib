@@ -335,6 +335,8 @@ impl PythonFrameProgramFrame {
         index_count = None,
         first_index = None,
         vertex_offset = None,
+        first_range = None,
+        range_count = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -350,6 +352,8 @@ impl PythonFrameProgramFrame {
         index_count: Option<u32>,
         first_index: Option<u32>,
         vertex_offset: Option<i32>,
+        first_range: Option<u32>,
+        range_count: Option<u32>,
     ) -> PyResult<()> {
         let value = value.get();
         self.setting(|declared, pending| {
@@ -371,6 +375,8 @@ impl PythonFrameProgramFrame {
                     vertex_offset: vertex_offset.unwrap_or(held.vertex_offset),
                     instance_count: instance_count.unwrap_or(held.instance_count),
                     first_instance: first_instance.unwrap_or(held.first_instance),
+                    first_range: first_range.unwrap_or(held.first_range),
+                    range_count: range_count.unwrap_or(held.range_count),
                 }
                 .write_into_the_arena(&mut pending.held.arena, offset);
             }

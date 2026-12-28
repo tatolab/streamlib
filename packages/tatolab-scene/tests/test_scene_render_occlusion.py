@@ -296,4 +296,4 @@ def test_a_matte_surface_dims_the_dome_s_scattered_light_by_the_occlusion():
     fragment = matte_kernel(ctx).arguments["fragment_source"]
 
     assert "float sky = ambient_occlusion_reaching(fragment.clip_position, fragment.camera_depth," in fragment
-    assert "domes_scattered(environment_irradiance, n, min(sky, bounced.a))" in fragment
+    assert "domes_scattered(environment_irradiance, lit_from, min(sky, bounced.a))" in fragment

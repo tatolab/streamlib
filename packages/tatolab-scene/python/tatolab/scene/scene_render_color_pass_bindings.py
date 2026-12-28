@@ -31,5 +31,5 @@ SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER = SCENE_REFLECTIONS_BINDING_NUMBER + 1
 #: The first of the two bindings of the dome's suns' light, past the three of clear glass.
 SUNS_SPECULAR_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 4
 #: The bindings of the light the scene's surfaces bounce onto each other and the nearness it was
-#: found for.
+#: found for, ahead of the two of the far sides of clear glass.
 BOUNCED_LIGHT_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 6
