@@ -19,6 +19,7 @@ data path.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Mapping
 from typing import Annotated, Literal, NamedTuple
 
@@ -53,6 +54,11 @@ HIGHEST_TRACKS_IN_ONE_SESSION = 2
 #: How often the publisher says it is still working, on the cadence the player's
 #: reading thread reports on too.
 MEDIA_FRAMES_BETWEEN_PROGRESS_REPORTS = 300
+
+#: How long a refused session is left before it is offered again, doubled with each refusal: the
+#: pace the player redials at.
+SECONDS_BEFORE_A_REFUSED_SESSION_IS_OFFERED_AGAIN = 0.5
+MOST_SECONDS_BEFORE_A_REFUSED_SESSION_IS_OFFERED_AGAIN = 10.0
 
 #: The WebCodecs codec-string prefixes of H.264: `avc1` with parameter sets out
 #: of band, `avc3` inline. RTP carries the access unit either way.
@@ -199,6 +205,9 @@ class WhipSessionPublishing:
         self._inbound_links_awaiting_a_group_start: "set[str]" = set()
         self._media_frames_published = 0
         self._media_frames_discarded_awaiting_a_group_start = 0
+        self._last_refusal: "_webrtc_native.WhipSessionNotOpened | None" = None
+        self._seconds_before_the_next_offer = SECONDS_BEFORE_A_REFUSED_SESSION_IS_OFFERED_AGAIN
+        self._next_offer_at_monotonic_seconds = 0.0
 
     def set_up(
         self,
@@ -250,10 +259,19 @@ class WhipSessionPublishing:
         return dict(self._track_by_inbound_link)
 
     def publish_the_next_message(self, tracks: PublishedTracks) -> None:
-        """Send the next message `tracks` holds, if any, on its link's track."""
+        """Send the next message `tracks` holds, if any, on its link's track.
+
+        While a refused session waits to be offered again, each message is dropped and raises the
+        refusal again, so the node goes on showing it.
+        """
         message = tracks.read_message()
         if message is None:
             return
+        if (
+            self._last_refusal is not None
+            and time.monotonic() < self._next_offer_at_monotonic_seconds
+        ):
+            raise self._last_refusal.with_traceback(None)
 
         track = self._track_of(tracks, message.inbound_link)
         if track.kind == "audio":
@@ -263,7 +281,12 @@ class WhipSessionPublishing:
             refuse_audio_rtp_cannot_carry(track.channels, message.inbound_link)
         if not self._enters_or_continues_a_group(message):
             return
-        self._connect(track, when="on the first media frame")
+        try:
+            self._connect(track, when="on the first media frame")
+        except _webrtc_native.WhipSessionNotOpened as refusal:
+            self._wait_before_the_next_offer(refusal)
+            raise
+        self._last_refusal = None
 
         session = self._connected_session()
         try:
@@ -335,6 +358,18 @@ class WhipSessionPublishing:
             return False
         self._inbound_links_awaiting_a_group_start.discard(inbound_link)
         return True
+
+    def _wait_before_the_next_offer(self, refusal: "_webrtc_native.WhipSessionNotOpened") -> None:
+        """Each link enters the session offered next at a group start, whatever it was at here."""
+        self._last_refusal = refusal
+        self._inbound_links_awaiting_a_group_start = set(self._inbound_links)
+        self._next_offer_at_monotonic_seconds = (
+            time.monotonic() + self._seconds_before_the_next_offer
+        )
+        self._seconds_before_the_next_offer = min(
+            2 * self._seconds_before_the_next_offer,
+            MOST_SECONDS_BEFORE_A_REFUSED_SESSION_IS_OFFERED_AGAIN,
+        )
 
     def _connect(self, track: PublishedTrack, *, when: str) -> None:
         """Open the session, unless it is open, offering the media the wiring settled.
@@ -408,7 +443,8 @@ def WhipPublisher(
     `url` and `bearer_token` are live. The first session opens on the first
     media frame rather than as the node is set up, because a relay round trip
     there spends the helper's start-up budget and a relay outage there takes
-    the whole graph down with it. A new value opens its session off the frame
+    the whole graph down with it. One the endpoint refuses is offered again after a pause that
+    grows to ten seconds. A new value opens its session off the frame
     thread while the old one keeps publishing; once it has opened the old one
     closes and each link enters the new one at its next group start, so video
     pauses until the next keyframe. A session the endpoint refuses raises

@@ -5,6 +5,7 @@
 import dataclasses
 import os
 import time
+import types
 from collections.abc import Buffer, Callable, Iterator
 from typing import Any
 
@@ -26,7 +27,7 @@ from tatolab.sdk import (
 )
 from tatolab.sdk._node_declaration import NODE_DECLARATION_INPUT_PORTS_STAMP
 from tatolab.sdk.stream_facts import PacketsStreamFacts
-from tatolab.webrtc import WhepPlayer, WhipPublisher, WhipSessionPublishing
+from tatolab.webrtc import WhepPlayer, WhipPublisher, WhipSessionPublishing, nodes
 from tatolab.webrtc.nodes import (
     ENCODED_AUDIO_OUTPUT_PORT,
     ENCODED_VIDEO_OUTPUT_PORT,
@@ -592,6 +593,44 @@ def video_message(
         lost_since_last_read=lost_since_last_read,
         inbound_link="encoder/encoded_video",
     )
+
+
+def test_a_refused_session_is_offered_again_only_after_a_pause_and_entered_at_a_group_start(
+    recording_whip_session, monkeypatch
+):
+    seconds_now = 100.0
+    monkeypatch.setattr(nodes, "time", types.SimpleNamespace(monotonic=lambda: seconds_now))
+    keyframe = video_message(b"keyframe", starts_group=True)
+    delta = video_message(b"delta", starts_group=False)
+    tracks: Any = TracksPinReplayingMessages(
+        ["encoder/encoded_video"],
+        H264_VIDEO_STREAM_FACTS,
+        [keyframe, keyframe, delta, keyframe, keyframe, delta, keyframe],
+    )
+    publishing = WhipSessionPublishing(A_REFUSING_ENDPOINT, None)
+    publishing.set_up(tracks.inbound_link_names())
+    (session,) = recording_whip_session.constructed
+
+    def publish_the_next_message_and_count_offers() -> int:
+        session.offered = None
+        with pytest.raises(_webrtc_native.WhipSessionNotOpened):
+            publishing.publish_the_next_message(tracks)
+        return 0 if session.offered is None else 1
+
+    assert publish_the_next_message_and_count_offers() == 1
+    assert publish_the_next_message_and_count_offers() == 0
+    assert publish_the_next_message_and_count_offers() == 0
+    seconds_now += 0.5
+    assert publish_the_next_message_and_count_offers() == 1
+    seconds_now += 0.5
+    assert publish_the_next_message_and_count_offers() == 0, "the second pause is longer"
+
+    seconds_now += 0.5
+    session.endpoint_url = AN_ENDPOINT["url"]
+    publishing.publish_the_next_message(tracks)
+    assert session.offered is None, "a delta frame opens no session"
+    publishing.publish_the_next_message(tracks)
+    assert session.video_access_units == [(b"keyframe", 0)]
 
 
 def test_a_reported_loss_discards_to_the_next_group_start(recording_whip_session):
