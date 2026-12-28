@@ -12,7 +12,7 @@
 //! layer, the added layer and the lights layer. A wire is stronger than an edit, as a driven part is, and an edit
 //! made to an added object is stronger than where its node placed it. Each object is a prim under
 //! [`ADDED_PRIM_NAME`] named for its node, referencing its file's default prim, whose type it
-//! takes, placed by one `xformOp:transform`, and hidden where its node says it is not visible.
+//! takes, placed by [`PLACEMENT_OPERATION`] over the transform its file gives that prim, and hidden where its node says it is not visible.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -32,12 +32,24 @@ pub use driven_parts::DrivenPart;
 pub(crate) use driven_parts::usda_of_the_driven_parts;
 
 use crate::gltf_scene_layer::{unique_prim_name, usda_of_the_gltf_scene};
-use crate::scene_drawing::XFORM_OP_ORDER;
+use crate::scene_drawing::{RESET_XFORM_STACK, XFORM_OP_ORDER, order_of};
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage::SceneFileKind;
 
 /// The name of the prim every added object is placed under, at the stage's root.
 pub const ADDED_PRIM_NAME: &str = "Added";
+
+/// The operation that places an added object, outside every operation its file gives its own
+/// default prim: named apart from USD's plain `xformOp:transform`, which that prim may have.
+pub const PLACEMENT_OPERATION: &str = "xformOp:transform:placement";
+
+/// What an object's file is added from: the layer referenced, a USD file itself or the USD layer
+/// a glTF or GLB file was read into, and the operations its default prim lists as its transform.
+#[derive(Debug, Clone)]
+pub(crate) struct ReferencedFile {
+    pub(crate) layer: PathBuf,
+    pub(crate) own_operations: Vec<String>,
+}
 
 /// The wired layer's file in the stage's scratch folder: the session layer, over the others.
 pub(crate) const WIRED_LAYER_FILE_NAME: &str = "wired.usda";
@@ -130,7 +142,7 @@ pub(crate) struct AddedLayer {
 pub(crate) fn usda_of_the_added_objects(
     objects: &[AddedObject],
     scratch_folder: &Path,
-    converted: &mut HashMap<PathBuf, PathBuf>,
+    converted: &mut HashMap<PathBuf, ReferencedFile>,
 ) -> Result<AddedLayer, SceneRefusal> {
     let mut prims = Vec::with_capacity(objects.len());
     let mut instanced = Vec::new();
@@ -149,16 +161,20 @@ pub(crate) fn usda_of_the_added_objects(
             path: object.shape.clone(),
         })?;
         let referenced = match (converted.get(&shape), SceneFileKind::of_the_file(&shape)?) {
-            (Some(layer), _) => layer.clone(),
+            (Some(referenced), _) => referenced.clone(),
             (None, SceneFileKind::Usd) => {
-                if default_prim_of(&shape)?.is_none() {
+                let Some(default_prim) = default_prim_of(&shape)? else {
                     return Err(SceneRefusal::unreadable(
                         &shape,
                         "it names no default prim, so nothing of it can be added".to_owned(),
                     ));
-                }
-                converted.insert(shape.clone(), shape.clone());
-                shape
+                };
+                let referenced = ReferencedFile {
+                    own_operations: operations_of_the_prim_in(&shape, &default_prim)?,
+                    layer: shape.clone(),
+                };
+                converted.insert(shape, referenced.clone());
+                referenced
             }
             (None, SceneFileKind::Gltf) => gltf_scene_layer_of(shape, scratch_folder, converted)?,
         };
@@ -171,9 +187,14 @@ pub(crate) fn usda_of_the_added_objects(
         let _ = write!(
             usda,
             "    def \"{name}\" (\n        prepend references = @{}@\n    )\n    {{\n",
-            usda_asset_path(&referenced)?
+            usda_asset_path(&referenced.layer)?
         );
-        write_transform_opinion(&mut usda, "        ", &object.placement);
+        write_placement_opinion(
+            &mut usda,
+            "        ",
+            &object.placement,
+            &referenced.own_operations,
+        );
         if !object.visible {
             usda.push_str("        token visibility = \"invisible\"\n");
         }
@@ -205,10 +226,10 @@ pub(crate) fn usda_of_the_added_objects(
 fn gltf_scene_layer_of(
     file: PathBuf,
     scratch_folder: &Path,
-    converted: &mut HashMap<PathBuf, PathBuf>,
-) -> Result<PathBuf, SceneRefusal> {
-    if let Some(layer) = converted.get(&file) {
-        return Ok(layer.clone());
+    converted: &mut HashMap<PathBuf, ReferencedFile>,
+) -> Result<ReferencedFile, SceneRefusal> {
+    if let Some(referenced) = converted.get(&file) {
+        return Ok(referenced.clone());
     }
     let folder = scratch_folder
         .join("added")
@@ -217,8 +238,13 @@ fn gltf_scene_layer_of(
         .map_err(|failure| SceneRefusal::scratch_folder(&folder, failure))?;
     let layer = usda_of_the_gltf_scene(&file, &folder)?;
     let written = written_into(&folder, GLTF_SCENE_LAYER_FILE_NAME, &layer)?;
-    converted.insert(file, written.clone());
-    Ok(written)
+    let referenced = ReferencedFile {
+        layer: written,
+        // The scene's root, which holds the file's nodes and has no transform.
+        own_operations: Vec::new(),
+    };
+    converted.insert(file, referenced.clone());
+    Ok(referenced)
 }
 
 /// Write the opinions that draw a prim, and every prim under it, with the material at `material`
@@ -237,6 +263,25 @@ pub(crate) fn default_prim_of(path: &Path) -> Result<Option<String>, SceneRefusa
     let layer = sdf::Layer::open(layer_path(path)?)
         .map_err(|failure| SceneRefusal::unreadable(path, failure))?;
     Ok(layer.default_prim().map(|token| token.as_str().to_owned()))
+}
+
+/// The operations the prim named `prim_name` at the root of the USD file at `path` lists as its
+/// transform, composed through whatever that file references, with nothing else of it read.
+fn operations_of_the_prim_in(path: &Path, prim_name: &str) -> Result<Vec<String>, SceneRefusal> {
+    let unreadable = |failure: &dyn std::fmt::Display| SceneRefusal::unreadable(path, failure);
+    let prim_path = sdf::Path::new(&format!("/{}", prim_name.trim_start_matches('/')))
+        .map_err(|failure| unreadable(&failure))?;
+    let alone = usd::StagePopulationMask::new([prim_path.clone()])
+        .map_err(|failure| unreadable(&failure))?;
+    let stage = usd::Stage::builder()
+        .mask(alone)
+        .open(layer_path(path)?)
+        .map_err(|failure| unreadable(&failure))?;
+    let prim = stage.prim(prim_path).map_err(SceneRefusal::stage)?;
+    Ok(order_of(&prim)?
+        .iter()
+        .map(|operation| operation.as_str().to_owned())
+        .collect())
 }
 
 /// `numbers`, a matrix multiplying a column row by row, as USD's matrix multiplying a row: the
@@ -267,6 +312,30 @@ pub(crate) fn write_transform_opinion(text: &mut String, indent: &str, rows: &[[
         text,
         "\n{indent}uniform token[] {XFORM_OP_ORDER} = [\"xformOp:transform\"]"
     );
+}
+
+/// Write the opinions that place a prim by `rows` over `own_operations`, those its file lists as
+/// its own transform. One that drops the transforms above it is still placed by its node.
+fn write_placement_opinion(
+    text: &mut String,
+    indent: &str,
+    rows: &[[f64; 4]; 4],
+    own_operations: &[String],
+) {
+    let _ = write!(text, "{indent}matrix4d {PLACEMENT_OPERATION} = ");
+    write_matrix4d(text, rows);
+    let _ = write!(
+        text,
+        "\n{indent}uniform token[] {XFORM_OP_ORDER} = [\"{PLACEMENT_OPERATION}\""
+    );
+    let own = own_operations
+        .iter()
+        .rposition(|operation| operation == RESET_XFORM_STACK)
+        .map_or(own_operations, |reset| &own_operations[reset + 1..]);
+    for operation in own {
+        let _ = write!(text, ", \"{operation}\"");
+    }
+    text.push_str("]\n");
 }
 
 /// The prim at `prim_path` on `stage`, refused where the stage defines none.

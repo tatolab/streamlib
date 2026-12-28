@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use openusd::sdf;
 use pyo3::FromPyObject;
 
-use super::{AN_EMPTY_ADDED_LAYER, gltf_scene_layer_of, usda_asset_path};
+use super::{AN_EMPTY_ADDED_LAYER, ReferencedFile, gltf_scene_layer_of, usda_asset_path};
 use crate::gltf_scene_layer::unique_prim_name;
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage::SceneFileKind;
@@ -56,7 +56,7 @@ impl AddedMaterial {
         usda: &mut String,
         name: &str,
         scratch_folder: &Path,
-        converted: &mut HashMap<PathBuf, PathBuf>,
+        converted: &mut HashMap<PathBuf, ReferencedFile>,
     ) -> Result<(), SceneRefusal> {
         let file = std::fs::canonicalize(&self.document).map_err(|_| SceneRefusal::Missing {
             path: self.document.clone(),
@@ -67,7 +67,7 @@ impl AddedMaterial {
             }
             let layer = match SceneFileKind::of_the_file(&file)? {
                 SceneFileKind::Usd => file,
-                SceneFileKind::Gltf => gltf_scene_layer_of(file, scratch_folder, converted)?,
+                SceneFileKind::Gltf => gltf_scene_layer_of(file, scratch_folder, converted)?.layer,
             };
             let _ = writeln!(
                 usda,
@@ -136,7 +136,7 @@ impl AddedMaterial {
 pub(crate) fn usda_of_the_added_materials(
     materials: &[AddedMaterial],
     scratch_folder: &Path,
-    converted: &mut HashMap<PathBuf, PathBuf>,
+    converted: &mut HashMap<PathBuf, ReferencedFile>,
 ) -> Result<(String, Vec<String>), SceneRefusal> {
     if materials.is_empty() {
         return Ok((AN_EMPTY_ADDED_LAYER.to_owned(), Vec::new()));
