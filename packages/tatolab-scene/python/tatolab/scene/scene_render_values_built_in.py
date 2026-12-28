@@ -13,6 +13,7 @@ reads them again, in the same frame."""
 from __future__ import annotations
 
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
@@ -26,6 +27,11 @@ from .scene_render_surface_shaders import MaterialXDocument, SurfaceKind, surfac
 #: How long a material's values stay as they are before a kernel is made with them, which takes
 #: seconds: longer than a pause in dragging a slider.
 RESTED_AFTER_SECONDS = 2.0
+
+#: How many kernels a surface is given that soon. The engine keeps each for as long as the scene is
+#: open, so its material rests twice as long before each one past them: a wire that rests every few
+#: seconds is given a dozen in an hour, not hundreds.
+KERNELS_MADE_SOON = 4
 
 #: The Slang type of each MaterialX type whose values are built in.
 _BUILT_IN_TYPES = {
@@ -98,6 +104,7 @@ class ValuesBuiltIn:
         self._arguments_of = arguments_of
         # By the kind of the surface, which of its kernels it draws with and its material's path.
         self._rested: "dict[tuple[SurfaceKind, int, str], _Rested]" = {}
+        self._made: "Counter[tuple[SurfaceKind, int, str]]" = Counter()
         self._asks_no_more = True
 
     def begin_frame(self, others_are_built: bool) -> None:
@@ -126,8 +133,10 @@ class ValuesBuiltIn:
             return reading
         if held.drawn:
             return held.request.kernel()
-        if held.request is None and not self._asks_no_more and time.monotonic() - held.since >= RESTED_AFTER_SECONDS:
+        rests_for = RESTED_AFTER_SECONDS * 2 ** max(0, self._made[surface] + 1 - KERNELS_MADE_SOON)
+        if held.request is None and not self._asks_no_more and time.monotonic() - held.since >= rests_for:
             self._asks_no_more = True
+            self._made[surface] += 1
             held.request = self._asked_for(gpu, kind, number, row)
         return reading
 
