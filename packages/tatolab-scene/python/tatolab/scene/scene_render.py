@@ -711,9 +711,7 @@ def SceneRender(
             "axes": [list(axis) for axis in placed[1]] if placed is not None else None,
         }
 
-    def draw_the_editor_view(
-        ctx: RuntimeContextLimitedAccess, seen_from: Transform
-    ) -> "list[dict[str, Any]] | None":
+    def draw_the_editor_view(ctx: RuntimeContextLimitedAccess, seen_from: Transform) -> "list[dict[str, Any]] | None":
         """Draw `editor_view` from `seen_from` and take up a new pick, handing back the
         contents to report; `None` where the GPU refuses the view's depth target."""
         nonlocal editor_size_refused
