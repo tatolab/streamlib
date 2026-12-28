@@ -363,11 +363,11 @@ float relief_height_at(float2 coordinates) {{
     return relief_height_in_the_map(relief_map_coordinates(coordinates));
 }}
 
-// The normal of the relief at the point the eye sees, from the heights a texel to each side of it at
-// the level they are read at.
+// The normal of the relief at the point the eye sees, from the heights two texels to each side of it
+// at the level they are read at: nearer ones would show the steps of a map of 8 bits as ripples.
 float3 relief_lit_normal() {{
     float2 at = relief_map_coordinates(relief_coordinates_seen);
-    float2 apart = min(exp2(max(relief_level, 0.0)) / relief_texels, 0.25);
+    float2 apart = min(2.0 * exp2(max(relief_level, 0.0)) / relief_texels, 0.25);
     float2 climb = float2(
         relief_height_in_the_map(at + float2(apart.x, 0.0)) - relief_height_in_the_map(at - float2(apart.x, 0.0)),
         relief_height_in_the_map(at + float2(0.0, apart.y)) - relief_height_in_the_map(at - float2(0.0, apart.y))) / (2.0 * apart);
