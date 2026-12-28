@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What nodes down the scene wire add to a stage and drive of it: objects, parts,
-//! lights and materials.
+//! lights, cameras and materials.
 
 use std::path::{Path, PathBuf};
 
 use super::{SceneStage, a_new_geometry_generation};
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
-    ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME, ADDED_MATERIALS_LAYER_FILE_NAME,
-    AddedLight, AddedMaterial, AddedObject, DRIVEN_LAYER_FILE_NAME, DrivenPart, reloaded,
+    ADDED_CAMERAS_LAYER_FILE_NAME, ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME,
+    ADDED_MATERIALS_LAYER_FILE_NAME, AddedCamera, AddedLight, AddedMaterial, AddedObject,
+    DRIVEN_LAYER_FILE_NAME, DrivenPart, reloaded, usda_of_the_added_cameras,
     usda_of_the_added_lights, usda_of_the_added_materials, usda_of_the_added_objects,
     usda_of_the_driven_parts,
 };
@@ -63,6 +64,20 @@ impl SceneStage {
         reloaded(&self.stage, folder, ADDED_LIGHTS_LAYER_FILE_NAME, &usda)?;
         Ok(paths)
     }
+
+    /// Replace the cameras Scene Camera nodes down the scene wire added with `cameras`, each a
+    /// prim under `/AddedCameras`, without reading anything else of the stage again. Hands back
+    /// the path of each camera's prim, in order.
+    pub fn replace_added_cameras(
+        &self,
+        cameras: &[AddedCamera],
+    ) -> Result<Vec<String>, SceneRefusal> {
+        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        let (usda, paths) = usda_of_the_added_cameras(cameras)?;
+        reloaded(&self.stage, folder, ADDED_CAMERAS_LAYER_FILE_NAME, &usda)?;
+        Ok(paths)
+    }
+
     /// Replace the materials Material nodes down the scene wire handed on with `materials`, each a
     /// prim under `/AddedMaterials`, without reading anything else of the stage again. Hands back
     /// the path of each one's prim, in order, for an object to be drawn with.

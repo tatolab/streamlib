@@ -578,6 +578,11 @@ impl<'a> RuntimeContextFullAccess<'a> {
         self.host_base().node_display_name().map(str::to_owned)
     }
 
+    /// The placed node's UUID, or `None` for the shared/global context.
+    pub(crate) fn node_uuid(&self) -> Option<uuid::Uuid> {
+        self.host_base().node_uuid
+    }
+
     pub fn capture_device_access_prompting(&self) -> super::CaptureDeviceAccessPrompting {
         self.host_base()
             .this_streams_capture_device_access_prompting()

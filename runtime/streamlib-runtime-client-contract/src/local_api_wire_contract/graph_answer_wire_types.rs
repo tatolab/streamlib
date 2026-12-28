@@ -310,7 +310,8 @@ pub struct GraphNodePortOnTheWire {
     #[serde(flatten)]
     pub pin: Option<ResolvedPin>,
     /// What the port's pin states besides its type, such as its range, its unit and the control
-    /// that sets it, none of which decides a link: as its node type declares it, and on a
+    /// that sets it. Of it, only its meaning decides a link, where a node type states that it
+    /// converts one meaning into another. It is as its node type declares it, and on a
     /// `GraphInput`'s `value` input, as that node's other inputs state it. Absent on a port that
     /// states none.
     #[serde(default, skip_serializing_if = "PinAnnotations::is_empty")]

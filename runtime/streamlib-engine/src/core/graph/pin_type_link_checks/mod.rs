@@ -452,7 +452,11 @@ fn refuse_a_link_its_pin_types_refuse_as_it_is(
     let verdict = ends.verdict(&conversions);
     if let Some(refusal) = verdict.refusal_of_the_link_made_as_it_is() {
         if a_link_connected == ALinkConnected::OfASavedGraph
-            && matches!(refusal, PinLinkRefusal::PinTypesDoNotConnect { .. })
+            && matches!(
+                refusal,
+                PinLinkRefusal::PinTypesDoNotConnect { .. }
+                    | PinLinkRefusal::MeaningsNeedAConversion { .. }
+            )
             && ends.both_travel_as_one_kind_of_message()
         {
             tracing::warn!(

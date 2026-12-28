@@ -406,10 +406,10 @@ impl NodeInstanceFactory {
     ) -> Result<()> {
         let NodeTypeAsRegistered {
             descriptor,
-            mut conversion,
+            mut conversions,
         } = the_node_type_as_registered(descriptor)?;
         if supplied.pick.is_some() || supplied.saved_value_cast.is_some() {
-            let Some(conversion) = conversion.as_mut() else {
+            let Some(conversion) = conversions.first_mut() else {
                 return Err(Error::Configuration(format!(
                     "`{}` is given a function of its conversion, and states no conversion",
                     descriptor.node_class_import_path
@@ -441,7 +441,7 @@ impl NodeInstanceFactory {
             .insert(node_class_import_path.clone(), registration);
 
         descriptors.insert(node_class_import_path.clone(), descriptor);
-        self.store_the_conversion_stated(conversion);
+        self.store_the_conversions_stated(conversions);
         drop(descriptors);
 
         tracing::info!(
@@ -653,14 +653,14 @@ impl NodeInstanceFactory {
         Arc::clone(&self.conversions.read())
     }
 
-    /// Store `conversion` beside the others, kept sorted; called under the `descriptors` guard.
-    fn store_the_conversion_stated(&self, conversion: Option<PinConversion>) {
-        let Some(conversion) = conversion else {
+    /// Store `stated` beside the others, kept sorted; called under the `descriptors` guard.
+    fn store_the_conversions_stated(&self, stated: Vec<PinConversion>) {
+        if stated.is_empty() {
             return;
-        };
+        }
         let mut conversions = self.conversions.write();
         let mut stored = conversions.to_vec();
-        stored.push(conversion);
+        stored.extend(stated);
         *conversions = in_node_type_order(stored);
     }
 }
@@ -730,7 +730,8 @@ pub(crate) fn refuse_an_input_value_no_input_takes(
 /// cast form under a name of its own — every lookup casts its argument, so a
 /// port registered under an uncast name could never be reached — a name a port
 /// had that would not find that port alone, an output that may be unset, a flow
-/// a port's pin type does not take, and a conversion of any shape but one wired input and one output, each typed.
+/// a port's pin type does not take, and a conversion of any shape but one wired input and one
+/// output, each typed, or between any pins but an input and an output it has.
 pub(crate) fn the_node_type_as_registered(
     descriptor: NodeDescriptor,
 ) -> Result<NodeTypeAsRegistered> {
@@ -739,15 +740,15 @@ pub(crate) fn the_node_type_as_registered(
     refuse_port_names_not_cast_or_declared_twice(&with_one_slot_in_each_pin_group)?;
     refuse_former_port_names_that_do_not_find_one_port(&with_one_slot_in_each_pin_group)?;
     refuse_an_output_that_may_be_unset(&with_one_slot_in_each_pin_group)?;
-    let conversion = descriptor
-        .pin_conversion()
+    let conversions = descriptor
+        .pin_conversions()
         .map_err(|refusal| Error::Configuration(refusal.to_string()))?;
     let descriptor = descriptor
         .with_input_deliveries_defaulted_by_pin()
         .map_err(Error::Configuration)?;
     Ok(NodeTypeAsRegistered {
         descriptor,
-        conversion,
+        conversions,
     })
 }
 
@@ -784,12 +785,12 @@ fn refuse_a_pin_group_no_node_type_may_declare(descriptor: &NodeDescriptor) -> R
     Ok(())
 }
 
-/// A node type as it is registered, with the conversion it states.
+/// A node type as it is registered, with each conversion it states.
 pub(crate) struct NodeTypeAsRegistered {
     /// Its descriptor.
     pub(crate) descriptor: NodeDescriptor,
-    /// The conversion it states, if it states one.
-    pub(crate) conversion: Option<PinConversion>,
+    /// Each conversion it states.
+    pub(crate) conversions: Vec<PinConversion>,
 }
 
 /// Whether `output` publishes the setting `input` of its name: `input` is a setting, and both

@@ -454,7 +454,7 @@ fn a_link_a_built_in_conversion_bridges_is_refused_naming_that_conversion() {
     );
     assert!(
         refusal.to_string().contains(&format!(
-            "place a `tatolab.sdk:{CELSIUS_TO_FAHRENHEIT}` node between them"
+            "place a {CELSIUS_TO_FAHRENHEIT} node (`tatolab.sdk:{CELSIUS_TO_FAHRENHEIT}`) between them"
         )),
         "{refusal}"
     );
@@ -624,9 +624,9 @@ fn a_link_a_conversion_an_installed_module_declares_bridges_is_refused_naming_it
     );
 
     assert!(
-        refusal.to_string().contains(&format!(
-            "place a `{installed_conversion}` node between them"
-        )),
+        refusal
+            .to_string()
+            .contains(&format!("(`{installed_conversion}`) between them")),
         "{refusal}"
     );
 }

@@ -26,11 +26,11 @@ pub(super) struct FaceProjection {
 }
 
 /// The camera the face points of `drawing` are seen through, which its face grids are laid out
-/// for: the stage's camera, when it is a perspective one.
+/// for: the stage's first camera, when it is a perspective one.
 fn seen_through(drawing: &SceneDrawing) -> Option<&DrawnCamera> {
     drawing
-        .camera
-        .as_ref()
+        .cameras
+        .first()
         .filter(|camera| !camera.orthographic)
 }
 

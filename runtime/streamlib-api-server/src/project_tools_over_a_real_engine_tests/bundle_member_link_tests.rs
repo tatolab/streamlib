@@ -17,6 +17,8 @@ const SENSOR_TYPE: &str = "bundle_member_link_test:Sensor";
 const METER_TYPE: &str = "bundle_member_link_test:Meter";
 const DIAL_TYPE: &str = "bundle_member_link_test:Dial";
 const PANEL_TYPE: &str = "bundle_member_link_test:Panel";
+const BELL_TYPE: &str = "bundle_member_link_test:Bell";
+const BELL_UUID: &str = "9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a";
 const SENSOR_UUID: &str = "5e5e5e5e-5e5e-4e5e-8e5e-5e5e5e5e5e5e";
 const METER_UUID: &str = "6d6d6d6d-6d6d-4d6d-8d6d-6d6d6d6d6d6d";
 const DIAL_UUID: &str = "7c7c7c7c-7c7c-4c7c-8c7c-7c7c7c7c7c7c";
@@ -49,8 +51,13 @@ fn a_node_type_with_one_port(
 ) -> NodeDescriptor {
     let node_type = NodeClassImportPath::new(node_type).expect("a node type");
     let short_name = node_type.as_str().rsplit(':').next().expect("a short name");
+    let reads_every_event = matches!(pin_type, PinType::Trigger {});
     let port = PortDescriptor::new(port, "", true, PinDeclaration::exactly(pin_type))
-        .with_delivery_profile("newest");
+        .with_delivery_profile(if reads_every_event {
+            "ordered"
+        } else {
+            "newest"
+        });
     let descriptor = NodeDescriptor::new(
         NodeClassShortName::new(short_name).expect("a short name"),
         node_type,
@@ -63,17 +70,29 @@ fn a_node_type_with_one_port(
     }
 }
 
+/// A conversion a module states, of a Float into a Trigger.
+#[streamlib::sdk::node(
+    execution = manual,
+    input("level", delivery_profile = "newest", pin_type = Float),
+    output("ring", pin_type = Trigger),
+)]
+#[meta(conversion = true, description = "Rings once the level is high.")]
+fn bundle_member_test_level_to_ring() {}
+
 /// Registers, once, a `Sensor` giving a reading on `reading`, a `Meter` taking a Float on
-/// `level`, a `Dial` giving a Float on `level` and a `Panel` taking a reading on `reading`.
+/// `level`, a `Dial` giving a Float on `level`, a `Panel` taking a reading on `reading`, a `Bell`
+/// taking a Trigger on `ring` and the conversion of a Float into a Trigger.
 fn the_bundle_member_link_node_types_registered() {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED.call_once(|| {
+        NODE_REGISTRY.register::<BundleMemberTestLevelToRing::Node>();
         let a_float = || PinType::Float { exact_size: None };
         for descriptor in [
             a_node_type_with_one_port(SENSOR_TYPE, "reading", false, a_reading()),
             a_node_type_with_one_port(METER_TYPE, "level", true, a_float()),
             a_node_type_with_one_port(DIAL_TYPE, "level", false, a_float()),
             a_node_type_with_one_port(PANEL_TYPE, "reading", true, a_reading()),
+            a_node_type_with_one_port(BELL_TYPE, "ring", true, PinType::Trigger {}),
         ] {
             NODE_REGISTRY
                 .register_descriptor_only(descriptor)
@@ -287,4 +306,46 @@ async fn each_member_of_a_placed_bundle_input_is_a_candidate_checked_as_check_li
     }
     assert_eq!(candidates[1]["check"]["outcome"], "connects", "{answer}");
     assert_eq!(candidates[2]["check"]["outcome"], "refused", "{answer}");
+}
+
+/// A link from a member that only a module's conversion bridges is refused with the call that
+/// links the member, not the whole reading, into the conversion.
+///
+/// Mental-revert: naming each end of the suggested links by its node and port alone links the
+/// whole reading into the conversion's Float, which is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_call_placing_a_conversion_on_a_members_link_links_that_member() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds(
+        &[
+            (SENSOR_UUID, "sensor", SENSOR_TYPE),
+            (BELL_UUID, "bell", BELL_TYPE),
+        ],
+        json!([]),
+    );
+    engine.a_comp_loaded_from_its_graph_document(&project, "main");
+    let comp = project.comp_asset_of("main").to_string();
+
+    let conversion = BundleMemberTestLevelToRing::node_class_import_path();
+    let mut suggested = engine
+        .the_call_placing_the_conversion_a_refused_link_names(
+            &comp,
+            &json!({
+                "comp": comp,
+                "source": { "node": SENSOR_UUID, "port": "reading", "member": "level" },
+                "target": { "node": BELL_UUID, "port": "ring" },
+            }),
+            ConversionToPlace {
+                node_type: conversion.as_str(),
+                input_port: "level",
+                output_port: "ring",
+            },
+        )
+        .await;
+    suggested["author"] = an_agent_named("alice");
+    let placed = engine
+        .the_answer_or_the_refusal_of("transact", suggested)
+        .await
+        .unwrap_or_else(|refusal| panic!("the suggested call places it: {refusal:?}"));
+    assert_eq!(placed["connected_links"].as_array().map(Vec::len), Some(2));
 }

@@ -110,7 +110,7 @@ from .scene_render_frame_program import (
     ProgramTextureRefused,
     SceneFrameProgram,
 )
-from .scene_render_opened_stage import OpenedStage
+from .scene_render_opened_stage import OpenedStage, moves_cameras_alone
 from .scene_render_description import SCENE_RENDER_DESCRIPTION, SCENE_RENDER_REMOVED_INPUTS
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_motion import (
@@ -140,6 +140,9 @@ from .scene_render_shaders import (
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
 from .scene_render_card_images import CameraCardImages, CardImages, card_slots_of, cards_not_drawn
 from .scene_render_instances import CopiesDrawn, mesh_and_copy_drawn_at
+from .scene_render_cameras import CAMERA_DESCRIPTION, CamerasOfTheScene
+from .scene_render_lights_seen import LightsSeen
+from .scene_render_picked import PickedInTheView
 from .scene_render_push_constants import push_constants
 from .scene_render_targets import (
     COLOR_BLEND,
@@ -193,6 +196,7 @@ def SceneRender(
             Description("How much the light reaching the camera is scaled by; 1 leaves it."),
         ]
     ] = Input(1.0),
+    camera: Input[Annotated[str, Description(CAMERA_DESCRIPTION), Label("Camera")]] = Input(""),
     play_camera_time_samples: Input[
         Annotated[
             bool,
@@ -336,6 +340,17 @@ def SceneRender(
             Description(
                 "The path of a prim whose pivot and axes the editor view's report holds, as "
                 "an editor draws a gizmo on the prim selected."
+            ),
+        ]
+        | None
+    ] = Input(None),
+    view_copy: Input[
+        Annotated[
+            int,
+            NumberRange(minimum=0),
+            Description(
+                "A copy to pick of the object an Instances node adds at `view_prim`, by its "
+                "place among them from 0. The report follows it until another pick."
             ),
         ]
         | None
@@ -538,10 +553,7 @@ def SceneRender(
     pick_target: Any = None
     # The editor view's size the GPU last refused a depth target at, which the node warned about.
     editor_size_refused: "tuple[int, int] | None" = None
-    # The last `pick_at` taken, and what it picked: its request number, the path drawn there and
-    # the copy of an instanced object it is.
-    pick_taken: "Vector3 | None" = None
-    picked: "tuple[float, str | None, int | None] | None" = None
+    picked, lights_seen, scene_cameras = PickedInTheView(), LightsSeen(), CamerasOfTheScene()
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
     uploaded = UploadedDrawing(image_kernels)
@@ -603,14 +615,16 @@ def SceneRender(
             if changed_values is not None:
                 textures = following.stage.drawing_textures_with_moved_prims(drawing_textures, changed_values)
             if textures is None:
-                textures = following.stage.drawing_textures()
+                textures, changed_values = following.stage.drawing_textures(), None
             framed = following.framed if following.framed is not None else textures.bounds
             try:
                 environment_light.hold_what_every_scene_reads(ctx.gpu_limited_access)
                 uploaded_drawing = uploaded.upload(ctx.gpu_limited_access, textures)
                 # Its views are written only once their texture is in hand, so a refusal leaves
                 # the last drawing's in place.
-                shadowed_by = card_shadows.take_up(ctx.gpu_limited_access, textures, scene_shadows)
+                # No shadow follows a camera a node adds, so those drawn are kept.
+                shadows_stand = moves_cameras_alone(changed_values) and not scene_shadows.must_be_taken_up_again
+                shadowed_by = lit_by if shadows_stand else card_shadows.take_up(ctx.gpu_limited_access, textures, scene_shadows)
                 area_lit_by = area_light_table.binding(ctx.gpu_limited_access)
             except Exception:
                 # The upload may have written part of the new drawing over what the last one
@@ -633,12 +647,10 @@ def SceneRender(
                 following.follow(kept)
             raise
         # Everything is in hand: the stage, its drawing and what it is drawn from change together.
+        if following is not opened:
+            picked.forget_the_copy()
         opened, drawing_textures, drawn_from = following, textures, uploaded_drawing
-        lit_by = {
-            **environment_light.bindings(ctx.gpu_limited_access, textures),
-            **shadowed_by,
-            **area_lit_by,
-        }
+        lit_by = {**shadowed_by, **environment_light.bindings(ctx.gpu_limited_access, textures), **area_lit_by}
         card_shadows.taken_up(scene_shadows)
         opened.framed = framed
         for missing in drawn_without(textures):
@@ -701,12 +713,10 @@ def SceneRender(
             "axes": [list(axis) for axis in placed[1]] if placed is not None else None,
         }
 
-    def draw_the_editor_view(
-        ctx: RuntimeContextLimitedAccess, camera: Transform
-    ) -> "list[dict[str, Any]] | None":
-        """Draw `editor_view` from `camera` and take up a new `pick_at`, handing back the
+    def draw_the_editor_view(ctx: RuntimeContextLimitedAccess, seen_from: Transform) -> "list[dict[str, Any]] | None":
+        """Draw `editor_view` from `seen_from` and take up a new pick, handing back the
         contents to report; `None` where the GPU refuses the view's depth target."""
-        nonlocal editor_size_refused, pick_taken, picked
+        nonlocal editor_size_refused
         gpu = ctx.gpu_limited_access
         view_size = (view_width.get(), view_height.get())
         try:
@@ -720,7 +730,7 @@ def SceneRender(
             return None
         editor_size_refused = None
         view, view_matrix, projection_matrix = drawing_textures.editor_view(
-            *view_size, list(camera.numbers), view_field_of_view.get(), instanced_copies.box
+            *view_size, list(seen_from.numbers), view_field_of_view.get(), instanced_copies.box
         )
         constants, laid_over_constants = (
             push_constants(drawing_textures, view, card_slots, held_face_points.count, part) for part in (False, True)
@@ -753,29 +763,28 @@ def SceneRender(
             pass_times=frames_recorded.pass_times, times_reported=False,  # The stage camera's picture reports these.
         )
         editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx))
-        pick = pick_at.get()
-        if pick is not None and pick != pick_taken:
-            try:
-                path, copy = mesh_drawn_at(gpu, view_size, constants, pick, draw_arguments)
-            except RuntimeError as refusal:
-                # Not taken, so the next frame picks again.
-                log.warning(f"Scene Render cannot pick in its editor view: {refusal}")
-            else:
-                pick_taken, picked = pick, (pick.z, path, copy)
+        nodes = opened.prims_of_the_nodes if opened is not None else []
+        try:
+            picked.take_up(
+                pick_at.get(), (view_prim.get(), view_copy.get()), instanced_copies, nodes,
+                lambda point: mesh_drawn_at(gpu, view_size, constants, point, draw_arguments),
+            )
+        except RuntimeError as refusal:
+            log.warning(f"Scene Render cannot pick in its editor view: {refusal}")
         properties: "dict[str, Any]" = {
             "view": view_matrix,
             "projection": projection_matrix,
             "width": view_size[0],
             "height": view_size[1],
-            "nodes": opened.prims_of_the_nodes if opened is not None else [],
+            "nodes": nodes,
+            "lights": lights_seen.reported(drawing_textures, placement_of),
+            "cameras": scene_cameras.reported(
+                drawing_textures, (width.get(), height.get()), scene_cameras.looked_through(drawing_textures, camera.get()), placement_of
+            ),
         }
-        if picked is not None:
-            request, path, copy = picked
-            properties["picked"] = {
-                "request": request,
-                **placement_of(path),
-                **({"copy": copy} if copy is not None else {}),
-            }
+        picked_now = picked.reported(instanced_copies, placement_of)
+        if picked_now is not None:
+            properties["picked"] = picked_now
         shown_path = view_prim.get()
         if shown_path is not None:
             properties["shown"] = placement_of(shown_path)
@@ -837,11 +846,11 @@ def SceneRender(
 
     def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> bool:
         """Draw this frame, reporting the time each part of it takes; whether it was published."""
-        nonlocal newest, opened, refused, drawn, frame_refused, pick_taken, picked
-        camera = view_camera.get()
-        if camera is None:
+        nonlocal newest, opened, refused, drawn, frame_refused
+        seen_from = view_camera.get()
+        if seen_from is None:
             # Let go of the editor view first, whatever keeps this frame from drawing.
-            pick_taken, picked = None, None
+            picked.forget()
             report(ctx, None)
         arrived = scene.read()
         if isinstance(arrived, SceneState):
@@ -895,17 +904,15 @@ def SceneRender(
         with timed(ctx, "cards"):
             take_up_the_cards(ctx)
         with timed(ctx, "view and index buffer"):
-            placed = instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies)
-            labels.take_up(drawing_textures, opened.state.added, newest.copies)
             # The copies cast their shadows where they are now.
-            scene_shadows.copies_stale |= placed
+            scene_shadows.copies_stale |= instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies)
+            labels.take_up(drawing_textures, opened.state.added, newest.copies)
             copies_shadows.take_up(gpu, instanced_copies, scene_shadows)
             # Every draw of the scene reads its instance's row after its corners.
             drawn_this_frame["vertex_buffers"] = [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer]
-            camera_world = played_camera.camera_world_for_this_frame(
-                play_camera_time_samples.get(), opened.stage, drawing_textures.camera_path
-            )
-            view = drawing_textures.view(frame_width, frame_height, opened.framed, camera_world, instanced_copies.box)
+            through = scene_cameras.looked_through(drawing_textures, camera.get())
+            camera_world = played_camera.camera_world_for_this_frame(play_camera_time_samples.get(), opened.stage, through)
+            view = drawing_textures.view(frame_width, frame_height, opened.framed, camera_world, through, instanced_copies.box)
             constants = PerFrame(push_constants(drawing_textures, view, card_slots, held_face_points.count))
             draw_arguments = {
                 **drawn_this_frame,
@@ -914,7 +921,7 @@ def SceneRender(
             materialx.meshes.take_up(drawing_textures)
             in_view = uploaded.in_view(gpu, "indices", materialx.meshes, view)
             scene_motion.take_up(
-                FrameMeasured(view, extent, (opened.state.source, drawing_textures.camera_path), played_camera.time_code),
+                FrameMeasured(view, extent, (opened.state.source, through), played_camera.time_code),
                 length_across(opened.framed),
             )
             frame_before = scene_motion.bindings(*uploaded.records_before(gpu))
@@ -982,10 +989,10 @@ def SceneRender(
         )
         depth.write(TextureToWrite.of_texture(frame_program.exported(depth_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
         motion.write(TextureToWrite.of_texture(frame_program.exported(scene_motion.ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
-        if camera is None:
+        if seen_from is None:
             return True
         with timed(ctx, "editor view"):
-            contents = draw_the_editor_view(ctx, camera)
+            contents = draw_the_editor_view(ctx, seen_from)
         if contents is not None:
             report(ctx, contents)
         return True

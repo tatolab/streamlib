@@ -21,6 +21,7 @@ use super::link_data_access::{PythonLinkInputDataReader, PythonLinkOutputDataWri
 use super::store_scoped_to_this_node::PythonStoreScopedToThisNode;
 use streamlib::sdk::node_interpreter::{
     NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE,
+    NODE_INTERPRETER_NODE_UUID_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, SURFACE_SHARE_CHANNEL_ENVIRONMENT_VARIABLE,
 };
@@ -31,6 +32,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowO
 #[derive(Clone)]
 struct ProjectAndNodeTheHelperHosts {
     node_name: String,
+    node_uuid: String,
     project_id: String,
     project_directory: String,
 }
@@ -40,6 +42,7 @@ impl ProjectAndNodeTheHelperHosts {
         let named = |variable: &str| std::env::var(variable).unwrap_or_default();
         Self {
             node_name: named(NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE),
+            node_uuid: named(NODE_INTERPRETER_NODE_UUID_ENVIRONMENT_VARIABLE),
             project_id: named(NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE),
             project_directory: named(NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE),
         }
@@ -508,6 +511,11 @@ impl PythonRuntimeContextFullAccess {
     }
 
     #[getter]
+    fn node_uuid(&self) -> String {
+        self.project_and_node.node_uuid.clone()
+    }
+
+    #[getter]
     fn project_id(&self) -> String {
         self.project_and_node.project_id.clone()
     }
@@ -726,6 +734,11 @@ impl PythonRuntimeContextLimitedAccess {
     #[getter]
     fn node_name(&self) -> String {
         self.project_and_node.node_name.clone()
+    }
+
+    #[getter]
+    fn node_uuid(&self) -> String {
+        self.project_and_node.node_uuid.clone()
     }
 
     #[getter]

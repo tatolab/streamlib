@@ -18,7 +18,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Callable, Literal, NoReturn, Optional, ParamSpec, Protocol, TypeVar, overload
 
 from ._class_node_declaration import read_node_function_ports_and_members
@@ -366,7 +366,7 @@ class NodeDeclarationDecorator:
         *,
         category: Optional[str] = None,
         description: Optional[str] = None,
-        conversion: Optional[Literal[True]] = None,
+        conversion: "Literal[True] | Mapping[str, str | Sequence[str]] | None" = None,
         removed_inputs: Optional[Mapping[str, str]] = None,
     ) -> "Callable[[_NodeUnderDeclaration], _NodeUnderDeclaration]":
         """Declare what describes a node type: its `category`, its `description`, whether it is a conversion, and the inputs it had.
@@ -381,7 +381,10 @@ class NodeDeclarationDecorator:
 
         `conversion=True` states that the node converts the pin type of its one input that
         takes a wire into that of its one output; every other input is a value input of a node
-        written as one function. Its pins say what it bridges. A link only it bridges is refused naming it, with the call
+        written as one function. A node with more pins names the input it converts and the output it
+        converts it into, `conversion={"detections": "positions"}`, a list of them where
+        it gives several, and a pin of a group as `"<group>.<pin>"`. Its pins say what it bridges: their types and, where they state a
+        `PinMeaning`, their meanings. A link only it bridges is refused naming it, with the call
         that places it, and `connect` never places it itself. Only bare `@node` and
         `@node.shader` declare one, and any other shape is refused at decoration as a
         `NodeDeclarationRefusal`. A node that is no conversion leaves it out.

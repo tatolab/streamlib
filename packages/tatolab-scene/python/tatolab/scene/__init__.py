@@ -46,6 +46,7 @@ from .material import Material
 from .materialx_inputs import DocumentInput, DocumentsInputs, finite_numbers, numbers_for, what_the_input_takes
 from .model import Model
 from .posed_character import BLEND_SHAPE_WEIGHT_NAMESPACE
+from .scene_camera import SceneCamera
 from .scene_render import SceneRender
 from .scene_state import MaterialState, SceneState
 
@@ -59,6 +60,7 @@ __all__ = [
     "MaterialState",
     "Model",
     "Scene",
+    "SceneCamera",
     "SceneRender",
     "SceneState",
 ]
@@ -400,7 +402,6 @@ def Scene(
     editor_named = False
     # The scene file's own animation.
     animation = FileAnimation()
-    written: "tuple[float, float] | None" = None
     # The inputs of the MaterialX documents the stage's materials draw through.
     documents = DocumentsInputs(log.warning)
     # The context of the last look, which an edit finding the stage behind the inputs opens
@@ -505,7 +506,7 @@ def Scene(
         return lines
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal last_looked_at, last_looked_for, written
+        nonlocal last_looked_at, last_looked_for
         now = monotonic()
         chosen = scene.get()
         wanted = None if chosen is None else _OpenedFrom(chosen, overrides.get())
@@ -520,10 +521,7 @@ def Scene(
             now_ns = ctx.time if ctx.tick is None else ctx.tick.time_ns
             at = animation.look(now_ns, play.get(), speed.get(), loop.get(), time.get())
             stage.write(SceneState(opened.source, opened_from.overrides, animated_at=at))
-        if (animation.position, animation.length) != written:
-            written = (animation.position, animation.length)
-            animation_time.write(animation.position)
-            animation_length.write(animation.length)
+        animation.send(animation_time, animation_length)
 
     def look(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal opened_from, opened, edited_since_the_prims_were_handed_on, editor_named

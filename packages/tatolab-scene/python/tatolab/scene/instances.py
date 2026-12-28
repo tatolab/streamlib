@@ -31,6 +31,7 @@ from tatolab.sdk import (
     NumberRange,
     NumberUnit,
     OutputPin,
+    PinMeaning,
     RuntimeContextLimitedAccess,
     StreamDelivery,
     Tensor,
@@ -176,6 +177,7 @@ def Instances(
         Annotated[
             Tensor,
             StreamDelivery("ordered"),
+            PinMeaning("places in the scene"),
             Description("Where each copy is: a row of x, y and z for each, or one row for all"),
         ]
     ],
@@ -183,6 +185,7 @@ def Instances(
         Annotated[
             Tensor,
             StreamDelivery("ordered"),
+            PinMeaning("sizes in the scene"),
             Description(
                 "Each copy's size: one number, or one along each axis, for each copy or for all"
             ),
@@ -192,6 +195,7 @@ def Instances(
         Annotated[
             Tensor,
             StreamDelivery("ordered"),
+            PinMeaning("colors"),
             Description("What each copy's color is multiplied by: red, green and blue, for each copy or for all"),
             FormerlyNamed("colours"),
         ]
@@ -241,6 +245,7 @@ def Instances(
     material: Input[
         Annotated[
             MaterialState | None,
+            PinMeaning("a material"),
             Description("A Material node's `material` the copies are drawn with; with none, the shape's own"),
         ]
     ] = Input(None),
@@ -349,7 +354,7 @@ def Instances(
                         )
                     drawn = copies.count
                     why = why or short
-                    added = AddedObject(ctx.node_name, path, None, visible.get(), None, instanced=True)
+                    added = AddedObject(ctx.node_name, path, None, visible.get(), None, instanced=True, node=ctx.node_uuid)
         stage.write(scene_with_the_copies(newest, added, copies, material.get()))
         if why != not_ready:
             if why is None:

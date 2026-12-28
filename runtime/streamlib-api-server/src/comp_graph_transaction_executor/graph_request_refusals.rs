@@ -98,13 +98,13 @@ impl WhatAGraphOperationNames {
             })),
             at_the_level(json!({
                 "operation": "connect", "comp": project,
-                "source": { "node": link.source.node, "port": link.source.port },
+                "source": link.source,
                 "target": { "node": CONVERSION_LABEL, "port": conversion.input_port_name },
             })),
             at_the_level(json!({
                 "operation": "connect", "comp": project,
                 "source": { "node": CONVERSION_LABEL, "port": conversion.output_port_name },
-                "target": { "node": link.target.node, "port": link.target.port },
+                "target": link.target,
             })),
         ];
         streamlib_control_contract::the_suggested_call(

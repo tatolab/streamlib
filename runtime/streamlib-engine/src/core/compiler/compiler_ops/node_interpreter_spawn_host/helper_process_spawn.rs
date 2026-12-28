@@ -33,6 +33,7 @@ use super::{
     NODE_INTERPRETER_ENTRYPOINT_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_NAME_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_NODE_RUN_ID_ENVIRONMENT_VARIABLE,
+    NODE_INTERPRETER_NODE_UUID_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE,
     NODE_INTERPRETER_PROJECT_ID_ENVIRONMENT_VARIABLE, NodeInterpreterSpawnHost,
     REGISTRATION_DEADLINE, REGISTRATION_SHUTDOWN_OBSERVATION_INTERVAL,
@@ -408,6 +409,12 @@ impl NodeInterpreterSpawnHost {
             runtime_vulkan_device_uuid,
             ctx.capture_device_access_prompting(),
         )?;
+        if let Some(node_uuid) = ctx.node_uuid() {
+            command.env(
+                NODE_INTERPRETER_NODE_UUID_ENVIRONMENT_VARIABLE,
+                node_uuid.to_string(),
+            );
+        }
         self.iceoryx2_domain_root = Some(iceoryx2_domain_root);
         let mut escalate_transport = EscalateTransport::attach(&mut command)?;
 

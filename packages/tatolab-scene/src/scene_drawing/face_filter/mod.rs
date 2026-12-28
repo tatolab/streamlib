@@ -135,7 +135,7 @@ fn attachment_of(prim: &usd::Prim) -> Option<tf::Token> {
     prim.attribute(ATTACHMENT).get::<tf::Token>().ok().flatten()
 }
 
-/// The path of the camera Scene Render looks through: the first visible camera of `stage`, in
+/// The path of the camera a face is seen through: the first visible camera of `stage`, in
 /// prim order, or `None` for a stage without one.
 pub(crate) fn first_camera_path(stage: &usd::Stage) -> Result<Option<sdf::Path>, SceneRefusal> {
     let mut paths = Vec::new();
@@ -151,7 +151,7 @@ pub(crate) fn first_camera_path(stage: &usd::Stage) -> Result<Option<sdf::Path>,
     Ok(None)
 }
 
-/// The world transform of the camera Scene Render looks through, or `None` for a stage without
+/// The world transform of the camera a face is seen through, or `None` for a stage without
 /// one or whose camera is under a face anchor.
 fn the_stage_cameras_world(stage: &usd::Stage) -> Result<Option<Mat4d>, SceneRefusal> {
     let Some(camera) = first_camera_path(stage)? else {

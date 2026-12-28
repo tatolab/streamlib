@@ -50,7 +50,7 @@ def push_constants(
         SCENE_RENDER_PUSH_CONSTANT_FORMAT,
         *clip_columns,
         *eye,
-        textures.light_count,
+        len(textures.lights),
         *forward,
         textures.first_material_texel,
         textures.first_light_texel,

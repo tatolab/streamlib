@@ -52,6 +52,7 @@ pub(super) fn the_refusal_of_bundle_frames_into_an_untyped_input(
             port_name: output_name.to_owned(),
             member_name: None,
             pin_type: bundle_frame_type,
+            meaning: None,
         },
         input_node_name: to_node.display_name.clone(),
         input_name: input_name.to_owned(),

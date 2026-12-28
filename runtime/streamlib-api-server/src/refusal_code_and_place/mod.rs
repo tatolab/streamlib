@@ -270,6 +270,10 @@ impl RefusalCodeAndPlace {
                 PinLinkRefusal::PinTypesDoNotConnect {
                     conversions_that_bridge,
                     ..
+                }
+                | PinLinkRefusal::MeaningsNeedAConversion {
+                    conversions_that_bridge,
+                    ..
                 } if !conversions_that_bridge.is_empty()
                     && !conversions_that_bridge
                         .iter()
@@ -284,6 +288,7 @@ impl RefusalCodeAndPlace {
                     }
                 }
                 PinLinkRefusal::PinTypesDoNotConnect { .. }
+                | PinLinkRefusal::MeaningsNeedAConversion { .. }
                 | PinLinkRefusal::BundleFrameIntoAnUntypedInput { .. } => {
                     Self::coded(LinkPinTypesDoNotConnect)
                 }

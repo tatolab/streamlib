@@ -202,6 +202,7 @@ def Light(
             casts_shadow=shadow.get(),
             shadow_softness=shadow_softness.get(),
             image=path,
+            node=ctx.node_uuid,
         )
         stage.write(scene_with_the_light_added(newest, light))
         if why != not_ready:

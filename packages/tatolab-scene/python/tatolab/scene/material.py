@@ -27,6 +27,7 @@ from tatolab.sdk import (
     NodeContentsRow,
     OutputPin,
     PinGroup,
+    PinMeaning,
     PropertyDescription,
     RuntimeContextFullAccess,
     RuntimeContextLimitedAccess,
@@ -247,6 +248,7 @@ class _Pictures:
         "Turn on `preview` and `lit_ball` is a small picture of the material on a lit ball, drawn "
         "again as the material changes."
     ),
+    conversion={"inputs.picture": "material"},
 )
 @node(execution="continuous")
 def Material(
@@ -292,7 +294,11 @@ def Material(
         ]
     ] = Input(False),
     material: OutputPin[
-        Annotated[MaterialState, Description("The material, for any Model or Instances node to be drawn with")]
+        Annotated[
+            MaterialState,
+            PinMeaning("a material"),
+            Description("The material, for any Model or Instances node to be drawn with"),
+        ]
     ],
     lit_ball: OutputPin[
         Annotated[
