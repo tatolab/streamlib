@@ -159,11 +159,7 @@ pub(in super::super) fn handle_register_compute_kernel(
         }
     };
 
-    // Answered from inside the escalate, so a trailing device-idle wait that
-    // fails after the kernel was registered still hands the helper the id its
-    // registration is released by.
-    let mut registered = None;
-    let escalated = sandbox.escalate(|full| {
+    let registered = sandbox.build_a_kernel_outside_the_escalate_gate(|full| {
         let (kernel_id, kernel) = full.create_or_reuse_compute_kernel(
             &spv,
             req.push_constant_size,
@@ -185,46 +181,35 @@ pub(in super::super) fn handle_register_compute_kernel(
                 )
             })
             .collect::<crate::core::error::Result<Vec<_>>>();
-        let bindings = match bindings {
-            Ok(bindings) => bindings,
-            Err(e) => {
-                full.release_compute_kernel(&kernel_id);
-                return Err(e);
-            }
-        };
         // The helper dispatches through descriptor sets of its own, so its
         // dispatches and another helper's of the same kernel never take each
         // other's sets.
-        if let Err(e) = registry
-            .hold_a_compute_kernel_registration_over_the_helpers_own_kernel(&kernel_id, &kernel)
-        {
-            full.release_compute_kernel(&kernel_id);
-            return Err(e);
+        let held = bindings.and_then(|bindings| {
+            registry.hold_a_compute_kernel_registration_over_the_helpers_own_kernel(
+                &kernel_id, &kernel,
+            )?;
+            Ok(bindings)
+        });
+        match held {
+            Ok(bindings) => Ok((kernel_id, bindings)),
+            Err(e) => {
+                full.release_compute_kernel(&kernel_id);
+                Err(e)
+            }
         }
-        registered = Some((kernel_id, bindings));
-        Ok(())
     });
 
-    match (registered, escalated) {
-        (Some((kernel_id, bindings)), escalated) => {
-            if let Err(e) = escalated {
-                tracing::warn!(
-                    kernel_id,
-                    "register_compute_kernel: the kernel is registered, but the device-idle wait after it failed: {e}"
-                );
-            }
-            EscalateResponse::Ok(EscalateResponseOk {
-                request_id: rid,
-                handle_id: kernel_id,
-                bindings: Some(bindings),
-                ..Default::default()
-            })
-        }
-        (None, Err(e)) => EscalateResponse::Err(EscalateResponseErr {
+    match registered {
+        Ok((kernel_id, bindings)) => EscalateResponse::Ok(EscalateResponseOk {
+            request_id: rid,
+            handle_id: kernel_id,
+            bindings: Some(bindings),
+            ..Default::default()
+        }),
+        Err(e) => EscalateResponse::Err(EscalateResponseErr {
             request_id: rid,
             message: format!("register_compute_kernel failed: {e}"),
         }),
-        (None, Ok(())) => unreachable!("an escalate that registered no kernel answers its error"),
     }
 }
 
