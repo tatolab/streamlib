@@ -34,6 +34,9 @@ const MOST_PARTS_OF_AN_EDGE: usize = 1024;
 /// anything the drawing of the heights within each pixel does not.
 const WIDEST_PART_FOR_ITS_HEIGHTS: f64 = 8.0;
 
+/// The least cosine between a corner's normal and the first corner's in a mesh that counts as flat.
+const FLAT_WITHIN_COSINE: f32 = 0.999;
+
 /// How far apart two reads of a map may be, in repeats of it, and be of one place.
 const THE_SAME_PLACE_WITHIN: f32 = 1e-3;
 
@@ -99,6 +102,10 @@ pub(super) fn heights_moving(
 /// How each of the grids `drawn` is divided for the heights that move it, `None` for one none
 /// move, and for one so large for its heights that the parts it could be divided into would show
 /// none of them. The grids from `first_see_through` on are drawn see-through.
+///
+/// Where the maps ask for more triangles than there may be, flat meshes give theirs up first, as
+/// far as their heights still show: the drawing of the heights within each pixel shows theirs but
+/// at their borders, while a curved mesh has an outline from everywhere.
 pub(super) fn displacements(
     drawing: &SceneDrawing,
     drawn: &[&(&DrawnMesh, DrawnGridKind)],
@@ -151,29 +158,93 @@ pub(super) fn displacements(
             })
             .sum()
     };
+    let widenings: Vec<Option<Widening>> = drawn
+        .iter()
+        .zip(&divided)
+        .map(|(&&(mesh, kind), displacement)| {
+            let heights = heights_moving(drawing, mesh, kind)?;
+            Some(Widening {
+                is_flat: is_flat(mesh),
+                widest: widest_that_shows(displacement.as_ref()?, mesh, &heights),
+            })
+        })
+        .collect();
     while triangles(&divided) > most {
-        for displacement in divided.iter_mut().flatten() {
-            displacement.texels_a_side *= WIDENED_BY;
-        }
+        widen_those_that_lose_least(&mut divided, &widenings);
     }
-    for (displacement, &&(mesh, kind)) in divided.iter_mut().zip(drawn) {
-        let shows = displacement.is_none_or(|displacement| {
-            heights_moving(drawing, mesh, kind)
-                .is_some_and(|heights| shows_the_heights(&displacement, mesh, &heights))
+    for (displacement, widening) in divided.iter_mut().zip(&widenings) {
+        displacement.take_if(|displacement| {
+            !widening.as_ref().is_some_and(|widening| widening.shows_at(displacement.texels_a_side))
         });
-        if !shows {
-            *displacement = None;
-        }
     }
     divided
 }
 
-/// Whether the parts `mesh` is divided into are narrow enough for how far `heights` reach.
-fn shows_the_heights(
+/// What decides when a mesh's parts are made wider.
+#[derive(Debug, Clone, Copy)]
+struct Widening {
+    is_flat: bool,
+    /// The most texels of its height map a side of its parts may span and still show the heights.
+    widest: f32,
+}
+
+impl Widening {
+    /// False for a map read at one point, whose widest is not a number.
+    fn shows_at(&self, texels_a_side: f32) -> bool {
+        texels_a_side <= self.widest
+    }
+}
+
+/// Makes the parts of the flat meshes a step wider, or of the curved ones once no flat one's
+/// heights would show in wider parts, or of them all once none's would.
+fn widen_those_that_lose_least(
+    divided: &mut [Option<Displacement>],
+    widenings: &[Option<Widening>],
+) {
+    let shows_wider = |(displacement, widening): (&Displacement, &Widening)| {
+        widening.shows_at(displacement.texels_a_side * WIDENED_BY)
+    };
+    let any_shows_wider = |is_flat: bool| {
+        divided
+            .iter()
+            .flatten()
+            .zip(widenings.iter().flatten())
+            .any(|both| both.1.is_flat == is_flat && shows_wider(both))
+    };
+    let only = [true, false]
+        .into_iter()
+        .find(|is_flat| any_shows_wider(*is_flat));
+    for (displacement, widening) in divided
+        .iter_mut()
+        .flatten()
+        .zip(widenings.iter().flatten())
+    {
+        let is_widened = only.is_none_or(|is_flat| {
+            widening.is_flat == is_flat && shows_wider((&*displacement, widening))
+        });
+        if is_widened {
+            displacement.texels_a_side *= WIDENED_BY;
+        }
+    }
+}
+
+/// Whether every corner of `mesh` faces one way.
+fn is_flat(mesh: &DrawnMesh) -> bool {
+    let Some([x, y, z]) = mesh.normals.first().copied().map(normalized) else {
+        return true;
+    };
+    mesh.normals.iter().copied().map(normalized).all(|normal| {
+        x * normal[0] + y * normal[1] + z * normal[2] >= FLAT_WITHIN_COSINE
+    })
+}
+
+/// The most texels a side of the parts of `mesh` may span and be narrow enough for how far
+/// `heights` reach.
+fn widest_that_shows(
     displacement: &Displacement,
     mesh: &DrawnMesh,
     heights: &SurfaceHeights,
-) -> bool {
+) -> f32 {
     let (mut across_the_stage, mut across_the_map) = (0.0_f64, 0.0_f64);
     for (positions, coordinates) in mesh
         .positions
@@ -189,9 +260,8 @@ fn shows_the_heights(
             across_the_map += f64::from(displacement.texels_along(coordinates[a], coordinates[b]));
         }
     }
-    let a_part = across_the_stage / across_the_map * f64::from(displacement.texels_a_side);
-    // False for a map read at one point, whose division is not a number.
-    a_part <= WIDEST_PART_FOR_ITS_HEIGHTS * f64::from(heights.scale.abs())
+    let widest_part = WIDEST_PART_FOR_ITS_HEIGHTS * f64::from(heights.scale.abs());
+    (widest_part * across_the_map / across_the_stage) as f32
 }
 
 /// A mesh's corners divided for its height map, as `lay_out_corners` lays them out, three to a

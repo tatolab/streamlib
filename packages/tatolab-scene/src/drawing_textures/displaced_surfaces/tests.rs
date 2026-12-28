@@ -135,6 +135,36 @@ fn a_scene_of_large_height_maps_stays_within_what_they_may_add() {
 }
 
 #[test]
+fn a_flat_mesh_gives_up_its_triangles_before_a_curved_one() {
+    // Two walls that meet at a fold, beside a flat one.
+    let at = |x: f32, y: f32, z: f32, s: f32| ([x, y, z], [s, y]);
+    let folded = a_mesh(&[
+        [at(0.0, 0.0, 0.0, 0.0), at(1.0, 0.0, 0.0, 1.0), at(1.0, 1.0, 0.0, 1.0)],
+        [at(1.0, 0.0, 0.0, 1.0), at(1.0, 0.0, 1.0, 2.0), at(1.0, 1.0, 1.0, 2.0)],
+    ]);
+    let mut drawing = displaced(a_wall(), 1024, 0.05);
+    drawing.meshes.push(folded);
+    let drawn: Vec<_> = drawing
+        .meshes
+        .iter()
+        .map(|mesh| (mesh, DrawnGridKind::Mesh))
+        .collect();
+
+    let divided = displacements(&drawing, &drawn.iter().collect::<Vec<_>>(), drawn.len());
+
+    let [flat, curved] = [0, 1].map(|index| divided[index].unwrap().texels_a_side);
+    assert!(flat > 2.0 * curved, "{flat} beside {curved}");
+    let part = flat / 1024.0;
+    assert!(part <= 8.0 * 0.05, "a flat one's heights still show");
+    let triangles: usize = divided
+        .iter()
+        .zip(&drawing.meshes)
+        .map(|(displacement, mesh)| displacement.unwrap().triangles_of(mesh))
+        .sum();
+    assert!(triangles <= MOST_DISPLACED_TRIANGLES, "{triangles}");
+}
+
+#[test]
 fn a_height_map_read_higher_keeps_the_vertices() {
     let mut drawing = displaced(a_wall(), 64, 0.05);
     drawing.geometry_generation = Some(7);
