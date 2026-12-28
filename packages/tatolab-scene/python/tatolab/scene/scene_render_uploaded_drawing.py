@@ -51,6 +51,8 @@ class UploadedDrawing:
         self._filled_through: "dict[str, TexelsCopiedInOnTheGpu]" = {}
         # The ranges of each index buffer that a view draws, by the buffer's name.
         self._in_view = {name: RangesInView() for name in INDEX_BUFFERS}
+        # The run of corners each index buffer orders for its view, those of the see-through meshes.
+        self._ordered: "dict[str, tuple[int, int]]" = {}
         # What the records are of, and their bytes, as uploaded last and as the last frame drawn
         # read them.
         self._records_now: "tuple[Any, bytes] | None" = None
@@ -150,6 +152,8 @@ class UploadedDrawing:
         write takes as long as it is large, and a scene has millions of corners."""
         held = self._held[name]
         runs = corners_in_order(max(textures.corner_count, 3), see_through_farthest_first(textures.see_through, view))
+        ordered = textures.see_through
+        self._ordered[name] = (min((first for first, *_ in ordered), default=0), sum(count for _, count, _ in ordered))
         at, changed = what_changed(self._written.get(name, []), runs)
         if changed:
             self._write(name, runs, lambda: held.write(indices_of(changed), offset=at * INDEX_BYTES))
@@ -157,10 +161,13 @@ class UploadedDrawing:
 
     def in_view(self, gpu: Any, name: str, meshes: MeshesShown, view: Any) -> "dict[str, Any]":
         """What a draw of the whole index buffer `name` takes beside it to draw only what `view`
-        may see of `meshes`, those of the drawing `index_buffer_for` last wrote it for."""
-        ranges = self._in_view[name]
-        ranges.take_up(gpu, meshes, self._written[name], view)
-        return ranges.drawn_from(0, sum(count for _, count in self._written[name]))
+        may see of `meshes`, those of the drawing `index_buffer_for` last wrote it for, and every
+        see-through one."""
+        ranges, whole = self._in_view[name], self._ordered[name]
+        corners, end = sum(count for _, count in self._written[name]), sum(whole)
+        runs = [run for run in ((0, whole[0]), whole, (end, corners - end)) if run[1]]
+        ranges.take_up(gpu, meshes, runs, view, whole)
+        return ranges.drawn_from(0, corners)
 
     def records_before(self, gpu: Any) -> "tuple[Any, bool]":
         """A texture as large as the records' for a draw to bind beside them, and whether it holds
