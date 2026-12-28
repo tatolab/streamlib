@@ -37,6 +37,8 @@ from tatolab.sdk import (
 )
 
 from . import _native
+from .detections_to_boxes import Detection, DetectionsToBoxes
+from .face_points_to_3d import FacePointsTo3D
 from .file_animation import FileAnimation
 from .instances import Instances
 from .light import Light
@@ -48,7 +50,20 @@ from .scene_camera import SceneCamera
 from .scene_render import SceneRender
 from .scene_state import MaterialState, SceneState
 
-__all__ = ["Instances", "Light", "Material", "MaterialState", "Model", "Scene", "SceneCamera", "SceneRender", "SceneState"]
+__all__ = [
+    "Detection",
+    "DetectionsToBoxes",
+    "FacePointsTo3D",
+    "Instances",
+    "Light",
+    "Material",
+    "MaterialState",
+    "Model",
+    "Scene",
+    "SceneCamera",
+    "SceneRender",
+    "SceneState",
+]
 
 #: How often a `Scene` looks at the rest of what it holds: it tries again a file it could not
 #: open, and hands on the prims, as its contents and `prims`, that an edit changed since. A

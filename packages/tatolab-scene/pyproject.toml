@@ -39,6 +39,8 @@ Instances = "tatolab.scene.instances:Instances"
 Light = "tatolab.scene.light:Light"
 SceneCamera = "tatolab.scene.scene_camera:SceneCamera"
 Material = "tatolab.scene.material:Material"
+DetectionsToBoxes = "tatolab.scene.detections_to_boxes:DetectionsToBoxes"
+FacePointsTo3D = "tatolab.scene.face_points_to_3d:FacePointsTo3D"
 SceneRender = "tatolab.scene.scene_render:SceneRender"
 
 [project.urls]
