@@ -264,7 +264,7 @@ fn looked_through(
             )
         }
     };
-    let view = world.inverse().unwrap_or(Mat4d::IDENTITY);
+    let view = world.inverse_above(0.0).unwrap_or(Mat4d::IDENTITY);
     let eye = world.transform([0.0; 3].into());
     let forward = world.transform_dir([0.0, 0.0, -1.0].into()).normalize();
 

@@ -92,6 +92,8 @@ fn a_session_too_large_for_its_pictures_is_refused_naming_them() {
     for (delivery, configured_extent) in [
         (ReadBackTwoPlane420, extent(0, 0)),
         (ReadBackTwoPlane420, extent(4096, 4096)),
+        (ReadBackTwoPlane420, extent(8192, 1080)),
+        (ReadBackTwoPlane420, extent(5000, 5000)),
         (ReadBackRgba, extent(8192, 8192)),
     ] {
         assert_eq!(

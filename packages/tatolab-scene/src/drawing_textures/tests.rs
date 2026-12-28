@@ -421,6 +421,17 @@ fn a_triangles_front_under_a_mirroring_transform_stays_on_the_side_its_corners_w
     assert_eq!(front_in_the_stage(&textures, 0), [0.0, 0.0, 1.0]);
 }
 
+#[test]
+fn a_triangles_front_turns_with_a_mesh_scaled_very_small() {
+    // A quarter turn about X takes +Z to -Y, at the scale Khronos's ToyCar is stored for.
+    let mut drawing = a_drawing();
+    drawing.meshes[0].world =
+        Mat4d::scale([1e-4; 3]) * Mat4d::rotation_x(std::f64::consts::FRAC_PI_2);
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let [x, y, z] = front_in_the_stage(&textures, 0);
+    assert!(y < 0.0 && x.abs() < -y * 1e-6 && z.abs() < -y * 1e-6);
+}
+
 /// `a_drawing` seen through an orthographic camera at `(2.5, 0.5, 10)` whose frame is
 /// `width` by `height` scene units, clipping between `clipping`.
 fn through_an_orthographic_camera(width: f32, height: f32, clipping: [f32; 2]) -> DrawingTextures {
