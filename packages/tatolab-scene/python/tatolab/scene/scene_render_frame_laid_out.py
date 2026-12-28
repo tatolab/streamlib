@@ -44,6 +44,7 @@ from .scene_render_frame_program import (
     PerFrameAt,
     ProgramExport,
 )
+from .scene_render_labels import SceneLabels
 from .scene_render_light_wrap import LightWrap
 from .scene_render_motion import SceneMotion
 from .scene_render_bounce import BouncedLight
@@ -122,6 +123,7 @@ class FrameParts:
     wrap: LightWrap
     materialx: Any
     copies: Any
+    labels: SceneLabels
     cards_through_the_view: Any
     environment_light: Any
     targets: ProgramTargets
@@ -425,6 +427,13 @@ def lay_out_the_frame(
             parts.scene_linear,
             parts.video_mask,
             targets[CARD_LIGHT] if card_pass is not None else None,
+        ),
+        # The labels last, over the pictures as they are handed on; seen through glass that hides
+        # the depth of what is behind it.
+        *parts.labels.passes(
+            gpu, view, extent, whole,
+            targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS],
+            parts.render, parts.scene_linear, parts.video_mask,
         ),
     ]
     drawn = {THE_FRAME}

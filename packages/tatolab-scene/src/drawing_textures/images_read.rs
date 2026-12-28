@@ -36,6 +36,9 @@ impl ImagesRead {
                 read(&material.emissive),
                 material.normal.as_ref(),
                 material.occlusion.as_ref(),
+                material
+                    .cut_away_glass()
+                    .and_then(|glass| read(&glass.alpha)),
             ];
             let heights = material.heights().map(|heights| heights.texture);
             let inputs = inputs.into_iter().flatten().map(|read| read.texture);

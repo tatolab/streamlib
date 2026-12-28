@@ -63,6 +63,7 @@ from .scene_render_face_points import FacePoints
 from .scene_render_finish import PictureFinish
 from .scene_render_card_shadows import CardShadows
 from .scene_render_copies_shadows import CopiesShadows
+from .scene_render_labels import SceneLabels
 from .scene_render_light_wrap import LightWrap
 from .scene_render_card_view import CardsThroughTheView
 from .scene_render_frame_passes import (
@@ -124,7 +125,7 @@ from .scene_render_motion import (
 from .scene_render_occlusion import AmbientOcclusion, occlusion_radius
 from .scene_render_reflections import SceneReflections
 from .scene_render_bounce import BOUNCED_LIGHT_DESCRIPTION, BouncedLight
-from .scene_render_material_pictures import MaterialPicture, MaterialPictures
+from .scene_render_material_pictures import MaterialPicture, MaterialPictures, PicturesDownTheWire
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from .scene_render_shadows import SHADOW_ATLAS_FORMAT, Shadows
@@ -549,14 +550,14 @@ def SceneRender(
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
     drawn_from: "dict[str, Any]" = {}
     card_images = CardImages()
-    pictures = MaterialPictures()
-    instanced_copies = CopiesDrawn()
+    pictures, pictures_down_the_wire = MaterialPictures(), PicturesDownTheWire()
+    instanced_copies, labels = CopiesDrawn(), SceneLabels(ctx.gpu_full_access)
     # The stage camera's frame, declared once as a frame program and run each frame from what
     # that frame changes, which exports its pictures through the rings.
     frame_program = SceneFrameProgram("scene render")
     frame_kernels = FrameKernels(color_kernel, depth_kernel, tone_map_kernel, scene_linear_kernel)
     frame_parts = FrameParts(
-        scene_shadows, copies_shadows, card_shadows, scene_motion, occlusion, scene_reflections, bounced, finish, wrap, materialx, instanced_copies, cards_through_the_view,
+        scene_shadows, copies_shadows, card_shadows, scene_motion, occlusion, scene_reflections, bounced, finish, wrap, materialx, instanced_copies, labels, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
     )
@@ -624,7 +625,7 @@ def SceneRender(
             except BaseException:
                 # A frame dropped at the frames-in-flight budget submits nothing from the fill
                 # dropped on, so the next frame uploads the newest state again, even the one drawn.
-                uploaded.forget_what_was_written()
+                uploaded.must_be_uploaded_again = True
                 raise
         except BaseException:
             # The state followed is given back, so the next frame takes the new one up again.
@@ -747,6 +748,7 @@ def SceneRender(
                     (FinishedLight.drawn_into(editor_targets), editor_targets[HDR_COLOR], 0.0),
                     environment_light.backdrop(gpu, view),
                 ),
+                *labels.editor_view_passes(gpu, view, view_size, target, editor_targets[DEPTH_ATTACHMENT]),
             ],
             pass_times=frames_recorded.pass_times, times_reported=False,  # The stage camera's picture reports these.
         )
@@ -765,6 +767,7 @@ def SceneRender(
             "projection": projection_matrix,
             "width": view_size[0],
             "height": view_size[1],
+            "nodes": opened.prims_of_the_nodes if opened is not None else [],
         }
         if picked is not None:
             request, path, copy = picked
@@ -791,7 +794,10 @@ def SceneRender(
         gpu = ctx.gpu_limited_access
         elements = list(cards.get())
         card_paths = list(drawing_textures.card_paths)
-        landed = [*card_images.land(gpu, elements), *pictures.land(gpu, list(material_pictures.get()))]
+        shown = list(material_pictures.get())
+        if newest is not None and opened is not None:
+            shown += pictures_down_the_wire.elements(newest, opened.prims_of_the_materials)
+        landed = [*card_images.land(gpu, elements), *pictures.land(gpu, shown)]
         for warning in [*landed, *cards_not_drawn(card_paths, elements)]:
             if warning not in warned_cards:
                 warned_cards.add(warning)
@@ -890,6 +896,7 @@ def SceneRender(
             take_up_the_cards(ctx)
         with timed(ctx, "view and index buffer"):
             placed = instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies)
+            labels.take_up(drawing_textures, opened.state.added, newest.copies)
             # The copies cast their shadows where they are now.
             scene_shadows.copies_stale |= placed
             copies_shadows.take_up(gpu, instanced_copies, scene_shadows)

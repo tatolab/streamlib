@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`SceneState`: what a Scene node's stage is opened from and driven with, the Scene module's own
+"""`SceneState`: what a Scene node's stage is opened from and what the nodes after it add, the Scene module's own
 pin type, so a node it links to opens the same stage in its own process."""
 
 from __future__ import annotations
@@ -9,10 +9,15 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Buffer
-from dataclasses import dataclass, field
-from typing import Any, Self
+from dataclasses import asdict, dataclass, field
+from typing import Any, Literal, Self
 
-from tatolab.sdk import named_pin_type
+from tatolab.sdk import ColorInfo, Texture, named_pin_type
+
+
+#: An attribute a node drives of an object: the path of the prim holding it under the object,
+#: empty for the object itself, the attribute, and its number or a `Transform`'s 16 numbers.
+DrivenAttribute = tuple[str, str, "float | tuple[float, ...]"]
 
 
 @dataclass(frozen=True)
@@ -22,7 +27,11 @@ class AddedObject:
     naming a `part`, the path of an object already in the scene, drives that object instead of
     adding its file; with no placement, an added object sits at the origin and a part keeps its
     own place. One `instanced`, such as an Instances node's shape, is drawn as many copies, each
-    where the scene's `copies` of its name put it, rather than once where it is placed."""
+    where the scene's `copies` of its name put it, rather than once where it is placed. One naming
+    a `material`, one of the scene's `materials` by its name, is drawn with it in place of its
+    own. It `drives` attributes of the object live, such as the pose of a character's joint. Its
+    file's own animation is drawn `animated_at` that second of the file's time line, or as the
+    file rests with none."""
 
     name: str
     shape: str
@@ -30,6 +39,9 @@ class AddedObject:
     visible: bool = True
     part: "str | None" = None
     instanced: bool = False
+    material: "str | None" = None
+    drives: "tuple[DrivenAttribute, ...]" = ()
+    animated_at: "float | None" = None
 
     @classmethod
     def from_packed(cls, packed: Any) -> "AddedObject":
@@ -39,26 +51,120 @@ class AddedObject:
             raise ValueError(f"an added object's placement is 16 numbers, not {len(numbers)}")
         part = rest[0] if rest else None
         instanced = bool(rest[1]) if len(rest) > 1 else False
-        return cls(str(name), str(shape), numbers, bool(visible), None if part is None else str(part), instanced)
+        material = str(rest[2]) if len(rest) > 2 and rest[2] is not None else None
+        drives = tuple(
+            (str(under), str(attribute), _wired_value_of(value))
+            for under, attribute, value in (rest[3] if len(rest) > 3 else ())
+        )
+        animated_at = float(rest[4]) if len(rest) > 4 and rest[4] is not None else None
+        return cls(
+            str(name), str(shape), numbers, bool(visible), None if part is None else str(part), instanced, material,
+            drives, animated_at,
+        )
 
     def packed(self) -> "list[Any]":
         placement = None if self.placement is None else list(self.placement)
-        return [self.name, self.shape, placement, self.visible, self.part, self.instanced]
+        return [
+            self.name, self.shape, placement, self.visible, self.part, self.instanced, self.material, list(self.drives),
+            self.animated_at,
+        ]
+
+
+#: A value given one attribute of a material: the prim under the material that holds the attribute,
+#: empty for the material itself, the attribute, and one to four numbers.
+GivenMaterialValue = tuple[str, str, tuple[float, ...]]
+
+
+@dataclass(frozen=True)
+class PictureOfAMaterial:
+    """The newest frame of a live picture an input of a material reads."""
+
+    input: str
+    frame: Texture
+
+    @classmethod
+    def from_packed(cls, packed: Any) -> "PictureOfAMaterial":
+        name, frame = packed
+        return cls(str(name), Texture(**{**frame, "color": ColorInfo(**frame["color"])}))
+
+    def packed(self) -> "list[Any]":
+        frame = self.frame
+        fields = ("surface_id", "width", "height", "format", "timestamp_ns", "beat_tick")
+        return [self.input, {**{name: getattr(frame, name) for name in fields}, "color": asdict(frame.color)}]
+
+
+@named_pin_type(
+    description=(
+        "A material: the MaterialX document or the scene file it is of, the values given its "
+        "inputs and the live pictures they read, for any object to be drawn with"
+    )
+)
+@dataclass(frozen=True)
+class MaterialState:
+    """A material as a Material node hands it to the objects drawn with it, traveling as UTF-8
+    JSON: `name`, its node's, the `.mtlx` document it draws through and its name there, empty for
+    the document's first; or the scene file it is one of and its prim's path there, which begins
+    with `/`.
+
+    `pictures` are the frames its inputs read this frame. Two states that differ in them alone are
+    equal, as with a `SceneState`'s copies."""
+
+    name: str
+    document: str
+    material: str = ""
+    values: "tuple[GivenMaterialValue, ...]" = field(default_factory=tuple)
+    pictures: "tuple[PictureOfAMaterial, ...]" = field(default_factory=tuple, compare=False)
+
+    @classmethod
+    def from_bytes(cls, payload: Buffer) -> Self:
+        packed = json.loads(bytes(payload))
+        if not isinstance(packed, list):
+            raise ValueError("a MaterialState is one JSON list naming its material")
+        return cls.from_packed(packed)
+
+    def to_bytes(self) -> bytes:
+        return json.dumps(self.packed(), separators=(",", ":"), allow_nan=False).encode()
+
+    @classmethod
+    def from_packed(cls, packed: Any) -> Self:
+        name, document, material, values, pictures = packed
+        return cls(
+            str(name),
+            str(document),
+            str(material),
+            tuple(
+                (str(prim), str(attribute), tuple(float(number) for number in numbers))
+                for prim, attribute, numbers in values
+            ),
+            tuple(PictureOfAMaterial.from_packed(picture) for picture in pictures),
+        )
+
+    def packed(self) -> "list[Any]":
+        pictures = [picture.packed() for picture in self.pictures]
+        return [self.name, self.document, self.material, [list(value) for value in self.values], pictures]
 
 
 #: The numbers each copy of an instanced object takes: where it is, its size along each axis,
 #: and its color's red, green and blue.
 NUMBERS_PER_COPY = 9
+#: The size of the text of a copy's label, as a font's size is counted, in the scene's units.
+DEFAULT_LABEL_SIZE = 0.2
 
 
 @dataclass(frozen=True)
 class ObjectCopies:
     """The copies of the instanced object `name`, as an Instances node places them this frame:
     `NUMBERS_PER_COPY` little-endian 32-bit floats for each, where it is, its size along each
-    axis and its color."""
+    axis and its color. Where copies leave from the front, as an Instances node's oldest do,
+    `left` counts those that have, so a copy is known from frame to frame by `left` plus its
+    place here. `labels` holds the text drawn over each copy in turn, empty for one with none, and
+    may be shorter than the copies; `label_size` is that text's size in the scene's units."""
 
     name: str
     numbers: bytes
+    left: int = 0
+    labels: "tuple[str, ...]" = ()
+    label_size: float = DEFAULT_LABEL_SIZE
 
     def __post_init__(self) -> None:
         if len(self.numbers) % (4 * NUMBERS_PER_COPY):
@@ -72,6 +178,66 @@ class ObjectCopies:
         """How many copies there are."""
         return len(self.numbers) // (4 * NUMBERS_PER_COPY)
 
+    @classmethod
+    def from_packed(cls, packed: "list[Any]") -> Self:
+        name, numbers, left, *labeled = packed
+        labels, label_size = labeled if labeled else ((), DEFAULT_LABEL_SIZE)
+        return cls(
+            str(name), base64.b64decode(numbers), int(left), tuple(str(label) for label in labels), float(label_size)
+        )
+
+    def packed(self) -> "list[Any]":
+        numbers = base64.b64encode(self.numbers).decode()
+        return [self.name, numbers, self.left, *([self.labels, self.label_size] if any(self.labels) else [])]
+
+
+#: The kinds of light a Light node adds.
+type LightKind = Literal["distant", "sphere", "spot", "rect", "disk", "dome"]
+
+
+@dataclass(frozen=True)
+class AddedLight:
+    """A light a Light node down the scene wire adds: its node's name for it, its kind, where it
+    is placed and which way it faces as a `Transform`'s 16 numbers, and whether it lights the
+    scene. Its `color` is linear light. It gives off as much light whatever its size.
+
+    `width` is a sphere's, spot's or disk's diameter and a rect's side along its X, `height` a
+    rect's side along its Y, `angle` how wide across the sky a distant light is seen,
+    `cone_angle` how far from the way it faces a spot shines, both in degrees, and `image` the
+    path of what a dome lights the scene from or a rect shines through."""
+
+    name: str
+    kind: LightKind
+    placement: "tuple[float, ...] | None" = None
+    visible: bool = True
+    color: "tuple[float, float, float]" = (1.0, 1.0, 1.0)
+    intensity: float = 1.0
+    width: float = 1.0
+    height: float = 1.0
+    angle: float = 0.53
+    cone_angle: float = 30.0
+    cone_softness: float = 0.0
+    casts_shadow: bool = True
+    shadow_softness: float = 1.0
+    image: "str | None" = None
+
+    def __post_init__(self) -> None:
+        if self.placement is not None and len(self.placement) != 16:
+            raise ValueError(f"an added light's placement is 16 numbers, not {len(self.placement)}")
+        if len(self.color) != 3:
+            raise ValueError(f"an added light's color is 3 numbers, not {len(self.color)}")
+
+    @classmethod
+    def from_packed(cls, packed: Any) -> "AddedLight":
+        placement = packed.get("placement")
+        return cls(
+            **{
+                **packed,
+                "placement": None if placement is None else tuple(placement),
+                "color": tuple(packed["color"]),
+            }
+        )
+
 
 def _wired_value_of(packed: Any) -> "float | tuple[float, ...]":
     """A wired value as JSON holds it: a number, or a transform's numbers as a list."""
@@ -82,26 +248,29 @@ def _wired_value_of(packed: Any) -> "float | tuple[float, ...]":
 
 @named_pin_type(
     description=(
-        "A Scene node's stage: the scene file it opens, its override layer, the attributes "
-        "its wires drive and the objects nodes down the wire add"
+        "A Scene node's stage: the scene file it opens, its override layer, and the objects, "
+        "lights and materials nodes down the wire add or drive"
     )
 )
 @dataclass(frozen=True)
 class SceneState:
     """A Scene node's stage as a node opens it again: the scene file's path, the override layer's
-    USDA text, and each prim attribute a wire drives with its number or transform, traveling as
-    UTF-8 JSON.
+    USDA text, and what the nodes down the scene wire add or drive, traveling as UTF-8 JSON.
 
     `copies` places the copies of each instanced object this frame. Two states that differ in
     them alone are equal: what the stage lays out is the same, and only where the copies are
     drawn changes, so a renderer takes the copies up each frame without laying the stage out
-    again."""
+    again. The scene file's own animation is drawn `animated_at` that second of the file's time
+    line, or as the file rests with none."""
 
     source: str
     overrides: str = ""
-    driven: "tuple[tuple[str, str, float | tuple[float, ...]], ...]" = field(default_factory=tuple)
     added: "tuple[AddedObject, ...]" = field(default_factory=tuple)
     copies: "tuple[ObjectCopies, ...]" = field(default_factory=tuple, compare=False)
+    lights: "tuple[AddedLight, ...]" = field(default_factory=tuple)
+    #: The materials the objects of `added` name.
+    materials: "tuple[MaterialState, ...]" = field(default_factory=tuple)
+    animated_at: "float | None" = None
 
     @classmethod
     def from_bytes(cls, payload: Buffer) -> Self:
@@ -111,14 +280,11 @@ class SceneState:
         return cls(
             source=packed["source"],
             overrides=str(packed.get("overrides", "")),
-            driven=tuple(
-                (str(prim), str(attribute), _wired_value_of(value))
-                for prim, attribute, value in packed.get("driven", [])
-            ),
             added=tuple(AddedObject.from_packed(object_) for object_ in packed.get("added", [])),
-            copies=tuple(
-                ObjectCopies(str(name), base64.b64decode(numbers)) for name, numbers in packed.get("copies", [])
-            ),
+            copies=tuple(ObjectCopies.from_packed(copies) for copies in packed.get("copies", [])),
+            materials=tuple(MaterialState.from_packed(material) for material in packed.get("materials", [])),
+            lights=tuple(AddedLight.from_packed(light) for light in packed.get("lights", [])),
+            animated_at=None if packed.get("animated_at") is None else float(packed["animated_at"]),
         )
 
     def to_bytes(self) -> bytes:
@@ -126,13 +292,11 @@ class SceneState:
             {
                 "source": self.source,
                 "overrides": self.overrides,
-                "driven": list(self.driven),
                 **({"added": [object_.packed() for object_ in self.added]} if self.added else {}),
-                **(
-                    {"copies": [[copies.name, base64.b64encode(copies.numbers).decode()] for copies in self.copies]}
-                    if self.copies
-                    else {}
-                ),
+                **({"copies": [copies.packed() for copies in self.copies]} if self.copies else {}),
+                **({"lights": [asdict(light) for light in self.lights]} if self.lights else {}),
+                **({"materials": [material.packed() for material in self.materials]} if self.materials else {}),
+                **({} if self.animated_at is None else {"animated_at": self.animated_at}),
             },
             separators=(",", ":"),
             allow_nan=False,

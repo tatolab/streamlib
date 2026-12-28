@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use openusd::gf::{Mat4d, Range3d, Vec3d};
 
 use super::{DrawingTextures, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels};
+use crate::scene_drawing::is_at_or_under;
 
 /// Where a draw of the scene shows a mesh record's grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +103,24 @@ impl PlacedRecord {
 }
 
 impl DrawingTextures {
+    /// The box each instanced object's meshes fill together where the object itself stands, in
+    /// `instanced`'s order; `None` for one with no corners.
+    pub fn instanced_boxes(&self) -> Vec<Option<Range3d>> {
+        self.instanced
+            .iter()
+            .map(|(prim, _)| {
+                let filled = self
+                    .mesh_paths
+                    .iter()
+                    .zip(&self.placed_records)
+                    .filter(|(path, _)| is_at_or_under(path, prim))
+                    .filter_map(|(_, placed)| placed.placed_bounds())
+                    .fold(Range3d::EMPTY, |filled, placed| filled.union(placed));
+                (!filled.is_empty()).then_some(filled)
+            })
+            .collect()
+    }
+
     /// Each mesh record's grid with corners, in the order they are laid out: its first corner,
     /// where a draw of the scene shows it, and the middle and half the widths of the box it is
     /// shown in, zeros for one shown anywhere or nowhere.

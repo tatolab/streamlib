@@ -76,7 +76,7 @@ def test_each_pass_drawing_the_scene_draws_the_copies_after_it_in_one_instanced_
 
 def test_the_scene_reads_rows_at_the_origin_one_per_tile_and_each_object_its_copies_after():
     first = copies_of("Dots", [[1, 2, 3], [4, 5, 6]])
-    data, first_rows = instance_rows([(2, first.numbers), (1, copies_of("More", [[7, 8, 9]]).numbers)])
+    data, first_rows = instance_rows([first, copies_of("More", [[7, 8, 9]])])
     rows = numpy.frombuffer(data, dtype="<f4").reshape(-1, FLOATS_PER_ROW)
 
     assert rows[:MOST_SHADOW_TILES, 3].tolist() == list(range(MOST_SHADOW_TILES)), "the scene's instances name their tile"
@@ -131,6 +131,8 @@ def test_a_pick_on_a_copy_names_the_shape_and_which_copy_it_is(tmp_path: Path):
     picked = ctx.contents_reports[-1][0]["properties"]["picked"]
     assert picked["path"] == "/Added/Dots/Mesh"
     assert picked["copy"] == 2
+    nodes = ctx.contents_reports[-1][0]["properties"]["nodes"]
+    assert nodes == [{"path": "/Added/Dots", "node": "Dots", "is_its": "copies"}]
 
 
 def test_past_the_most_instanced_objects_the_first_are_drawn_and_the_rest_warned_of_once(

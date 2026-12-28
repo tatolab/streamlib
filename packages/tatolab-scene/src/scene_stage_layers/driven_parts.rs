@@ -12,8 +12,8 @@ use std::fmt::Write as _;
 use openusd::{sdf, usd};
 
 use super::{
-    ADDED_PRIM_NAME, AN_EMPTY_ADDED_LAYER, NOT_FINITE, defined_prim, is_finite, write_matrix4d,
-    write_transform_opinion,
+    ADDED_PRIM_NAME, AN_EMPTY_ADDED_LAYER, NOT_FINITE, defined_prim, is_finite,
+    write_material_opinions, write_matrix4d, write_transform_opinion,
 };
 use crate::scene_drawing::{HEAD_TRANSFORM, is_face_anchor};
 use crate::scene_refusal::SceneRefusal;
@@ -28,6 +28,8 @@ pub struct DrivenPart {
     pub placement: Option<[[f64; 4]; 4]>,
     /// Whether it is drawn.
     pub visible: bool,
+    /// The path of the material it is drawn with in place of its own.
+    pub material: Option<String>,
 }
 
 /// The `over`s, nested as their paths nest, that the driven layer holds.
@@ -102,6 +104,9 @@ pub(crate) fn usda_of_the_driven_parts(
             "invisible"
         };
         let _ = writeln!(over.opinions, "token visibility = \"{visibility}\"");
+        if let Some(material) = &part.material {
+            write_material_opinions(&mut over.opinions, "", material);
+        }
     }
     let mut usda = format!("{AN_EMPTY_ADDED_LAYER}\n");
     root.write_into(&mut usda, 0);

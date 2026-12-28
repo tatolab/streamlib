@@ -8,7 +8,7 @@ its passes, and bound after the drawing's own images."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Callable
+from typing import Annotated, Any, Callable, Mapping
 
 from tatolab.sdk import Description, InputPin, Label, StreamDelivery, Texture, TexturePixelFormats
 
@@ -16,6 +16,7 @@ from . import _native
 from .scene_render_card_images import CARD_IMAGE_USAGE, CARD_VIDEO_FORMAT, CardLanding
 from .scene_render_frame_passes import CARD_LANDING_COPY
 from .scene_render_frame_program import FrameCopy, ProgramImport
+from .scene_state import SceneState
 
 #: How many material inputs one Scene Render draws from live pictures.
 MOST_MATERIAL_PICTURES = 8
@@ -50,6 +51,53 @@ class MaterialPicture:
             "MaterialX document as the Scene node's contents name it, such as `screen_image:file`."
         ),
     ] = ""
+
+
+@dataclass(frozen=True)
+class _NewestFrame:
+    """A picture's frame where it is one not read before, read as an input pin's is."""
+
+    frame: "Texture | None"
+
+    def read(self) -> "Texture | None":
+        return self.frame
+
+    def inbound_link_names(self) -> "list[str]":
+        return ["scene"]
+
+
+@dataclass(frozen=True)
+class _PictureDownTheWire:
+    """A live picture a Material node down the scene wire hands on, as an element of
+    `material_pictures` would hold it."""
+
+    picture: _NewestFrame
+    material: str
+    input: str
+
+
+class PicturesDownTheWire:
+    """The live pictures the materials of the arriving scene read, each frame of them landed once."""
+
+    def __init__(self) -> None:
+        self._read: "dict[MaterialInputName, tuple[str, int]]" = {}
+
+    def elements(self, scene: SceneState, prims: "Mapping[str, str]") -> "list[_PictureDownTheWire]":
+        """Each picture of `scene`'s materials, by the prim `prims` holds each material at, as the
+        elements of `material_pictures` after a Scene Render's own."""
+        elements: "list[_PictureDownTheWire]" = []
+        read: "dict[MaterialInputName, tuple[str, int]]" = {}
+        for material in scene.materials:
+            path = prims.get(material.name)
+            if path is None:
+                continue
+            for picture in material.pictures:
+                frame, name = picture.frame, (path, picture.input)
+                read[name] = (frame.surface_id, frame.timestamp_ns)
+                arrived = self._read.get(name) != read[name]
+                elements.append(_PictureDownTheWire(_NewestFrame(frame if arrived else None), *name))
+        self._read = read
+        return elements
 
 
 @dataclass

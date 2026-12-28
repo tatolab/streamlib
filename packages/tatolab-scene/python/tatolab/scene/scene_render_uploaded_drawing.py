@@ -58,7 +58,8 @@ class UploadedDrawing:
         self._records_now: "tuple[Any, bytes] | None" = None
         self._records_drawn: "tuple[Any, bytes] | None" = None
         # Whether what the draws were handed by the last upload that returned may since have
-        # been written over or let go, so the drawing must be uploaded again before it is drawn.
+        # been written over or let go, so the drawing must be uploaded again before it is drawn. What
+        # an upload that was dropped had written by then stays written.
         self.must_be_uploaded_again = False
 
     def _texture(self, gpu: Any, name: str, width: int, height: int, texture_format: str) -> Any:

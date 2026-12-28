@@ -11,6 +11,7 @@ import math
 import shutil
 import struct
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -141,10 +142,18 @@ def test_a_copy_that_moves_carries_its_last_place_until_it_rests_and_only_its_mo
 
 def test_a_copys_row_says_where_the_frame_before_had_it():
     before, now = copies_of("Dots", [[1, 2, 3]]), copies_of("Dots", [[4, 5, 6]])
-    data, (row,) = instance_rows([(1, now.numbers)], [before.numbers])
+    data, (row,) = instance_rows([now], [before])
     rows = numpy.frombuffer(data, dtype="<f4").reshape(-1, FLOATS_PER_ROW)
     assert rows[row, 12:15].tolist() == [1, 2, 3]
     assert rows[:MOST_SHADOW_TILES, 16:19].tolist() == [[1, 1, 1]] * MOST_SHADOW_TILES
+
+
+def test_a_copy_is_found_the_frame_before_by_how_many_left_ahead_of_it():
+    before = replace(copies_of("Dots", [[1, 0, 0], [2, 0, 0], [3, 0, 0]]), left=4)
+    now = replace(copies_of("Dots", [[2, 5, 0], [3, 5, 0], [9, 5, 0]]), left=5)
+    data, (flat,) = instance_rows([now], [before])
+    rows = numpy.frombuffer(data, dtype="<f4").reshape(-1, FLOATS_PER_ROW)
+    assert rows[flat : flat + 3, 12:15].tolist() == [[2, 0, 0], [3, 0, 0], [9, 5, 0]], "the new one moves nothing"
 
 
 def turned(degrees: float, about: int = 1, across: "Any" = a_perspective_view) -> tuple:

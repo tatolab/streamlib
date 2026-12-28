@@ -59,6 +59,7 @@ fn the_lamp(placement: Option<[[f64; 4]; 4]>, visible: bool) -> DrivenPart {
         path: "/World/Lamp".to_owned(),
         placement,
         visible,
+        material: None,
     }
 }
 
@@ -134,6 +135,7 @@ fn a_part_that_is_no_prims_path_is_refused() {
                 path: path.to_owned(),
                 placement: None,
                 visible: true,
+                material: None,
             }],
         );
         assert!(
@@ -151,6 +153,7 @@ fn a_part_that_is_no_prims_path_is_refused() {
             path: "/Added/logo".to_owned(),
             placement: None,
             visible: false,
+            material: None,
         }],
     );
     assert!(
@@ -231,6 +234,7 @@ fn a_face_anchor_part_placed_by_a_head_transform_draws_the_glasses_where_the_typ
             path: "/World/Face".to_owned(),
             placement: Some(rows),
             visible: true,
+            material: None,
         }],
     )
     .unwrap();

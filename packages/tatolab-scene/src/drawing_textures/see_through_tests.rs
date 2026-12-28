@@ -409,7 +409,7 @@ fn a_material_record_of_glass_holds_the_alpha_that_cuts_it_away_apart_from_its_o
     let glass = |alpha_cutoff: f32| {
         MaterialShading::GltfPbrInMaterialX(Box::new(GltfPbrInputs {
             transmitting: Some(GltfTransmission {
-                alpha: MaterialInput::Texture(a_read_of(0, TextureChannel::A)),
+                alpha: MaterialInput::Texture(a_read_of(1, TextureChannel::A)),
                 alpha_cutoff,
                 thickness: 0.0,
             }),
@@ -439,4 +439,10 @@ fn a_material_record_of_glass_holds_the_alpha_that_cuts_it_away_apart_from_its_o
         "blended, not cut"
     );
     assert_eq!(texel(&textures.records, alpha(3)), [1.0, 1.0, 1.0, 0.0]);
+    let read = &textures.images_read.by_material;
+    assert!(
+        read[0].contains(&1),
+        "a draw binds the image its alpha is read from"
+    );
+    assert!(!read[3].contains(&1), "and only where that cuts it away");
 }
