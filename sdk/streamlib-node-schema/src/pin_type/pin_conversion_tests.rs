@@ -61,8 +61,11 @@ fn a_conversion_is_its_one_wired_input_and_its_one_output_beside_any_settings() 
             node_type: NodeClassImportPath::of_built_in_node("TensorToTexture"),
             input_port_name: "tensor".to_owned(),
             input_pin_type: tensor(),
+            input_meaning: None,
             output_port_name: "texture".to_owned(),
             output_pin_type: texture(),
+            output_meaning: None,
+            names_its_pins: false,
             output_picked_for_the_input: None,
             saved_value_cast: None,
         }))
@@ -113,6 +116,77 @@ fn a_conversion_whose_one_input_is_a_value_input_converts_that_input() {
         .expect("a conversion of one value input")
         .expect("stated");
     assert_eq!(conversion.input_port_name, "level");
+}
+
+fn meaning(mut port: PortDescriptor, meaning: &str) -> PortDescriptor {
+    port.pin_declaration
+        .as_mut()
+        .expect("a typed port")
+        .annotations
+        .meaning = Some(meaning.to_owned());
+    port
+}
+
+/// A node type of several outputs and a pin group states each pair it converts between: the
+/// ports each names, a group's by its first slot, with their types and meanings.
+#[test]
+fn a_node_type_of_more_pins_converts_between_each_pair_it_names() {
+    let mut descriptor = a_node_type(
+        vec![a_typed_port("scene", tensor()), a_setting("distance")],
+        vec![
+            meaning(a_typed_port("material", tensor()), "a material"),
+            a_typed_port("lit_ball", texture()),
+        ],
+    )
+    .converting_between("inputs.picture", "material")
+    .converting_between("scene", "lit_ball");
+    descriptor.pin_groups = vec![crate::pin_group::PinGroupDescriptor {
+        name: "inputs".to_owned(),
+        description: String::new(),
+        inputs: vec![a_typed_port("picture", texture())],
+        outputs: Vec::new(),
+    }];
+    let conversions = descriptor.pin_conversions().expect("two pairs it has");
+    let ends: Vec<_> = conversions
+        .iter()
+        .map(|each| {
+            (
+                each.input_port_name.as_str(),
+                each.output_port_name.as_str(),
+                each.output_meaning.as_deref(),
+                each.may_be_inserted(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        ends,
+        [
+            ("inputs.0.picture", "material", Some("a material"), false),
+            ("scene", "lit_ball", None, false),
+        ]
+    );
+    assert_eq!(descriptor.pin_conversion(), Ok(None));
+}
+
+#[test]
+fn a_pair_naming_a_pin_the_node_type_has_not_is_refused() {
+    let descriptor = a_node_type(
+        vec![a_typed_port("tensor", tensor())],
+        vec![a_typed_port("texture", texture())],
+    );
+    for (named, said) in [
+        (("tensors", "texture"), "it has no input `tensors`"),
+        (("tensor", "textures"), "it has no output `textures`"),
+        (("texture", "texture"), "it has no input `texture`"),
+    ] {
+        let refusal = descriptor
+            .clone()
+            .converting_between(named.0, named.1)
+            .pin_conversions()
+            .expect_err("it has no such pin")
+            .to_string();
+        assert!(refusal.contains(said), "{refusal}");
+    }
 }
 
 #[test]
@@ -167,8 +241,11 @@ fn only_a_built_in_conversion_may_be_inserted() {
         node_type,
         input_port_name: "in".to_owned(),
         input_pin_type: tensor(),
+        input_meaning: None,
         output_port_name: "out".to_owned(),
         output_pin_type: texture(),
+        output_meaning: None,
+        names_its_pins: false,
         output_picked_for_the_input: None,
         saved_value_cast: None,
     };

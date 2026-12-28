@@ -51,12 +51,19 @@ _DECORATORS_DECLARING_PIN_TYPES: "tuple[NodeDeclaredBy, ...]" = ("@node", "@node
 _COUNT_OF_TWO_OR_MORE_IN_WORDS: Final = ("two", "three", "four", "five", "six", "seven", "eight", "nine")
 
 
+class PinsConverted(TypedDict):
+    """One input of a node and the output it is converted into, as the engine reads them."""
+
+    input: str
+    output: str
+
+
 class NodeMeta(TypedDict, total=False):
     """What one `@node.meta` declares, by key: only the keys it was given."""
 
     category: str
     description: str
-    conversion: Literal[True]
+    conversion: "Literal[True] | list[PinsConverted]"
     removed_inputs: "dict[str, str]"
 
 
@@ -64,7 +71,7 @@ def read_node_meta(
     *,
     category: Optional[str],
     description: Optional[str],
-    conversion: Optional[Literal[True]] = None,
+    conversion: "Literal[True] | Mapping[str, str | Sequence[str]] | None" = None,
     removed_inputs: "Optional[Mapping[str, str]]" = None,
 ) -> NodeMeta:
     """The keys a `@node.meta(...)` was given, each refused unless it is what its key takes."""
@@ -76,13 +83,7 @@ def read_node_meta(
             description, "@node.meta"
         )
     if conversion is not None:
-        if conversion is not True:
-            raise TypeError(
-                f"@node.meta takes `conversion` only as `True`, got {conversion!r}. A node that "
-                f"converts one pin type to another states `conversion=True`, and a node that is "
-                f"no conversion leaves it out."
-            )
-        declared["conversion"] = True
+        declared["conversion"] = _refuse_a_conversion_that_is_neither_true_nor_pins(conversion)
     if removed_inputs is not None:
         declared["removed_inputs"] = _refuse_removed_inputs_not_each_said_in_words(removed_inputs)
     if not declared:
@@ -91,6 +92,51 @@ def read_node_meta(
             '`removed_inputs` or several, `@node.meta(category="Effects/Stylize", description="…")`.'
         )
     return declared
+
+
+def _refuse_a_conversion_that_is_neither_true_nor_pins(
+    conversion: object,
+) -> "Literal[True] | list[PinsConverted]":
+    if conversion is True:
+        return True
+    if (
+        not isinstance(conversion, Mapping)
+        or not conversion
+        or not all(
+            isinstance(name, str) and name.strip() and _names_of(into)
+            for name, into in conversion.items()
+        )
+    ):
+        raise TypeError(
+            f"@node.meta takes `conversion` as `True` or as the input it converts with the output "
+            f"or outputs it converts into, got {conversion!r}. A node that converts its one input into its "
+            f"one output states `conversion=True`, one that has more pins names the two, "
+            f'`conversion={{"detections": "positions"}}`, and a node that is no conversion leaves '
+            f"it out."
+        )
+    return [
+        {"input": _the_port_name_of(name), "output": _the_port_name_of(output)}
+        for name, into in conversion.items()
+        for output in _names_of(into)
+    ]
+
+
+def _names_of(into: object) -> "tuple[str, ...]":
+    """The outputs `into` names, one or several; none when it is no name or names."""
+    names = (into,) if isinstance(into, str) else into
+    if not isinstance(names, (list, tuple)):
+        return ()
+    if not all(isinstance(name, str) and name.strip() for name in names):
+        return ()
+    return tuple(names)
+
+
+def _the_port_name_of(name: str) -> str:
+    """The port name `name` is cast to, or `<group>.<pin>`, each part cast, for a group's pin."""
+    try:
+        return ".".join(cast_exposed_name_to_url_safe(part) for part in name.split("."))
+    except ExposedNameCastsToNothingError as names_nothing:
+        raise TypeError(f"@node.meta's `conversion` names {name!r}: {names_nothing}") from names_nothing
 
 
 def _refuse_removed_inputs_not_each_said_in_words(removed_inputs: object) -> "dict[str, str]":
@@ -172,8 +218,9 @@ def the_conversion_a_node_states(
     output_ports: "Sequence[dict[str, Any]]",
     pin_groups: "Sequence[dict[str, Any]]" = (),
     a_node_function: bool = False,
-) -> bool:
-    """Whether `declared_meta` states that `node` is a conversion, refused unless it is one.
+) -> "bool | list[PinsConverted]":
+    """Whether `declared_meta` states that `node` is a conversion, refused unless it is one, or
+    the pins it names as those it converts between.
 
     `declared_by` is the decorator that read the node's ports, `kind` the kind it declared, and
     `input_ports` and `output_ports` those ports as the engine reads them. A conversion is
@@ -181,18 +228,28 @@ def the_conversion_a_node_states(
     reads, and has exactly one input that takes a wire and exactly one output, each stating
     exactly one pin type a wire carries; every other input is a value input of a node written
     as one function (`a_node_function`), and it declares no pin group, whose slots add ports.
+    One that names its pins has any shape, and each pin it names is one it has, stating exactly
+    one pin type a wire carries.
     """
-    if not declared_meta.get("conversion", False):
+    stated = declared_meta.get("conversion", False)
+    if not stated:
         return False
     if declared_by not in _DECORATORS_DECLARING_PIN_TYPES:
         raise NodeDeclarationRefusal(
-            f"`{node}` states `conversion=True` under `{declared_by}`, and a conversion is "
+            f"`{node}` states a `conversion` under `{declared_by}`, and a conversion is "
             f"judged by the pin types its pins state, which only bare `@node` and `@node.shader` "
             f"read. To fix: declare it with bare `@node`, each pin typed by its pin type, or "
-            f"leave `conversion=True` out.",
+            f"leave `conversion` out.",
             finding_code="conversion_reads_no_pin_types",
             node=node,
         )
+    if stated is not True:
+        for pins in stated:
+            for direction, ports in (("input", input_ports), ("output", output_ports)):
+                _refuse_a_conversion_naming_no_pin(
+                    node, direction, pins[direction], ports, pin_groups
+                )
+        return stated
     if pin_groups:
         _refuse_the_shape(
             node,
@@ -227,6 +284,33 @@ def the_conversion_a_node_states(
     return True
 
 
+def _refuse_a_conversion_naming_no_pin(
+    node: str,
+    direction: 'Literal["input", "output"]',
+    named: str,
+    ports: "Sequence[dict[str, Any]]",
+    pin_groups: "Sequence[dict[str, Any]]",
+) -> None:
+    """Refuse `node` when `named`, a pin its `conversion` names, is no `direction` of it, or
+    states no one pin type. A pin of a group is named `<group>.<pin>`."""
+    of_its_groups = [
+        {**port, "name": f"{group['name']}.{port['name']}"}
+        for group in pin_groups
+        for port in group.get(f"{direction}s", ())
+    ]
+    port = next((port for port in (*ports, *of_its_groups) if port["name"] == named), None)
+    if port is None:
+        raise NodeDeclarationRefusal(
+            f"`{node}` states in `conversion` that it converts the {direction} `{named}`, and it "
+            f"has no such {direction}. To fix: name one it has, a pin of a group as "
+            f"`<group>.<pin>`.",
+            finding_code="conversion_names_no_pin",
+            node=node,
+            pin=named,
+        )
+    _refuse_an_end_stating_no_one_pin_type(node, direction, port)
+
+
 # The pin types a wire never carries, which the engine refuses on a conversion's end.
 _PIN_TYPES_TAKING_NO_WIRE: Final = ("node_reference", "pin_type_choice")
 
@@ -258,9 +342,9 @@ def _refuse_an_end_stating_no_one_pin_type(
     else:
         takes = f"the type `{declared['input_name']}` chooses"
     raise NodeDeclarationRefusal(
-        f"`{node}` states `conversion=True`, and its {direction} `{name}` takes {takes}, and a "
+        f"`{node}` states a `conversion`, and its {direction} `{name}` takes {takes}, and a "
         f"conversion is judged by the one pin type each end states. To fix: type `{name}` by "
-        f"exactly one pin type, or leave `conversion=True` out.",
+        f"exactly one pin type, or leave `conversion` out.",
         finding_code="conversion_end_states_no_one_pin_type",
         node=node,
         pin=name,

@@ -29,6 +29,7 @@ from tatolab.sdk import (
     NumberUnit,
     OutputPin,
     PinGroup,
+    PinMeaning,
     RuntimeContextLimitedAccess,
     StreamDelivery,
     Transform,
@@ -222,6 +223,7 @@ def Model(
     material: Input[
         Annotated[
             MaterialState | None,
+            PinMeaning("a material"),
             Description("A Material node's `material` the object is drawn with; with none, its file's own"),
         ]
     ] = Input(None),
