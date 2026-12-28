@@ -14,7 +14,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use openusd::gf::{Range3d, Vec3d};
 
 use super::displaced_surfaces::{
-    Displacement, DividedCorners, displacements, divided_corners, front_of,
+    Displacement, DividedCorners, EdgesOfAMesh, displacements, divided_corners,
+    edges_of_the_moved_meshes, front_of,
 };
 use super::{DrawnGridKind, FLOATS_PER_CORNER, Texel, corner_count, faces_drawn, is_see_through};
 use crate::scene_drawing::{DrawnMesh, SceneDrawing, UpAxis};
@@ -127,6 +128,7 @@ impl Vertices {
         {
             return Arc::clone(earlier);
         }
+        let edges = edges_of_the_moved_meshes(drawn, &displacements);
         let mut floats = Vec::with_capacity(corner_count(drawing) * FLOATS_PER_CORNER);
         let mut grids = Vec::with_capacity(drawn.len());
         for (mesh_index, (&&(mesh, kind), displacement)) in
@@ -139,7 +141,7 @@ impl Vertices {
                 kind,
                 mesh_index,
                 mesh_index >= first_see_through,
-                displacement.as_ref(),
+                displacement.as_ref().zip(edges.get(mesh.path.as_str())),
             );
             grids.push(GridCorners {
                 corners: first_corner..floats.len() / FLOATS_PER_CORNER,
@@ -178,17 +180,18 @@ pub(crate) fn triangle_count(drawing: &SceneDrawing) -> usize {
 }
 
 /// Lay out `mesh`'s corners, a grid of `kind`, onto `floats` as the mesh at `mesh_index`, as
-/// `faces_drawn` lays out a grid `drawn_see_through` and divided as its `displacement` says, and
-/// say the box its corners fill in its own space.
+/// `faces_drawn` lays out a grid `drawn_see_through` and divided as its displacement and the edges
+/// of its mesh in `divided_by` say, and say the box its corners fill in its own space.
 fn lay_out_corners(
     floats: &mut Vec<f32>,
     mesh: &DrawnMesh,
     kind: DrawnGridKind,
     mesh_index: usize,
     drawn_see_through: bool,
-    displacement: Option<&Displacement>,
+    divided_by: Option<(&Displacement, &EdgesOfAMesh)>,
 ) -> Range3d {
-    let divided = displacement.map(|displacement| divided_corners(mesh, displacement));
+    let divided =
+        divided_by.map(|(displacement, edges)| divided_corners(mesh, displacement, edges));
     let (positions, normals, coordinates, tangents) = match &divided {
         Some(divided) => (
             divided.positions.as_slice(),
