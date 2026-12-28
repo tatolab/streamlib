@@ -38,6 +38,7 @@ from tatolab.sdk import (
 
 from . import _native
 from .detections_to_boxes import Detection, DetectionsToBoxes
+from .face_points_to_3d import FacePointsTo3D
 from .file_animation import FileAnimation
 from .instances import Instances
 from .light import Light
@@ -51,6 +52,7 @@ from .scene_state import MaterialState, SceneState
 __all__ = [
     "Detection",
     "DetectionsToBoxes",
+    "FacePointsTo3D",
     "Instances",
     "Light",
     "Material",
