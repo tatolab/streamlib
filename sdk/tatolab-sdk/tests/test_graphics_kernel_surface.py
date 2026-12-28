@@ -23,7 +23,8 @@ def test_a_draw_binds_vertex_and_index_buffers_and_an_optional_depth_target():
     makes; a depth target is named only by a depth-tested kernel's draw."""
     parameters = inspect.signature(GraphicsKernel.draw).parameters
     for name in ("vertex_buffers", "index_buffer", "index_type", "index_count",
-                 "first_index", "vertex_offset", "vertex_count"):
+                 "first_index", "vertex_offset", "index_ranges", "range_count",
+                 "first_range", "vertex_count"):
         assert name in parameters, f"a draw takes `{name}`"
     assert parameters["vertex_count"].default is None, (
         "an indexed draw counts indices, so vertex_count is optional"

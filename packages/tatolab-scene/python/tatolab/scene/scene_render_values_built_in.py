@@ -1,0 +1,142 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""The kernels of a Scene Render drawing a MaterialX document's material with its values built in.
+
+A document's shader reads every input as a value, so an edit or a wire draws at once. It then holds
+all the document's surface could be, such as a coat or a sheen, whatever the values are: about three
+times what one with its values built in holds, whose compiler leaves out all a value of 0 turns off.
+So once a material's values have rested a while, a kernel with them built in is made behind the
+picture, and draws for as long as they stay. The first other value draws through the shader that
+reads them again, in the same frame."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from typing import Any
+
+from tatolab.sdk import log
+
+from .materialx_inputs import members_given
+from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings
+from .scene_render_surface_shaders import MaterialXDocument, SurfaceKind, surface_fragment
+
+#: How long a material's values stay as they are before a kernel is made with them, which takes
+#: seconds: longer than a pause in dragging a slider.
+RESTED_AFTER_SECONDS = 2.0
+
+#: The Slang type of each MaterialX type whose values are built in.
+_BUILT_IN_TYPES = {
+    "float": "float",
+    "integer": "int",
+    "boolean": "bool",
+    "vector2": "float2",
+    "vector3": "float3",
+    "color3": "float3",
+    "vector4": "float4",
+    "color4": "float4",
+}
+
+
+def with_values_built_in(shader: GeneratedMaterialShader, given: "dict[str, object]") -> GeneratedMaterialShader:
+    """`shader`, a document's, reading its material's values as constants, those of its document or
+    those `given` by their `cbuffer` members. The `cbuffer` stays laid out as it is, for what each
+    frame writes in it and the images its textures are read from."""
+    constants = []
+    for member in shader.uniforms.members:
+        value, slang = given.get(member.name, member.value), _BUILT_IN_TYPES.get(member.type_name)
+        if slang is None or value is None or member.name.startswith("u_") or member.name.endswith("_image"):
+            continue
+        constants.append(
+            f"static const {slang} {member.name}_built_in = {_written(slang, value)};\n"
+            f"#define {member.name} {member.name}_built_in\n"
+        )
+    source = shader.pixel_source
+    opened = source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
+    ends = source.index("\n", source.index("}", source.index("{", opened))) + 1
+    return replace(shader, pixel_source=source[:ends] + "".join(constants) + source[ends:])
+
+
+def _written(slang: str, value: Any) -> str:
+    """`value` as a constant of the type `slang`."""
+    if slang == "bool":
+        return "true" if value else "false"
+    if slang == "int":
+        return str(int(value))
+    if slang == "float":
+        return repr(float(value))
+    return f"{slang}({', '.join(repr(float(number)) for number in value)})"
+
+
+@dataclass
+class _Rested:
+    """What a surface's material was last drawn with, since when, and its kernel once asked for."""
+
+    given: Any
+    since: float
+    request: Any = None
+    #: Whether it draws with the kernel, which is built, and whether the engine refused it.
+    drawn: bool = False
+    refused: bool = False
+
+
+class ValuesBuiltIn:
+    """The kernels with values built in, each made once its material's values have rested and every
+    surface draws through its own shader. All asked for are drawn with from one frame on, once each
+    is built, as the frame program is declared again whenever a pass's kernel changes."""
+
+    def __init__(
+        self,
+        bindings: SceneRenderBindings,
+        shader_of: "Callable[[SurfaceKind], GeneratedMaterialShader]",
+        arguments_of: "Callable[[SurfaceKind, int], dict[str, Any]]",
+    ) -> None:
+        self._bindings = bindings
+        self._shader_of = shader_of
+        self._arguments_of = arguments_of
+        # By the kind of the surface, which of its kernels it draws with and its material's path.
+        self._rested: "dict[tuple[SurfaceKind, int, str], _Rested]" = {}
+        self._asks_no_more = True
+
+    def begin_frame(self, others_are_built: bool) -> None:
+        """Begin a frame, in which one kernel may be asked for, where `others_are_built`."""
+        asked = {
+            surface: each
+            for surface, each in self._rested.items()
+            if each.request is not None and not (each.drawn or each.refused)
+        }
+        if asked and all(each.request.state in ("ready", "refused") for each in asked.values()):
+            for (_kind, _number, path), each in asked.items():
+                each.drawn, each.refused = each.request.state == "ready", each.request.state == "refused"
+                if each.refused:
+                    log.info(f"Scene Render goes on reading the values of {path}: {each.request.refusal}")
+        self._asks_no_more = not others_are_built
+
+    def kernel(self, gpu: Any, kind: SurfaceKind, number: int, rows: "dict[int, dict[str, Any]]", reading: Any) -> Any:
+        """The kernel to draw `rows` of `kind` with, `reading` the values or with them built in."""
+        if not isinstance(kind.shader, MaterialXDocument):
+            return reading
+        (row,) = rows.values()
+        surface = (kind, number, row["path"])
+        held = self._rested.get(surface)
+        if held is None or held.given != row["given"]:
+            self._rested[surface] = _Rested(row["given"], time.monotonic())
+            return reading
+        if held.drawn:
+            return held.request.kernel()
+        if held.request is None and not self._asks_no_more and time.monotonic() - held.since >= RESTED_AFTER_SECONDS:
+            self._asks_no_more = True
+            held.request = self._asked_for(gpu, kind, number, row)
+        return reading
+
+    def _asked_for(self, gpu: Any, kind: SurfaceKind, number: int, row: "dict[str, Any]") -> Any:
+        shader = self._shader_of(kind)
+        built_in = with_values_built_in(shader, members_given(shader, row["given"]))
+        arguments = self._arguments_of(kind, number)
+        log.info(f"Scene Render builds the values of {row['path']}, which have rested, into its shader")
+        return gpu.request_graphics_kernel(
+            fragment_source=surface_fragment(kind, built_in, self._bindings),
+            **{**arguments, "label": f"{arguments['label']} with the values of {row['path']}"},
+        )
