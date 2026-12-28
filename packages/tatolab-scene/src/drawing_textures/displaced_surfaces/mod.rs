@@ -195,14 +195,14 @@ impl Widening {
     }
 }
 
-/// Makes the parts of the flat meshes a step wider, or of the curved ones once no flat one's
-/// heights would show in wider parts, or of them all once none's would.
+/// Makes the parts of the flat meshes a step wider, or of the curved ones once every flat
+/// one's are as wide as still shows its heights, or of them all once every one's are.
 fn widen_those_that_lose_least(
     divided: &mut [Option<Displacement>],
     widenings: &[Option<Widening>],
 ) {
     let shows_wider = |(displacement, widening): (&Displacement, &Widening)| {
-        widening.shows_at(displacement.texels_a_side * WIDENED_BY)
+        displacement.texels_a_side < widening.widest
     };
     let any_shows_wider = |is_flat: bool| {
         divided
@@ -223,7 +223,11 @@ fn widen_those_that_lose_least(
             widening.is_flat == is_flat && shows_wider((&*displacement, widening))
         });
         if is_widened {
-            displacement.texels_a_side *= WIDENED_BY;
+            let wider = displacement.texels_a_side * WIDENED_BY;
+            displacement.texels_a_side = match only {
+                Some(_) => wider.min(widening.widest),
+                None => wider,
+            };
         }
     }
 }
