@@ -153,8 +153,12 @@ def scene_with_the_object_added(
     if material is None:
         return replace(scene, added=(*others, added))
     materials = tuple(each for each in scene.materials if each.name != material.name)
+    pictures = tuple(each for each in scene.pictures if each[0] != material.name)
     return replace(
-        scene, added=(*others, replace(added, material=material.name)), materials=(*materials, material)
+        scene,
+        added=(*others, replace(added, material=material.name)),
+        materials=(*materials, replace(material, pictures=())),
+        pictures=(*pictures, *((material.name, picture) for picture in material.pictures)),
     )
 
 
