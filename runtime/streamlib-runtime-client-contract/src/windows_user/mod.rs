@@ -87,7 +87,7 @@ impl SecurityDescriptorOwnedByThisUser {
         Self::with_access_entries("OICI", "")
     }
 
-    pub(crate) fn of_a_named_pipe_no_one_else_opens() -> io::Result<Self> {
+    pub(crate) fn of_a_named_object_no_one_else_opens() -> io::Result<Self> {
         Self::with_access_entries("", "")
     }
 

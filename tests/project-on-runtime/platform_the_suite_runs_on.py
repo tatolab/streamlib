@@ -228,6 +228,62 @@ def windows_tcp_listeners_of(process_id: int) -> "list[tuple[str, int]]":
     return [(listener["LocalAddress"], listener["LocalPort"]) for listener in listeners]
 
 
+def lower_this_windows_process_to_what_an_app_a_person_opens_runs_at() -> None:
+    """Take this process, and each one it starts, down to Windows' medium integrity level. The
+    Vulkan loader passes over the variables naming its drivers in a program above it, as a service
+    and an administrator's terminal are."""
+    import ctypes
+
+    class SidAndAttributes(ctypes.Structure):
+        _fields_ = [("sid", ctypes.c_void_p), ("attributes", ctypes.c_uint32)]
+
+    token_adjust_default_access = 0x0080
+    win_medium_label_sid = 67
+    token_integrity_level = 25
+    se_group_integrity = 0x20
+    security_max_sid_size = 68
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    advapi32.OpenProcessToken.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+    advapi32.CreateWellKnownSid.argtypes = [
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    advapi32.SetTokenInformation.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+    ]
+
+    medium_level_sid = ctypes.create_string_buffer(security_max_sid_size)
+    sid_size = ctypes.c_uint32(security_max_sid_size)
+    if not advapi32.CreateWellKnownSid(
+        win_medium_label_sid, None, medium_level_sid, ctypes.byref(sid_size)
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    token = ctypes.c_void_p()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(), token_adjust_default_access, ctypes.byref(token)
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        label = SidAndAttributes(ctypes.addressof(medium_level_sid), se_group_integrity)
+        if not advapi32.SetTokenInformation(
+            token,
+            token_integrity_level,
+            ctypes.byref(label),
+            ctypes.sizeof(label) + sid_size.value,
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel32.CloseHandle(token)
+
+
 def windows_process_serving_the_named_pipe(named_pipe: Path) -> int:
     """The pid of the process that serves `named_pipe`."""
     import ctypes

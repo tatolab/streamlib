@@ -114,7 +114,7 @@ class V4l2RequestBuffers(ctypes.Structure):
 class Timeval(ctypes.Structure):
     """`struct timeval` on a 64-bit kernel ABI."""
 
-    _fields_ = [("tv_sec", ctypes.c_long), ("tv_usec", ctypes.c_long)]
+    _fields_ = [("tv_sec", ctypes.c_int64), ("tv_usec", ctypes.c_int64)]
 
 
 class V4l2Timecode(ctypes.Structure):
@@ -134,7 +134,7 @@ class V4l2Timecode(ctypes.Structure):
 class _V4l2BufferMemoryUnion(ctypes.Union):
     _fields_ = [
         ("offset", ctypes.c_uint32),
-        ("userptr", ctypes.c_ulong),
+        ("userptr", ctypes.c_uint64),
         ("planes", ctypes.c_void_p),
         ("fd", ctypes.c_int32),
     ]

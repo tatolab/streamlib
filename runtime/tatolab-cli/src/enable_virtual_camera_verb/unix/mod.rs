@@ -11,6 +11,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
+use super::EnableVirtualCameraRequest;
 use crate::TatolabCommandFailure;
 use crate::verb_standard_output::write_verb_standard_output;
 
@@ -353,12 +354,22 @@ fn describe_privilege_escalation_helper_ending(helper_exit_status: ExitStatus) -
     }
 }
 
-/// `tatolab enable-virtual-camera`, or `--print` when `print_grant_without_installing`.
+/// `tatolab enable-virtual-camera`, or with `--print`; `--remove` is refused, as the grant's files
+/// are root's to delete.
 pub(crate) fn run_the_enable_virtual_camera_verb(
-    print_grant_without_installing: bool,
+    request: EnableVirtualCameraRequest,
 ) -> Result<u8, TatolabCommandFailure> {
-    if print_grant_without_installing {
-        return print_virtual_camera_grant_for_hand_install();
+    match request {
+        EnableVirtualCameraRequest::Enable => {}
+        EnableVirtualCameraRequest::PrintWithoutEnabling => {
+            return print_virtual_camera_grant_for_hand_install();
+        }
+        EnableVirtualCameraRequest::Remove => {
+            return Err(TatolabCommandFailure::refused(format!(
+                "`{ENABLE_VIRTUAL_CAMERA_VERB} --remove` is Windows-only. To undo the grant, \
+                 delete the files `{ENABLE_VIRTUAL_CAMERA_VERB} --print` names, as root."
+            )));
+        }
     }
     let mut grant_target_machine = VirtualCameraGrantTargetMachine::this_machine().map_err(
         |kernel_identification_failure| {
@@ -384,8 +395,7 @@ fn install_virtual_camera_grant_through_privilege_escalation_helper(
 ) -> Result<u8, TatolabCommandFailure> {
     if grant_target_machine.operating_system_name != LINUX_OPERATING_SYSTEM_NAME {
         return Err(TatolabCommandFailure::refused(format!(
-            "`{ENABLE_VIRTUAL_CAMERA_VERB}` is Linux-only: the virtual camera is a \
-             {LOOPBACK_MODULE_NAME} device, and this is {}.",
+            "`{ENABLE_VIRTUAL_CAMERA_VERB}` is for Linux and Windows, and this is {}.",
             grant_target_machine.operating_system_name
         )));
     }

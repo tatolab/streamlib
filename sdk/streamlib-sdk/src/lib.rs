@@ -154,6 +154,11 @@ pub mod sdk {
         #[cfg(target_os = "macos")]
         pub use streamlib_engine::apple_coremediaio_camera;
 
+        /// The virtual camera's Windows door, for the host table's virtual
+        /// camera output stream.
+        #[cfg(target_os = "windows")]
+        pub use streamlib_engine::windows_directshow_camera;
+
         /// Running the main thread's run loop while a helper's main thread
         /// waits, so CoreMediaIO's camera changes reach the process.
         #[cfg(target_os = "macos")]

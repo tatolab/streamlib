@@ -36,3 +36,7 @@ gates = "run --locked --release --package xtask -- check-all-source-gates"
 # vcruntime140.dll and msvcp140.dll.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# The virtual camera's DLL for 32-bit programs.
+[target.i686-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

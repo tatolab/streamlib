@@ -168,7 +168,8 @@ jobs:
       extension_build_extra_dnf_packages: clang git libuuid-devel
 
   # Linux's doors are v4l2loopback and PipeWire; macOS's is Tato Studio Camera,
-  # the Camera Extension the app's runtime helper carries.
+  # the Camera Extension the app's runtime helper carries; Windows's is Tato
+  # Studio Camera, the DirectShow camera the runtime carries.
   build-tatolab-virtualcamera-distribution:
     permissions:
       contents: read

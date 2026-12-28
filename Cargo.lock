@@ -5743,6 +5743,7 @@ dependencies = [
  "streamlib-slang-shader-compiler",
  "streamlib-surface-adapter",
  "streamlib-surface-client",
+ "streamlib-windows-virtual-camera-contract",
  "tatolab-module-sdk",
  "tatolab-vulkanalia",
  "tatolab-vulkanalia-vma",
@@ -5951,6 +5952,7 @@ dependencies = [
  "serde_json",
  "serial_test",
  "streamlib-node-schema",
+ "streamlib-windows-virtual-camera-contract",
  "tempfile",
  "thiserror 2.0.18",
  "tracing",
@@ -6031,6 +6033,10 @@ dependencies = [
  "tatolab-vulkanalia-vma",
  "tracing",
 ]
+
+[[package]]
+name = "streamlib-windows-virtual-camera-contract"
+version = "0.68.82"
 
 [[package]]
 name = "strsim"
@@ -6371,10 +6377,21 @@ dependencies = [
  "serde",
  "serde_json",
  "streamlib-runtime-client-contract",
+ "streamlib-windows-virtual-camera-contract",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tatolab-directshow-camera"
+version = "0.68.82"
+dependencies = [
+ "streamlib-windows-virtual-camera-contract",
+ "tempfile",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]
@@ -7980,6 +7997,7 @@ dependencies = [
  "streamlib-project-repository",
  "streamlib-runtime-client-contract",
  "streamlib-slang-shader-compiler",
+ "streamlib-windows-virtual-camera-contract",
  "syn 2.0.117",
  "tempfile",
  "toml 0.8.23",

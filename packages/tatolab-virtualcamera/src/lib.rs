@@ -3,8 +3,8 @@
 
 //! The native half of `tatolab.virtualcamera`: the camera the engine opens in
 //! this node's helper process through the module host table — a PipeWire
-//! `Video/Source` node on Linux, Tato Studio Camera's sink stream on macOS —
-//! fed each YUY2 picture the node converted.
+//! `Video/Source` node on Linux, Tato Studio Camera's sink stream on macOS and
+//! its shared memory on Windows — fed each YUY2 picture the node converted.
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;

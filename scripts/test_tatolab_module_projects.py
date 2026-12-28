@@ -576,6 +576,7 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
                 "packages/tatolab-rive",
                 "packages/tatolab-scene",
                 "packages/tatolab-speaker",
+                "packages/tatolab-virtualcamera",
             ],
         )
 

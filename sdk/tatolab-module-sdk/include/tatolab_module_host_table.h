@@ -912,10 +912,10 @@ typedef struct ModuleHostTable {
      */
     ModuleHostTableStatus (*node_fail_unrecoverably)(void *node_host, ModuleHostTableUtf8 reason, ModuleHostTableErrorMessage *error_message);
     /**
-     * Minor 8: register a PipeWire `Video/Source` camera node named
-     * `camera_name`, in this process, that any portal-based application can
-     * select. Refused by name where no libpipewire loads, no PipeWire daemon
-     * answers, or the platform is not Linux.
+     * Minor 8: open the camera named `camera_name`, in this process: on Linux a
+     * PipeWire `Video/Source` node any portal-based application can select, on
+     * macOS and Windows Tato Studio Camera. Refused by name where the camera is
+     * not there or cannot carry that name.
      */
     ModuleHostTableStatus (*virtual_camera_stream_open)(void *node_host, ModuleHostTableUtf8 camera_name, ModuleHostTableVirtualCameraStreamHandle *opened_camera, ModuleHostTableErrorMessage *error_message);
     /**
