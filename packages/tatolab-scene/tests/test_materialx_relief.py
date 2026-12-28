@@ -8,6 +8,7 @@ for the CPU and evaluated over a floor with one step in it."""
 
 from __future__ import annotations
 
+import math
 import re
 import shutil
 import struct
@@ -82,14 +83,50 @@ int main() {
 """
 
 
-def seen_of_the_floor(tmp_path: Path, bias: float = 0.0, moved_to: "float | None" = None) -> "dict[str, tuple[float, float, float, float]]":
-    """Where the eye sees the floor through each of `FRAGMENTS`, how high it is there and how much of
-    the light reaches it; with `moved_to`, on a floor whose triangles were moved up that far."""
+#: Heights that climb across the picture, down it, along a leaning triangle, and over one seen edge
+#: on: how much from one pixel to the next, the surface's normal, how its place changes, and the normal.
+SLOPES = {
+    "across": ((0.002, 0.0), (0.0, 1.0, 0.0), (0.002, 0.0, 0.0), (0.0, 0.0, 0.002), (-1.0, 1.0, 0.0)),
+    "down": ((0.0, -0.001), (0.0, 1.0, 0.0), (0.002, 0.0, 0.0), (0.0, 0.0, 0.002), (0.0, 1.0, 0.5)),
+    "in a mirrored picture": ((0.002, 0.0), (0.0, 1.0, 0.0), (0.002, 0.0, 0.0), (0.0, 0.0, -0.002), (-1.0, 1.0, 0.0)),
+    "on a moved triangle": ((0.002, 0.0), (0.0, 1.0, 0.0), (0.002, 0.002, 0.0), (0.0, 0.0, 0.002), (-1.0, 1.0, 0.0)),
+    "edge on": ((0.002, 0.0), (0.0, 1.0, 0.0), (0.0, 0.002, 0.0), (0.0, 0.0, 0.002), (0.0, 1.0, 0.0)),
+}
+
+SLOPES_HARNESS = """
+static const float relief_scale = 1.0;
+static const float relief_bias = 0.0;
+float relief_height_at(float2 coordinates) { return 0.0; }
+THE_WALK
+RWStructuredBuffer<float4> results;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    THE_CALLS
+}
+"""
+
+
+def evaluated(tmp_path: Path, source: str, count: int) -> "list[tuple[float, ...]]":
+    """The `count` results `source` writes, compiled for the CPU."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler walk the relief on the CPU")
+    (tmp_path / "relief.slang").write_text(source)
+    command = [slangc, "relief.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "relief.cpp"]
+    translated = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    assert translated.returncode == 0, translated.stderr
+    cpp = tmp_path / "relief.cpp"
+    cpp.write_text(cpp.read_text() + CPP_MAIN.replace("THE_COUNT", str(count)))
+    built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "relief", "relief.cpp"], cwd=tmp_path, capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr[-4000:]
+    run = subprocess.run([str(tmp_path / "relief")], capture_output=True, text=True, check=True)
+    return [tuple(float(value) for value in line.split()) for line in run.stdout.splitlines()]
 
+
+def seen_of_the_floor(tmp_path: Path, bias: float = 0.0, moved_to: "float | None" = None) -> "dict[str, tuple[float, float, float, float]]":
+    """Where the eye sees the floor through each of `FRAGMENTS`, how high it is there and how much of
+    the light reaches it; with `moved_to`, on a floor whose triangles were moved up that far."""
     def listed(place: int, kind: str) -> str:
         return ", ".join(f"{kind}({', '.join(map(repr, fragment[place]))})" for fragment in FRAGMENTS.values())
 
@@ -103,16 +140,7 @@ def seen_of_the_floor(tmp_path: Path, bias: float = 0.0, moved_to: "float | None
         .replace("THE_LIGHTS", listed(2, "float3"))
         .replace("THE_MOVES", ", ".join([f"float2({moved_to or 0.0!r}, {float(moved_to is not None)!r})"] * len(FRAGMENTS)))
     )
-    (tmp_path / "relief.slang").write_text(source)
-    command = [slangc, "relief.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "relief.cpp"]
-    translated = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
-    assert translated.returncode == 0, translated.stderr
-    cpp = tmp_path / "relief.cpp"
-    cpp.write_text(cpp.read_text() + CPP_MAIN.replace("THE_COUNT", str(len(FRAGMENTS))))
-    built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "relief", "relief.cpp"], cwd=tmp_path, capture_output=True, text=True)
-    assert built.returncode == 0, built.stderr[-4000:]
-    run = subprocess.run([str(tmp_path / "relief")], capture_output=True, text=True, check=True)
-    rows = [tuple(float(value) for value in line.split()) for line in run.stdout.splitlines()]
+    rows = evaluated(tmp_path, source, len(FRAGMENTS))
     return dict(zip(FRAGMENTS, rows))  # type: ignore[arg-type]
 
 
@@ -155,6 +183,22 @@ def test_the_heights_shadow_each_other(tmp_path: Path):
     assert seen["lit from the other side"][3] == 1.0
 
 
+def test_a_surface_without_a_normal_map_faces_away_from_where_its_heights_climb(tmp_path: Path):
+    def called(slope: "tuple[tuple[float, ...], ...]") -> str:
+        climbs, *directions = slope[:4]
+        given = [f"float2{climbs!r}", *(f"float3{direction!r}" for direction in directions)]
+        return f"relief_normal_climbing({', '.join(given)})"
+
+    calls = "\n".join(f"results[{at}] = float4({called(slope)}, 0.0);" for at, slope in enumerate(SLOPES.values()))
+    source = SLOPES_HARNESS.replace("THE_WALK", RELIEF_WALK_SLANG).replace("THE_CALLS", calls)
+
+    normals = evaluated(tmp_path, source, len(SLOPES))
+
+    for (name, slope), normal in zip(SLOPES.items(), normals, strict=True):
+        length = math.hypot(*slope[4])
+        assert normal[:3] == pytest.approx([part / length for part in slope[4]], abs=1e-5), name
+
+
 DOCUMENT = """<?xml version="1.0"?>
 <materialx version="1.38" fileprefix="textures/">
   <nodegraph name="NG_brick">
@@ -186,6 +230,12 @@ TILED_HEIGHTS = """<tiledimage name="heights" type="float">
       <input name="texcoord" type="vector2" nodename="st" />
       <input name="uvtiling" type="vector2" value="3, 2" />
     </tiledimage>"""
+
+NORMAL_MAP = """<normalmap name="turned" type="vector3">
+    <input name="in" type="vector3" value="0.5, 0.5, 1" />
+  </normalmap>
+  <standard_surface name="surface" type="surfaceshader">
+    <input name="normal" type="vector3" nodename="turned" />"""
 
 COMPUTED_HEIGHTS = """<noise2d name="heights" type="float" />"""
 
@@ -231,6 +281,19 @@ def test_the_fragment_reads_every_image_and_dims_every_light_through_the_relief(
     assert "_vd.texcoord_0 = relief_reaching(" in fragment
     assert "radiance *= relief_shadow(l);" in fragment and "dome_suns_lit[sun] *= relief_shadow(towards);" in fragment
     it_compiles(fragment, tmp_path)
+
+
+def test_a_document_is_lit_by_its_heights_unless_it_has_a_normal_map(tmp_path: Path):
+    def fragment_of(document: Path) -> str:
+        return generated_material_shader(document).pixel_source
+
+    document = a_document(tmp_path)
+    assert "geomprop_Nworld_out1 = relief_lit_normal();" in fragment_of(document)
+
+    opened = '<standard_surface name="surface" type="surfaceshader">'
+    document.write_text(document.read_text().replace(opened, NORMAL_MAP))
+    fragment = fragment_of(document)
+    assert "relief_reaching(" in fragment and "= relief_lit_normal()" not in fragment
 
 
 def test_a_material_without_a_displacement_draws_through_the_shader_it_did(tmp_path: Path):
@@ -315,4 +378,16 @@ def test_a_preview_surfaces_height_map_is_a_relief_of_its_scale_and_bias(tmp_pat
     assert values["relief_heights_image"] == brick["inputs"]["displacement"]["image"]
     fragment = preview_surface_fragment(shader, BINDINGS)
     assert "_vd.texcoord_0 = relief_reaching(" in fragment
+    assert "geomprop_Nworld_out1 = relief_lit_normal();" in fragment
     it_compiles(fragment, tmp_path)
+
+
+@pytest.mark.parametrize("model", ["UsdPreviewSurface", "gltf_pbr"])
+def test_a_preview_surface_with_a_normal_map_is_lit_by_it(model: str):
+    heights = ("displacement", "r", False)
+
+    def is_lit_by_its_heights(*textures: "tuple[str, str, bool]") -> bool:
+        return "= relief_lit_normal()" in generated_preview_surface_shader(textures, False, model).pixel_source
+
+    assert is_lit_by_its_heights(heights)
+    assert not is_lit_by_its_heights(heights, ("normal", "rgb", False))

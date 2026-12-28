@@ -700,6 +700,25 @@ fn a_viewer_reads_a_channels_block_and_a_records_message_with_their_descriptors(
     );
 }
 
+/// The engine's answer for a slot already in memory the viewer reads.
+pub(super) struct TheFramesOwnPoolSlot;
+impl crate::linux_and_windows_surface_share::EngineGpuOfTheSurfaces for TheFramesOwnPoolSlot {
+    fn wait_for_every_write_submitted_to_the_surface(
+        &self,
+        _surface_id: &str,
+    ) -> crate::core::error::Result<Option<streamlib_consumer_rhi::VulkanLayout>> {
+        Ok(None)
+    }
+    fn surface_share_id_a_viewer_reads_the_frame_through(
+        &self,
+        frame_id: &str,
+        _read_by: streamlib_surface_client::ViewedFrameReadBy,
+        _layout_the_producer_left_the_frame_in: Option<streamlib_consumer_rhi::VulkanLayout>,
+    ) -> crate::core::error::Result<String> {
+        Ok(crate::core::rhi::pool_slot_key_of_surface_id(frame_id).to_string())
+    }
+}
+
 /// A viewer holds the frame an Image message names through the
 /// surface-sharing socket its hand-off names, claimed in its pool's claim
 /// table until it drops, and imports the registration the engine names
@@ -747,25 +766,6 @@ fn a_viewer_imports_the_registration_the_engine_names_for_an_image_message() {
         4,
         PixelFormat::Bgra32,
     );
-
-    /// The engine's answer for a slot already in memory the viewer reads.
-    struct TheFramesOwnPoolSlot;
-    impl crate::linux_and_windows_surface_share::EngineGpuOfTheSurfaces for TheFramesOwnPoolSlot {
-        fn wait_for_every_write_submitted_to_the_surface(
-            &self,
-            _surface_id: &str,
-        ) -> crate::core::error::Result<Option<streamlib_consumer_rhi::VulkanLayout>> {
-            Ok(None)
-        }
-        fn surface_share_id_a_viewer_reads_the_frame_through(
-            &self,
-            frame_id: &str,
-            _read_by: streamlib_surface_client::ViewedFrameReadBy,
-            _layout_the_producer_left_the_frame_in: Option<streamlib_consumer_rhi::VulkanLayout>,
-        ) -> crate::core::error::Result<String> {
-            Ok(crate::core::rhi::pool_slot_key_of_surface_id(frame_id).to_string())
-        }
-    }
 
     let camera = ARunningCameraWithNoLinks::load();
     let engine_resources = Arc::clone(camera.project.engine_resources_shared_by_every_project());
