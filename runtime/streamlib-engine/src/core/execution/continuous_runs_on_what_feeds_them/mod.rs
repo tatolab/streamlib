@@ -8,8 +8,8 @@
 //! one. A position a node moves on each tick is then the one of the frame it draws: read as it
 //! happens to arrive, some frames would repeat the last position and the next go twice as far.
 //!
-//! The wait never costs the node a tick: it is no longer than the time the node's last run left
-//! before the next tick, and a link that keeps bringing its ticks later than that is not waited on
+//! The wait never costs the node a tick: it is no longer than the time a run like the node's last
+//! leaves before the next tick, a run that starts late having less, and a link that keeps bringing its ticks later than that is not waited on
 //! for a while.
 
 use std::collections::HashMap;
@@ -18,9 +18,10 @@ use std::time::{Duration, Instant};
 use super::continuous_schedule::{TickOfARun, WhatTheTickCounts, run_on_a_tick};
 use super::node_scheduling_loop::NodeSchedulingLoopHost;
 
-/// The part of a tick of the beat a run waits at most for what feeds it: far longer than a node
-/// that keeps up takes, and short enough that a stalled one never costs the node its tick.
-const PART_OF_A_TICK_WAITED_AT_MOST: u32 = 2;
+/// The quarters of a tick of the beat a run waits at most for what feeds it: long enough for a
+/// model that answers past the middle of the tick, and short enough that a stalled node leaves
+/// the run time of its own.
+const QUARTERS_OF_A_TICK_WAITED_AT_MOST: u32 = 3;
 
 /// The longest a run waits for what feeds it however long a tick of the beat is, since the node
 /// takes no command to stop meanwhile.
@@ -52,28 +53,31 @@ pub(crate) struct RunsOnWhatFeedsThem {
 }
 
 impl RunsOnWhatFeedsThem {
-    /// Run `host`'s node on `tick`, on a beat of ticks `beat_period` apart, once every link it was
-    /// told it waits on brought the tick, or once waiting longer could cost it a tick.
+    /// Run `host`'s node on `tick`, on a beat of ticks `beat_period` apart whose next falls in
+    /// `until_the_next_tick`, once every link it was told it waits on brought the tick, or once
+    /// waiting longer could cost it a tick.
     pub(crate) fn run_once_its_links_brought(
         &mut self,
         host: &mut impl NodeSchedulingLoopHost,
         tick: TickOfARun,
         beat_period: Duration,
+        until_the_next_tick: Duration,
     ) {
-        let tick = self.tick_once_its_links_brought_it(host, tick, beat_period);
+        let longest_wait = self.longest_wait(beat_period, until_the_next_tick);
+        let tick = self.tick_once_its_links_brought_it(host, tick, longest_wait);
         let running_since = Instant::now();
         run_on_a_tick(tick, || host.process(false));
         self.last_run_took = running_since.elapsed();
     }
 
-    /// `tick` once every link `host` was told its node waits on brought it, or after the longest
-    /// this run waits; the run's `newest` reads then take no message of a later tick. A link that
+    /// `tick` once every link `host` was told its node waits on brought it, or after
+    /// `longest_wait`; the run's `newest` reads then take no message of a later tick. A link that
     /// does not bring nearly every tick is not waited on, and a node told no link runs at once.
     fn tick_once_its_links_brought_it(
         &mut self,
         host: &impl NodeSchedulingLoopHost,
         tick: TickOfARun,
-        beat_period: Duration,
+        longest_wait: Duration,
     ) -> TickOfARun {
         let Some(link_ids) = host
             .beat_inbound_link_ids()
@@ -89,7 +93,6 @@ impl RunsOnWhatFeedsThem {
             .filter(|link_id| self.is_waited_on_at(link_id, tick.index));
         let mut yet_to_bring_it = mailboxes.links_about_to_bring_a_beat_tick(waited_on, tick.index);
         if !yet_to_bring_it.is_empty() {
-            let longest_wait = self.longest_wait(beat_period);
             let waiting_since = Instant::now();
             while !yet_to_bring_it.is_empty() && waiting_since.elapsed() < longest_wait {
                 std::thread::sleep(BETWEEN_TWO_LOOKS_AT_THE_LINKS);
@@ -109,15 +112,22 @@ impl RunsOnWhatFeedsThem {
         }
     }
 
-    /// The longest a run waits: part of a tick, and no longer than a run as long as the last one
-    /// would leave before the next tick falls.
-    fn longest_wait(&self, beat_period: Duration) -> Duration {
+    /// The longest a run waits: part of a tick, and no longer than leaves a run as long as the
+    /// last one ending before a tick falls, the next in `until_the_next_tick`, or a later one when
+    /// the run goes past that anyway.
+    fn longest_wait(&self, beat_period: Duration, until_the_next_tick: Duration) -> Duration {
         let period_ns = beat_period.as_nanos().max(1);
-        let left_before_the_next_tick_ns = period_ns - self.last_run_took.as_nanos() % period_ns;
-        let left_before_the_next_tick =
-            Duration::from_nanos(u64::try_from(left_before_the_next_tick_ns).unwrap_or(u64::MAX));
-        (beat_period / PART_OF_A_TICK_WAITED_AT_MOST)
-            .min(left_before_the_next_tick)
+        let run_ns = self.last_run_took.as_nanos();
+        let until_the_next_tick_ns = until_the_next_tick.as_nanos();
+        let left_ns = until_the_next_tick_ns
+            .checked_sub(run_ns)
+            .unwrap_or_else(|| {
+                let past_the_next_tick_ns = run_ns - until_the_next_tick_ns;
+                (period_ns - past_the_next_tick_ns % period_ns) % period_ns
+            });
+        let left = Duration::from_nanos(u64::try_from(left_ns).unwrap_or(u64::MAX));
+        (beat_period * QUARTERS_OF_A_TICK_WAITED_AT_MOST / 4)
+            .min(left)
             .min(LONGEST_WAIT)
     }
 

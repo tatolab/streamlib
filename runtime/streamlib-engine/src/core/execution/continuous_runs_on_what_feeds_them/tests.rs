@@ -60,6 +60,7 @@ fn a_run_waits_for_the_answer_of_its_own_tick() {
         &mut host,
         the_run_on_tick(10),
         A_LONG_PERIOD,
+        A_LONG_PERIOD,
     );
     let tick = host.ticks_run[0];
 
@@ -87,10 +88,12 @@ fn a_run_goes_on_without_an_answer_after_part_of_a_tick() {
         &mut host,
         the_run_on_tick(10),
         PERIOD,
+        PERIOD,
     );
 
     let part_of_a_tick = Duration::from_nanos(ProjectBeat::DEFAULT.period_ns_rounded() as u64)
-        / PART_OF_A_TICK_WAITED_AT_MOST;
+        * QUARTERS_OF_A_TICK_WAITED_AT_MOST
+        / 4;
     assert!(waiting_since.elapsed() >= part_of_a_tick - Duration::from_millis(1));
 }
 
@@ -106,6 +109,7 @@ fn a_run_on_a_slow_beat_waits_no_longer_than_the_longest_wait() {
     RunsOnWhatFeedsThem::default().run_once_its_links_brought(
         &mut host,
         the_run_on_tick(10),
+        A_LONG_PERIOD,
         A_LONG_PERIOD,
     );
 
@@ -124,9 +128,14 @@ fn a_run_waits_on_no_silent_link() {
     let mut runs = RunsOnWhatFeedsThem::default();
     let waiting_since = Instant::now();
 
-    runs.run_once_its_links_brought(&mut host, the_run_on_tick(10), A_LONG_PERIOD);
+    runs.run_once_its_links_brought(&mut host, the_run_on_tick(10), A_LONG_PERIOD, A_LONG_PERIOD);
     write_the_answer_for(&link, 10);
-    runs.run_once_its_links_brought(&mut host, the_run_on_tick(100), A_LONG_PERIOD);
+    runs.run_once_its_links_brought(
+        &mut host,
+        the_run_on_tick(100),
+        A_LONG_PERIOD,
+        A_LONG_PERIOD,
+    );
 
     assert!(waiting_since.elapsed() < LONGEST_WAIT);
 }
@@ -140,7 +149,7 @@ fn a_run_told_no_link_is_left_as_it_was() {
     };
     let tick = the_run_on_tick(10);
 
-    RunsOnWhatFeedsThem::default().run_once_its_links_brought(&mut host, tick, PERIOD);
+    RunsOnWhatFeedsThem::default().run_once_its_links_brought(&mut host, tick, PERIOD, PERIOD);
 
     assert_eq!(host.ticks_run, [tick]);
 }
@@ -153,7 +162,7 @@ fn how_long_a_run_takes(
     beat_period: Duration,
 ) -> Duration {
     let running_since = Instant::now();
-    runs.run_once_its_links_brought(host, the_run_on_tick(tick), beat_period);
+    runs.run_once_its_links_brought(host, the_run_on_tick(tick), beat_period, beat_period);
     running_since.elapsed()
 }
 
@@ -218,25 +227,31 @@ fn a_link_always_too_late_is_not_waited_on_for_a_while() {
     for tick in 13..waited_on_again {
         write_the_answer_for(&link, tick);
     }
+    assert!(!runs.is_waited_on_at("L-test-exposure", waited_on_again - 1));
     let took = how_long_a_run_takes(&mut runs, &mut host, waited_on_again, A_LONG_PERIOD);
     assert!(took >= LONGEST_WAIT, "{took:?}");
 }
 
-/// A run waits only as long as one like the last leaves before the next tick, so waiting never
-/// makes a node that kept up skip a tick.
+/// A run waits only as long as one like the last leaves before the next tick, counted from when it
+/// starts, so waiting never makes a node that kept up skip a tick.
+///
+/// Fail-without-fix: count from the tick, and a run that starts 10 ms late waits 12 ms more.
 #[test]
-fn a_run_waits_no_longer_than_the_last_one_leaves_before_the_next_tick() {
-    let after_a_run_of = |milliseconds| {
+fn a_run_waits_no_longer_than_one_like_the_last_leaves_before_the_next_tick() {
+    let ms = Duration::from_millis;
+    let after_a_run_of = |took, until_the_next_tick| {
         RunsOnWhatFeedsThem {
-            last_run_took: Duration::from_millis(milliseconds),
+            last_run_took: ms(took),
             ..Default::default()
         }
-        .longest_wait(Duration::from_millis(16))
+        .longest_wait(ms(16), ms(until_the_next_tick))
     };
 
-    assert_eq!(after_a_run_of(0), Duration::from_millis(8));
-    assert_eq!(after_a_run_of(3), Duration::from_millis(8));
-    assert_eq!(after_a_run_of(14), Duration::from_millis(2));
-    assert_eq!(after_a_run_of(20), Duration::from_millis(8));
-    assert_eq!(after_a_run_of(30), Duration::from_millis(2));
+    assert_eq!(after_a_run_of(0, 16), ms(12));
+    assert_eq!(after_a_run_of(3, 16), ms(12));
+    assert_eq!(after_a_run_of(14, 16), ms(2));
+    assert_eq!(after_a_run_of(3, 6), ms(3), "10 ms late");
+    assert_eq!(after_a_run_of(16, 16), ms(0));
+    assert_eq!(after_a_run_of(20, 16), ms(12), "it ends past the next tick");
+    assert_eq!(after_a_run_of(30, 16), ms(2));
 }
