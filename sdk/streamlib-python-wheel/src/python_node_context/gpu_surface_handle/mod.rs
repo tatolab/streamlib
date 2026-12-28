@@ -1,6 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+#[cfg(all(test, target_os = "linux"))]
+mod handles_bound_in_an_array_tests;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod linux_and_windows;
 #[cfg(target_os = "macos")]
