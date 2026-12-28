@@ -264,7 +264,7 @@ async fn a_link_refused_by_what_its_ends_mean_names_the_node_whose_pins_convert_
                 input_port: "face_points",
                 output_port: "positions",
             },
-            "`Face.points` gives places in the picture. `Copies.positions` needs places in the \
+            "`face.points` gives places in the picture. `copies.positions` needs places in the \
              scene. To fix: place a FacePointsTo3D node",
         ),
         (
@@ -275,7 +275,7 @@ async fn a_link_refused_by_what_its_ends_mean_names_the_node_whose_pins_convert_
                 input_port: "inputs.0.picture",
                 output_port: "material",
             },
-            "`Face.picture` gives a Texture. `Copies.material` needs a material. To fix: place a \
+            "`face.picture` gives a Texture. `copies.material` needs a material. To fix: place a \
              Material node",
         ),
     ] {
