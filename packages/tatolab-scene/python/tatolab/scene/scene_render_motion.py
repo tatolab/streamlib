@@ -168,8 +168,8 @@ SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG = _replaced(
 };""",
     ),
     (
-        "    result.normal = float4(n, reflected_roughness(fragment));\n",
-        f"""    result.normal = float4(n, reflected_roughness(fragment));
+        "    result.normal = float4(n, reflected_roughness(fragment, n));\n",
+        f"""    result.normal = float4(n, reflected_roughness(fragment, n));
     // Both are taken alike, so what did not move is exactly 0.
     result.motion = fragment.clip_before.w > 1e-6
         ? (fragment.clip_now.xy / fragment.clip_now.w - fragment.clip_before.xy / fragment.clip_before.w)

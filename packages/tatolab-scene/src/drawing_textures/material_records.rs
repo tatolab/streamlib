@@ -106,12 +106,32 @@ fn height_map_texels(heights: Option<&SurfaceHeights>) -> [Texel; TEXELS_PER_HEI
     ]
 }
 
+/// The most `input` comes to: its value, or what its texture is scaled by.
+fn most_of(input: &MaterialInput<f32>) -> f32 {
+    match input {
+        MaterialInput::Value(value) => *value,
+        MaterialInput::Texture(read) => read.scale[0],
+    }
+}
+
 /// Pushes each of the drawing's materials' texels onto `records`.
 pub(super) fn push_material_records(records: &mut Vec<Texel>, drawing: &SceneDrawing) {
     for material in &drawing.materials {
-        // The threshold, and 1 where the opacity fades all of the surface's light.
+        // The threshold, 1 where the opacity fades all of the surface's light, 1 where a clear
+        // coat lies over the surface, and the coat's roughness.
         let presence = f32::from(u8::from(material.opacity_mode == OpacityMode::Presence));
-        records.push([material.opacity_threshold, presence, 0.0, 0.0]);
+        let coated = most_of(&material.specular.clearcoat) > 0.0;
+        let coat_roughness = if coated {
+            most_of(&material.specular.clearcoat_roughness)
+        } else {
+            0.0
+        };
+        records.push([
+            material.opacity_threshold,
+            presence,
+            flag(coated),
+            coat_roughness,
+        ]);
         let rgb = |value: [f32; 3]| value;
         let number = |value: f32| [value, value, value];
         let inputs: [(Texel, Option<&TextureRead>); MATERIAL_INPUTS] = [

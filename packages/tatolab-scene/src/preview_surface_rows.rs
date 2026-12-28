@@ -186,6 +186,8 @@ fn gltf_pbr_inputs<'py>(
     inputs.set_item("transmission", number(python, &what_is_left_of(opacity))?)?;
     inputs.set_item("specular", number(python, &gltf.specular)?)?;
     inputs.set_item("specular_color", color(python, &gltf.specular_color)?)?;
+    inputs.set_item("sheen_color", color(python, &gltf.sheen_color)?)?;
+    inputs.set_item("sheen_roughness", number(python, &gltf.sheen_roughness)?)?;
     inputs.set_item("ior", number(python, &specular.ior)?)?;
     inputs.set_item("alpha", number(python, alpha)?)?;
     // MaterialX numbers cutting a surface away by its alpha 1, and blending it by it 2.

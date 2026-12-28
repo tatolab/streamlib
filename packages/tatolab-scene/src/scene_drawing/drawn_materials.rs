@@ -178,6 +178,18 @@ pub const GLTF_SPECULAR_COLOR: ColorInput = ColorInput {
     default: [1.0; 3],
 };
 
+/// The color of the sheen over a glTF cloth, of `KHR_materials_sheen`, black where it has none.
+pub const GLTF_SHEEN_COLOR: ColorInput = ColorInput {
+    name: "sheenColor",
+    default: [0.0; 3],
+};
+
+/// How rough the sheen over a glTF cloth is, of `KHR_materials_sheen`.
+pub const GLTF_SHEEN_ROUGHNESS: NumberInput = NumberInput {
+    name: "sheenRoughness",
+    default: 0.0,
+};
+
 /// The tangent-space normal of a glTF clearcoat, read only from a texture.
 pub const GLTF_CLEARCOAT_NORMAL: ColorInput = ColorInput {
     name: "clearcoatNormal",
@@ -535,6 +547,8 @@ impl InputReader<'_> {
             transmitting,
             specular: self.number(GLTF_SPECULAR)?,
             specular_color: self.color(GLTF_SPECULAR_COLOR)?,
+            sheen_color: self.color(GLTF_SHEEN_COLOR)?,
+            sheen_roughness: self.number(GLTF_SHEEN_ROUGHNESS)?,
             clearcoat_normal: self
                 .texture_read(&input_attribute(GLTF_CLEARCOAT_NORMAL.name), false)?,
         })
