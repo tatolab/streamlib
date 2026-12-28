@@ -48,6 +48,7 @@ pub mod stage_runtime_unit_carried_packages;
 pub mod stage_runtime_unit_code_checkers;
 pub mod stage_runtime_unit_uv;
 pub mod stage_sample_projects;
+pub mod stage_the_directshow_camera;
 #[cfg(windows)]
 pub mod stage_windows_bundled_vulkan_driver;
 #[cfg(windows)]

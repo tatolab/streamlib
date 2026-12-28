@@ -13,6 +13,7 @@
 )]
 
 mod cli_and_runtime_version_flag;
+mod enable_virtual_camera_verb;
 mod local_api_connected_stream;
 mod local_api_connection;
 mod local_api_mcp_stdio_pipe;
@@ -34,7 +35,6 @@ mod runtime_logs_verb;
 mod runtime_observation_verbs;
 mod verb_output_table;
 mod verb_standard_output;
-mod virtual_camera_loopback_permission_grant;
 
 #[cfg(test)]
 #[path = "../tests/common/stub_local_api_server.rs"]
@@ -49,6 +49,9 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand};
 
+use crate::enable_virtual_camera_verb::{
+    EnableVirtualCameraRequest, run_the_enable_virtual_camera_verb,
+};
 use crate::project_actions_on_the_runtime::{
     PROJECT_ARGUMENT_HELP, PROJECT_ARGUMENT_LONG_HELP, ProjectActionTool,
 };
@@ -332,17 +335,21 @@ enum TatolabVerb {
                       outlives this connection."
     )]
     Mcp,
-    /// Grant this machine's users the permission a VirtualCameraSink needs, once.
+    /// Set up what a VirtualCameraSink needs on this machine, once.
     #[command(
-        long_about = "Install the standard grant behind the virtual camera's loopback door: load \
+        long_about = "On Windows, install Tato Studio Camera for the person running this, with no \
+                      administrator asked; run it again after an update. On Linux, install the standard grant behind the virtual camera's loopback door: load \
                       v4l2loopback with no devices (persisted in modules-load.d and modprobe.d) \
                       and tag its control node `uaccess` for the logged-in user. One privileged \
                       step through pkexec (sudo in a headless shell); the engine never runs it."
     )]
     EnableVirtualCamera {
-        /// Write the three files' contents and the commands to stdout and change nothing.
+        /// Say what would be installed and change nothing.
         #[arg(long = "print")]
-        print_grant_without_installing: bool,
+        print_without_enabling: bool,
+        /// Windows: take Tato Studio Camera off this person's cameras again.
+        #[arg(long, conflicts_with = "print_without_enabling")]
+        remove: bool,
     },
 }
 
@@ -486,9 +493,11 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
         TatolabVerb::Logs(logs_arguments) => runtime_logs_verb::run_runtime_logs_verb(logs_arguments),
         TatolabVerb::Mcp => local_api_mcp_stdio_pipe::pipe_stdio_to_the_running_runtimes_mcp_server(),
         TatolabVerb::EnableVirtualCamera {
-            print_grant_without_installing,
-        } => virtual_camera_loopback_permission_grant::run_the_enable_virtual_camera_verb(
-            print_grant_without_installing,
-        ),
+            print_without_enabling,
+            remove,
+        } => run_the_enable_virtual_camera_verb(EnableVirtualCameraRequest::from_flags(
+            print_without_enabling,
+            remove,
+        )),
     }
 }

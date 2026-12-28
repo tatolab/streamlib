@@ -152,7 +152,7 @@ mach2 = "0.7"  # Mach kernel API: thread priorities, timing, and the surface-sha
 libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-# The shared memory and the registry entries the virtual camera's DLL is found and fed through.
+# The shared memory the virtual camera's DLL reads a node's frames from.
 streamlib-windows-virtual-camera-contract = { path = "../streamlib-windows-virtual-camera-contract", version = "0.68.82" }
 # Reads an iceoryx2 listener's socket, which `iceoryx2` itself names by an index.
 iceoryx2-pal-posix = "0.10.0"
@@ -190,7 +190,6 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Performance",
-    "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",

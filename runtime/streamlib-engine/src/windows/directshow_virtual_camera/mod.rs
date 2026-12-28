@@ -12,24 +12,21 @@ use std::ffi::c_void;
 use std::io;
 use std::ops::Deref;
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
-use std::path::Path;
 use std::sync::atomic::AtomicU32;
 
 use streamlib_runtime_client_contract::windows_named_objects_of_this_user::{
     create_an_event_only_this_user_opens, create_shared_memory_only_this_user_opens,
 };
+use streamlib_runtime_client_contract::windows_virtual_camera_registration::the_camera_is_registered_for_this_user;
 use streamlib_windows_virtual_camera_contract::TATO_STUDIO_CAMERA_NAME;
-use streamlib_windows_virtual_camera_contract::registration::camera_dll_path_key;
 use streamlib_windows_virtual_camera_contract::shared_picture_memory::{
     PictureRefused, SHARED_PICTURE_MEMORY_BYTES, SHARED_PICTURE_MEMORY_NAME,
     SHARED_PICTURE_MEMORY_WORDS, SharedPictureSender, THE_ONE_SENDER_NAME,
     refuse_a_picture_the_memory_cannot_carry, sender_presence_name,
 };
-use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS};
 use windows_sys::Win32::System::Memory::{
     FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, UnmapViewOfFile,
 };
-use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
 
 use crate::core::error::{DeviceRefusal, WhyTheDeviceRefused};
 
@@ -153,44 +150,6 @@ impl Drop for WritableSharedPictureMemory {
     }
 }
 
-/// The path the camera's DLL is registered under for this person, or `None` where it is not.
-fn registered_camera_dll_path() -> Result<Option<String>> {
-    const PATH_CAPACITY_UTF16_UNITS: usize = 32_768;
-    let key: Vec<u16> = camera_dll_path_key()
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
-    let mut path = vec![0_u16; PATH_CAPACITY_UTF16_UNITS];
-    let mut path_bytes = (path.len() * 2) as u32;
-    // SAFETY: the key is nul-terminated, a null value name asks for the default one, and the
-    // buffer holds the bytes it is said to.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            key.as_ptr(),
-            std::ptr::null(),
-            RRF_RT_REG_SZ,
-            std::ptr::null_mut(),
-            path.as_mut_ptr().cast(),
-            &mut path_bytes,
-        )
-    };
-    match status {
-        ERROR_SUCCESS => {
-            path.truncate(path_bytes as usize / 2);
-            Ok(Some(
-                String::from_utf16_lossy(&path)
-                    .trim_end_matches('\0')
-                    .to_owned(),
-            ))
-        }
-        ERROR_FILE_NOT_FOUND | ERROR_MORE_DATA => Ok(None),
-        failure => Err(call_failed("RegGetValueW")(io::Error::from_raw_os_error(
-            failure as i32,
-        ))),
-    }
-}
-
 /// One node's feed into Tato Studio Camera; programs showing the camera go back to its still card
 /// when it drops.
 #[derive(Debug)]
@@ -210,7 +169,7 @@ impl DirectShowCameraSender {
                 camera_name: camera_name.to_owned(),
             });
         }
-        if !registered_camera_dll_path()?.is_some_and(|dll| Path::new(&dll).is_file()) {
+        if !the_camera_is_registered_for_this_user().map_err(call_failed("RegOpenKeyExW"))? {
             return Err(DirectShowCameraRefusal::CameraNotInstalled);
         }
         Self::start_sending()

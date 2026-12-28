@@ -45,6 +45,8 @@ pub mod windows_named_pipe_stream;
 pub mod windows_process;
 #[cfg(windows)]
 mod windows_user;
+#[cfg(windows)]
+pub mod windows_virtual_camera_registration;
 
 #[cfg(test)]
 mod test_support;

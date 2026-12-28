@@ -348,6 +348,8 @@ jobs:
             -e '^xtask/(Cargo\.toml|runtime_unit_carried_packages\.toml)$' \
             -e '^xtask/src/(build_runtime|stage_|programs_the_build_runs|directories_the_build_writes|check_the_windows_unit)' \
             -e '^runtime/streamlib-consumer-rhi/src/runtime_unit_layout\.rs$' \
+            -e '^runtime/(tatolab-directshow-camera|streamlib-windows-virtual-camera-contract)/' \
+            -e '^runtime/streamlib-runtime-client-contract/src/windows_virtual_camera_registration/' \
             -e '^packages/tatolab-browser/(host|page-bridge|tab-protocol|Cargo\.|build_an_executable_that_loads_cef\.rs|stage_browser_host\.py|windows_10)' \
             -e '^scripts/fetch_cef_binary_distribution\.py$' \
             -e '^sdk/streamlib-python-wheel/(Cargo|pyproject)\.toml$' \
@@ -646,6 +648,10 @@ jobs:
           cargo test --locked -p streamlib-runtime-client-contract
           cargo test --locked -p streamlib-runtime-client-contract --features machine-directories-under-a-test-root
 
+      # `cargo test`, as the tests of one program take turns with the camera.
+      - name: A program opens the virtual camera and shows what a project sends
+        run: cargo test --locked -p streamlib-windows-virtual-camera-contract -p tatolab-directshow-camera
+
       - name: The local API is served over a pipe
         run: cargo test --locked -p streamlib-api-server --lib -- local_api_socket mcp_stdio_upgrade control_rest_adapter
 
@@ -801,6 +807,18 @@ jobs:
           for program in tatolabd.exe tatolab.exe uv.exe oxlint.exe typescript/tsc.exe; do
             start_alone "./$program" --version
           done
+
+      - name: The virtual camera is listed for this user from the unit, and removed
+        env:
+          MSYS2_ARG_CONV_EXCL: "*"
+          CAMERA_LISTING: HKCR\CLSID\{860BB310-5D01-11D0-BD3B-00A0C911CE86}\Instance\{C429903D-443B-4828-8C0A-21F63F469EAE}
+        run: |
+          target/tatolab-runtime/bin/tatolab.exe enable-virtual-camera
+          for registry_view in /reg:64 /reg:32; do
+            reg query "$CAMERA_LISTING" "$registry_view"
+          done
+          target/tatolab-runtime/bin/tatolab.exe enable-virtual-camera --remove
+          if reg query "$CAMERA_LISTING" /reg:64; then exit 1; fi
 
       # The search is of the folders the package adds alone, so a runtime this
       # machine has in Windows' own folder does not answer for the unit's.

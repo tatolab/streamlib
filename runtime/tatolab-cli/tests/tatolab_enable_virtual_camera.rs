@@ -133,17 +133,32 @@ fn enable_virtual_camera_help_describes_the_grant_and_the_print_flag() {
     let help_text = String::from_utf8(help_output.stdout).unwrap();
     assert!(
         help_text.contains(
-            "Install the standard grant behind the virtual camera's loopback door: load \
+            "install the standard grant behind the virtual camera's loopback door: load \
              v4l2loopback with no devices"
         ),
         "{help_text}"
     );
     assert!(help_text.contains("--print"), "{help_text}");
     assert!(
-        help_text.contains(
-            "Write the three files' contents and the commands to stdout and change nothing"
-        ),
+        help_text.contains("Say what would be installed and change nothing"),
         "{help_text}"
+    );
+}
+
+#[test]
+fn remove_is_refused_naming_what_says_how_to_undo_the_grant_and_runs_nothing() {
+    let recording_stand_in_path = RecordingStandInPath::new();
+
+    let refused_output =
+        recording_stand_in_path.run_tatolab(&["enable-virtual-camera", "--remove"]);
+
+    assert_eq!(refused_output.status.code(), Some(1));
+    let refusal = String::from_utf8(refused_output.stderr).unwrap();
+    assert!(refusal.contains("Windows-only"), "{refusal}");
+    assert!(refusal.contains("--print"), "{refusal}");
+    assert_eq!(
+        recording_stand_in_path.programs_that_ran(),
+        Vec::<&str>::new()
     );
 }
 
@@ -158,8 +173,7 @@ fn refuses_by_name_off_linux_and_runs_nothing() {
     let refusal = String::from_utf8(refused_output.stderr).unwrap();
     assert!(
         refusal.starts_with(
-            "error: `tatolab enable-virtual-camera` is Linux-only: the virtual camera is a \
-             v4l2loopback device, and this is "
+            "error: `tatolab enable-virtual-camera` is for Linux and Windows, and this is "
         ),
         "{refusal}"
     );

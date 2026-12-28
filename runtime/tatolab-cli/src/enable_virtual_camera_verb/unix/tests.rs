@@ -232,8 +232,7 @@ fn refuses_by_name_off_linux() {
     );
     assert_eq!(
         refusal,
-        "`tatolab enable-virtual-camera` is Linux-only: the virtual camera is a v4l2loopback \
-             device, and this is Darwin."
+        "`tatolab enable-virtual-camera` is for Linux and Windows, and this is Darwin."
     );
 }
 

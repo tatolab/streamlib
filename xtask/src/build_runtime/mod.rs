@@ -15,6 +15,7 @@ use crate::stage_runtime_unit_uv::stage_the_runtime_unit_uv;
 use crate::stage_sample_projects::{
     WhereASamplesFirstPartyModulesComeFrom, stage_the_sample_projects,
 };
+use crate::stage_the_directshow_camera::stage_the_directshow_camera;
 use anyhow::{Context, Result, bail};
 use engine_build_id_composition::{
     RUNTIME_UNIT_ENGINE_BUILD_NONCE_ENVIRONMENT_VARIABLE, mint_per_build_nonce,
@@ -336,6 +337,9 @@ pub fn run(
 
         stage_the_browser_host(workspace_root)?;
         stage_the_camera_extension(workspace_root, macos_deployment_target.as_deref())?;
+        if cfg!(windows) {
+            stage_the_directshow_camera(workspace_root, &runtime_unit_root)?;
+        }
         stage_the_first_party_modules(workspace_root)?;
         stage_the_core_nodes_project(workspace_root)?;
         stage_the_sample_projects(

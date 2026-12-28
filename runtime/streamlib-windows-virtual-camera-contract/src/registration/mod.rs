@@ -19,6 +19,9 @@ const MEDIA_TYPE_VIDEO: u128 = 0x73646976_0000_0010_8000_00aa00389b71;
 const MEDIA_SUBTYPE_YUY2: u128 = 0x32595559_0000_0010_8000_00aa00389b71;
 const MEDIA_SUBTYPE_NV12: u128 = 0x3231564e_0000_0010_8000_00aa00389b71;
 
+/// The folder of the runtime unit that carries the DLLs, one folder per architecture inside it.
+pub const CAMERA_DLLS_FOLDER_IN_THE_RUNTIME_UNIT: &str = "lib/tatolab/virtual-camera";
+
 /// The camera DLL's file name, in each architecture's folder.
 pub const CAMERA_DLL_FILE_NAME: &str = "tato_studio_camera.dll";
 
