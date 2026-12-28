@@ -18,6 +18,8 @@ from .scene_state import SceneState
 
 #: The transform operation that places a node's object.
 PLACE_OF_AN_OBJECT = "xformOp:transform:placement"
+#: The attribute that places a camera a node added.
+PLACE_OF_A_CAMERA = "xformOp:transform"
 
 #: The prim every other of a stage is under, which the scene file's own animation plays from.
 THE_WHOLE_SCENE = "/"
@@ -100,7 +102,7 @@ class OpenedStage:
                 continue
             if replace(camera_now, placement=camera_was.placement) != camera_was or camera_was.placement is None or camera_now.placement is None:
                 return None
-            changed.add((prim["path"], PLACE_OF_AN_OBJECT))
+            changed.add((prim["path"], PLACE_OF_A_CAMERA))
         for under, before_it, now_it in times:
             if (before_it is None) != (now_it is None):
                 return None
