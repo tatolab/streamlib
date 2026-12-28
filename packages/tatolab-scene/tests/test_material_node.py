@@ -285,6 +285,12 @@ def test_a_lit_ball_is_drawn_as_its_material_changes_and_not_at_every_frame(
     ball.show(ctx, replace(red, values=(("Surface", "inputs:roughness", (0.1,)),)))
     assert len(picture.writes) == 2, "a value edited shows at once"
 
+    for frame in (a_frame("camera-0", 0), a_frame("camera-1", 1)):
+        now[0] += 0.2
+        ball.show(ctx, replace(red, pictures=(PictureOfAMaterial("diffuseColor", frame),)))
+        assert [(name, each.frame) for name, each in ball._scene.state.pictures] == [("Red", frame)]
+    assert len(picture.writes) == 4, "a live picture plays on the ball"
+
 
 def test_a_material_draws_a_ball_only_for_a_client_that_asks_for_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     shown: "list[MaterialState]" = []
