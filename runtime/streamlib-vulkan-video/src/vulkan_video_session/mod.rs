@@ -139,7 +139,7 @@ fn require_device_video_coding_support(
 
 /// Whether pictures coded at `coded_extent` are wider or taller than
 /// `largest_coded_extent`, the device's `maxCodedExtent` for the profile.
-pub(crate) fn is_larger_than_the_device_states(
+fn is_larger_than_the_device_states(
     coded_extent: vk::Extent2D,
     largest_coded_extent: vk::Extent2D,
 ) -> bool {

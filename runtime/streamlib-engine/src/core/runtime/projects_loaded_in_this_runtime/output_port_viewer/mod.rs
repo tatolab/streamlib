@@ -531,3 +531,6 @@ mod tests;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod rgba16_float_frame_viewer_tests;
+
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
+mod a_reader_in_its_own_process_tests;

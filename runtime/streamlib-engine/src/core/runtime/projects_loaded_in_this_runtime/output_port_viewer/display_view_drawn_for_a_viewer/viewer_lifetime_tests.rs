@@ -318,6 +318,7 @@ fn a_display_view_stands_while_its_viewer_is_open_and_leaves_once_it_drops() {
 #[test]
 #[serial]
 fn a_frame_the_display_view_hands_on_unchanged_reaches_its_viewer_holding_its_pool_slot() {
+    use super::super::tests::TheFramesOwnPoolSlot;
     use streamlib_gpu_frame_import_client::GpuPoolFrameImporterOfAViewer;
     use streamlib_ipc_types::{
         DataChannelPayloadDescriptor, GpuPoolSlotFrameDescriptorBody, ImageFrameDescriptorBody,
@@ -355,25 +356,6 @@ fn a_frame_the_display_view_hands_on_unchanged_reaches_its_viewer_holding_its_po
         4,
         PixelFormat::Bgra32,
     );
-
-    struct TheFramesOwnPoolSlot;
-    impl crate::linux_and_windows_surface_share::EngineGpuOfTheSurfaces for TheFramesOwnPoolSlot {
-        fn wait_for_every_write_submitted_to_the_surface(
-            &self,
-            _surface_id: &str,
-        ) -> crate::core::error::Result<Option<streamlib_consumer_rhi::VulkanLayout>> {
-            Ok(None)
-        }
-
-        fn surface_share_id_a_viewer_reads_the_frame_through(
-            &self,
-            frame_id: &str,
-            _read_by: streamlib_surface_client::ViewedFrameReadBy,
-            _layout_the_producer_left_the_frame_in: Option<streamlib_consumer_rhi::VulkanLayout>,
-        ) -> crate::core::error::Result<String> {
-            Ok(crate::core::rhi::pool_slot_key_of_surface_id(frame_id).to_string())
-        }
-    }
 
     let camera = a_texture_camera();
     let engine_resources = Arc::clone(camera.project.engine_resources_shared_by_every_project());

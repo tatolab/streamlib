@@ -32,6 +32,10 @@ All in `src/windows/`:
    (`win32_udp_port_to_uds_name.rs`). The published crate waits forever when an entry changes while
    it is read, holding every other thread that asks for a file's state, and panics when one is
    removed while the names are listed. iceoryx2 0.11.0 still does both.
+5. Every process that opens the table of socket names before it is initialized initializes it, and
+   only the entries nobody has yet (`win32_udp_port_to_uds_name.rs`). In the published crate the
+   process that creates the table does alone, so one that opens it meanwhile reads entries that are
+   all zeros, which panics where overflow is checked, and a name it sets is wiped.
 
 ## Update recipe
 
@@ -42,4 +46,4 @@ All in `src/windows/`:
    `xtask/src/check_vendored_trees.rs`, in the same commit.
 
 From iceoryx2 0.11.0, which carries the first patch and closes the descriptor of shared memory once
-it is mapped, the fourth is still needed and the third may be.
+it is mapped, the fourth and fifth are still needed and the third may be.
