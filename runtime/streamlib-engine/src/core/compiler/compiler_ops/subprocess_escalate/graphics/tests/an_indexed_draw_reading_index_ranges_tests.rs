@@ -7,10 +7,12 @@
 use super::geometry_buffer_draw_tests::{
     LEFT_HALF_QUAD_INDICES, OPAQUE_RED_RGBA, TARGET_SIDE, bytes_of_the_corners, expect_ok,
     index_bytes, indexed_quad_draw_req, register_position_attribute_kernel,
-    registered_color_target,
+    register_position_attribute_kernel_assembling, registered_color_target,
 };
 use super::*;
-use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateGeometryBufferUsage;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+    EscalateGeometryBufferUsage, EscalateRequestRegisterGraphicsKernelPipelineStateTopology,
+};
 
 /// `ranges` as a buffer of index ranges holds them.
 fn index_range_bytes(ranges: &[[u32; 2]]) -> Vec<u8> {
@@ -109,4 +111,72 @@ fn an_indexed_draw_paints_only_the_index_ranges_it_reads() {
         message.contains("the draw reads index ranges 3..6 and index_ranges holds 5"),
         "a range past the buffer of them is refused by name: {message}"
     );
+}
+
+/// Two strips lying one after the other in the index buffer stay two: nothing
+/// is painted between the quads they are.
+#[test]
+fn ranges_going_on_from_each_other_stay_strips_of_their_own() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("ranges_going_on_from_each_other_stay_strips_of_their_own: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    let kernel_id = register_position_attribute_kernel_assembling(
+        &sandbox,
+        &registry,
+        EscalateRequestRegisterGraphicsKernelPipelineStateTopology::TriangleStrip,
+    );
+    let index_usage = || vec![EscalateGeometryBufferUsage::Index];
+    // A quarter of the target wide each, a quarter apart.
+    let corners: Vec<[f32; 2]> = [-1.0_f32, 0.0]
+        .into_iter()
+        .flat_map(|left| {
+            [
+                [left, -1.0],
+                [left, 1.0],
+                [left + 0.5, -1.0],
+                [left + 0.5, 1.0],
+            ]
+        })
+        .collect();
+    let vertex_buffer = create_geometry_buffer_or_panic(
+        &sandbox,
+        &registry,
+        &bytes_of_the_corners(&corners),
+        vec![EscalateGeometryBufferUsage::Vertex],
+    );
+    let index_buffer = create_geometry_buffer_or_panic(
+        &sandbox,
+        &registry,
+        &index_bytes(&[0, 1, 2, 3, 4, 5, 6, 7]),
+        index_usage(),
+    );
+    let ranges = create_geometry_buffer_or_panic(
+        &sandbox,
+        &registry,
+        &index_range_bytes(&[[0, 4], [4, 4]]),
+        index_usage(),
+    );
+    let target = registered_color_target(&sandbox, "strips-target");
+    let mut run = indexed_quad_draw_req(
+        &kernel_id,
+        "strips-target",
+        &vertex_buffer,
+        &index_buffer,
+        8,
+    );
+    run.index_ranges = Some(ranges);
+    run.draw.range_count = 2;
+    expect_ok(draw(&sandbox, &registry, run), "the draw of two strips");
+    let rendered = every_pixel_of(&sandbox, target.texture(), TARGET_SIDE);
+    for (pixel_index, pixel) in rendered.as_chunks::<4>().0.iter().enumerate() {
+        let quarter = pixel_index % TARGET_SIDE as usize / (TARGET_SIDE as usize / 4);
+        let expected = if quarter % 2 == 0 {
+            OPAQUE_RED_RGBA
+        } else {
+            TRANSPARENT_BLACK_RGBA
+        };
+        assert_eq!(*pixel, expected, "pixel {pixel_index}");
+    }
 }

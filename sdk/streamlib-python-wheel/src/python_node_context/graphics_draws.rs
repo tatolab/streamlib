@@ -138,10 +138,13 @@ impl PythonGraphicsKernel {
                     || call.vertex_offset != 0
                     || call.index_type != DEFAULT_INDEX_TYPE
                     || call.index_ranges.is_some()
+                    || call.range_count.is_some()
+                    || call.first_range != 0
                 {
                     return Err(PyValueError::new_err(
-                        "index_type, index_count, first_index, vertex_offset and index_ranges describe the \
-                         indices of an indexed draw, and this draw names no index_buffer",
+                        "index_type, index_count, first_index, vertex_offset, index_ranges, \
+                         range_count and first_range describe the indices of an indexed draw, and \
+                         this draw names no index_buffer",
                     ));
                 }
                 let vertex_count = call.vertex_count.ok_or_else(|| {

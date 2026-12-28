@@ -477,8 +477,8 @@ with program.frame() as next_frame:
     let second = engine.next_delta();
     assert_eq!(second.tick, 2);
     assert_eq!(
-        second.arena[..61],
-        first.arena[..61],
+        second.arena[..69],
+        first.arena[..69],
         "a frame setting nothing holds what the frame before left"
     );
     assert_eq!(second.pass_enabled, first.pass_enabled);

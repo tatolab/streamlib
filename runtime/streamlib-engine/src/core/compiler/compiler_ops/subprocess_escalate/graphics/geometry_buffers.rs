@@ -44,9 +44,9 @@ use crate::core::context::{GpuContext, GpuContextLimitedAccess, OneOffAcquisitio
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{
     Buffer, BufferUsages, GpuQueueSubmissionsSnapshot, IndexRange, IndexType, PixelBuffer,
-    VertexInputAttribute, VertexInputBinding, VertexInputRate, VertexInputState,
+    PrimitiveTopology, VertexInputAttribute, VertexInputBinding, VertexInputRate, VertexInputState,
 };
-use crate::vulkan::rhi::VulkanBufferLike as _;
+use crate::vulkan::rhi::{VulkanBufferLike as _, VulkanGraphicsKernel};
 
 /// Create one geometry buffer, every byte zero, counted against the node's
 /// one-offs of its size and usage, and answer the surface id it is registered
@@ -366,12 +366,12 @@ pub(super) struct GeometryOfOneDrawNamed<'draw> {
 pub(super) fn resolve_and_check_the_geometry_of_one_draw<'list>(
     registry: &EscalateHandleRegistry,
     index_bytes_kept_on_the_host: &mut IndexBytesKeptOnTheHost,
-    vertex_input: &VertexInputState,
+    kernel: &VulkanGraphicsKernel,
     named: GeometryOfOneDrawNamed<'_>,
     surface_id_of: &dyn Fn(u32) -> Result<&'list str>,
 ) -> Result<GeometryBoundForOneDraw> {
     let (declared_bindings, declared_attributes): (&[VertexInputBinding], &[VertexInputAttribute]) =
-        match vertex_input {
+        match kernel.vertex_input() {
             VertexInputState::None => (&[], &[]),
             VertexInputState::Buffers {
                 bindings,
@@ -482,6 +482,7 @@ pub(super) fn resolve_and_check_the_geometry_of_one_draw<'list>(
             index_bytes_kept_on_the_host,
             surface_id_of(named_ranges.resource)?,
             named.counts,
+            kernel.topology(),
         )?),
         (Some(_), false) => {
             return Err(Error::Configuration(
@@ -516,12 +517,13 @@ const INDEX_RANGE_BYTES: u64 = 8;
 /// `surface_id`, read out of its host copy; refused where the buffer ends
 /// before the last of them, and for one reading an index outside those
 /// `counts` names. A range of no index is left out, and one that goes on from
-/// the one before it is drawn with it.
+/// the one before it is drawn with it where both draw the same primitives so.
 fn index_ranges_one_draw_reads(
     registry: &EscalateHandleRegistry,
     index_bytes_kept_on_the_host: &IndexBytesKeptOnTheHost,
     surface_id: &str,
     counts: DrawCountsForOneTick,
+    topology: PrimitiveTopology,
 ) -> Result<Arc<[IndexRange]>> {
     let buffer =
         resolve_geometry_buffer(registry, "index_ranges", surface_id, BufferUsages::INDEX)?;
@@ -562,7 +564,8 @@ fn index_ranges_one_draw_reads(
         }
         match ranges.last_mut() {
             Some(last)
-                if u64::from(last.first_index) + u64::from(last.index_count) == reads.start =>
+                if u64::from(last.first_index) + u64::from(last.index_count) == reads.start
+                    && topology.ends_a_primitive_after(last.index_count) =>
             {
                 last.index_count += range.index_count;
             }

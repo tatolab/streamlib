@@ -640,6 +640,12 @@ impl VulkanGraphicsKernel {
         &self.host_inner().pipeline_state.vertex_input
     }
 
+    /// How the pipeline assembles vertices into primitives, as declared at
+    /// construction.
+    pub(crate) fn topology(&self) -> crate::core::rhi::PrimitiveTopology {
+        self.host_inner().pipeline_state.topology
+    }
+
     /// The depth test the pipeline runs, as declared at construction.
     pub fn depth_stencil(&self) -> crate::core::rhi::DepthStencilState {
         self.host_inner().pipeline_state.depth_stencil

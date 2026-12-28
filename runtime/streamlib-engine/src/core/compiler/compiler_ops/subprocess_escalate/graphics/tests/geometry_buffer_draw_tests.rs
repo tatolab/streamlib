@@ -66,7 +66,21 @@ pub(super) fn register_position_attribute_kernel(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
 ) -> String {
+    register_position_attribute_kernel_assembling(
+        sandbox,
+        registry,
+        EscalateRequestRegisterGraphicsKernelPipelineStateTopology::TriangleList,
+    )
+}
+
+/// That kernel, assembling its vertices as `topology` does.
+pub(super) fn register_position_attribute_kernel_assembling(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    topology: EscalateRequestRegisterGraphicsKernelPipelineStateTopology,
+) -> String {
     let mut req = make_register_req("reg-geometry", "", "");
+    req.pipeline_state.topology = topology;
     req.vertex_source = POSITION_ATTRIBUTE_VERTEX_SLANG.to_string();
     req.fragment_source = OPAQUE_RED_FRAGMENT_SLANG.to_string();
     req.pipeline_state.vertex_input_bindings =

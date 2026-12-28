@@ -482,7 +482,7 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
     let geometry = resolve_and_check_the_geometry_of_one_draw(
         registry,
         geometry_buffers.index_bytes_kept_on_the_host(),
-        kernel.vertex_input(),
+        &kernel,
         GeometryOfOneDrawNamed {
             vertex_buffers: &vertex_buffers,
             index_buffer: index_buffer.as_ref(),
@@ -667,7 +667,7 @@ fn check_the_geometry_for_one_tick<'list>(
     let geometry = resolve_and_check_the_geometry_of_one_draw(
         registry,
         geometry_buffers.index_bytes_kept_on_the_host(),
-        resolved.kernel.vertex_input(),
+        &resolved.kernel,
         GeometryOfOneDrawNamed {
             vertex_buffers: &resolved.vertex_buffers,
             index_buffer: resolved.index_buffer.as_ref(),
