@@ -68,7 +68,7 @@ struct FarSide {{
     float nearness : SV_Target1;
 }};
 FarSide main(VertexToFragment fragment) {{
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
     // The faces turned away of a surface laid out twice, of glass that is no flat sheet.
     if (fragment.faces < 0.5 || fragment.faces > 1.5 || fragment.material < 0) discard;
     if (glass_thickness(fragment) <= 0.0 || fades_all_of_its_light(fragment)) discard;

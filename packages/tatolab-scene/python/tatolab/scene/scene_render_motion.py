@@ -33,7 +33,7 @@ from .scene_render_frame_passes import (
     FramePass,
     ProgramTargets,
 )
-from .scene_render_frame_program import ExtentOf, PerFrame, ProgramExport
+from .scene_render_frame_program import ExtentOf, PerFrame, ProgramExport, ProgramTexture
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_material_pictures import MOST_MATERIAL_PICTURES
 from .scene_render_occlusion import rays_of
@@ -297,6 +297,8 @@ class SceneMotion:
         #: which the anti-aliasing reads.
         self.ring = NodeOutputTextureRing(MOTION_FORMAT, DRAWN_AND_SAMPLED_USAGE)
         self.whole_picture = ProgramExport(self.ring)
+        #: The same of a scene drawn smaller than the picture, which is handed on enlarged from it.
+        self.drawn_smaller = ProgramTexture("motion drawn smaller", MOTION_FORMAT, tuple(DRAWN_AND_SAMPLED_USAGE))
         self.kernel = gpu.create_graphics_kernel(
             color_attachment_formats=[MOTION_FORMAT],
             vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
@@ -339,16 +341,16 @@ class SceneMotion:
             FRAME_BEFORE_BINDING: PerFrame(struct.pack(FRAME_BEFORE_FORMAT, *columns, *settings, *materials)),
         }
 
-    def whole_picture_pass(self, drawn: ProgramTargets) -> FramePass:
+    def whole_picture_pass(self, drawn: ProgramTargets, into: Any = None) -> FramePass:
         """The pass drawing the whole picture's motion from what the depth and normals pass left in
-        `drawn`, timed with it."""
+        `drawn`, `into` a texture or, for `None`, the picture handed on, timed with it."""
         assert self._now is not None
         return FramePass(
             "depth and normals",
             self.kernel,
             {
                 "bindings": {"nearness": drawn[NEARNESS], "surface_motion": drawn[SURFACE_MOTION]},
-                "color_targets": [self.whole_picture],
+                "color_targets": [self.whole_picture if into is None else into],
                 "extent": ExtentOf(),
                 "vertex_count": 3,
                 "push_constants": PerFrame(camera_motion_push_constants(self._now.view, self.view_before)),

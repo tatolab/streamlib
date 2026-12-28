@@ -37,9 +37,10 @@ from .materialx_shaders import (
 )
 
 #: The read of an image at the footprint the flat surface has, in place of `IMAGE_READ`.
-_IMAGE_READ_UNDER_A_RELIEF = """static float2x2 image_footprint = float2x2(1.0, 0.0, 0.0, 1.0);
+_IMAGE_READ_UNDER_A_RELIEF = """static float image_level_bias = 0.0;
+static float2x2 image_footprint = float2x2(1.0, 0.0, 0.0, 1.0);
 float4 texture(Sampler2D tex, float2 uv) {
-    float2x2 slopes = mul(image_footprint, float2x2(ddx(uv), ddy(uv)));
+    float2x2 slopes = mul(image_footprint, float2x2(ddx(uv), ddy(uv))) * exp2(image_level_bias);
     return tex.SampleGrad(uv, slopes[0], slopes[1]);
 }"""
 

@@ -18,10 +18,15 @@ frame a live picture its material reads changed in. The set's light and the vide
 apart, each clipped against its own frames before and blended with the same weights, so the video
 taken out of the finished light leaves the set's light alone. What the frame hands on is then
 sharpened, as `scene_render_sharpening` lays out, and the history the next frame reads is not.
+
+The scene may be drawn smaller than the picture. The anti-aliasing then rebuilds the picture's size:
+the frames before are kept at that size, each frame's jitter draws other points of it, over more
+frames before it repeats, and a pixel takes of this frame by how near to its center the nearest point drawn lies.
 """
 
 from __future__ import annotations
 
+import math
 import struct
 from typing import Any
 
@@ -47,8 +52,9 @@ from .scene_render_frame_passes import (
     ProgramTargets,
 )
 from .scene_render_frame_program import ExtentOf, FrameCopy, PerFrame, ProgramTexture
-from .scene_render_motion import NOWHERE_IN_THE_FRAME_BEFORE
+from .scene_render_motion import MOTION_FORMAT, NOWHERE_IN_THE_FRAME_BEFORE
 from .scene_render_sharpening import Sharpening
+from .scene_render_targets import DEPTH_DRAWN_USAGE, DEPTH_TEXTURE_FORMAT
 
 #: The bindings the anti-aliasing reads this frame's light, the frames before, this frame's
 #: depth, its share shown as it arrives, its video's light, the frames before's video and how each
@@ -61,6 +67,12 @@ FINISH_VIDEO_BINDING = "finish_video"
 FINISH_VIDEO_HISTORY_BINDING = "finish_video_history"
 FINISH_MOTION_BINDING = "finish_motion"
 FINISH_SURFACE_MOTION_BINDING = "finish_surface_motion"
+
+DRAWN_SIZE_DESCRIPTION = (
+    "How large the scene is drawn, as a share of the picture's size each way, which the "
+    "anti-aliasing rebuilds from the frames before: 0.67 draws under half the pixels and 0.5 a "
+    "quarter, faster at 4K and a little softer. Read while the anti-aliasing is on."
+)
 
 #: How many frames the jitter runs through before it repeats, which the three bits from
 #: `JITTER_PHASE_SHIFT` of the scene's flags count.
@@ -93,6 +105,12 @@ def within_float32(number: float) -> float:
     return min(max(number, 0.0), FLOAT32_LARGEST)
 
 
+def jitter_phases_of(drawn_share: float) -> int:
+    """How many frames the jitter runs through for a scene drawn at `drawn_share` of the picture's
+    size each way: enough that each pixel of the picture has as many points drawn in it."""
+    return math.ceil(JITTER_PHASES / drawn_share**2 - 1e-6)
+
+
 def halton(index: int, base: int) -> float:
     """The `index`th number, from 1, of the Halton sequence in `base`, between 0 and 1."""
     result, fraction = 0.0, 1.0
@@ -103,10 +121,10 @@ def halton(index: int, base: int) -> float:
     return result
 
 
-def jitter_of(frame: int) -> "tuple[float, float]":
+def jitter_of(frame: int, phases: int = JITTER_PHASES) -> "tuple[float, float]":
     """How far frame number `frame` moves the picture, in pixels across and down, each between
-    -0.5 and 0.5."""
-    phase = frame % JITTER_PHASES + 1
+    -0.5 and 0.5, the same again after `phases` frames."""
+    phase = frame % phases + 1
     return halton(phase, 2) - 0.5, halton(phase, 3) - 0.5
 
 
@@ -129,7 +147,10 @@ def anti_aliasing_push_constants(
 
 
 #: The anti-aliasing's blend of this frame into the frames before.
-ANTI_ALIASING_FRAGMENT_SLANG = f"""
+_ANTI_ALIASING_SLANG = f"""
+// Whether the scene was drawn smaller than the picture this rebuilds from it.
+static const bool REBUILDS = IT_REBUILDS;
+
 struct AntiAliasing {{
     float kept_share;
     float exposure;
@@ -271,6 +292,21 @@ bool within_a_live_picture_shown_anew(int2 pixel, int2 size) {{
     return true;
 }}
 
+// How well the frames before foretold the points drawn at and beside `pixel` this frame, 1 where
+// they hold what was drawn there. Detail finer than the points drawn is missed by some frames whole,
+// whose narrow spread of colors would clip it away, though the frames before have it right.
+float how_well_the_history_foretold(int2 pixel, int2 size) {{
+    float farthest_off = 0.0;
+    for (int beside = 1; beside < 9; beside += beside == 3 || beside == 4 ? 1 : 2) {{
+        int2 at = clamp(pixel + int2(beside % 3 - 1, beside / 3 - 1), int2(0, 0), size - 1);
+        float drawn = brightness({FINISH_LIGHT_BINDING}.Load(int3(at, 0)).rgb);
+        float2 uv = (float2(at) + 0.5 - settings.jitter) / float2(size);
+        float foretold = brightness({FINISH_HISTORY_BINDING}.SampleLevel(uv, 0).rgb);
+        farthest_off = max(farthest_off, abs(drawn - foretold) / (drawn + foretold + 0.01 / settings.exposure));
+    }}
+    return 1.0 - smoothstep(0.1, 0.25, farthest_off);
+}}
+
 struct Finished {{
     float4 light : SV_Target0;
     float4 video : SV_Target1;
@@ -286,10 +322,23 @@ Finished finished(SetAndVideo apart) {{
 // The set's light and a card's video are each anti-aliased against their own frames before, with
 // the same weights, so the video taken out of the finished light leaves the set's light alone.
 Finished main(float4 position : SV_Position) {{
+    // The pixel drawn that the picture's lies in, and where in it the picture's center does.
     int2 pixel = int2(position.xy);
+    float2 center = 0.0;
     uint width, height;
     {FINISH_LIGHT_BINDING}.GetDimensions(width, height);
     float2 size = float2(float(width), float(height));
+    float2 picture_size = size;
+    float2 pixels_drawn = 1.0;
+    if (REBUILDS) {{
+        uint picture_width, picture_height;
+        {FINISH_HISTORY_BINDING}.GetDimensions(picture_width, picture_height);
+        picture_size = float2(float(picture_width), float(picture_height));
+        pixels_drawn = size / picture_size;
+        float2 drawn_at_place = position.xy * pixels_drawn;
+        pixel = min(int2(drawn_at_place), int2(width, height) - 1);
+        center = drawn_at_place - (float2(pixel) + 0.5);
+    }}
     // The share of each pixel around this one that is a card's video, and whether any is.
     float video_share_around[9];
     bool any_video_around = false;
@@ -300,7 +349,7 @@ Finished main(float4 position : SV_Position) {{
     }}
     SetAndVideo here = drawn_at(pixel, video_share_around[4], any_video_around);
     float kept_share = settings.kept_share;
-    if (kept_share <= 0.0) return finished(here);
+    if (!REBUILDS && kept_share <= 0.0) return finished(here);
     float exposure = settings.exposure;
     // The spread of the colors around the pixel this frame, the history is clipped to; and this
     // frame's light at the pixel's own center, its neighbors each weighed by how near the point
@@ -312,23 +361,40 @@ Finished main(float4 position : SV_Position) {{
     filtered.set = 0.0;
     filtered.video = 0.0;
     float filtered_weight = 0.0;
+    // Rebuilding, what falls within the picture's own small pixel is taken apart from the rest, by
+    // how near its center it lies.
+    SetAndVideo within;
+    within.set = 0.0;
+    within.video = 0.0;
+    float within_weight = 0.0;
+    float nearest_drawn = 0.0;
     for (int y = -1; y <= 1; y++) {{
         for (int x = -1; x <= 1; x++) {{
             int2 at = clamp(pixel + int2(x, y), int2(0, 0), int2(width, height) - 1);
             SetAndVideo there = drawn_at(at, video_share_around[(y + 1) * 3 + x + 1], any_video_around);
             spread_over(set_spread, there.set);
             if (any_video_around) spread_over(video_spread, there.video);
-            float2 apart_here = float2(float(x), float(y)) - settings.jitter;
+            float2 apart_here = float2(float(x), float(y)) - settings.jitter - center;
             float weight = exp(-2.29 * dot(apart_here, apart_here))
                 / (1.0 + brightness(there.set.rgb + there.video.rgb) * exposure);
             filtered.set += there.set * weight;
             filtered.video += there.video * weight;
             filtered_weight += weight;
+            if (REBUILDS) {{
+                float2 of_the_picture = apart_here / pixels_drawn;
+                float near = exp(-2.29 * dot(of_the_picture, of_the_picture));
+                float small_weight = near / (1.0 + brightness(there.set.rgb + there.video.rgb) * exposure);
+                within.set += there.set * small_weight;
+                within.video += there.video * small_weight;
+                within_weight += small_weight;
+                nearest_drawn = max(nearest_drawn, near);
+            }}
         }}
     }}
     SetAndVideo current;
     current.set = filtered.set / max(filtered_weight, 1e-6);
     current.video = filtered.video / max(filtered_weight, 1e-6);
+    if (REBUILDS && kept_share <= 0.0) return finished(current);
     // Where what is drawn here was the frame before, by how it moved since: the nearest of what is
     // drawn around the pixel, so the smoothed edge of what moves goes with it.
     int2 nearest_at = pixel;
@@ -345,12 +411,12 @@ Finished main(float4 position : SV_Position) {{
     float2 motion = {FINISH_MOTION_BINDING}.Load(int3(nearest_at, 0)).xy;
     if (all(motion == {NOWHERE_IN_THE_FRAME_BEFORE})) return finished(current);
     if (length(motion) < STANDS_STILL_WITHIN) motion = 0.0;
-    float2 uv = (float2(pixel) + 0.5 - motion) / size;
+    float2 uv = REBUILDS ? position.xy / picture_size - motion / size : (float2(pixel) + 0.5 - motion) / size;
     if (any(uv < 0.0) || any(uv > 1.0)) return finished(current);
     // Video the frames before left where no card is drawn around the pixel now is clipped to
     // none, so it is not read.
-    float4 kept_video = any_video_around ? history_at({FINISH_VIDEO_HISTORY_BINDING}, uv, size) : 0.0;
-    SetAndVideo kept = taken_apart(history_at({FINISH_HISTORY_BINDING}, uv, size), kept_video);
+    float4 kept_video = any_video_around ? history_at({FINISH_VIDEO_HISTORY_BINDING}, uv, picture_size) : 0.0;
+    SetAndVideo kept = taken_apart(history_at({FINISH_HISTORY_BINDING}, uv, picture_size), kept_video);
     // The box is widened where the point barely moved, so a gap thinner than a pixel, which the
     // jitter hits in some frames and misses in others, settles instead of flickering; it is at
     // its tightest from two pixels of motion.
@@ -374,10 +440,17 @@ Finished main(float4 position : SV_Position) {{
         }}
     }}
     float widening = lerp(STILL_WIDENING, 1.0, saturate(moved / 2.0));
-    kept.set = clipped(kept.set, set_spread, widening);
+    float still_right = REBUILDS && moved == 0.0 && !any_video_around
+        ? how_well_the_history_foretold(pixel, int2(width, height)) : 0.0;
+    kept.set = lerp(clipped(kept.set, set_spread, widening), kept.set, still_right);
     if (any_video_around) kept.video = clipped(kept.video, video_spread, widening);
     // A camera card's video, live, takes none of the frames before.
     float current_share = lerp(1.0 - kept_share, 1.0, here.video.a);
+    if (REBUILDS && here.video.a <= 0.0) {{
+        current.set = within.set / max(within_weight, 1e-6);
+        current.video = within.video / max(within_weight, 1e-6);
+        current_share *= nearest_drawn;
+    }}
     float current_weight = current_share / (1.0 + brightness(current.set.rgb + current.video.rgb) * exposure);
     float kept_weight = (1.0 - current_share) / (1.0 + brightness(kept.set.rgb + kept.video.rgb) * exposure);
     float total_weight = max(current_weight + kept_weight, 1e-6);
@@ -387,6 +460,34 @@ Finished main(float4 position : SV_Position) {{
     return finished(blended);
 }}
 """
+ANTI_ALIASING_FRAGMENT_SLANG = _ANTI_ALIASING_SLANG.replace("IT_REBUILDS", "false")
+#: The same, rebuilding the picture's size from a scene drawn smaller.
+REBUILDING_FRAGMENT_SLANG = _ANTI_ALIASING_SLANG.replace("IT_REBUILDS", "true")
+
+#: Hands on the scene's nearness and motion, drawn smaller, at the picture's size: of each pixel the
+#: one it lies in, its motion in the picture's pixels.
+ENLARGING_FRAGMENT_SLANG = """
+[[vk::binding(0, 0)]] Sampler2D enlarged_nearness;
+[[vk::binding(1, 0)]] Sampler2D enlarged_motion;
+[[vk::push_constant]] ConstantBuffer<float4> picture_size;
+
+struct Enlarged {
+    float nearness : SV_Target0;
+    float2 motion : SV_Target1;
+};
+
+Enlarged main(float4 position : SV_Position) {
+    uint width, height;
+    enlarged_nearness.GetDimensions(width, height);
+    float2 size = float2(float(width), float(height));
+    int3 at = int3(min(int2(position.xy / picture_size.xy * size), int2(width, height) - 1), 0);
+    Enlarged enlarged;
+    enlarged.nearness = enlarged_nearness.Load(at).r;
+    enlarged.motion = enlarged_motion.Load(at).xy * picture_size.xy / size;
+    return enlarged;
+}
+"""
+ENLARGED_NEARNESS = "enlarged nearness"
 
 
 class PictureFinish:
@@ -416,17 +517,35 @@ class PictureFinish:
             ANTI_ALIASING_PUSH_CONSTANT_FORMAT,
             (HDR_COLOR_FORMAT, VIDEO_LIGHT_FORMAT),
         )
+        self.rebuilding_kernel = kernel(
+            "scene-render-rebuilding",
+            REBUILDING_FRAGMENT_SLANG,
+            ANTI_ALIASING_PUSH_CONSTANT_FORMAT,
+            (HDR_COLOR_FORMAT, VIDEO_LIGHT_FORMAT),
+        )
+        self.enlarging_kernel = kernel(
+            "scene-render-enlarging", ENLARGING_FRAGMENT_SLANG, "<4f", (DEPTH_TEXTURE_FORMAT, MOTION_FORMAT)
+        )
+        self.enlarged_nearness = ProgramTexture(
+            ENLARGED_NEARNESS, DEPTH_TEXTURE_FORMAT, tuple(DEPTH_DRAWN_USAGE), of_the_picture=True
+        )
+        # The picture's extent and the share of it the scene was last asked to be drawn at, and those the
+        # engine could not hold the rebuilding of.
+        self._asked: "tuple[tuple[int, int], float] | None" = None
+        self._not_rebuilt: "tuple[tuple[int, int], float] | None" = None
+        #: The share of the picture's size the scene is drawn at, each way.
+        self.drawn_share = 1.0
         self.sharpening = Sharpening(gpu)
         usage = tuple(DRAWN_AND_READ_USAGE)
-        self.history = ProgramTexture(HISTORY, HDR_COLOR_FORMAT, usage, history=True)
-        self.video_history = ProgramTexture(VIDEO_HISTORY, VIDEO_LIGHT_FORMAT, usage, history=True)
+        self.history = ProgramTexture(HISTORY, HDR_COLOR_FORMAT, usage, history=True, of_the_picture=True)
+        self.video_history = ProgramTexture(VIDEO_HISTORY, VIDEO_LIGHT_FORMAT, usage, history=True, of_the_picture=True)
         # Held by the node, not the program: one texture, read before this frame's light is
         # copied into it.
         self.light_kept = PassTargets(LIGHT_KEPT_TARGETS)
         # The view the frame before was drawn through, `None` while there is no frame before to
         # blend with, and the extent the history it drew is held at.
         self._viewed_before: Any = None
-        self._history_extent: "tuple[int, int] | None" = None
+        self._history_extent: "tuple[Any, Any] | None" = None
         self._frame = 0
         # The jitter the anti-aliasing this frame blends for, which the color pass draws with;
         # `None` while this frame is not anti-aliased.
@@ -443,6 +562,17 @@ class PictureFinish:
         self._light_kept_planned_view: Any = None
         self._refused: "set[tuple[str, tuple[int, int]]]" = set()
 
+    def extent_drawn(self, picture: "tuple[int, int]", share: float) -> "tuple[int, int]":
+        """How many pixels the scene is drawn at for a `picture`, at `share` of its size each way:
+        all of them where the engine could not hold what rebuilding it takes."""
+        self._asked = (picture, share)
+        if self._not_rebuilt != self._asked:
+            self._not_rebuilt = None
+        self.drawn_share = share if self._not_rebuilt is None else 1.0
+        if self.drawn_share >= 1.0:
+            return picture
+        return max(round(picture[0] * share), 1), max(round(picture[1] * share), 1)
+
     def color_view(self, view: Any, extent: "tuple[int, int]") -> Any:
         """The view the color pass draws through: `view` moved by the jitter of this frame's
         `anti_aliasing_passes`, unmoved where it has none."""
@@ -455,6 +585,8 @@ class PictureFinish:
         about once for the size, and the picture is drawn without it."""
         if (part, extent) not in self._refused:
             self._refused.add((part, extent))
+            if part == self.ANTI_ALIASING and self.drawn_share < 1.0:
+                self._not_rebuilt = self._asked
             log.warning(f"Scene Render draws without {part} at {extent[0]}x{extent[1]}: {reason}")
         if part == self.ANTI_ALIASING:
             self.turned_off_anti_aliasing()
@@ -467,17 +599,19 @@ class PictureFinish:
         exposure: float,
         motion: Any,
         goes_on: bool,
+        picture_extent: "tuple[int, int] | None" = None,
     ) -> "tuple[list[FramePass], FinishedLight]":
         """The anti-aliasing of the light the color pass draws into `drawn` through
         `color_view(view, …)`, sharpened, and the light and video it leaves for the passes after. The frames
         before are found by `motion`, how each pixel moved since the last one, and forgotten where
-        this frame does not go on from it, as `goes_on` says."""
-        if self._history_extent != extent:
+        this frame does not go on from it, as `goes_on` says. Where the picture is of another
+        `picture_extent` than the scene is drawn at, it is rebuilt at that."""
+        if self._history_extent != (extent, picture_extent):
             # Pictures held afresh hold nothing of the frames before.
             self._viewed_before = None
-            self._history_extent = extent
+            self._history_extent = (extent, picture_extent)
         self._goes_on = goes_on
-        self._jitter = jitter_of(self._frame)
+        self._jitter = jitter_of(self._frame, jitter_phases_of(self.drawn_share))
         kept_share = 1.0 - CURRENT_SHARE if goes_on and self._viewed_before is not None else 0.0
         constants = anti_aliasing_push_constants(kept_share, exposure, self._jitter)
         self._planned = view
@@ -485,7 +619,7 @@ class PictureFinish:
         return [
             FramePass(
                 "anti-aliasing",
-                self.anti_aliasing_kernel,
+                self.anti_aliasing_kernel if picture_extent is None else self.rebuilding_kernel,
                 {
                     "bindings": {
                         FINISH_LIGHT_BINDING: drawn[HDR_COLOR],
@@ -498,7 +632,7 @@ class PictureFinish:
                         FINISH_SURFACE_MOTION_BINDING: drawn[SURFACE_MOTION],
                     },
                     "color_targets": [light, video],
-                    "extent": ExtentOf(),
+                    "extent": ExtentOf(of_the_picture=True),
                     "vertex_count": 3,
                     "push_constants": PerFrame(constants),
                 },
@@ -506,10 +640,25 @@ class PictureFinish:
             self.sharpening.of(light, video, exposure),
         ], FinishedLight(self.sharpening.light, video, video, video_share_in_alpha=True)
 
+    def enlarging_pass(self, nearness: Any, motion: Any, handed_on: Any, picture_extent: "tuple[int, int]") -> FramePass:
+        """The pass drawing `nearness` into `self.enlarged_nearness` and `motion` into `handed_on`,
+        both of a scene drawn smaller, at `picture_extent`."""
+        return FramePass(
+            "depth and normals",
+            self.enlarging_kernel,
+            {
+                "bindings": {"enlarged_nearness": nearness, "enlarged_motion": motion},
+                "color_targets": [self.enlarged_nearness, handed_on],
+                "extent": ExtentOf(of_the_picture=True),
+                "vertex_count": 3,
+                "push_constants": struct.pack("<4f", *map(float, picture_extent), 0.0, 0.0),
+            },
+        )
+
     @property
     def anti_aliasing_textures(self) -> "tuple[ProgramTexture, ...]":
         """Every texture the anti-aliasing draws into."""
-        return self.history, self.video_history, self.sharpening.light
+        return self.history, self.video_history, self.sharpening.light, self.enlarged_nearness
 
     @property
     def anti_aliases_this_frame(self) -> bool:

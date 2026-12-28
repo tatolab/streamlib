@@ -4,7 +4,8 @@
 """Scene Render's anti-aliasing, its own shader run frame after frame on the CPU over a still
 picture: the edge of a screen many times brighter than white stays steady as the jitter moves, and
 a light that goes out is gone from the frames kept. Then over a dot moving across a still wall, which
-leaves no outline where it was; and over both as a live picture a still surface shows."""
+leaves no outline where it was; over both as a live picture a still surface shows; and over a scene
+drawn at half the picture's size, whose fine stripes it rebuilds."""
 
 from __future__ import annotations
 
@@ -15,7 +16,14 @@ from typing import Any
 
 import numpy
 import pytest
-from tatolab.scene.scene_render_finish import ANTI_ALIASING_FRAGMENT_SLANG, CURRENT_SHARE, JITTER_PHASES, jitter_of
+from tatolab.scene.scene_render_finish import (
+    ANTI_ALIASING_FRAGMENT_SLANG,
+    CURRENT_SHARE,
+    JITTER_PHASES,
+    REBUILDING_FRAGMENT_SLANG,
+    jitter_of,
+    jitter_phases_of,
+)
 
 SIDE, FRAMES, LIGHT_GOES_OUT_AT = 12, 56, 48
 #: The row the screen's edge lies in, a third of the way down it, and how bright the screen is.
@@ -27,33 +35,46 @@ DOT_RADIUS, DOT, WALL = 1.6, 0.8, 0.03
 #: moved by the jitter, over a dark wall, and the light the shader itself left the frame before.
 HARNESS = f"""
 static const int SIDE = {SIDE};
+static float2 drawn_with_jitter;
+// How many pixels wide and high the scene is drawn, which the picture may be rebuilt from.
+static const int DRAWN_SIDE = THE_DRAWN_SIDE;
+// Where in the picture a pixel drawn was drawn at.
+float2 place_of(int2 at) {{
+    return (float2(at) - drawn_with_jitter + 0.5) * (float(SIDE) / float(DRAWN_SIDE)) - 0.5;
+}}
 static float4 kept[{SIDE * SIDE}];
 static float screen_light;
-static float2 drawn_with_jitter;
 // The dot's middle this frame, and how it moved since the last; there is none where it is far away.
 static float2 dot_at;
 static float2 dot_moved;
 // Whether the screen, or the wall and the dot on it, are a live picture that changes every frame.
 static const bool SHOWS_ANEW = THE_SURFACE_SHOWS_ANEW;
-bool is_the_dot(int2 at) {{ return distance(float2(at) - drawn_with_jitter, dot_at) < {DOT_RADIUS}; }}
+// Whether stripes four of the picture's pixels apart stand in for the screen.
+static const bool SHOWS_STRIPES = IT_SHOWS_STRIPES;
+bool is_the_dot(int2 at) {{ return distance(place_of(at), dot_at) < {DOT_RADIUS}; }}
 bool is_the_screen(int2 at) {{
-    float2 point = float2(at) - drawn_with_jitter;
+    float2 point = place_of(at);
     return point.y - 0.03 * point.x < {EDGE};
 }}
 enum Drawn {{ Light, History, Nearness, Motion, SurfaceMotion, Nothing }};
 struct Picture {{
     Drawn drawn;
+    int side() {{ return drawn == Drawn.History ? SIDE : DRAWN_SIDE; }}
     float4 texel(int2 at) {{
-        at = clamp(at, int2(0, 0), int2(SIDE, SIDE) - 1);
+        at = clamp(at, int2(0, 0), int2(side(), side()) - 1);
         if (drawn == Drawn.History) return kept[at.y * SIDE + at.x];
         if (drawn == Drawn.Nearness) return float4(is_the_dot(at) ? 0.9 : 0.5, 0.0, 0.0, 0.0);
-        if (drawn == Drawn.Motion) return float4(is_the_dot(at) ? dot_moved : float2(0.0, 0.0), 0.0, 0.0);
+        if (drawn == Drawn.Motion) return float4(is_the_dot(at) ? dot_moved * float(DRAWN_SIDE) / float(SIDE) : float2(0.0, 0.0), 0.0, 0.0);
         if (drawn == Drawn.SurfaceMotion)
             return float4(0.0, 0.0, SHOWS_ANEW && (dot_at.x > -100.0 || is_the_screen(at)) ? 1.0 : 0.0, 0.0);
         if (drawn == Drawn.Nothing) return float4(0.0, 0.0, 0.0, 0.0);
         if (dot_at.x > -100.0) {{
             float seen = is_the_dot(at) ? {DOT} : {WALL};
             return float4(seen, seen, seen, 1.0);
+        }}
+        if (SHOWS_STRIPES) {{
+            float striped = 0.3 + 0.25 * sin(place_of(at).x * 1.5708);
+            return float4(striped, striped, striped, 1.0);
         }}
         float light = is_the_screen(at) ? screen_light : 0.006;
         return float4(light, light, light, 1.0);
@@ -66,7 +87,7 @@ struct Picture {{
         return lerp(lerp(texel(first), texel(first + int2(1, 0)), across.x),
                     lerp(texel(first + int2(0, 1)), texel(first + int2(1, 1)), across.x), across.y);
     }}
-    void GetDimensions(out uint width, out uint height) {{ width = uint(SIDE); height = uint(SIDE); }}
+    void GetDimensions(out uint width, out uint height) {{ width = uint(side()); height = uint(side()); }}
 }};
 """
 
@@ -129,18 +150,20 @@ int main() {{
 
 
 def anti_aliased(
-    scratch: Path, dots: "list[tuple[float, float, float, float]]", shows_anew: bool = False
+    scratch: Path, dots: "list[tuple[float, float, float, float]]", shows_anew: bool = False,
+    drawn_side: int = SIDE, stripes: bool = False,
 ) -> "numpy.ndarray":
     """Each frame's finished light as a screen shows it, 0 to 255, by frame, row and column, of a dot
     where `dots` has it, each its middle and how it moved, or of the screen where it is far away,
-    the screen or the wall a live picture that changes every frame where it `shows_anew`."""
+    the screen or the wall a live picture that changes every frame where it `shows_anew`. Drawn
+    `drawn_side` pixels wide and high, the picture is rebuilt from it."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler run the anti-aliasing on the CPU")
     source = "\n".join(
         "static Picture " + line.split("Sampler2D ")[1] if line.startswith("[[vk::binding") else line
-        for line in ANTI_ALIASING_FRAGMENT_SLANG.splitlines()
+        for line in (ANTI_ALIASING_FRAGMENT_SLANG if drawn_side == SIDE else REBUILDING_FRAGMENT_SLANG).splitlines()
     )
     for text, stood_in in (
         ("[[vk::push_constant]] ConstantBuffer<AntiAliasing> settings;", "static AntiAliasing settings;"),
@@ -150,6 +173,8 @@ def anti_aliased(
         assert text in source
         source = source.replace(text, stood_in)
     harness = HARNESS.replace("THE_SURFACE_SHOWS_ANEW", str(shows_anew).lower())
+    harness = harness.replace("THE_DRAWN_SIDE", str(drawn_side)).replace("IT_SHOWS_STRIPES", str(stripes).lower())
+    phases = jitter_phases_of(drawn_side / SIDE)
     (scratch / "anti_aliasing.slang").write_text(harness + source + EVALUATE)
     translated = subprocess.run(
         [slangc, "anti_aliasing.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "anti_aliasing.cpp"],
@@ -158,7 +183,7 @@ def anti_aliased(
     assert translated.returncode == 0, translated.stderr
     frames = ", ".join(
         "Vector<float, 4>({!r}f, {!r}f, {!r}f, {!r}f)".format(
-            0.0 if frame == 0 else 1.0 - CURRENT_SHARE, *jitter_of(frame), SCREEN if frame < LIGHT_GOES_OUT_AT else 0.006
+            0.0 if frame == 0 else 1.0 - CURRENT_SHARE, *jitter_of(frame, phases), SCREEN if frame < LIGHT_GOES_OUT_AT else 0.006
         )
         for frame in range(FRAMES)
     )
@@ -234,3 +259,41 @@ def test_what_moves_in_a_live_picture_on_a_still_surface_is_drawn_as_it_is_and_t
     settled = shown[LIGHT_GOES_OUT_AT - 2 * JITTER_PHASES : LIGHT_GOES_OUT_AT]
     changed = numpy.abs(numpy.diff(settled, axis=0)).max()
     assert changed < 15.0, f"a pixel of the edge jumps by {changed:.0f} of 255 from one frame to the next"
+
+
+NOWHERE = [(-1000.0, 0.0, 0.0, 0.0)] * FRAMES
+
+
+def test_drawn_at_half_the_size_fine_stripes_come_back_and_stand_still(tmp_path: Path):
+    def of(name: str, **drawn: Any) -> "numpy.ndarray":
+        (tmp_path / name).mkdir()
+        return anti_aliased(tmp_path / name, NOWHERE, stripes=True, **drawn)[LIGHT_GOES_OUT_AT:, 2:-2, 2:-2]
+
+    whole, rebuilt = of("whole"), of("rebuilt", drawn_side=SIDE // 2)
+    contrast = numpy.ptp(rebuilt.mean((0, 1))) / numpy.ptp(whole.mean((0, 1)))
+    assert contrast > 0.6, f"the stripes keep {contrast:.2f} of their contrast"
+    changed = numpy.abs(numpy.diff(rebuilt, axis=0)).max()
+    assert changed < 8.0, f"a pixel jumps by {changed:.0f} of 255 from one frame to the next"
+
+
+def test_drawn_at_half_the_size_a_bright_edge_stays_steady_and_a_moving_dot_leaves_no_trail(tmp_path: Path):
+    (tmp_path / "edge").mkdir()
+    shown = anti_aliased(tmp_path / "edge", NOWHERE, drawn_side=SIDE // 2)
+    settled = shown[LIGHT_GOES_OUT_AT - 2 * JITTER_PHASES : LIGHT_GOES_OUT_AT]
+    assert settled[:, 0].min() > 200.0 and settled[:, -1].max() < 30.0, "the screen, and the wall below it"
+    changed = numpy.abs(numpy.diff(settled, axis=0)).max()
+    assert changed < 25.0, f"a pixel of the edge jumps by {changed:.0f} of 255 from one frame to the next"
+
+    assert shown[LIGHT_GOES_OUT_AT + 1 :].max() < 30.0, "a light that goes out leaves nothing"
+
+    (tmp_path / "dot").mkdir()
+    middles = [(5.5 + 3.0 * numpy.sin(0.3 * frame), 5.5 + 2.0 * numpy.cos(0.45 * frame)) for frame in range(FRAMES)]
+    moved = [(0.0, 0.0), *((x - a, y - b) for (a, b), (x, y) in zip(middles, middles[1:]))]
+    dots = [tuple(map(float, (*at, *by))) for at, by in zip(middles, moved)]
+    shown = anti_aliased(tmp_path / "dot", dots, drawn_side=SIDE // 2)
+    rows, columns = numpy.mgrid[0:SIDE, 0:SIDE]
+    beside = max(
+        shown[frame][numpy.hypot(columns - across, rows - down) > DOT_RADIUS + 4.0].max()
+        for frame, (across, down) in enumerate(middles)
+    )
+    assert beside - as_shown(WALL) < 6.0, f"{beside - as_shown(WALL):.0f} of 255 brighter than the wall"

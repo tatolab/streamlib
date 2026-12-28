@@ -225,9 +225,9 @@ def test_copies_nearer_and_farther_than_the_scene_are_within_the_depths_both_vie
     room.write_text(room.read_text() + A_CAMERA_160_AWAY)
     depths: "list[tuple[float, float]]" = []
 
-    def noting_the_depths(textures: Any, view: Any, *rest: Any) -> bytes:
+    def noting_the_depths(textures: Any, view: Any, *rest: Any, **named: Any) -> bytes:
         depths.append((view[3], view[4]))
-        return push_constants(textures, view, *rest)
+        return push_constants(textures, view, *rest, **named)
 
     monkeypatch.setattr(scene_render, "push_constants", noting_the_depths)
     states.waiting.append(with_dots(str(room), tmp_path, [[0, 0, 120], [0, 0, -240]]))

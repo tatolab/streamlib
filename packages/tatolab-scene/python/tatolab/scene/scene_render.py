@@ -60,7 +60,7 @@ from .scene_render_images import IMAGE_SAMPLERS, IMAGES_BINDING, ImageKernels, d
 from .scene_render_dome_suns import DomeSuns
 from .scene_render_environment import EnvironmentKernels, EnvironmentLight
 from .scene_render_face_points import FacePoints
-from .scene_render_finish import PictureFinish
+from .scene_render_finish import DRAWN_SIZE_DESCRIPTION, PictureFinish
 from .scene_render_card_shadows import CardShadows
 from .scene_render_copies_shadows import CopiesShadows
 from .scene_render_labels import SceneLabels
@@ -200,10 +200,7 @@ def SceneRender(
     play_camera_time_samples: Input[
         Annotated[
             bool,
-            Description(
-                "Play the stage's camera through its transform's time samples, one time code "
-                "a frame drawn, first to last and again; off, it stands at its default values."
-            ),
+            Description("Play the stage's camera through its transform's time samples, one time code a frame drawn, first to last and again; off, it stands at its default values."),
             Label("Play camera time samples"),
         ]
     ] = Input(False),
@@ -243,10 +240,7 @@ def SceneRender(
     shadows: Input[
         Annotated[
             bool, FinishOff(False),
-            Description(
-                "Let the lights cast shadows, those of camera cards included; off, every light "
-                "lights through what stands in its way."
-            ),
+            Description("Let the lights cast shadows, those of camera cards included; off, every light lights through what stands in its way."),
             Label("Shadows"),
         ]
     ] = Input(True),
@@ -264,13 +258,13 @@ def SceneRender(
     anti_aliasing: Input[
         Annotated[
             bool, FinishOff(False),
-            Description(
-                "Smooth edges and thin shapes by blending each frame, drawn a fraction of a "
-                "pixel apart, into the frames before."
-            ),
+            Description("Smooth edges and thin shapes by blending each frame, drawn a fraction of a pixel apart, into the frames before."),
             Label("Anti-aliasing"),
         ]
     ] = Input(True),
+    drawn_size: Input[
+        Annotated[float, NumberRange(minimum=0.5, maximum=1.0), Description(DRAWN_SIZE_DESCRIPTION), Label("Drawn size")]
+    ] = Input(1.0),
     light_wrap: Input[
         Annotated[
             float, FinishOff(0.0),
@@ -519,7 +513,8 @@ def SceneRender(
             CARD_LIGHT: (CARD_LIGHT_FORMAT, DRAWN_AND_READ_USAGE),
             **behind_the_glass,
             NEARNESS_BEHIND_THE_GLASS: (DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE),
-        }
+        },
+        of_the_picture=(CARD_LIGHT,),
     )
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
     dome_suns = DomeSuns()
@@ -887,7 +882,8 @@ def SceneRender(
         if opened is None or drawing_textures is None:
             return False
         frame_width, frame_height = width.get(), height.get()
-        extent = (frame_width, frame_height)
+        picture_extent = (frame_width, frame_height)
+        extent = finish.extent_drawn(picture_extent, drawn_size.get() if anti_aliasing.get() else 1.0)
         gpu = ctx.gpu_limited_access
         occlusion.own_shader.take_up(gpu, ambient_occlusion_shader.get())
         materialx.matte.take_up(gpu, shadow_shader.get(), materialx.own_shadows)
@@ -913,7 +909,7 @@ def SceneRender(
             through = scene_cameras.looked_through(drawing_textures, camera.get())
             camera_world = played_camera.camera_world_for_this_frame(play_camera_time_samples.get(), opened.stage, through)
             view = drawing_textures.view(frame_width, frame_height, opened.framed, camera_world, through, instanced_copies.box)
-            constants = PerFrame(push_constants(drawing_textures, view, card_slots, held_face_points.count))
+            constants = PerFrame(push_constants(drawing_textures, view, card_slots, held_face_points.count, drawn_share=finish.drawn_share))
             draw_arguments = {
                 **drawn_this_frame,
                 "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view),
@@ -926,7 +922,7 @@ def SceneRender(
             )
             frame_before = scene_motion.bindings(*uploaded.records_before(gpu), materialx.numbers_of(pictures.materials_shown_anew()))
         frame_inputs = FrameInputs(
-            extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
+            extent, picture_extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
             card_images.landing().beside(pictures.landing()), exposure.get(), light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
             reflections.get() or bounced_light.get(), held_face_points.frames_imported(), in_view,
         )
@@ -964,6 +960,8 @@ def SceneRender(
                         ) from refusal
                     drawn_without.add(refusal.owner)
                     frame_parts.refused(refusal.owner, extent, refusal.reason)
+                    if finish.drawn_share < 1.0 and refusal.owner == PictureFinish.ANTI_ALIASING:
+                        return False  # The next frame is drawn at the picture's size.
                     continue
                 break
         if frame_refused:

@@ -14,7 +14,7 @@ from typing import Any
 
 import numpy
 import pytest
-from scene_render_frame_program_stand_in import FrameDroppedStandIn
+from scene_render_frame_program_stand_in import FrameDroppedStandIn, FrameProgramStandIn
 from scene_render_stand_ins import (
     PassListStandIn,
     ValueInput,
@@ -37,6 +37,7 @@ from tatolab.scene.scene_render_finish import (
     FINISH_VIDEO_HISTORY_BINDING,
     JITTER_PHASES,
     jitter_of,
+    jitter_phases_of,
     jittered,
 )
 from tatolab.scene.scene_render_frame_passes import (
@@ -178,6 +179,59 @@ def test_a_gpu_refusing_the_anti_aliasing_draws_the_picture_without_it_warning_o
     light, _, _ = color_kernel.draws[-1]["color_targets"]
     assert tone_map_kernel.draws[1]["bindings"][HDR_COLOR_BINDING] is light
     assert warned == ["Scene Render draws without anti-aliasing at 64x32: the GPU refused a rgba16_float texture"]
+
+
+def test_drawn_smaller_the_picture_is_rebuilt_and_the_depth_handed_on_at_the_pictures_size(tmp_path: Path):
+    drawn_size = ValueInput(0.5)
+    each_frame, ctx, states, render, depth = a_scene_render(anti_aliasing=ValueInput(True), drawn_size=drawn_size)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+
+    color = ctx.gpu_full_access.kernels[0].draws[-1]
+    assert color["extent"] == (32, 16)
+    assert {(target.width, target.height) for target in color["color_targets"]} == {(32, 16)}
+    rebuilding = kernel_labeled(ctx, "scene-render-rebuilding").draws[-1]
+    assert rebuilding["extent"] == (64, 32)
+    assert {(target.width, target.height) for target in rebuilding["color_targets"]} == {(64, 32)}
+    assert rebuilding["bindings"][FINISH_LIGHT_BINDING] is color["color_targets"][0]
+    assert not kernel_labeled(ctx, "scene-render-anti-aliasing").draws
+    enlarging = kernel_labeled(ctx, "scene-render-enlarging").draws[-1]
+    assert enlarging["extent"] == (64, 32)
+    for written in (render.writes[-1], depth.writes[-1]):
+        assert (written.width, written.height) == (64, 32)
+
+    drawn_size.value = 1.0
+    each_frame(ctx)
+    assert ctx.gpu_full_access.kernels[0].draws[-1]["extent"] == (64, 32)
+    assert kernel_labeled(ctx, "scene-render-anti-aliasing").draws
+
+
+def test_a_gpu_refusing_the_rebuilding_draws_the_scene_at_the_pictures_size(tmp_path: Path, monkeypatch: Any):
+    monkeypatch.setattr(scene_render_finish.log, "warning", lambda message, **attrs: None)
+    anti_aliasing = ValueInput(False)
+    each_frame, ctx, states, render, _ = a_scene_render(anti_aliasing=anti_aliasing, drawn_size=ValueInput(0.5))
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    assert ctx.gpu_full_access.kernels[0].draws[-1]["extent"] == (64, 32), "nothing rebuilds it"
+    anti_aliasing.value = True
+    history = scene_render_finish.HISTORY
+    hold = FrameProgramStandIn._hold
+
+    def refusing(self: Any, held: Any, extent: Any, allocated: Any) -> None:
+        if held.name == history:
+            raise self._refused("the GPU refused a rgba16_float texture", held.name)
+        hold(self, held, extent, allocated)
+
+    monkeypatch.setattr(FrameProgramStandIn, "_hold", refusing)
+    each_frame(ctx)
+    each_frame(ctx)
+    assert ctx.gpu_full_access.kernels[0].draws[-1]["extent"] == (64, 32)
+    assert (render.writes[-1].width, render.writes[-1].height) == (64, 32)
+
+
+def test_the_smaller_the_scene_is_drawn_the_more_frames_the_jitter_runs_through():
+    assert [jitter_phases_of(share) for share in (1.0, 0.7, 0.5)] == [JITTER_PHASES, 17, 4 * JITTER_PHASES]
 
 
 def test_each_finishing_pass_reports_its_time(tmp_path: Path):

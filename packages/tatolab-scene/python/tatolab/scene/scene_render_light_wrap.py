@@ -130,7 +130,7 @@ class LightWrap:
             for level in range(LIGHT_WRAP_LEVELS)
         ]
         self.steps = [
-            ProgramTexture(f"light wrap {level}", HDR_COLOR_FORMAT, tuple(DRAWN_AND_READ_USAGE), shift=level + 1)
+            ProgramTexture(f"light wrap {level}", HDR_COLOR_FORMAT, tuple(DRAWN_AND_READ_USAGE), shift=level + 1, of_the_picture=True)
             for level in range(LIGHT_WRAP_LEVELS)
         ]
         self._refused_at: "tuple[int, int] | None" = None
@@ -149,7 +149,7 @@ class LightWrap:
             arguments: "dict[str, Any]" = {
                 "bindings": first if level == 0 else {LIGHT_WRAP_ABOVE_BINDING: self.steps[level - 1]},
                 "color_targets": [target],
-                "extent": ExtentOf(level + 1),
+                "extent": ExtentOf(level + 1, of_the_picture=True),
                 "vertex_count": 3,
             }
             if level == 0:

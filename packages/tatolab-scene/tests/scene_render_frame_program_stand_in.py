@@ -38,10 +38,16 @@ class FrameDroppedStandIn(BaseException):
 class _Held:
     """What a declaration names: a transient, a temporal history or an export."""
 
-    def __init__(self, kind: str, name: str, texture_format: str, usage: "list[str]", shift: int, ring: Any = None) -> None:
+    def __init__(self, kind: str, name: str, texture_format: str, usage: "list[str]", shift: int, ring: Any = None,
+                 fixed: "tuple[int, int] | None" = None) -> None:
         self.kind, self.name, self.texture_format, self.usage, self.shift, self.ring = (
             kind, name, texture_format, list(usage), shift, ring
         )
+        #: The size it was declared at, where it does not follow the program's extent.
+        self.fixed = fixed
+
+    def size_at(self, extent: "tuple[int, int]") -> "tuple[int, int]":
+        return self.fixed or (max(extent[0] >> self.shift, 1), max(extent[1] >> self.shift, 1))
 
 
 class _View:
@@ -114,6 +120,20 @@ class DeclarationStandIn:
 
     def export_of_the_extent(self, ring: Any, shift: int = 0) -> _Held:
         return self._hold(_Held("export", ring.output_pool_key, ring.texture_format, ring.texture_usage, shift, ring))
+
+    def transient(self, name: str, width: int, height: int, texture_format: str, usage: "list[str]") -> _Held:
+        return self._hold(_Held("transient", name, texture_format, usage, 0, fixed=(width, height)))
+
+    def temporal_history(
+        self, name: str, width: int, height: int, texture_format: str, usage: "list[str]"
+    ) -> "tuple[_View, _View]":
+        held = self._hold(_Held("history", name, texture_format, usage, 0, fixed=(width, height)))
+        return _View(held, "previous"), _View(held, "current")
+
+    def export(self, ring: Any, width: int, height: int) -> _Held:
+        return self._hold(
+            _Held("export", ring.output_pool_key, ring.texture_format, ring.texture_usage, 0, ring, (width, height))
+        )
 
     def imported(
         self, name: str, kind: str, texture_format: str, usage: "list[str]", shape: "list[int] | None" = None
@@ -282,7 +302,7 @@ class FrameProgramStandIn:
         self.installed = declaration
 
     def _hold(self, held: _Held, extent: "tuple[int, int]", allocated: "list[str]") -> None:
-        width, height = (max(side >> held.shift, 1) for side in extent)
+        width, height = held.size_at(extent)
         shape = (held.kind, width, height, held.texture_format, tuple(held.usage))
         kept = self.held.get(held.name)
         if kept is not None and kept[0] == shape:
@@ -343,7 +363,7 @@ class FrameProgramStandIn:
         exported: "dict[str, Any]" = {}
         for held in declaration.held:
             if held.kind == "export":
-                width, height = (max(side >> held.shift, 1) for side in extent)
+                width, height = held.size_at(extent)
                 try:
                     exported[held.name] = self.gpu.acquire_texture_from_node_output_pool(
                         held.name, held.ring.depth, width, height, held.texture_format, held.usage
