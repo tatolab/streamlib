@@ -189,7 +189,7 @@ fn a_mesh_is_shown_in_its_box_where_it_stands_now_and_an_instanced_objects_nowhe
     )]);
 
     let moved = first
-        .with_meshes_moved(&worlds)
+        .with_prims_moved(&worlds)
         .expect("it is not instanced");
 
     let shown = |textures: &DrawingTextures| textures.grids_shown().collect::<Vec<_>>();
