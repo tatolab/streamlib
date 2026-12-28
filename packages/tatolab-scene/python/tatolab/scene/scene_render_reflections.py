@@ -16,7 +16,7 @@ between its first two steps, so the steps' bands break into grain; a second pass
 grain over the pixels around each one that lie on its surface, more widely the rougher it is,
 and the anti-aliasing averages the rest as the offsets move from frame to frame. Its share fades
 out where the ray leaves the picture, runs back towards the camera, reaches past the scene drawn
-or meets a glowing surface, which lights nothing in Scene Render and so is not reflected either;
+or meets a glowing surface a rect or disk light stands on, whose reflection is that light's;
 the surfaces take the dome's light for the rest. A first frame, with no frame before, takes
 the dome's light alone.
 """
@@ -35,6 +35,7 @@ from .scene_render_frame_passes import (
     HDR_BRIGHTEST,
     NEARNESS,
     NORMALS,
+    SURFACE_ALPHA_SLANG,
     FramePass,
     ProgramTargets,
 )
@@ -149,7 +150,6 @@ REFLECTIONS_TRACE_FRAGMENT_SLANG = f"""
 
 static const uint MOST_STEPS = {MOST_MARCH_STEPS}u;
 static const uint HALVINGS = {CLOSING_IN_HALVINGS}u;
-static const float FADING_FROM = {ROUGHNESS_FADING_FROM};
 static const float FADED_BY = {ROUGHNESS_FADED_BY};
 static const float WIDEST_BLUR = {WIDEST_BLUR_PIXELS};
 static const uint BLUR_TAPS = {BLUR_TAP_COUNT}u;
@@ -159,7 +159,7 @@ static const float RAYS_AVERAGED = {RAYS_AVERAGED};
 static const float BRIGHTEST = {HDR_BRIGHTEST!r};
 static const float GOLDEN_ANGLE = 2.39996323;
 static const float PI = 3.14159265;
-
+{SURFACE_ALPHA_SLANG}
 float depth_of(float nearness) {{
     float near = origin_x.w;
     float far = origin_y.w;
@@ -242,9 +242,9 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float2 pixel = position.xy;
     float nearness_here = {REFLECTIONS_NEARNESS_BINDING}.Load(int3(int2(pixel), 0)).r;
     float4 normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(int2(pixel), 0));
-    float roughness = normal_and_roughness.w;
-    // Nothing drawn, a glowing surface, or one too rough to reflect more than the dome.
-    if (nearness_here <= 0.0 || roughness < 0.0 || roughness >= FADED_BY) {{
+    float roughness = roughness_held(normal_and_roughness.w);
+    // Nothing drawn, or a surface too rough to reflect more than the dome.
+    if (nearness_here <= 0.0 || roughness >= FADED_BY) {{
         return float4(0.0, 0.0, 0.0, 0.0);
     }}
     float depth = depth_of(nearness_here);
@@ -326,16 +326,16 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
         return float4(0.0, 0.0, 0.0, 0.0);
     }}
     float4 hit_normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(int2(hit), 0));
-    // A glowing surface lights nothing, and the back of a surface is not what the ray meets.
-    if (hit_normal_and_roughness.w < 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    // The light standing on a glowing surface is reflected by itself.
+    if (is_lit_for(hit_normal_and_roughness.w)) return float4(0.0, 0.0, 0.0, 0.0);
+    // The back of a surface is not what the ray meets.
     if (dot(normalize(hit_normal_and_roughness.xyz), r) > 0.2) return float4(0.0, 0.0, 0.0, 0.0);
     float3 met = point_at(hit, hit_scene_depth);
     float4 met_before = clipped(before_row, met);
     if (met_before.w <= 1e-6) return float4(0.0, 0.0, 0.0, 0.0);
     float2 uv_before = met_before.xy / met_before.w * 0.5 + 0.5;
     float share = fade_at_the_edge(uv_before) * fade_at_the_edge(hit / picture_size) * facing_away
-                * (1.0 - smoothstep(0.75, 1.0, behind_at * length_followed / farthest_reflected))
-                * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
+                * (1.0 - smoothstep(0.75, 1.0, behind_at * length_followed / farthest_reflected));
     if (share <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
     // The ray's share of the lobe's cone, which widens over the ray's length as wide as GGX's
     // alpha makes it, split between the rays the pixel's reflection averages.
@@ -372,14 +372,14 @@ REFLECTIONS_SMOOTHING_FRAGMENT_SLANG = f"""
 [[vk::binding(0, 0)]] Sampler2D {REFLECTIONS_NEARNESS_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {REFLECTIONS_NORMALS_BINDING};
 [[vk::binding(2, 0)]] Sampler2D {REFLECTIONS_TRACED_BINDING};
-
+{SURFACE_ALPHA_SLANG}
 float4 main(float4 position : SV_Position) : SV_Target0 {{
     int2 pixel = int2(position.xy);
     float nearness_here = {REFLECTIONS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
     float4 normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(pixel, 0));
-    if (nearness_here <= 0.0 || normal_and_roughness.w < 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    if (nearness_here <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
     float3 n = normalize(normal_and_roughness.xyz);
-    float spread = 1.0 + 6.0 * normal_and_roughness.w;
+    float spread = 1.0 + 6.0 * roughness_held(normal_and_roughness.w);
     uint width, height;
     {REFLECTIONS_TRACED_BINDING}.GetDimensions(width, height);
     int2 size = int2(int(width), int(height));
@@ -428,6 +428,12 @@ float4 scene_reflection_reaching(float4 position, float depth) {{
     float traced_depth = 1.0 / (traced_for * (1.0 / view.near - 1.0 / view.far) + 1.0 / view.far);
     if (abs(traced_depth - depth) > 0.02 * depth + 1e-3) return float4(0.0, 0.0, 0.0, 0.0);
     return {SCENE_REFLECTIONS_BINDING}.Load(at);
+}}
+
+// How much of what was traced one of the surface's reflections shows, by its own `roughness`: a
+// smooth coat shows the scene and the rough surface below it the dome.
+float share_shown_by(float roughness) {{
+    return 1.0 - smoothstep({ROUGHNESS_FADING_FROM}, {ROUGHNESS_FADED_BY}, roughness);
 }}
 """
 
