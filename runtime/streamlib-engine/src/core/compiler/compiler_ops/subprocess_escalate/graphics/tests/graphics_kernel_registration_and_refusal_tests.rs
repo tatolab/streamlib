@@ -433,3 +433,26 @@ fn a_graphics_kernel_registration_is_tagged_with_the_op_built_on_the_kernel_buil
         crate::core::compiler::compiler_ops::subprocess_escalate::ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL
     );
 }
+
+/// A driver may take seconds to build a pipeline, and a tick that allocates
+/// enters the escalate gate, so a registration never enters it.
+#[test]
+fn a_graphics_kernel_is_registered_while_the_escalate_gate_is_held() {
+    let Some(sandbox) = make_gpu_sandbox_if_available() else {
+        println!("a_graphics_kernel_is_registered_while_the_gate_is_held: no GPU — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    super::super::super::run_frames_with_the_escalate_gate_held(&sandbox, "registration", |_| {
+        handle_escalate_op(
+            &sandbox,
+            &registry,
+            &WhatAHelperPlacedNodeReaches::default(),
+            EscalateRequest::RegisterGraphicsKernel(register_from_slang(
+                "gateless-registration",
+                INVERT_SAMPLED_INPUT_FRAGMENT_SLANG,
+            )),
+        )
+        .expect("must produce a response")
+    });
+}
