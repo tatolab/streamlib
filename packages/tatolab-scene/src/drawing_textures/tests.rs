@@ -26,7 +26,7 @@ pub(super) fn a_read_of(texture: usize, channel: TextureChannel) -> TextureRead 
 
 /// One triangle moved 2 along X, its base color read from the second of two textures, under a
 /// distant light turned to face down.
-fn a_drawing() -> SceneDrawing {
+pub(super) fn a_drawing() -> SceneDrawing {
     SceneDrawing {
         meshes: vec![DrawnMesh {
             path: "/World/Shard".to_owned(),
@@ -495,39 +495,6 @@ fn geometry_behind_the_camera_leaves_its_own_near_plane() {
         None,
     );
     assert_eq!(view.near, 0.1);
-}
-
-#[test]
-fn copies_nearer_and_farther_than_the_scene_are_drawn_whole() {
-    let mut drawing = a_drawing();
-    let camera = ViewCamera {
-        world: Mat4d::translation([2.5, 0.5, 160.0]),
-        vertical_field_of_view_degrees: 50.0,
-    };
-    drawing.camera = Some(DrawnCamera {
-        path: "/World/Camera".to_owned(),
-        world: camera.world,
-        orthographic: false,
-        focal_length: 50.0,
-        horizontal_aperture: 36.0,
-        vertical_aperture: 24.0,
-        clipping_range: [0.1, 10_000.0],
-    });
-    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
-    // Forty in front of the camera and four hundred, the scene a hundred and sixty.
-    let copies = Range3d::new([-20.0, -8.0, -240.0].into(), [20.0, 1.0, 120.0].into());
-    let views = |copies| {
-        [
-            drawing_view(&textures, 600, 400, None, None, copies),
-            editor_drawing_view(&textures, 600, 400, &camera, copies),
-        ]
-    };
-    for view in views(Some(copies)) {
-        assert!(view.near <= 40.0 && view.far >= 400.0, "{view:?}");
-    }
-    for view in views(None) {
-        assert!(view.near > 100.0 && view.far < 200.0, "{view:?}");
-    }
 }
 
 /// The distance ahead of the camera the vertex shader hands the depth pass for `point`: clip
