@@ -425,7 +425,8 @@ class SurfacesSeen:
         self._index_buffer: Any = None
         self._corners_held: "list[tuple[int, int]]" = []
         # The ranges of it the view sees, and the meshes and the view they are of.
-        self._in_view = RangesInView()
+        # The scene's own see-through ones, ordered anew for nearly every view, are drawn whatever it sees.
+        self._in_view, self._runs_in_view = RangesInView(), list[tuple[int, int]]()
         self._seen_of: "tuple[MeshesShown, Any] | None" = None
         # The draws whose corners hold whatever the eye does, then those of each place the scene's
         # see-through surfaces are laid over in, by the place.
@@ -658,11 +659,12 @@ class SurfacesSeen:
             self._values_from, self._values_of_draws = self._surfaces.values_changed, {}
         planned_anew, places = not self._corners_written, self._places.places
         if planned_anew:
-            runs = [run for draw in self._draws for run in draw.corners]
-            self._index_buffer_holding(gpu, [*runs, *(run for place in places for run in place.corners), *self._far_sides])
+            self._runs_in_view = [run for draw in self._draws for run in draw.corners]
+            self._index_buffer_holding(gpu, [*self._runs_in_view, *(run for place in places for run in place.corners), *self._far_sides])
             self._corners_written = True
         assert self._seen_of is not None
-        self._in_view.take_up(gpu, self._seen_of[0], self._corners_held, self._seen_of[1])
+        if self._draws:
+            self._in_view.take_up(gpu, self._seen_of[0], self._runs_in_view, self._seen_of[1])
         first_index = 0
         opaque: "list[FramePass]" = []
         cut_out: "list[tuple[int | None, dict[str, Any]]]" = []
@@ -691,10 +693,7 @@ class SurfacesSeen:
                 continue
             if place.used:
                 index_count = sum(count for _, count in place.corners)
-                place.counts.counts = {
-                    "first_index": first_index, "index_count": index_count,
-                    **self._in_view.which_ranges(first_index, index_count),
-                }
+                place.counts.counts = {"first_index": first_index, "index_count": index_count}
                 first_index += index_count
             laid_over[place.turn].append(self._drawn_with(gpu, self._laid_over[id(place)], taken, 0).drawn_by)
         solid = self._solid_parts_of_the_scene(taken, starts_at, first_index - starts_at)
@@ -717,13 +716,12 @@ class SurfacesSeen:
         if not self._far_sides:
             return []
         index_count = sum(count for _, count in self._far_sides)
-        in_view = self._in_view.drawn_from(first_index, index_count)
-        made_with = (taken, self._index_buffer, first_index, index_count, in_view, self._see_through)
+        made_with = (taken, self._index_buffer, first_index, index_count, self._see_through)
         if self._far_sides_drawn is None or self._far_sides_drawn[0] != made_with:
             groups = self._see_through.groups if self._see_through is not None else []
             read = {at for group in groups if shows_its_far_side(group) for at in group.images or ()}
             bindings = with_images(taken.bindings, sorted(read))
-            arguments = self._arguments(taken, bindings, (first_index, index_count), in_view, True)
+            arguments = self._arguments(taken, bindings, (first_index, index_count), None, True)
             self._far_sides_drawn = (made_with, self._surfaces.far_sides.drawn(arguments))
         return [self._far_sides_drawn[1]]
 
@@ -731,7 +729,8 @@ class SurfacesSeen:
         """The pass of `draw`: the one it had while it is drawn with the same."""
         index_count = sum(count for _, count in draw.corners)
         # A copy stands elsewhere than its object's mesh, so what the view sees of that says nothing.
-        in_view = None if draw.copies_of is not None else self._in_view.drawn_from(first_index, index_count)
+        always_drawn = draw.copies_of is not None or draw.place is not None
+        in_view = None if always_drawn else self._in_view.drawn_from(first_index, index_count)
         made_with = (
             taken, self._surfaces.kernel(gpu, draw), self._index_buffer, (first_index, index_count), in_view, self._values_from
         )
@@ -758,13 +757,12 @@ class SurfacesSeen:
         groups = self._see_through.groups if self._see_through is not None else []
         if not index_count or not any(may_be_cut_out(row) for group in groups for row in group.rows.values()):
             return None
-        in_view = self._in_view.drawn_from(first_index, index_count)
-        made_with = (taken, self._index_buffer, first_index, index_count, in_view, self._see_through)
+        made_with = (taken, self._index_buffer, first_index, index_count, self._see_through)
         if self._solid_scene is None or self._solid_scene[0] != made_with:
             images = [group.images for group in groups]
             read = None if any(each is None for each in images) else sorted({at for each in images for at in each or ()})
             bindings = with_images(taken.bindings, read)
-            arguments = self._arguments(taken, bindings, (first_index, index_count), in_view, True)
+            arguments = self._arguments(taken, bindings, (first_index, index_count), None, True)
             self._solid_scene = (made_with, arguments)
         return self._solid_scene[1]
 
