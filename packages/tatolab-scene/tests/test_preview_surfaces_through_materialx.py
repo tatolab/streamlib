@@ -520,3 +520,27 @@ def test_the_project_s_own_shadows_reach_every_surface_s_shader_which_draws_as_b
 
     assert set(passes("// the project's shadows")) == {request.built for request in own}
     assert passes(None) == before
+
+
+@pytest.mark.parametrize(
+    ("model", "not_metal", "metal"),
+    [
+        ("UsdPreviewSurface", "specular_bsdf2_out", "metalness_metal_bsdf_out"),
+        ("gltf_pbr", "reflection_bsdf_out", "metal_bsdf_out"),
+    ],
+)
+def test_a_surface_works_out_its_metal_only_where_it_is_metal(model: str, not_metal: str, metal: str):
+    source = generated_preview_surface_shader((), False, model).pixel_source
+
+    def runs_where(part: str) -> "set[str]":
+        lines = [line.strip() for line in source.split("\n") if line.endswith(f", {part});") and "<CLOSURE_TYPE_" in line]
+        assert len(lines) == 3, "once for the lights, the surroundings and what shows through"
+        return {line[: line.index(" mx_")] for line in lines}
+
+    if model == "gltf_pbr":
+        assert runs_where(metal) == {"if (metallic > 0.0)"}
+        assert runs_where(not_metal) == runs_where("diffuse_bsdf_out") == {"if (metallic < 1.0)"}
+    else:
+        assert runs_where(metal) == {"if (useSpecularWorkflow == 0)"}, "its weight is the metal's share"
+        assert runs_where(not_metal) == {"if (useSpecularWorkflow == 0 && metallic < 1.0)"}
+        assert runs_where("specular_bsdf1_out") == {"if (useSpecularWorkflow != 0)"}
