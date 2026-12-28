@@ -60,6 +60,10 @@ WHERE_THE_FRAME_BEFORE_HAD_EACH_COPY = [
 ]
 
 
+#: The lowest and the highest corner of a box.
+Box = tuple[tuple[float, ...], tuple[float, ...]]
+
+
 class CopiesOfAnObject(NamedTuple):
     """How many copies an instanced object has, and where their instances' rows start."""
 
@@ -147,6 +151,23 @@ def instance_rows(
     return numpy.concatenate(parts).tobytes(), first_rows
 
 
+def box_of_the_copies(copies: ObjectCopies, box: "Box") -> Box:
+    """The box `copies` fill together, of an object whose meshes fill `box` where it stands."""
+    values = numpy.frombuffer(copies.numbers, dtype="<f4").reshape(-1, NUMBERS_PER_COPY).astype(numpy.float64)
+    # A size below zero turns the object over.
+    corners = [values[:, 0:3] + values[:, 3:6] * numpy.asarray(corner) for corner in box]
+    lowest, highest = numpy.minimum(*corners).min(axis=0), numpy.maximum(*corners).max(axis=0)
+    return tuple(lowest.tolist()), tuple(highest.tolist())
+
+
+def box_around(boxes: "Sequence[Box]") -> "Box | None":
+    """The box around every one of `boxes`, `None` for none."""
+    if not boxes:
+        return None
+    lowest, highest = numpy.array(boxes).transpose(1, 0, 2)
+    return tuple(lowest.min(axis=0).tolist()), tuple(highest.max(axis=0).tolist())
+
+
 def as_drawn(rows: bytes) -> bytes:
     """What of the instances buffer's `rows` says what a frame draws."""
     return numpy.frombuffer(rows, dtype="<f4").reshape(-1, FLOATS_PER_ROW)[:, :FLOATS_DRAWN_PER_ROW].tobytes()
@@ -170,6 +191,13 @@ class CopiesDrawn:
         #: How many copies each drawn object has and where their rows start, by the object's place
         #: among the drawing's instanced ones, for the passes drawing its surfaces.
         self.of_each_object: "dict[int, CopiesOfAnObject]" = {}
+        #: The box every copy drawn stands in, which the scene's own bounds leave out; `None` while
+        #: none is drawn.
+        self.box: "Box | None" = None
+        # The box each object's meshes fill, of the drawing they were read from, and the box of its
+        # copies, by the copies it was found for.
+        self._object_boxes: "tuple[Any, list[Box | None]]" = (None, [])
+        self._boxes: "dict[str, tuple[ObjectCopies, Box, Box]]" = {}
         # Whether it warned of a scene with more instanced objects than it draws, once for good.
         self._warned_past_the_most = False
 
@@ -223,7 +251,25 @@ class CopiesDrawn:
             for (first_corner, corner_count, each), first in zip(laid_out, first_rows)
         ]
         self.of_each_object = {place: each.copies for place, each in zip(places, self.each_object)}
+        self._find_the_box(textures, [(place, each) for place, (*_, each) in zip(places, laid_out)])
         return changed
+
+    def _find_the_box(self, textures: Any, drawn: "list[tuple[int, ObjectCopies]]") -> None:
+        """Find the box the copies `drawn` stand in, each beside its object's place among those
+        `textures` lays out, again only for those that changed."""
+        if drawn and self._object_boxes[0] is not textures:
+            self._object_boxes = (textures, textures.instanced_boxes)
+        boxes: "dict[str, tuple[ObjectCopies, Box, Box]]" = {}
+        for place, copies in drawn:
+            of_the_object = self._object_boxes[1][place]
+            if of_the_object is None:
+                continue
+            held = self._boxes.get(copies.name)
+            if held is None or held[0] is not copies or held[1] != of_the_object:
+                held = (copies, of_the_object, box_of_the_copies(copies, of_the_object))
+            boxes[copies.name] = held
+        self._boxes = boxes
+        self.box = box_around([box for *_, box in boxes.values()])
 
     def drawn(self) -> None:
         """The copies placed last were drawn: the next frame's motion is measured from them."""
