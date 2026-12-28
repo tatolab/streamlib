@@ -78,7 +78,8 @@ fn state_whether_the_process_acquired_the_surface_checked_out(
     }
 }
 
-/// Hand a peer the claim table a `GpuPoolSlotFrame` descriptor names: a send
+/// Hand a peer the claim table a `GpuPoolSlotFrame` descriptor names, or the
+/// one covering a published frame named by its id: a send
 /// right to the table's Mach memory entry, the column the peer's process
 /// claims in, and the pool slot key leased to each row. A peer past the
 /// table's last column is refused.
@@ -87,25 +88,12 @@ fn handle_claim_table_of_gpu_pool(
     request: &serde_json::Value,
     claimant: GpuPoolClaimantProcessId,
 ) -> (serde_json::Value, Vec<OwnedMachSendRight>) {
-    let Some(pool_uuid) = request
-        .get(SURFACE_SHARE_GPU_POOL_FIELD)
-        .and_then(serde_json::Value::as_str)
-        .and_then(gpu_pool_uuid_of_its_wire_name)
-    else {
-        return (
-            serde_json::json!({"error": "missing or malformed pool"}),
-            Vec::new(),
-        );
-    };
-    let Some(table) = state
-        .check_out_leases()
-        .gpu_pool_claim_tables()
-        .table_named(&pool_uuid)
-    else {
-        return (
-            serde_json::json!({"error": "no GPU pool holds that claim table"}),
-            Vec::new(),
-        );
+    let table = match the_gpu_pool_claim_table_a_request_names(
+        state.check_out_leases().gpu_pool_claim_tables(),
+        request,
+    ) {
+        Ok(table) => table,
+        Err(refusal) => return (serde_json::json!({"error": refusal}), Vec::new()),
     };
     let claimant_column = match table.claimant_column_of(claimant) {
         Ok(column) => column,
@@ -134,7 +122,7 @@ fn handle_claim_table_of_gpu_pool(
         .collect();
     (
         serde_json::json!({
-            SURFACE_SHARE_GPU_POOL_FIELD: gpu_pool_uuid_wire_name(&pool_uuid),
+            SURFACE_SHARE_GPU_POOL_FIELD: gpu_pool_uuid_wire_name(&table.pool_uuid()),
             SURFACE_SHARE_CLAIMANT_COLUMN_FIELD: claimant_column.index(),
             SURFACE_SHARE_POOL_SLOTS_FIELD: pool_slots,
         }),

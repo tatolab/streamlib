@@ -6,9 +6,18 @@
 //! takes, and what a closed connection gives back. Only how a surface's
 //! handle crosses differs between the two.
 
-use serde_json::Value;
+use std::sync::Arc;
 
-use crate::core::context::{SurfaceCheckOutLeaseHolderId, SurfaceCheckOutLeaseRegistry};
+use serde_json::Value;
+use streamlib_surface_client::{
+    SURFACE_SHARE_GPU_POOL_FIELD, gpu_pool_uuid_of_its_wire_name,
+    split_pool_slot_and_frame_generation,
+};
+
+use crate::core::context::{
+    GpuPoolClaimTable, GpuPoolClaimTables, SurfaceCheckOutLeaseHolderId,
+    SurfaceCheckOutLeaseRegistry,
+};
 use crate::core::rhi::{PixelFormat, PixelPlanesWithinOneAllocation, TensorStorageBufferLayout};
 
 /// The `runtime_id` a request that names none is charged to. Never a real
@@ -82,6 +91,30 @@ pub(crate) enum RefusalOfACheckOutThatWaitedForItsWrites {
 /// The surface a request names, or `None` when it names none.
 pub(crate) fn requested_surface_id(request: &Value) -> Option<&str> {
     request.get("surface_id").and_then(Value::as_str)
+}
+
+/// The claim table a `claim_table_of_gpu_pool` request asks for: the one its
+/// `pool` names, or, by `surface_id`, the one covering a published frame.
+pub(crate) fn the_gpu_pool_claim_table_a_request_names(
+    gpu_pool_claim_tables: &GpuPoolClaimTables,
+    request: &Value,
+) -> std::result::Result<Arc<GpuPoolClaimTable>, &'static str> {
+    if let Some((pool_slot_key, _)) =
+        requested_surface_id(request).and_then(split_pool_slot_and_frame_generation)
+    {
+        return gpu_pool_claim_tables
+            .table_and_row_index_of_the_slot(pool_slot_key)
+            .map(|(table, _)| table)
+            .ok_or("no GPU pool's claim table covers that frame");
+    }
+    let pool_uuid = request
+        .get(SURFACE_SHARE_GPU_POOL_FIELD)
+        .and_then(Value::as_str)
+        .and_then(gpu_pool_uuid_of_its_wire_name)
+        .ok_or("missing or malformed pool")?;
+    gpu_pool_claim_tables
+        .table_named(&pool_uuid)
+        .ok_or("no GPU pool holds that claim table")
 }
 
 /// The `VkImageLayout` a request or an answer names under
