@@ -904,10 +904,9 @@ def SceneRender(
         with timed(ctx, "cards"):
             take_up_the_cards(ctx)
         with timed(ctx, "view and index buffer"):
-            placed = instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies)
-            labels.take_up(drawing_textures, opened.state.added, newest.copies)
             # The copies cast their shadows where they are now.
-            scene_shadows.copies_stale |= placed
+            scene_shadows.copies_stale |= instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies)
+            labels.take_up(drawing_textures, opened.state.added, newest.copies)
             copies_shadows.take_up(gpu, instanced_copies, scene_shadows)
             # Every draw of the scene reads its instance's row after its corners.
             drawn_this_frame["vertex_buffers"] = [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer]

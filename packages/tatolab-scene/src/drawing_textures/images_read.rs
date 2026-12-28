@@ -4,6 +4,7 @@
 //! Which images the records name, so a draw of a few materials binds only the ones it reads.
 
 use super::MOST_IMAGES;
+use super::material_records::cut_away_glass;
 use crate::scene_drawing::{MaterialInput, SceneDrawing, TextureRead};
 
 /// The images each of a drawing's materials' records names, by the material's index, and those its
