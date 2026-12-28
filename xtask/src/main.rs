@@ -8,6 +8,7 @@ use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 
 pub mod build_runtime;
+pub mod cargo_build_messages;
 pub mod check_american_spelling;
 pub mod check_boundaries;
 pub mod check_control_contract_compatibility;

@@ -15,6 +15,7 @@ use streamlib_windows_virtual_camera_contract::registration::{
     CAMERA_DLL_FILE_NAME, CAMERA_DLLS_FOLDER_IN_THE_RUNTIME_UNIT, ProgramArchitecture,
 };
 
+use crate::cargo_build_messages::targets_cargo_built;
 use crate::directories_the_build_writes::replace_with_an_empty_directory;
 
 const DIRECTSHOW_CAMERA_PACKAGE: &str = "tatolab-directshow-camera";
@@ -90,13 +91,8 @@ fn run_to_success(command: &mut std::process::Command) -> Result<String> {
 
 /// The camera's DLL among what the JSON messages of `cargo build` name.
 fn the_dll_cargo_built(cargo_build_messages: &str) -> Result<PathBuf> {
-    cargo_build_messages
-        .lines()
-        .filter_map(|message| serde_json::from_str::<serde_json::Value>(message).ok())
-        .filter(|message| message["reason"] == "compiler-artifact")
-        .filter_map(|message| message["filenames"].as_array().cloned())
-        .flatten()
-        .filter_map(|file| file.as_str().map(PathBuf::from))
+    targets_cargo_built(cargo_build_messages)
+        .flat_map(|built| built.files)
         .find(|file| {
             file.file_name()
                 .is_some_and(|file_name| file_name == CAMERA_DLL_FILE_NAME)
