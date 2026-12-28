@@ -32,6 +32,9 @@ pub struct PlacedRecord {
     pub local_bounds: Range3d,
     /// How far beyond its corners its material's heights reach, in the stage's units.
     pub heights_reach: f64,
+    /// Whether its material has heights that move it, or would were it smaller: how finely it is
+    /// divided for them goes by its size.
+    pub has_heights: bool,
     /// Whether the drawing's bounds take it in.
     pub framed: bool,
     /// Whether its world transform is its mesh prim's own, which a move of that prim sets alone:
@@ -42,6 +45,21 @@ pub struct PlacedRecord {
     pub shown: ShownWhere,
     /// Its index among the see-through meshes, for one drawn see-through.
     pub see_through: Option<usize>,
+}
+
+/// How much of its size a move may take from a mesh or give it and leave it as large.
+const AS_LARGE_WITHIN: f64 = 1e-6;
+
+/// Whether a mesh placed at `one` is as large along each of its axes as at `other`.
+fn is_as_large(one: &Mat4d, other: &Mat4d) -> bool {
+    let along = |world: &Mat4d, axis: usize| {
+        let at = |column: usize| world[(axis, column)];
+        at(0).hypot(at(1)).hypot(at(2))
+    };
+    (0..3).all(|axis| {
+        let (one, other) = (along(one, axis), along(other, axis));
+        (one - other).abs() <= AS_LARGE_WITHIN * one.max(other)
+    })
 }
 
 impl PlacedRecord {
@@ -130,7 +148,8 @@ impl DrawingTextures {
             .enumerate()
         {
             if let Some(world) = worlds.get(path) {
-                if !placed.moves_with_its_prim {
+                let is_divided_as_it_was = !placed.has_heights || is_as_large(&placed.world, world);
+                if !placed.moves_with_its_prim || !is_divided_as_it_was {
                     return None;
                 }
                 placed.world = *world;
