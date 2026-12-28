@@ -5,7 +5,7 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::core::rhi::{
-    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsDynamicState, ScissorRect,
+    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsDynamicState, IndexRange, ScissorRect,
     VertexInputState, Viewport,
 };
 use crate::core::{Error, Result};
@@ -362,14 +362,21 @@ impl VulkanGraphicsKernelInner {
                     );
                 }
                 DrawKind::DrawIndexed(d) => {
-                    self.device.cmd_draw_indexed(
-                        command_buffer,
-                        d.index_count,
-                        d.instance_count,
-                        d.first_index,
-                        d.vertex_offset,
-                        d.first_instance,
-                    );
+                    let the_calls_own = [IndexRange {
+                        first_index: d.first_index,
+                        index_count: d.index_count,
+                    }];
+                    let ranges = pending.index_ranges.as_deref().unwrap_or(&the_calls_own);
+                    for range in ranges {
+                        self.device.cmd_draw_indexed(
+                            command_buffer,
+                            range.index_count,
+                            d.instance_count,
+                            range.first_index,
+                            d.vertex_offset,
+                            d.first_instance,
+                        );
+                    }
                 }
             }
         }
@@ -432,26 +439,32 @@ impl VulkanGraphicsKernelInner {
                         count: 1,
                     });
                 }
-                (GraphicsBindingKind::SampledTexture, BindingResource::SampledImage { .. }) => {
+                (
+                    GraphicsBindingKind::SampledTexture,
+                    BindingResource::SampledImage { view, sampler },
+                ) => {
                     let idx = image_infos.len();
-                    for element in 0..spec.count {
-                        // An element left unset reads element 0's texture.
-                        let Some(BindingResource::SampledImage { view, sampler }) =
-                            pending.bindings.get(&(spec.binding, element)).or(Some(res))
-                        else {
+                    let sampled = |view: vk::ImageView, sampler: vk::Sampler| {
+                        vk::DescriptorImageInfo::builder()
+                            .sampler(sampler)
+                            .image_view(view)
+                            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+                            .build()
+                    };
+                    // An element left unset reads element 0's texture.
+                    image_infos.resize(idx + spec.count as usize, sampled(*view, *sampler));
+                    for (&(binding, element), set) in &pending.bindings {
+                        if binding != spec.binding || element >= spec.count {
+                            continue;
+                        }
+                        let BindingResource::SampledImage { view, sampler } = set else {
                             return Err(Error::GpuError(format!(
                                 "Graphics kernel '{}': element {element} of binding {} holds no \
                                  sampled texture",
                                 self.label, spec.binding
                             )));
                         };
-                        image_infos.push(
-                            vk::DescriptorImageInfo::builder()
-                                .sampler(*sampler)
-                                .image_view(*view)
-                                .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
-                                .build(),
-                        );
+                        image_infos[idx + element as usize] = sampled(*view, *sampler);
                     }
                     bindings_to_write.push(BindingToWrite {
                         binding: spec.binding,

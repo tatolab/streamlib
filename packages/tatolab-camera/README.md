@@ -9,6 +9,9 @@ no engine crate.
   the user allows it. A project the runtime re-loads on its own as it starts never
   asks, and its `CameraSource` fails to open the camera until access was answered.
   A project with no camera node never touches AVFoundation.
+- On Windows, a camera another program uses, one that is unplugged and one Windows'
+  privacy settings block are each refused by name, and the runtime opens the camera
+  again until it answers. An N edition of Windows needs the Media Feature Pack.
 - `CaptureToDownstreamLatencyProbe` logs the frame rate and the
   capture-to-read latency of the frames it receives.
 

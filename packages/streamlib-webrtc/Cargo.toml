@@ -46,9 +46,13 @@ http-body-util = "0.1.5"
 rustls = { version = "0.23.43", features = ["ring"] }
 
 # The one clock the whole runtime agrees on, read the same way the engine
-# reads it: `CLOCK_MONOTONIC` off macOS, `mach_absolute_time` from libSystem on it.
-[target.'cfg(not(target_os = "macos"))'.dependencies]
+# reads it: `CLOCK_MONOTONIC` on Linux, `QueryPerformanceCounter` on Windows, and
+# `mach_absolute_time` from libSystem on macOS.
+[target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_Performance"] }
 
 [dev-dependencies]
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "sync", "time", "macros", "net"] }

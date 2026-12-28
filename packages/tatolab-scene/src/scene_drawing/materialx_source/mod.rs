@@ -15,10 +15,16 @@ use std::path::Path;
 
 use openusd::{sdf, tf, usd};
 
-use super::{DecodedTextures, DrawnTexture, MaterialInput, TextureRead, UnreadableTexture};
+use super::{
+    DecodedTextures, DrawnTexture, MaterialInput, SurfaceHeights, TextureChannel, TextureRead,
+    UnreadableTexture,
+};
 use crate::scene_refusal::SceneRefusal;
 
 mod document;
+mod given_values;
+
+pub use given_values::{GivenMaterialXValue, attribute_giving, given_values};
 
 use document::{DocumentImageRead, DocumentRoughness, MaterialXDocument};
 
@@ -35,6 +41,51 @@ pub struct DrawnMaterialX {
     /// The roughness its surface reflects by, which the depth pass hands the reflections of the
     /// scene; `None` where the document computes it in a way the drawing doesn't follow.
     pub reflected_roughness: Option<MaterialInput<f32>>,
+    /// The height map the document's `displacement` reads; `None` where it has none, or makes its
+    /// heights in a way the drawing doesn't follow.
+    pub heights: Option<SurfaceHeights>,
+    /// Each value the stage gives an input of the document, over the document's own.
+    pub given: Vec<GivenMaterialXValue>,
+}
+
+/// The document a material's `mtlx` render context names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaterialXSource {
+    /// The `.mtlx` document, as the stage resolves it.
+    pub document: String,
+    /// The material of the document it draws, or `None` for its first.
+    pub material: Option<String>,
+}
+
+/// The document `material`'s `mtlx` render context names, or `None` where it names none.
+pub fn materialx_source_of(
+    stage: &usd::Stage,
+    material: &usd::Prim,
+) -> Result<Option<MaterialXSource>, SceneRefusal> {
+    let Some((shader_path, _)) =
+        super::drawn_materials::connection_source(&material.attribute("outputs:mtlx:surface"))
+    else {
+        return Ok(None);
+    };
+    let shader = stage.prim(shader_path).map_err(SceneRefusal::stage)?;
+    let Some(source) = shader
+        .attribute("info:mtlx:sourceAsset")
+        .get::<sdf::AssetPath>()
+        .ok()
+        .flatten()
+    else {
+        return Ok(None);
+    };
+    Ok(Some(MaterialXSource {
+        document: super::drawn_materials::resolved_asset_path(&source),
+        material: shader
+            .attribute("info:mtlx:sourceAsset:subIdentifier")
+            .get::<tf::Token>()
+            .ok()
+            .flatten()
+            .filter(|name| !name.as_str().is_empty())
+            .map(|name| name.as_str().to_owned()),
+    }))
 }
 
 /// One image a MaterialX document reads.
@@ -62,33 +113,23 @@ pub fn drawn_materialx(
         return Ok(None);
     };
     let material = stage.prim(path).map_err(SceneRefusal::stage)?;
-    let Some((shader_path, _)) =
-        super::drawn_materials::connection_source(&material.attribute("outputs:mtlx:surface"))
+    let Some(MaterialXSource {
+        document,
+        material: material_name,
+    }) = materialx_source_of(stage, &material)?
     else {
         return Ok(None);
     };
-    let shader = stage.prim(shader_path).map_err(SceneRefusal::stage)?;
-    let Some(source) = shader
-        .attribute("info:mtlx:sourceAsset")
-        .get::<sdf::AssetPath>()
-        .ok()
-        .flatten()
-    else {
-        return Ok(None);
-    };
-    let document = super::drawn_materials::resolved_asset_path(&source);
-    let material_name = shader
-        .attribute("info:mtlx:sourceAsset:subIdentifier")
-        .get::<tf::Token>()
-        .ok()
-        .flatten()
-        .filter(|name| !name.as_str().is_empty())
-        .map(|name| name.as_str().to_owned());
+    let given = given_values(&material)?;
     let mut images = Vec::new();
     let mut reflected_roughness = None;
+    let mut heights = None;
     let document_path = Path::new(&document);
     match MaterialXDocument::read(document_path) {
-        Ok(read) => {
+        Ok(mut read) => {
+            for value in &given {
+                read.give(value);
+            }
             let folder = document_path.parent().unwrap_or(Path::new(""));
             for file in read.image_files() {
                 let resolved = folder.join(&file).to_string_lossy().into_owned();
@@ -107,6 +148,19 @@ pub fn drawn_materialx(
                 Some(DocumentRoughness::Image(image)) => roughness_read(&image, &images, textures),
                 None => None,
             };
+            heights = read.heights(material_name.as_deref()).and_then(|heights| {
+                Some(SurfaceHeights {
+                    texture: images
+                        .iter()
+                        .find(|image| image.file == heights.file)?
+                        .texture,
+                    channel: TextureChannel::R,
+                    scale: heights.scale,
+                    bias: 0.0,
+                    tiling: heights.tiling,
+                    offset: heights.offset,
+                })
+            });
         }
         Err(reason) => super::drawn_materials::note_unreadable(
             unreadable_textures,
@@ -119,6 +173,8 @@ pub fn drawn_materialx(
         material: material_name,
         images,
         reflected_roughness,
+        heights,
+        given,
     }))
 }
 

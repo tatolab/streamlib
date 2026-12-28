@@ -75,7 +75,7 @@ fn offer_the_browser_host_when_the_runtime_unit_carries_it(
 /// carries beside this executable, which codes every node's frames on one
 /// device per GPU and direction; a unit built without it offers none, so a
 /// codec node's lease of it is refused.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn offer_the_video_codec_host_when_the_runtime_unit_carries_it(
     engine: &Runner,
     tatolab_state_directory: &TatolabStateDirectory,
@@ -89,7 +89,7 @@ fn offer_the_video_codec_host_when_the_runtime_unit_carries_it(
         ) {
             Ok(executable) => executable,
             Err(missing) => {
-                tracing::info!("{missing}, so no video codec node can code on Linux");
+                tracing::info!("{missing}, so no video codec node can code");
                 return;
             }
         };
@@ -221,7 +221,7 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
         &lend_directory,
         tatolab_state_directory,
     );
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     offer_the_video_codec_host_when_the_runtime_unit_carries_it(&engine, tatolab_state_directory);
     streamlib_media_builtins::register_media_builtin_node_types();
     #[cfg(feature = "machine-directories-under-a-test-root")]

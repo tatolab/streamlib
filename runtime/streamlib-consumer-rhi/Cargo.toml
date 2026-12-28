@@ -34,7 +34,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 
 # The owned-device tier's allocator: a codec module's sessions, reference
 # pictures and bitstream buffers on the device it owns.
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 vulkanalia-vma.workspace = true
 
 # The IOSurface a macOS helper imports; its pages map as host memory. The

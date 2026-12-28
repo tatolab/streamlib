@@ -62,10 +62,11 @@ pub(crate) use gpu_kernels::DESCRIPTOR_SETS_OF_ONE_GRAPHICS_KERNEL;
 pub(crate) use gpu_kernels::{
     DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH, HelperProcessGraphicsDraw,
     HelperProcessGraphicsDrawIndices, HelperProcessGraphicsKernelRegistration,
-    HelperProcessRayTracingKernelRegistration, HelperProcessUniformBufferFill,
-    PassesWithTheirResourcesNumbered, ResourcesNumbered, copy_pass_wire_entry,
-    dispatch_pass_wire_entry, draw_pass_wire_entry, graphics_kernel_registration_op,
-    mip_chain_fill_pass_wire_entry, passes_with_their_resources_numbered,
+    HelperProcessIndexRanges, HelperProcessRayTracingKernelRegistration,
+    HelperProcessUniformBufferFill, PassesWithTheirResourcesNumbered, ResourcesNumbered,
+    copy_pass_wire_entry, dispatch_pass_wire_entry, draw_pass_wire_entry,
+    graphics_kernel_registration_op, mip_chain_fill_pass_wire_entry,
+    passes_with_their_resources_numbered,
 };
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -80,6 +81,8 @@ pub(crate) use linux_and_windows::{
     HelperForeignSurfaceUnregisterDebt, OpaqueFdAllocationExportDescription,
     foreign_dma_buf_plane_layout,
 };
+#[cfg(target_os = "windows")]
+pub(crate) use linux_and_windows::{ForeignD3D11Texture, ForeignVulkanBufferBehindAnOpaqueHandle};
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use linux_and_windows::{
     HelperPixelBufferPoolSlotImport, HelperPoolSlotImport,
@@ -254,7 +257,7 @@ pub(crate) struct HelperProcessGpuExchangeClient {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pool_slots_holding_a_staged_edit:
         Arc<crate::python_gpu_surface_pixel_exchange::PoolSlotsHoldingAStagedEdit>,
-    /// Each foreign DMA-BUF this helper adopted, with whether a
+    /// Each foreign surface this helper adopted, with whether a
     /// `convert_surface_into` named it as its source — the parent then holds
     /// what it resolved until the adoption's release says to drop it. Every
     /// other source is a surface whose own release already tells the parent.

@@ -128,6 +128,12 @@ class CardLanding:
     enabled: "dict[str, bool]"
     imported: "dict[ProgramImport, str]"
 
+    def beside(self, other: "CardLanding") -> "CardLanding":
+        """This landing and `other`'s copies after it, in one."""
+        return CardLanding(
+            self.copies + other.copies, {**self.enabled, **other.enabled}, {**self.imported, **other.imported}
+        )
+
 
 @dataclass
 class _Landings:

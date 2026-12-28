@@ -26,9 +26,9 @@ dependencies = [
     "tatolab-sdk>=0.68.82",  # x-release-version
     "mediapipe>=0.10.14,!=1.0.1",
     "numpy>=2.1",
-    "onnx>=1.18; sys_platform == 'linux' and platform_machine == 'x86_64'",
-    "onnxscript>=0.5; sys_platform == 'linux' and platform_machine == 'x86_64'",
-    "tensorrt>=11.5; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "onnx>=1.18; (sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')",
+    "onnxscript>=0.5; (sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')",
+    "tensorrt>=11.5; (sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')",
     "tflite>=2.18",
     "torch>=2.10",
     "torchvision>=0.25",
@@ -43,8 +43,10 @@ FaceLandmarks = "tatolab.ai.face_landmarks:FaceLandmarks"
 OpticalFlow = "tatolab.ai.optical_flow:OpticalFlow"
 SegmentBodyParts = "tatolab.ai.segment_body_parts:SegmentBodyParts"
 
+# What the Marketplace files this module under, and the platforms a release publishes it for.
 [tool.tatolab.catalog]
 category = "Effects"
+platforms = ["linux-x86_64", "macos-arm64", "windows-x86_64"]
 
 [project.urls]
 Homepage = "https://tatolab.com"

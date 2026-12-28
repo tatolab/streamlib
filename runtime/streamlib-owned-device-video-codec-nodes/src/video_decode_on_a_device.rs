@@ -9,7 +9,6 @@
 //! node may still be reading.
 
 use std::collections::HashSet;
-use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
 use streamlib_consumer_rhi::{ConsumerRhiError, OwnedVulkanVideoCodecDevice};
@@ -17,8 +16,8 @@ use streamlib_video_bitstream::annex_b_access_unit::{
     ParameterSetsFromAnnexBAccessUnit, parameter_sets_of_annex_b_access_unit,
 };
 use streamlib_vulkan_video::{
-    DecodedPictureDelivery, SimpleDecodedFrame, SimpleDecoder, SimpleDecoderConfig,
-    VulkanVideoCodecDevice,
+    DecodedPictureDelivery, OwnedDecodedPictureMemoryHandle, SimpleDecodedFrame, SimpleDecoder,
+    SimpleDecoderConfig, VulkanVideoCodecDevice,
 };
 
 use crate::VideoCodecNodeIdentity;
@@ -44,10 +43,10 @@ pub(crate) fn why_the_decode_device_was_refused(
 }
 
 /// One access unit's decode as the session sends it: its pictures, and the
-/// DMA-BUF of each picture buffer sent with them, in the pictures' order.
+/// handle of each picture buffer sent with them, in the pictures' order.
 pub struct VideoAccessUnitDecodedToSend {
     pub decoded: VideoAccessUnitDecoded,
-    pub picture_buffer_dma_bufs: Vec<Arc<OwnedFd>>,
+    pub picture_buffer_handles: Vec<Arc<OwnedDecodedPictureMemoryHandle>>,
 }
 
 /// One node's decode session on the host's shared decode device.
@@ -61,7 +60,7 @@ pub struct VideoDecodeOnADevice {
     /// The pictures the last reply named, whose buffers the decoder writes
     /// no picture into while they are held.
     pictures_held_for_the_node: Vec<SimpleDecodedFrame>,
-    /// The picture buffers whose DMA-BUF this session already sent.
+    /// The picture buffers whose handle this session already sent.
     picture_buffers_sent: HashSet<(u64, usize)>,
 }
 
@@ -73,7 +72,8 @@ impl VideoDecodeOnADevice {
         device: Arc<OwnedVulkanVideoCodecDevice>,
     ) -> Result<Self, VideoCodecRefusal> {
         let node_type_name = node.node_type_name;
-        let (max_width, max_height) = settings.decoded_picture_buffer_extent_cap(node_type_name);
+        let (max_width, max_height) =
+            settings.decoded_picture_buffer_extent_allocated_up_front(node_type_name);
         let codec_device: Arc<dyn VulkanVideoCodecDevice> = device.clone();
         let decoder = SimpleDecoder::new(
             codec_device,
@@ -81,7 +81,7 @@ impl VideoDecodeOnADevice {
                 codec: node.vulkan_video_codec(),
                 max_width,
                 max_height,
-                decoded_picture_delivery: DecodedPictureDelivery::TwoPlane420InAnExportedDmaBuf,
+                decoded_picture_delivery: DecodedPictureDelivery::TwoPlane420InExportedMemory,
                 ..SimpleDecoderConfig::default()
             },
         )
@@ -163,7 +163,7 @@ impl VideoDecodeOnADevice {
         }
     }
 
-    /// The reply naming `pictures`, with the DMA-BUF of each buffer this
+    /// The reply naming `pictures`, with the handle of each buffer this
     /// session has not been sent yet, recorded as sent only once the reply
     /// is whole. A new generation of buffers forgets what was sent of the
     /// old.
@@ -173,16 +173,18 @@ impl VideoDecodeOnADevice {
     ) -> Result<VideoAccessUnitDecodedToSend, String> {
         let node_type_name = self.node.node_type_name;
         let mut decoded = VideoAccessUnitDecoded::default();
-        let mut picture_buffer_dma_bufs = Vec::new();
+        let mut picture_buffer_handles = Vec::new();
         let mut picture_buffers_newly_sent = Vec::new();
         for picture in pictures {
-            let exported = picture.exported_dma_buf.as_ref().ok_or_else(|| {
+            let exported = picture.exported_memory.as_ref().ok_or_else(|| {
                 format!("{node_type_name}: the decoder handed back a picture in no exported buffer")
             })?;
             let picture_buffer = DecodedPictureBufferInTheHost {
                 generation: exported.ring_generation,
                 slot_index: exported.ring_slot_index,
                 allocation_byte_size: exported.allocation_byte_size,
+                #[cfg(target_os = "windows")]
+                memory_type_index: exported.memory_type_index,
             };
             let picture_buffer_key = (picture_buffer.generation, picture_buffer.slot_index);
             let picture_buffer_is_sent_with_it =
@@ -190,7 +192,7 @@ impl VideoDecodeOnADevice {
                     && !picture_buffers_newly_sent.contains(&picture_buffer_key);
             if picture_buffer_is_sent_with_it {
                 picture_buffers_newly_sent.push(picture_buffer_key);
-                picture_buffer_dma_bufs.push(Arc::clone(&exported.dma_buf_fd));
+                picture_buffer_handles.push(Arc::clone(&exported.memory_handle));
             }
             decoded.pictures.push(VideoPictureDecodedInTheHost {
                 picture_buffer,
@@ -203,11 +205,11 @@ impl VideoDecodeOnADevice {
                 color_vui: picture.decoded_picture_color_vui,
             });
         }
-        if picture_buffer_dma_bufs.len() > MOST_PICTURE_BUFFERS_A_DECODE_SENDS {
+        if picture_buffer_handles.len() > MOST_PICTURE_BUFFERS_A_DECODE_SENDS {
             return Err(format!(
                 "{node_type_name}: one decode handed out {} new picture buffers, more than the \
                  {MOST_PICTURE_BUFFERS_A_DECODE_SENDS} a reply carries",
-                picture_buffer_dma_bufs.len()
+                picture_buffer_handles.len()
             ));
         }
         if let Some(&(latest_generation, _)) = picture_buffers_newly_sent.last() {
@@ -217,7 +219,7 @@ impl VideoDecodeOnADevice {
         self.picture_buffers_sent.extend(picture_buffers_newly_sent);
         Ok(VideoAccessUnitDecodedToSend {
             decoded,
-            picture_buffer_dma_bufs,
+            picture_buffer_handles,
         })
     }
 }

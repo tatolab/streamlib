@@ -152,26 +152,16 @@ impl ControlOperationDispatcher {
                     let projects_held = crate::comp_graph_transaction_executor::ProjectsTheRuntimeHolds::listed_in(&listings);
                     let named = streamlib_project_repository::GraphEditComp::parse(loaded_project.clone());
                     let (loaded_project, comp_and_its_level) =
-                        match projects_held.the_comp_or_the_comp_named(&named) {
-                            Ok((_, project_id, Some(comp))) => (project_id, Some((comp, vec![comp]))),
-                            Ok(_) => (loaded_project, None),
-                            Err(_) => match named {
-                                streamlib_project_repository::GraphEditComp::CompAsset(comp) => {
-                                    match projects_held
-                                        .the_open_project_placing_the_comp_inside_another(comp)
-                                    {
-                                        Some((_, project_id, level)) => {
-                                            (project_id, Some((comp, level)))
-                                        }
-                                        None => (loaded_project, None),
-                                    }
-                                }
-                                streamlib_project_repository::GraphEditComp::ProjectId(_) => {
-                                    (loaded_project, None)
-                                }
-                            },
+                        match projects_held.the_comp_or_project_named(&named) {
+                            Ok(found) => {
+                                let comp = found.comp();
+                                (found.project_id, comp.map(|comp| (comp, found.placements)))
+                            }
+                            Err(refusal) if refusal.names_more_than_one_comp() => {
+                                return Err(refusal.of_the_call("graph"));
+                            }
+                            Err(_) => (loaded_project, None),
                         };
-                    drop(projects_held);
                     let loaded_projects = operations_on_the_loaded_projects
                         .the_projects_to_read_or_edit(std::slice::from_ref(&loaded_project))
                         .map_err(|refusal| {

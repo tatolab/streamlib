@@ -758,7 +758,7 @@ export type ProjectActionStepOnTheWire = "making_the_venv" | "reading_the_graph_
  */
 export interface GraphRequest {
   /**
-   * The comp whose own level to export, by the asset UUID `list_comps` answers, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name.
+   * The comp whose own level to export, by the asset UUID `list_comps` answers, or as `<project id>/<comp UUID>` when two open copies of a project hold it, or an open project's whole graph, by the project id `list_open_projects` reports, each comp it places with its nodes. Omit it for every open project's graph under the machine's name.
    */
   comp?: string | null;
 }
@@ -1521,6 +1521,16 @@ export interface NodeContentsRowOnTheWire {
    * node's input that drives it; empty where a wire drives none.
    */
   wired?: { [key: string]: WiredPropertyOnTheWire };
+  /**
+   * What a client shows each of its properties as, by name; empty where the node describes
+   * none, and a property it leaves out is shown by its value alone.
+   */
+  described?: { [key: string]: PropertyDescriptionOnTheWire };
+  /**
+   * The path of another row whose properties a client shows with this one's, such as the
+   * material an object of a scene is drawn with.
+   */
+  also_shows?: string | null;
 }
 
 /**
@@ -1537,6 +1547,41 @@ export interface WiredPropertyOnTheWire {
    */
   element: number;
 }
+
+/**
+ * What a client shows a property of a node's contents row as.
+ */
+export interface PropertyDescriptionOnTheWire {
+  /**
+   * What a person reads it as, such as `Specular Roughness`.
+   */
+  label: string;
+  /**
+   * What kind of value it takes.
+   */
+  kind: PropertyKindOnTheWire;
+  /**
+   * What it is shown among, such as `Specular`; absent where it belongs to no group.
+   */
+  group?: string | null;
+  /**
+   * The value it has until one is set, in the shape its value takes.
+   */
+  default?: unknown;
+  /**
+   * The least a control for it goes to, for each of its numbers.
+   */
+  minimum?: number | null;
+  /**
+   * The most a control for it goes to, for each of its numbers.
+   */
+  maximum?: number | null;
+}
+
+/**
+ * What kind of value a property of a node's contents row takes.
+ */
+export type PropertyKindOnTheWire = "number" | "integer" | "toggle" | "color" | "vector" | "image";
 
 /**
  * One piece of work a node does in the background, as the node last reported it.
@@ -1847,7 +1892,7 @@ export interface TransactRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -1861,7 +1906,7 @@ export interface TransactRequest {
  */
 export type CompGraphAction = ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1887,7 +1932,7 @@ export type CompGraphAction = ({
   operation: "add_node";
 }) | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1901,7 +1946,7 @@ export type CompGraphAction = ({
   operation: "remove_node";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1919,7 +1964,7 @@ export type CompGraphAction = ({
   operation: "connect";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1937,7 +1982,7 @@ export type CompGraphAction = ({
   operation: "disconnect";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1955,7 +2000,7 @@ export type CompGraphAction = ({
   operation: "rename_node";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1973,7 +2018,7 @@ export type CompGraphAction = ({
   operation: "set_studio_fields";
 } | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -1995,7 +2040,7 @@ export type CompGraphAction = ({
   operation: "import_graph_generator";
 }) | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2021,7 +2066,7 @@ export type CompGraphAction = ({
   operation: "add_group";
 }) | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2047,7 +2092,7 @@ export type CompGraphAction = ({
   operation: "set_group_fields";
 }) | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2073,7 +2118,7 @@ export type CompGraphAction = ({
   operation: "use_dependency_comp";
 }) | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2095,7 +2140,7 @@ export type CompGraphAction = ({
   operation: "collapse_selection_into_subgraph";
 }) | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2109,7 +2154,7 @@ export type CompGraphAction = ({
   operation: "unlock_subgraph";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2131,7 +2176,7 @@ export type CompGraphAction = ({
   operation: "add_note";
 } | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2157,7 +2202,7 @@ export type CompGraphAction = ({
   operation: "set_note_fields";
 }) | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2171,7 +2216,7 @@ export type CompGraphAction = ({
   operation: "remove_note";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2185,7 +2230,7 @@ export type CompGraphAction = ({
   operation: "remove_group";
 } | ({
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2211,7 +2256,7 @@ export type CompGraphAction = ({
   operation: "set_node_input_value";
 }) | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2229,7 +2274,7 @@ export type CompGraphAction = ({
   operation: "edit_node_contents";
 } | {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2301,15 +2346,33 @@ export interface ProjectTransactionAuthorArgument {
    */
   kind: ProjectTransactionAuthorKindArgument;
   /**
-   * The author's name as history shows it.
+   * The author's name as history shows it. Omit it for the name the client gave itself.
    */
-  name: string;
+  name?: string | null;
+  /**
+   * What the person asked for, when the change is one of several made for it. Every change naming the same `id` is held as one pending change, whichever operation made it: `list_pending_changes` answers what they come to, and a person accepts it, undoes it in one step, or puts single values back.
+   */
+  request?: ProjectTransactionRequestArgument | null;
 }
 
 /**
  * Who a change is by, as a caller names it.
  */
 export type ProjectTransactionAuthorKindArgument = "person" | "agent";
+
+/**
+ * The request a change is made for, as a caller names it.
+ */
+export interface ProjectTransactionRequestArgument {
+  /**
+   * An id the caller mints once per request, such as a UUID, and sends with every change it makes for it.
+   */
+  id: string;
+  /**
+   * The request, in the person's own words.
+   */
+  text: string;
+}
 
 /**
  * The result of a graph tool: the transaction it applied, committed or live.
@@ -2540,7 +2603,7 @@ export interface GraphTransactionSavedValueRetyped {
  */
 export interface AddNodeRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2564,7 +2627,7 @@ export interface AddNodeRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -2578,7 +2641,7 @@ export interface AddNodeRequest {
  */
 export interface OneLinkGraphEditRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2598,7 +2661,7 @@ export interface OneLinkGraphEditRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -2612,7 +2675,7 @@ export interface OneLinkGraphEditRequest {
  */
 export interface CheckLinkRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2697,7 +2760,7 @@ export interface ConvertNodeToInsertOnTheWire {
  */
 export interface CheckLinkCandidatesRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2820,7 +2883,7 @@ export interface LinkCandidateNotChecked {
  */
 export interface ImportGraphGeneratorRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2836,7 +2899,7 @@ export interface ImportGraphGeneratorRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -2850,7 +2913,7 @@ export interface ImportGraphGeneratorRequest {
  */
 export interface OneNodeGraphEditRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2866,7 +2929,7 @@ export interface OneNodeGraphEditRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -2880,7 +2943,7 @@ export interface OneNodeGraphEditRequest {
  */
 export interface SetNodeInputValueRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2908,7 +2971,7 @@ export interface SetNodeInputValueRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -2922,7 +2985,7 @@ export interface SetNodeInputValueRequest {
  */
 export interface RenameNodeRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2942,7 +3005,7 @@ export interface RenameNodeRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -2956,7 +3019,7 @@ export interface RenameNodeRequest {
  */
 export interface SetStudioFieldsRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -2976,7 +3039,7 @@ export interface SetStudioFieldsRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -2990,7 +3053,7 @@ export interface SetStudioFieldsRequest {
  */
 export interface AddGroupRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3018,7 +3081,7 @@ export interface AddGroupRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -3032,7 +3095,7 @@ export interface AddGroupRequest {
  */
 export interface SetGroupFieldsRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3060,7 +3123,7 @@ export interface SetGroupFieldsRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -3074,7 +3137,7 @@ export interface SetGroupFieldsRequest {
  */
 export interface CollapseSelectionIntoSubgraphRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3094,7 +3157,7 @@ export interface CollapseSelectionIntoSubgraphRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -3108,7 +3171,7 @@ export interface CollapseSelectionIntoSubgraphRequest {
  */
 export interface UnlockSubgraphRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3124,7 +3187,7 @@ export interface UnlockSubgraphRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -3138,7 +3201,7 @@ export interface UnlockSubgraphRequest {
  */
 export interface AddNoteRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3158,7 +3221,7 @@ export interface AddNoteRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -3172,7 +3235,7 @@ export interface AddNoteRequest {
  */
 export interface SetNoteFieldsRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3196,7 +3259,7 @@ export interface SetNoteFieldsRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -3210,7 +3273,7 @@ export interface SetNoteFieldsRequest {
  */
 export interface RemoveNoteRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3222,7 +3285,7 @@ export interface RemoveNoteRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -3236,7 +3299,7 @@ export interface RemoveNoteRequest {
  */
 export interface RemoveGroupRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -3252,7 +3315,7 @@ export interface RemoveGroupRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -3503,7 +3566,7 @@ export interface RenameProjectRequest {
    */
   name: string;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -3560,7 +3623,7 @@ export interface SetProjectDescriptionRequest {
    */
   description?: string | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -3582,7 +3645,7 @@ export interface SetProjectCoverRequest {
    */
   cover?: string | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -3604,7 +3667,7 @@ export interface SetProjectOcioRequest {
    */
   ocio?: string | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -3713,7 +3776,7 @@ export interface DuplicateProjectRequest {
    */
   into: string;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
 }
@@ -4092,6 +4155,20 @@ export interface ProjectTransactionsResourceContents {
 export type ProjectChangeFeedEntryOnTheWire = ProjectTransactionOnTheWire | RefusedProjectActionOnTheWire | AssetMediaFactsReadOnTheWire;
 
 /**
+ * What a person asked an author for, as each transaction made for it names it.
+ */
+export interface ProjectTransactionRequestOnTheWire {
+  /**
+   * The id the author minted for the request, which names the change its edits make.
+   */
+  id: string;
+  /**
+   * The request, in the person's own words.
+   */
+  text: string;
+}
+
+/**
  * One transaction a project's change feed holds.
  */
 export interface ProjectTransactionOnTheWire {
@@ -4120,7 +4197,12 @@ export interface ProjectTransactionOnTheWire {
    */
   author_name: string;
   /**
-   * What it changed, in order, each tagged by its `operation`.
+   * The request its author made it for, when it named one: every transaction naming one `id`
+   * is held as one pending change.
+   */
+  request?: ProjectTransactionRequestOnTheWire | null;
+  /**
+   * What it changed, in order, each tagged by its `operation`; empty for an acceptance.
    */
   operations: Array<unknown>;
   /**
@@ -4136,6 +4218,14 @@ export interface ProjectTransactionOnTheWire {
    */
   redoes?: string | null;
   /**
+   * Each transaction this one undoes at once, oldest first, when it undoes a whole change.
+   */
+  takes_back?: Array<string>;
+  /**
+   * The id of the request whose change this one accepts, when it is an acceptance.
+   */
+  accepts_change?: string | null;
+  /**
    * The key the caller sent it under, when it sent one.
    */
   idempotency_key?: string | null;
@@ -4147,7 +4237,7 @@ export interface ProjectTransactionOnTheWire {
   /**
    * Where an edit or a redo stands with its author's undo and redo now: `applied`,
    * `undone_redoable` or `undone_not_redoable`, the same for an edit and every redo of it;
-   * absent for an undo.
+   * absent for an undo and an acceptance.
    */
   undo_state?: string | null;
   /**
@@ -4313,7 +4403,7 @@ export interface ImportAssetRequest {
    */
   import_settings?: { [key: string]: unknown } | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -4392,7 +4482,7 @@ export interface RelocateAssetRequest {
    */
   to_path: string;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -4414,7 +4504,7 @@ export interface DeleteAssetRequest {
    */
   asset: string;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -4440,7 +4530,7 @@ export interface SetAssetSettingsRequest {
    */
   import_settings: { [key: string]: unknown };
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -4466,7 +4556,7 @@ export interface ReplaceAssetRequest {
    */
   source: string;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -4492,7 +4582,7 @@ export interface CreateCompRequest {
    */
   display_name: string;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -4514,7 +4604,7 @@ export interface DeleteCompRequest {
    */
   comp: string;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -4540,7 +4630,7 @@ export interface SetCompDisplayNameRequest {
    */
   display_name: string;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -4566,7 +4656,7 @@ export interface AddDependencyRequest {
    */
   folder?: string | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -4636,7 +4726,7 @@ export interface UpdateDependencyRequest {
    */
   overwrite_edited_files?: boolean | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -4735,7 +4825,7 @@ export interface RemoveDependencyRequest {
    */
   project: string;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -4749,7 +4839,7 @@ export interface RemoveDependencyRequest {
  */
 export interface UseDependencyCompRequest {
   /**
-   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. A string in UUID form names a comp, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
+   * The comp the edit is to, by its UUID: the `asset` its comp document holds, which `list_comps` answers for each comp of a project. The open project's root, which places each of its top-level comps, is named by the project id `list_open_projects` answers. Two open copies of one project hold comps of the same UUIDs: a comp of one of them is named `<project id>/<comp UUID>`, and its UUID alone is refused, naming both. A string in UUID form names a comp, one ending in a slash and a UUID a comp of that project, and any other a project id. A name that matches no comp the runtime holds is refused with `comp_not_found`, naming the ones it holds.
    */
   comp: string;
   /**
@@ -4765,7 +4855,7 @@ export interface UseDependencyCompRequest {
    */
   name?: string | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -4866,7 +4956,7 @@ export interface CreateNodeFileRequest {
    */
   starting_point?: NewNodeFileStartingPoint | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -4919,7 +5009,7 @@ export interface CreateNodeUiElementRequest {
    */
   script: string;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -5009,7 +5099,7 @@ export interface WriteProjectFileRequest {
    */
   expected_sha256?: string | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -5854,7 +5944,7 @@ export interface SetNodeTypeGroupRequest {
    */
   group?: string | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -6199,7 +6289,7 @@ export interface ImportProjectRequest {
    */
   project_directory: string;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
 }
@@ -6615,7 +6705,7 @@ export interface RefreshFragmentsRequest {
    */
   mode?: GraphEditMode | null;
   /**
-   * Who the change is by, as history records it and undo follows it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
   /**
@@ -6640,6 +6730,252 @@ export interface UndoOrRedoRequest {
    * A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept.
    */
   idempotency_key?: string | null;
+}
+
+/**
+ * The changes of a project neither accepted nor undone, as `list_pending_changes` answers them.
+ */
+export interface ListPendingChangesToolResult {
+  /**
+   * Each pending change, by its first edit, oldest first.
+   */
+  changes: Array<PendingChangeOnTheWire>;
+}
+
+/**
+ * Every edit made for one request, as one change: what it comes to, with an edit a later one
+ * of the same change took back left out.
+ */
+export interface PendingChangeOnTheWire {
+  /**
+   * The id of the request, which names the change to `accept_change`, `undo_change`,
+   * `put_back_change_values` and `duplicate_project_before_change`.
+   */
+  change: string;
+  /**
+   * The request, in the words its first edit carried.
+   */
+  request_text: string;
+  /**
+   * `person`, `agent` or `runtime`: who made its first edit.
+   */
+  author_kind: string;
+  /**
+   * The name of who made its first edit, as history shows it.
+   */
+  author_name: string;
+  /**
+   * The UUID of each transaction it holds, oldest first.
+   */
+  transactions: Array<string>;
+  /**
+   * Each node it added.
+   */
+  nodes_added: Array<PendingChangeNodeOnTheWire>;
+  /**
+   * Each node it removed.
+   */
+  nodes_removed: Array<PendingChangeNodeOnTheWire>;
+  /**
+   * Each link it made, the links its new nodes came with among them.
+   */
+  links_added: Array<PendingChangeLinkOnTheWire>;
+  /**
+   * Each link it took out, the links of the nodes it removed among them.
+   */
+  links_removed: Array<PendingChangeLinkOnTheWire>;
+  /**
+   * Each input value it changed on a node that was there before it and still is.
+   */
+  values_changed: Array<PendingChangeValueOnTheWire>;
+  /**
+   * Everything else it did, in order, as history records it, each tagged by its `operation`:
+   * a renamed node, a canvas note, an imported asset, a written file.
+   */
+  other_operations: Array<unknown>;
+}
+
+/**
+ * One node a pending change added or removed.
+ */
+export interface PendingChangeNodeOnTheWire {
+  /**
+   * The UUID of the comp asset whose graph the node is in.
+   */
+  comp: string;
+  /**
+   * The node's UUID.
+   */
+  node: string;
+  /**
+   * The node's name.
+   */
+  name: string;
+  /**
+   * The import path of the node's type.
+   */
+  type: string;
+}
+
+/**
+ * One link a pending change made or took out.
+ */
+export interface PendingChangeLinkOnTheWire {
+  /**
+   * The UUID of the comp asset whose graph the link is in.
+   */
+  comp: string;
+  /**
+   * The UUID of the node it carries from.
+   */
+  source_node: string;
+  /**
+   * The output port it carries from.
+   */
+  source_port: string;
+  /**
+   * The member of that output it carries alone, when it carries one.
+   */
+  source_member?: string | null;
+  /**
+   * The UUID of the node it carries into.
+   */
+  target_node: string;
+  /**
+   * The input port it carries into.
+   */
+  target_port: string;
+  /**
+   * The member of that input it carries alone, when it carries one.
+   */
+  target_member?: string | null;
+}
+
+/**
+ * One input value a pending change changed.
+ */
+export interface PendingChangeValueOnTheWire {
+  /**
+   * The UUID of the comp asset whose graph the node is in.
+   */
+  comp: string;
+  /**
+   * The node's UUID.
+   */
+  node: string;
+  /**
+   * The input the value is on.
+   */
+  input: string;
+  /**
+   * The member of a bundle input the value is of; absent for the whole input.
+   */
+  member?: string | null;
+  /**
+   * The value before the change; `null` where the input held none and read its default.
+   */
+  old_value?: unknown;
+  /**
+   * The value the change left; `null` where it took the value off.
+   */
+  new_value?: unknown;
+  /**
+   * The value the input holds now: `old_value` once it is put back, another when a later
+   * edit set it.
+   */
+  value_now?: unknown;
+}
+
+/**
+ * The params of `accept_change` and `undo_change`.
+ */
+export interface AcceptOrUndoChangeRequest {
+  /**
+   * The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents.
+   */
+  project_directory: string;
+  /**
+   * The pending change, by the id of its request, as `list_pending_changes` answers it.
+   */
+  change: string;
+  /**
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
+   */
+  author?: ProjectTransactionAuthorArgument | null;
+  /**
+   * A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept.
+   */
+  idempotency_key?: string | null;
+}
+
+/**
+ * `put_back_change_values`' params.
+ */
+export interface PutBackChangeValuesRequest {
+  /**
+   * The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents.
+   */
+  project_directory: string;
+  /**
+   * The pending change, by the id of its request, as `list_pending_changes` answers it.
+   */
+  change: string;
+  /**
+   * The values to put back, each as `list_pending_changes` names it under the change's `values_changed`.
+   */
+  values: Array<ChangeValueArgument>;
+  /**
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
+   */
+  author?: ProjectTransactionAuthorArgument | null;
+  /**
+   * A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept.
+   */
+  idempotency_key?: string | null;
+}
+
+/**
+ * One value of a pending change.
+ */
+export interface ChangeValueArgument {
+  /**
+   * The UUID of the comp asset whose graph the node is in.
+   */
+  comp: string;
+  /**
+   * The node's UUID.
+   */
+  node: string;
+  /**
+   * The input the value is on.
+   */
+  input: string;
+  /**
+   * The member of a bundle input the value is of, where the change names one.
+   */
+  member?: string | null;
+}
+
+/**
+ * `duplicate_project_before_change`'s params.
+ */
+export interface DuplicateProjectBeforeChangeRequest {
+  /**
+   * The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents.
+   */
+  project_directory: string;
+  /**
+   * The pending change, by the id of its request, as `list_pending_changes` answers it.
+   */
+  change: string;
+  /**
+   * Where the duplicate goes, by absolute path: a folder that does not exist yet, outside the project.
+   */
+  into: string;
+  /**
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
+   */
+  author?: ProjectTransactionAuthorArgument | null;
 }
 
 /**
@@ -7130,6 +7466,8 @@ export interface ControlContractComponents {
   GraphVariableOnTheWire: GraphVariableOnTheWire;
   NodeContentsRowOnTheWire: NodeContentsRowOnTheWire;
   WiredPropertyOnTheWire: WiredPropertyOnTheWire;
+  PropertyDescriptionOnTheWire: PropertyDescriptionOnTheWire;
+  PropertyKindOnTheWire: PropertyKindOnTheWire;
   NodeBackgroundWorkOnTheWire: NodeBackgroundWorkOnTheWire;
   NodeBackgroundWorkStateOnTheWire: NodeBackgroundWorkStateOnTheWire;
   GraphFragmentOnTheWire: GraphFragmentOnTheWire;
@@ -7150,6 +7488,7 @@ export interface ControlContractComponents {
   GraphEditMode: GraphEditMode;
   ProjectTransactionAuthorArgument: ProjectTransactionAuthorArgument;
   ProjectTransactionAuthorKindArgument: ProjectTransactionAuthorKindArgument;
+  ProjectTransactionRequestArgument: ProjectTransactionRequestArgument;
   GraphTransactionToolResult: GraphTransactionToolResult;
   GraphTransactionAddedNode: GraphTransactionAddedNode;
   GraphTransactionNodeInsertedBecause: GraphTransactionNodeInsertedBecause;
@@ -7227,6 +7566,7 @@ export interface ControlContractComponents {
   ProjectCompOnTheWire: ProjectCompOnTheWire;
   ProjectTransactionsResourceContents: ProjectTransactionsResourceContents;
   ProjectChangeFeedEntryOnTheWire: ProjectChangeFeedEntryOnTheWire;
+  ProjectTransactionRequestOnTheWire: ProjectTransactionRequestOnTheWire;
   ProjectTransactionOnTheWire: ProjectTransactionOnTheWire;
   RefusedProjectActionOnTheWire: RefusedProjectActionOnTheWire;
   AssetMediaFactsReadOnTheWire: AssetMediaFactsReadOnTheWire;
@@ -7345,6 +7685,15 @@ export interface ControlContractComponents {
   ListSamplesToolResultSample: ListSamplesToolResultSample;
   RefreshFragmentsRequest: RefreshFragmentsRequest;
   UndoOrRedoRequest: UndoOrRedoRequest;
+  ListPendingChangesToolResult: ListPendingChangesToolResult;
+  PendingChangeOnTheWire: PendingChangeOnTheWire;
+  PendingChangeNodeOnTheWire: PendingChangeNodeOnTheWire;
+  PendingChangeLinkOnTheWire: PendingChangeLinkOnTheWire;
+  PendingChangeValueOnTheWire: PendingChangeValueOnTheWire;
+  AcceptOrUndoChangeRequest: AcceptOrUndoChangeRequest;
+  PutBackChangeValuesRequest: PutBackChangeValuesRequest;
+  ChangeValueArgument: ChangeValueArgument;
+  DuplicateProjectBeforeChangeRequest: DuplicateProjectBeforeChangeRequest;
   ProjectChangedNotificationParams: ProjectChangedNotificationParams;
   ProjectChangeKindOnTheWire: ProjectChangeKindOnTheWire;
   NodeTypeOfOneProjectSource: NodeTypeOfOneProjectSource;
@@ -8321,6 +8670,61 @@ export interface ControlOperations {
     params: UndoOrRedoRequest;
     result: ProjectTransactionOnTheWire;
   };
+  /**
+   * Answer each change of a project that is neither accepted nor undone, as what its edits come to together.
+   *
+   * Answer each pending change of the project: every edit whose `author` named one `request`, held as one change until `accept_change` accepts it or `undo_change` undoes it. Each says the request's words, its transactions, the nodes and links it added or removed, each input value it changed with its value before, after and now, and everything else it did as history records it. What one of its edits did and a later one took back is left out. An undone edit is not part of it, and is again once redone.
+   *
+   * Since contract version 7, stable.
+   */
+  list_pending_changes: {
+    params: OneProjectByItsDirectoryRequest;
+    result: ListPendingChangesToolResult;
+  };
+  /**
+   * Accept a pending change of a project: its edits stay, and it is pending no more.
+   *
+   * Accept the pending change `change`: nothing it did is touched, and `list_pending_changes` answers it no more. It is recorded on the project's history as a transaction with no operations, `accepts_change` naming the request. Each edit can still be undone by its own author's `undo`. An edit made for the same request afterwards is pending anew. An agent leaves this to the person who asked.
+   *
+   * Since contract version 7, stable.
+   */
+  accept_change: {
+    params: AcceptOrUndoChangeRequest;
+    result: ProjectTransactionOnTheWire;
+  };
+  /**
+   * Undo every edit of a pending change of a project at once, as one new transaction.
+   *
+   * Undo the whole pending change `change` at once, whoever made its edits, as one transaction by `author`: the inverse of each edit, the latest first, applied to the running comps and to the project, whole or not at all. That author's `undo` brings the whole change back. Refused when an edit of it no longer comes undone: a node it added was removed since, or a file it wrote was edited since. Answers the transaction applied, with `takes_back` naming each it undid.
+   *
+   * Since contract version 7, stable.
+   */
+  undo_change: {
+    params: AcceptOrUndoChangeRequest;
+    result: ProjectTransactionOnTheWire;
+  };
+  /**
+   * Put single input values of a pending change back to what they were before it, as one transaction.
+   *
+   * Set each input value `values` names back to what it held before the pending change `change`, as one transaction by `author`; the rest of the change stays, and stays pending. `list_pending_changes` then answers the value's `value_now` as its `old_value`. Refused for a value the change did not change, and when every value named is back already.
+   *
+   * Since contract version 7, stable.
+   */
+  put_back_change_values: {
+    params: PutBackChangeValuesRequest;
+    result: ProjectTransactionOnTheWire;
+  };
+  /**
+   * Duplicate a project as it was before a pending change, to run it beside the project for a before and an after.
+   *
+   * Duplicate the project into `into`, as `duplicate_project` does, with the pending change `change` undone in the duplicate, named `<name> before` and each comp of it under a UUID of its own, which `list_comps` answers, so an edit naming a comp reaches one of the two. The project itself is left as it is. `open_project` runs the duplicate, and `open_viewer` on both shows the picture before and after the change side by side; `close_project` and `delete_project` take it away again. Edits made outside the change are in both. Refused, nothing left at `into`, where the change cannot be undone.
+   *
+   * Since contract version 7, stable.
+   */
+  duplicate_project_before_change: {
+    params: DuplicateProjectBeforeChangeRequest;
+    result: DuplicateProjectToolResult;
+  };
 }
 
 /** Every notification the runtime sends a subscribed connection, by method name: the params it carries. */
@@ -8367,7 +8771,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 9;
+export declare const CONTROL_CONTRACT_REVISION: 12;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

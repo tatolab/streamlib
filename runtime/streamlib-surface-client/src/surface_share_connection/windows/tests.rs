@@ -98,7 +98,7 @@ fn a_value_that_names_no_handle_to_share_is_refused_by_name_and_the_next_request
         stream
             .write_all(&message_bytes(
                 b"{}",
-                &[HandleValueOnTheWire(i64::cast_unsigned(value))],
+                &[HandleValueInTheClient::from_bits(i64::cast_unsigned(value))],
             ))
             .unwrap();
         let refusal = read_a_message(&mut stream, 0).unwrap().expect("a refusal");

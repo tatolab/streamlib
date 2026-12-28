@@ -270,11 +270,15 @@ fn an_edit_that_removes_the_cause_of_a_refused_start_starts_the_project() {
     );
     // Past the timed starts at one and three seconds, each refused again; the next is due at
     // seven.
-    std::thread::sleep(Duration::from_millis(3_500).saturating_sub(refused_at.elapsed()));
-    assert!(
-        held.is_held_from_its_document(),
-        "the cause stays, so the project does"
-    );
+    std::thread::sleep(Duration::from_millis(4_500).saturating_sub(refused_at.elapsed()));
+    {
+        // A start holds this while it runs, and the project is not held from its document meanwhile.
+        let _no_start_is_under_way = runner.project_actions.one_project_action_at_a_time.lock();
+        assert!(
+            held.is_held_from_its_document(),
+            "the cause stays, so the project does"
+        );
+    }
     assert!(
         the_record_of(state_directory.path(), &camera).starts_again_by_itself(),
         "it still waits to start"

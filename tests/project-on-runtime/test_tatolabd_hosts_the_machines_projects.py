@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import queue
-import signal
 import subprocess
 import threading
 import time
@@ -42,6 +41,12 @@ from local_api_client import (
     LocalApiClient,
     LocalApiRefusedTheRequest,
     call_operation_tool_call,
+)
+from platform_the_suite_runs_on import (
+    RUNS_ON_WINDOWS,
+    EXIT_STATUS_OF_A_PROCESS_KILLED_AT_ONCE,
+    kill_process_at_once,
+    options_that_start_a_process_in_a_group_of_its_own,
 )
 from runtime_process_under_test import ENGINE_GRACEFUL_STOP_LOG_LINE
 from runtime_unit_under_test import RuntimeUnitUnderTest
@@ -87,9 +92,12 @@ def project_stopped_log_line(project_id: str) -> str:
 
 def crash_tatolabd(tatolabd: TatolabdUnderTest) -> None:
     """SIGKILL `tatolabd` alone, as a crash ends it: no teardown, its socket file left behind."""
-    tatolabd.send_signal(signal.SIGKILL)
-    assert tatolabd.await_exit(timeout=TATOLABD_EXIT_TIMEOUT_SECONDS) == -signal.SIGKILL
-    assert tatolabd.local_api_socket_path.exists(), "a crash leaves the socket file behind"
+    tatolabd.kill_at_once()
+    assert tatolabd.await_exit(timeout=TATOLABD_EXIT_TIMEOUT_SECONDS) == EXIT_STATUS_OF_A_PROCESS_KILLED_AT_ONCE
+    # A named pipe ends with the process that served it.
+    assert tatolabd.local_api_socket_path.exists() is not RUNS_ON_WINDOWS, (
+        "a crash leaves the socket file behind"
+    )
 
 
 def first_rendering_of_the_project_once_tatolabd_serves(
@@ -152,7 +160,7 @@ class McpJsonRpcClientOverTheVerb:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=environment,
-            start_new_session=True,
+            **options_that_start_a_process_in_a_group_of_its_own(),
         )
         self._messages_from_the_runtime: "queue.Queue[dict[str, Any] | None]" = queue.Queue()
         self._standard_error_lines: "list[bytes]" = []
@@ -239,7 +247,7 @@ class McpJsonRpcClientOverTheVerb:
 
     def kill(self) -> int:
         """SIGKILL the verb, as a host's crash ends it; return its exit status."""
-        self.process.send_signal(signal.SIGKILL)
+        kill_process_at_once(self.process.pid)
         return self.process.wait(timeout=MCP_VERB_EXIT_TIMEOUT_SECONDS)
 
     def end_however_it_stands(self) -> None:
@@ -498,7 +506,7 @@ def test_an_agent_does_all_of_it_over_tatolab_mcp(
         "state": "running",
     }, "the run replaces the recorded comp under its id"
     local_api.await_every_node_running(project=bravo_project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)
-    assert crashing_agent.kill() == -signal.SIGKILL
+    assert crashing_agent.kill() == EXIT_STATUS_OF_A_PROCESS_KILLED_AT_ONCE
     local_api.await_every_node_running(project=bravo_project_id, timeout=PROJECT_RUNNING_TIMEOUT_SECONDS)
     assert listed_projects_by_id(local_api) == {
         alpha_project_id: alpha_running,

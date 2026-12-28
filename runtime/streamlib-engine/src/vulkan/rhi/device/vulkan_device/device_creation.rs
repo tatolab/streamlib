@@ -334,10 +334,6 @@ impl HostVulkanDevice {
         let supports_semaphore_export = false;
 
         #[cfg(target_os = "linux")]
-        let has_acquire_unmodified = external_handle_extensions.has_acquire_unmodified;
-        #[cfg(not(target_os = "linux"))]
-        let has_acquire_unmodified = false;
-        #[cfg(target_os = "linux")]
         let has_external_memory_host = external_handle_extensions.has_external_memory_host;
 
         // Snapshot the RT pipeline properties (SBT alignment + handle
@@ -688,13 +684,12 @@ impl HostVulkanDevice {
         };
 
         tracing::info!(
-            "Vulkan device initialized: {} (queue family {}, {} memory types, external_memory={}, cross_device_dma_buf_probe={}, acquire_unmodified={}, ray_tracing={}, vma=enabled, dma_buf_pools={})",
+            "Vulkan device initialized: {} (queue family {}, {} memory types, external_memory={}, cross_device_dma_buf_probe={}, ray_tracing={}, vma=enabled, dma_buf_pools={})",
             device_name,
             queue_family_index,
             memory_properties.memory_type_count,
             supports_external_memory,
             supports_cross_device_dma_buf_probe,
-            has_acquire_unmodified,
             has_ray_tracing_pipeline,
             {
                 #[cfg(target_os = "linux")]
@@ -734,7 +729,6 @@ impl HostVulkanDevice {
             supports_dma_buf_memory_import,
             supports_semaphore_export,
             supports_cross_device_dma_buf_probe,
-            has_acquire_unmodified,
             has_external_memory_host,
             min_imported_host_pointer_alignment,
             has_ray_tracing_pipeline,
@@ -763,7 +757,7 @@ impl HostVulkanDevice {
             #[cfg(target_os = "windows")]
             physical_device_luid,
             #[cfg(target_os = "windows")]
-            d3d11_device_allocating_shared_textures: parking_lot::Mutex::new(None),
+            d3d11_device_shared_textures_are_reached_through: parking_lot::Mutex::new(None),
             min_storage_buffer_offset_alignment,
             #[cfg(target_os = "linux")]
             drm_modifier_table,

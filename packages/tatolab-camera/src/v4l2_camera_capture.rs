@@ -25,8 +25,7 @@ use v4l::video::Capture;
 use crate::camera_capture_settings::CameraCaptureSettings;
 use crate::camera_frame_publication::{
     CAMERA_LOG_TARGET, CAMERA_SOURCE, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
-    CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal, CaptureLoopReportingWindow,
-    FRAMES_BETWEEN_REPORTS,
+    CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal, FramesReportedToTheLog,
 };
 use crate::camera_image_frame::image_frame_payload_descriptor_of_a_converted_frame;
 use crate::capture_timestamp::{monotonic_now_ns, resolve_capture_timestamp};
@@ -253,9 +252,7 @@ impl Drop for V4l2ZeroCopyCameraCapture {
 impl ZeroCopyCaptureLoop {
     fn run_until_stopped(self) {
         let conversion_color = self.format.conversion_color();
-        let mut reporting_window = CaptureLoopReportingWindow::default();
-        let mut frames_published_in_total = 0u64;
-        let mut first_refusal_logged = false;
+        let mut frames_reported = FramesReportedToTheLog::default();
         while !self.stop_requested.load(Ordering::Acquire) && !self.module_host.stop_requested() {
             match self.wait_for_a_filled_buffer() {
                 Ok(true) => {}
@@ -298,41 +295,8 @@ impl ZeroCopyCaptureLoop {
                 break;
             }
             match published {
-                Ok(()) => {
-                    reporting_window.frames_published += 1;
-                    frames_published_in_total += 1;
-                    reporting_window
-                        .capture_to_publish_ns
-                        .push(monotonic_now_ns() - timestamp_ns);
-                    if frames_published_in_total == 1 {
-                        self.module_host.log(
-                            ModuleHostLogLevel::Info,
-                            CAMERA_LOG_TARGET,
-                            &format!("first frame published (timestamp {timestamp:?})"),
-                        );
-                    }
-                }
-                Err(refusal) => {
-                    reporting_window.frames_dropped += 1;
-                    if !first_refusal_logged {
-                        first_refusal_logged = true;
-                        self.module_host.log(
-                            ModuleHostLogLevel::Warn,
-                            CAMERA_LOG_TARGET,
-                            &format!("dropping a frame: {refusal}"),
-                        );
-                    }
-                }
-            }
-            if reporting_window.frames_published + reporting_window.frames_dropped
-                >= FRAMES_BETWEEN_REPORTS
-            {
-                self.module_host.log(
-                    ModuleHostLogLevel::Info,
-                    CAMERA_LOG_TARGET,
-                    &reporting_window.summary(),
-                );
-                reporting_window = CaptureLoopReportingWindow::default();
+                Ok(()) => frames_reported.count_a_published_frame(&self.module_host, timestamp),
+                Err(refusal) => frames_reported.count_a_refused_frame(&self.module_host, &refusal),
             }
         }
         if let Err(stream_off_failure) = stream_off(&self.device) {

@@ -1,15 +1,16 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""`CameraSource`: a camera whose every frame reaches the GPU with no CPU copy.
+"""`CameraSource`: a camera whose every frame is a picture on the GPU.
 
 The node's body lends the `video` output to this wheel's Rust once, and its one
 computed value is the open camera: the Rust opens it and adopts each capture
 buffer once through the module host table — a V4L2 driver buffer exported as a
 DMA-BUF on Linux, an AVFoundation IOSurface on macOS — and per frame converts
-it on the GPU into a texture from the node's output pool and publishes an Image
-frame in its slot. Python runs only when an input changes, never at frame
-cadence.
+it on the GPU into a texture from the node's output pool, with no CPU copy, and
+publishes an Image frame in its slot. On Windows, Media Foundation decodes each
+frame into ordinary memory, which is uploaded into that texture. Python runs
+only when an input changes, never at frame cadence.
 """
 
 from __future__ import annotations
@@ -40,12 +41,14 @@ CONVERTED_FRAME_TEXTURE_FORMAT = "rgba8_unorm"
 
 if sys.platform == "darwin":
     _CameraCapture = _camera_native.AvFoundationZeroCopyCameraCapture
+elif sys.platform == "win32":
+    _CameraCapture = _camera_native.MediaFoundationCameraCapture
 else:
     _CameraCapture = _camera_native.V4l2ZeroCopyCameraCapture
 
 
 def _log_the_camera_opened(capture: "_CameraCapture") -> None:
-    if sys.platform == "darwin":
+    if sys.platform != "linux":
         log.info(
             f"CameraSource: {capture.device_name} ({capture.device_id}) opened in "
             f"{capture.fourcc} {capture.width}x{capture.height} at "
@@ -64,8 +67,9 @@ def _log_the_camera_opened(capture: "_CameraCapture") -> None:
 
 @node.meta(
     description=(
-        "Captures a camera — V4L2 on Linux, AVFoundation on macOS — and converts each frame "
-        "on the GPU, with no CPU copy. On macOS a project someone opens asks for camera access "
+        "Captures a camera — V4L2 on Linux, AVFoundation on macOS, Media Foundation on Windows — "
+        "and publishes each frame as an RGBA picture on the GPU, with no CPU copy on Linux and "
+        "macOS. On macOS a project someone opens asks for camera access "
         "without waiting, and frames begin once the user allows it; a project the runtime opens "
         "again on its own as it starts never asks, and its camera fails to open until access has "
         "been answered."
@@ -80,8 +84,9 @@ def CameraSource(
             PinControl("video_capture_device"),
             Description(
                 "A camera as the runtime's `list_video_capture_devices` lists it: a V4L2 node "
-                "such as `/dev/video0` on Linux, an AVFoundation camera's unique ID on macOS. "
-                "Unset or empty: the first camera found, on macOS the built-in one first."
+                "such as `/dev/video0` on Linux, an AVFoundation camera's unique ID on macOS, a "
+                "camera's symbolic link on Windows. Unset or empty: the first camera found, on "
+                "macOS the built-in one first."
             ),
         ]
     ] = Input(None),

@@ -72,7 +72,7 @@ impl GpuContext {
 
     /// Have every tensor a helper acquires later carry no completion
     /// timeline, as on a device that exports none.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
     pub(crate) fn have_tensors_acquired_carry_no_completion_timeline(&self) {
         self.tensors_acquired_carry_no_completion_timeline
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -80,7 +80,7 @@ impl GpuContext {
 
     /// Whether a test had every tensor a helper acquires carry no completion
     /// timeline.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
     pub(crate) fn tensors_acquired_carry_no_completion_timeline_under_test(&self) -> bool {
         self.tensors_acquired_carry_no_completion_timeline
             .load(std::sync::atomic::Ordering::SeqCst)

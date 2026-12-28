@@ -142,18 +142,6 @@ pub struct HostVulkanDevice {
     /// without perturbing per-handle-type accounting for other export
     /// handle types — notably OPAQUE_FD. False on NVIDIA Linux per #638.
     supports_cross_device_dma_buf_probe: bool,
-    /// Whether `VK_EXT_external_memory_acquire_unmodified` was enabled
-    /// at device creation. Lets the host's acquire barrier chain
-    /// `VkExternalMemoryAcquireUnmodifiedEXT` so producer-side content
-    /// survives the QFOT acquire (#633). When unavailable, the QFOT
-    /// helpers fall back to bridging UNDEFINED → target —
-    /// structurally permanent on NVIDIA Linux (extension not on
-    /// NVIDIA's roadmap as of 2026-05-03; Mesa is the eventual
-    /// landing point). `VK_QUEUE_FAMILY_EXTERNAL` (the queue family
-    /// index used for QFOT src/dst) is core Vulkan 1.1 and is always
-    /// available; this acquire-side extension is the only meaningful
-    /// gate.
-    has_acquire_unmodified: bool,
     /// Whether `VK_EXT_external_memory_host` was enabled at device
     /// creation. Gates the host-pointer import tier of
     /// [`crate::vulkan::rhi::HostMappingReadByGpu`]: a caller-owned mapping becomes a
@@ -228,10 +216,10 @@ pub struct HostVulkanDevice {
     /// until Windows restarts; `None` for a device Direct3D does not know.
     #[cfg(target_os = "windows")]
     physical_device_luid: Option<[u8; 8]>,
-    /// The Direct3D 11 device that allocates the textures a window in another program opens, made
-    /// on the first one. It allocates and does nothing else.
+    /// The Direct3D 11 device that makes the textures a window in another program opens and opens
+    /// those another program shares, made on the first one. It draws nothing.
     #[cfg(target_os = "windows")]
-    d3d11_device_allocating_shared_textures:
+    d3d11_device_shared_textures_are_reached_through:
         parking_lot::Mutex<Option<windows::Win32::Graphics::Direct3D11::ID3D11Device>>,
     /// `VkPhysicalDeviceLimits::minStorageBufferOffsetAlignment`: every
     /// storage-buffer descriptor's offset must be a multiple of it.
@@ -545,10 +533,6 @@ impl VulkanRhiDevice for HostVulkanDevice {
     ) -> streamlib_consumer_rhi::Result<()> {
         unsafe { HostVulkanDevice::submit_to_queue(self, queue, submits, fence) }
             .map_err(|e| streamlib_consumer_rhi::ConsumerRhiError::Gpu(e.to_string()))
-    }
-
-    fn supports_qfot_acquire_unmodified(&self) -> bool {
-        HostVulkanDevice::supports_qfot_acquire_unmodified(self)
     }
 
     fn release_to_foreign(

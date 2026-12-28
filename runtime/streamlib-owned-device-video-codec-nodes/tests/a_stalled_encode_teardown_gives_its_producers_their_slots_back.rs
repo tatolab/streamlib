@@ -5,37 +5,43 @@
 //! producers' slots stay checked out for as long as the GPU may read them, and
 //! come back once it is done, each texture's layout published first.
 
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "windows"))]
 
 #[path = "support/engine_texture_published_in_a_layout.rs"]
 mod engine_texture_published_in_a_layout;
+#[path = "support/pixel_buffer_published_by_its_producer.rs"]
+mod pixel_buffer_published_by_its_producer;
 #[path = "../../streamlib-engine/tests/support/rig_only_capability_skip.rs"]
 mod rig_only_capability_skip;
+#[path = "support/surface_share_service_path.rs"]
+mod surface_share_service_path;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use streamlib::sdk::context::SurfaceStore;
 use streamlib::sdk::engine::host_rhi::{
-    HostVulkanBuffer, HostVulkanDevice, HostVulkanTexture, HostVulkanTimelineSemaphore,
+    HostVulkanDevice, HostVulkanTexture, HostVulkanTimelineSemaphore,
 };
 use streamlib::sdk::engine::linux_and_windows_surface_share::{
     SurfaceShareService, SurfaceShareState,
 };
 use streamlib::sdk::engine::{HostSurfaceStoreExt as _, HostTextureExt as _};
-use streamlib::sdk::rhi::{PixelBuffer, PixelFormat, Texture, TextureDescriptor, TextureUsages};
+use streamlib::sdk::rhi::{Texture, TextureDescriptor, TextureUsages};
 use streamlib_consumer_rhi::{
     H273ColorVui, OwnedVulkanVideoCodecDevice, TextureFormat, VulkanLayout,
     VulkanVideoCodecDirection,
 };
 
 use engine_texture_published_in_a_layout::leave_the_texture_in_the_layout_it_is_published_in;
+use pixel_buffer_published_by_its_producer::publish_an_rgba_pixel_buffer;
 use rig_only_capability_skip::{RigOnlyCapability, skip_unless_this_machine_has};
 use streamlib_owned_device_video_codec_nodes::VideoCodecNodeIdentity;
 use streamlib_owned_device_video_codec_nodes::video_encode_on_a_device::{
     VideoEncodeOnADevice, VideoFrameEncodeOutcome, VideoFrameToEncode,
 };
 use streamlib_owned_device_video_codec_nodes::video_encoder_settings::VideoEncoderSettings;
+use surface_share_service_path::a_surface_share_service_path;
 
 const SIDE: u32 = 256;
 const TEXTURE_SLOT: &str = "a-stalled-texture";
@@ -81,7 +87,7 @@ fn a_stalled_teardown_gives_its_producers_their_slots_back_once_the_gpu_is_done(
     let encode_device = Arc::new(encode_device.expect("checked above"));
 
     let socket_directory = tempfile::tempdir().expect("a directory for the socket");
-    let socket_path = socket_directory.path().join("s.sock");
+    let socket_path = a_surface_share_service_path(&socket_directory);
     let surface_share = SurfaceShareState::new();
     let check_out_leases = Arc::clone(surface_share.check_out_leases());
     let mut service = SurfaceShareService::new(surface_share, socket_path.clone());
@@ -115,22 +121,7 @@ fn a_stalled_teardown_gives_its_producers_their_slots_back_once_the_gpu_is_done(
             THE_LAYOUT_THE_ENGINE_PUBLISHED,
         )
         .expect("the texture is published");
-    let pixel_buffer = PixelBuffer::from_host_vulkan_buffer(
-        Arc::new(
-            HostVulkanBuffer::new_exported_as_an_opaque_handle(
-                &host_device,
-                u64::from(SIDE) * u64::from(SIDE) * 4,
-            )
-            .expect("an OPAQUE_FD buffer"),
-        ),
-        SIDE,
-        SIDE,
-        4,
-        PixelFormat::Rgba32,
-    );
-    producer
-        .register_pixel_buffer_with_timeline(PIXEL_BUFFER_SLOT, &pixel_buffer, None, None)
-        .expect("the pixel buffer is published");
+    publish_an_rgba_pixel_buffer(&producer, &host_device, PIXEL_BUFFER_SLOT, SIDE, SIDE);
 
     let mut session = VideoEncodeOnADevice::open(
         VideoCodecNodeIdentity::H264_ENCODER,

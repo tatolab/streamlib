@@ -269,21 +269,6 @@ impl HostVulkanDevice {
         })
     }
 
-    /// Whether this device supports content-preserving QFOT for
-    /// cross-process layout coordination per #633: the optional
-    /// `VK_EXT_external_memory_acquire_unmodified` extension was
-    /// enabled at construction.
-    ///
-    /// `VK_QUEUE_FAMILY_EXTERNAL` (the queue family index used for
-    /// QFOT src/dst) is core Vulkan 1.1 and is always available; only
-    /// the acquire-unmodified extension is the meaningful gate.
-    /// Structurally permanent `false` on NVIDIA Linux per current
-    /// driver roadmap (extension not on NVIDIA's published support
-    /// list as of 2026-05-03); Mesa is the eventual landing point.
-    pub fn supports_qfot_acquire_unmodified(&self) -> bool {
-        self.has_acquire_unmodified
-    }
-
     /// Producer-side QFOT release barrier — declares the surface's
     /// post-write `VkImageLayout` and transfers ownership to
     /// [`vk::QUEUE_FAMILY_EXTERNAL`] (core Vulkan 1.1) so a foreign
@@ -294,25 +279,13 @@ impl HostVulkanDevice {
     /// Caller is responsible for publishing the post-release layout
     /// to the surface-share daemon via
     /// `SurfaceStore::update_image_layout`.
-    ///
-    /// When [`Self::supports_qfot_acquire_unmodified`] is `false`,
-    /// falls back to a same-family layout transition; content
-    /// preservation across the consumer's import is then driver-
-    /// empirical on DMA-BUF.
     pub fn release_to_foreign(
         &self,
         image: vk::Image,
         src_layout: vk::ImageLayout,
         dst_layout: vk::ImageLayout,
     ) -> Result<()> {
-        // `VK_QUEUE_FAMILY_EXTERNAL` is core Vulkan 1.1 (promoted from
-        // VK_KHR_external_memory) — always available. The Khronos
-        // proposal for `VK_EXT_external_memory_acquire_unmodified`
-        // permits either EXTERNAL or FOREIGN_EXT as the src/dst; for
-        // cross-process Vulkan-to-Vulkan handoff EXTERNAL is the
-        // idiomatic choice (FOREIGN_EXT is for non-Vulkan foreign
-        // owners, and the OpenGL adapter doesn't issue Vulkan
-        // barriers from GL writes anyway).
+        // EXTERNAL and not FOREIGN_EXT: the other owner is a Vulkan device of the same driver.
         let barrier = vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
             .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
@@ -329,26 +302,19 @@ impl HostVulkanDevice {
             .wait_for_completion()
     }
 
-    /// Consumer-side QFOT acquire barrier — receives ownership from
-    /// [`vk::QUEUE_FAMILY_EXTERNAL`] (core Vulkan 1.1) and transitions
-    /// the imported `VkImage`'s tracker into `target` so subsequent
-    /// host-side consumer barriers (`oldLayout = target → next`) are
-    /// validation-clean per VUID-VkImageMemoryBarrier-oldLayout-01197.
+    /// Consumer-side ownership acquire from [`vk::QUEUE_FAMILY_EXTERNAL`] of
+    /// an image its producer left in `target`, which keeps what the producer
+    /// wrote. No-op when `target` is UNDEFINED: nothing was written.
     ///
-    /// When [`Self::supports_qfot_acquire_unmodified`] is `true`,
-    /// chains `VkExternalMemoryAcquireUnmodifiedEXT { acquireUnmodifiedMemory =
-    /// VK_TRUE }` so the producer's content survives the transfer per
-    /// Vulkan spec. When `false`, falls back to bridging
-    /// `UNDEFINED → target` — content discard permitted by spec, but
-    /// in practice DMA-BUF kernel-side memory contents are preserved
-    /// on every modern Linux Vulkan driver (NVIDIA confirmed; Mesa
-    /// iris/radeonsi follow the same convention).
+    /// The barrier names `target` as the old layout too. Naming UNDEFINED
+    /// there, as a same-family transition of a freshly imported image must,
+    /// lets the driver discard the contents, and NVIDIA's Windows driver
+    /// discards those of a render target, in the memory every process shares.
     ///
-    /// No-op when `target == UNDEFINED` (nothing to transition into).
     /// Path 2 of
     /// [`crate::core::context::GpuContext::resolve_texture_registration_by_surface_id`]
     /// calls this to align the consumer-side VkImage tracker with the
-    /// surface-share IPC's `current_image_layout` (#633).
+    /// surface-share IPC's `current_image_layout`.
     pub fn acquire_from_foreign(&self, image: vk::Image, target: vk::ImageLayout) -> Result<()> {
         match self.submit_an_acquire_from_foreign(image, target, None, &[])? {
             Some(acquire_in_flight) => acquire_in_flight.wait_for_completion(),
@@ -372,40 +338,18 @@ impl HostVulkanDevice {
         if target == vk::ImageLayout::UNDEFINED {
             return Ok(None);
         }
-        // QFOT path requires only `VK_EXT_external_memory_acquire_unmodified`;
-        // `VK_QUEUE_FAMILY_EXTERNAL` is core Vulkan 1.1 and always
-        // available. When the optional extension is absent (NVIDIA
-        // Linux today and for the foreseeable future), fall back to
-        // bridging UNDEFINED → target as a same-family transition.
-        let use_qfot = self.has_acquire_unmodified;
-        let own_family = self.queue_family_owning(image);
-        let (src_qf, src_layout) = if use_qfot {
-            (vk::QUEUE_FAMILY_EXTERNAL, target)
-        } else {
-            (own_family, vk::ImageLayout::UNDEFINED)
-        };
-        // The chained `VkExternalMemoryAcquireUnmodifiedEXT` lives on
-        // the stack here — must outlive the call to
-        // `submit_one_shot_image_barriers` because the built barrier
-        // holds a raw pointer to it via pNext.
-        let mut acquire_unmodified = vk::ExternalMemoryAcquireUnmodifiedEXT::builder()
-            .acquire_unmodified_memory(true)
-            .build();
-        let mut barrier_builder = vk::ImageMemoryBarrier2::builder()
+        let barrier = vk::ImageMemoryBarrier2::builder()
             .src_stage_mask(vk::PipelineStageFlags2::NONE)
             .src_access_mask(vk::AccessFlags2::empty())
             .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
             .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
-            .old_layout(src_layout)
+            .old_layout(target)
             .new_layout(target)
-            .src_queue_family_index(src_qf)
-            .dst_queue_family_index(own_family)
+            .src_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
+            .dst_queue_family_index(self.queue_family_owning(image))
             .image(image)
-            .subresource_range(host_default_color_subresource_range());
-        if use_qfot {
-            barrier_builder = barrier_builder.push_next(&mut acquire_unmodified);
-        }
-        let barrier = barrier_builder.build();
+            .subresource_range(host_default_color_subresource_range())
+            .build();
         self.submit_one_shot_image_barriers(&[barrier], wait, signals)
             .map(Some)
     }

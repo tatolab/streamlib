@@ -6,6 +6,7 @@
 
 #include "tatolab_rive_external_renderer_bridge.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <memory>

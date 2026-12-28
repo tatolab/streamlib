@@ -3,9 +3,8 @@
 
 """The light a MaterialX material's light loop reads from each of the scene's lights is the light
 the color pass lights a surface with: a sphere light over its distance squared, a spot faded over
-its cone's softness, a rect light its radiance times its area seen from the point over its
-distance squared, from the point of its face the reflected ray finds, each in its shadow, and
-nothing from a dome. `scene_light` is compiled by slangc for the CPU and evaluated over records
+its cone's softness, each in its shadow, and nothing from a dome or from a rect light, which light
+through the environment. `scene_light` is compiled by slangc for the CPU and evaluated over records
 written here, its shadow stood in for by a constant share."""
 
 from __future__ import annotations
@@ -157,13 +156,10 @@ def test_a_spot_fades_over_its_cone_s_softness_as_the_color_pass_fades_it(sent):
     assert_close(direction, l, "spot direction")
 
 
-def test_a_rect_light_sends_its_area_seen_from_the_point_from_where_the_reflected_ray_meets_its_face(sent):
-    intensity, direction = sent[2]
-    # A face 1 m by 0.5 m straight overhead, 2 m away.
-    wanted = 10.0 * (1.0 * 0.5) / 4.0 * SHADOW
-    assert_close(intensity, (wanted, wanted, wanted), "rect")
-    # The eye's ray reflects off the floor towards (0, 2, -6), taken onto the face's near edge.
-    assert_close(direction, normalized((0.0, 2.0, -0.25)), "rect direction")
+def test_a_rect_light_sends_nothing_through_the_light_loop(sent):
+    for light, what in ((2, "rect overhead"), (5, "rect below"), (6, "rect near")):
+        intensity, _direction = sent[light]
+        assert intensity == (0.0, 0.0, 0.0), what
 
 
 def test_a_dome_sends_nothing_through_the_light_loop(sent):
@@ -171,16 +167,9 @@ def test_a_dome_sends_nothing_through_the_light_loop(sent):
     assert intensity == (0.0, 0.0, 0.0) and direction == (0.0, 0.0, 0.0)
 
 
-def test_a_light_wholly_behind_the_side_the_eye_sees_sends_nothing(sent):
-    for light, what in ((4, "sphere below"), (5, "rect below")):
-        intensity, _direction = sent[light]
-        assert intensity == (0.0, 0.0, 0.0), what
-
-
-def test_a_rect_light_near_the_surface_sends_no_more_than_a_face_filling_its_sky(sent):
-    intensity, _direction = sent[6]
-    wanted = 10.0 * math.pi * SHADOW
-    assert_close(intensity, (wanted, wanted, wanted), "near rect")
+def test_a_sphere_light_wholly_behind_the_side_the_eye_sees_sends_nothing(sent):
+    intensity, _direction = sent[4]
+    assert intensity == (0.0, 0.0, 0.0)
 
 
 def test_a_sphere_light_whose_ball_rises_over_the_surface_lights_it_from_the_top_of_the_ball(sent):

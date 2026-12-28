@@ -29,7 +29,8 @@ pub use this_system::{
 pub(crate) use this_system::{
     end_this_process_running_no_exit_hook, signal_the_process, signal_the_process_group,
     the_executable_of_the_process, the_exit_status_shows_a_crash, the_process_exists,
-    the_process_group_this_process_is_in, the_start_time_of_the_process,
+    the_process_group_this_process_is_in, the_process_is_the_child_or_runs_for_it,
+    the_start_time_of_the_process,
 };
 
 /// What a child process the runtime started is sent.

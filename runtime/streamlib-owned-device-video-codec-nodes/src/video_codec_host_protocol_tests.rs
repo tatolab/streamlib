@@ -4,7 +4,7 @@
 use std::io::{Cursor, Read, Write};
 
 use streamlib_consumer_rhi::{H273ColorVui, PixelFormat};
-use streamlib_vulkan_video::DecodedPictureSampleFormat;
+use streamlib_vulkan_video::{DecodedPictureSampleFormat, OwnedDecodedPictureMemoryHandle};
 
 use crate::VideoCodecNodeIdentity;
 use crate::encoded_video_publication::EncodedFramesCollected;
@@ -15,6 +15,7 @@ use crate::video_codec_host_protocol::{
     VideoCodecHostConnection, VideoCodecHostReply, VideoCodecHostRequest, VideoDecodeGroupStart,
     VideoDecodeSessionRequest, VideoEncodeSessionRequest, VideoPictureDecodedInTheHost,
 };
+use crate::video_codec_host_socket::{VideoCodecHostSocket, lend_a_memory_handle};
 use crate::video_decoder_settings::VideoDecoderSettings;
 use crate::video_encode_on_a_device::{
     VideoEncodeAnswer, VideoFrameEncodeOutcome, VideoFrameEncoded, VideoFrameToEncode,
@@ -222,6 +223,8 @@ fn a_decoded_picture(slot_index: usize, sent_with_it: bool) -> VideoPictureDecod
             generation: 2,
             slot_index,
             allocation_byte_size: 3_133_440,
+            #[cfg(target_os = "windows")]
+            memory_type_index: 3,
         },
         picture_buffer_is_sent_with_it: sent_with_it,
         width: 1920,
@@ -245,6 +248,8 @@ fn a_ten_bit_decoded_picture() -> VideoPictureDecodedInTheHost {
             generation: 3,
             slot_index: 0,
             allocation_byte_size: 1920 * 1088 * 3,
+            #[cfg(target_os = "windows")]
+            memory_type_index: 3,
         },
         plane_offsets_bytes: [0, 1920 * 2 * 1088],
         plane_strides_bytes: [1920 * 2, 1920 * 2],
@@ -363,18 +368,17 @@ fn a_decode_session_and_its_access_units_cross_as_they_were_sent() {
 }
 
 #[test]
-fn a_decode_reply_carries_each_new_picture_buffer_as_an_fd_in_picture_order() {
+fn a_decode_reply_carries_each_new_picture_buffers_handle_in_picture_order() {
     use std::io::Seek as _;
-    use std::os::fd::AsFd as _;
 
-    let (node_end, host_end) = std::os::unix::net::UnixStream::pair().unwrap();
-    let memfd_with = |contents: &[u8]| {
+    let (node_end, host_end) = VideoCodecHostSocket::pair().unwrap();
+    let a_handle_to = |contents: &[u8]| {
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(contents).unwrap();
-        file
+        OwnedDecodedPictureMemoryHandle::from(file)
     };
-    let first_buffer = memfd_with(b"slot 0");
-    let third_buffer = memfd_with(b"slot 2");
+    let first_buffer = a_handle_to(b"slot 0");
+    let third_buffer = a_handle_to(b"slot 2");
     let decoded = VideoAccessUnitDecoded {
         pictures: vec![
             a_decoded_picture(0, true),
@@ -383,23 +387,26 @@ fn a_decode_reply_carries_each_new_picture_buffer_as_an_fd_in_picture_order() {
         ],
     };
     let mut host = VideoCodecHostConnection::over(host_end);
-    host.send_with_fds(
+    host.send_with_handles(
         &VideoCodecHostReply::Decode(decoded.clone()),
-        &[first_buffer.as_fd(), third_buffer.as_fd()],
+        &[
+            lend_a_memory_handle(&first_buffer),
+            lend_a_memory_handle(&third_buffer),
+        ],
     )
     .unwrap();
     drop(host);
 
     let mut node = VideoCodecHostConnection::over(node_end);
-    let (reply, fds) = node
-        .receive_with_fds::<VideoCodecHostReply>(decoded.picture_buffers_sent())
+    let (reply, handles) = node
+        .receive_with_handles::<VideoCodecHostReply>(decoded.picture_buffers_sent())
         .unwrap()
         .unwrap();
     assert_eq!(reply.into_the_decode().unwrap(), decoded);
-    let contents: Vec<String> = fds
+    let contents: Vec<String> = handles
         .into_iter()
-        .map(|fd| {
-            let mut file = std::fs::File::from(fd);
+        .map(|handle| {
+            let mut file = std::fs::File::from(handle);
             file.rewind().unwrap();
             let mut contents = String::new();
             file.read_to_string(&mut contents).unwrap();
@@ -408,7 +415,7 @@ fn a_decode_reply_carries_each_new_picture_buffer_as_an_fd_in_picture_order() {
         .collect();
     assert_eq!(contents, ["slot 0", "slot 2"]);
     assert!(
-        node.receive_with_fds::<VideoCodecHostReply>(0)
+        node.receive_with_handles::<VideoCodecHostReply>(0)
             .unwrap()
             .is_none()
     );

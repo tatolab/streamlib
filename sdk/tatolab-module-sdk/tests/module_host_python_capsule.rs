@@ -16,10 +16,12 @@ use tatolab_module_sdk::module_host_table_abi::{
     ModuleHostTableAudioPlaybackStreamRequest, ModuleHostTableAudioStreamFormat,
     ModuleHostTableAudioStreamHandle, ModuleHostTableBytes,
     ModuleHostTableCapturedAudioBlockCallback, ModuleHostTableComputedValueEndHandle,
-    ModuleHostTableDeviceFrameWrite, ModuleHostTableErrorMessage, ModuleHostTableIOSurfaceImport,
-    ModuleHostTableOpenedAudioPlaybackStream, ModuleHostTablePayloadDescriptor,
-    ModuleHostTablePortHandle, ModuleHostTableReadMessage, ModuleHostTableStatus,
-    ModuleHostTableSurfaceHandle, ModuleHostTableUtf8, ModuleHostTableVirtualCameraStreamHandle,
+    ModuleHostTableD3D11TextureImport, ModuleHostTableDeviceFrameWrite,
+    ModuleHostTableErrorMessage, ModuleHostTableIOSurfaceImport,
+    ModuleHostTableOpaqueWin32HandleImport, ModuleHostTableOpenedAudioPlaybackStream,
+    ModuleHostTablePayloadDescriptor, ModuleHostTablePortHandle, ModuleHostTableReadMessage,
+    ModuleHostTableStatus, ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
+    ModuleHostTableVirtualCameraStreamHandle,
 };
 use tatolab_module_sdk::{
     DEVICE_REFUSED_PYTHON_MODULE, MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME, ModuleHost,
@@ -105,6 +107,22 @@ unsafe extern "C" fn refuse_import(
 unsafe extern "C" fn refuse_iosurface_import(
     _: *mut c_void,
     _: *const ModuleHostTableIOSurfaceImport,
+    _: *mut ModuleHostTableSurfaceHandle,
+    _: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    MODULE_HOST_TABLE_STATUS_REFUSED
+}
+unsafe extern "C" fn refuse_opaque_win32_handle_import(
+    _: *mut c_void,
+    _: *const ModuleHostTableOpaqueWin32HandleImport,
+    _: *mut ModuleHostTableSurfaceHandle,
+    _: *mut ModuleHostTableErrorMessage,
+) -> ModuleHostTableStatus {
+    MODULE_HOST_TABLE_STATUS_REFUSED
+}
+unsafe extern "C" fn refuse_d3d11_texture_import(
+    _: *mut c_void,
+    _: *const ModuleHostTableD3D11TextureImport,
     _: *mut ModuleHostTableSurfaceHandle,
     _: *mut ModuleHostTableErrorMessage,
 ) -> ModuleHostTableStatus {
@@ -425,6 +443,8 @@ fn leaked_table_of_minor(abi_minor: u32) -> NonNull<c_void> {
         computed_value_end_by_its_device: refuse_to_end_a_computed_value,
         computed_value_end_release: release_no_computed_value_end,
         device_frame_write_on_the_projects_beat: write_a_device_frame_off_the_beat,
+        surface_import_opaque_win32_handle: refuse_opaque_win32_handle_import,
+        surface_import_d3d11_texture: refuse_d3d11_texture_import,
     }));
     NonNull::from(table).cast()
 }

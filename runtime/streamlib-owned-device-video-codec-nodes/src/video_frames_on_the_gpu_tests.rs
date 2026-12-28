@@ -1,9 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::os::unix::net::UnixStream;
-
 use streamlib_consumer_rhi::VulkanLayout;
+use streamlib_surface_client::SurfaceShareConnection;
 use streamlib_vulkan_video::{
     EncodeFinished, EncodePacket, EncodeSubmission, FrameType, VideoError,
 };
@@ -72,8 +71,8 @@ fn encoded_from(number: u64, frame_not_encoded: u64) -> EncodeFinished {
 
 /// A surface-share connection whose service is gone: each layout a frame
 /// let go of publishes is refused, which reports which surface it was.
-fn surface_share_with_no_service() -> UnixStream {
-    let (surface_share, service) = UnixStream::pair().unwrap();
+fn surface_share_with_no_service() -> SurfaceShareConnection {
+    let (surface_share, service) = SurfaceShareConnection::pair().unwrap();
     drop(service);
     surface_share
 }
@@ -95,7 +94,7 @@ fn layouts_published_for(not_encoded: &[String]) -> Vec<String> {
 /// frames were handed, however many are read back in one answer.
 #[test]
 fn every_frame_read_back_keeps_its_own_timestamp_and_order() {
-    let (surface_share, _peer) = UnixStream::pair().unwrap();
+    let (surface_share, _peer) = SurfaceShareConnection::pair().unwrap();
     let mut on_the_gpu = VideoFramesOnTheGpu::default();
     for (number, timestamp_ns) in [(0, 100), (1, 133), (2, 166)] {
         on_the_gpu.handed(handed(number, timestamp_ns, number == 0));
@@ -218,7 +217,7 @@ fn a_frame_refused_while_the_gpu_reads_it_is_held_until_the_gpu_lets_it_go() {
 /// dropped, never published under another frame's timestamp or extent.
 #[test]
 fn a_frame_read_back_out_of_order_is_reported() {
-    let (surface_share, _peer) = UnixStream::pair().unwrap();
+    let (surface_share, _peer) = SurfaceShareConnection::pair().unwrap();
     let mut on_the_gpu = VideoFramesOnTheGpu::default();
     on_the_gpu.handed(handed(3, 100, false));
     on_the_gpu.finished(
@@ -247,7 +246,7 @@ fn a_frame_read_back_out_of_order_is_reported() {
 /// frame read back after it keeps its own timestamp.
 #[test]
 fn a_frame_read_back_past_one_skipped_keeps_its_own_timestamp() {
-    let (surface_share, _peer) = UnixStream::pair().unwrap();
+    let (surface_share, _peer) = SurfaceShareConnection::pair().unwrap();
     let mut on_the_gpu = VideoFramesOnTheGpu::default();
     on_the_gpu.handed(handed(0, 100, false));
     on_the_gpu.handed(handed(1, 133, false));

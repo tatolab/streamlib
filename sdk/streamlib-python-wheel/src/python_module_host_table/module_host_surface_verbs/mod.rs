@@ -1,23 +1,24 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The surface verbs of the module host table: a foreign DMA-BUF or IOSurface
-//! import, a node output pool texture, a lend of a surface a message names, the
-//! engine's color conversion between them, and a write of host-memory pixels
-//! into a texture or a read of a surface's pixels into host memory, each a round trip on the helper's native escalate channel or
-//! its surface-share channel, with no Python on either end.
+//! The surface verbs of the module host table: a foreign DMA-BUF, opaque
+//! Windows handle or IOSurface import, a node output pool texture, a lend of a
+//! surface a message names, the engine's color conversion between them, and a
+//! write of host-memory pixels into a texture or a read of a surface's pixels
+//! into host memory, each a round trip on the helper's native escalate channel
+//! or its surface-share channel, with no Python on either end.
+
+mod foreign_surface_imports;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use parking_lot::Mutex;
-#[cfg(target_os = "linux")]
-use tatolab_module_sdk::module_host_table_abi::MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES;
 use tatolab_module_sdk::module_host_table_abi::{
-    ModuleHostTableColorInfo, ModuleHostTableDmaBufImport, ModuleHostTableHostMemoryPixels,
-    ModuleHostTableHostMemoryPixelsToFill, ModuleHostTableIOSurfaceImport,
-    ModuleHostTableNodeOutputTextureRequest, ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
+    ModuleHostTableColorInfo, ModuleHostTableHostMemoryPixels,
+    ModuleHostTableHostMemoryPixelsToFill, ModuleHostTableNodeOutputTextureRequest,
+    ModuleHostTableSurfaceHandle, ModuleHostTableUtf8,
 };
 
 use streamlib::sdk::iceoryx2::{
@@ -33,7 +34,7 @@ use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 /// it back owes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SurfaceLentToNativeCodeOrigin {
-    /// A foreign DMA-BUF or IOSurface this helper registered; its registration
+    /// Foreign memory or a foreign IOSurface this helper registered; its registration
     /// is removed.
     AdoptedForeignSurface,
     /// A node output pool slot; the pool keeps it.
@@ -212,128 +213,6 @@ impl SurfacesLentToNativeCode {
                     surface.value
                 )
             })
-    }
-
-    /// Adopt the DMA-BUF `dma_buf_import` describes.
-    #[cfg(target_os = "linux")]
-    pub(super) fn import_dma_buf(
-        &self,
-        dma_buf_import: &ModuleHostTableDmaBufImport,
-    ) -> Result<ModuleHostTableSurfaceHandle, String> {
-        use crate::python_helper_process_pixel_exchange::{
-            DRM_FORMAT_MOD_LINEAR, ForeignDmaBufTextureWithATiledModifier,
-            foreign_dma_buf_plane_layout,
-        };
-        use streamlib::sdk::rhi::PixelFormat;
-
-        let plane_count = dma_buf_import.plane_count as usize;
-        if plane_count == 0 || plane_count > MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES {
-            return Err(format!(
-                "a DMA-BUF import states 1 to {MODULE_HOST_TABLE_DMA_BUF_IMPORT_MAX_PLANES} \
-                 planes, not {plane_count}"
-            ));
-        }
-        // SAFETY: the SDK hands a view live for the call.
-        let pixel_format_name = unsafe { dma_buf_import.pixel_format.as_str() }
-            .map_err(|not_utf8| format!("a pixel format name is UTF-8: {not_utf8}"))?;
-        let pixel_format = PixelFormat::parse_wire_name(pixel_format_name)?;
-        let plane_offsets_bytes = &dma_buf_import.plane_offsets_bytes[..plane_count];
-        let plane_strides_bytes = &dma_buf_import.plane_strides_bytes[..plane_count];
-        let surface_share_client = self.surface_share_client.as_deref().ok_or_else(|| {
-            "this helper was started without its surface-share channel, so it adopts no \
-             DMA-BUF"
-                .to_string()
-        })?;
-        let adopted_surface_id = if dma_buf_import.drm_format_modifier == DRM_FORMAT_MOD_LINEAR {
-            let (allocation_byte_size, planes) = foreign_dma_buf_plane_layout(
-                pixel_format,
-                dma_buf_import.width,
-                dma_buf_import.height,
-                Some(dma_buf_import.allocation_byte_size),
-                Some(plane_offsets_bytes.to_vec()),
-                Some(plane_strides_bytes.to_vec()),
-                dma_buf_import.drm_format_modifier,
-            )?;
-            surface_share_client.register_foreign_dma_buf(
-                dma_buf_import.fd,
-                dma_buf_import.width,
-                dma_buf_import.height,
-                pixel_format,
-                allocation_byte_size,
-                &planes,
-            )
-        } else {
-            let texture = ForeignDmaBufTextureWithATiledModifier::described_by(
-                pixel_format,
-                dma_buf_import.width,
-                dma_buf_import.height,
-                dma_buf_import.allocation_byte_size,
-                plane_offsets_bytes,
-                plane_strides_bytes,
-                dma_buf_import.drm_format_modifier,
-            )?;
-            surface_share_client
-                .register_foreign_dma_buf_texture_with_a_tiled_modifier(dma_buf_import.fd, &texture)
-        }
-        .map_err(|refusal| refusal.to_string())?;
-        Ok(self.lend(
-            adopted_surface_id,
-            SurfaceLentToNativeCodeOrigin::AdoptedForeignSurface,
-        ))
-    }
-
-    /// Refuses by name: DMA-BUF is a Linux handle.
-    #[cfg(not(target_os = "linux"))]
-    pub(super) fn import_dma_buf(
-        &self,
-        _dma_buf_import: &ModuleHostTableDmaBufImport,
-    ) -> Result<ModuleHostTableSurfaceHandle, String> {
-        Err("surface_import_dma_buf is Linux-only: a DMA-BUF is a Linux fd".to_string())
-    }
-
-    /// Adopt the IOSurface `iosurface_import` names.
-    #[cfg(target_os = "macos")]
-    pub(super) fn import_iosurface(
-        &self,
-        iosurface_import: &ModuleHostTableIOSurfaceImport,
-    ) -> Result<ModuleHostTableSurfaceHandle, String> {
-        use streamlib::sdk::rhi::PixelFormat;
-
-        // SAFETY: the SDK hands a view live for the call.
-        let pixel_format_name = unsafe { iosurface_import.pixel_format.as_str() }
-            .map_err(|not_utf8| format!("a pixel format name is UTF-8: {not_utf8}"))?;
-        let pixel_format = PixelFormat::parse_wire_name(pixel_format_name)?;
-        let iosurface = std::ptr::NonNull::new(iosurface_import.iosurface.cast_mut())
-            .ok_or_else(|| "an IOSurface import names a null IOSurfaceRef".to_string())?;
-        // SAFETY: the SDK's contract is a live IOSurfaceRef the caller keeps
-        // for the call; this borrows it without taking a reference.
-        let iosurface: &objc2_io_surface::IOSurfaceRef = unsafe { iosurface.cast().as_ref() };
-        let surface_share_client = self.surface_share_client.as_deref().ok_or_else(|| {
-            "this helper was started without its surface-share service, so it adopts no \
-             IOSurface"
-                .to_string()
-        })?;
-        let adopted_surface_id = surface_share_client
-            .register_foreign_iosurface(
-                iosurface,
-                iosurface_import.width,
-                iosurface_import.height,
-                pixel_format,
-            )
-            .map_err(|refusal| refusal.to_string())?;
-        Ok(self.lend(
-            adopted_surface_id,
-            SurfaceLentToNativeCodeOrigin::AdoptedForeignSurface,
-        ))
-    }
-
-    /// Refuses by name: an IOSurface is a macOS handle.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    pub(super) fn import_iosurface(
-        &self,
-        _iosurface_import: &ModuleHostTableIOSurfaceImport,
-    ) -> Result<ModuleHostTableSurfaceHandle, String> {
-        Err("surface_import_iosurface is macOS-only: an IOSurface is a macOS handle".to_string())
     }
 
     /// Lend the surface `surface_id` names, as a message named it.

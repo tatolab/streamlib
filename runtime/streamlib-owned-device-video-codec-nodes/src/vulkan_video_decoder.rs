@@ -1,21 +1,22 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! H.264 or H.265 decode with Vulkan Video: each access unit is decoded in
-//! the machine's video codec host, on the one decode device it shares among
-//! every decoder on the GPU. Each picture lands in one of the host's NV12 or
-//! P010 picture buffers, whose DMA-BUF the host sends once; the runtime adopts the buffer, converts the picture into a texture
-//! of the node's output pool — `rgba8_unorm` for an 8-bit stream,
-//! `rgba16_float` for a 10-bit one — and that texture is what the published
-//! `VideoFrame` names.
+//! H.264 or H.265 decode with Vulkan Video: each access unit is decoded in the
+//! machine's video codec host, on the one decode device it shares among every
+//! decoder on the GPU. Each picture lands in one of the host's NV12 or P010
+//! picture buffers, whose handle — a DMA-BUF on Linux, an opaque NT handle on
+//! Windows — the host sends once; the runtime adopts the buffer, converts the
+//! picture into a texture of the node's output pool — `rgba8_unorm` for an
+//! 8-bit stream, `rgba16_float` for a 10-bit one — and that texture is what the
+//! published `VideoFrame` names.
 
 use std::collections::HashMap;
-use std::os::fd::{AsRawFd as _, OwnedFd};
 use std::time::Instant;
 
 use streamlib_consumer_rhi::runtime_vulkan_device_uuid_named_at_spawn;
+use streamlib_vulkan_video::OwnedDecodedPictureMemoryHandle;
 use tatolab_module_sdk::{
-    ModuleHost, ModuleHostColorInfo, ModuleHostForeignDmaBuf, ModuleHostNodeOutputTextureRequest,
+    ModuleHost, ModuleHostColorInfo, ModuleHostError, ModuleHostNodeOutputTextureRequest,
     ModuleHostOutputPort, ModuleHostReadMessage, ModuleHostSurface,
 };
 
@@ -40,9 +41,6 @@ use crate::video_decoder_settings::VideoDecoderSettings;
 const DECODED_PICTURE_TEXTURE_USAGE: [&str; 2] = ["storage_binding", "texture_binding"];
 /// Textures the pool rotates before reusing one a reader released.
 const DECODED_PICTURE_POOL_ROTATION_DEPTH: u32 = 4;
-
-/// `DRM_FORMAT_MOD_LINEAR`: the host's picture buffers are linear.
-const DRM_FORMAT_MOD_LINEAR: u64 = 0;
 
 const DECODE_PROGRESS_LOG_INTERVAL_FRAMES: u64 = 300;
 
@@ -84,10 +82,10 @@ pub fn decoded_picture_intake(picture: &VideoPictureDecodedInTheHost) -> Decoded
     }
 }
 
-/// One of the host's picture buffers: its DMA-BUF, and the runtime's
+/// One of the host's picture buffers: its handle, and the runtime's
 /// adoption of it for the layout of the last picture in it.
 struct PictureBufferOfTheHost {
-    dma_buf: OwnedFd,
+    memory_handle: OwnedDecodedPictureMemoryHandle,
     adopted: Option<(DecodedPictureLayout, ModuleHostSurface)>,
 }
 
@@ -205,43 +203,43 @@ impl VulkanVideoDecoder {
             annex_b_access_unit: media_frame.payload().to_vec(),
             group_start,
         });
-        let (reply, picture_buffer_dma_bufs) = self
+        let (reply, picture_buffer_handles) = self
             .session
             .ask(&request, MOST_PICTURE_BUFFERS_A_DECODE_SENDS)?;
         let decoded = reply.into_the_decode()?;
-        if picture_buffer_dma_bufs.len() != decoded.picture_buffers_sent() {
+        if picture_buffer_handles.len() != decoded.picture_buffers_sent() {
             return Err(format!(
                 "{node_type_name}: the video codec host named {} new picture buffers and sent {}",
                 decoded.picture_buffers_sent(),
-                picture_buffer_dma_bufs.len()
+                picture_buffer_handles.len()
             ));
         }
-        let mut picture_buffer_dma_bufs = picture_buffer_dma_bufs.into_iter();
+        let mut picture_buffer_handles = picture_buffer_handles.into_iter();
         for picture in &decoded.pictures {
             if picture.picture_buffer_is_sent_with_it {
-                let dma_buf = picture_buffer_dma_bufs
+                let memory_handle = picture_buffer_handles
                     .next()
-                    .expect("one DMA-BUF arrived for each picture buffer sent");
-                self.keep_a_picture_buffer_sent(picture.picture_buffer, dma_buf);
+                    .expect("one handle arrived for each picture buffer sent");
+                self.keep_a_picture_buffer_sent(picture.picture_buffer, memory_handle);
             }
             self.publish_one_picture(picture, media_frame.timestamp_ns(), video_output)?;
         }
         Ok(())
     }
 
-    /// Keep the DMA-BUF of a buffer the host sent; a buffer of a newer
+    /// Keep the handle of a buffer the host sent; a buffer of a newer
     /// generation retires every buffer of the older ones.
     fn keep_a_picture_buffer_sent(
         &mut self,
         picture_buffer: DecodedPictureBufferInTheHost,
-        dma_buf: OwnedFd,
+        memory_handle: OwnedDecodedPictureMemoryHandle,
     ) {
         self.picture_buffers
             .retain(|&(generation, _), _| generation >= picture_buffer.generation);
         self.picture_buffers.insert(
             (picture_buffer.generation, picture_buffer.slot_index),
             PictureBufferOfTheHost {
-                dma_buf,
+                memory_handle,
                 adopted: None,
             },
         );
@@ -353,23 +351,17 @@ fn adopted_for_its_layout<'kept>(
         .as_ref()
         .is_some_and(|(adopted_layout, _)| *adopted_layout == layout);
     if !adopted_for_this_layout {
-        let adopted_surface = module_host
-            .import_dma_buf(&ModuleHostForeignDmaBuf {
-                fd: kept.dma_buf.as_raw_fd(),
-                width: layout.width,
-                height: layout.height,
-                pixel_format: layout.pixel_format_wire_name,
-                allocation_byte_size: picture_buffer.allocation_byte_size,
-                plane_offsets_bytes: &layout.plane_offsets_bytes,
-                plane_strides_bytes: &layout.plane_strides_bytes,
-                drm_format_modifier: DRM_FORMAT_MOD_LINEAR,
-            })
-            .map_err(|refusal| {
-                format!(
-                    "{node_type_name}: the runtime did not adopt a decoded picture's \
-                     DMA-BUF: {refusal}"
-                )
-            })?;
+        let adopted_surface = adopt_the_memory_of_a_picture_buffer(
+            module_host,
+            &kept.memory_handle,
+            picture_buffer,
+            &layout,
+        )
+        .map_err(|refusal| {
+            format!(
+                "{node_type_name}: the runtime did not adopt a decoded picture's buffer: {refusal}"
+            )
+        })?;
         kept.adopted = Some((layout, adopted_surface));
     }
     Ok(&kept
@@ -377,4 +369,51 @@ fn adopted_for_its_layout<'kept>(
         .as_ref()
         .expect("the buffer was adopted for this layout")
         .1)
+}
+
+#[cfg(target_os = "linux")]
+fn adopt_the_memory_of_a_picture_buffer(
+    module_host: &ModuleHost,
+    memory_handle: &OwnedDecodedPictureMemoryHandle,
+    picture_buffer: DecodedPictureBufferInTheHost,
+    layout: &DecodedPictureLayout,
+) -> Result<ModuleHostSurface, ModuleHostError> {
+    use std::os::fd::AsRawFd as _;
+
+    /// `DRM_FORMAT_MOD_LINEAR`: the host's picture buffers are linear.
+    const DRM_FORMAT_MOD_LINEAR: u64 = 0;
+
+    module_host.import_dma_buf(&tatolab_module_sdk::ModuleHostForeignDmaBuf {
+        fd: memory_handle.as_raw_fd(),
+        width: layout.width,
+        height: layout.height,
+        pixel_format: layout.pixel_format_wire_name,
+        allocation_byte_size: picture_buffer.allocation_byte_size,
+        plane_offsets_bytes: &layout.plane_offsets_bytes,
+        plane_strides_bytes: &layout.plane_strides_bytes,
+        drm_format_modifier: DRM_FORMAT_MOD_LINEAR,
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn adopt_the_memory_of_a_picture_buffer(
+    module_host: &ModuleHost,
+    memory_handle: &OwnedDecodedPictureMemoryHandle,
+    picture_buffer: DecodedPictureBufferInTheHost,
+    layout: &DecodedPictureLayout,
+) -> Result<ModuleHostSurface, ModuleHostError> {
+    use std::os::windows::io::AsRawHandle as _;
+
+    module_host.import_opaque_win32_handle(
+        &tatolab_module_sdk::ModuleHostForeignOpaqueWin32Handle {
+            memory_handle: memory_handle.as_raw_handle().cast_const(),
+            memory_type_index: picture_buffer.memory_type_index,
+            width: layout.width,
+            height: layout.height,
+            pixel_format: layout.pixel_format_wire_name,
+            allocation_byte_size: picture_buffer.allocation_byte_size,
+            plane_offsets_bytes: &layout.plane_offsets_bytes,
+            plane_strides_bytes: &layout.plane_strides_bytes,
+        },
+    )
 }

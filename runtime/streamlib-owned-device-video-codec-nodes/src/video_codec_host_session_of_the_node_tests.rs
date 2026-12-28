@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::os::unix::net::UnixListener;
+use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
@@ -13,6 +13,7 @@ use crate::video_codec_host_session_of_the_node::{
     VIDEO_CODEC_HOST_REOPEN_INTERVAL, VideoCodecHostSession, VideoCodecHostSessionConnection,
     VideoCodecHostSessionOpening,
 };
+use crate::video_codec_host_socket::VideoCodecHostListener;
 use crate::video_codec_retry_gate::VideoCodecRefusal;
 use crate::video_encode_on_a_device::{
     VideoEncodeAnswer, VideoFrameEncodeOutcome, VideoFrameToEncode,
@@ -20,6 +21,49 @@ use crate::video_encode_on_a_device::{
 use crate::video_encoder_settings::VideoEncoderSettings;
 use crate::vulkan_video_encoder::why_the_frame_sent_was_not_encoded;
 use crate::{VideoCodecNodeIdentity, VideoFrameNotEncoded};
+
+/// An endpoint no other test listens at, gone with this.
+struct EndpointOfOneTest {
+    path: PathBuf,
+    #[cfg(target_os = "linux")]
+    _socket_directory: tempfile::TempDir,
+}
+
+impl EndpointOfOneTest {
+    #[cfg(target_os = "linux")]
+    fn new() -> Self {
+        let socket_directory = tempfile::tempdir().unwrap();
+        Self {
+            path: socket_directory.path().join("video-codec-host.sock"),
+            _socket_directory: socket_directory,
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn new() -> Self {
+        use streamlib_runtime_client_contract::windows_named_pipe_stream::a_pipe_path_no_other_process_guesses;
+        Self {
+            path: a_pipe_path_no_other_process_guesses("tatolab-video-codec-host-test"),
+        }
+    }
+
+    /// Run `serve` on a thread of its own over a listener bound there, as the
+    /// host binds and accepts on one thread. Returns once it listens.
+    fn served_by(
+        &self,
+        serve: impl FnOnce(VideoCodecHostListener) + Send + 'static,
+    ) -> JoinHandle<()> {
+        let endpoint = self.path.clone();
+        let (bound, is_bound) = mpsc::channel();
+        let serving = std::thread::spawn(move || {
+            let listener = VideoCodecHostListener::bind(&endpoint).unwrap();
+            bound.send(()).unwrap();
+            serve(listener);
+        });
+        is_bound.recv().unwrap();
+        serving
+    }
+}
 
 const NODE: VideoCodecNodeIdentity = VideoCodecNodeIdentity::H264_ENCODER;
 
@@ -76,14 +120,14 @@ fn a_frame(timestamp_ns: i64) -> VideoFrameToEncode {
 /// every frame's sync-point flag on `frames_seen`, answers it as not checked
 /// out, and drops a session's connection after `frames_per_session` frames.
 fn a_stand_in_video_codec_host(
-    listener: UnixListener,
+    endpoint: &EndpointOfOneTest,
     sessions: usize,
     frames_per_session: usize,
 ) -> (JoinHandle<()>, mpsc::Receiver<(usize, bool)>) {
     let (frames_seen, frames_seen_here) = mpsc::channel();
-    let serving = std::thread::spawn(move || {
+    let serving = endpoint.served_by(move |mut listener| {
         for session_number in 0..sessions {
-            let (socket, _) = listener.accept().unwrap();
+            let socket = listener.accept().unwrap();
             let mut connection = VideoCodecHostConnection::over(socket);
             let Some(VideoCodecHostRequest::OpenEncodeSession(_)) = connection.receive().unwrap()
             else {
@@ -115,11 +159,9 @@ fn a_stand_in_video_codec_host(
 
 #[test]
 fn a_lost_session_is_opened_again_after_the_interval_and_its_first_frame_is_a_sync_point() {
-    let socket_directory = tempfile::tempdir().unwrap();
-    let endpoint = socket_directory.path().join("video-codec-host.sock");
-    let (serving, frames_seen) =
-        a_stand_in_video_codec_host(UnixListener::bind(&endpoint).unwrap(), 2, 1);
-    let mut session = VideoCodecHostSession::open(NODE, &endpoint, an_opening()).unwrap();
+    let endpoint = EndpointOfOneTest::new();
+    let (serving, frames_seen) = a_stand_in_video_codec_host(&endpoint, 2, 1);
+    let mut session = VideoCodecHostSession::open(NODE, &endpoint.path, an_opening()).unwrap();
 
     assert_eq!(
         encode(&mut session, a_frame(1)),
@@ -156,11 +198,9 @@ fn a_lost_session_is_opened_again_after_the_interval_and_its_first_frame_is_a_sy
 
 #[test]
 fn a_refused_session_is_named_with_the_hosts_reason() {
-    let socket_directory = tempfile::tempdir().unwrap();
-    let endpoint = socket_directory.path().join("video-codec-host.sock");
-    let listener = UnixListener::bind(&endpoint).unwrap();
-    let refusing = std::thread::spawn(move || {
-        let (socket, _) = listener.accept().unwrap();
+    let endpoint = EndpointOfOneTest::new();
+    let refusing = endpoint.served_by(move |mut listener| {
+        let socket = listener.accept().unwrap();
         let mut connection = VideoCodecHostConnection::over(socket);
         let _: Option<VideoCodecHostRequest> = connection.receive().unwrap();
         connection
@@ -170,7 +210,7 @@ fn a_refused_session_is_named_with_the_hosts_reason() {
             .unwrap();
     });
     let Some(VideoCodecRefusal::ForGood(refusal)) =
-        VideoCodecHostSession::open(NODE, &endpoint, an_opening()).err()
+        VideoCodecHostSession::open(NODE, &endpoint.path, an_opening()).err()
     else {
         panic!("a refused session is refused for good");
     };
@@ -184,17 +224,16 @@ fn a_refused_session_is_named_with_the_hosts_reason() {
 
 #[test]
 fn no_host_listening_is_refused_for_now_naming_the_socket() {
-    let socket_directory = tempfile::tempdir().unwrap();
-    let endpoint = socket_directory.path().join("video-codec-host.sock");
+    let endpoint = EndpointOfOneTest::new();
     let Some(VideoCodecRefusal::ForNow(refusal)) =
-        VideoCodecHostSession::open(NODE, &endpoint, an_opening()).err()
+        VideoCodecHostSession::open(NODE, &endpoint.path, an_opening()).err()
     else {
         panic!("a host not listening yet may listen at a later try");
     };
     assert!(
         refusal.starts_with(&format!(
             "H264Encoder: the video codec host at {} refused a connection",
-            endpoint.display()
+            endpoint.path.display()
         )),
         "{refusal}"
     );
@@ -202,11 +241,9 @@ fn no_host_listening_is_refused_for_now_naming_the_socket() {
 
 #[test]
 fn a_session_the_host_refuses_for_now_is_refused_for_now() {
-    let socket_directory = tempfile::tempdir().unwrap();
-    let endpoint = socket_directory.path().join("video-codec-host.sock");
-    let listener = UnixListener::bind(&endpoint).unwrap();
-    let refusing = std::thread::spawn(move || {
-        let (socket, _) = listener.accept().unwrap();
+    let endpoint = EndpointOfOneTest::new();
+    let refusing = endpoint.served_by(move |mut listener| {
+        let socket = listener.accept().unwrap();
         let mut connection = VideoCodecHostConnection::over(socket);
         let _: Option<VideoCodecHostRequest> = connection.receive().unwrap();
         connection
@@ -216,7 +253,7 @@ fn a_session_the_host_refuses_for_now_is_refused_for_now() {
             .unwrap();
     });
     let Some(VideoCodecRefusal::ForNow(refusal)) =
-        VideoCodecHostSession::open(NODE, &endpoint, an_opening()).err()
+        VideoCodecHostSession::open(NODE, &endpoint.path, an_opening()).err()
     else {
         panic!("a refusal for now stays one");
     };
@@ -234,13 +271,11 @@ fn a_session_the_host_refuses_for_now_is_refused_for_now() {
 /// for this frame only and the node keeps showing healthy.
 #[test]
 fn a_frame_refused_for_its_format_fails_the_node_and_a_skipped_frame_does_not() {
-    let socket_directory = tempfile::tempdir().unwrap();
-    let endpoint = socket_directory.path().join("video-codec-host.sock");
-    let listener = UnixListener::bind(&endpoint).unwrap();
+    let endpoint = EndpointOfOneTest::new();
     let refusal = "H264Encoder: surface \"pool:0\" is a rgba16_float texture; the encoder reads \
                    only rgba8_unorm, rgba8_unorm_srgb, bgra8_unorm, bgra8_unorm_srgb";
-    let serving = std::thread::spawn(move || {
-        let (socket, _) = listener.accept().unwrap();
+    let serving = endpoint.served_by(move |mut listener| {
+        let socket = listener.accept().unwrap();
         let mut connection = VideoCodecHostConnection::over(socket);
         let _: Option<VideoCodecHostRequest> = connection.receive().unwrap();
         connection
@@ -260,7 +295,7 @@ fn a_frame_refused_for_its_format_fails_the_node_and_a_skipped_frame_does_not() 
                 .unwrap();
         }
     });
-    let mut session = VideoCodecHostSession::open(NODE, &endpoint, an_opening()).unwrap();
+    let mut session = VideoCodecHostSession::open(NODE, &endpoint.path, an_opening()).unwrap();
 
     let skipped = encode(&mut session, a_frame(1)).unwrap();
     assert_eq!(why_the_frame_sent_was_not_encoded(skipped), Ok(()));

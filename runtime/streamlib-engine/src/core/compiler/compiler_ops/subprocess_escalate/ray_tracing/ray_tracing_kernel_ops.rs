@@ -492,7 +492,7 @@ pub(in super::super) fn handle_register_ray_tracing_kernel(
         .collect();
 
     let registered = sandbox
-        .escalate(|full| {
+        .build_a_kernel_outside_the_escalate_gate(|full| {
             refuse_a_device_without_ray_tracing(full, "register_ray_tracing_kernel")?;
             full.create_or_reuse_ray_tracing_kernel(
                 &prepared.label,

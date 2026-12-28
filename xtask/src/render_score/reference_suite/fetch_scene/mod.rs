@@ -71,6 +71,10 @@ pub struct SceneWrap {
     pub up_axis: String,
     /// The scene's own meters per unit, which the wrapper scales it by.
     pub meters_per_unit: f64,
+    /// The prims right under the scene's own that the wrapper hides: a scene's own cameras, since
+    /// Scene Render draws through the first camera it finds that is not hidden.
+    #[serde(default)]
+    pub hidden: Vec<String>,
     #[serde(default)]
     pub environment: Option<WrapEnvironment>,
     pub camera: WrapCamera,
@@ -363,6 +367,12 @@ pub fn wrapper_layer(scene: &SuiteScene, wrap: &SceneWrap) -> Result<String> {
         layer,
         "        uniform token[] xformOpOrder = [\"xformOp:rotateXYZ\", \"xformOp:scale\"]"
     )?;
+    for name in &wrap.hidden {
+        writeln!(layer, "        over \"{}\"", usd_string(name))?;
+        writeln!(layer, "        {{")?;
+        writeln!(layer, "            token visibility = \"invisible\"")?;
+        writeln!(layer, "        }}")?;
+    }
     writeln!(layer, "    }}")?;
     if let Some(environment) = &wrap.environment {
         writeln!(layer, "    def DomeLight \"Environment\"")?;

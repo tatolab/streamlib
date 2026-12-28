@@ -26,7 +26,7 @@ async fn a_venv_sync_is_followed_package_by_package_through_the_project_action_r
 printf 'Using CPython 3.13.18 interpreter at: /usr/local/bin/python3\\nCreating virtual environment at: .venv\\nResolved 8 packages in 776ms\\nDownloading numpy (15.9MiB)\\nDownloading pillow (6.8MiB)\\n' >&2
 while [ ! -e '{released}' ]; do sleep 0.05; done
 printf ' Downloaded pillow\\n Downloaded numpy\\nPrepared 4 packages in 12.50s\\nInstalled 4 packages in 8ms\\n + numpy==2.5.4\\n + packaging==26.3\\n + pillow==13.0.0\\n + six==1.17.0\\n' >&2
-mkdir -p .venv/bin && printf '#!/bin/sh\\nexit 0\\n' > .venv/bin/python && chmod 755 .venv/bin/python
+mkdir -p .venv/bin && : > .venv/pyvenv.cfg && printf '#!/bin/sh\\nexit 0\\n' > .venv/bin/python && chmod 755 .venv/bin/python
 ",
             released = downloads_released.display()
         ),

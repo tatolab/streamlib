@@ -84,9 +84,9 @@ impl VideoToolboxVideoDecoder {
         let node_type_name = node.node_type_name;
         let opening_started = Instant::now();
         let maximum_picture_extent =
-            match settings.decoded_picture_buffer_extent_cap(node_type_name) {
+            match settings.decoded_picture_buffer_extent_allocated_up_front(node_type_name) {
                 (0, 0) => None,
-                cap => Some(cap),
+                extent => Some(extent),
             };
         let decompression_session =
             VideoToolboxDecompressionSession::open(node.elementary_stream, maximum_picture_extent)

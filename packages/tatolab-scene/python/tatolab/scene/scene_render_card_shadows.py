@@ -13,7 +13,7 @@ from typing import Any
 from tatolab.sdk import log
 
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, FramePass
-from .scene_render_shadow_shaders import SCENE_RENDER_CARD_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
+from .scene_render_shadow_shaders import SCENE_RENDER_CARD_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_CARD_SHADOW_VERTEX_SLANG
 from .scene_render_shadows import (
     CARD_SHADOW_ATLAS_BINDING,
     CARD_SHADOW_ATLAS_FORMAT,
@@ -36,7 +36,7 @@ class CardShadows:
             fragment_source=SCENE_RENDER_CARD_SHADOW_FRAGMENT_SLANG,
             label="scene-render-card-shadows",
             # A caster reads no material, so its shaders declare no `atlas` for a sampler to bind.
-            **{**kernel_arguments, "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG, "samplers": {}},
+            **{**kernel_arguments, "vertex_source": SCENE_RENDER_CARD_SHADOW_VERTEX_SLANG, "samplers": {}},
         )
         self._atlas: Any = None
         self._depth_attachment: Any = None
@@ -48,7 +48,7 @@ class CardShadows:
 
     def take_up(self, gpu: Any, textures: Any, shadows: Shadows) -> "dict[str, Any]":
         """Lay out `textures`' shadows with `shadows`, and its cards' with them, and hand back
-        what the color pass binds for both: a one-texel card shadow atlas, which it reads as
+        what the surfaces bind for both: a one-texel card shadow atlas, read as
         none, where no card casts a shadow or the GPU refuses the atlas, warning once. An atlas no
         longer read is kept until `taken_up`."""
         shadowed_by = shadows.take_up(gpu, textures)
@@ -88,7 +88,7 @@ class CardShadows:
         }
 
     def taken_up(self, shadows: Shadows) -> None:
-        """The color pass binds what `take_up` handed back from now on, so an atlas no longer read
+        """The surfaces bind what `take_up` handed back from now on, so an atlas no longer read
         is let go of, `shadows`' own among them."""
         shadows.taken_up()
         if not (self._casters[1] and self._tiles):

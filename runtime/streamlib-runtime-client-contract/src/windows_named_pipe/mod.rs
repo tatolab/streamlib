@@ -35,7 +35,7 @@ const NAMED_PIPE_BUFFER_BYTES: u32 = 64 * 1024;
 pub enum NamedPipeInstance {
     /// The first, refused while any process has an instance of the same name.
     TheFirst,
-    /// One more beside those this process already serves.
+    /// One more beside those already served, or left open by the clients of a server that ended.
     OneMore,
 }
 

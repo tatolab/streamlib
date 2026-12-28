@@ -94,7 +94,7 @@ mod a_never_written_previous_view_reads_its_fallback_tests;
 mod a_picture_handed_off_at_its_submit_tests;
 #[cfg(target_os = "linux")]
 mod a_picture_handed_off_while_other_writers_use_it_tests;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod a_picture_read_before_the_gpu_draws_it_tests;
 #[cfg(target_os = "linux")]
 mod a_pixel_buffer_handed_out_as_a_raw_handle_tests;
@@ -155,6 +155,7 @@ mod an_answer_before_the_submission_names_the_frames_read_tests;
 mod an_export_left_in_the_layout_its_readers_read_it_in_tests;
 #[cfg(target_os = "linux")]
 mod an_import_of_a_frame_of_either_kind_tests;
+mod an_indexed_draw_reading_index_ranges_tests;
 mod batches_held_back_under_test;
 mod binding_planner_tests;
 #[cfg(target_os = "linux")]
@@ -444,8 +445,11 @@ fn make_run_req(request_id: &str, kernel_id: &str, surface_uuid: &str) -> DrawRe
                 first_instance: 0,
                 first_index: 0,
                 vertex_offset: 0,
+                first_range: 0,
+                range_count: 0,
             },
             index_buffer: None,
+            index_ranges: None,
             depth_target_uuid: None,
             viewport: None,
             scissor: None,

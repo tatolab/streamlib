@@ -543,11 +543,7 @@ fn create_bind_and_map_imported_plane(
         .build();
     let buffer_info = vk::BufferCreateInfo::builder()
         .size(effective_size)
-        .usage(
-            vk::BufferUsageFlags::TRANSFER_SRC
-                | vk::BufferUsageFlags::TRANSFER_DST
-                | vk::BufferUsageFlags::STORAGE_BUFFER,
-        )
+        .usage(crate::opaque_handle::OPAQUE_HANDLE_BUFFER_USAGE)
         .sharing_mode(vk::SharingMode::EXCLUSIVE)
         .push_next(&mut external_buffer_info)
         .build();

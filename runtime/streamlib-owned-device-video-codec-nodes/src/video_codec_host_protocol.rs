@@ -2,28 +2,29 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What a video codec node and the machine's video codec host say over one
-//! Unix socket per node: the node opens one encode or decode session, then
-//! sends each frame or access unit it reads and waits for what coding it came
-//! to. An encode is answered once the frame is on the GPU, with every earlier
-//! frame whose encode has finished since. Each message is a little-endian
-//! `u32` length and that many bytes of MessagePack; a decode's reply also
-//! carries, as `SCM_RIGHTS`, the DMA-BUF of each of the host's picture
-//! buffers the session has not been sent yet.
+//! [`VideoCodecHostSocket`] per node: the node opens one encode or decode
+//! session, then sends each frame or access unit it reads and waits for what
+//! coding it came to. An encode is answered once the frame is on the GPU, with
+//! every earlier frame whose encode has finished since. Each message is a
+//! little-endian `u32` length and that many bytes of MessagePack; a decode's
+//! reply also carries the handle of each of the host's picture buffers the
+//! session has not been sent yet.
 
 use std::io::{self, Read, Write};
-use std::os::fd::{BorrowedFd, OwnedFd};
-use std::os::unix::net::UnixStream;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use streamlib_consumer_rhi::PixelFormat;
 use streamlib_consumer_rhi::h273_color_vui::H273ColorVui;
-use streamlib_surface_client::{read_with_fds_attached, write_all_with_fds_attached};
 use streamlib_video_bitstream::VideoCodecElementaryStream;
-use streamlib_vulkan_video::DecodedPictureSampleFormat;
+use streamlib_vulkan_video::{DecodedPictureSampleFormat, OwnedDecodedPictureMemoryHandle};
 
 use crate::VideoCodecNodeIdentity;
 use crate::encoded_video_publication::EncodedFramesCollected;
+use crate::video_codec_host_socket::{
+    BorrowedMemoryHandle, VideoCodecHostSocket, read_a_length_prefix_and_the_handles_with_it,
+    write_a_message_with_handles,
+};
 use crate::video_decoder_settings::VideoDecoderSettings;
 use crate::video_encode_on_a_device::{VideoEncodeAnswer, VideoFrameToEncode};
 use crate::video_encoder_settings::VideoEncoderSettings;
@@ -185,7 +186,7 @@ pub struct VideoAccessUnitDecoded {
 }
 
 impl VideoAccessUnitDecoded {
-    /// How many of the pictures arrive with their picture buffer's DMA-BUF.
+    /// How many of the pictures arrive with their picture buffer's handle.
     pub fn picture_buffers_sent(&self) -> usize {
         self.pictures
             .iter()
@@ -200,7 +201,7 @@ impl VideoAccessUnitDecoded {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VideoPictureDecodedInTheHost {
     pub picture_buffer: DecodedPictureBufferInTheHost,
-    /// Whether this picture's buffer's DMA-BUF arrives with this reply, in
+    /// Whether the handle of this picture's buffer arrives with this reply, in
     /// the order of the pictures it is sent with. A buffer is sent once per
     /// session, the first time a picture lands in it.
     pub picture_buffer_is_sent_with_it: bool,
@@ -281,6 +282,10 @@ pub struct DecodedPictureBufferInTheHost {
     pub generation: u64,
     pub slot_index: usize,
     pub allocation_byte_size: u64,
+    /// The memory type the host allocated the buffer from, which an import
+    /// of its opaque handle states.
+    #[cfg(target_os = "windows")]
+    pub memory_type_index: u32,
 }
 
 /// [`H273ColorVui`]'s fields, as a frame or a picture carries them.
@@ -291,6 +296,23 @@ pub(crate) struct H273ColorVuiAsItCrosses {
     transfer: Option<u8>,
     matrix: Option<u8>,
     full_range: Option<bool>,
+}
+
+/// The next message's length prefix, or `None` when the other end closed
+/// between messages.
+pub(crate) fn read_a_length_prefix(socket: &mut impl Read) -> io::Result<Option<[u8; 4]>> {
+    let mut length_prefix = [0u8; 4];
+    let bytes_read = loop {
+        match socket.read(&mut length_prefix) {
+            Err(interrupted) if interrupted.kind() == io::ErrorKind::Interrupted => {}
+            read => break read?,
+        }
+    };
+    if bytes_read == 0 {
+        return Ok(None);
+    }
+    socket.read_exact(&mut length_prefix[bytes_read..])?;
+    Ok(Some(length_prefix))
 }
 
 /// One end of a video codec host connection, framing each message it sends
@@ -321,13 +343,9 @@ impl<Socket: Read + Write> VideoCodecHostConnection<Socket> {
     /// Read one framed message, or `None` when the other end closed between
     /// messages.
     pub fn receive<Message: DeserializeOwned>(&mut self) -> io::Result<Option<Message>> {
-        let mut length_prefix = [0u8; 4];
-        match self.socket.read_exact(&mut length_prefix) {
-            Ok(()) => {}
-            Err(failure) if failure.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
-            Err(failure) => return Err(failure),
-        }
-        self.read_the_message_after(length_prefix).map(Some)
+        read_a_length_prefix(&mut self.socket)?
+            .map(|length_prefix| self.read_the_message_after(length_prefix))
+            .transpose()
     }
 
     /// Frame `message` into the connection's buffer.
@@ -362,31 +380,42 @@ impl<Socket: Read + Write> VideoCodecHostConnection<Socket> {
     }
 }
 
-impl VideoCodecHostConnection<UnixStream> {
-    /// Write `message` as one framed message with `fds` attached to it.
-    pub fn send_with_fds(
+impl VideoCodecHostConnection<VideoCodecHostSocket> {
+    /// Write `message` as one framed message with `handles` attached to it, at
+    /// most [`MOST_PICTURE_BUFFERS_A_DECODE_SENDS`] of them.
+    pub fn send_with_handles(
         &mut self,
         message: &impl Serialize,
-        fds: &[BorrowedFd<'_>],
+        handles: &[BorrowedMemoryHandle<'_>],
     ) -> io::Result<()> {
+        if handles.len() > MOST_PICTURE_BUFFERS_A_DECODE_SENDS {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "a message carries {} handles where at most \
+                     {MOST_PICTURE_BUFFERS_A_DECODE_SENDS} fit",
+                    handles.len()
+                ),
+            ));
+        }
         self.frame(message)?;
-        write_all_with_fds_attached(&self.socket, &self.message_bytes, fds)
+        write_a_message_with_handles(&mut self.socket, &self.message_bytes, handles)
     }
 
-    /// Read one framed message and the fds attached to it, up to `max_fds`
-    /// of them, or `None` when the other end closed between messages.
-    pub fn receive_with_fds<Message: DeserializeOwned>(
+    /// Read one framed message and the handles attached to it, up to
+    /// `most_handles` of them, or `None` when the other end closed between
+    /// messages.
+    pub fn receive_with_handles<Message: DeserializeOwned>(
         &mut self,
-        max_fds: usize,
-    ) -> io::Result<Option<(Message, Vec<OwnedFd>)>> {
-        let mut length_prefix = [0u8; 4];
-        let (bytes_read, fds) = read_with_fds_attached(&self.socket, &mut length_prefix, max_fds)?;
-        if bytes_read == 0 {
+        most_handles: usize,
+    ) -> io::Result<Option<(Message, Vec<OwnedDecodedPictureMemoryHandle>)>> {
+        let Some((length_prefix, handles)) =
+            read_a_length_prefix_and_the_handles_with_it(&mut self.socket, most_handles)?
+        else {
             return Ok(None);
-        }
-        self.socket.read_exact(&mut length_prefix[bytes_read..])?;
+        };
         let message = self.read_the_message_after(length_prefix)?;
-        Ok(Some((message, fds)))
+        Ok(Some((message, handles.owned_once_the_message_is_read())))
     }
 }
 

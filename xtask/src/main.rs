@@ -413,7 +413,7 @@ fn run_local_ci_gates(workspace_root: &Path) -> Result<()> {
                  cargo nextest run --locked --profile ci-the-validation-layer-reports-an-error $selection \
                  && python3 scripts/ci/check_hardware_test_skip_lines.py \
                  --skip-line-prefix 'hardware test skipped, needing ' \
-                 --skip-line-reasons 'Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device|timeline semaphore export|an async compute queue' \
+                 --skip-line-reasons 'Vulkan Video|DMA-BUF modifiers|CUDA|a camera|an audio device|timeline semaphore export|an async compute queue|memory export' \
                  --expected-device '' --synchronization-validation-is-on \
                  target/nextest/ci-synchronization-validation/junit.xml \
                  target/nextest/ci-the-validation-layer-reports-an-error/junit.xml",
@@ -589,6 +589,14 @@ enum Commands {
         compare_to: Option<String>,
     },
 
+    /// Refuse Windows module wheels whose extension module needs a DLL that its wheel, the
+    /// carried CPython and Windows do not supply. See
+    /// [`check_the_windows_unit_carries_the_dlls_its_programs_need`].
+    CheckWindowsModuleWheelsCarryTheDllsTheyNeed {
+        /// The folder holding the wheels.
+        wheels_directory: PathBuf,
+    },
+
     /// CI gate refusing two crates that build a native library of one name, and a Python
     /// module named otherwise than the library it is. See [`check_native_library_names`].
     CheckNativeLibraryNames,
@@ -639,6 +647,13 @@ enum Commands {
         #[arg(long)]
         macos_developer_id_application_identity: Option<String>,
     },
+
+    /// Build the Vulkan loader, unpack lavapipe, the software driver, and place
+    /// both in the runtime package's `_vulkan_driver/`, where `build-runtime`
+    /// takes them from and tests on a machine with no graphics driver find
+    /// them. See [`stage_windows_bundled_vulkan_driver`].
+    #[cfg(windows)]
+    StageWindowsBundledVulkanDriver,
 
     /// Download uv's release archive for this host at its pinned version,
     /// check its pinned sha256, and unpack `uv` into
@@ -806,6 +821,11 @@ fn main() -> Result<()> {
         Commands::CheckWorkspaceCompilesForWindows { compare_to } => {
             check_workspace_compiles_for_windows::run(&workspace_root()?, compare_to.as_deref())?
         }
+        Commands::CheckWindowsModuleWheelsCarryTheDllsTheyNeed { wheels_directory } => {
+            check_the_windows_unit_carries_the_dlls_its_programs_need::run_over_module_wheels(
+                &wheels_directory,
+            )?
+        }
         Commands::CheckNativeLibraryNames => check_native_library_names::run(&workspace_root()?)?,
         Commands::CheckNoTatolabNamespacePackageInit => {
             check_no_tatolab_namespace_package_init::run(&workspace_root()?)?
@@ -827,6 +847,12 @@ fn main() -> Result<()> {
             ),
             macos_developer_id_application_identity.as_deref(),
         )?,
+        #[cfg(windows)]
+        Commands::StageWindowsBundledVulkanDriver => {
+            stage_windows_bundled_vulkan_driver::stage_the_windows_bundled_vulkan_driver(
+                &workspace_root()?,
+            )?;
+        }
         Commands::StageRuntimeUnitUv => {
             stage_runtime_unit_uv::stage_the_runtime_unit_uv(&workspace_root()?)?;
         }

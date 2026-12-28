@@ -6,11 +6,12 @@
 //! asked to stop.
 
 use std::collections::{HashMap, VecDeque};
-use std::ffi::CString;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use cef::rc::Rc as _;
@@ -34,6 +35,9 @@ use crate::x_display_of_the_host::the_x_display_takes_a_connection;
 /// The binary CEF re-executes for its child processes, beside the host.
 #[cfg(target_os = "linux")]
 pub const BROWSER_SUBPROCESS_EXECUTABLE_NAME: &str = "tatolab-browser-subprocess";
+/// The binary CEF re-executes for its child processes, beside the host.
+#[cfg(windows)]
+pub const BROWSER_SUBPROCESS_EXECUTABLE_NAME: &str = "tatolab-browser-subprocess.exe";
 
 /// The longest the CEF thread sleeps when CEF asked for no pump sooner.
 const LONGEST_PUMP_INTERVAL: Duration = Duration::from_millis(8);
@@ -150,12 +154,17 @@ pub fn initialize_cef(
         persist_session_cookies: 1,
         ..cef_runtime_settings
     };
-    let program_name = CString::new("tatolab-browser-host").expect("no interior NUL");
+    #[cfg(unix)]
+    let program_name = c"tatolab-browser-host";
+    #[cfg(unix)]
     let mut argv = [program_name.as_ptr().cast_mut()];
+    #[cfg(unix)]
     let main_args = MainArgs {
         argc: 1,
         argv: argv.as_mut_ptr(),
     };
+    #[cfg(windows)]
+    let main_args = cef::args::Args::new().as_main_args().clone();
     let mut app = BrowserHostApp::new(cef_thread_requests.clone());
     if initialize(
         Some(&main_args),
@@ -179,7 +188,7 @@ fn path_text(path: &Path) -> CefString {
 
 /// Where CEF's subprocess, resources and locales sit in the runtime
 /// `cef_runtime_directory` holds.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn cef_runtime_settings_of(cef_runtime_directory: &Path) -> Result<Settings, String> {
     let subprocess_path = cef_runtime_directory.join(BROWSER_SUBPROCESS_EXECUTABLE_NAME);
     if !subprocess_path.is_file() {
@@ -637,7 +646,7 @@ wrap_browser_process_handler! {
 const OZONE_PLATFORM_WITHOUT_A_DISPLAY: &str = "headless";
 
 /// Whether the pages of this host can be painted into GPU textures a node
-/// reads: without a display Chromium shares none.
+/// reads: on Linux without a display Chromium shares none.
 pub fn this_host_shares_painted_textures() -> bool {
     #[cfg(target_os = "linux")]
     let shares = ozone_platform_of_this_host() != OZONE_PLATFORM_WITHOUT_A_DISPLAY;

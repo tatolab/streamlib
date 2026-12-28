@@ -19,6 +19,7 @@ use streamlib_engine::apple_coreaudio_audio_tier::CoreAudioStreamDirection;
 
 mod audio_arm_timestamp_contract;
 use audio_arm_timestamp_contract::{
+    WhatADevicesStampNames,
     assert_a_live_capture_stream_reports_no_failure_and_neither_does_a_stopped_one,
     assert_a_stopped_project_is_silent_and_a_restart_replaces_the_hand_off,
     assert_the_timestamp_contract_holds_on,
@@ -42,7 +43,11 @@ fn a_real_input_device_stamps_its_blocks_with_the_devices_own_timing() {
         return;
     };
     the_microphone_must_be_allowed();
-    assert_the_timestamp_contract_holds_on(backend.as_ref(), None);
+    assert_the_timestamp_contract_holds_on(
+        backend.as_ref(),
+        None,
+        WhatADevicesStampNames::WhenItWasRecorded,
+    );
 }
 
 /// The two delivery clauses `AudioCaptureStream` states, on the arm a desktop

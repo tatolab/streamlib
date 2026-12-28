@@ -8,7 +8,6 @@
 //! which carry their own function-pointer tables loaded at creation time.
 
 use std::fmt;
-use std::os::unix::io::RawFd;
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
@@ -98,120 +97,6 @@ where
 {
     let one = T::from(1u8);
     (value + alignment - one) & !(alignment - one)
-}
-
-// ---------------------------------------------------------------------------
-// NativeHandle — wraps a Unix file descriptor for external memory
-// ---------------------------------------------------------------------------
-
-/// Wraps a Unix file descriptor used for Vulkan external memory import/export.
-///
-/// Port of `vk::NativeHandle` (Linux/Unix path only — Android
-/// `AHardwareBuffer` path is omitted).
-///
-/// On `Drop` the fd is closed unless `disown()` has been called.
-pub struct NativeHandle {
-    fd: RawFd,
-    external_memory_handle_type: vk::ExternalMemoryHandleTypeFlags,
-}
-
-impl NativeHandle {
-    /// Sentinel value representing an invalid handle.
-    pub const INVALID: Self = Self {
-        fd: -1,
-        external_memory_handle_type: vk::ExternalMemoryHandleTypeFlags::empty(),
-    };
-
-    /// Create an invalid (empty) handle.
-    pub fn new() -> Self {
-        Self {
-            fd: -1,
-            external_memory_handle_type: vk::ExternalMemoryHandleTypeFlags::empty(),
-        }
-    }
-
-    /// Wrap an existing file descriptor as an opaque-fd external memory handle.
-    pub fn from_fd(fd: RawFd) -> Self {
-        Self {
-            fd,
-            external_memory_handle_type: vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD,
-        }
-    }
-
-    /// Return the file descriptor.
-    ///
-    /// # Panics
-    /// Panics if the handle type is not `OPAQUE_FD`.
-    pub fn get_fd(&self) -> RawFd {
-        assert!(
-            self.external_memory_handle_type == vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD,
-            "NativeHandle::get_fd called on non-fd handle"
-        );
-        self.fd
-    }
-
-    /// Assign a new file descriptor, releasing the previous one if valid.
-    pub fn set_fd(&mut self, fd: RawFd) {
-        self.release_reference();
-        self.fd = fd;
-        self.external_memory_handle_type = vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD;
-    }
-
-    pub fn external_memory_handle_type(&self) -> vk::ExternalMemoryHandleTypeFlags {
-        self.external_memory_handle_type
-    }
-
-    /// Relinquish ownership of the underlying resource without closing it.
-    pub fn disown(&mut self) {
-        self.fd = -1;
-        self.external_memory_handle_type = vk::ExternalMemoryHandleTypeFlags::empty();
-    }
-
-    /// Returns `true` when the handle wraps a valid resource.
-    pub fn is_valid(&self) -> bool {
-        self.external_memory_handle_type == vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD
-            && self.fd >= 0
-    }
-
-    /// Close the underlying fd (if owned) and reset to invalid state.
-    pub fn release_reference(&mut self) {
-        if self.external_memory_handle_type == vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD
-            && self.fd >= 0
-        {
-            // SAFETY: we own this fd and are done with it.
-            unsafe {
-                libc_close(self.fd);
-            }
-        }
-        self.disown();
-    }
-}
-
-impl Default for NativeHandle {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Drop for NativeHandle {
-    fn drop(&mut self) {
-        self.release_reference();
-    }
-}
-
-/// Thin wrapper around the POSIX `close(2)` syscall so we don't need a `libc`
-/// crate dependency.
-///
-/// # Safety
-/// `fd` must be a valid open file descriptor that the caller owns.
-unsafe fn libc_close(fd: RawFd) {
-    unsafe {
-        // `close` is provided by libc which is always linked on Unix targets.
-        unsafe extern "C" {
-            fn close(fd: std::os::raw::c_int) -> std::os::raw::c_int;
-        }
-        let _ = close(fd);
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -820,22 +705,6 @@ mod tests {
         ];
         let uuid = DeviceUuidUtils::from_bytes(&bytes);
         assert_eq!(uuid.to_string(), "00112233-4455-6677-8899-aabbccddeeff");
-    }
-
-    // -- NativeHandle ---------------------------------------------------------
-
-    #[test]
-    fn test_native_handle_default_invalid() {
-        let handle = NativeHandle::new();
-        assert!(!handle.is_valid());
-    }
-
-    #[test]
-    fn test_native_handle_disown() {
-        let mut handle = NativeHandle::from_fd(999);
-        assert!(handle.is_valid());
-        handle.disown();
-        assert!(!handle.is_valid());
     }
 
     // -- Vertex / Vec2 / Vec4 / TransformPushConstants layout -----------------

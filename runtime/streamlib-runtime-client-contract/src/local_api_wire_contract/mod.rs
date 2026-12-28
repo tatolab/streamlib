@@ -19,6 +19,7 @@ mod node_type_wire_types;
 mod node_ui_wire_types;
 mod ocio_wire_types;
 mod open_project_listing_wire_types;
+mod pending_change_wire_types;
 mod project_beat;
 mod project_beat_source;
 mod project_clock_spec;
@@ -44,7 +45,8 @@ pub use graph_answer_node_component_wire_types::{
     HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire, NodeInstanceOnTheWire,
     NodeMetricsOnTheWire, NodeReadyBarrierOnTheWire, NodeShutdownChannelOnTheWire,
     NodeStateOnTheWire, NodeThreadHandleOnTheWire, NodeTimingOnTheWire,
-    ShaderNodeFusedGroupOnTheWire, WiredPropertyOnTheWire,
+    PropertyDescriptionOnTheWire, PropertyKindOnTheWire, ShaderNodeFusedGroupOnTheWire,
+    WiredPropertyOnTheWire,
 };
 pub use graph_answer_wire_types::{
     BundleMemberValueReadOnTheWire, CompThatDoesNotRead, ConfigNodeReferenceEdgeOnTheWire,
@@ -101,6 +103,10 @@ pub use open_project_listing_wire_types::{
     ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire,
     SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
 };
+pub use pending_change_wire_types::{
+    ListPendingChangesToolResult, PendingChangeLinkOnTheWire, PendingChangeNodeOnTheWire,
+    PendingChangeOnTheWire, PendingChangeValueOnTheWire,
+};
 pub use project_beat::{
     AnchoredProjectBeat, ProjectBeat, ProjectBeatAnchor, ProjectBeatTick, ticks_passed_over_between,
 };
@@ -134,9 +140,10 @@ pub use project_wire_types::{
     ProjectDependencyOnTheWire, ProjectFileOnTheWire, ProjectFilePlaceOnTheWire,
     ProjectFileTransactionToolResult, ProjectNodeTypesReadFromSource,
     ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
-    ProjectTransactionsResourceContents, ProjectViewDeclaredPort, ProjectViewListed,
-    ReadAssetPreviewToolResult, ReadProjectFileToolResult, RefusedProjectActionOnTheWire,
-    RemoveProjectToolResult, SuggestedOperationCall, UpdateDependencyToolResult,
+    ProjectTransactionRequestOnTheWire, ProjectTransactionsResourceContents,
+    ProjectViewDeclaredPort, ProjectViewListed, ReadAssetPreviewToolResult,
+    ReadProjectFileToolResult, RefusedProjectActionOnTheWire, RemoveProjectToolResult,
+    SuggestedOperationCall, UpdateDependencyToolResult,
 };
 pub use runtime_health_wire_types::{
     DescribeRuntimeToolResult, LOOPBACK_HTTP_LISTENER_DEFAULT_PORT,

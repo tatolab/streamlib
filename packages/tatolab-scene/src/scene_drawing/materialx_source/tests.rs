@@ -1,7 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::document::{DocumentImageRead, DocumentRoughness, MaterialXDocument};
+use super::GivenMaterialXValue;
+use super::document::{DocumentHeights, DocumentImageRead, DocumentRoughness, MaterialXDocument};
 use crate::scene_drawing::{TextureChannel, TextureWrap};
 
 fn the_document(inside: &str) -> MaterialXDocument {
@@ -18,6 +19,7 @@ fn the_document(inside: &str) -> MaterialXDocument {
   </surfacematerial>
   <surfacematerial name="made" type="material">
     <input name="surfaceshader" type="surfaceshader" nodename="surface" />
+    <input name="displacementshader" type="displacementshader" nodename="raised" />
   </surfacematerial>
 </materialx>
 "#
@@ -214,6 +216,30 @@ fn one_number_made_into_a_color_is_the_same_in_each_of_its_channels() {
 }
 
 #[test]
+fn an_index_written_as_a_decimal_number_takes_the_nearest_channel() {
+    let taking = |index: &str| {
+        roughness_of(&format!(
+            r#"<standard_surface name="surface" type="surfaceshader">
+                 <input name="specular_roughness" type="float" nodename="taken" />
+               </standard_surface>
+               <extract name="taken" type="float">
+                 <input name="in" type="color3" nodename="arm" />
+                 <input name="index" type="integer" value="{index}" />
+               </extract>
+               <image name="arm" type="color3">
+                 <input name="file" type="filename" value="arm.png" />
+               </image>"#
+        ))
+    };
+    assert_eq!(
+        taking("1.0"),
+        an_image("textures/arm.png", TextureChannel::G)
+    );
+    assert_eq!(taking("-1"), None);
+    assert_eq!(taking("nan"), None);
+}
+
+#[test]
 fn what_a_graphs_own_input_gives_is_read_and_what_is_computed_is_not_guessed() {
     let nodes = r#"<image name="arm" type="vector3">
                      <input name="file" type="filename" value="arm.png" />
@@ -342,4 +368,151 @@ fn a_document_that_is_not_xml_or_is_nested_past_use_is_refused() {
         assert!(MaterialXDocument::read(&document).is_err(), "{broken:.40}");
     }
     assert!(MaterialXDocument::read(&folder.path().join("absent.mtlx")).is_err());
+}
+
+/// The heights of a material raised 0.02 by the output of a node graph holding `inside`.
+fn heights_of(inside: &str) -> Option<DocumentHeights> {
+    the_document(&format!(
+        r#"<nodegraph name="NG_brick">
+             <texcoord name="st" type="vector2" />
+             {inside}
+             <output name="heights_out" type="float" nodename="heights" />
+           </nodegraph>
+           <displacement name="raised" type="displacementshader">
+             <input name="displacement" type="float" nodegraph="NG_brick" output="heights_out" />
+             <input name="scale" type="float" value="0.02" />
+           </displacement>"#
+    ))
+    .heights(Some("made"))
+}
+
+#[test]
+fn a_displacements_heights_are_its_image_as_it_is_placed_and_scaled() {
+    let image = |more: &str, category: &str| {
+        heights_of(&format!(
+            r#"<{category} name="heights" type="float">
+                 <input name="file" type="filename" value="height.png" />
+                 <input name="texcoord" type="vector2" nodename="st" />
+                 {more}
+               </{category}>"#
+        ))
+    };
+
+    assert_eq!(
+        image("", "image"),
+        Some(DocumentHeights {
+            file: "textures/height.png".to_owned(),
+            scale: 0.02,
+            tiling: [1.0; 2],
+            offset: [0.0; 2],
+        })
+    );
+    let tiled = image(
+        r#"<input name="uvtiling" type="vector2" value="3, 2" />
+           <input name="uvoffset" type="vector2" value="0.5, 0" />
+           <input name="realworldimagesize" type="vector2" value="2, 1" />
+           <input name="realworldtilesize" type="vector2" value="1, 4" />"#,
+        "tiledimage",
+    )
+    .unwrap();
+    assert_eq!((tiled.tiling, tiled.offset), ([1.5, 8.0], [0.25, 0.0]));
+    let evenly = image(
+        r#"<input name="uvtiling" type="vector2" value="3" />"#,
+        "tiledimage",
+    );
+    assert_eq!(evenly.unwrap().tiling, [3.0; 2], "one number is both");
+}
+
+#[test]
+fn heights_no_single_image_gives_are_none() {
+    assert_eq!(
+        heights_of(r#"<noise2d name="heights" type="float" />"#),
+        None
+    );
+    assert_eq!(
+        heights_of(
+            r#"<place2d name="turned" type="vector2" />
+               <image name="heights" type="float">
+                 <input name="file" type="filename" value="height.png" />
+                 <input name="texcoord" type="vector2" nodename="turned" />
+               </image>"#
+        ),
+        None
+    );
+    assert_eq!(the_document("").heights(Some("made")), None);
+}
+
+#[test]
+fn a_given_value_of_as_many_numbers_as_its_input_does_not_take_is_left_out() {
+    let roughness_given = |written: &str, numbers: &[f64]| {
+        let mut document = the_document(&format!(
+            r#"<standard_surface name="surface" type="surfaceshader">{written}</standard_surface>"#
+        ));
+        document.give(&GivenMaterialXValue {
+            input: "surface:specular_roughness".to_owned(),
+            numbers: numbers.to_vec(),
+        });
+        document.reflected_roughness(Some("made"))
+    };
+    let input = r#"<input name="specular_roughness" type="float" value="0.05" />"#;
+    for (written, its_own) in [(input, 0.05), ("", 0.2)] {
+        assert_eq!(
+            [&[0.8][..], &[0.8, 0.3]].map(|numbers| roughness_given(written, numbers)),
+            [0.8, its_own].map(|value| Some(DocumentRoughness::Value(value))),
+        );
+    }
+}
+
+#[test]
+fn a_number_given_to_a_file_or_too_large_for_a_shader_is_left_out() {
+    let mut document = the_document(
+        r#"<image name="picture" type="color3">
+             <input name="file" type="filename" value="picture.png" />
+           </image>
+           <standard_surface name="surface" type="surfaceshader">
+             <input name="specular_roughness" type="float" value="0.05" />
+           </standard_surface>"#,
+    );
+    let files = document.image_files();
+    for (input, number) in [("picture:file", 0.5), ("surface:specular_roughness", 1e39)] {
+        document.give(&GivenMaterialXValue {
+            input: input.to_owned(),
+            numbers: vec![number],
+        });
+    }
+
+    assert_eq!(document.image_files(), files);
+    assert_eq!(
+        document.reflected_roughness(Some("made")),
+        Some(DocumentRoughness::Value(0.05))
+    );
+}
+
+#[test]
+fn a_tiling_given_to_an_image_whose_document_writes_none_moves_where_it_is_read() {
+    let read_with = |tiling: &[f64]| {
+        let mut document = the_document(
+            r#"<standard_surface name="surface" type="surfaceshader">
+                 <input name="specular_roughness" type="float" nodename="rough" />
+               </standard_surface>
+               <tiledimage name="rough" type="float">
+                 <input name="file" type="filename" value="rough.png" />
+               </tiledimage>"#,
+        );
+        document.give(&GivenMaterialXValue {
+            input: "rough:uvtiling".to_owned(),
+            numbers: tiling.to_vec(),
+        });
+        let Some(DocumentRoughness::Image(read)) = document.reflected_roughness(Some("made"))
+        else {
+            panic!("an image");
+        };
+        read.at_the_surfaces_own_coordinates
+    };
+    assert!(!read_with(&[2.0, 2.0]));
+    assert!(read_with(&[1.0, 1.0]));
+    assert!(
+        read_with(&[2.0, 2.0, 2.0]),
+        "three numbers are not its value"
+    );
 }

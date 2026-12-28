@@ -49,21 +49,7 @@ fn a_texture_acquired_back_from_a_helper_signals_its_completion_timeline() {
         texture.texture().clone(),
         Some(completion_timeline),
     );
-    let check_out_leases = service.check_out_leases();
-    let helper = check_out_leases.mint_holder_id();
-    check_out_leases
-        .record_check_out_lease(SURFACE_ID, helper)
-        .expect("the helper checks the texture out");
-    assert!(
-        check_out_leases
-            .record_image_layout_a_check_out_holder_released_in(
-                SURFACE_ID,
-                helper,
-                VulkanLayout::GENERAL.0,
-            )
-            .expect("the release is recorded"),
-        "the helper holding a lease released the texture"
-    );
+    service.a_helper_checks_out_and_releases_in(&gpu, SURFACE_ID, VulkanLayout::GENERAL);
 
     let (acquired, _value_signaled) =
         a_write_outside_a_pass_list_held_back_on_the_gpu(&gpu, SURFACE_ID, || {

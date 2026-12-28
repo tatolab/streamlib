@@ -13,10 +13,13 @@
 //! wheels into `.tatolab/carried-wheels` and names that link as a uv find-links
 //! source, and each sync installs the carried Python unless the machine has one
 //! and syncs offline first, reaching an index only when the offline sync fails.
+//! On Windows a project that locks PyTorch gets the build of it the machine's GPU runs.
 
+mod link_to_a_carried_wheel;
 mod packages_declared_in_the_projects_pyproject;
 mod project_venv_sync_stamp;
 mod project_venv_sync_with_the_runtime_unit_uv;
+mod pytorch_build_for_the_machines_gpu;
 
 pub(crate) use project_venv_sync_stamp::every_first_party_module_wheel_in;
 #[cfg(test)]
@@ -52,12 +55,17 @@ use project_venv_sync_stamp::{
 use project_venv_sync_with_the_runtime_unit_uv::{
     WhatAFailedSyncLeaves, sync_the_venv_with_the_runtime_unit_uv, the_uv_runs_tried_in_turn,
 };
+use pytorch_build_for_the_machines_gpu::{
+    PyTorchBuildForTheMachinesGpu, PyTorchInTheProjectsLock, a_pytorch_distribution_is_pypis_build,
+    pytorch_in_the_lock_of,
+};
 use streamlib_consumer_rhi::runtime_unit_layout::{
     carried_python_downloads_directory_beside_the_lend, carried_wheels_directory_beside_the_lend,
     core_nodes_project_directory_beside_the_lend, first_party_modules_directory_beside_the_lend,
 };
 
-/// What the runtime unit carries for every project's `.venv`, found beside its lend.
+/// What the runtime unit carries for every project's `.venv`, found beside its lend, and the
+/// PyTorch build it gives each one for the machine's GPU.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct PackagesTheRuntimeUnitCarries {
     /// Each first-party module wheel, in name order.
@@ -68,6 +76,9 @@ pub(crate) struct PackagesTheRuntimeUnitCarries {
     pub(crate) carried_python_downloads_directory: Option<PathBuf>,
     /// The Core Nodes project every project resolves as an import, when the unit carries it.
     pub(crate) core_nodes_project_directory: Option<PathBuf>,
+    /// The PyTorch build a project that locks PyTorch takes in place of PyPI's; `None` where
+    /// PyPI's is the one to run.
+    pub(crate) pytorch_build_for_the_machines_gpu: Option<PyTorchBuildForTheMachinesGpu>,
 }
 
 impl PackagesTheRuntimeUnitCarries {
@@ -90,6 +101,7 @@ impl PackagesTheRuntimeUnitCarries {
             core_nodes_project_directory: a_directory_that_is_there(
                 core_nodes_project_directory_beside_the_lend(lend_directory),
             ),
+            pytorch_build_for_the_machines_gpu: PyTorchBuildForTheMachinesGpu::of_this_machine(),
         }
     }
 }
@@ -152,8 +164,15 @@ pub(crate) const THE_RUNTIME_UNIT_CARRIES_NO_UV: &str =
 const VARIABLES_A_PROJECT_VENV_SYNC_IS_STARTED_WITHOUT: [&str; 2] =
     ["VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT"];
 
+/// `uv` lists each Python it installs in the Windows registry unless this is `0`. The entry would
+/// offer the runtime's own Python to other programs, and outlive its files.
+const UV_PYTHON_INSTALL_REGISTRY_VARIABLE: &str = "UV_PYTHON_INSTALL_REGISTRY";
+
 /// What a sync's standard-error lines are logged under.
 const PROJECT_VENV_SYNC_STANDARD_ERROR_LOG_LABEL: &str = "project-venv-uv-sync";
+
+/// The file that makes a folder a Python venv.
+const PYVENV_CONFIG_FILE_NAME: &str = "pyvenv.cfg";
 
 /// What the probe of a venv's interpreter is named in the runtime's log.
 const PROJECT_VENV_INTERPRETER_PROBE_LOG_LABEL: &str = "project-venv-interpreter-probe";
@@ -255,14 +274,18 @@ pub(crate) fn make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
             return Ok(());
         };
         let current = synced_with_what_it_holds_now
-            && every_first_party_module_is_installed_in(&venv, first_party_module_wheels);
+            && every_first_party_module_is_installed_in(&venv, first_party_module_wheels)
+            && the_venv_holds_the_pytorch_build_the_machines_gpu_runs(
+                project_directory,
+                packages_the_runtime_unit_carries,
+            );
         if current || sync_stamp_now.is_none() {
             return Ok(());
         }
         tracing::info!(
             "{} was synced with another pyproject.toml, uv.lock, runtime or first-party \
-             module, or a sync outside the runtime took a first-party module out, so it is \
-             synced again with {}",
+             module, or a sync outside the runtime took a first-party module or its PyTorch \
+             build out, so it is synced again with {}",
             venv.display(),
             runtime_unit_uv.display()
         );
@@ -271,7 +294,7 @@ pub(crate) fn make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
             runtime_unit_uv,
             packages_the_runtime_unit_carries,
             is_interrupted_by_the_host,
-            WhatAFailedSyncLeaves::TheVenvAsItWas,
+            WhatAFailedSyncLeaves::TheVenvForTheNextSync,
             report_of_the_venv_sync,
         );
     };
@@ -299,7 +322,7 @@ pub(crate) fn make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
         venv.display(),
         runtime_unit_uv.display()
     );
-    remove_what_stands_at(&venv)?;
+    remove_the_venv_that_stands_at(&venv)?;
     sync_the_venv_with_the_runtime_unit_uv(
         project_directory,
         runtime_unit_uv,
@@ -308,6 +331,21 @@ pub(crate) fn make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
         WhatAFailedSyncLeaves::NoVenv,
         report_of_the_venv_sync,
     )
+}
+
+/// Whether no PyTorch of the project's `.venv` is PyPI's build where this machine takes another.
+fn the_venv_holds_the_pytorch_build_the_machines_gpu_runs(
+    project_directory: &Path,
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+) -> bool {
+    if packages_the_runtime_unit_carries
+        .pytorch_build_for_the_machines_gpu
+        .is_none()
+    {
+        return true;
+    }
+    pytorch_in_the_lock_of(project_directory) != PyTorchInTheProjectsLock::FromPyPi
+        || !a_pytorch_distribution_is_pypis_build(&project_directory.join(".venv"))
 }
 
 /// Declare each package of `packages_the_runtime_unit_carries` in the project at
@@ -364,7 +402,7 @@ pub(crate) fn make_the_declared_projects_venv_from_scratch_with_the_runtime_unit
     is_interrupted_by_the_host: &dyn Fn() -> bool,
     report_of_the_venv_sync: Option<ProjectActionVenvSyncReport>,
 ) -> Result<(), ProjectVenvNotMade> {
-    remove_what_stands_at(&project_directory.join(".venv"))?;
+    remove_the_venv_that_stands_at(&project_directory.join(".venv"))?;
     make_the_declared_projects_venv_current_with_the_runtime_unit_uv(
         project_directory,
         runtime_unit_uv,
@@ -441,13 +479,22 @@ enum VenvInterpreterProbe {
     CutShortByTheHost,
 }
 
-/// Whether `interpreter` starts and exits successfully within
+/// Whether `interpreter` belongs to a venv that holds its [`PYVENV_CONFIG_FILE_NAME`], without which
+/// it runs and finds none of the venv's packages, and starts and exits successfully within
 /// [`PROJECT_VENV_INTERPRETER_PROBE_BOUND`].
 fn probe_the_venv_interpreter(
     interpreter: &Path,
     project_directory: &Path,
     is_interrupted_by_the_host: &dyn Fn() -> bool,
 ) -> VenvInterpreterProbe {
+    let pyvenv_config = project_directory
+        .join(".venv")
+        .join(PYVENV_CONFIG_FILE_NAME);
+    if interpreter.is_file() && !pyvenv_config.is_file() {
+        return VenvInterpreterProbe::DoesNotRun {
+            why: format!("{} is missing", pyvenv_config.display()),
+        };
+    }
     let mut command = a_command_detached_from_the_terminal_in(interpreter, project_directory);
     command.args(["-I", "-c", ""]).stderr(Stdio::null());
     let interpreter = interpreter.display();
@@ -497,7 +544,8 @@ fn a_command_detached_from_the_terminal_in(program: &Path, project_directory: &P
 }
 
 /// `runtime_unit_uv` started in `project_directory` without the variables
-/// that would point it at another Python or another venv.
+/// that would point it at another Python or another venv, and listing no Python it installs in the
+/// Windows registry.
 pub(crate) fn project_venv_uv_command(runtime_unit_uv: &Path, project_directory: &Path) -> Command {
     let mut command = a_command_detached_from_the_terminal_in(runtime_unit_uv, project_directory);
     command.stderr(Stdio::piped());
@@ -508,7 +556,20 @@ pub(crate) fn project_venv_uv_command(runtime_unit_uv: &Path, project_directory:
     for variable_name in VARIABLES_A_PROJECT_VENV_SYNC_IS_STARTED_WITHOUT {
         command.env_remove(variable_name);
     }
+    command.env(UV_PYTHON_INSTALL_REGISTRY_VARIABLE, "0");
     command
+}
+
+/// Remove what stands at `venv`, the file that makes it a venv first, so one whose removal is cut
+/// short is made again rather than taken for whole.
+fn remove_the_venv_that_stands_at(venv: &Path) -> Result<(), ProjectVenvNotMade> {
+    let is_a_folder_of_its_own = venv
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_dir() && !stands_for_a_directory(&metadata));
+    if is_a_folder_of_its_own {
+        remove_what_stands_at(&venv.join(PYVENV_CONFIG_FILE_NAME))?;
+    }
+    remove_what_stands_at(venv)
 }
 
 /// Remove what stands at `path` — a directory, a file or a link, never what a

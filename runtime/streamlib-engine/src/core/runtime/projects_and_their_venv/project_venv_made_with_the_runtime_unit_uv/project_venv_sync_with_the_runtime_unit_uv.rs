@@ -21,6 +21,11 @@ use streamlib_consumer_rhi::runtime_unit_layout::carried_python_downloads_metada
 use super::project_venv_sync_stamp::{
     ProjectLockFileInTheVenvSyncStamp, the_venv_sync_stamp_with_the_lock_file,
 };
+use super::pytorch_build_for_the_machines_gpu::{
+    PyTorchBuildForTheMachinesGpu, PyTorchInTheProjectsLock, pytorch_in_the_lock_of,
+    the_pytorch_requirements_in, the_uv_run_that_writes_what_a_sync_installs,
+    the_uv_runs_that_install_pytorch,
+};
 use super::{
     PROJECT_VENV_SYNC_STAMP_FILE_NAME, PROJECT_VENV_SYNC_STANDARD_ERROR_LOG_LABEL,
     PackagesTheRuntimeUnitCarries, ProjectVenvNotMade, project_venv_uv_command,
@@ -32,8 +37,8 @@ use super::{
 pub(super) enum WhatAFailedSyncLeaves {
     /// The venv was made from nothing, so its half-made remains are removed.
     NoVenv,
-    /// The venv's interpreter ran before the sync, so it is kept for the next one.
-    TheVenvAsItWas,
+    /// The venv's interpreter ran before the sync, so what is left of it is kept for the next one.
+    TheVenvForTheNextSync,
 }
 
 /// The uv runs a sync or a lock tries in turn, each a step name and its command: offline first,
@@ -102,11 +107,7 @@ fn install_the_carried_python_unless_the_machine_has_one(
             run.ended,
             HowABoundedChildProcessRunEnded::InterruptedByTheHost
         ) {
-            return Err(ProjectVenvNotMade::Refused(Error::Runtime(format!(
-                "the .venv of {} was not made: {}",
-                project_directory.display(),
-                what_interrupted_a_load()
-            ))));
+            return Err(the_sync_was_interrupted(project_directory));
         }
         if run.exited_successfully() {
             return Ok(());
@@ -123,6 +124,14 @@ fn install_the_carried_python_unless_the_machine_has_one(
     Ok(())
 }
 
+fn the_sync_was_interrupted(project_directory: &Path) -> ProjectVenvNotMade {
+    ProjectVenvNotMade::Refused(Error::Runtime(format!(
+        "the .venv of {} was not made: {}",
+        project_directory.display(),
+        what_interrupted_a_load()
+    )))
+}
+
 /// `uv` names the folder it reads Python downloads from instead of their release with this.
 const UV_PYTHON_INSTALL_MIRROR_VARIABLE: &str = "UV_PYTHON_INSTALL_MIRROR";
 
@@ -133,6 +142,137 @@ const UV_PYTHON_DOWNLOADS_JSON_URL_VARIABLE: &str = "UV_PYTHON_DOWNLOADS_JSON_UR
 /// `directory` as a `file://` URL.
 fn the_file_url_of(directory: &Path) -> String {
     format!("file://{}", directory.display())
+}
+
+/// Run each of `runs`, a step name and its command, until one succeeds; the last one's failure,
+/// in uv's own words, when none does. An interrupt ends them.
+fn run_each_until_one_succeeds(
+    runs: Vec<(String, Command)>,
+    project_directory: &Path,
+    runtime_unit_uv: &Path,
+    is_interrupted_by_the_host: &dyn Fn() -> bool,
+    report_of_the_venv_sync: Option<&Arc<Mutex<ProjectActionVenvSyncReport>>>,
+) -> Result<(), ProjectVenvNotMade> {
+    let project = project_directory.display();
+    let venv = project_directory.join(".venv");
+    let number_of_runs = runs.len();
+    for (run_index, (step, mut command)) in runs.into_iter().enumerate() {
+        let each_uv_standard_error_line_taken_in = report_of_the_venv_sync.cloned().map(
+            |report_of_the_venv_sync| -> Box<dyn FnMut(&str) + Send> {
+                Box::new(move |uv_standard_error_line| {
+                    if let Ok(mut report_of_the_venv_sync) = report_of_the_venv_sync.lock() {
+                        report_of_the_venv_sync
+                            .take_in_a_uv_standard_error_line(uv_standard_error_line);
+                    }
+                })
+            },
+        );
+        let run = run_a_child_process_to_its_exit_within_handing_on_its_standard_error_lines(
+            &mut command,
+            PROJECT_VENV_SYNC_STANDARD_ERROR_LOG_LABEL,
+            Duration::MAX,
+            is_interrupted_by_the_host,
+            each_uv_standard_error_line_taken_in,
+        )
+        .map_err(|spawn_failure| ProjectVenvNotMade::Failed {
+            failed_because: format!(
+                "`{} {}` could not be started in {project}: {spawn_failure}",
+                runtime_unit_uv.display(),
+                step.trim_start_matches("uv ")
+            ),
+        })?;
+        if run.exited_successfully() {
+            return Ok(());
+        }
+        let quoted_standard_error = run.standard_error_as_a_refusal_quotes_it();
+        if matches!(
+            run.ended,
+            HowABoundedChildProcessRunEnded::InterruptedByTheHost
+        ) {
+            return Err(the_sync_was_interrupted(project_directory));
+        }
+        if run_index + 1 < number_of_runs {
+            tracing::info!(
+                "`{step}` could not sync {}, so the next way is tried: {quoted_standard_error}",
+                venv.display()
+            );
+            continue;
+        }
+        return Err(ProjectVenvNotMade::Failed {
+            failed_because: format!(
+                "`{step}` failed for {}: it exited with {}. {quoted_standard_error}",
+                venv.display(),
+                run.exit_status_rendered()
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// The file in a project's `.venv` a sync's requirements are read from while it runs.
+const REQUIREMENTS_OF_THE_SYNC_FILE_NAME: &str = "tatolab-runtime-sync-requirements.txt";
+
+/// `uv sync` in `project_directory` that leaves PyTorch out, then `build` of the PyTorch the
+/// sync would have installed. A project that names its own index for PyTorch gets the one it locks.
+/// The sync takes an installed PyTorch out, so the stamp goes first: a venv left without one by
+/// a failed install is synced again.
+fn sync_the_venv_with_the_pytorch_build(
+    build: PyTorchBuildForTheMachinesGpu,
+    project_directory: &Path,
+    runtime_unit_uv: &Path,
+    packages_the_runtime_unit_carries: &PackagesTheRuntimeUnitCarries,
+    run_until_one_succeeds: &dyn Fn(Vec<(String, Command)>) -> Result<(), ProjectVenvNotMade>,
+) -> Result<(), ProjectVenvNotMade> {
+    let the_sync_runs = || {
+        the_uv_runs_tried_in_turn(
+            runtime_unit_uv,
+            project_directory,
+            "sync",
+            packages_the_runtime_unit_carries,
+        )
+    };
+    let venv = project_directory.join(".venv");
+    remove_what_stands_at(&venv.join(PROJECT_VENV_SYNC_STAMP_FILE_NAME))?;
+    let mut the_sync_runs_that_leave_pytorch_out = the_sync_runs();
+    for (_, sync) in &mut the_sync_runs_that_leave_pytorch_out {
+        for distribution in build.distributions_a_sync_leaves_out() {
+            sync.args(["--no-install-package", distribution]);
+        }
+    }
+    run_until_one_succeeds(the_sync_runs_that_leave_pytorch_out)?;
+    match pytorch_in_the_lock_of(project_directory) {
+        PyTorchInTheProjectsLock::NotLocked => return Ok(()),
+        PyTorchInTheProjectsLock::FromASourceOfTheProjects => {
+            return run_until_one_succeeds(the_sync_runs());
+        }
+        PyTorchInTheProjectsLock::FromPyPi => {}
+    }
+    let requirements_file = venv.join(REQUIREMENTS_OF_THE_SYNC_FILE_NAME);
+    run_until_one_succeeds(vec![the_uv_run_that_writes_what_a_sync_installs(
+        runtime_unit_uv,
+        project_directory,
+        &requirements_file,
+    )])?;
+    let exported_requirements =
+        std::fs::read_to_string(&requirements_file).map_err(|unreadable| {
+            ProjectVenvNotMade::Failed {
+                failed_because: format!(
+                    "{} could not be read after `uv export`: {unreadable}",
+                    requirements_file.display()
+                ),
+            }
+        })?;
+    remove_what_stands_at(&requirements_file)?;
+    let locked_requirements = the_pytorch_requirements_in(&exported_requirements);
+    if locked_requirements.is_empty() {
+        return Ok(());
+    }
+    run_until_one_succeeds(the_uv_runs_that_install_pytorch(
+        runtime_unit_uv,
+        project_directory,
+        build,
+        &locked_requirements,
+    ))
 }
 
 /// `uv sync` in `project_directory`, then the stamp naming what it was made
@@ -149,7 +289,6 @@ pub(super) fn sync_the_venv_with_the_runtime_unit_uv(
     what_a_failed_sync_leaves: WhatAFailedSyncLeaves,
     report_of_the_venv_sync: Option<ProjectActionVenvSyncReport>,
 ) -> Result<(), ProjectVenvNotMade> {
-    let project = project_directory.display();
     let venv = project_directory.join(".venv");
     let what_uv_reads_before_the_sync = the_venv_sync_stamp_with_the_lock_file(
         project_directory,
@@ -158,13 +297,7 @@ pub(super) fn sync_the_venv_with_the_runtime_unit_uv(
     );
     let leave_what_a_failed_sync_leaves = || match what_a_failed_sync_leaves {
         WhatAFailedSyncLeaves::NoVenv => remove_what_stands_at(&venv),
-        WhatAFailedSyncLeaves::TheVenvAsItWas => Ok(()),
-    };
-    let an_interrupt_refusal = || {
-        ProjectVenvNotMade::Refused(Error::Runtime(format!(
-            "the .venv of {project} was not made: {}",
-            what_interrupted_a_load()
-        )))
+        WhatAFailedSyncLeaves::TheVenvForTheNextSync => Ok(()),
     };
     if let Some(carried_python_downloads_directory) =
         &packages_the_runtime_unit_carries.carried_python_downloads_directory
@@ -183,68 +316,33 @@ pub(super) fn sync_the_venv_with_the_runtime_unit_uv(
             report_of_the_venv_sync.hold_the_venv_sync_so_far();
             Arc::new(Mutex::new(report_of_the_venv_sync))
         });
-    let runs = the_uv_runs_tried_in_turn(
-        runtime_unit_uv,
-        project_directory,
-        "sync",
-        packages_the_runtime_unit_carries,
-    );
-    let last_run = runs.len() - 1;
-    for (run_index, (step, mut command)) in runs.into_iter().enumerate() {
-        let each_uv_standard_error_line_taken_in = report_of_the_venv_sync_shared_by_each_run
-            .clone()
-            .map(|report_of_the_venv_sync| -> Box<dyn FnMut(&str) + Send> {
-                Box::new(move |uv_standard_error_line| {
-                    if let Ok(mut report_of_the_venv_sync) = report_of_the_venv_sync.lock() {
-                        report_of_the_venv_sync
-                            .take_in_a_uv_standard_error_line(uv_standard_error_line);
-                    }
-                })
-            });
-        let run = run_a_child_process_to_its_exit_within_handing_on_its_standard_error_lines(
-            &mut command,
-            PROJECT_VENV_SYNC_STANDARD_ERROR_LOG_LABEL,
-            Duration::MAX,
+    let run_until_one_succeeds = |runs: Vec<(String, Command)>| {
+        run_each_until_one_succeeds(
+            runs,
+            project_directory,
+            runtime_unit_uv,
             is_interrupted_by_the_host,
-            each_uv_standard_error_line_taken_in,
+            report_of_the_venv_sync_shared_by_each_run.as_ref(),
         )
-        .map_err(|spawn_failure| {
-            let failed = ProjectVenvNotMade::Failed {
-                failed_because: format!(
-                    "`{} {}` could not be started in {project}: {spawn_failure}",
-                    runtime_unit_uv.display(),
-                    step.trim_start_matches("uv ")
-                ),
-            };
-            leave_what_a_failed_sync_leaves().err().unwrap_or(failed)
-        })?;
-        if run.exited_successfully() {
-            break;
-        }
-        let quoted_standard_error = run.standard_error_as_a_refusal_quotes_it();
-        if matches!(
-            run.ended,
-            HowABoundedChildProcessRunEnded::InterruptedByTheHost
-        ) {
-            leave_what_a_failed_sync_leaves()?;
-            return Err(an_interrupt_refusal());
-        }
-        if run_index < last_run {
-            tracing::info!(
-                "`{step}` could not sync {} from what the runtime carries and uv's cache, so \
-                 it syncs from the project's indexes: {quoted_standard_error}",
-                venv.display()
-            );
-            continue;
-        }
+    };
+    let synced = match packages_the_runtime_unit_carries.pytorch_build_for_the_machines_gpu {
+        None => run_until_one_succeeds(the_uv_runs_tried_in_turn(
+            runtime_unit_uv,
+            project_directory,
+            "sync",
+            packages_the_runtime_unit_carries,
+        )),
+        Some(build) => sync_the_venv_with_the_pytorch_build(
+            build,
+            project_directory,
+            runtime_unit_uv,
+            packages_the_runtime_unit_carries,
+            &run_until_one_succeeds,
+        ),
+    };
+    if let Err(not_synced) = synced {
         leave_what_a_failed_sync_leaves()?;
-        return Err(ProjectVenvNotMade::Failed {
-            failed_because: format!(
-                "`{step}` failed for {}: it exited with {}. {quoted_standard_error}",
-                venv.display(),
-                run.exit_status_rendered()
-            ),
-        });
+        return Err(not_synced);
     }
     tracing::info!("`uv sync` made {}", venv.display());
     let stamp = venv.join(PROJECT_VENV_SYNC_STAMP_FILE_NAME);

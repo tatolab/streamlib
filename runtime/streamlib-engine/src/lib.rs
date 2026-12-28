@@ -10,7 +10,7 @@
     allow(
         dead_code,
         unused_imports,
-        reason = "what DMA-BUF frames and sound and camera devices use, which have no Windows arm"
+        reason = "what DMA-BUF frames and the engine's own camera streams use, which have no Windows arm"
     )
 )]
 #![allow(

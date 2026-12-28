@@ -5755,6 +5755,7 @@ dependencies = [
  "uuid",
  "v4l",
  "windows",
+ "windows-core",
  "windows-sys 0.61.2",
  "zbus",
 ]
@@ -5860,12 +5861,14 @@ dependencies = [
  "serde_bytes",
  "streamlib",
  "streamlib-consumer-rhi",
+ "streamlib-runtime-client-contract",
  "streamlib-surface-client",
  "streamlib-video-bitstream",
  "streamlib-vulkan-video",
  "tatolab-module-sdk",
  "tempfile",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5901,6 +5904,7 @@ version = "0.68.82"
 dependencies = [
  "cudarc",
  "libc",
+ "libloading 0.8.9",
  "objc2",
  "objc2-core-foundation",
  "objc2-io-surface",
@@ -6375,7 +6379,7 @@ dependencies = [
 
 [[package]]
 name = "tatolab-module-sdk"
-version = "1.18.0"
+version = "1.20.0"
 dependencies = [
  "pyo3",
  "tatolab-module-sdk-macros",
@@ -6384,7 +6388,7 @@ dependencies = [
 
 [[package]]
 name = "tatolab-module-sdk-macros"
-version = "1.18.0"
+version = "1.20.0"
 dependencies = [
  "proc-macro2",
  "quote",

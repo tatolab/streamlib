@@ -14,17 +14,15 @@
 //! drawing it through a descriptor ring of its own.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+use super::batches_held_back_under_test::A_BATCH_REACHES_THE_QUEUE_WITHIN;
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_held_back_by_a_test_fixture::GpuLetGoOnDrop;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestDrawPassUniformBuffer;
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
 pub(super) const SIDE: u32 = 64;
-
-/// Longest a batch the test expects at the queue may take to reach it.
-pub(super) const A_BATCH_REACHES_THE_QUEUE_WITHIN: Duration = Duration::from_secs(30);
 
 /// A fragment stage filling every pixel with `red`/255 in red.
 fn solid_red_fragment_slang(red: u8) -> String {

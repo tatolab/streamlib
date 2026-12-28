@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyList};
 use streamlib::sdk::iceoryx2::FRAME_PROGRAM_DELTA_ENABLE_BITS;
 
 use super::declaration::{
@@ -22,6 +22,7 @@ use super::handles::{
     PerFrameValueKind, PythonFrameProgramPatchedBytes, PythonFrameProgramSelector,
     PythonFrameProgramValue,
 };
+use crate::python_node_context::kernel_wire_encoding::elements_of_an_array_binding;
 
 /// A selector one pass names, by its place among the declaration's, and
 /// what it chooses in the pass, as the wire names it.
@@ -187,20 +188,20 @@ impl PythonFrameProgramDeclaration {
                 });
                 continue;
             }
-            let is_a_sequence = !bound.is_instance_of::<PyString>()
-                && !bound.is_instance_of::<PyBytes>()
-                && (bound.is_instance_of::<PyList>() || bound.is_instance_of::<PyTuple>());
-            if is_a_sequence {
-                let elements = PyList::empty(python);
-                for (element, entry) in bound.try_iter()?.enumerate() {
-                    elements.append(self.in_place_of_a_selector(
-                        python,
-                        &entry?,
-                        || a_binding_chosen(python, &binding_name, element),
-                        taken,
-                    )?)?;
+            if let Some(elements) = elements_of_an_array_binding(&binding_name, &bound)? {
+                let by_element = PyDict::new(python);
+                for (element, entry) in elements {
+                    by_element.set_item(
+                        element,
+                        self.in_place_of_a_selector(
+                            python,
+                            &entry,
+                            || a_binding_chosen(python, &binding_name, element),
+                            taken,
+                        )?,
+                    )?;
                 }
-                recorded.set_item(name, elements)?;
+                recorded.set_item(name, by_element)?;
                 continue;
             }
             recorded.set_item(

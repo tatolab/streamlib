@@ -5,7 +5,8 @@ name: Release Extension Wheel
 # Kept as this run's `module-distribution-*` artifact, which
 # reusable-module-distributions.yml uploads to get.tatolab.com/simple/. Called
 # once per extension by reusable-module-distributions.yml, which builds every
-# extension's Apple Silicon wheel in one macOS job of its own.
+# extension's Apple Silicon wheel in one macOS job of its own, and every Windows
+# one in one Windows job.
 on:
   workflow_call:
     inputs:

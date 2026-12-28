@@ -26,8 +26,8 @@ use std::ffi::c_void;
 
 use crate::core::rhi::{
     BufferUsages, DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec,
-    GraphicsKernelDescriptor, GraphicsPipelineState, IndexType, Texture, VertexInputState,
-    VulkanLayout,
+    GraphicsKernelDescriptor, GraphicsPipelineState, IndexRange, IndexType, Texture,
+    VertexInputState, VulkanLayout,
 };
 use crate::core::{Error, Result};
 
@@ -85,6 +85,9 @@ pub(crate) struct PendingState {
     push_constants: Vec<u8>,
     vertex_buffers: HashMap<u32, BoundBuffer>,
     index_buffer: Option<BoundIndexBuffer>,
+    /// The stretches of the index buffer an indexed draw reads in place of
+    /// the one its call names, one draw of each in order.
+    index_ranges: Option<Arc<[IndexRange]>>,
 }
 
 impl PendingState {
@@ -94,7 +97,13 @@ impl PendingState {
             push_constants: Vec::new(),
             vertex_buffers: HashMap::new(),
             index_buffer: None,
+            index_ranges: None,
         }
+    }
+
+    /// Have an indexed draw read `ranges` of the index buffer.
+    pub(crate) fn read_the_index_ranges(&mut self, ranges: Arc<[IndexRange]>) {
+        self.index_ranges = Some(ranges);
     }
 }
 
@@ -632,6 +641,12 @@ impl VulkanGraphicsKernel {
     /// out of them, as declared at construction.
     pub fn vertex_input(&self) -> &crate::core::rhi::VertexInputState {
         &self.host_inner().pipeline_state.vertex_input
+    }
+
+    /// How the pipeline assembles vertices into primitives, as declared at
+    /// construction.
+    pub(crate) fn topology(&self) -> crate::core::rhi::PrimitiveTopology {
+        self.host_inner().pipeline_state.topology
     }
 
     /// The depth test the pipeline runs, as declared at construction.

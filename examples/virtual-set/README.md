@@ -23,7 +23,9 @@ set's lights and casting a shadow. Nothing leaves the GPU.
 
 The links:
 
-- `camera.video` goes to `segment_body_parts.video`, `estimate_depth.video` and `scene_render.cards.0.video`.
+- `camera.video` goes to `segment_body_parts.video`, `estimate_depth.video`, `scene_render.cards.0.video`
+  and `scene_render.material_pictures.0.picture`: the screen behind you shows your webcam live, through
+  the `emissiveColor` of `/Set/Looks/Screen`.
 - `segment_body_parts.person` goes to `scene_render.cards.0.mask`: only you show on the card.
 - `estimate_depth.depth` goes to `scene_render.cards.0.depth`: the card takes your relief.
 - `scene.stage` goes to `scene_render.scene`, `scene_render.scene_linear` to

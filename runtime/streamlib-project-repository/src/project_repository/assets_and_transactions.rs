@@ -405,7 +405,7 @@ impl ProjectRepository {
         lineage: ProjectTransactionLineage,
     ) -> Result<AppliedProjectTransaction, ProjectRepositoryRefusal> {
         refuse_an_author_without_a_name(author)?;
-        if operations.is_empty() {
+        if operations.is_empty() && !matches!(lineage, ProjectTransactionLineage::AcceptanceOf(_)) {
             return Err(ProjectRepositoryRefusal::EmptyTransaction);
         }
         let mut staged_assets = self.every_asset()?;
@@ -413,7 +413,7 @@ impl ProjectRepository {
         let mut staged_project_file = self.project_file.clone();
         let mut comp_documents_taken_out: BTreeSet<ProjectRelativeAssetPath> = BTreeSet::new();
         let files_a_reversal_finds_on_disk =
-            self.files_a_reversal_finds_on_disk(lineage, &operations)?;
+            self.files_a_reversal_finds_on_disk(&lineage, &operations)?;
         for operation in &operations {
             match operation {
                 ProjectOperation::CompDocument(comp_document_operation) => {
@@ -496,11 +496,15 @@ impl ProjectRepository {
             }
         }
         refuse_project_settings_the_project_cannot_hold(&staged_project_file, &staged_assets)?;
-        let (undoes, redoes) = match lineage {
-            ProjectTransactionLineage::NewEdit => (None, None),
-            ProjectTransactionLineage::UndoOf(undone) => (Some(undone), None),
-            ProjectTransactionLineage::RedoOf(redone) => (None, Some(redone)),
-        };
+        let (mut undoes, mut redoes) = (None, None);
+        let (mut takes_back, mut accepts_change) = (Vec::new(), None);
+        match lineage {
+            ProjectTransactionLineage::NewEdit => {}
+            ProjectTransactionLineage::UndoOf(undone) => undoes = Some(undone),
+            ProjectTransactionLineage::RedoOf(redone) => redoes = Some(redone),
+            ProjectTransactionLineage::TakingBack(taken_back) => takes_back = taken_back,
+            ProjectTransactionLineage::AcceptanceOf(change) => accepts_change = Some(change),
+        }
         let parent_commit = self.commit_the_files_when_history_holds_none()?;
         let transaction = ProjectTransaction {
             format_version: PROJECT_TRANSACTION_FORMAT_VERSION,
@@ -515,6 +519,8 @@ impl ProjectRepository {
             operations,
             undoes,
             redoes,
+            takes_back,
+            accepts_change,
             idempotency_key: idempotency_key.cloned(),
             actions: actions_as_sent,
             inputs_overridden_by_links,

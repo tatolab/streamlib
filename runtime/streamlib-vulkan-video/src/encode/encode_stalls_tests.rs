@@ -27,6 +27,10 @@ use super::{ENCODES_IN_FLIGHT, EncodeSubmission, FrameNotHandedToTheEncoder};
 /// How long a test lets the encoder wait for a held-back encode.
 const STALL_BOUND: Duration = Duration::from_millis(300);
 
+/// How much sooner than its bound a timed wait on the GPU may end: Windows
+/// counts one in ticks of its own clock.
+const EARLIEST_A_TIMED_WAIT_ENDS_BEFORE_ITS_BOUND: Duration = Duration::from_millis(20);
+
 /// The longest a test polls for the GPU to let go of what it held.
 const LONGEST_THE_GPU_TAKES_TO_LET_GO: Duration = Duration::from_secs(10);
 
@@ -227,7 +231,7 @@ fn a_frame_reported_stalled_keeps_its_source_until_the_gpu_is_done_with_it() {
     let view = picture.image.view();
     let image = Arc::downgrade(&picture.image);
     let (source_kept, was_let_go_of_early) =
-        SourceLeakedIfLetGoOfEarly::new(picture.image, &codec_device, the_write);
+        SourceLeakedIfLetGoOfEarly::new(picture.image, &producers_write, the_write.value);
     let submission = hand_over_the_view(&mut encoder, view, source_kept, Some(the_write), 0)
         .expect("the frame is handed to the encoder");
 
@@ -303,7 +307,7 @@ fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
     let view = picture.image.view();
     let image = Arc::downgrade(&picture.image);
     let (source_kept, was_let_go_of_early) =
-        SourceLeakedIfLetGoOfEarly::new(picture.image, &codec_device, the_write);
+        SourceLeakedIfLetGoOfEarly::new(picture.image, &producers_write, the_write.value);
     hand_over_the_view(&mut encoder, view, source_kept, Some(the_write), 0)
         .expect("the frame is handed to the encoder");
 
@@ -322,7 +326,7 @@ fn an_encoder_torn_down_while_the_gpu_holds_a_frame_returns_at_its_bound() {
     tearing_down.join().expect("the teardown thread ends");
     let took = took.expect("the teardown gave up at its bound");
     assert!(
-        took >= super::LONGEST_A_TEARDOWN_WAITS,
+        took + EARLIEST_A_TIMED_WAIT_ENDS_BEFORE_ITS_BOUND >= super::LONGEST_A_TEARDOWN_WAITS,
         "the teardown waited its bound for the GPU first: {took:?}"
     );
     assert!(

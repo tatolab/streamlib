@@ -83,8 +83,7 @@ impl SimpleDecoder {
         parser.sps = Some(sps.clone());
 
         self.cached_sps_nalu = Some(sps_nalu.to_vec());
-        self.adopt_parsed_sps_geometry(width, height, display_window);
-        self.adopt_the_sps_sample_format(sample_format)?;
+        self.adopt_the_parsed_sps((width, height), display_window, sample_format)?;
 
         // Don't configure yet — wait for PPS to also be available.
         // Session will be configured in handle_pps or handle_slice.
@@ -447,6 +446,10 @@ impl SimpleDecoder {
         let submit = DecodeSubmitInfo {
             bitstream: &nal_with_sc,
             bitstream_offset: 0,
+            coded_extent: vk::Extent2D {
+                width: self.coded_picture_width,
+                height: self.coded_picture_height,
+            },
             setup_slot_index: setup_slot as i32,
             setup_image_view: setup_view,
             reference_slots: &ref_slots,
