@@ -21,7 +21,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
 use crate::drawing_textures::{
-    DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, EarlierLayout, ViewCamera,
+    DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, EarlierLayout, ShownWhere, ViewCamera,
 };
 use crate::python_values::{
     PyBounds, PyDrawingView, PyMaterialInput, PyPivotAndAxes, PyPose, PyTriple, named_numbers,
@@ -618,6 +618,24 @@ impl PyDrawingTextures {
             .into_iter()
             .map(|filled| filled.map(py_bounds))
             .collect()
+    }
+
+    /// Each mesh laid out, in order, as three arrays: its first corner, a `uint32`; whether a
+    /// draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; and
+    /// the box's middle and half its widths, six `float64`.
+    #[getter]
+    fn meshes_shown<'py>(&self, python: Python<'py>) -> [Bound<'py, PyBytes>; 3] {
+        let (mut first_corners, mut shown, mut boxes) = (Vec::new(), Vec::new(), Vec::new());
+        for (first_corner, shown_where, shown_in) in self.textures.grids_shown() {
+            first_corners.extend((first_corner as u32).to_le_bytes());
+            shown.push(match shown_where {
+                ShownWhere::InItsBox => 0,
+                ShownWhere::Anywhere => 1,
+                ShownWhere::Nowhere => 2,
+            });
+            boxes.extend(shown_in.iter().flat_map(|number| number.to_le_bytes()));
+        }
+        [first_corners, shown, boxes].map(|bytes| PyBytes::new(python, &bytes))
     }
 
     /// Each see-through mesh's corners and where it stands, in the order they are laid out:

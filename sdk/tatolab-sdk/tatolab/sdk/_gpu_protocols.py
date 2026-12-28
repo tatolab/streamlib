@@ -804,6 +804,9 @@ class GraphicsKernel(Protocol):
         keep: Sequence[GpuSurfaceHandle | str] | None = None,
         color_target_mip_levels: Sequence[int] | None = None,
         color_target_array_layers: Sequence[int] | None = None,
+        index_ranges: GeometryBuffer | None = None,
+        range_count: int | None = None,
+        first_range: int = 0,
     ) -> None:
         """Render one offscreen pass, binding each declared resource by name.
 
@@ -860,7 +863,12 @@ class GraphicsKernel(Protocol):
         per binding in order. With an `index_buffer` the draw is indexed: it
         reads `index_count` indices of `index_type` (`uint16` or `uint32`) from
         `first_index`, all of them by default, each offset by `vertex_offset`.
-        Without one it reads `vertex_count` vertices from `first_vertex`. A
+        `index_ranges`, a geometry buffer created with `index` usage, holds ranges
+        of those indices, two `uint32` each, the first index and how many, and
+        the draw reads only them: `range_count` from `first_range`, all of them
+        by default, one after another. So one draw leaves out any part of a
+        mesh, such as what a camera does not see, for 8 bytes a part drawn.
+        Without an `index_buffer` it reads `vertex_count` vertices from `first_vertex`. A
         draw that would read a vertex, an instance or an index past the end of
         its buffer raises naming it, before anything is submitted.
 

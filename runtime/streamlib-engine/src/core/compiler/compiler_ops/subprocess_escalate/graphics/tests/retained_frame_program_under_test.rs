@@ -303,6 +303,7 @@ pub(super) fn a_draw(
         depth_target: None,
         vertex_buffers: Vec::new(),
         index_buffer: None,
+        index_ranges: None,
         draw: EscalateRequestDrawPassDraw {
             kind: EscalateRequestDrawPassDrawKind::Draw,
             vertex_count: 3,
@@ -312,6 +313,8 @@ pub(super) fn a_draw(
             first_instance: 0,
             first_index: 0,
             vertex_offset: 0,
+            first_range: 0,
+            range_count: 0,
         },
         render_area,
         push_constants_hex: String::new(),
