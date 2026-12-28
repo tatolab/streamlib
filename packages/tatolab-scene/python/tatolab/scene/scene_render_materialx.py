@@ -121,6 +121,10 @@ class MaterialXMaterials:
         self.meshes.take_up(textures)
         seen.plan(gpu, self.surfaces.see_through, view, copies, turns, self.meshes)
 
+    def numbers_of(self, paths: "set[str]") -> "list[int]":
+        """The index in the drawing last drawn of each material at one of `paths`."""
+        return [row["index"] for row in self.surfaces.rows if row["path"] in paths]
+
     def _warn_of_pictures_no_material_reads(self, textures: Any) -> None:
         if not self.pictures:
             return

@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 import struct
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Sequence
 
 import numpy
 
@@ -35,6 +35,7 @@ from .scene_render_frame_passes import (
 )
 from .scene_render_frame_program import ExtentOf, PerFrame, ProgramExport
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
+from .scene_render_material_pictures import MOST_MATERIAL_PICTURES
 from .scene_render_occlusion import rays_of
 from .scene_render_color_pass_bindings import CLAMPED_IMAGES_BINDING_NUMBER
 from .scene_render_shaders import SCENE_RENDER_DEPTH_FRAGMENT_SLANG, SCENE_RENDER_VERTEX_SLANG
@@ -43,6 +44,9 @@ from .scene_render_instances import WHERE_THE_FRAME_BEFORE_HAD_EACH_COPY
 
 #: The motion's format: across in red and down in green, as Optical flow hands its own on.
 MOTION_FORMAT = "rg16_float"
+#: The format the depth and normals pass leaves the surfaces' motion in: that, then in blue 1 where the
+#: surface is drawn with a material a live picture of which changed this frame, and 0 elsewhere.
+SURFACE_MOTION_FORMAT = "rgba16_float"
 
 #: The motion, in both directions, of what the frame before had behind the camera, which was
 #: nowhere in its picture: the smallest a half float holds in full, too small to move anything, and
@@ -59,8 +63,10 @@ RECORDS_BEFORE_BINDING = "records_before"
 FRAME_BEFORE_BINDING = "frame_before"
 
 #: `float4 clip_column[4]; float4 settings;`: the frame before's clip columns, then whether the
-#: records changed since, the picture's width and height, and whether there is a frame before.
-FRAME_BEFORE_FORMAT = "<20f"
+#: records changed since, the picture's width and height, and whether there is a frame before; then
+#: `int4 shows_anew_0, shows_anew_1;`: the materials a live picture of which changed this frame,
+#: by their index in the drawing, -1 past the last.
+FRAME_BEFORE_FORMAT = f"<20f{MOST_MATERIAL_PICTURES}i"
 #: `float4 at, at_x, at_y, along, along_x, along_y, settings;`: where the point drawn at a pixel
 #: lands in the frame before's clip space, `at + depth * along`, each affine in the pixel's place on
 #: the picture from -1 to 1; then the far depth and whether there is a frame before.
@@ -73,6 +79,8 @@ _FRAME_BEFORE_SLANG = f"""
     float4 before_clip_column_2;
     float4 before_clip_column_3;
     float4 before_settings;
+    int4 shows_anew_0;
+    int4 shows_anew_1;
 }};
 """
 
@@ -164,17 +172,20 @@ SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG = _replaced(
     (
         "    float4 normal : SV_Target1;\n};",
         """    float4 normal : SV_Target1;
-    float2 motion : SV_Target2;
+    float4 motion : SV_Target2;
 };""",
     ),
     (
         "    result.normal = float4(n, reflected_roughness(fragment, n));\n",
         f"""    result.normal = float4(n, reflected_roughness(fragment, n));
     // Both are taken alike, so what did not move is exactly 0.
-    result.motion = fragment.clip_before.w > 1e-6
+    result.motion.xy = fragment.clip_before.w > 1e-6
         ? (fragment.clip_now.xy / fragment.clip_now.w - fragment.clip_before.xy / fragment.clip_before.w)
             * 0.5 * before_settings.yz
         : float2({NOWHERE_IN_THE_FRAME_BEFORE}, {NOWHERE_IN_THE_FRAME_BEFORE});
+    bool shows_anew = fragment.card == 0 && fragment.material >= 0
+        && (any(shows_anew_0 == fragment.material) || any(shows_anew_1 == fragment.material));
+    result.motion.zw = float2(shows_anew ? 1.0 : 0.0, 0.0);
 """,
     ),
 )
@@ -312,16 +323,20 @@ class SceneMotion:
         """The frame taken up last was drawn, and is the one before the next."""
         self._before = self._now
 
-    def bindings(self, records_before: Any, records_changed: bool) -> "dict[str, Any]":
+    def bindings(
+        self, records_before: Any, records_changed: bool, shows_anew: "Sequence[int]" = ()
+    ) -> "dict[str, Any]":
         """What the depth and normals pass binds beside a draw's own to find each corner in the
-        frame before, whose records `records_before` holds where they changed since."""
+        frame before, whose records `records_before` holds where they changed since. `shows_anew`
+        is the index of each material a live picture of which changed this frame."""
         assert self._now is not None
         columns = (self._now.view if self.view_before is None else self.view_before)[0]
         width, height = self._now.extent
         settings = (float(records_changed), float(width), float(height), float(self.view_before is not None))
+        materials = [*shows_anew, *[-1] * MOST_MATERIAL_PICTURES][:MOST_MATERIAL_PICTURES]
         return {
             RECORDS_BEFORE_BINDING: records_before,
-            FRAME_BEFORE_BINDING: PerFrame(struct.pack(FRAME_BEFORE_FORMAT, *columns, *settings)),
+            FRAME_BEFORE_BINDING: PerFrame(struct.pack(FRAME_BEFORE_FORMAT, *columns, *settings, *materials)),
         }
 
     def whole_picture_pass(self, drawn: ProgramTargets) -> FramePass:

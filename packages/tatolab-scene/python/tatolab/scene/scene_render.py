@@ -118,7 +118,7 @@ from .scene_render_motion import (
     SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG,
     SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG,
     FrameMeasured,
-    SceneMotion,
+    SURFACE_MOTION_FORMAT, SceneMotion,
     depth_vertex_input,
     length_across,
 )
@@ -477,7 +477,7 @@ def SceneRender(
         **kernel_arguments,
     )
     depth_kernel = ctx.gpu_full_access.create_graphics_kernel(
-        color_attachment_formats=[DEPTH_TEXTURE_FORMAT, NORMALS_FORMAT, MOTION_FORMAT],
+        color_attachment_formats=[DEPTH_TEXTURE_FORMAT, NORMALS_FORMAT, SURFACE_MOTION_FORMAT],
         fragment_source=SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG,
         label="scene-render-depth",
         **{
@@ -512,7 +512,7 @@ def SceneRender(
             DEPTH_ATTACHMENT: light_targets[DEPTH_ATTACHMENT],
             NEARNESS: (DEPTH_TEXTURE_FORMAT, DEPTH_DRAWN_USAGE),
             NORMALS: (NORMALS_FORMAT, DRAWN_AND_READ_USAGE),
-            SURFACE_MOTION: (MOTION_FORMAT, DRAWN_AND_READ_USAGE),
+            SURFACE_MOTION: (SURFACE_MOTION_FORMAT, DRAWN_AND_READ_USAGE),
             HDR_COLOR: light_targets[HDR_COLOR],
             SHOWN_AS_IT_ARRIVES: light_targets[SHOWN_AS_IT_ARRIVES],
             VIDEO_LIGHT: light_targets[VIDEO_LIGHT],
@@ -924,7 +924,7 @@ def SceneRender(
                 FrameMeasured(view, extent, (opened.state.source, through), played_camera.time_code),
                 length_across(opened.framed),
             )
-            frame_before = scene_motion.bindings(*uploaded.records_before(gpu))
+            frame_before = scene_motion.bindings(*uploaded.records_before(gpu), materialx.numbers_of(pictures.materials_shown_anew()))
         frame_inputs = FrameInputs(
             extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
             card_images.landing().beside(pictures.landing()), exposure.get(), light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
