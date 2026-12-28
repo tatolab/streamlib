@@ -110,7 +110,7 @@ from .scene_render_frame_program import (
     ProgramTextureRefused,
     SceneFrameProgram,
 )
-from .scene_render_opened_stage import OpenedStage, moves_cameras_alone
+from .scene_render_opened_stage import OpenedStage
 from .scene_render_description import SCENE_RENDER_DESCRIPTION, SCENE_RENDER_REMOVED_INPUTS
 from .scene_render_uploaded_drawing import UploadedDrawing
 from .scene_render_motion import (
@@ -623,7 +623,7 @@ def SceneRender(
                 # Its views are written only once their texture is in hand, so a refusal leaves
                 # the last drawing's in place.
                 # No shadow follows a camera a node adds, so those drawn are kept.
-                shadows_stand = moves_cameras_alone(changed_values) and not scene_shadows.must_be_taken_up_again
+                shadows_stand = following.moves_cameras_alone(changed_values) and not scene_shadows.must_be_taken_up_again
                 shadowed_by = lit_by if shadows_stand else card_shadows.take_up(ctx.gpu_limited_access, textures, scene_shadows)
                 area_lit_by = area_light_table.binding(ctx.gpu_limited_access)
             except Exception:
