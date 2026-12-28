@@ -475,10 +475,10 @@ static float4 scene_reflection;
 static float4 scene_bounced_light;
 
 // `dome`, the dome's light around the reflected direction, with the scene's own light the
-// reflections found in its place by their share; the dome's alone for light bent through the
+// reflections found in its place by their share and what a reflection of `roughness` shows of it; the dome's alone for light bent through the
 // surface, which the reflections do not trace.
-float3 scene_reflected_over(bool refraction, float3 dome) {
-    return refraction ? dome : lerp(dome, scene_reflection.rgb, scene_reflection.a);
+float3 scene_reflected_over(bool refraction, float3 dome, float roughness) {
+    return refraction ? dome : lerp(dome, scene_reflection.rgb, scene_reflection.a * share_shown_by(roughness));
 }
 """
 
@@ -672,7 +672,7 @@ class SceneRenderBindings:
     own bindings and reads the dome's cubes in the suns' shadows, its rect and disk lights' Slang,
     which declares their table at the pass's own binding, its reflections' Slang, which
     declares the scene's reflections at the pass's own bindings and reads them in
-    `scene_reflection_reaching`, and the slot the material's own values go in, after every binding
+    `scene_reflection_reaching` and `share_shown_by`, and the slot the material's own values go in, after every binding
     the pass's vertex stage takes; and the brightest light the pass keeps."""
 
     images: str
@@ -723,7 +723,7 @@ def _lit_by_the_scene(
     for lookup, read in (
         (
             _RADIANCE_LOOKUP,
-            f"scene_reflected_over(fd.refraction, domes_reflected({bindings.specular}, L, {level}, {dome_reflection_occlusion}))",
+            f"scene_reflected_over(fd.refraction, domes_reflected({bindings.specular}, L, {level}, {dome_reflection_occlusion}), sqrt(avgAlpha))",
         ),
         (_IRRADIANCE_LOOKUP, f"domes_scattered({bindings.irradiance}, N, min({dome_scatter_occlusion}, scene_bounced_light.a))"),
     ):
