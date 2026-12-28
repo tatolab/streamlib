@@ -627,8 +627,7 @@ def test_a_refused_session_is_offered_again_only_after_a_pause_and_entered_at_a_
 
     seconds_now += 0.5
     session.endpoint_url = AN_ENDPOINT["url"]
-    publishing.publish_the_next_message(tracks)
-    assert session.offered is None, "a delta frame opens no session"
+    assert publish_the_next_message_and_count_offers() == 0, "a delta frame opens no session"
     publishing.publish_the_next_message(tracks)
     assert session.video_access_units == [(b"keyframe", 0)]
 

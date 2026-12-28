@@ -261,8 +261,8 @@ class WhipSessionPublishing:
     def publish_the_next_message(self, tracks: PublishedTracks) -> None:
         """Send the next message `tracks` holds, if any, on its link's track.
 
-        While a refused session waits to be offered again, each message is dropped and raises the
-        refusal again, so the node goes on showing it.
+        After a refusal, each message dropped until the session is offered again, at a group start
+        past the pause, raises the refusal again, so the node goes on showing it.
         """
         message = tracks.read_message()
         if message is None:
@@ -280,11 +280,13 @@ class WhipSessionPublishing:
             # the relay, permanently silent — that refusing exists to prevent.
             refuse_audio_rtp_cannot_carry(track.channels, message.inbound_link)
         if not self._enters_or_continues_a_group(message):
+            if self._last_refusal is not None:
+                raise self._last_refusal.with_traceback(None)
             return
         try:
             self._connect(track, when="on the first media frame")
         except _webrtc_native.WhipSessionNotOpened as refusal:
-            self._wait_before_the_next_offer(refusal)
+            self._pause_before_the_next_offer(refusal)
             raise
         self._last_refusal = None
 
@@ -359,8 +361,8 @@ class WhipSessionPublishing:
         self._inbound_links_awaiting_a_group_start.discard(inbound_link)
         return True
 
-    def _wait_before_the_next_offer(self, refusal: "_webrtc_native.WhipSessionNotOpened") -> None:
-        """Each link enters the session offered next at a group start, whatever it was at here."""
+    def _pause_before_the_next_offer(self, refusal: "_webrtc_native.WhipSessionNotOpened") -> None:
+        """Drop what arrives until the pause has passed, then until each link's next group start."""
         self._last_refusal = refusal
         self._inbound_links_awaiting_a_group_start = set(self._inbound_links)
         self._next_offer_at_monotonic_seconds = (
