@@ -255,6 +255,10 @@ fn a_virtual_camera_opens_where_pipewire_answers_and_is_refused_by_name_elsewher
 
     match module_host.open_virtual_camera_stream("tatolab test camera") {
         Ok(camera) => {
+            assert!(
+                !cfg!(target_os = "windows"),
+                "Windows opened a camera of another name"
+            );
             camera
                 .offer_extent(64, 48, None)
                 .expect("a PipeWire camera takes an even extent");

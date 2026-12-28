@@ -11,8 +11,9 @@ native half reaching the engine's camera backends through the module host table.
   instance's name; on Windows it is Tato Studio Camera alone, listed in programs
   that take DirectShow cameras once `tatolab enable-virtual-camera` has run.
   - Config: `name`, the camera's name in every picker, at most 31 bytes;
-    absent, `StreamLib Camera` plus four characters stable across runs of the
-    same project and node. `backend`: `v4l2loopback`, a `/dev/video*` camera every
+    absent on Linux, `StreamLib Camera` plus four characters stable across runs
+    of the same project and node, and on macOS and Windows, Tato Studio Camera.
+    Windows refuses any name. `backend`: `v4l2loopback`, a `/dev/video*` camera every
     application sees; `pipewire`, a PipeWire camera portal-based applications
     select, with no kernel module and no grant; `auto` (the default), the
     loopback camera where it is permitted and PipeWire otherwise. macOS's one
@@ -28,7 +29,7 @@ native half reaching the engine's camera backends through the module host table.
 ```python
 from tatolab.virtualcamera import VirtualCameraSink
 
-camera = comp_builder.add(VirtualCameraSink, config={"name": "Desk Camera"})
+camera = comp_builder.add(VirtualCameraSink)
 ```
 
 ## Check it

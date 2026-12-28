@@ -316,10 +316,11 @@ fn register_the_camera(
     registries: &[RegistryOfOneArchitecture],
 ) -> Result<PathBuf, VirtualCameraRegistrationRefusal> {
     let installed_folder = install_the_dlls(carried_dlls_folder, installed_cameras_folder)?;
-    let registered_before: Vec<Option<PathBuf>> = registries
+    let registered_before = registries
         .iter()
-        .map(|registry| registry.registered_dll_path().ok().flatten())
-        .collect();
+        .map(RegistryOfOneArchitecture::registered_dll_path)
+        .collect::<io::Result<Vec<_>>>()
+        .map_err(refused_a_change_to(&camera_dll_path_key()))?;
     let registered = registries
         .iter()
         .try_for_each(|registry| {

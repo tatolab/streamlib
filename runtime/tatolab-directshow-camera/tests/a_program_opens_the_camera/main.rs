@@ -134,6 +134,7 @@ struct PlayingCamera {
     graph: IGraphBuilder,
     camera_pin: IPin,
     receiver: ReceivingFilter,
+    stops_when_dropped: bool,
 }
 
 impl PlayingCamera {
@@ -160,8 +161,13 @@ impl PlayingCamera {
                 graph,
                 camera_pin,
                 receiver,
+                stops_when_dropped: true,
             }
         }
+    }
+
+    fn let_go_of_it_while_it_runs(mut self) {
+        self.stops_when_dropped = false;
     }
 
     fn stop(&self) {
@@ -180,7 +186,9 @@ impl PlayingCamera {
 
 impl Drop for PlayingCamera {
     fn drop(&mut self) {
-        self.stop();
+        if self.stops_when_dropped {
+            self.stop();
+        }
     }
 }
 
@@ -510,9 +518,7 @@ fn nothing_keeps_the_dll_loaded_once_the_camera_is_closed() {
             },
             State_Running.0
         );
-        // The graph is let go of while it runs, as a program that just closes does.
-        drop(playing.graph.clone());
-        drop(playing);
+        playing.let_go_of_it_while_it_runs();
         assert_eq!(DllCanUnloadNow(), S_OK);
     }
 }

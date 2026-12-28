@@ -627,10 +627,11 @@ Not built yet: the macOS app and Windows.
   runtime — your terminal — so a refusal names that application and the Camera setting to change.
 - **`tatolab logs` shows nothing** — the runtime writes a project's log under that project's
   directory; run `tatolab logs` there, or name it with `--dir`.
-- **A `VirtualCameraSink` cannot open its camera** — run `tatolab enable-virtual-camera`
-  once. On Linux it needs the `v4l2loopback` module for your kernel (`v4l2loopback-dkms` on Debian and
+- **A `VirtualCameraSink` cannot open its camera** — on Linux and Windows, run
+  `tatolab enable-virtual-camera` once. On Linux it needs the `v4l2loopback` module for your kernel (`v4l2loopback-dkms` on Debian and
   Ubuntu). On Windows the same command installs Tato Studio Camera and asks for no administrator;
-  run it again after an update. Until then the sink refuses, naming the command.
+  run it again after an update. Until then the sink refuses, naming the command. On macOS, allow
+  Tato Studio Camera in System Settings.
 
 ## Contributing
 

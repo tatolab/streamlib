@@ -90,7 +90,8 @@ impl ModuleHost {
 
 impl ModuleHostVirtualCameraStream {
     /// Offer one even-width extent as YUY2 frames, at `frames_per_second` or
-    /// the camera's default; consumers re-negotiate.
+    /// the camera's default; consumers re-negotiate. On Windows each program
+    /// watching the camera chooses its own rate instead.
     pub fn offer_extent(
         &self,
         width: u32,
@@ -115,7 +116,8 @@ impl ModuleHostVirtualCameraStream {
 
     /// Copy one YUY2 picture of the offered extent, `height` rows
     /// `stride_bytes` apart, into the camera's next free buffer, stamped
-    /// `timestamp_ns`.
+    /// `timestamp_ns`; on Windows a program watching the camera stamps it with
+    /// its own clock instead.
     pub fn write_yuyv_frame(
         &self,
         yuyv_rows: &[u8],

@@ -99,6 +99,7 @@ fn a_new_sender_takes_over_what_one_killed_as_it_wrote_left() {
     memory[slot_word_of_the_first_slot(slot_word::SEQUENCE)].store(5, Ordering::Relaxed);
     let mut reader = SharedPictureReader::default();
     assert_eq!(reader.read(&memory), SharedPictureFound::Nothing);
+    assert_eq!(size_of_the_newest_picture_in(&memory), None);
 
     let next = SharedPictureSender::start(&*memory, 2);
     next.send(2, 2, &a_plain_picture(2, 2, 3), 4).unwrap();

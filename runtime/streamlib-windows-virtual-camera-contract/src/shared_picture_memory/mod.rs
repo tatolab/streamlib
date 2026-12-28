@@ -341,11 +341,20 @@ pub fn size_of_the_newest_picture_in(words: &SharedPictureWords) -> Option<(u32,
         return None;
     }
     let slot = slot_words(words, slot_index);
-    let size = (
-        slot[slot_word::WIDTH].load(Ordering::Relaxed),
-        slot[slot_word::HEIGHT].load(Ordering::Relaxed),
-    );
-    picture_words(size.0, size.1).map(|_| size)
+    for _ in 0..READS_OF_ONE_PICTURE {
+        let sequence = slot[slot_word::SEQUENCE].load(Ordering::Acquire);
+        let (width, height) = (
+            slot[slot_word::WIDTH].load(Ordering::Relaxed),
+            slot[slot_word::HEIGHT].load(Ordering::Relaxed),
+        );
+        fence(Ordering::Acquire);
+        if sequence.is_multiple_of(2)
+            && slot[slot_word::SEQUENCE].load(Ordering::Relaxed) == sequence
+        {
+            return picture_words(width, height).map(|_| (width, height));
+        }
+    }
+    None
 }
 
 #[cfg(test)]
