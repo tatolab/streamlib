@@ -826,7 +826,8 @@ class SurfacesSeen:
         declared = set(kernel.binding_names)
         bindings = {name: binding for name, binding in bound.items() if name in declared}
         held_by = None
-        if not isinstance(draw.kind.shader, Matte):
+        # An unlit material's kernel with its values built in reads no uniform at all.
+        if PIXEL_UNIFORM_BUFFER in declared and not isinstance(draw.kind.shader, Matte):
             held_by = (draw.kind, tuple((index, id(row)) for index, row in draw.rows.items()))
             if held_by not in self._values_of_draws:
                 self._values_of_draws[held_by] = self._values(draw)
