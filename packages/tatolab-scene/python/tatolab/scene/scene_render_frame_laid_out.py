@@ -199,6 +199,8 @@ class FrameInputs:
     # Whether a pass turned on reads the frame before's light, which is kept while one does.
     light_kept: bool
     face_points_imported: "dict[Any, Any]"
+    # What a draw of the whole scene takes to draw what the view may see alone.
+    in_view: "dict[str, Any]"
 
 
 #: How soon after a pass's values changed they change again for a wire to be what changes them, and
@@ -262,9 +264,11 @@ def editor_view_light_passes(
     constants: "tuple[bytes, bytes]",
     draw_arguments: "dict[str, Any]",
     lit_by: "dict[str, Any]",
+    in_view: "dict[str, Any]",
 ) -> "list[FramePass]":
     """The passes drawing the light of `textures`, seen through the editor's `view`, into `targets`,
-    lit by what `lit_by` binds, `constants` the color pass's for each of its two parts: without
+    lit by what `lit_by` binds, `constants` the color pass's for each of its two parts, and `in_view`
+    what a draw of the whole scene takes to draw what the view may see alone: without
     ambient occlusion, reflections or bounced light, and without the depth of what is behind glass."""
     copies, surfaces = parts.copies, parts.materialx.in_the_editor_view
     parts.materialx.plan(gpu, surfaces, textures, view, copies.of_each_object)
@@ -276,7 +280,7 @@ def editor_view_light_passes(
         cards_laid_over(color_kernel, targets, extent, constants[1], draw_arguments),
     )
     return [
-        *copies.with_the_copies(color_pass(color_kernel, targets, extent, constants[0], draw_arguments)),
+        *copies.with_the_copies(color_pass(color_kernel, targets, extent, constants[0], {**draw_arguments, **in_view})),
         # A pass list runs every pass it holds.
         *(each for each in drawn if each.enabled_by is None or surfaces.enabled[each.enabled_by]),
     ]
@@ -393,6 +397,7 @@ def lay_out_the_frame(
                     kernels.depth,
                     {
                         **scene_draw_arguments,
+                        **frame.in_view,
                         "bindings": {**scene_draw_arguments["bindings"], **frame.frame_before},
                         "color_targets": [nearness, targets[NORMALS], targets[SURFACE_MOTION]],
                         "extent": whole,
@@ -406,7 +411,9 @@ def lay_out_the_frame(
         *occlusion_passes,
         *reflection_passes,
         *bounce_passes,
-        *copies.with_the_copies(color_pass(kernels.color, targets, whole, color_constants, scene_draw_arguments)),
+        *copies.with_the_copies(
+            color_pass(kernels.color, targets, whole, color_constants, {**scene_draw_arguments, **frame.in_view})
+        ),
         *surface_passes,
         *anti_aliasing_passes,
         *wrap_passes,
