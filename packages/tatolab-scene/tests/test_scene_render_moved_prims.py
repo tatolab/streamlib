@@ -140,6 +140,29 @@ def test_a_move_whose_fill_is_dropped_at_the_frames_in_flight_budget_is_drawn_by
     assert len(render.writes) == 2
 
 
+def test_a_light_moved_in_a_dropped_frame_writes_no_corners_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    stand = tmp_path / "stand.usda"
+    stand.write_text(A_LAMP_ON_A_STAND_USDA)
+
+    def the_lamp_at(height: float) -> SceneState:
+        return SceneState(str(stand), "", (("/World/Stand/Lamp", "inputs:intensity", height),))
+
+    states.waiting.append(the_lamp_at(1.0))
+    each_frame(ctx)
+    (vertices,) = [buffer for buffer in ctx.gpu_limited_access.buffers if buffer.usage == ["vertex"]][:1]
+    written: "list[int]" = []
+    monkeypatch.setattr(vertices, "write", lambda data, offset=0: written.append(len(data)))
+    states.waiting.append(the_lamp_at(2.0))
+    ctx.gpu_limited_access.refusing = "fill past the budget"
+    with pytest.raises(FrameDroppedStandIn):
+        each_frame(ctx)
+
+    each_frame(ctx)
+
+    assert written == [], "a scene has millions of corners, which moving a light changes none of"
+
+
 def test_a_move_of_a_prim_holding_a_light_lays_the_stage_out_again(tmp_path: Path, counted: "list[CountedStage]"):
     each_frame, ctx, states, render, _ = a_scene_render()
     stand = tmp_path / "stand.usda"
