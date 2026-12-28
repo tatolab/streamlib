@@ -231,13 +231,18 @@ def windows_tcp_listeners_of(process_id: int) -> "list[tuple[str, int]]":
 def lower_this_windows_process_to_what_an_app_a_person_opens_runs_at() -> None:
     """Take this process, and each one it starts, down to Windows' medium integrity level. The
     Vulkan loader passes over the variables naming its drivers in a program above it, as a service
-    and an administrator's terminal are."""
+    and an administrator's terminal are. This process and its token are relabeled with it: left
+    above medium, they would refuse this process itself, which making a junction needs."""
     import ctypes
 
     class SidAndAttributes(ctypes.Structure):
         _fields_ = [("sid", ctypes.c_void_p), ("attributes", ctypes.c_uint32)]
 
     token_adjust_default_access = 0x0080
+    write_owner_access = 0x00080000
+    label_security_information = 0x10
+    security_descriptor_revision = 1
+    labeled_medium_with_no_write_up = "S:(ML;;NW;;;ME)"
     win_medium_label_sid = 67
     token_integrity_level = 25
     se_group_integrity = 0x20
@@ -246,6 +251,7 @@ def lower_this_windows_process_to_what_an_app_a_person_opens_runs_at() -> None:
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel32.GetCurrentProcess.restype = ctypes.c_void_p
     kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
     advapi32.OpenProcessToken.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
     advapi32.CreateWellKnownSid.argtypes = [
         ctypes.c_int,
@@ -259,6 +265,17 @@ def lower_this_windows_process_to_what_an_app_a_person_opens_runs_at() -> None:
         ctypes.c_void_p,
         ctypes.c_uint32,
     ]
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    advapi32.SetKernelObjectSecurity.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+    ]
 
     medium_level_sid = ctypes.create_string_buffer(security_max_sid_size)
     sid_size = ctypes.c_uint32(security_max_sid_size)
@@ -268,10 +285,25 @@ def lower_this_windows_process_to_what_an_app_a_person_opens_runs_at() -> None:
         raise ctypes.WinError(ctypes.get_last_error())
     token = ctypes.c_void_p()
     if not advapi32.OpenProcessToken(
-        kernel32.GetCurrentProcess(), token_adjust_default_access, ctypes.byref(token)
+        kernel32.GetCurrentProcess(),
+        token_adjust_default_access | write_owner_access,
+        ctypes.byref(token),
     ):
         raise ctypes.WinError(ctypes.get_last_error())
+    medium_label = ctypes.c_void_p()
     try:
+        if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            labeled_medium_with_no_write_up,
+            security_descriptor_revision,
+            ctypes.byref(medium_label),
+            None,
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        for relabeled_object in (kernel32.GetCurrentProcess(), token):
+            if not advapi32.SetKernelObjectSecurity(
+                relabeled_object, label_security_information, medium_label
+            ):
+                raise ctypes.WinError(ctypes.get_last_error())
         label = SidAndAttributes(ctypes.addressof(medium_level_sid), se_group_integrity)
         if not advapi32.SetTokenInformation(
             token,
@@ -281,6 +313,7 @@ def lower_this_windows_process_to_what_an_app_a_person_opens_runs_at() -> None:
         ):
             raise ctypes.WinError(ctypes.get_last_error())
     finally:
+        kernel32.LocalFree(medium_label)
         kernel32.CloseHandle(token)
 
 
