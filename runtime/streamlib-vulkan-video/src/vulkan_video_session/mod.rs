@@ -137,6 +137,69 @@ fn require_device_video_coding_support(
     }
 }
 
+/// Whether pictures coded at `coded_extent` are wider or taller than
+/// `largest_coded_extent`, the device's `maxCodedExtent` for the profile.
+fn is_larger_than_the_device_states(
+    coded_extent: vk::Extent2D,
+    largest_coded_extent: vk::Extent2D,
+) -> bool {
+    coded_extent.width > largest_coded_extent.width
+        || coded_extent.height > largest_coded_extent.height
+}
+
+/// What `open_session` answers for pictures coded at `coded_extent`, asked
+/// whatever size the device states: NVIDIA's states 4096x4096 for H.265 encode
+/// on a Pascal GPU, which encodes 8192x1440.
+fn open_a_session_whatever_size_the_device_states<Session>(
+    codec_operation: vk::VideoCodecOperationFlagsKHR,
+    coded_extent: vk::Extent2D,
+    largest_coded_extent: vk::Extent2D,
+    open_session: impl FnOnce() -> VideoResult<Session>,
+) -> VideoResult<Session> {
+    let session = open_session().map_err(|refusal| {
+        refusal_naming_the_coded_extent_where_it_is_too_large(
+            refusal,
+            codec_operation,
+            coded_extent,
+            largest_coded_extent,
+        )
+    })?;
+    if is_larger_than_the_device_states(coded_extent, largest_coded_extent) {
+        tracing::warn!(
+            ?codec_operation,
+            coded_width = coded_extent.width,
+            coded_height = coded_extent.height,
+            widest_stated = largest_coded_extent.width,
+            tallest_stated = largest_coded_extent.height,
+            "the GPU's driver opened a video session for pictures larger than it states it takes"
+        );
+    }
+    Ok(session)
+}
+
+/// `refusal` of a session for pictures coded at `coded_extent`, naming that
+/// size and the device's where it is the larger one. The session limit passes
+/// through, because waiting can end it.
+fn refusal_naming_the_coded_extent_where_it_is_too_large(
+    refusal: VideoError,
+    codec_operation: vk::VideoCodecOperationFlagsKHR,
+    coded_extent: vk::Extent2D,
+    largest_coded_extent: vk::Extent2D,
+) -> VideoError {
+    match refusal {
+        VideoError::VideoSessionLimitReached { .. } => refusal,
+        refusal if is_larger_than_the_device_states(coded_extent, largest_coded_extent) => {
+            VideoError::CodedPictureLargerThanTheDeviceTakes {
+                codec_operation,
+                coded_extent,
+                largest_coded_extent,
+                refusal: Box::new(refusal),
+            }
+        }
+        refusal => refusal,
+    }
+}
+
 // ----------------------------------------------------------------------------
 // Descriptors
 // ----------------------------------------------------------------------------
@@ -259,6 +322,27 @@ unsafe impl Send for VulkanVideoSession {}
 unsafe impl Sync for VulkanVideoSession {}
 
 impl VulkanVideoSession {
+    /// A session for pictures the device may state to be too large, by its
+    /// `maxCodedExtent` in `largest_coded_extent`. The driver is asked anyway.
+    ///
+    /// # Errors
+    ///
+    /// [`VideoError::CodedPictureLargerThanTheDeviceTakes`] when no session
+    /// opens for pictures larger than the device states, and what
+    /// [`Self::new`] answers otherwise.
+    pub(crate) fn new_naming_the_coded_extent_where_it_is_too_large(
+        vulkan_device: &Arc<dyn VulkanVideoCodecDevice>,
+        descriptor: &VideoSessionDescriptor<'_>,
+        largest_coded_extent: vk::Extent2D,
+    ) -> VideoResult<Arc<Self>> {
+        open_a_session_whatever_size_the_device_states(
+            descriptor.codec_operation,
+            descriptor.max_coded_extent,
+            largest_coded_extent,
+            || Self::new(vulkan_device, descriptor),
+        )
+    }
+
     pub fn new(
         vulkan_device: &Arc<dyn VulkanVideoCodecDevice>,
         descriptor: &VideoSessionDescriptor<'_>,

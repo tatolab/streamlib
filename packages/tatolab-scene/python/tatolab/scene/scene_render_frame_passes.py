@@ -37,8 +37,17 @@ VIDEO_MASK_FORMAT = "r8_unorm"
 #: after the color pass take out of the light to keep the set's light apart from it.
 VIDEO_LIGHT_FORMAT = "rgba16_float"
 #: Each pixel's surface normal in world space, facing the eye, with the roughness its reflection
-#: is read by in alpha, -1 for a glowing surface, for the passes that shade from the scene's shape.
+#: is read by in alpha, for the passes that shade from the scene's shape. A glowing surface's is
+#: -1 less its roughness, which `SURFACE_ALPHA_SLANG` reads, so a pass may tell a lamp from a highlight,
+#: and -3 less it for one a rect or disk light stands on, which already lights the scene for it.
 NORMALS_FORMAT = "rgba16_float"
+SURFACE_ALPHA_SLANG = """
+bool glows(float surface_alpha) { return surface_alpha < 0.0; }
+bool is_lit_for(float surface_alpha) { return surface_alpha < -2.5; }
+float roughness_held(float surface_alpha) {
+    return is_lit_for(surface_alpha) ? -3.0 - surface_alpha : glows(surface_alpha) ? -1.0 - surface_alpha : surface_alpha;
+}
+"""
 #: A camera card's video taken back through the inverse of the view the scene-linear picture is
 #: shown through: light, premultiplied by coverage as the picture it was read from.
 CARD_LIGHT_FORMAT = "rgba16_float"
@@ -624,6 +633,8 @@ VIDEO_LIGHT = "video light"
 CARD_LIGHT = "card light"
 #: The light so far, copied for the glass drawn over it to show bent.
 BEHIND_THE_GLASS = "behind the glass"
+#: How much of that light is video shown as it arrives.
+SHOWN_BEHIND_THE_GLASS = "shown behind the glass"
 #: The nearness of what is drawn but the glass, where some of it hides the depth of what is behind.
 NEARNESS_BEHIND_THE_GLASS = "nearness behind the glass"
 

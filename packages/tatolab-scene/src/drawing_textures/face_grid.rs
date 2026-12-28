@@ -85,6 +85,7 @@ fn face_grid(face: &DrawnFace) -> DrawnMesh {
         material: None,
         display_color: [1.0; 3],
         double_sided: true,
+        part: 0,
         corner_points: Vec::new().into(),
         blend_shapes: None,
         skin: None,

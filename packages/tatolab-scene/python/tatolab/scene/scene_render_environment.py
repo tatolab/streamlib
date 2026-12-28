@@ -4,19 +4,17 @@
 """The light a Scene Render's dome light casts from its image, prefiltered on the GPU.
 
 A dome light's latitude-longitude image is drawn into a cube in the stage's space, turned as the
-dome is, then prefiltered into the two cubes the color pass reads: one whose mip levels hold the
+dome is, then prefiltered into the two cubes every surface reads: one whose mip levels hold the
 light a surface of rising roughness reflects, and one of the light a rough surface takes from
-every direction. With the table of the reflection's scale and bias by angle and roughness, they
-make the split-sum approximation Filament lights with: "Image based lights" in Filament's
+every direction. They are the first sum of the split-sum approximation Filament lights with: "Image based lights" in Filament's
 "Physically Based Rendering in Filament" (https://google.github.io/filament/Filament.html),
 prefiltered by importance sampling each level from the mip levels of the cube (Křivánek and
 Colbert, "Real-time Shading with Filtered Importance Sampling", 2008), as Filament's own cmgen
 does. The cube the image is drawn into is kept too, as the backdrop the camera sees where no
 surface covers the picture. The light of the image's suns (`scene_render_dome_suns`) is
 prefiltered again into cubes of its own, a sun to each channel. The cubes are made when the image
-or the dome's turn changes, never per frame; the dome's color and intensity scale them as the
-color pass and the tone map read
-them.
+or the dome's turn changes, never per frame; the dome's color and intensity scale them as
+the surfaces and the tone map read them.
 """
 
 from __future__ import annotations
@@ -50,22 +48,18 @@ SPECULAR_SIDE = 256
 SPECULAR_LEVELS = 6
 #: The side of the cube of light a rough surface takes from every direction.
 IRRADIANCE_SIDE = 32
-#: The side of the table of the reflection's scale and bias.
-DFG_SIDE = 128
 #: The longest side of the cube the image is drawn into before it is prefiltered.
 LONGEST_SOURCE_SIDE = 1024
 #: The shortest.
 SHORTEST_SOURCE_SIDE = 32
-#: Samples taken for each texel of a prefiltered level, and of the table.
+#: Samples taken for each texel of a prefiltered level.
 PREFILTER_SAMPLES = 256
-DFG_SAMPLES = 512
 #: The side of a cube bound while the scene has no image to light from, which no draw reads.
 PLACEHOLDER_SIDE = 4
 
-#: The bindings the color pass reads the light with.
+#: The bindings the surfaces read the light with.
 SPECULAR_BINDING = "environment_specular"
 IRRADIANCE_BINDING = "environment_irradiance"
-DFG_BINDING = "environment_dfg"
 
 #: Filtered between texels and between levels.
 TRILINEAR = {"filter": "linear", "mipmap": "linear"}
@@ -245,45 +239,6 @@ float4 main(ToFragment fragment) : SV_Target0 {
 
 _PREFILTER_PUSH_CONSTANT_FORMAT = "<IffI"
 
-#: The table of the split sum's second term, across by the cosine of the view's angle to the
-#: normal and down by perceptual roughness: the scale and bias of F0 in the light a white
-#: environment reflects, with Filament's height-correlated Smith visibility.
-_DFG_SLANG = _SAMPLING_SLANG + """
-struct Table {
-    uint sample_count;
-};
-[[vk::push_constant]] ConstantBuffer<Table> drawing;
-
-float visibility_smith_correlated(float n_dot_v, float n_dot_l, float alpha) {
-    float alpha_squared = alpha * alpha;
-    float v = n_dot_l * sqrt(n_dot_v * n_dot_v * (1.0 - alpha_squared) + alpha_squared);
-    float l = n_dot_v * sqrt(n_dot_l * n_dot_l * (1.0 - alpha_squared) + alpha_squared);
-    return 0.5 / max(v + l, 1e-6);
-}
-
-float4 main(ToFragment fragment) : SV_Target0 {
-    float n_dot_v = max(fragment.across.x, 1e-3);
-    float roughness = fragment.across.y;
-    float alpha = max(roughness * roughness, 1e-3);
-    float3 v = float3(sqrt(1.0 - n_dot_v * n_dot_v), 0.0, n_dot_v);
-    float scale = 0.0;
-    float bias = 0.0;
-    for (uint index = 0u; index < drawing.sample_count; index++) {
-        float3 h = ggx_half_vector(hammersley(index, drawing.sample_count), alpha);
-        float3 l = 2.0 * dot(v, h) * h - v;
-        float n_dot_l = l.z;
-        if (n_dot_l <= 0.0) continue;
-        float v_dot_h = saturate(dot(v, h));
-        float visible = visibility_smith_correlated(n_dot_v, n_dot_l, alpha) * 4.0 * n_dot_l
-                      * v_dot_h / max(h.z, 1e-6);
-        float fresnel = pow(1.0 - v_dot_h, 5.0);
-        scale += (1.0 - fresnel) * visible;
-        bias += fresnel * visible;
-    }
-    return float4(scale, bias, 0.0, 1.0) / float4(float(drawing.sample_count), float(drawing.sample_count), 1.0, 1.0);
-}
-"""
-
 #: A color filling a whole target, as a placeholder cube's faces are.
 _CONSTANT_SLANG = """
 struct ToFragment {
@@ -343,7 +298,6 @@ class EnvironmentKernels:
         self.irradiance = kernel(
             "irradiance", _IRRADIANCE_SLANG, _PREFILTER_PUSH_CONSTANT_FORMAT, {"source": TRILINEAR}
         )
-        self.dfg = kernel("dfg", _DFG_SLANG, "<I", None)
         self.constant = gpu.create_graphics_kernel(
             color_attachment_formats=[ENVIRONMENT_FORMAT],
             vertex_source=_FULL_SCREEN_TRIANGLE_SLANG,
@@ -371,13 +325,12 @@ def _draw_faces(
 
 
 class EnvironmentLight:
-    """The cubes and table the color pass lights a scene's dome light from, made again only
+    """The cubes a scene's surfaces are lit from its dome light through, made again only
     when the dome's image or its turn changes; placeholders while the scene has no image."""
 
     def __init__(self, kernels: EnvironmentKernels, suns: DomeSuns) -> None:
         self._kernels = kernels
         self._suns = suns
-        self._dfg: Any = None
         self._placeholder: Any = None
         # The image and turn the cubes held were made from, and the cubes: the reflections,
         # the irradiance and the backdrop.
@@ -389,7 +342,7 @@ class EnvironmentLight:
         self._warned: "set[str]" = set()
 
     def bindings(self, gpu: Any, textures: Any) -> "dict[str, Any]":
-        """The color pass's bindings for `textures`' environment, made first where it changed.
+        """The surfaces' bindings for `textures`' environment, made first where it changed.
         The GPU refusing what the cubes need is warned about once, and the scene is drawn with
         its dome light lit as if its image were its color alone."""
         self.hold_what_every_scene_reads(gpu)
@@ -413,16 +366,13 @@ class EnvironmentLight:
         return {
             SPECULAR_BINDING: cubes[0],
             IRRADIANCE_BINDING: cubes[1],
-            DFG_BINDING: self._dfg,
             SUNS_SPECULAR_BINDING: suns_specular,
             SUNS_IRRADIANCE_BINDING: suns_irradiance,
         }
 
     def hold_what_every_scene_reads(self, gpu: Any) -> None:
-        """Hold the table and the placeholder `bindings` hands back whatever the scene, raising
-        where the GPU refuses them, while what the color pass was handed last is still whole."""
-        if self._dfg is None:
-            self._dfg = self._the_dfg_table(gpu)
+        """Hold the placeholder `bindings` hands back whatever the scene, raising where the GPU
+        refuses it, while what the surfaces were handed last is still whole."""
         self._placeholder_cube(gpu)
 
     def backdrop(self, gpu: Any, view: Any) -> Backdrop:
@@ -445,19 +395,6 @@ class EnvironmentLight:
             for cube in self._cubes:
                 cube.close()
             self._cubes = None
-
-    def _the_dfg_table(self, gpu: Any) -> Any:
-        table = gpu.acquire_texture(
-            DFG_SIDE, DFG_SIDE, ENVIRONMENT_FORMAT, DRAWN_AND_SAMPLED_USAGE, stays_in_the_node=True
-        )
-        self._kernels.dfg.draw(
-            bindings={},
-            color_targets=[table],
-            extent=(DFG_SIDE, DFG_SIDE),
-            vertex_count=3,
-            push_constants=struct.pack("<I", DFG_SAMPLES),
-        )
-        return table
 
     def _placeholder_cube(self, gpu: Any) -> Any:
         """A small black cube bound in place of the environment's while there is none."""

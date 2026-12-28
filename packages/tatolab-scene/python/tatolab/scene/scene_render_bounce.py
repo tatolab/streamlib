@@ -12,14 +12,16 @@ sectors, so light from behind a nearer surface is not counted twice (Therrien, L
 "Screen Space Indirect Lighting with Visibility Bitmask", 2023). What the surfaces met fill of the
 hemisphere they take from the dome, which would otherwise light the surface through them. The light
 of the frame before already holds the bounce found then, so the light bounces once more with each
-frame. A glowing surface, which lights nothing in Scene Render, sends none and hides nothing, nor
-does one whose light the picture does not hold. The slices turn by a fixed 8x8 pattern of the
+frame. A glowing surface sends its light as any other does, so a lamp or a screen in the picture
+lights what is around it; one a rect or disk light stands on is left to that light, so it lights
+nothing twice, and hides nothing. One whose light the picture does not hold sends none and hides nothing. The slices turn by a fixed 8x8 pattern of the
 pixel's place on the picture, never by the frame, so a still scene bounces the same light every
 frame, and the next two passes average each 8x8 block of pixels that lie on one surface, so the
 pattern does not show. No point sends light past `BRIGHTEST_BOUNCED`: what is brighter in a picture
 is the highlight of a shiny surface, which it sends the eye and not all around, and one pixel of it
-met by the scan would show as a bright square. The last takes the light to the picture's size, each pixel from the four
-around it that lie on its surface, so none crosses an edge. The color pass adds the result,
+met by the scan would show as a bright square. A glowing surface does send its light all around, and
+may send up to `BRIGHTEST_GLOW`. The last takes the light to the picture's size, each pixel from the four
+around it that lie on its surface, so none crosses an edge. The surfaces add the result,
 scattered by each surface's color.
 
 A picture of more than `MOST_PIXELS_SCANNED` is first taken to half its size each way, as often as
@@ -42,6 +44,7 @@ from .scene_render_frame_passes import (
     NEARNESS,
     NORMALS,
     NORMALS_FORMAT,
+    SURFACE_ALPHA_SLANG,
     FramePass,
     ProgramTargets,
 )
@@ -66,7 +69,7 @@ SMALLER_LIGHT = "bounce light the frame before"
 #: The most pixels of a picture the scan reads as it is: 2560x1440's.
 MOST_PIXELS_SCANNED = 2560 * 1440
 
-#: The bindings the color pass reads the bounced light through, and the nearness of the surface
+#: The bindings the surfaces read the bounced light through, and the nearness of the surface
 #: each pixel's was found for.
 BOUNCED_LIGHT_BINDING = "bounced_light"
 BOUNCED_LIGHT_NEARNESS_BINDING = "bounced_light_nearness"
@@ -90,6 +93,8 @@ BOUNCE_RADIUS = 4.0
 WIDEST_BOUNCE_SHARE = 0.5
 #: The most light a point sends in its brightest color, after exposure, 1 being white.
 BRIGHTEST_BOUNCED = 2.0
+#: The same for a point of a glowing surface, which is a lamp and no highlight.
+BRIGHTEST_GLOW = 16.0
 #: How many slices of the hemisphere one pixel scans, and how many steps along each side.
 BOUNCE_SLICES = 2
 BOUNCE_STEPS = 12
@@ -151,6 +156,13 @@ _BOUNCE_VIEW_SLANG = f"""
 [[vk::binding(1, 0)]] Sampler2D {BOUNCE_NEARNESS_BINDING};
 [[vk::binding(2, 0)]] Sampler2D {BOUNCE_NORMALS_BINDING};
 
+{SURFACE_ALPHA_SLANG}
+// The most light a point of a surface with `surface_alpha` among the normals sends.
+float brightest_sent(float surface_alpha) {{
+    if (is_lit_for(surface_alpha)) return 0.0;
+    return min(glows(surface_alpha) ? origin.w * {BRIGHTEST_GLOW / BRIGHTEST_BOUNCED!r} : origin.w, {HDR_BRIGHTEST!r});
+}}
+
 // How many pixels of the picture each way one of those the bounce is found in stands for: the
 // first of them, whose surface it holds.
 int pixels_each_way() {{
@@ -211,7 +223,7 @@ float on_the_same_surface(int2 there, float3 p, float depth, float3 n) {{
 
 #: The picture the bounce is found in, for one too large to scan as it is: of each block of its
 #: pixels, the first one's surface, and the average of the light the frame before shows of them,
-#: none past `BRIGHTEST_BOUNCED`, so a highlight counts no more for being averaged first.
+#: none past the most its surface sends, so a highlight counts no more for being averaged first.
 BOUNCE_SMALLER_FRAGMENT_SLANG = (
     _BOUNCE_VIEW_SLANG
     + f"""
@@ -232,9 +244,11 @@ Smaller main(float4 position : SV_Position) {{
     int2 last = int2(picture_size) - 1;
     for (int y = 0; y < pixels_each_way(); y++) {{
         for (int x = 0; x < pixels_each_way(); x++) {{
-            float4 shown = max({BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING}.Load(int3(min(first + int2(x, y), last), 0)), 0.0);
+            int2 at = min(first + int2(x, y), last);
+            float4 shown = max({BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING}.Load(int3(at, 0)), 0.0);
+            float most = brightest_sent({BOUNCE_NORMALS_BINDING}.Load(int3(at, 0)).w);
             float brightest = max(shown.r, max(shown.g, shown.b));
-            shown.rgb *= min(1.0, origin.w * shown.a / max(brightest, 1e-6));
+            shown.rgb *= min(1.0, most * shown.a / max(brightest, 1e-6));
             sum += shown;
         }}
     }}
@@ -327,9 +341,8 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                 if (any(at < 0.0) || any(at >= float2(found_in_size()))) break;
                 float nearness_there = {BOUNCE_NEARNESS_BINDING}.Load(int3(int2(at), 0)).r;
                 if (nearness_there <= 0.0) continue;
-                // A glowing surface lights nothing and hides nothing.
                 float4 normal_and_roughness = {BOUNCE_NORMALS_BINDING}.Load(int3(int2(at), 0));
-                if (normal_and_roughness.w < 0.0) continue;
+                if (is_lit_for(normal_and_roughness.w)) continue;
                 float depth_there = depth_of(nearness_there);
                 float3 met = point_at(at, depth_there);
                 float3 towards = met - p;
@@ -369,7 +382,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                 // The back of a surface lights nothing.
                 if (newly == 0u || dot(normal_and_roughness.xyz, -to_it) <= 0.0) continue;
                 float3 sent = max(shown.rgb / shown.a, 0.0);
-                sent *= min(1.0, origin.w / max(max(sent.r, max(sent.g, sent.b)), 1e-6));
+                sent *= min(1.0, brightest_sent(normal_and_roughness.w) / max(max(sent.r, max(sent.g, sent.b)), 1e-6));
                 // The share of the light a surface scatters that comes through the sectors, taken
                 // at their middle: a slice's directions spread with the sine of their angle from
                 // the view and land by their cosine with the surface, so a hemisphere sending L
@@ -476,7 +489,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 """
 )
 
-#: The color pass's reading of the bounced light at its pixel, inserted with its bindings' numbers
+#: The surfaces' reading of the bounced light at its pixel, inserted with its bindings' numbers
 #: in place of `THE_BOUNCED_LIGHT_BINDING_NUMBER` and `THE_BOUNCED_LIGHT_NEARNESS_BINDING_NUMBER`.
 BOUNCED_LIGHT_READ_SLANG = f"""
 [[vk::binding(THE_BOUNCED_LIGHT_BINDING_NUMBER, 0)]] Sampler2D {BOUNCED_LIGHT_BINDING};
@@ -624,7 +637,7 @@ class BouncedLight:
         self._refused_at = None
 
     def binding(self, gpu: Any, found_for: Any = None, found: bool = False) -> "dict[str, Any]":
-        """What the color pass binds: while the program holds the bounce, found for the nearness
+        """What the surfaces bind: while the program holds the bounce, found for the nearness
         `found_for`, a choice each frame of the bounce and that nearness, where it is `found`, or
         of the stand-ins that add no light; the stand-ins alone otherwise."""
         if self._nothing_bounced is None:

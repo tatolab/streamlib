@@ -25,13 +25,13 @@ float4 main(float4 fragment_position : SV_Position) : SV_Target {
 }
 ";
 
-const OPAQUE_RED_RGBA: [u8; 4] = [255, 0, 0, 255];
+pub(super) const OPAQUE_RED_RGBA: [u8; 4] = [255, 0, 0, 255];
 
 /// A quad over the left half of the target: four corners, two triangles.
 const LEFT_HALF_QUAD_CORNERS: [[f32; 2]; 4] = [[-1.0, -1.0], [0.0, -1.0], [0.0, 1.0], [-1.0, 1.0]];
 pub(super) const LEFT_HALF_QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
-const TARGET_SIDE: u32 = 64;
+pub(super) const TARGET_SIDE: u32 = 64;
 
 pub(super) fn corner_bytes() -> Vec<u8> {
     bytes_of_the_corners(&LEFT_HALF_QUAD_CORNERS)
@@ -66,7 +66,21 @@ pub(super) fn register_position_attribute_kernel(
     sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
 ) -> String {
+    register_position_attribute_kernel_assembling(
+        sandbox,
+        registry,
+        EscalateRequestRegisterGraphicsKernelPipelineStateTopology::TriangleList,
+    )
+}
+
+/// That kernel, assembling its vertices as `topology` does.
+pub(super) fn register_position_attribute_kernel_assembling(
+    sandbox: &GpuContextLimitedAccess,
+    registry: &EscalateHandleRegistry,
+    topology: EscalateRequestRegisterGraphicsKernelPipelineStateTopology,
+) -> String {
     let mut req = make_register_req("reg-geometry", "", "");
+    req.pipeline_state.topology = topology;
     req.vertex_source = POSITION_ATTRIBUTE_VERTEX_SLANG.to_string();
     req.fragment_source = OPAQUE_RED_FRAGMENT_SLANG.to_string();
     req.pipeline_state.vertex_input_bindings =
@@ -675,6 +689,9 @@ fn a_refill_past_the_buffers_end_or_from_a_surface_this_helper_does_not_hold_is_
         println!("a_refill_past_the_buffers_end: no GPU — skipping");
         return;
     };
+    if crate::core::test_support::skipped_for_want_of_memory_export(sandbox.host_inner()) {
+        return;
+    }
     let registry = EscalateHandleRegistry::new();
     let surface_id = create_geometry_buffer_or_panic(
         &sandbox,

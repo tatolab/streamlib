@@ -101,8 +101,8 @@ PROJECT_UNLOAD_REMOVED_NODES_LINE = re.compile(
 #: refused at the GPU, before any device opens, on a machine with a GPU too.
 VULKAN_LOADER_DRIVER_FILE_VARIABLES = ("VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_ADD_DRIVER_FILES")
 
-#: The engine's refusal when the Vulkan loader finds no driver, on every platform.
-NO_VULKAN_DRIVER_REFUSAL = "No usable Vulkan driver (ICD) was found"
+#: How the engine's refusal when the Vulkan loader finds no driver begins, on every platform.
+NO_VULKAN_DRIVER_REFUSAL = "No usable Vulkan driver"
 
 #: Engine variables of this process a runtime must not inherit.
 ENGINE_VARIABLES_THE_RUNTIME_DOES_NOT_INHERIT = (

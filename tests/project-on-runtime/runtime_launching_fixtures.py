@@ -26,6 +26,7 @@ from conftest import (
     environment_overlaid_with,
     environment_reaching_no_vulkan_driver,
 )
+from platform_the_suite_runs_on import options_that_start_a_process_in_a_group_of_its_own
 from runtime_process_under_test import (
     ENGINE_STARTED_LOG_LINE,
     PROJECT_START_BEGAN_LOG_LINE_PATTERN,
@@ -114,10 +115,10 @@ def start_tatolabd(
             stdin=subprocess.PIPE if ends_with_its_standard_input else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            encoding="utf-8",
             errors="replace",
             bufsize=1,
-            start_new_session=True,
+            **options_that_start_a_process_in_a_group_of_its_own(),
             cwd=working_directory,
             env=environment_overlaid_with(private_machine_directories.environment, extra_environment),
         )

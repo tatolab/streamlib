@@ -5,7 +5,8 @@
 is laid over what stands behind it; and the index buffers drawing corners in an order, as runs of
 `(first corner, corner count)`, of which only what another order changes is written again."""
 
-from typing import Any, Iterable
+from dataclasses import dataclass, field
+from typing import Any, Callable, Iterable
 
 import numpy
 
@@ -18,13 +19,59 @@ def see_through_farthest_first(see_through: "list[Any]", view: Any) -> "list[tup
     its first corner and corner count, farthest from the eye of `view`, as
     `DrawingTextures.view` hands it back, along the view's axis first."""
     _clip_columns, eye, forward, _near, _far, _orthographic = view
-    eye, forward = numpy.asarray(eye, dtype=float), numpy.asarray(forward, dtype=float)
-
-    def ahead(mesh: Any) -> float:
-        return float(numpy.dot(numpy.asarray(mesh[2], dtype=float) - eye, forward))
-
+    if not see_through:
+        return []
+    middles = numpy.array([middle for _first, _count, middle in see_through], dtype=float)
+    ahead = (middles - numpy.asarray(eye, dtype=float)) @ numpy.asarray(forward, dtype=float)
     # Sorted stably, so meshes as far as each other keep the order the stage lays them out in.
-    return [(first, count) for first, count, _ in sorted(see_through, key=ahead, reverse=True)]
+    return [see_through[at][:2] for at in numpy.argsort(-ahead, kind="stable").tolist()]
+
+
+@dataclass
+class LaidOverTurn:
+    """One turn of what is laid over a drawing's opaque surfaces, farthest first: the camera
+    cards the color pass draws, as the `(first index, index count)` holding
+    them in the index buffer `corners_in_order` is drawn by, or `None` for none, then the first
+    corner of each see-through surface's mesh laid over them."""
+
+    color: "tuple[int, int] | None"
+    surfaces: "list[int]" = field(default_factory=list)
+
+
+def laid_over_in_turn(
+    see_through_order: "list[tuple[int, int]]", is_a_surface: "Callable[[int], bool]"
+) -> "list[LaidOverTurn]":
+    """The turns that lay every mesh of `see_through_order` over what stands behind it, in that
+    order, `is_a_surface` telling by its first corner a surface's mesh from a
+    camera card, which the color pass draws: always at least one."""
+    turns = [LaidOverTurn(None)]
+    at = min((start for start, _ in see_through_order), default=0)
+    for start, count in see_through_order:
+        if is_a_surface(start):
+            turns[-1].surfaces.append(start)
+        elif turns[-1].surfaces:
+            turns.append(LaidOverTurn((at, count)))
+        else:
+            first = at if turns[-1].color is None else turns[-1].color[0]
+            turns[-1].color = (first, at + count - first)
+        at += count
+    return turns
+
+
+def in_at_most(turns: "list[LaidOverTurn]", most: int) -> "list[LaidOverTurn]":
+    """`turns` in `most` turns at most: the nearest as they are, and the farthest of them one
+    turn, whose color pass draws all of theirs ahead of their surfaces. What it draws
+    spans the surfaces' own corners between them, which the color pass drops."""
+    if len(turns) <= most:
+        return turns
+    kept = len(turns) - most + 1
+    farthest = turns[:kept]
+    drawn = [turn.color for turn in farthest if turn.color is not None]
+    first, (last, count) = drawn[0][0], drawn[-1]
+    return [
+        LaidOverTurn((first, last + count - first), [start for turn in farthest for start in turn.surfaces]),
+        *turns[kept:],
+    ]
 
 
 def corners_in_order(corner_count: int, see_through_order: "list[tuple[int, int]]") -> "list[tuple[int, int]]":
@@ -51,7 +98,9 @@ def joined_runs(runs: "Iterable[tuple[int, int]]") -> "list[tuple[int, int]]":
 
 def indices_of(runs: "list[tuple[int, int]]") -> bytes:
     """The index buffer drawing each of `runs` in order."""
-    return numpy.concatenate([numpy.arange(start, start + count, dtype="<u4") for start, count in runs]).tobytes()
+    starts, counts = numpy.array(runs, dtype=numpy.int64).reshape(-1, 2).T
+    drawn_before = numpy.cumsum(counts) - counts
+    return (numpy.repeat(starts - drawn_before, counts) + numpy.arange(counts.sum())).astype("<u4").tobytes()
 
 
 def what_changed(

@@ -10,6 +10,7 @@
 use vulkanalia::vk;
 
 use super::decoded_picture_display_window::DecodedPictureDisplayWindow;
+use super::session_the_active_sps_needs::refusal_naming_the_configured_extent_where_it_is_too_large;
 use super::{DecodedPictureDelivery, SimpleDecoder};
 use crate::VideoError;
 use crate::vk_video_decoder::vk_video_decoder::{VkParserDetectedVideoFormat, VkVideoDecoder};
@@ -238,13 +239,22 @@ impl SimpleDecoder {
             ..Default::default()
         };
 
-        if vk_dec.start_video_sequence(&video_fmt) < 0 {
-            return Err(VideoError::BitstreamError(format!(
-                "VkVideoDecoder::start_video_sequence failed for a {width}x{height} {}-bit \
-                 session",
-                self.decoded_picture_sample_format.bit_depth()
-            )));
-        }
+        vk_dec.start_video_sequence(&video_fmt).map_err(|refusal| {
+            tracing::error!(
+                width,
+                height,
+                bit_depth = sample_format.bit_depth(),
+                "no session decodes these pictures: {refusal}"
+            );
+            refusal_naming_the_configured_extent_where_it_is_too_large(
+                refusal,
+                self.config.decoded_picture_delivery,
+                vk::Extent2D {
+                    width: self.config.max_width,
+                    height: self.config.max_height,
+                },
+            )
+        })?;
         Ok(vk_dec)
     }
 }

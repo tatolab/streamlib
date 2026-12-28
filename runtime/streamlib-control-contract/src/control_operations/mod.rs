@@ -11,18 +11,19 @@ use crate::control_operation::{
 };
 use crate::control_operation_refusals::{ParamsThatDoNotMatchTheirSchema, the_params_read_as};
 use crate::control_operation_requests::{
-    AddDependencyRequest, AddGroupRequest, AddNodeRequest, AddNoteRequest,
-    CheckLinkCandidatesRequest, CheckLinkRequest, CheckProjectCodeRequest, CloseViewerRequest,
-    CollapseSelectionIntoSubgraphRequest, CreateCompRequest, CreateNodeFileRequest,
-    CreateNodeUiElementRequest, CreateProjectRequest, DeleteAssetRequest, DeleteCompRequest,
-    DescribeAssetRequest, DescribeNodeTypesRequest, DescribeRuntimeRequest, DiscoverRequest,
-    DuplicateProjectRequest, GraphRequest, ImportAssetRequest, ImportGraphGeneratorRequest,
-    ImportProjectRequest, ListAssetsRequest, ListAudioCaptureDevicesRequest, ListCompsRequest,
-    ListDependenciesRequest, ListNodeTypesRequest, ListOpenProjectsRequest, ListPinTypesRequest,
-    ListProjectFilesRequest, ListProjectNodeUiElementsRequest, ListProjectViewsRequest,
-    ListSamplesRequest, ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest,
-    OneNodeGraphEditRequest, OneProjectActionRequest, OneProjectByItsDirectoryRequest,
-    OpenOrReloadProjectRequest, OpenViewerRequest, ReadAssetPreviewRequest, ReadProjectFileRequest,
+    AcceptOrUndoChangeRequest, AddDependencyRequest, AddGroupRequest, AddNodeRequest,
+    AddNoteRequest, CheckLinkCandidatesRequest, CheckLinkRequest, CheckProjectCodeRequest,
+    CloseViewerRequest, CollapseSelectionIntoSubgraphRequest, CreateCompRequest,
+    CreateNodeFileRequest, CreateNodeUiElementRequest, CreateProjectRequest, DeleteAssetRequest,
+    DeleteCompRequest, DescribeAssetRequest, DescribeNodeTypesRequest, DescribeRuntimeRequest,
+    DiscoverRequest, DuplicateProjectBeforeChangeRequest, DuplicateProjectRequest, GraphRequest,
+    ImportAssetRequest, ImportGraphGeneratorRequest, ImportProjectRequest, ListAssetsRequest,
+    ListAudioCaptureDevicesRequest, ListCompsRequest, ListDependenciesRequest,
+    ListNodeTypesRequest, ListOpenProjectsRequest, ListPinTypesRequest, ListProjectFilesRequest,
+    ListProjectNodeUiElementsRequest, ListProjectViewsRequest, ListSamplesRequest,
+    ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest, OneNodeGraphEditRequest,
+    OneProjectActionRequest, OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest,
+    OpenViewerRequest, PutBackChangeValuesRequest, ReadAssetPreviewRequest, ReadProjectFileRequest,
     RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest,
     RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest,
     ReportPresentationRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
@@ -40,6 +41,7 @@ mod dependencies;
 mod discovery_and_subscriptions;
 mod graph_edits;
 mod node_types;
+mod pending_changes;
 mod project_actions;
 mod project_files_and_views;
 mod project_lifecycle;
@@ -66,6 +68,9 @@ pub use graph_edits::{
     UnlockSubgraph,
 };
 pub use node_types::{DescribeNodeTypes, ListNodeTypes, ListPinTypes, SetNodeTypeGroup};
+pub use pending_changes::{
+    AcceptChange, DuplicateProjectBeforeChange, ListPendingChanges, PutBackChangeValues, UndoChange,
+};
 pub use project_actions::{
     CancelProjectAction, DescribeProjectAction, ReportPresentation, SetProjectClockScale,
     SetProjectTimeHeld,
@@ -85,7 +90,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 9;
+pub const CONTROL_CONTRACT_REVISION: u32 = 12;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -185,6 +190,11 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<RefreshFragments>(),
     ControlOperationDeclaration::of::<Undo>(),
     ControlOperationDeclaration::of::<Redo>(),
+    ControlOperationDeclaration::of::<ListPendingChanges>(),
+    ControlOperationDeclaration::of::<AcceptChange>(),
+    ControlOperationDeclaration::of::<UndoChange>(),
+    ControlOperationDeclaration::of::<PutBackChangeValues>(),
+    ControlOperationDeclaration::of::<DuplicateProjectBeforeChange>(),
 ];
 
 /// One call of a registered operation with its parsed params; a dispatcher matches on it
@@ -360,6 +370,16 @@ pub enum ControlOperationCall {
     Undo(UndoOrRedoRequest),
     /// A `redo` call.
     Redo(UndoOrRedoRequest),
+    /// A `list_pending_changes` call.
+    ListPendingChanges(OneProjectByItsDirectoryRequest),
+    /// An `accept_change` call.
+    AcceptChange(AcceptOrUndoChangeRequest),
+    /// A `undo_change` call.
+    UndoChange(AcceptOrUndoChangeRequest),
+    /// A `put_back_change_values` call.
+    PutBackChangeValues(PutBackChangeValuesRequest),
+    /// A `duplicate_project_before_change` call.
+    DuplicateProjectBeforeChange(DuplicateProjectBeforeChangeRequest),
 }
 
 /// Why a method and its params do not make a call.
@@ -631,6 +651,20 @@ impl ControlOperationCall {
             }
             Undo::METHOD_NAME => the_request_of::<Undo>(params).map(Self::Undo),
             Redo::METHOD_NAME => the_request_of::<Redo>(params).map(Self::Redo),
+            ListPendingChanges::METHOD_NAME => {
+                the_request_of::<ListPendingChanges>(params).map(Self::ListPendingChanges)
+            }
+            AcceptChange::METHOD_NAME => {
+                the_request_of::<AcceptChange>(params).map(Self::AcceptChange)
+            }
+            UndoChange::METHOD_NAME => the_request_of::<UndoChange>(params).map(Self::UndoChange),
+            PutBackChangeValues::METHOD_NAME => {
+                the_request_of::<PutBackChangeValues>(params).map(Self::PutBackChangeValues)
+            }
+            DuplicateProjectBeforeChange::METHOD_NAME => {
+                the_request_of::<DuplicateProjectBeforeChange>(params)
+                    .map(Self::DuplicateProjectBeforeChange)
+            }
             unknown => Err(ControlOperationCallParseRefusal::NoSuchMethod {
                 method_name: unknown.to_owned(),
             }),
@@ -725,6 +759,11 @@ impl ControlOperationCall {
             Self::RefreshFragments(_) => RefreshFragments::METHOD_NAME,
             Self::Undo(_) => Undo::METHOD_NAME,
             Self::Redo(_) => Redo::METHOD_NAME,
+            Self::ListPendingChanges(_) => ListPendingChanges::METHOD_NAME,
+            Self::AcceptChange(_) => AcceptChange::METHOD_NAME,
+            Self::UndoChange(_) => UndoChange::METHOD_NAME,
+            Self::PutBackChangeValues(_) => PutBackChangeValues::METHOD_NAME,
+            Self::DuplicateProjectBeforeChange(_) => DuplicateProjectBeforeChange::METHOD_NAME,
         }
     }
 }

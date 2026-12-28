@@ -803,6 +803,37 @@ def test_a_wired_number_that_is_not_finite_warns_and_the_stage_is_still_sent(
     assert stage.writes[-1].to_bytes()
 
 
+def test_a_wired_number_no_shader_can_hold_warns_and_drives_nothing(
+    tmp_path: Path, logged: "list[str]", warned: "list[str]"
+):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    wired, stage = PrimInputs(), RecordingOutputPin()
+    each_frame, _, _, _ = a_scene_node(ROOM_ASSET, prim_inputs=wired, stage=stage)
+    wired.elements = [PrimInput(prim="/World/Chair", attribute="weight", value=1e39)]
+    each_frame(ProjectContext({ROOM_ASSET.asset: room}))
+
+    assert any("must fit a 32-bit float" in warning for warning in warned), warned
+    assert stage.writes == [SceneState(str(room))]
+
+
+def test_a_refused_edit_still_shows_the_overrides_set_from_elsewhere(tmp_path: Path, logged: "list[str]"):
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    each_frame, _, overrides, prims = a_scene_node(ROOM_ASSET)
+    each_frame(ctx)
+    overrides.value = CHAIR_MOVED_OVERRIDES
+
+    with pytest.raises(ValueError, match="cannot set rotate"):
+        ctx.editor({"path": "/World/Chair", "properties": {"rotate": [0, 90]}})
+    handed_on = len(prims.writes)
+    each_frame(ctx)
+
+    assert len(prims.writes) == handed_on + 1
+    assert prims.writes[-1] != prims.writes[0]
+
+
 def test_a_scene_that_cannot_open_sends_no_stage(logged: "list[str]"):
     stage = RecordingOutputPin()
     each_frame, _, _, _ = a_scene_node(None, stage=stage)
@@ -887,6 +918,7 @@ def test_a_bound_prim_reports_its_materials_inputs_and_marks_the_one_a_texture_f
         "opacity": 1.0,
         "emissiveColor": [0.0, 0.0, 0.0],
     }
+    assert wall["also_shows"] == "/Looks/Painted", "the material, by the path a live picture names it by"
     assert prims.writes[-1][1] == "/World/Wall Mesh", "a prim's line leaves its material to its row"
 
 

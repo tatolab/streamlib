@@ -34,6 +34,7 @@ from tatolab.sdk import (
     node,
 )
 
+from .gpu_a_model_runs_on import gpu_a_model_runs_on
 from .optical_flow_values import (
     OPTICAL_FLOW_MODEL_INPUT_HEIGHT,
     OPTICAL_FLOW_MODEL_INPUT_WIDTH,
@@ -63,15 +64,9 @@ def loaded_flow_model() -> LoadedFlowModel:
     """torchvision's RAFT Small, trained on FlyingChairs then FlyingThings3D, on the accelerator
     a frame's DLPack capsule imports onto. torchvision checks the weights' hash as it loads
     them."""
-    import torch
     from torchvision.models.optical_flow import Raft_Small_Weights, raft_small
 
-    device = torch.accelerator.current_accelerator(check_available=True)
-    if device is None:
-        raise RuntimeError(
-            "torch sees no usable GPU, and Optical flow reads the frame where the engine left "
-            "it, on the GPU"
-        )
+    device = gpu_a_model_runs_on("Optical flow")
     weights = Raft_Small_Weights.C_T_V2
     model = raft_small(weights=weights, progress=False)
     model.to(device).eval()

@@ -321,7 +321,7 @@ def test_a_floor_bound_dependency_without_a_marker_is_named_with_its_line():
         (10, "mlx"),
         (13, "mlx-lm"),
     ]
-    assert 'cupy-cuda13x>=14.2; sys_platform == "linux"' in findings[0][2]
+    assert 'cupy-cuda13x>=14.2; sys_platform != "darwin"' in findings[0][2]
     assert 'sys_platform == "darwin"' in findings[1][2]
 
 

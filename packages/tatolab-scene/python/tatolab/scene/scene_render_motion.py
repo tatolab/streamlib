@@ -88,8 +88,8 @@ def _replaced(source: str, *replacements: "tuple[str, str]") -> str:
 #: What the vertex stage hands the fragment beside the rest: the corner's clip position now and in
 #: the frame before, both without the anti-aliasing's jitter.
 _CLIP_POSITIONS_HANDED_ON = (
-    "    nointerpolation float copy : COPY;\n};",
-    """    nointerpolation float copy : COPY;
+    "    float2 displaced : DISPLACED;\n};",
+    """    float2 displaced : DISPLACED;
     float4 clip_now : CLIP_NOW;
     float4 clip_before : CLIP_BEFORE;
 };""" + _FRAME_BEFORE_SLANG,
@@ -125,7 +125,7 @@ SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG = _replaced(
     output.clip_now = output.clip_position;
     output.clip_before = output.clip_position;
     if (before_settings.w > 0.5) {{
-        float3 placed_before = placed;
+        float3 placed_before = placed, moved_before = moved;
         if (before_settings.x > 0.5) {{
             // A card's corner keeps its place in the card, whose video says how wide it is.
             float3 position_before = position;
@@ -137,8 +137,18 @@ SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG = _replaced(
                                tangent_turned, bitangent_turned);
             }}
             placed_before = placed_by({RECORDS_BEFORE_BINDING}, record, position_before);
+            float height_before;
+            moved_before = moved_by_its_heights({RECORDS_BEFORE_BINDING}, record, int(drawn_as.x), point,
+                                                corner.texture_coordinates, corner.copy_size_before.xyz,
+                                                height_before);
+        }} else if (any(corner.copy_size_before.xyz != copy_size)) {{
+            // The way heights stand on a copy goes by its size.
+            float height_before;
+            moved_before = moved_by_its_heights(records, record, int(drawn_as.x), point, corner.texture_coordinates,
+                                                corner.copy_size_before.xyz, height_before);
         }}
-        float4 at_before = float4(placed_before * corner.copy_size_before.xyz + corner.copy_at_before.xyz, 1.0);
+        float4 at_before = float4(placed_before * corner.copy_size_before.xyz + corner.copy_at_before.xyz
+                                  + moved_before, 1.0);
         output.clip_before = float4(dot(at_before, before_clip_column_0), dot(at_before, before_clip_column_1),
                                     dot(at_before, before_clip_column_2), dot(at_before, before_clip_column_3));
     }}
@@ -158,8 +168,8 @@ SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG = _replaced(
 };""",
     ),
     (
-        "    result.normal = float4(n, reflected_roughness(fragment));\n",
-        f"""    result.normal = float4(n, reflected_roughness(fragment));
+        "    result.normal = float4(n, reflected_roughness(fragment, n));\n",
+        f"""    result.normal = float4(n, reflected_roughness(fragment, n));
     // Both are taken alike, so what did not move is exactly 0.
     result.motion = fragment.clip_before.w > 1e-6
         ? (fragment.clip_now.xy / fragment.clip_now.w - fragment.clip_before.xy / fragment.clip_before.w)

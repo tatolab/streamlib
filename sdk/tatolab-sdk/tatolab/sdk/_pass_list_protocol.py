@@ -268,7 +268,12 @@ class PassList(Protocol):
         kernel: GraphicsKernel,
         bindings: dict[
             str,
-            GpuSurfaceHandle | PassListTexture | str | Sequence[GpuSurfaceHandle | PassListTexture | str] | bytes,
+            GpuSurfaceHandle
+            | PassListTexture
+            | str
+            | Sequence[GpuSurfaceHandle | PassListTexture | str]
+            | dict[int, GpuSurfaceHandle | PassListTexture | str]
+            | bytes,
         ],
         color_targets: Sequence[GpuSurfaceHandle | PassListTexture | str],
         extent: tuple[int, int],
@@ -287,6 +292,9 @@ class PassList(Protocol):
         keep: Sequence[GpuSurfaceHandle | PassListTexture | str] | None = None,
         color_target_mip_levels: Sequence[int] | None = None,
         color_target_array_layers: Sequence[int] | None = None,
+        index_ranges: GeometryBuffer | None = None,
+        range_count: int | None = None,
+        first_range: int = 0,
         name: str | None = None,
     ) -> None:
         """Add a draw of `kernel` to this list, taking what `kernel.draw()`
@@ -294,8 +302,8 @@ class PassList(Protocol):
         than when the scope closes. `name` is what the draw reports its GPU
         time under.
 
-        One kernel may be drawn up to eight times in one list, each draw with
-        its own bindings and push constants; a ninth draw of it raises. A list
+        One kernel may be drawn up to sixteen times in one list, each draw with
+        its own bindings and push constants; a seventeenth draw of it raises. A list
         with any pass the engine refuses is refused whole, before anything is
         submitted.
         """

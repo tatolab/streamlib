@@ -139,7 +139,7 @@ fn local_transform_in_order(
             continue;
         };
         let matrix = if invert {
-            matrix.inverse().unwrap_or(Mat4d::IDENTITY)
+            matrix.inverse_above(0.0).unwrap_or(Mat4d::IDENTITY)
         } else {
             matrix
         };

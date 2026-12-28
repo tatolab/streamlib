@@ -23,11 +23,12 @@ from pathlib import Path
 import pytest
 
 from conftest import a_tcp_port_free_on_loopback
+from platform_the_suite_runs_on import EXECUTABLE_FILE_NAME_SUFFIX
 from runtime_unit_under_test import REPOSITORY_ROOT
 
 FIXTURE_RELAY_CRATE_VERSION = "0.17.7"
 FIXTURE_RELAY_INSTALL_ROOT = REPOSITORY_ROOT / "target" / "fixture-relay"
-FIXTURE_RELAY_EXECUTABLE = FIXTURE_RELAY_INSTALL_ROOT / "bin" / "moq-relay"
+FIXTURE_RELAY_EXECUTABLE = FIXTURE_RELAY_INSTALL_ROOT / "bin" / f"moq-relay{EXECUTABLE_FILE_NAME_SUFFIX}"
 
 #: How long the relay has to serve its fingerprint once started.
 FIXTURE_RELAY_SERVING_BUDGET_SECONDS = 30.0

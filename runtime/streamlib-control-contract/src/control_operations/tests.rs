@@ -113,7 +113,7 @@ fn an_unknown_method_and_unknown_params_are_refused_by_name() {
 }
 
 #[test]
-fn a_graph_edit_names_its_comp_by_its_project_id_or_by_its_comp_assets_uuid() {
+fn a_graph_edit_names_its_comp_by_its_project_id_its_comp_assets_uuid_or_both() {
     use streamlib_project_repository::GraphEditComp;
 
     let comp_asset = uuid::Uuid::new_v4();
@@ -122,6 +122,7 @@ fn a_graph_edit_names_its_comp_by_its_project_id_or_by_its_comp_assets_uuid() {
         Some(serde_json::json!({ "operations": [
             { "operation": "remove_node", "comp": "main-0a1b2c", "node": "camera" },
             { "operation": "remove_node", "comp": comp_asset, "node": "camera" },
+            { "operation": "remove_node", "comp": format!("main-0a1b2c/{comp_asset}"), "node": "camera" },
         ] })),
     ) else {
         panic!("a transact naming a comp by either name parses");
@@ -135,7 +136,15 @@ fn a_graph_edit_names_its_comp_by_its_project_id_or_by_its_comp_assets_uuid() {
         [
             GraphEditComp::ProjectId("main-0a1b2c".to_owned()),
             GraphEditComp::CompAsset(comp_asset),
+            GraphEditComp::CompOfTheProject {
+                project_id: "main-0a1b2c".to_owned(),
+                comp_asset,
+            },
         ]
+    );
+    assert_eq!(
+        serde_json::to_value(&transact.operations[2]).unwrap()["comp"],
+        format!("main-0a1b2c/{comp_asset}")
     );
     let Ok(ControlOperationCall::SetNodeInputValue(set)) = ControlOperationCall::parse(
         "set_node_input_value",

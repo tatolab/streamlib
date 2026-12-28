@@ -20,7 +20,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
 use crate::drawing_textures::{
-    DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, EarlierLayout, ViewCamera,
+    DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, EarlierLayout, ShownWhere, ViewCamera,
 };
 
 use crate::scene_drawing::TextureTexels;
@@ -211,6 +211,46 @@ impl PySceneStage {
         Ok(self.stage.set_material_input(prim_path, input, value)?)
     }
 
+    /// The MaterialX document the material prim at `material_path` draws through, as `(document,
+    /// material name or None)`, or `None` for a prim that names none.
+    fn materialx_source_of(
+        &self,
+        material_path: &str,
+    ) -> PyResult<Option<(String, Option<String>)>> {
+        Ok(self
+            .stage
+            .materialx_source_of(material_path)?
+            .map(|source| (source.document, source.material)))
+    }
+
+    /// The path of the material the prim at `prim_path` is drawn with, or `None` for a prim bound
+    /// to none the stage holds.
+    fn bound_material_of(&self, prim_path: &str) -> PyResult<Option<String>> {
+        Ok(self.stage.bound_material_of(prim_path)?)
+    }
+
+    /// Each value the material prim at `material_path` gives an input of its document, as
+    /// `(input, numbers)`, the input named by its node and its own name with `:` between them.
+    fn given_materialx_values_of(&self, material_path: &str) -> PyResult<Vec<(String, Vec<f64>)>> {
+        Ok(named_numbers(
+            self.stage.given_materialx_values_of(material_path)?,
+        ))
+    }
+
+    /// Give `input` of the document the material prim at `material_path` draws through the value
+    /// `numbers`, one to four of them, in the override layer. Raises `ValueError` for a prim that
+    /// draws through no document.
+    fn give_a_materialx_value(
+        &self,
+        material_path: &str,
+        input: &str,
+        numbers: Vec<f64>,
+    ) -> PyResult<()> {
+        Ok(self
+            .stage
+            .give_a_materialx_value(material_path, input, &numbers)?)
+    }
+
     /// Drive the prim at `prim_path`'s `attribute` to `value` in the wired layer, which is never
     /// saved: a number, or a transform's 16 numbers, row by row, which drive a `matrix4d`.
     /// Raises `ValueError` for a prim the stage does not hold or an attribute of a type the
@@ -239,7 +279,7 @@ impl PySceneStage {
     }
 
     /// The composed value of the prim at `prim_path`'s `attribute` as a wire drives it: a
-    /// number, `(r, g, b)`-like for a three-component attribute, or `None`.
+    /// number, a tuple for an attribute of several components, or `None`.
     fn driven_value_of<'py>(
         &self,
         python: Python<'py>,
@@ -253,6 +293,12 @@ impl PySceneStage {
             }
             Some(scene_stage::DrivenValue::Triple([x, y, z])) => {
                 Some((x, y, z).into_pyobject(python)?.into_any())
+            }
+            Some(scene_stage::DrivenValue::Pair([x, y])) => {
+                Some((x, y).into_pyobject(python)?.into_any())
+            }
+            Some(scene_stage::DrivenValue::Quadruple([x, y, z, w])) => {
+                Some((x, y, z, w).into_pyobject(python)?.into_any())
             }
             Some(scene_stage::DrivenValue::Transform(numbers)) => {
                 Some(numbers.into_pyobject(python)?.into_any())
@@ -318,6 +364,7 @@ impl PySceneStage {
         Ok(PyDrawingTextures {
             textures,
             unreadable_textures: std::mem::take(&mut drawing.unreadable_textures),
+            left_out_of_instances: drawing.left_out_of_instances,
             stage_number: self.number,
         })
     }
@@ -345,6 +392,7 @@ impl PySceneStage {
         Ok(Some(PyDrawingTextures {
             textures,
             unreadable_textures: earlier.unreadable_textures.clone(),
+            left_out_of_instances: earlier.left_out_of_instances,
             stage_number: self.number,
         }))
     }
@@ -395,6 +443,7 @@ fn texels_as_bytes<'py>(python: Python<'py>, texels: &TextureTexels) -> Bound<'p
 struct PyDrawingTextures {
     textures: DrawingTextures,
     unreadable_textures: Vec<scene_drawing::UnreadableTexture>,
+    left_out_of_instances: scene_drawing::LeftOutOfInstances,
     stage_number: u64,
 }
 
@@ -448,6 +497,9 @@ impl PyDrawingTextures {
     const TEXELS_PER_SKINNED_POINT: usize = drawing_textures::TEXELS_PER_SKINNED_POINT;
     #[classattr]
     const TEXELS_PER_JOINT: usize = drawing_textures::TEXELS_PER_JOINT;
+    /// The most triangles a Scene Render draws.
+    #[classattr]
+    const MOST_TRIANGLES: usize = drawing_textures::MOST_TRIANGLES;
     /// The most images the shaders read: the length of the array of textures they declare.
     #[classattr]
     const MOST_IMAGES: usize = drawing_textures::MOST_IMAGES;
@@ -497,6 +549,24 @@ impl PyDrawingTextures {
             .collect()
     }
 
+    /// Each mesh laid out, in order, as three arrays: its first corner, a `uint32`; whether a
+    /// draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; and
+    /// the box's middle and half its widths, six `float64`.
+    #[getter]
+    fn meshes_shown<'py>(&self, python: Python<'py>) -> [Bound<'py, PyBytes>; 3] {
+        let (mut first_corners, mut shown, mut boxes) = (Vec::new(), Vec::new(), Vec::new());
+        for (first_corner, shown_where, shown_in) in self.textures.grids_shown() {
+            first_corners.extend((first_corner as u32).to_le_bytes());
+            shown.push(match shown_where {
+                ShownWhere::InItsBox => 0,
+                ShownWhere::Anywhere => 1,
+                ShownWhere::Nowhere => 2,
+            });
+            boxes.extend(shown_in.iter().flat_map(|number| number.to_le_bytes()));
+        }
+        [first_corners, shown, boxes].map(|bytes| PyBytes::new(python, &bytes))
+    }
+
     /// Each see-through mesh's corners and where it stands, in the order they are laid out:
     /// `(first_corner, corner_count, (x, y, z))`, so a draw can lay them farthest first.
     #[getter]
@@ -511,43 +581,15 @@ impl PyDrawingTextures {
             .collect()
     }
 
-    /// Each material drawn through MaterialX, as `(material index, material path, document,
-    /// material name or None, [(image file as the document names it, image index)], [(first
-    /// corner, corner count)])`, the corners those of every mesh bound to it.
+    /// Each material drawn through a MaterialX document of its own, as a dictionary of its index,
+    /// path, document, images, the values the stage gives it and the corners of the meshes bound to
+    /// it, as `preview_surface_rows::materialx_row` lays it out.
     #[getter]
-    #[allow(clippy::type_complexity)]
-    fn materialx_materials(
-        &self,
-    ) -> Vec<(
-        usize,
-        String,
-        String,
-        Option<String>,
-        Vec<(String, usize)>,
-        Vec<(usize, usize)>,
-    )> {
+    fn materialx_materials<'py>(&self, python: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
         self.textures
             .materialx_corners
             .iter()
-            .map(|drawn| {
-                (
-                    drawn.material,
-                    drawn.path.clone(),
-                    drawn.materialx.document.clone(),
-                    drawn.materialx.material.clone(),
-                    drawn
-                        .materialx
-                        .images
-                        .iter()
-                        .map(|image| (image.file.clone(), image.texture))
-                        .collect(),
-                    drawn
-                        .corners
-                        .iter()
-                        .map(|corners| (corners.start, corners.len()))
-                        .collect(),
-                )
-            })
+            .map(|corners| preview_surface_rows::materialx_row(python, corners))
             .collect()
     }
 
@@ -634,6 +676,12 @@ impl PyDrawingTextures {
             .collect()
     }
 
+    /// The images each material's record names, by its index, then those the lights' name.
+    #[getter]
+    fn images_read(&self) -> (Vec<Vec<usize>>, Vec<usize>) {
+        self.textures.images_read.indices()
+    }
+
     /// Image `index` of `image_paths` as `(width, height, format)`, its format `rgba8_unorm`
     /// or `rgba16_float`. Raises `IndexError` for an index past the images.
     fn image(&self, index: usize) -> PyResult<(u32, u32, &'static str)> {
@@ -708,6 +756,14 @@ impl PyDrawingTextures {
             .collect()
     }
 
+    /// The meshes inside the stage's instances that are not drawn, as the scene has more than
+    /// `MOST_TRIANGLES`, as `(meshes, triangles)`.
+    #[getter]
+    fn left_out_of_instances(&self) -> (usize, usize) {
+        let left_out = self.left_out_of_instances;
+        (left_out.meshes, left_out.triangles)
+    }
+
     /// The box the stage's meshes fill, as `(lowest, highest)`, or `None` for a stage with
     /// nothing to draw.
     #[getter]
@@ -715,6 +771,17 @@ impl PyDrawingTextures {
         self.textures
             .bounds
             .map(|bounds| (tuple_of(bounds.min()), tuple_of(bounds.max())))
+    }
+
+    /// Where each mesh the bounds take in stands, as four little-endian float32s: the middle of
+    /// its box in the stage's space, and half the box's diagonal.
+    #[getter]
+    fn mesh_spheres<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        let spheres: Vec<u8> = (self.textures.mesh_spheres())
+            .flatten()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        PyBytes::new(python, &spheres)
     }
 
     /// What a picture `width` by `height` pixels looks through, as `(clip_columns, eye,
@@ -781,10 +848,13 @@ impl PyDrawingTextures {
         )
     }
 
-    /// The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
-    /// `None` for an index no mesh has.
+    /// The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`, or
+    /// of the instance that places it for a mesh inside one, which is what an edit moves; `None`
+    /// for an index no mesh has.
     fn path_of_mesh(&self, index: usize) -> Option<String> {
-        self.textures.mesh_paths.get(index).cloned()
+        let path = self.textures.mesh_paths.get(index)?;
+        let instances = &self.textures.instance_of_mesh;
+        Some(instances.get(path).unwrap_or(path).clone())
     }
 }
 
@@ -839,6 +909,14 @@ type PyPose = (PyTriple, PyTriple, PyTriple);
 
 /// A prim's pivot and its X, Y and Z axes, as `(pivot, (x, y, z))`.
 type PyPivotAndAxes = (PyTriple, (PyTriple, PyTriple, PyTriple));
+
+/// Each of `given` as its input and its numbers.
+fn named_numbers(given: Vec<scene_drawing::GivenMaterialXValue>) -> Vec<(String, Vec<f64>)> {
+    given
+        .into_iter()
+        .map(|value| (value.input, value.numbers))
+        .collect()
+}
 
 /// One material input as `SceneStage.material_inputs_of` hands it over.
 type PyMaterialInput<'py> = (&'static str, Option<Bound<'py, PyAny>>, Option<String>);

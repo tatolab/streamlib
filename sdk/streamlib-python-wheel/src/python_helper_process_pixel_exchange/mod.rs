@@ -62,14 +62,13 @@ pub(crate) use gpu_kernels::DESCRIPTOR_SETS_OF_ONE_GRAPHICS_KERNEL;
 pub(crate) use gpu_kernels::{
     DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH, HelperProcessGraphicsDraw,
     HelperProcessGraphicsDrawIndices, HelperProcessGraphicsKernelRegistration,
-    HelperProcessRayTracingKernelRegistration, HelperProcessUniformBufferFill,
-    PassesWithTheirResourcesNumbered, ResourcesNumbered, copy_pass_wire_entry,
-    dispatch_pass_wire_entry, draw_pass_wire_entry, graphics_kernel_registration_op,
-    mip_chain_fill_pass_wire_entry, passes_with_their_resources_numbered,
+    HelperProcessIndexRanges, HelperProcessRayTracingKernelRegistration,
+    HelperProcessUniformBufferFill, PassesWithTheirResourcesNumbered, ResourcesNumbered,
+    copy_pass_wire_entry, dispatch_pass_wire_entry, draw_pass_wire_entry,
+    graphics_kernel_registration_op, mip_chain_fill_pass_wire_entry,
+    passes_with_their_resources_numbered,
 };
 
-#[cfg(target_os = "windows")]
-pub(crate) use linux_and_windows::ForeignVulkanBufferBehindAnOpaqueHandle;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) use linux_and_windows::{
     CpuReadbackCopyDirection, DeviceExportCopy, HelperAcquiredTexture,
@@ -82,6 +81,8 @@ pub(crate) use linux_and_windows::{
     HelperForeignSurfaceUnregisterDebt, OpaqueFdAllocationExportDescription,
     foreign_dma_buf_plane_layout,
 };
+#[cfg(target_os = "windows")]
+pub(crate) use linux_and_windows::{ForeignD3D11Texture, ForeignVulkanBufferBehindAnOpaqueHandle};
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use linux_and_windows::{
     HelperPixelBufferPoolSlotImport, HelperPoolSlotImport,

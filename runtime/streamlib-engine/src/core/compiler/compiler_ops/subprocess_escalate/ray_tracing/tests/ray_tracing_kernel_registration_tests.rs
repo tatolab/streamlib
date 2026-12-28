@@ -134,3 +134,23 @@ fn a_wrong_declaration_is_refused_even_when_the_kernel_is_cached() {
         "the refusal must name the bogus binding and the shaders' own: {message}"
     );
 }
+
+/// A driver may take seconds to build a pipeline, and a tick that allocates
+/// enters the escalate gate, so a registration never enters it.
+#[test]
+fn a_ray_tracing_kernel_is_registered_while_the_escalate_gate_is_held() {
+    let Some(sandbox) = make_ray_tracing_sandbox_if_available() else {
+        println!(
+            "a_ray_tracing_kernel_is_registered_while_the_gate_is_held: no RT device — skipping"
+        );
+        return;
+    };
+    let registry = EscalateHandleRegistry::new();
+    super::super::super::run_frames_with_the_escalate_gate_held(&sandbox, "registration", |_| {
+        EscalateResponse::Ok(register_ray_tracing_kernel_or_panic(
+            &sandbox,
+            &registry,
+            register_from_slang("gateless", TRACE_ONE_RAY_PER_PIXEL_RAY_GEN_SLANG),
+        ))
+    });
+}

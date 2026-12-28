@@ -30,6 +30,10 @@ import pytest
 
 from conftest import TatolabdUnderTest
 from local_api_client import LocalApiClient
+from platform_the_suite_runs_on import (
+    EXECUTABLE_FILE_NAME_SUFFIX,
+    VENV_INTERPRETER_RELATIVE_TO_THE_VENV,
+)
 from runtime_unit_under_test import REPOSITORY_ROOT, RuntimeUnitUnderTest
 from project_runs_on_tatolabd import (
     project_id_of_the_project_in,
@@ -72,7 +76,7 @@ def a_project_with_no_venv(project_directory: Path) -> Path:
         "package = false\n"
         "\n"
         "[tool.uv.sources]\n"
-        f'tatolab-sdk = {{ path = "{REPOSITORY_ROOT / "sdk" / "tatolab-sdk"}" }}\n',
+        f'tatolab-sdk = {{ path = "{(REPOSITORY_ROOT / "sdk" / "tatolab-sdk").as_posix()}" }}\n',
         encoding="utf-8",
     )
     (project_directory / ".python-version").write_text(
@@ -94,11 +98,11 @@ def path_without_any_uv() -> str:
 def assert_uv_made_a_venv_whose_interpreter_runs(project_directory: Path) -> None:
     venv_configuration = (project_directory / ".venv" / "pyvenv.cfg").read_text(encoding="utf-8")
     assert "\nuv = " in venv_configuration, venv_configuration
-    interpreter = project_directory / ".venv" / "bin" / "python"
+    interpreter = project_directory / ".venv" / VENV_INTERPRETER_RELATIVE_TO_THE_VENV
     probed = subprocess.run(
         [str(interpreter), "-I", "-c", "import tatolab.sdk"],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=VENV_INTERPRETER_PROBE_TIMEOUT_SECONDS,
         check=False,
     )
@@ -110,7 +114,7 @@ def test_a_project_with_no_venv_gets_one_from_the_runtime_unit_uv_on_an_open_and
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
-    assert (runtime_unit.runtime_unit_directory / "bin" / "uv").is_file(), (
+    assert (runtime_unit.runtime_unit_directory / "bin" / f"uv{EXECUTABLE_FILE_NAME_SUFFIX}").is_file(), (
         "the runtime unit carries no bin/uv"
     )
     project_directory = a_project_with_no_venv(tmp_path / "project")

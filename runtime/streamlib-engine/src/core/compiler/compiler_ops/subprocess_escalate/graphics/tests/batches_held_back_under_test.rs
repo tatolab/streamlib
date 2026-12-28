@@ -274,6 +274,7 @@ impl AHelperReadingATensor {
                         viewport: None,
                         scissor: None,
                     }),
+                    index_ranges: None,
                     extent: (SIDE, SIDE),
                     push_constants: Vec::new(),
                     uniform_buffers: Vec::new(),

@@ -340,6 +340,9 @@ pub(super) fn release(helper: &HelperDeclaringPrograms, handle_id: &str) {
 #[test]
 fn a_released_static_import_invalidates_the_program_naming_it() {
     let helper = HelperDeclaringPrograms::of_the_node("released_import_node");
+    if crate::core::test_support::skipped_for_want_of_memory_export(helper.sandbox.host_inner()) {
+        return;
+    }
     let acquired = a_texture_the_helper_acquires(&helper, SIDE);
     let _seen = a_registered_texture(&helper.sandbox, "released-seen", SIDE);
     let mut painting = a_program(

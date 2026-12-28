@@ -524,7 +524,7 @@ impl PythonPassList {
         self.record(RecordedPass {
             kind: RecordedPassKind::Dispatch(kernel.clone().unbind()),
             wire_entry: wire_entry.unbind(),
-            bound_surface_handles: bound_surface_handles(bindings),
+            bound_surface_handles: bound_surface_handles(bindings)?,
             held_until_the_list_runs: Vec::new(),
         })
     }
@@ -534,8 +534,8 @@ impl PythonPassList {
     /// than when the scope closes. `name` is what the draw reports its GPU
     /// time under.
     ///
-    /// One kernel may be drawn up to eight times in one list, each draw
-    /// through a descriptor set of its own; a ninth draw of it raises.
+    /// One kernel may be drawn up to sixteen times in one list, each draw
+    /// through a descriptor set of its own; a seventeenth draw of it raises.
     #[pyo3(signature = (
         kernel,
         bindings,
@@ -556,6 +556,9 @@ impl PythonPassList {
         keep = None,
         color_target_mip_levels = None,
         color_target_array_layers = None,
+        index_ranges = None,
+        range_count = None,
+        first_range = 0,
         name = None,
     ))]
     #[expect(
@@ -584,6 +587,9 @@ impl PythonPassList {
         keep: Option<&Bound<'_, PyAny>>,
         color_target_mip_levels: Option<Vec<u32>>,
         color_target_array_layers: Option<Vec<u32>>,
+        index_ranges: Option<Bound<'_, PythonGeometryBuffer>>,
+        range_count: Option<u32>,
+        first_range: u32,
         name: Option<&str>,
     ) -> PyResult<()> {
         // Taken into a list once, so the targets validated are the targets
@@ -601,6 +607,7 @@ impl PythonPassList {
                     .map(|buffer| buffer.clone().into_any()),
             )
             .chain(index_buffer.iter().map(|buffer| buffer.clone().into_any()))
+            .chain(index_ranges.iter().map(|buffer| buffer.clone().into_any()))
             .map(Bound::unbind)
             .collect();
         let call = GraphicsDrawCall {
@@ -618,6 +625,9 @@ impl PythonPassList {
             index_count,
             first_index,
             vertex_offset,
+            index_ranges: index_ranges.as_ref().map(Bound::borrow),
+            range_count,
+            first_range,
             depth_target,
             keep,
             color_target_mip_levels,
@@ -646,13 +656,14 @@ impl PythonPassList {
         if draws_of_this_kernel >= DRAWS_OF_ONE_GRAPHICS_KERNEL_IN_A_BATCH as usize {
             return Err(PyValueError::new_err(format!(
                 "this kernel is already drawn {draws_of_this_kernel} times in this pass \
-                 list, the most one list draws a kernel. Draw it again in a second list"
+                 list, the most one list draws a kernel. Draw it again in a second list, \
+                 or with a second kernel created under another label"
             )));
         }
         self.record(RecordedPass {
             kind: RecordedPassKind::Draw(kernel.clone().unbind()),
             wire_entry: wire_entry.unbind(),
-            bound_surface_handles: bound_surface_handles(bindings),
+            bound_surface_handles: bound_surface_handles(bindings)?,
             held_until_the_list_runs,
         })
     }

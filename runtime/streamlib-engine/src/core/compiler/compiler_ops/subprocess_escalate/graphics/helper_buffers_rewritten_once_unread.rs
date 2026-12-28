@@ -3,7 +3,8 @@
 
 //! A helper's rewrite of a buffer batches read, let through only once every
 //! submission reading it has completed: the engine's refill of a geometry
-//! buffer, after the helper's own draws, and the helper's write in place of a
+//! buffer, after the helper's own draws, where it holds too many bytes to be
+//! submitted behind them, and the helper's write in place of a
 //! tensor storage buffer another process may import, after the batches of
 //! every helper binding it, which a batch only reading it does not wait on
 //! before its reply; a tensor carrying a completion timeline is let through

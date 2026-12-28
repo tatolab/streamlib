@@ -7,7 +7,7 @@
 //! It listens on the socket the runtime names, and every connection is one
 //! node's tab. CEF runs on this process's main thread; each project's tabs share
 //! one profile under the state directory. `SIGTERM` closes every page and ends
-//! the host.
+//! the host; on Windows the runtime ends it without asking.
 
 mod browser_host_cef_thread;
 #[cfg(target_os = "macos")]
@@ -17,19 +17,23 @@ mod browser_host_tab;
 mod browser_host_tab_connections;
 mod page_data_scripts_awaiting_the_loaded_document;
 mod tenant_profile_directory;
+#[cfg(windows)]
+mod windows_copies_of_painted_textures;
 #[cfg(target_os = "linux")]
 mod x_display_of_the_host;
 
-use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+#[cfg(unix)]
+use std::sync::atomic::Ordering;
 
 use browser_host_cef_thread::{
     cef_thread_request_channel, initialize_cef, serve_the_cef_thread_until_stopped,
 };
 
-/// The switch naming the socket the host listens for tabs on.
+/// The switch naming the socket, a named pipe on Windows, the host listens for
+/// tabs on.
 const LISTEN_SOCKET_SWITCH: &str = "--listen-socket";
 
 /// The switch naming the directory the host keeps CEF's cache and every
@@ -39,7 +43,8 @@ const STATE_DIRECTORY_SWITCH: &str = "--state-directory";
 /// CEF's root cache, under the state directory.
 const CEF_ROOT_CACHE_DIRECTORY_NAME: &str = "cef";
 
-/// Set by `SIGTERM` or `SIGINT`; the CEF thread stops once it sees it.
+/// Set by `SIGTERM` or `SIGINT`, and on Windows by nothing; the CEF thread
+/// stops once it sees it.
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// What the host is started with.
@@ -100,6 +105,7 @@ fn run_the_browser_host(command_line: &BrowserHostCommandLine) -> Result<(), Str
     let root_cache_directory = command_line
         .state_directory
         .join(CEF_ROOT_CACHE_DIRECTORY_NAME);
+    #[cfg(unix)]
     request_a_stop_on_sigterm_and_sigint();
     #[cfg(target_os = "macos")]
     let _cef_framework = browser_host_macos_application::load_the_cef_framework_of_this_bundle()?;
@@ -111,14 +117,10 @@ fn run_the_browser_host(command_line: &BrowserHostCommandLine) -> Result<(), Str
         &root_cache_directory,
         &cef_thread_requests,
     )?;
-    let listener = bind_the_listen_socket(&command_line.listen_socket)?;
-    let accepting_requests = cef_thread_requests.clone();
-    std::thread::Builder::new()
-        .name("tab-acceptor".to_string())
-        .spawn(move || {
-            browser_host_tab_connections::accept_tab_connections(listener, accepting_requests)
-        })
-        .map_err(|failure| format!("the tab acceptor did not start: {failure}"))?;
+    browser_host_tab_connections::accept_tab_connections_at(
+        &command_line.listen_socket,
+        cef_thread_requests.clone(),
+    )?;
     tracing::info!(
         "the browser host {} serves tabs on {}",
         std::process::id(),
@@ -130,6 +132,7 @@ fn run_the_browser_host(command_line: &BrowserHostCommandLine) -> Result<(), Str
         &root_cache_directory,
         &STOP_REQUESTED,
     );
+    #[cfg(unix)]
     let _ = std::fs::remove_file(&command_line.listen_socket);
     tracing::info!("the browser host {} stopped", std::process::id());
     Ok(())
@@ -144,18 +147,7 @@ fn cef_runtime_directory_beside_this_executable() -> Result<PathBuf, String> {
         .ok_or_else(|| format!("{} has no directory", executable.display()))
 }
 
-/// Bind `listen_socket`, replacing a socket file an earlier host left.
-fn bind_the_listen_socket(listen_socket: &Path) -> Result<UnixListener, String> {
-    if let Some(directory) = listen_socket.parent() {
-        std::fs::create_dir_all(directory).map_err(|failure| {
-            format!("{} could not be created: {failure}", directory.display())
-        })?;
-    }
-    let _ = std::fs::remove_file(listen_socket);
-    UnixListener::bind(listen_socket)
-        .map_err(|failure| format!("{} could not be bound: {failure}", listen_socket.display()))
-}
-
+#[cfg(unix)]
 fn request_a_stop_on_sigterm_and_sigint() {
     extern "C" fn request_a_stop(_signal: libc::c_int) {
         STOP_REQUESTED.store(true, Ordering::Release);
