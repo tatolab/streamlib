@@ -16,6 +16,7 @@ from materialx_stand_ins import StandInGpu, StandInTextures, a_scene_render_s_ma
 
 from tatolab.scene import scene_render_values_built_in
 from tatolab.scene.materialx_inputs import members_given
+from tatolab.scene.materialx_shaders import PIXEL_UNIFORM_BUFFER
 from tatolab.scene.scene_render_materialx import BINDINGS
 from tatolab.scene.scene_render_surface_shaders import MaterialXDocument, SurfaceKind, generated_shader, surface_fragment
 from tatolab.scene.scene_render_values_built_in import with_values_built_in
@@ -73,6 +74,39 @@ def test_a_material_whose_values_have_not_rested_asks_for_no_other_kernel(docume
         drawn_by(materials, gpu, textures)
 
     assert len(gpu.requests) == 1
+
+
+def test_a_material_rests_longer_before_each_kernel_past_the_first_few(document: Path, monkeypatch, logged):
+    now = 0.0
+    monkeypatch.setattr(scene_render_values_built_in.time, "monotonic", lambda: now)
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, StandInTextures(document, images=IMAGES))
+
+    # A wire giving another value every five seconds, for an hour.
+    for step in range(720):
+        textures = StandInTextures(document, images=IMAGES, given=[("surface:metalness", [step / 1024])])
+        for _frame in range(2):
+            drawn_by(materials, gpu, textures)
+            gpu.build_all()
+            now += 2.5
+
+    assert len(gpu.requests) - 1 == scene_render_values_built_in.KERNELS_MADE_SOON
+
+
+def test_a_kernel_reading_no_uniform_is_bound_none(document: Path, rests, logged):
+    gpu, textures = StandInGpu(), StandInTextures(document, images=IMAGES)
+    materials = a_scene_render_s_materials(gpu)
+    ready_passes(materials, gpu, textures)
+    drawn_by(materials, gpu, textures)
+    drawn_by(materials, gpu, textures)
+    gpu.build_all()
+    built_in = gpu.requests[1].kernel()
+    built_in.binding_names = [name for name in built_in.binding_names if name != PIXEL_UNIFORM_BUFFER]
+
+    (drawn,) = drawn_by(materials, gpu, textures)
+
+    assert drawn.kernel is built_in and PIXEL_UNIFORM_BUFFER not in drawn.arguments["bindings"]
 
 
 def test_a_refused_kernel_leaves_the_material_reading_its_values(document: Path, rests, logged):
