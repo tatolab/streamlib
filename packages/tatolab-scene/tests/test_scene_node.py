@@ -516,6 +516,7 @@ def test_an_edit_made_before_the_node_looks_builds_on_overrides_set_from_elsewhe
         ({"path": "/World/Chair", "properties": {"translate": [0, True, 0]}}, r"cannot set translate to \[0, True, 0\]"),
         ({"path": "/World/Chair", "properties": {"rotate": [0, 90]}}, r"cannot set rotate to \[0, 90\]"),
         ({"path": "/World/Chair", "properties": {"scale": [1, float("nan"), 1]}}, "cannot set scale"),
+        ({"path": "/World/Chair", "properties": {"scale": [1, 1e39, 1]}}, "cannot set scale"),
         ({"path": "/World/Chair", "properties": {"roughness": [0.5, 0.5]}}, "cannot set roughness"),
         ({"path": "/World/Chair", "properties": {"roughness": [0.5]}}, "cannot set roughness"),
         ({"path": "/World/Chair", "properties": {"diffuseColor": 0.5}}, "cannot set diffuseColor"),

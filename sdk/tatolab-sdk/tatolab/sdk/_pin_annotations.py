@@ -131,7 +131,10 @@ class NumberUnit(_WordAnnotation):
 class PinMeaning(_WordAnnotation):
     """What a pin's value stands for: `PinMeaning("frequency")`.
 
-    A link between two pins that state different meanings connects, with a warning.
+    A link between two pins that state different meanings connects, with a warning, unless a
+    node says with `@node.meta(conversion=...)` that it converts the one into the other: then the
+    link is refused, naming both meanings and that node. So write a meaning as the end of "it
+    gives" or "it needs": `PinMeaning("places in the scene")`.
     """
 
     __slots__ = ()

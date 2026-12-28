@@ -162,7 +162,8 @@ pub fn the_saved_value_retyped(
     let fitting: Vec<&PinConversion> = conversions
         .iter()
         .filter(|conversion| {
-            takes_as_it_is(from, &conversion.input_pin_type)
+            !conversion.names_its_pins
+                && takes_as_it_is(from, &conversion.input_pin_type)
                 && conversion
                     .output_picked_for(into)
                     .is_some_and(|picked| takes_as_it_is(&picked.output_pin_type, into))

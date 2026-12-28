@@ -44,8 +44,11 @@ fn the_typed_conversions() -> [PinConversion; 5] {
             node_type: NodeClassImportPath::of_built_in_node(name),
             input_port_name: input_port_name.to_owned(),
             input_pin_type,
+            input_meaning: None,
             output_port_name: output_port_name.to_owned(),
             output_pin_type,
+            output_meaning: None,
+            names_its_pins: false,
             output_picked_for_the_input: None,
             saved_value_cast: None,
         }

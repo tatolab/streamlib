@@ -29,6 +29,7 @@ from tatolab.sdk import (
     NumberUnit,
     OutputPin,
     PinGroup,
+    PinMeaning,
     RuntimeContextLimitedAccess,
     StreamDelivery,
     Transform,
@@ -222,6 +223,7 @@ def Model(
     material: Input[
         Annotated[
             MaterialState | None,
+            PinMeaning("a material"),
             Description("A Material node's `material` the object is drawn with; with none, its file's own"),
         ]
     ] = Input(None),
@@ -281,7 +283,6 @@ def Model(
     # The shape's own animation, and the file and its change time its span was read from.
     animation = FileAnimation()
     read_animation: "tuple[str, float | None] | None" = None
-    written: "tuple[float, float] | None" = None
 
     def the_character(added: AddedObject) -> Character:
         """Where the object holds its joints and blend shapes, read once for each scene or file."""
@@ -352,7 +353,7 @@ def Model(
 
     def with_its_animation(ctx: RuntimeContextLimitedAccess, added: "AddedObject | None") -> "AddedObject | None":
         """`added` with its file's own animation where it is now; a part's is its scene's."""
-        nonlocal read_animation, written
+        nonlocal read_animation
         file = None if added is None or added.part is not None else (added.shape, _changed_at(added.shape))
         if file != read_animation:
             try:
@@ -364,10 +365,7 @@ def Model(
             animation.of(span)
         now_ns = ctx.time if ctx.tick is None else ctx.tick.time_ns
         at = animation.look(now_ns, play.get(), speed.get(), loop.get(), time.get())
-        if (animation.position, animation.length) != written:
-            written = (animation.position, animation.length)
-            animation_time.write(animation.position)
-            animation_length.write(animation.length)
+        animation.send(animation_time, animation_length)
         return added if added is None or at is None else replace(added, animated_at=at)
 
     def each_look(ctx: RuntimeContextLimitedAccess) -> None:

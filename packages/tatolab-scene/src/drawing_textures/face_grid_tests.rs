@@ -48,7 +48,7 @@ fn a_face_filter_drawing(camera: Option<DrawnCamera>) -> SceneDrawing {
             points_depth: 52.5,
             front_plane: [0.0, 0.6, 0.8, -40.0],
         }],
-        camera,
+        cameras: camera.into_iter().collect(),
         ..SceneDrawing::default()
     }
 }

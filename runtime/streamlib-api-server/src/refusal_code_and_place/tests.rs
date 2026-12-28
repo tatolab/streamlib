@@ -164,12 +164,14 @@ fn an_engine_error_reads_back_with_its_code_and_the_input_it_names() {
                     pin_type: PinType::Texture {
                         pixel_formats: Vec::new(),
                     },
+                    meaning: None,
                 },
                 input: PinLinkEndNamed {
                     node_name: "gain".to_owned(),
                     port_name: "level".to_owned(),
                     member_name: None,
                     pin_type: PinType::Float { exact_size: None },
+                    meaning: None,
                 },
                 conversions_that_bridge: Vec::new(),
             })),

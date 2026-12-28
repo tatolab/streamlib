@@ -544,6 +544,7 @@ class EditorViewInputs:
         self.height = ValueInput(36)
         self.pick_at = ValueInput(None)
         self.view_prim = ValueInput(None)
+        self.view_copy = ValueInput(None)
         self.editor_view = RecordingOutputPin()
 
 
@@ -554,6 +555,7 @@ def a_scene_render(
     cards: "ValueInput | None" = None,
     material_pictures: "ValueInput | None" = None,
     face_points: "StatesArriving | None" = None,
+    camera: "ValueInput | None" = None,
     play_camera_time_samples: "ValueInput | None" = None,
     ambient_occlusion: "ValueInput | None" = None,
     reflections: "ValueInput | None" = None,
@@ -573,6 +575,7 @@ def a_scene_render(
         width=width or ValueInput(64),
         height=ValueInput(32),
         exposure=exposure if isinstance(exposure, ValueInput) else ValueInput(exposure),
+        camera=camera or ValueInput(""),
         play_camera_time_samples=play_camera_time_samples or ValueInput(False),
         record_each_frame=record_each_frame or ValueInput(False),
         ambient_occlusion=ambient_occlusion or ValueInput(True),
@@ -594,6 +597,7 @@ def a_scene_render(
         view_height=editor.height,
         pick_at=editor.pick_at,
         view_prim=editor.view_prim,
+        view_copy=editor.view_copy,
         cards=cards or ValueInput([]),
         material_pictures=material_pictures or ValueInput([]),
         face_points=face_points or StatesArriving(),

@@ -856,17 +856,32 @@ fn a_described_picture_input_stating_no_delivery_reads_by_its_pin() {
 }
 
 #[test]
-fn a_stated_conversion_reaches_the_descriptor_and_one_that_is_no_bool_is_refused() {
+fn a_stated_conversion_reaches_the_descriptor_and_one_that_is_neither_true_nor_pins_is_refused() {
     let mut described_node_type = described_node_type_with_input_ports(serde_json::json!([]));
     assert!(!read(&described_node_type).unwrap().descriptor.conversion);
 
     described_node_type["conversion"] = serde_json::json!(true);
     assert!(read(&described_node_type).unwrap().descriptor.conversion);
 
+    described_node_type["conversion"] =
+        serde_json::json!([{"input": "face_points", "output": "positions"}]);
+    let descriptor = read(&described_node_type).unwrap().descriptor;
+    assert!(!descriptor.conversion);
+    assert_eq!(
+        descriptor.converts_between,
+        [PinsConvertedBetween {
+            input: "face_points".to_owned(),
+            output: "positions".to_owned(),
+        }]
+    );
+
+    described_node_type["conversion"] = serde_json::json!([{"input": "face_points"}]);
+    assert!(refusal_of(&described_node_type).contains("holds no pairs of pins"));
+
     described_node_type["conversion"] = serde_json::json!("yes");
     let refusal = refusal_of(&described_node_type);
     assert!(
-        refusal.contains("conversion must be a bool, got"),
+        refusal.contains("conversion must be a bool or a list of pairs of pins, got"),
         "got {refusal}"
     );
 }

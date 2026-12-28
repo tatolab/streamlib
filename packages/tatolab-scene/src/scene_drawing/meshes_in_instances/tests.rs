@@ -83,7 +83,7 @@ fn moving_an_instance_moves_the_meshes_inside_it() {
     let stage = SceneStage::open(&scene, "", &folder.path().join("scratch")).unwrap();
 
     let moved = [("/World/Second".to_owned(), "xformOp:translate".to_owned())];
-    let worlds = stage.worlds_of_the_moved_meshes(&moved).unwrap().unwrap();
+    let worlds = stage.worlds_of_the_moved_prims(&moved).unwrap().unwrap();
 
     let mut paths: Vec<_> = worlds.keys().map(String::as_str).collect();
     paths.sort_unstable();

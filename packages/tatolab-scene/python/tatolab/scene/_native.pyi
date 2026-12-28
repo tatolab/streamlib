@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from os import PathLike
 from typing import Any, ClassVar, final
 
-from .scene_state import AddedLight, MaterialState
+from .scene_state import AddedCamera, AddedLight, MaterialState
 
 # pyo3 builds this from what the module registers, so the stub carries it too.
 __all__ = [
@@ -205,6 +205,12 @@ class SceneStage:
         that is not finite, and the stage keeps the lights it had. Hands back the path of each
         light's prim, in order."""
 
+    def replace_added_cameras(self, cameras: "Sequence[AddedCamera]") -> list[str]:
+        """Replace the cameras Scene Camera nodes down the scene wire added with `cameras`, each a
+        prim under `/AddedCameras`. Raises `ValueError` for a number that is not finite or a field
+        of view past 180 degrees, and the stage keeps the cameras it had. Hands back the path of
+        each camera's prim, in order."""
+
     def replace_added_materials(self, materials: "Sequence[MaterialState]") -> list[str]:
         """Replace the materials Material nodes down the scene wire handed on with `materials`,
         each a prim under `/AddedMaterials`. Raises `ValueError` for a file that is not there or
@@ -327,7 +333,9 @@ class DrawingTextures:
     @property
     def first_light_texel(self) -> int: ...
     @property
-    def light_count(self) -> int: ...
+    def lights(self) -> "list[tuple[str, str]]":
+        """The path and kind of each light the records texture holds, by its index: `distant`,
+        `sphere`, `spot`, `rect`, `disk` or `dome`."""
     @property
     def stage_number(self) -> int:
         """A number no other opened stage has, the same for every drawing of one stage: an
@@ -393,6 +401,7 @@ class DrawingTextures:
         height: int,
         framed: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
         camera_world: Sequence[float] | None = None,
+        camera: str | None = None,
         copies: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
     ) -> tuple[
         list[float], tuple[float, float, float], tuple[float, float, float], float, float, bool
@@ -403,14 +412,15 @@ class DrawingTextures:
         draws between and whether it is orthographic. A stage without a camera is framed around
         `framed`, a `bounds` of an earlier drawing, or around its own bounds without one.
 
-        `camera_world`, a Transform's sixteen numbers row by row, places the stage's camera
-        there with the same lens, as it stands at another time code; a stage without a camera
-        ignores it. `copies`, the box the copies of its instanced objects fill together, is drawn
-        whole too, as `bounds` leaves them out."""
-    @property
-    def camera_path(self) -> str | None:
-        """The path of the camera the drawing looks through, or `None` for a stage without
-        one."""
+        `camera` is the path of the camera to look through, the stage's first for `None` and for
+        one the stage does not have. `camera_world`, a Transform's sixteen numbers row by row,
+        places it there with the same lens, as it stands at another time code; a stage without a
+        camera ignores it. `copies`, the box the copies of its instanced objects fill together,
+        is drawn whole too, as `bounds` leaves them out."""
+    def cameras(self, width: int, height: int) -> list[tuple[str, float, float, bool]]:
+        """Every camera of the stage, in prim order, as `(path, half_width, half_height,
+        orthographic)`: half of what a picture `width` by `height` pixels shows through it, at a
+        distance of one from a perspective camera and at any from an orthographic one."""
     def editor_view(
         self,
         width: int,

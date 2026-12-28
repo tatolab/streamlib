@@ -13,6 +13,19 @@ use crate::scene_drawing::{DrawnLight, DrawnLightKind, SceneDrawing};
 /// and that image's index in `images`.
 pub const TEXELS_PER_LIGHT: usize = 7;
 
+/// The path of `light` and its kind as an editor names it.
+pub fn light_named(light: &DrawnLight) -> (String, &'static str) {
+    let kind = match light.kind {
+        DrawnLightKind::Distant { .. } => "distant",
+        DrawnLightKind::Sphere { .. } if light.cone_angle_degrees.is_some() => "spot",
+        DrawnLightKind::Sphere { .. } => "sphere",
+        DrawnLightKind::Rect { .. } => "rect",
+        DrawnLightKind::Disk { .. } => "disk",
+        DrawnLightKind::Dome { .. } => "dome",
+    };
+    (light.path.clone(), kind)
+}
+
 /// The kind number the record of `light` starts with, and the size it holds beside it.
 fn light_kind_and_size(light: &DrawnLight) -> (f32, f32) {
     let [scale_x, scale_y, _] = scale_of(&light.world);

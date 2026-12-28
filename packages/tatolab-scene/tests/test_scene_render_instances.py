@@ -7,6 +7,7 @@ it rewrites when the copies move, without laying the scene out again."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -144,6 +145,41 @@ def test_a_pick_on_a_copy_names_the_shape_and_which_copy_it_is(tmp_path: Path):
     assert picked["copy"] == 2
     nodes = ctx.contents_reports[-1][0]["properties"]["nodes"]
     assert nodes == [{"path": "/Added/Dots", "node": "Dots", "is_its": "copies"}]
+
+
+def test_a_picked_copy_is_followed_as_it_moves_and_older_ones_leave_until_it_leaves_itself(tmp_path: Path):
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
+    each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
+    room = str(the_room(tmp_path))
+    shard = tmp_path / "shard.usda"
+    shard.write_text(SHARD)
+    dots = AddedObject("Dots", str(shard), None, instanced=True)
+
+    def picked_with(positions: "list[list[float]]", left: int = 0, labels: "tuple[str, ...]" = ()) -> "dict[str, Any]":
+        copies = replace(copies_of("Dots", positions), left=left, labels=labels)
+        states.waiting.append(scene_with_the_copies(SceneState(room), dots, copies))
+        each_frame(ctx)
+        reported = ctx.contents_reports[-1][0]["properties"]["picked"]
+        return {name: value for name, value in reported.items() if name.startswith("copy")}
+
+    kernel_labeled(ctx, "scene-render-pick").painting = (2.0, 2.0, 0.0, 0.0)  # the shard's second copy
+    editor.pick_at.value = Vector3(10.0, 10.0, 1)
+    assert picked_with([[0, 0, 0], [1, 2, 3]], labels=("one", "two")) == {
+        "copy": 1, "copy_position": [1, 2, 3], "copy_size": [1, 1, 1], "copy_label": "two",
+    }
+    assert picked_with([[1, 4, 3], [9, 9, 9]], left=1) == {
+        "copy": 0, "copy_position": [1, 4, 3], "copy_size": [1, 1, 1], "copy_label": "",
+    }, "the same copy, now the oldest and moved"
+    assert picked_with([[9, 9, 9]], left=2) == {"copy": None}, "it left"
+
+    editor.view_prim.value, editor.view_copy.value = "/Added/Dots", 1
+    assert picked_with([[9, 9, 9], [5, 5, 5]], left=2)["copy_position"] == [5, 5, 5], "the copy asked for by its place"
+    assert picked_with([[5, 5, 5], [6, 6, 6]], left=3)["copy"] == 0, "followed, and not asked for again"
+    editor.pick_at.value = Vector3(10.0, 10.0, 2)
+    assert picked_with([[5, 5, 5], [6, 6, 6]], left=3)["copy"] == 1, "a pick at a point since"
+    editor.view_copy.value = 0
+    assert picked_with([[5, 5, 5], [6, 6, 6]], left=3)["copy"] == 0
 
 
 def test_copies_nearer_and_farther_than_the_scene_are_within_the_depths_both_views_draw(
