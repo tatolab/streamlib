@@ -27,7 +27,10 @@ use crate::media_type::MediaTypeGivenToTheCamera;
 use crate::pictures_a_project_sends::PicturesAProjectSends;
 
 /// The clock a running graph's picture times are read off, and what it read when the graph ran.
-struct StreamTime {
+/// Reading the clock and letting go of it are calls into another filter, so neither is done under
+/// a lock.
+#[derive(Clone)]
+pub(crate) struct StreamTime {
     reference_clock: IReferenceClock,
     started_at: i64,
 }
@@ -51,12 +54,6 @@ pub(crate) struct PictureStream {
     thread: Option<JoinHandle<()>>,
 }
 
-/// The connection as the stream's thread takes it.
-struct ConnectionForTheThread(ConnectionToTheReceivingPin);
-
-// SAFETY: a DirectShow input pin and its allocator are called from the source's thread by design.
-unsafe impl Send for ConnectionForTheThread {}
-
 impl PictureStream {
     /// Start handing pictures to `connection`, the first at once.
     pub(crate) fn start(connection: ConnectionToTheReceivingPin) -> Result<Self> {
@@ -68,15 +65,17 @@ impl PictureStream {
         });
         // SAFETY: the allocator was agreed on as the pins connected.
         unsafe { connection.picture_allocator.Commit()? };
-        let for_the_thread = ConnectionForTheThread(connection.clone());
+        let connection_of_the_thread = connection.clone();
         let shared_with_the_thread = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
             .name("tato-studio-camera".to_owned())
             .spawn(move || {
-                let for_the_thread = for_the_thread;
                 // A panic ends the pictures and nothing else.
                 let _ = stopping_panics(|| {
-                    hand_on_pictures_until_asked_to_stop(&for_the_thread.0, &shared_with_the_thread)
+                    hand_on_pictures_until_asked_to_stop(
+                        &connection_of_the_thread,
+                        &shared_with_the_thread,
+                    )
                 });
             });
         let mut stream = Self {
@@ -88,17 +87,25 @@ impl PictureStream {
         Ok(stream)
     }
 
-    /// Stamp pictures with the time since `started_at` on `reference_clock`, from now on.
-    pub(crate) fn run(&self, reference_clock: Option<IReferenceClock>, started_at: i64) {
-        *locked(&self.shared.stream_time) = reference_clock.map(|reference_clock| StreamTime {
+    /// Stamp pictures with the time since `started_at` on `reference_clock`, from now on. What they
+    /// were stamped with before is the caller's to drop, once it holds no lock.
+    #[must_use]
+    pub(crate) fn run(
+        &self,
+        reference_clock: Option<IReferenceClock>,
+        started_at: i64,
+    ) -> Option<StreamTime> {
+        let stream_time = reference_clock.map(|reference_clock| StreamTime {
             reference_clock,
             started_at,
         });
+        std::mem::replace(&mut *locked(&self.shared.stream_time), stream_time)
     }
 
-    /// Leave pictures unstamped again.
-    pub(crate) fn pause(&self) {
-        *locked(&self.shared.stream_time) = None;
+    /// Leave pictures unstamped again; the caller drops what this answers as it does [`Self::run`]'s.
+    #[must_use]
+    pub(crate) fn pause(&self) -> Option<StreamTime> {
+        locked(&self.shared.stream_time).take()
     }
 
     /// Stop, and wait for the thread to end.
@@ -284,9 +291,8 @@ impl PicturesHandedOn<'_> {
 
     /// `None` until the graph runs, and where it has no clock.
     fn time_since_the_graph_ran(&self) -> Option<i64> {
-        let stream_time = locked(&self.shared.stream_time);
-        let stream_time = stream_time.as_ref()?;
-        // SAFETY: the clock is held by the stream's time.
+        let stream_time = locked(&self.shared.stream_time).clone()?;
+        // SAFETY: the clock is held by this copy of the stream's time.
         let now = unsafe { stream_time.reference_clock.GetTime() }.ok()?;
         Some(now.saturating_sub(stream_time.started_at).max(0))
     }

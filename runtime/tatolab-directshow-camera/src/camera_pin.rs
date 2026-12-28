@@ -235,8 +235,10 @@ impl IPin_Impl for CameraPin_Impl {
             if info.is_null() {
                 return Err(E_POINTER.into());
             }
+            // A caller lets go of the filter it is handed without looking, so it is never null.
+            let filter = self.filter.upgrade().ok_or(E_UNEXPECTED)?;
             let mut described = PIN_INFO {
-                pFilter: ManuallyDrop::new(self.filter.upgrade()),
+                pFilter: ManuallyDrop::new(Some(filter)),
                 dir: PINDIR_OUTPUT,
                 ..Default::default()
             };
@@ -319,7 +321,10 @@ impl IAMStreamConfig_Impl for CameraPin_Impl {
                 let asked_for = unsafe { format_named_in_full(media_type, &state.formats_offered) }
                     .ok_or(VFW_E_INVALIDMEDIATYPE)?;
                 match &state.connection {
-                    Some(connection) if connection.format == asked_for => return Ok(()),
+                    Some(connection) if connection.format == asked_for => {
+                        state.format_asked_for = Some(asked_for);
+                        return Ok(());
+                    }
                     Some(_) if state.filter_state != State_Stopped => {
                         return Err(VFW_E_NOT_STOPPED.into());
                     }

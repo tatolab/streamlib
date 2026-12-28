@@ -27,6 +27,9 @@ pub(crate) struct ConnectionToTheReceivingPin {
     pub(crate) format: CameraFormatAtARate,
 }
 
+// SAFETY: a DirectShow input pin and its allocator are called from the source's thread by design.
+unsafe impl Send for ConnectionToTheReceivingPin {}
+
 pub(crate) struct CameraState {
     /// Fixed when the camera is opened, so an index into it stays good.
     pub(crate) formats_offered: Vec<CameraFormat>,

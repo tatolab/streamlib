@@ -338,10 +338,11 @@ enum TatolabVerb {
     /// Set up what a VirtualCameraSink needs on this machine, once.
     #[command(
         long_about = "On Windows, install Tato Studio Camera for the person running this, with no \
-                      administrator asked; run it again after an update. On Linux, install the standard grant behind the virtual camera's loopback door: load \
-                      v4l2loopback with no devices (persisted in modules-load.d and modprobe.d) \
-                      and tag its control node `uaccess` for the logged-in user. One privileged \
-                      step through pkexec (sudo in a headless shell); the engine never runs it."
+                      administrator asked; run it again after an update. On Linux, install the \
+                      standard grant behind the virtual camera's loopback door: load v4l2loopback \
+                      with no devices (persisted in modules-load.d and modprobe.d) and tag its \
+                      control node `uaccess` for the logged-in user. One privileged step through \
+                      pkexec (sudo in a headless shell); the engine never runs it."
     )]
     EnableVirtualCamera {
         /// Say what would be installed and change nothing.

@@ -39,13 +39,17 @@ fn media_type_of(format: CameraFormatAtARate, video_info_header: *mut u8) -> AM_
     }
 }
 
+/// A `VIDEOINFOHEADER`'s bytes where another filter may read them as one.
+#[repr(C, align(8))]
+struct AlignedVideoInfoHeader([u8; VIDEO_INFO_HEADER_BYTES]);
+
 /// Call `with_media_type` with `format` as a media type that lives for the call.
 pub(crate) fn lending_the_media_type_of<Answer>(
     format: CameraFormatAtARate,
     with_media_type: impl FnOnce(*const AM_MEDIA_TYPE) -> Answer,
 ) -> Answer {
-    let mut video_info_header = format.video_info_header();
-    let media_type = media_type_of(format, video_info_header.as_mut_ptr());
+    let mut video_info_header = AlignedVideoInfoHeader(format.video_info_header());
+    let media_type = media_type_of(format, video_info_header.0.as_mut_ptr());
     with_media_type(&media_type)
 }
 

@@ -113,10 +113,10 @@ impl IMediaFilter_Impl for CameraFilter_Impl {
             let _turn = locked(&self.changes_of_state_take_turns);
             self.have_pictures_handed_on()?;
             let mut state = locked(&self.state);
-            if let Some(picture_stream) = &state.picture_stream {
-                picture_stream.pause();
-            }
+            let earlier_stream_time = state.picture_stream.as_ref().map(PictureStream::pause);
             state.filter_state = State_Paused;
+            drop(state);
+            drop(earlier_stream_time);
             Ok(())
         })
     }
@@ -126,10 +126,12 @@ impl IMediaFilter_Impl for CameraFilter_Impl {
             let _turn = locked(&self.changes_of_state_take_turns);
             self.have_pictures_handed_on()?;
             let mut state = locked(&self.state);
-            if let Some(picture_stream) = &state.picture_stream {
-                picture_stream.run(state.reference_clock.clone(), started_at);
-            }
+            let earlier_stream_time = state.picture_stream.as_ref().map(|picture_stream| {
+                picture_stream.run(state.reference_clock.clone(), started_at)
+            });
             state.filter_state = State_Running;
+            drop(state);
+            drop(earlier_stream_time);
             Ok(())
         })
     }

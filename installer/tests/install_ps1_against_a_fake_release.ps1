@@ -308,6 +308,17 @@ try {
     Assert-That (-not (Test-Path -LiteralPath $installFolder)) '-Uninstall left the builds over the camera'
     Assert-That ($uninstalledWithoutTheCamera.Words -like '*Tato Studio Camera stays among your cameras*the registry refused a change*') "-Uninstall did not say the camera stays: $($uninstalledWithoutTheCamera.Output)"
     Write-Pass '-Uninstall says so where no installed build can remove the camera, and removes the rest'
+
+    # --- an installed Tato Studio keeps the one camera they share ---
+    Remove-Item -LiteralPath (Join-Path $installedCameras 'refused')
+    New-Item -ItemType File -Path (Join-Path $installedCameras 'of-tato-studio') -Force | Out-Null
+    New-Item -ItemType File -Path (Join-Path $localApplicationData 'tato-studio\bin\tatolab.exe') -Force | Out-Null
+    $installedBesideStudio = Invoke-Installer
+    Assert-That $installedBesideStudio.Succeeded "installing beside Tato Studio failed: $($installedBesideStudio.Output)"
+    $uninstalledBesideStudio = Invoke-Installer '-Uninstall'
+    Assert-That $uninstalledBesideStudio.Succeeded "-Uninstall beside Tato Studio failed: $($uninstalledBesideStudio.Output)"
+    Assert-That (Test-Path -LiteralPath $installedCameras) '-Uninstall took the camera from an installed Tato Studio'
+    Write-Pass '-Uninstall leaves the camera to an installed Tato Studio'
 } finally {
     if ($null -ne $standInRuntime -and -not $standInRuntime.HasExited) { Stop-Process -Id $standInRuntime.Id; $standInRuntime.WaitForExit() }
     if ($null -ne $releaseServer) { Stop-Process -Id $releaseServer.Id -ErrorAction SilentlyContinue }

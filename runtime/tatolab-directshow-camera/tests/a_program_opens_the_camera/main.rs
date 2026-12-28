@@ -27,7 +27,7 @@ use streamlib_windows_virtual_camera_contract::camera_format::{
 use streamlib_windows_virtual_camera_contract::camera_picture::{CameraPictureDrawer, still_card};
 use streamlib_windows_virtual_camera_contract::registration::TATO_STUDIO_CAMERA_CLASS_ID;
 use tato_studio_camera::dll_entry_points::{DllCanUnloadNow, DllGetClassObject};
-use windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, E_FAIL, S_FALSE, S_OK};
+use windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, E_FAIL, E_UNEXPECTED, S_FALSE, S_OK};
 use windows::Win32::Media::DirectShow::{
     IAMStreamConfig, IBaseFilter, IFilterGraph, IGraphBuilder, IMediaControl, IPin, PIN_INFO,
     State_Running, VFW_E_INVALIDMEDIATYPE, VFW_E_NOT_STOPPED, VIDEO_STREAM_CONFIG_CAPS,
@@ -327,6 +327,32 @@ fn a_format_the_camera_does_not_offer_or_a_change_while_it_plays_is_refused() {
 }
 
 #[test]
+fn a_format_asked_for_while_connected_in_it_is_still_the_one_after_a_disconnect() {
+    let _one = one_at_a_time();
+    let camera = open_the_camera();
+    let camera_pin = the_one_pin_of(&camera);
+    let receiver = ReceivingFilter::new();
+    let [connected_in, asked_for_earlier] = [
+        format_of(PixelLayout::Nv12, 640, 480),
+        format_of(PixelLayout::Yuy2, 320, 240),
+    ];
+    set_format(&camera_pin, connected_in).unwrap();
+    unsafe { camera_pin.Connect(&receiver.pin, None).unwrap() };
+    disconnect_both(&camera_pin, &receiver.pin);
+    let stream_config: IAMStreamConfig = camera_pin.cast().unwrap();
+    let media_type = unsafe { stream_config.GetFormat().unwrap() };
+    set_format(&camera_pin, asked_for_earlier).unwrap();
+    unsafe {
+        camera_pin.Connect(&receiver.pin, Some(media_type)).unwrap();
+        assert_eq!(format_taken_from(media_type), connected_in);
+    }
+    set_format(&camera_pin, connected_in).unwrap();
+    disconnect_both(&camera_pin, &receiver.pin);
+    let format_now = unsafe { format_taken_from(stream_config.GetFormat().unwrap()) };
+    assert_eq!(format_now, connected_in);
+}
+
+#[test]
 fn a_change_the_graph_refuses_leaves_the_format_asked_for_before() {
     let _one = one_at_a_time();
     let camera = open_the_camera();
@@ -458,11 +484,10 @@ fn a_program_finds_the_capture_pin_and_the_filter_from_it() {
             Some(camera.clone())
         );
 
-        // A pin outliving its filter answers without it.
+        // A pin outliving its filter has none to hand on.
         drop(camera);
-        let mut info = PIN_INFO::default();
-        pin.QueryPinInfo(&mut info).unwrap();
-        assert!(info.pFilter.is_none());
+        let refusal = pin.QueryPinInfo(&mut PIN_INFO::default());
+        assert_eq!(refusal.unwrap_err().code(), E_UNEXPECTED);
     }
 }
 

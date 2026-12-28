@@ -15,8 +15,9 @@
 #
 #   & ([scriptblock]::Create((irm https://get.tatolab.com/install.ps1))) -Uninstall
 #
-# which takes Tato Studio Camera off your cameras, removes the installed files and never %LOCALAPPDATA%\Tatolab, where the
-# runtime keeps its projects and logs.
+# which removes the installed files and takes Tato Studio Camera off your
+# cameras, unless Tato Studio is installed too. Of %LOCALAPPDATA%\Tatolab, where
+# the runtime keeps its projects and logs, it removes the camera's folder alone.
 #
 # -Channel dev|nightly|stable installs the version that release channel serves:
 # stable (the default) is the tested release, nightly the newest once a day, and
@@ -321,8 +322,10 @@ param(
         Write-Host '  tatolab new my-project'
     }
 
-    # Takes Tato Studio Camera off the person's cameras, which only an installed `tatolab` does.
+    # Takes Tato Studio Camera off the person's cameras, which only an installed `tatolab` does. The one
+    # camera serves Tato Studio's own runtime as well, so an installed Tato Studio keeps it.
     function Remove-VirtualCamera {
+        if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'tato-studio\bin\tatolab.exe')) { return }
         $installedCameras = Join-Path $env:LOCALAPPDATA 'Tatolab\virtual-camera'
         $isInstalled = Test-Path -LiteralPath $installedCameras
         # Windows PowerShell makes words on standard error an error of this session's.
