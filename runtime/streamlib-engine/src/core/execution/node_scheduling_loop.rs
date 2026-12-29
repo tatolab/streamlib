@@ -473,7 +473,14 @@ fn run_continuous_scheduling_on_the_interval_grid(
             };
             let tick = ticks.of_a_run_due(index_due, schedule.deadline_ns(), ticks_skipped);
             if on_the_beat {
-                runs_on_what_feeds_them.run_once_its_links_brought(host, tick, beat_period);
+                let next_tick_ns = schedule.deadline_ns().saturating_add(pace.period_ns());
+                let ns_until_the_next_tick = clock_it_paces_on.machine_ns_until(next_tick_ns);
+                runs_on_what_feeds_them.run_once_its_links_brought(
+                    host,
+                    tick,
+                    beat_period,
+                    Duration::from_nanos(u64::try_from(ns_until_the_next_tick).unwrap_or(0)),
+                );
                 *last_beat_tick_run = Some(ProjectBeatTick {
                     index: index_due,
                     pace_ns: tick.pace_ns,

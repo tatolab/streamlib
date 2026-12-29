@@ -98,6 +98,8 @@ pub(crate) fn run_continuous_scheduling_on_device_frame_ticks(
             host,
             ticks.of_a_run_due(tick.index, tick.pace_ns, ticks_skipped),
             beat_period,
+            // The tick is published once its frame arrived, as the next will be about a period on.
+            beat_period,
         );
         *last_beat_tick_run = Some(tick);
     }
