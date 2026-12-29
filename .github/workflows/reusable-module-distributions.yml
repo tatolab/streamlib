@@ -660,8 +660,10 @@ jobs:
           fi
           python3 scripts/tatolab_module_projects.py assemble . dist "$release_version" module-projects
           curl -fsSL "$GET_TATOLAB_COM_URL/catalog/v1.json" -o /tmp/catalog-it-replaces.json || rm -f /tmp/catalog-it-replaces.json
+          # Served only where this release ran before.
+          curl -fsSL "$GET_TATOLAB_COM_URL/catalog/releases/$release_version.json" -o /tmp/release-catalog-it-replaces.json || rm -f /tmp/release-catalog-it-replaces.json
           python3 scripts/tatolab_module_projects.py write-catalog module-projects "$(command -v uv)" \
-            "$(ls /tmp/catalog-tatolab-sdk/*.whl)" /tmp/catalog-it-replaces.json
+            "$(ls /tmp/catalog-tatolab-sdk/*.whl)" /tmp/catalog-it-replaces.json /tmp/release-catalog-it-replaces.json
           find module-projects -type f | sort
           cat module-projects/catalog/v1.json
 
@@ -725,22 +727,26 @@ jobs:
             esac
             put_object "$picture_path" "$picture_key" "$picture_type" "public, max-age=31536000, immutable"
           done
-          # The release keeps its own copy, which a later release never writes: a Tato Studio reads the catalog of the
-          # runtime it runs, whose modules that runtime can load.
-          put_object module-projects/catalog/v1.json "catalog/releases/${RELEASE_TAG_NAME#v}.json" "application/json" "public, max-age=0, must-revalidate"
+          # A Tato Studio reads the catalog of the release it runs, whose modules its runtime can load.
+          put_object module-projects/catalog/of_this_release.json "catalog/releases/${RELEASE_TAG_NAME#v}.json" "application/json" "public, max-age=0, must-revalidate"
           put_object module-projects/catalog/v1.json catalog/v1.json "application/json" "public, max-age=0, must-revalidate"
 
-      - name: get.tatolab.com serves every archive the catalog lists
+      - name: get.tatolab.com serves every archive the catalogs list
         if: ${{ !inputs.dry_run }}
+        env:
+          RELEASE_TAG_NAME: ${{ inputs.tag_name }}
         run: |
           set -euo pipefail
           # curl, not urllib: get.tatolab.com's bot protection answers urllib's User-Agent with a 403.
-          curl -fsSL "$GET_TATOLAB_COM_URL/catalog/v1.json" \
-            | python3 -c "import json, sys; [print(entry['download_url'], entry['download_sha256']) for entry in json.load(sys.stdin)['entries']]" \
+          for catalog_key in catalog/v1.json "catalog/releases/${RELEASE_TAG_NAME#v}.json"; do
+            curl -fsSL "$GET_TATOLAB_COM_URL/$catalog_key" \
+              | python3 -c "import json, sys; [print(entry['download_url'], entry['download_sha256']) for entry in json.load(sys.stdin)['entries']]"
+          done \
+            | sort -u \
             | while read -r download_url catalog_sha256; do
                 served_sha256="$(curl -fsSL "$download_url" | sha256sum | cut -d ' ' -f 1)"
                 if [ "$served_sha256" != "$catalog_sha256" ]; then
-                  echo "::error::$download_url is served with sha256 $served_sha256, not the $catalog_sha256 the catalog lists"
+                  echo "::error::$download_url is served with sha256 $served_sha256, not the $catalog_sha256 a catalog lists"
                   exit 1
                 fi
               done

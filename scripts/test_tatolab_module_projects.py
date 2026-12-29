@@ -530,6 +530,24 @@ class CatalogMerge(unittest.TestCase):
             [{"kind": "package", "name": "tatolab-camera", "version": "0.70.1"}, {"kind": "package", "name": "tatolab-rive", "version": "0.70.0"}],
         )
 
+    def test_a_release_run_again_after_a_later_one_keeps_its_own_modules_in_its_own_catalog(self):
+        def catalog_of_the_camera_at(version):
+            return {"catalog_version": 1, "entries": [{"kind": "package", "name": "tatolab-camera", "version": version}]}
+
+        with tempfile.TemporaryDirectory() as working_directory:
+            working_directory = Path(working_directory)
+            newest, releases_own = working_directory / "newest.json", working_directory / "own.json"
+            newest.write_text(json.dumps(catalog_of_the_camera_at("0.70.1")))
+            of_the_release = working_directory / tatolab_module_projects.CATALOG_OF_THE_RELEASE_RELATIVE_PATH
+
+            tatolab_module_projects.write_the_catalog(working_directory, "uv", "unread.whl", newest, releases_own)
+            self.assertEqual(json.loads(of_the_release.read_text()), catalog_of_the_camera_at("0.70.1"))
+
+            releases_own.write_text(json.dumps(catalog_of_the_camera_at("0.70.0")))
+            catalog_path = tatolab_module_projects.write_the_catalog(working_directory, "uv", "unread.whl", newest, releases_own)
+            self.assertEqual(json.loads(of_the_release.read_text()), catalog_of_the_camera_at("0.70.0"))
+            self.assertEqual(json.loads(catalog_path.read_text()), catalog_of_the_camera_at("0.70.1"))
+
 
 class TheWorkspacesModuleProjects(unittest.TestCase):
     def test_every_module_the_runtime_unit_does_not_carry_is_a_module_project(self):
