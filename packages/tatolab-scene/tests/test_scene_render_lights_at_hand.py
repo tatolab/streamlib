@@ -13,15 +13,22 @@ from types import SimpleNamespace
 import pytest
 
 from tatolab.scene import _native
+from tatolab.scene.scene_render_frame_program import PerFrame
 from tatolab.scene.scene_render_lights_at_hand import (
     LIGHT_RECORDS_SLANG,
     LIGHTS_AT_HAND_BINDING,
     MOST_LIGHTS_AT_HAND,
-    lights_at_hand,
+    LightsAtHand,
 )
 
 TEXELS_PER_LIGHT = _native.DrawingTextures.TEXELS_PER_LIGHT
 RECORDS_BEFORE = 5
+
+
+def bytes_at_hand(textures: SimpleNamespace) -> bytes:
+    held = LightsAtHand().binding(textures)[LIGHTS_AT_HAND_BINDING]
+    assert isinstance(held, bytes)
+    return held
 
 
 @pytest.mark.parametrize("lights", [0, 3, MOST_LIGHTS_AT_HAND, MOST_LIGHTS_AT_HAND + 2])
@@ -31,7 +38,7 @@ def test_each_light_is_at_hand_as_the_records_hold_it_and_no_more_than_the_shade
     records = struct.pack(f"<{len(before) + len(of_the_lights) + 4}f", *before, *of_the_lights, *[-2.0] * 4)
     textures = SimpleNamespace(records=records, lights=[None] * lights, first_light_texel=RECORDS_BEFORE)
 
-    held = lights_at_hand(textures)[LIGHTS_AT_HAND_BINDING]
+    held = bytes_at_hand(textures)
 
     declared = re.search(r"float4 texels_at_hand\[(\d+)\]", LIGHT_RECORDS_SLANG)
     assert declared is not None and len(held) == 16 * (2 + int(declared[1]))
@@ -70,6 +77,19 @@ def test_the_domes_are_added_up_once_for_every_pixel(
     numbers = [number for light in lights for number in of_a_kind(*light)]
     textures = SimpleNamespace(records=struct.pack(f"<{len(numbers)}f", *numbers), lights=lights, first_light_texel=0)
 
-    held = struct.unpack("<8f", lights_at_hand(textures)[LIGHTS_AT_HAND_BINDING][:32])
+    held = struct.unpack("<8f", bytes_at_hand(textures)[:32])
 
     assert held == pytest.approx((*from_the_domes_images, 0.0, *from_every_way, 0.0))
+
+
+def test_lights_that_change_are_a_value_of_each_frame_from_the_first_change_on() -> None:
+    def lit(intensity: float) -> SimpleNamespace:
+        numbers = of_a_kind(1.0, intensity, (1.0, 1.0, 1.0), False)
+        return SimpleNamespace(records=struct.pack(f"<{len(numbers)}f", *numbers), lights=[None], first_light_texel=0)
+
+    at_hand = LightsAtHand()
+    first, again, changed, back = (at_hand.binding(lit(intensity))[LIGHTS_AT_HAND_BINDING] for intensity in (1.0, 1.0, 2.0, 1.0))
+
+    assert isinstance(first, bytes) and first == again, "declared once while they stay"
+    assert isinstance(changed, PerFrame) and back is changed, "the same value, so the program stays declared"
+    assert changed.data == first

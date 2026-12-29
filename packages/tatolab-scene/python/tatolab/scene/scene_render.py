@@ -56,7 +56,7 @@ from tatolab.sdk.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 
 from . import _native
 from .scene_render_area_lights import AreaLightTable
-from .scene_render_lights_at_hand import lights_at_hand
+from .scene_render_lights_at_hand import LightsAtHand
 from .scene_render_images import IMAGE_SAMPLERS, IMAGES_BINDING, ImageKernels, drawn_without
 from .scene_render_dome_suns import DomeSuns
 from .scene_render_environment import EnvironmentKernels, EnvironmentLight
@@ -531,7 +531,7 @@ def SceneRender(
     card_shadows = CardShadows(ctx.gpu_full_access, kernel_arguments)
     materialx = MaterialXMaterials(ctx.gpu_full_access, ctx.project_directory, kernel_arguments)
     image_kernels = ImageKernels(ctx.gpu_full_access)
-    area_light_table = AreaLightTable(ctx.gpu_full_access)
+    area_light_table, lights_at_hand = AreaLightTable(ctx.gpu_full_access), LightsAtHand()
     scene_motion = SceneMotion(ctx.gpu_full_access)
     occlusion = AmbientOcclusion(ctx.gpu_full_access, ctx.project_directory)
     scene_reflections, bounced = SceneReflections(ctx.gpu_full_access), BouncedLight(ctx.gpu_full_access)
@@ -646,7 +646,7 @@ def SceneRender(
         if following is not opened:
             picked.forget_the_copy()
         opened, drawing_textures, drawn_from = following, textures, uploaded_drawing
-        lit_by = {**shadowed_by, **environment_light.bindings(ctx.gpu_limited_access, textures), **area_lit_by, **lights_at_hand(textures)}
+        lit_by = {**shadowed_by, **environment_light.bindings(ctx.gpu_limited_access, textures), **area_lit_by, **lights_at_hand.binding(textures)}
         card_shadows.taken_up(scene_shadows)
         opened.framed = framed
         for missing in drawn_without(textures):

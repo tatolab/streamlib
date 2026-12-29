@@ -14,6 +14,7 @@ import numpy
 
 from . import _native
 from .scene_render_color_pass_bindings import BOUNCED_LIGHT_BINDING_NUMBER
+from .scene_render_frame_program import PerFrame
 
 #: How many lights' records a surface's shader has at hand: 7 KiB of the 16 KiB every GPU gives a
 #: constant buffer. It reads those of a light past them from the records texture.
@@ -54,8 +55,29 @@ struct LightsInTheTexture : LightRecords {{
 """
 
 
-def lights_at_hand(textures: Any) -> "dict[str, bytes]":
-    """What a surface's shader binds to have the lights of `textures` at hand."""
+class LightsAtHand:
+    """What a Scene Render's surfaces bind to have the lights of its drawing at hand: bytes its frame
+    program declares once while they stay as they are, and, from the first that changes, a value each
+    frame may change, as a light that moves would have the program declared again every frame."""
+
+    def __init__(self) -> None:
+        self._held: "bytes | None" = None
+        self._changing: "PerFrame | None" = None
+
+    def binding(self, textures: Any) -> "dict[str, bytes | PerFrame]":
+        """The binding of the lights of `textures`, which are drawn from now on."""
+        laid_out = _laid_out(textures)
+        if self._changing is None and self._held not in (None, laid_out):
+            self._changing = PerFrame(laid_out)
+        self._held = laid_out
+        if self._changing is None:
+            return {LIGHTS_AT_HAND_BINDING: laid_out}
+        self._changing.data = laid_out
+        return {LIGHTS_AT_HAND_BINDING: self._changing}
+
+
+def _laid_out(textures: Any) -> bytes:
+    """The lights of `textures` as `LIGHT_RECORDS_SLANG` declares them."""
     starts = textures.first_light_texel * _TEXEL_BYTES
     records = textures.records[starts : starts + len(textures.lights) * _TEXELS_PER_LIGHT * _TEXEL_BYTES]
     lights = numpy.frombuffer(records, dtype="<f4").reshape(-1, _TEXELS_PER_LIGHT, 4)
@@ -65,4 +87,4 @@ def lights_at_hand(textures: Any) -> "dict[str, bytes]":
     around = numpy.zeros((2, 4), dtype="<f4")
     around[0, :3] = radiance[from_an_image].sum(axis=0)
     around[1, :3] = radiance[~from_an_image].sum(axis=0) if len(lights) else _LIGHT_WITHOUT_LIGHTS
-    return {LIGHTS_AT_HAND_BINDING: around.tobytes() + records[:_BYTES_AT_HAND].ljust(_BYTES_AT_HAND, b"\0")}
+    return around.tobytes() + records[:_BYTES_AT_HAND].ljust(_BYTES_AT_HAND, b"\0")

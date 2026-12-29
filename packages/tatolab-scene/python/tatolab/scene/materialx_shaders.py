@@ -551,7 +551,8 @@ AREA_LIGHTS_REACHING_SLANG = """
 // read again by every closure.
 static const uint AREA_LIGHTS_KEPT = 8u;
 static float area_lights_left_by_their_shadow[AREA_LIGHTS_KEPT];
-// The share of what has landed so far under which a light is not worth its shadow: it lands whole.
+// The share of what has landed so far that lights not worth their shadow add up to at most: each
+// lands whole.
 static const float WORTH_ITS_SHADOW = 0.002;
 static float3 lit_position;
 static float3 lit_surface_normal;
@@ -593,9 +594,10 @@ void area_lights_reach(float3 position, float3 surface_normal) {
 }
 
 // Adds to `reaching` what the rect and disk lights from `first` to `past`, read from `Records`, send
-// a closure as `area_lights_reaching` says, `faces` those counted so far.
+// a closure as `area_lights_reaching` says, `faces` those counted so far and `without_shadows` what
+// those not worth their shadow add up to.
 void add_area_lights<Records : LightRecords>(uint first, uint past, float3 n, float3 v, float4 to_the_cosine,
-                                             inout uint faces, inout float3 reaching) {
+                                             inout uint faces, inout float3 without_shadows, inout float3 reaching) {
     for (uint light = first; light < past; light++) {
         float4 kind_intensity_cone_size = Records::texel(light, 0u);
         if (!shines_from_a_face(kind_intensity_cone_size)) continue;
@@ -605,8 +607,8 @@ void add_area_lights<Records : LightRecords>(uint first, uint past, float3 n, fl
         float3 light_sent = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
         if (all(light_sent <= 0.0)) continue;
         light_sent *= light_off(face_seen<Records>(light, disk, lit_position, n, v), to_the_cosine);
-        if (all(light_sent <= WORTH_ITS_SHADOW * reaching)) {
-            reaching += light_sent;
+        if (all(without_shadows + light_sent <= WORTH_ITS_SHADOW * reaching)) {
+            without_shadows += light_sent;
             continue;
         }
         bool kept = kept_at < AREA_LIGHTS_KEPT;
@@ -626,13 +628,14 @@ void add_area_lights<Records : LightRecords>(uint first, uint past, float3 n, fl
 float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     float3 reaching = float3(0.0, 0.0, 0.0);
     uint faces = 0u;
+    float3 without_shadows = float3(0.0, 0.0, 0.0);
     float4 to_the_cosine = roughness < 0.0 ? SCATTERED : mirrored_by(roughness, saturate(dot(n, v)));
-    add_area_lights<LightsAtHand>(0u, min(view.light_count, MOST_LIGHTS_AT_HAND), n, v, to_the_cosine, faces, reaching);
+    add_area_lights<LightsAtHand>(0u, min(view.light_count, MOST_LIGHTS_AT_HAND), n, v, to_the_cosine, faces, without_shadows, reaching);
     [branch]
     if (view.light_count > MOST_LIGHTS_AT_HAND) {
-        add_area_lights<LightsInTheTexture>(MOST_LIGHTS_AT_HAND, view.light_count, n, v, to_the_cosine, faces, reaching);
+        add_area_lights<LightsInTheTexture>(MOST_LIGHTS_AT_HAND, view.light_count, n, v, to_the_cosine, faces, without_shadows, reaching);
     }
-    return reaching;
+    return reaching + without_shadows;
 }
 """
 
