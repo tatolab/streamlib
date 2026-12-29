@@ -24,6 +24,7 @@ import sys
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, final
 
+from tatolab.sdk import _message
 from tatolab.sdk import _node_context_protocols as _project_protocols
 from tatolab.sdk import _node_function as _project_node_function
 
@@ -68,6 +69,8 @@ __all__ = [
     "read_the_parts_at_an_input_port",
     "read_the_stored_value_at_an_input_port",
     "read_the_message_at_an_input_port_unread",
+    "read_the_message_of_a_named_value_at_an_input_port",
+    "read_the_message_of_a_stored_value_at_an_input_port",
     "run_the_scheduling_loop_of_this_helper",
     "stop_feeding_an_input_port_from_a_function_node_island",
     "take_each_function_node_raise_newly_noted",
@@ -328,6 +331,23 @@ def read_the_stored_value_at_an_input_port(
 ) -> dict[str, Any] | None:
     """The record `{"value": ...}` of the String, Menu, Asset or List of `pin_type` (JSON) `input_port` holds for this read; `None` when none arrived."""
 
+def read_the_message_of_a_stored_value_at_an_input_port(
+    *,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
+    node_id: str,
+    input_port: str,
+    pin_type: str,
+) -> _message.Message[dict[str, Any]] | None:
+    """The message `input_port` holds for this read, its payload the record `read_the_stored_value_at_an_input_port` reads off it; `None` when none arrived."""
+
+def read_the_message_of_a_named_value_at_an_input_port(
+    *,
+    link_data_access: _project_protocols.NodeLinkDataAccess,
+    node_id: str,
+    input_port: str,
+) -> _message.Message[bytes] | None:
+    """The message `input_port` holds for this read, its payload the bytes `read_the_named_value_at_an_input_port` reads off it; `None` when none arrived."""
+
 def read_the_bundle_frame_at_an_input_port(
     *,
     inputs: _project_protocols.LinkInputDataReader,
@@ -354,8 +374,9 @@ def write_the_stored_value_on_an_output_port(
     output_port: str,
     pin_type: str,
     record: dict[str, Any],
+    timestamp_ns: int | None = None,
 ) -> None:
-    """Write `record`, `{"value": ...}` of a String, Menu, Asset or List of `pin_type` (JSON), on `output_port` as that type packs."""
+    """Write `record`, `{"value": ...}` of a String, Menu, Asset or List of `pin_type` (JSON), on `output_port` as that type packs, stamped `timestamp_ns` or project time now."""
 
 def read_the_named_value_at_an_input_port(
     *,
@@ -370,8 +391,9 @@ def write_the_named_value_on_an_output_port(
     link_data_access: _project_protocols.NodeLinkDataAccess,
     output_port: str,
     payload: bytes,
+    timestamp_ns: int | None = None,
 ) -> None:
-    """Write `payload`, the bytes a value of a named type packs as, on `output_port` as a Bytes message."""
+    """Write `payload`, the bytes a value of a named type packs as, on `output_port` as a Bytes message, stamped `timestamp_ns` or project time now."""
 
 def hand_an_unread_message_on(
     *,

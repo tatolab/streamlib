@@ -101,18 +101,39 @@ pub(crate) fn read_the_stored_value_at_an_input_port<'py>(
         .transpose()
 }
 
+/// The message `input_port` holds for this read as a `tatolab.sdk.Message` whose payload is the
+/// record `read_the_stored_value_at_an_input_port` reads off it; `None` when no message arrived
+/// since the last read.
+#[pyfunction]
+#[pyo3(signature = (*, link_data_access, node_id, input_port, pin_type))]
+pub(crate) fn read_the_message_of_a_stored_value_at_an_input_port<'py>(
+    python: Python<'py>,
+    link_data_access: &PythonNodeLinkDataAccess,
+    node_id: &str,
+    input_port: &str,
+    pin_type: &str,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let pin_type = the_pin_type_given_as_json(pin_type)?;
+    link_data_access.read_message_of_a_value(python, input_port, |message| {
+        the_record_of_a_stored_value_a_message_carries(message, &pin_type, node_id, input_port)
+            .map_err(|refusal| PyValueError::new_err(refusal.to_string()))
+            .and_then(|record| records_message_dict_of(python, input_port, &record))
+    })
+}
+
 /// Write `record`, `{"value": <stored JSON form>}` of a String, a Menu, an
 /// Asset or a List of `pin_type`, given as JSON, on `output_port` as that type
 /// packs: a Records message, or an Array frame for a List of numbers or values
-/// of parts.
+/// of parts, stamped `timestamp_ns` or project time now.
 #[pyfunction]
-#[pyo3(signature = (*, link_data_access, output_port, pin_type, record))]
+#[pyo3(signature = (*, link_data_access, output_port, pin_type, record, timestamp_ns = None))]
 pub(crate) fn write_the_stored_value_on_an_output_port(
     python: Python<'_>,
     link_data_access: &PythonNodeLinkDataAccess,
     output_port: &str,
     pin_type: &str,
     record: &Bound<'_, PyAny>,
+    timestamp_ns: Option<i64>,
 ) -> PyResult<()> {
     let pin_type = the_pin_type_given_as_json(pin_type)?;
     let PackedPinValue {
@@ -128,7 +149,7 @@ pub(crate) fn write_the_stored_value_on_an_output_port(
         python,
         output_port,
         PyBytes::new(python, &payload).as_any(),
-        None,
+        timestamp_ns,
         true,
         |_| Ok(payload_descriptor),
     )
@@ -155,19 +176,43 @@ pub(crate) fn read_the_named_value_at_an_input_port<'py>(
         .transpose()
 }
 
-/// Write `payload`, the bytes a value of a named type packs as, on `output_port` as a Bytes
-/// message.
+/// The message `input_port` holds for this read as a `tatolab.sdk.Message` whose payload is the
+/// bytes `read_the_named_value_at_an_input_port` reads off it; `None` when no message arrived
+/// since the last read.
 #[pyfunction]
-#[pyo3(signature = (*, link_data_access, output_port, payload))]
+#[pyo3(signature = (*, link_data_access, node_id, input_port))]
+pub(crate) fn read_the_message_of_a_named_value_at_an_input_port<'py>(
+    python: Python<'py>,
+    link_data_access: &PythonNodeLinkDataAccess,
+    node_id: &str,
+    input_port: &str,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    link_data_access.read_message_of_a_value(python, input_port, |message| {
+        the_bytes_a_message_of_a_named_type_carries(message, node_id, input_port)
+            .map(|bytes| PyBytes::new(python, &bytes).into_any())
+            .map_err(|refusal| PyValueError::new_err(refusal.to_string()))
+    })
+}
+
+/// Write `payload`, the bytes a value of a named type packs as, on `output_port` as a Bytes
+/// message, stamped `timestamp_ns` or project time now.
+#[pyfunction]
+#[pyo3(signature = (*, link_data_access, output_port, payload, timestamp_ns = None))]
 pub(crate) fn write_the_named_value_on_an_output_port(
     python: Python<'_>,
     link_data_access: &PythonNodeLinkDataAccess,
     output_port: &str,
     payload: &Bound<'_, PyBytes>,
+    timestamp_ns: Option<i64>,
 ) -> PyResult<()> {
-    link_data_access.write_described_by(python, output_port, payload.as_any(), None, true, |_| {
-        Ok(DataChannelPayloadDescriptor::bytes())
-    })
+    link_data_access.write_described_by(
+        python,
+        output_port,
+        payload.as_any(),
+        timestamp_ns,
+        true,
+        |_| Ok(DataChannelPayloadDescriptor::bytes()),
+    )
 }
 
 pub(super) fn the_pin_type_given_as_json(pin_type: &str) -> PyResult<PinType> {

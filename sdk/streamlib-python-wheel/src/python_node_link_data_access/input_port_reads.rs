@@ -116,30 +116,38 @@ impl PythonNodeLinkDataAccess {
         read_shape: PortPayloadReadShape,
         offered_gpu_limited_access: Option<&Bound<'py, PythonGpuContextLimitedAccess>>,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        static TATOLAB_PROJECT_MESSAGE_CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
-        let Some((payload, message, inbound_link_name)) = self
-            .read_message_naming_its_inbound_link(
-                python,
-                port_name,
-                read_shape,
-                offered_gpu_limited_access,
-            )?
-        else {
+        self.read_message_naming_its_inbound_link(
+            python,
+            port_name,
+            read_shape,
+            offered_gpu_limited_access,
+        )?
+        .map(|(payload, message, inbound_link_name)| {
+            message_handed_to_a_node(python, payload, &message, &inbound_link_name)
+        })
+        .transpose()
+    }
+
+    /// The next message on `port_name` as a `tatolab.sdk.Message` whose payload is the value
+    /// `value_carried_by` reads off it, or `None` when the mailbox is empty.
+    pub(crate) fn read_message_of_a_value<'py>(
+        &self,
+        python: Python<'py>,
+        port_name: &str,
+        value_carried_by: impl FnOnce(&MessageReadFromInputPort) -> PyResult<Bound<'py, PyAny>>,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let port_name = &*declared_port_name_the_spelling_names(port_name)?;
+        let Some(input_mailboxes) = self.input_mailboxes_reaching(port_name)? else {
             return Ok(None);
         };
-        let message_fields = PyDict::new(python);
-        message_fields.set_item("payload", payload)?;
-        message_fields.set_item("timestamp_ns", message.timestamp_ns)?;
-        message_fields.set_item(
-            "starts_group",
-            message.group_boundary == MessageGroupBoundary::StartsGroup,
-        )?;
-        message_fields.set_item("lost_since_last_read", message.lost_since_last_read)?;
-        message_fields.set_item("inbound_link", inbound_link_name.as_str())?;
-        TATOLAB_PROJECT_MESSAGE_CLASS
-            .import(python, "tatolab.sdk._message", "Message")?
-            .call((), Some(&message_fields))
-            .map(Some)
+        python
+            .detach(|| input_mailboxes.read_raw_from_inbound_link(port_name))
+            .map_err(|refusal| PyRuntimeError::new_err(refusal.to_string()))?
+            .map(|(message, inbound_link_name)| {
+                let value = value_carried_by(&message)?;
+                message_handed_to_a_node(python, value, &message, &inbound_link_name)
+            })
+            .transpose()
     }
 
     /// The one fan-in read body: the next message on `port_name`, its payload
@@ -223,6 +231,29 @@ impl PythonNodeLinkDataAccess {
             .detach(|| input_mailboxes.read_raw(port_name))
             .map_err(|refusal| PyRuntimeError::new_err(refusal.to_string()))
     }
+}
+
+/// `message` as the `tatolab.sdk.Message` a node's `read_message()` returns: `payload`, and the
+/// stamp, group flag, losses and inbound link it arrived with.
+fn message_handed_to_a_node<'py>(
+    python: Python<'py>,
+    payload: Bound<'py, PyAny>,
+    message: &MessageReadFromInputPort,
+    inbound_link_name: &InboundLinkName,
+) -> PyResult<Bound<'py, PyAny>> {
+    static TATOLAB_PROJECT_MESSAGE_CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+    let message_fields = PyDict::new(python);
+    message_fields.set_item("payload", payload)?;
+    message_fields.set_item("timestamp_ns", message.timestamp_ns)?;
+    message_fields.set_item(
+        "starts_group",
+        message.group_boundary == MessageGroupBoundary::StartsGroup,
+    )?;
+    message_fields.set_item("lost_since_last_read", message.lost_since_last_read)?;
+    message_fields.set_item("inbound_link", inbound_link_name.as_str())?;
+    TATOLAB_PROJECT_MESSAGE_CLASS
+        .import(python, "tatolab.sdk._message", "Message")?
+        .call((), Some(&message_fields))
 }
 
 /// What a read hands back for a message's payload.
