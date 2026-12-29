@@ -299,6 +299,13 @@ def lay_out_the_frame(
 ) -> "tuple[FramePlan, set[str]]":
     """The plan of `frame` drawn with the parts `drawn_with`, and the parts it draws."""
     targets, extent, view = parts.targets, frame.extent, frame.view
+    glowing_parts: Any = None
+    if BouncedLight.PART in drawn_with:
+        try:
+            glowing_parts = parts.bounced.glowing_objects.texture(gpu, frame.textures, parts.copies)
+        except RuntimeError as refusal:
+            parts.refused(BouncedLight.PART, extent, str(refusal))
+            drawn_with = drawn_with - {BouncedLight.PART}
     whole, whole_picture = ExtentOf(), ExtentOf(of_the_picture=True)
     # `None` where the scene is drawn as large as the picture, and nothing is enlarged.
     rebuilt_at = None if frame.picture_extent == extent else frame.picture_extent
@@ -332,9 +339,7 @@ def lay_out_the_frame(
         else ([], False)
     )
     bounce_passes, bounced = (
-        parts.bounced.passes(
-            targets, extent, view, before, frame.exposure, parts.bounced.glowing_objects.texture(gpu, frame.textures, parts.copies)
-        )
+        parts.bounced.passes(targets, extent, view, before, frame.exposure, glowing_parts)
         if BouncedLight.PART in drawn_with
         else ([], False)
     )

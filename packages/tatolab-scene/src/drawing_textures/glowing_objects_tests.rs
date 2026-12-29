@@ -171,6 +171,11 @@ fn a_copied_object_names_itself_and_what_does_not_glow_by_itself_is_left_out() {
     assert!(parts(&textures).is_empty());
     assert_eq!(texel(&textures.records, TEXELS_PER_MESH - 1)[1], 0.0);
 
+    let mut unseen = a_scene(vec![lamp("/Lamp")], MaterialInput::Value(LAMP));
+    unseen.materials[0].opacity = MaterialInput::Value(0.0);
+    unseen.materials[0].opacity_threshold = 0.5;
+    assert!(parts(&DrawingTextures::of(&unseen, EarlierLayout::default())).is_empty());
+
     let front = Mat4d::rotation_y(std::f64::consts::PI) * Mat4d::translation([0.0, 0.0, 0.26]);
     let lit_for = SceneDrawing {
         lights: vec![DrawnLight {

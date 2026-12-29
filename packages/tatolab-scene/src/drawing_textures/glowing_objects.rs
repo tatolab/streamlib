@@ -8,6 +8,7 @@
 use openusd::gf::{Mat4d, Vec3d};
 
 use super::DrawingTextures;
+use super::displaced_surfaces::heights_moving;
 use super::drawn_grid_kind::DrawnGridKind;
 use super::glow_a_light_stands_on::a_light_stands_on_the_mesh;
 use crate::scene_drawing::{DrawnMesh, MaterialInput, SceneDrawing};
@@ -97,7 +98,8 @@ fn in_parts(triangles: &mut [Triangle], most: usize, told: &mut impl FnMut(&[Tri
 }
 
 /// The parts `mesh`, laid out as record `record` of kind `kind`, glows in: none for one that does
-/// not glow, whose glow an image says, whose points a skin or blend shapes move, or that a rect or
+/// not glow, whose glow an image says, that is see-through or cut away in any part, whose points a
+/// skin, blend shapes or heights move, or that a rect or
 /// disk light stands on, which already sends its light.
 pub(super) fn glowing_parts_of(
     drawing: &SceneDrawing,
@@ -110,15 +112,17 @@ pub(super) fn glowing_parts_of(
         DrawnGridKind::Instanced { object } => Some(object),
         _ => return Vec::new(),
     };
-    let Some(MaterialInput::Value(radiance)) = mesh
-        .material
-        .and_then(|index| drawing.materials.get(index))
-        .map(|material| &material.emissive)
-    else {
+    let Some(material) = mesh.material.and_then(|index| drawing.materials.get(index)) else {
         return Vec::new();
     };
+    let MaterialInput::Value(radiance) = &material.emissive else {
+        return Vec::new();
+    };
+    let is_all_there = matches!(material.opacity, MaterialInput::Value(opacity) if opacity >= 1.0);
     let radiance = [radiance[0], radiance[1], radiance[2]];
     if radiance.iter().all(|channel| *channel <= 0.0)
+        || !is_all_there
+        || heights_moving(drawing, mesh, kind).is_some()
         || mesh.skin.is_some()
         || mesh.blend_shapes.is_some()
         || mesh.positions.len() / 3 > MOST_TRIANGLES_TOLD

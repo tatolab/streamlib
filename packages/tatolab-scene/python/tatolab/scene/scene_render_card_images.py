@@ -318,12 +318,15 @@ class CardImages:
 
     def _stamps_landed(self) -> "set[int]":
         """The stamps of the video frames landed before this frame. Which frame an import reads is
-        known only once the frame ran, so those this frame names are not among them."""
+        known only once the frame ran, so those this frame names are not among them. Nor are
+        those of a card with a mask, which shows the frame its mask was found in: copies that
+        waited for another would leave it."""
         named = {(landing.slot, landing.index) for landing in self._named_this_frame if landing.kind == 0}
         return {
             frame.timestamp_ns
             for slot, (video, _, _) in enumerate(self._landings)
-            for index, frame in enumerate(video.held if video is not None else ())
+            if video is not None and self._newest_mask_timestamps_ns[slot] is None
+            for index, frame in enumerate(video.held)
             if frame is not None and (slot, index) not in named
         }
 

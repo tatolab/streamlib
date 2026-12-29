@@ -75,7 +75,8 @@ class _CopiesOfAnObject:
             first = self.waiting[0]
             if first.paired_ns is not None:
                 due_ns = min(first.found_at_ns + longest_ns, first.paired_ns + MOST_HELD_BACK_NS)
-                if now_ns < due_ns:
+                # Those shown are kept until then only while the card still holds their frame.
+                if now_ns < due_ns and self.shown.found_at_ns in landed:
                     return
             elif 0 <= now_ns - first.arrived_ns < MOST_WAITED_FOR_A_FRAME_NS:
                 return

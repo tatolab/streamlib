@@ -322,11 +322,12 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float3 v = perspective ? normalize(origin.xyz - p) : -normalize(direction.xyz);
     float3 step_x = (origin_x.xyz + depth * direction_x.xyz) * (2.0 * direction_x.w / picture_size.x);
     float3 step_y = (origin_y.xyz + depth * direction_y.xyz) * (2.0 * direction_x.w / picture_size.y);
+    uint order = order_in_its_block(uint2(at_half));
+    float3 glow = light_of_the_glowing_objects(p, n, depth, order);
     float reach = min(radius / max(length(step_x), 1e-8), widest_reach);
-    if (reach < 2.0) return float4(0.0, 0.0, 0.0, 1.0);
+    if (reach < 2.0) return float4(min(glow, BRIGHTEST), 1.0);
     // How thick a surface the scan meets is taken to be, behind its face.
     float thickness = 0.1 + 0.02 * depth;
-    uint order = order_in_its_block(uint2(at_half));
     float shift = float((order * 37u) & 63u) / 64.0 + 1.0 / 128.0;
     float3 gathered = float3(0.0, 0.0, 0.0);
     float filled = 0.0;
@@ -412,7 +413,6 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
             }}
         }}
     }}
-    float3 glow = light_of_the_glowing_objects(p, n, depth, order);
     return float4(min(gathered / float(SLICES) + glow, BRIGHTEST), saturate(1.0 - filled / float(SLICES)));
 }}
 """

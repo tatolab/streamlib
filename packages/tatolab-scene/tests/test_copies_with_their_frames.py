@@ -92,6 +92,14 @@ def test_copies_whose_frame_never_lands_are_not_waited_for_long():
     assert shown_at(drawn, waited, boxes(110 * MS), {80, 90}) == 110
 
 
+def test_copies_whose_frame_the_card_let_go_of_make_way_for_the_next_at_once():
+    drawn = CopiesWithTheirFrames()
+    assert shown_at(drawn, 100, boxes(80 * MS), {80}) == 80
+    assert shown_at(drawn, 192, boxes(96 * MS), {80, 96}) == 96
+    assert shown_at(drawn, 224, boxes(208 * MS), {96, 208}) == 96, "its turn comes 96 ms after its frame"
+    assert shown_at(drawn, 240, boxes(208 * MS), {112, 208}) == 208
+
+
 def test_each_object_waits_for_its_own_frame():
     drawn = CopiesWithTheirFrames()
     drawn.take_up(100 * MS, [boxes(80 * MS), boxes(None, "Dots")], {80 * MS})
