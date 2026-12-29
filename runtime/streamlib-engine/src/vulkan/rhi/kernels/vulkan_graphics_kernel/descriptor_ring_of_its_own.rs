@@ -12,6 +12,7 @@ use vulkanalia::vk;
 
 use crate::core::Result;
 use crate::core::rhi::GraphicsBindingSpec;
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::KernelDescriptorPoolKind;
 use crate::vulkan::rhi::{HostVulkanQueueSubmissionsSnapshot, KernelOverASharedPipeline};
 
 use super::pipeline_creation::{allocate_descriptor_sets, create_descriptor_pool};
@@ -25,16 +26,18 @@ pub(super) struct GraphicsKernelDescriptorRing {
 }
 
 impl GraphicsKernelDescriptorRing {
-    /// A pool for `bindings` with `descriptor_sets_in_flight` sets of
-    /// `descriptor_set_layout` allocated from it; on failure the pool is
-    /// destroyed.
+    /// A pool of `pool_kind` for `bindings` with `descriptor_sets_in_flight`
+    /// sets of `descriptor_set_layout`, made for that kind, allocated from it;
+    /// on failure the pool is destroyed.
     pub(super) fn allocate(
         device: &vulkanalia::Device,
         bindings: &[GraphicsBindingSpec],
         descriptor_set_layout: vk::DescriptorSetLayout,
+        pool_kind: KernelDescriptorPoolKind,
         descriptor_sets_in_flight: u32,
     ) -> Result<Self> {
-        let descriptor_pool = create_descriptor_pool(device, bindings, descriptor_sets_in_flight)?;
+        let descriptor_pool =
+            create_descriptor_pool(device, bindings, pool_kind, descriptor_sets_in_flight)?;
         let descriptor_sets = allocate_descriptor_sets(
             device,
             descriptor_pool,
@@ -61,6 +64,7 @@ impl VulkanGraphicsKernelInner {
             &self.device,
             &self.bindings,
             self.shared_pipeline.descriptor_set_layout,
+            self.descriptor_pool_kind,
             self.descriptor_sets_in_flight,
         )?;
         Ok(Self {
@@ -71,6 +75,7 @@ impl VulkanGraphicsKernelInner {
             push_constant_size: self.push_constant_size,
             push_constant_stages: self.push_constant_stages,
             pipeline_state: self.pipeline_state.clone(),
+            descriptor_pool_kind: self.descriptor_pool_kind,
             descriptor_sets_in_flight: self.descriptor_sets_in_flight,
             shared_pipeline: Arc::clone(&self.shared_pipeline),
             descriptor_pool,

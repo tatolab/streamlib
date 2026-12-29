@@ -31,6 +31,7 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::KernelDescriptorPoolKind;
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, VulkanBufferLike,
 };
@@ -50,6 +51,8 @@ pub(crate) struct VulkanGraphicsKernelInner {
     push_constant_stages: vk::ShaderStageFlags,
     pipeline_state: GraphicsPipelineState,
     descriptor_sets_in_flight: u32,
+    /// The kind of pool `descriptor_sets` come from, as its layout names too.
+    descriptor_pool_kind: KernelDescriptorPoolKind,
     /// The pipeline, its layouts and samplers, shared with every kernel built
     /// over it with a descriptor ring of its own.
     shared_pipeline: Arc<KernelPipelineSharedByItsDescriptorRings>,

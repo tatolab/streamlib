@@ -14,6 +14,7 @@ use crate::core::rhi::{
     TextureFormat, VertexInputState,
 };
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::KernelDescriptorPoolKind;
 use crate::vulkan::rhi::kernels::vulkan_pipeline_cache_on_disk::{
     PipelineCacheKernelKind, create_pipeline_cache_handle, persist_pipeline_cache,
     pipeline_cache_file_path_keyed_by, read_cache_blob,
@@ -67,6 +68,7 @@ pub(super) fn destroy_shader_modules(
 pub(super) fn create_descriptor_set_layout(
     device: &vulkanalia::Device,
     bindings: &[GraphicsBindingSpec],
+    pool_kind: KernelDescriptorPoolKind,
 ) -> Result<vk::DescriptorSetLayout> {
     let layout_bindings: Vec<vk::DescriptorSetLayoutBinding> = bindings
         .iter()
@@ -80,6 +82,7 @@ pub(super) fn create_descriptor_set_layout(
         })
         .collect();
     let info = vk::DescriptorSetLayoutCreateInfo::builder()
+        .flags(pool_kind.set_layout_flags())
         .bindings(&layout_bindings)
         .build();
     unsafe { device.create_descriptor_set_layout(&info, None) }
@@ -114,6 +117,7 @@ pub(super) fn create_pipeline_layout(
 pub(super) fn create_descriptor_pool(
     device: &vulkanalia::Device,
     bindings: &[GraphicsBindingSpec],
+    pool_kind: KernelDescriptorPoolKind,
     sets_in_flight: u32,
 ) -> Result<vk::DescriptorPool> {
     let mut counts: HashMap<vk::DescriptorType, u32> = HashMap::new();
@@ -130,6 +134,7 @@ pub(super) fn create_descriptor_pool(
         })
         .collect();
     let info = vk::DescriptorPoolCreateInfo::builder()
+        .flags(pool_kind.pool_flags())
         .max_sets(sets_in_flight)
         .pool_sizes(&pool_sizes)
         .build();
