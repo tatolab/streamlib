@@ -250,13 +250,11 @@ def axes_of(view: Any) -> "numpy.ndarray":
 
 def is_a_cut(before: FrameMeasured, now: FrameMeasured, length_across_the_scene: float) -> bool:
     """Whether the picture of `now` does not go on from that of `before`: another size, scene or
-    camera, a camera whose playing started, stopped or began again, or one farther from where it was than it moves
-    in a frame."""
+    camera, a camera whose playing started or stopped, or one farther from where it was than it moves in a
+    frame. A camera whose playing begins again goes on where the path ends about where it starts."""
     if (before.extent, before.scene_and_camera) != (now.extent, now.scene_and_camera):
         return True
     if (before.time_code is None) != (now.time_code is None):
-        return True
-    if before.time_code is not None and now.time_code is not None and now.time_code < before.time_code:
         return True
     # The angle between two orientations, by how far each of their axes still points the same way,
     # and, of a sheared camera, whose axes do not turn as one, between the ways they look.

@@ -191,7 +191,9 @@ def turned(degrees: float, about: int = 1, across: "Any" = a_perspective_view) -
         (FrameMeasured(turned(0), (64, 32), "a"), FrameMeasured(turned(0), (64, 32), "b"), True),
         (FrameMeasured(turned(0), (64, 32), "a"), FrameMeasured(turned(0), (32, 32), "a"), True),
         (FrameMeasured(turned(0), (64, 32), "a", 5.0), FrameMeasured(turned(0), (64, 32), "a", 6.0), False),
-        (FrameMeasured(turned(0), (64, 32), "a", 6.0), FrameMeasured(turned(0), (64, 32), "a", 1.0), True),
+        # A saved path beginning again: one that ends where it starts goes on, and one that does not is cut.
+        (FrameMeasured(turned(1), (64, 32), "a", 499.0), FrameMeasured(turned(0), (64, 32), "a", 0.0), False),
+        (FrameMeasured(turned(40), (64, 32), "a", 499.0), FrameMeasured(turned(0), (64, 32), "a", 0.0), True),
         (FrameMeasured(turned(0), (64, 32), "a", 6.0), FrameMeasured(turned(0), (64, 32), "a"), True),
         (FrameMeasured(turned(0), (64, 32), "a"), FrameMeasured(turned(0), (64, 32), "a", 1.0), True),
     ],

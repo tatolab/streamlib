@@ -4,7 +4,8 @@
 //! The table's virtual camera verbs: the camera the engine's door opens in this
 //! helper for one node's native code — a PipeWire camera node on Linux, the
 //! sink stream of the Tato Studio Camera device carrying the camera's name on
-//! macOS — each fed YUY2 rows the module already converted.
+//! macOS, Tato Studio Camera's shared memory on Windows — each fed YUY2 rows the
+//! module already converted.
 
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
@@ -28,13 +29,14 @@ use streamlib::sdk::engine::apple_coremediaio_camera::{
 use streamlib::sdk::engine::linux_pipewire_camera::{
     PipeWireCameraFramePresentation, PipeWireCameraNode,
 };
+#[cfg(target_os = "windows")]
+use streamlib::sdk::engine::windows_directshow_camera::DirectShowCameraSender;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use tatolab_module_sdk::module_host_table_abi::MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_EVERY_BUFFER_IS_HELD_BY_THE_CONSUMER;
 #[cfg(target_os = "linux")]
 use tatolab_module_sdk::module_host_table_abi::MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_NO_CONSUMER_IS_WATCHING;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use tatolab_module_sdk::module_host_table_abi::{
-    MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_EVERY_BUFFER_IS_HELD_BY_THE_CONSUMER,
-    MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_PUBLISHED,
-};
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+use tatolab_module_sdk::module_host_table_abi::MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_PUBLISHED;
 
 /// The camera nodes one node's native code opened, by handle.
 #[derive(Default)]
@@ -52,6 +54,8 @@ pub(super) struct VirtualCameraOpenedForAModule {
     /// The name of the macOS camera it feeds, so the node opens it once.
     #[cfg(target_os = "macos")]
     camera_name: String,
+    #[cfg(target_os = "windows")]
+    directshow_camera_sender: Mutex<DirectShowCameraSender>,
 }
 
 impl VirtualCameraStreamsOpenedForOneNode {
@@ -110,15 +114,32 @@ impl VirtualCameraStreamsOpenedForOneNode {
         })
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(target_os = "windows")]
+    fn open(
+        &self,
+        node_id: &str,
+        camera_name: &str,
+    ) -> Result<ModuleHostTableVirtualCameraStreamHandle, Error> {
+        let directshow_camera_sender = DirectShowCameraSender::open(camera_name)?;
+        tracing::info!(node_id, camera_name, "a module opened a DirectShow camera");
+        let mut opened_cameras = locked(&self.opened_cameras);
+        opened_cameras.push(Some(Arc::new(VirtualCameraOpenedForAModule {
+            directshow_camera_sender: Mutex::new(directshow_camera_sender),
+        })));
+        Ok(ModuleHostTableVirtualCameraStreamHandle {
+            value: opened_cameras.len() as u64,
+        })
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     fn open(
         &self,
         _node_id: &str,
         camera_name: &str,
     ) -> Result<ModuleHostTableVirtualCameraStreamHandle, Error> {
         Err(Error::Runtime(format!(
-            "VirtualCameraSink \"{camera_name}\": a virtual camera is Linux's and macOS's, and \
-             this is {}",
+            "VirtualCameraSink \"{camera_name}\": a virtual camera is Linux's, macOS's and \
+             Windows's, and this is {}",
             std::env::consts::OS
         )))
     }
@@ -228,17 +249,45 @@ impl VirtualCameraOpenedForAModule {
         locked(&self.coremediaio_camera_sink).failure()
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    /// The camera's rate is the one the program watching it chose, so `_frames_per_second` is not
+    /// offered.
+    #[cfg(target_os = "windows")]
+    fn offer_extent(&self, width: u32, height: u32, _frames_per_second: u32) -> Result<(), String> {
+        locked(&self.directshow_camera_sender)
+            .offer_extent(width, height)
+            .map_err(|refusal| refusal.to_string())
+    }
+
+    #[cfg(target_os = "windows")]
+    fn write_yuyv_frame(
+        &self,
+        yuyv_rows: &[u8],
+        stride_bytes: u32,
+        _timestamp_ns: i64,
+    ) -> Result<u32, String> {
+        locked(&self.directshow_camera_sender)
+            .write_yuyv_frame(yuyv_rows, stride_bytes as usize)
+            .map(|()| MODULE_HOST_TABLE_VIRTUAL_CAMERA_FRAME_PUBLISHED)
+            .map_err(|refusal| refusal.to_string())
+    }
+
+    /// The camera is this process's own memory, so nothing outside ends it.
+    #[cfg(target_os = "windows")]
+    fn failure_that_ended_the_camera(&self) -> Option<String> {
+        None
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     fn offer_extent(&self, _: u32, _: u32, _: u32) -> Result<(), String> {
-        Err("a virtual camera is Linux's and macOS's".to_string())
+        Err("a virtual camera is Linux's, macOS's and Windows's".to_string())
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     fn write_yuyv_frame(&self, _: &[u8], _: u32, _: i64) -> Result<u32, String> {
-        Err("a virtual camera is Linux's and macOS's".to_string())
+        Err("a virtual camera is Linux's, macOS's and Windows's".to_string())
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     fn failure_that_ended_the_camera(&self) -> Option<String> {
         None
     }

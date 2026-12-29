@@ -14,7 +14,8 @@ __all__ = ["HostCameraBackend"]
 class HostCameraBackend:
     """One node's camera opened by the engine in its helper: a PipeWire
     `Video/Source` node named for the camera on Linux, Tato Studio Camera's
-    sink stream on macOS, alive until it is closed."""
+    sink stream on macOS and its shared memory on Windows, alive until it is
+    closed."""
 
     def __new__(
         cls, module_host_table: object, camera_name: str

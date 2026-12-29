@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import ctypes
 import dataclasses
-import fcntl
 import mmap
 import os
+import sys
 import time
+
+if sys.platform != "win32":
+    import fcntl
 
 from tatolab.sdk import ColorInfo, log
 

@@ -346,8 +346,11 @@ jobs:
           if printf '%s\n' "$paths_ci_checks" | grep -Eq \
             -e '^Cargo\.lock$' \
             -e '^xtask/(Cargo\.toml|runtime_unit_carried_packages\.toml)$' \
-            -e '^xtask/src/(build_runtime|stage_|programs_the_build_runs|directories_the_build_writes|check_the_windows_unit)' \
+            -e '^xtask/src/(build_runtime|cargo_build_messages|stage_|programs_the_build_runs|directories_the_build_writes|check_the_windows_unit)' \
             -e '^runtime/streamlib-consumer-rhi/src/runtime_unit_layout\.rs$' \
+            -e '^runtime/(tatolab-directshow-camera|streamlib-windows-virtual-camera-contract)/' \
+            -e '^runtime/streamlib-runtime-client-contract/src/windows_virtual_camera_registration/' \
+            -e '^runtime/tatolab-cli/src/enable_virtual_camera_verb/' \
             -e '^packages/tatolab-browser/(host|page-bridge|tab-protocol|Cargo\.|build_an_executable_that_loads_cef\.rs|stage_browser_host\.py|windows_10)' \
             -e '^scripts/fetch_cef_binary_distribution\.py$' \
             -e '^sdk/streamlib-python-wheel/(Cargo|pyproject)\.toml$' \
@@ -646,6 +649,16 @@ jobs:
           cargo test --locked -p streamlib-runtime-client-contract
           cargo test --locked -p streamlib-runtime-client-contract --features machine-directories-under-a-test-root
 
+      # `cargo test`, as the tests of one program take turns with the camera.
+      - name: A program opens the virtual camera and shows what a project sends
+        run: |
+          rustup target add i686-pc-windows-msvc
+          cargo test --locked -p streamlib-windows-virtual-camera-contract -p tatolab-directshow-camera
+          cargo test --locked -p tatolab-directshow-camera --target i686-pc-windows-msvc
+
+      - name: The command line finds the virtual camera beside it, wherever it was copied to
+        run: cargo test --locked -p tatolab-cli --test tatolab_enable_virtual_camera_on_windows
+
       - name: The local API is served over a pipe
         run: cargo test --locked -p streamlib-api-server --lib -- local_api_socket mcp_stdio_upgrade control_rest_adapter
 
@@ -801,6 +814,52 @@ jobs:
           for program in tatolabd.exe tatolab.exe uv.exe oxlint.exe typescript/tsc.exe; do
             start_alone "./$program" --version
           done
+
+      # The command runs from a copy laid out as Tato Studio's installer lays it out.
+      - name: The virtual camera is listed for this user from beside the command, shown by a browser, and removed
+        env:
+          MSYS2_ARG_CONV_EXCL: "*"
+          CAMERA_CLASS: HKCU\Software\Classes\CLSID\{C429903D-443B-4828-8C0A-21F63F469EAE}
+          CAMERA_CATEGORY: HKCU\Software\Classes\CLSID\{860BB310-5D01-11D0-BD3B-00A0C911CE86}
+          CAMERA_LISTING: HKCR\CLSID\{860BB310-5D01-11D0-BD3B-00A0C911CE86}\Instance\{C429903D-443B-4828-8C0A-21F63F469EAE}
+        run: |
+          studio="$(cygpath -u "$RUNNER_TEMP")/tato-studio"
+          mkdir -p "$studio/bin" "$studio/lib/tatolab"
+          cp target/tatolab-runtime/bin/tatolab.exe "$studio/bin/"
+          cp -R target/tatolab-runtime/lib/tatolab/virtual-camera "$studio/lib/tatolab/"
+          installed_cameras="$(cygpath -u "$LOCALAPPDATA")/Tatolab/virtual-camera"
+
+          "$studio/bin/tatolab.exe" enable-virtual-camera
+          for registry_view in /reg:64 /reg:32; do
+            reg query "$CAMERA_LISTING" "$registry_view"
+            reg query "$CAMERA_CLASS" "$registry_view"
+          done
+          ls -R "$installed_cameras"
+          browsers_show_the_camera() {
+            cargo test --locked -p tatolab-directshow-camera --test a_program_opens_the_camera -- \
+              --ignored --nocapture every_installed_browser_shows_each_picture_a_project_sends 2>&1
+          }
+          if [ "${{ matrix.profile }}" = debug ]; then
+            browsers_show_the_camera
+          fi
+
+          "$studio/bin/tatolab.exe" enable-virtual-camera --remove
+          for registry_view in /reg:64 /reg:32; do
+            for key in "$CAMERA_LISTING" "$CAMERA_CLASS" "$CAMERA_CATEGORY"; do
+              if reg query "$key" "$registry_view"; then
+                echo "::error::$key is still there in $registry_view"
+                exit 1
+              fi
+            done
+          done
+          if [ -e "$installed_cameras" ]; then
+            echo "::error::$installed_cameras is still there"
+            exit 1
+          fi
+          if [ "${{ matrix.profile }}" = debug ]; then
+            browsers_without_it="$(browsers_show_the_camera || true)"
+            grep -F 'failed Error: the browser lists []' <<< "$browsers_without_it"
+          fi
 
       # The search is of the folders the package adds alone, so a runtime this
       # machine has in Windows' own folder does not answer for the unit's.

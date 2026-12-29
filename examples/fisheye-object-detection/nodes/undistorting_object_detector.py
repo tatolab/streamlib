@@ -238,6 +238,15 @@ def UndistortingObjectDetector(
             ),
         ]
     ] = Input("yolov8n.pt"),
+    draws_the_boxes: Input[
+        Annotated[
+            bool,
+            Description(
+                "Whether each detection's box is drawn on the frame handed on. Off, to show the boxes "
+                "some other way over the very frame they were found in."
+            ),
+        ]
+    ] = Input(True),
     fisheye_frame_from_upstream: InputPin[
         Annotated[
             Texture, StreamDelivery("newest"), Description("Barrelled frames from the lens"), Label("Fisheye")
@@ -247,7 +256,7 @@ def UndistortingObjectDetector(
         Annotated[
             Texture,
             TexturePixelFormats(FRAME_TEXTURE_FORMAT),
-            Description("The rectified frames with their boxes drawn on"),
+            Description("The rectified frames the detections were found in, with their boxes drawn on unless turned off"),
             Label("Annotated video"),
         ]
     ],
@@ -397,8 +406,9 @@ def UndistortingObjectDetector(
                 detector_model_input.geometry,
             )
 
-        with undistorted_frame_texture.as_device_tensor() as rectified_pixels:
-            draw_boxes_into(torch.from_dlpack(rectified_pixels), detections)
+        if draws_the_boxes.get():
+            with undistorted_frame_texture.as_device_tensor() as rectified_pixels:
+                draw_boxes_into(torch.from_dlpack(rectified_pixels), detections)
 
         report_detections(ctx.time, detections)
         # Stamped with the capture's timestamp: downstream orders by it.

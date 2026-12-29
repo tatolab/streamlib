@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use crate::build_runtime::{
     browser_host_directory_beside_the_lend, runtime_unit_lend_directory_in_the_workspace,
 };
+use crate::cargo_build_messages::targets_cargo_built;
 use crate::programs_the_build_runs::python_for_a_staging_script;
 
 /// The browser package's workspace, relative to this one.
@@ -75,27 +76,19 @@ pub fn directory_cargo_wrote_the_browser_host_executables_to(
     cargo_build_messages: &str,
 ) -> Result<PathBuf> {
     let mut executable_directories = Vec::new();
-    for message_line in cargo_build_messages.lines() {
-        let Ok(message) = serde_json::from_str::<serde_json::Value>(message_line) else {
-            continue;
-        };
-        if message["reason"] != "compiler-artifact" {
-            continue;
-        }
-        if let Some(executable) = message["executable"].as_str() {
-            let executable = Path::new(executable);
-            let is_a_browser_host_executable = executable
-                .file_name()
-                .and_then(|file_name| file_name.to_str())
-                .map(|file_name| {
-                    file_name
-                        .strip_suffix(std::env::consts::EXE_SUFFIX)
-                        .unwrap_or(file_name)
-                })
-                .is_some_and(|name| BROWSER_HOST_EXECUTABLE_NAMES.contains(&name));
-            if is_a_browser_host_executable && let Some(directory) = executable.parent() {
-                executable_directories.push(directory.to_path_buf());
-            }
+    for executable in targets_cargo_built(cargo_build_messages).filter_map(|built| built.executable)
+    {
+        let is_a_browser_host_executable = executable
+            .file_name()
+            .and_then(|file_name| file_name.to_str())
+            .map(|file_name| {
+                file_name
+                    .strip_suffix(std::env::consts::EXE_SUFFIX)
+                    .unwrap_or(file_name)
+            })
+            .is_some_and(|name| BROWSER_HOST_EXECUTABLE_NAMES.contains(&name));
+        if is_a_browser_host_executable && let Some(directory) = executable.parent() {
+            executable_directories.push(directory.to_path_buf());
         }
     }
     executable_directories.dedup();

@@ -1,16 +1,15 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The host-opened backend's per-frame path: each frame converted to YUYV on the GPU, then copied once into the buffer the camera the engine opened takes — a PipeWire node's on Linux, Tato Studio Camera's sink on macOS."""
+"""The host-opened backend's per-frame path: each frame converted to YUYV on the GPU, then copied once into the buffer the camera the engine opened takes — a PipeWire node's on Linux, Tato Studio Camera's sink on macOS, its shared memory on Windows."""
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Callable, Literal
 
-from tatolab.sdk import GpuSurfaceHandle, RuntimeContextLimitedAccess, Texture
+from tatolab.sdk import ColorInfo, GpuSurfaceHandle, RuntimeContextLimitedAccess, Texture
 
 from ._virtualcamera_native import HostCameraBackend
-from .v4l2_color_fields import yuyv_picture_color_of
 
 HostCameraFramePresentation = Literal[
     "published", "no_consumer_is_watching", "every_buffer_is_held_by_the_consumer"
@@ -20,7 +19,12 @@ HostCameraFramePresentation = Literal[
 class HostCameraPresentation:
     """One host-opened camera's offered extent and the YUYV pixel buffer each frame is converted into."""
 
-    def __init__(self, host_camera_backend: HostCameraBackend) -> None:
+    def __init__(
+        self,
+        host_camera_backend: HostCameraBackend,
+        picture_color_of: "Callable[[ColorInfo | None], ColorInfo]",
+    ) -> None:
+        self._picture_color_of = picture_color_of
         self._host_camera_backend = host_camera_backend
         self._offered_extent: "tuple[int, int] | None" = None
         self._yuyv_pixel_buffer: "GpuSurfaceHandle | None" = None
@@ -58,7 +62,7 @@ class HostCameraPresentation:
         if yuyv_pixel_buffer is None:
             raise RuntimeError("no YUYV pixel buffer is held for the offered extent")
         ctx.gpu_limited_access.convert_surface_into(
-            frame.surface_id, yuyv_pixel_buffer, yuyv_picture_color_of(frame.color)
+            frame.surface_id, yuyv_pixel_buffer, self._picture_color_of(frame.color)
         )
         yuyv_pixel_buffer.lock(read_only=True)
         try:

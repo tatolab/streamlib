@@ -99,8 +99,30 @@ fn a_file_named_as_a_program_that_is_none_is_refused_by_name() {
     assert!(refusal.contains("tatolabd.exe"), "{refusal}");
 }
 
-/// The smallest 64-bit Windows DLL whose import table names `dll`, laid out as the PE format has it.
+/// What the PE format lays out differently in a 32-bit program.
+struct PeKind {
+    machine: u16,
+    optional_header_magic: u16,
+    data_directories_offset: usize,
+}
+
+const X64: PeKind = PeKind {
+    machine: 0x8664,
+    optional_header_magic: 0x20b,
+    data_directories_offset: 112,
+};
+const X86: PeKind = PeKind {
+    machine: 0x14c,
+    optional_header_magic: 0x10b,
+    data_directories_offset: 96,
+};
+
 fn an_extension_module_linked_to(dll: &str) -> Vec<u8> {
+    a_dll_linked_to(dll, &X64)
+}
+
+/// The smallest Windows DLL whose import table names `dll`, laid out as the PE format has it.
+fn a_dll_linked_to(dll: &str, kind: &PeKind) -> Vec<u8> {
     const PE_HEADER: usize = 0x40;
     const OPTIONAL_HEADER: usize = PE_HEADER + 24;
     const OPTIONAL_HEADER_BYTES: usize = 240;
@@ -114,15 +136,16 @@ fn an_extension_module_linked_to(dll: &str) -> Vec<u8> {
     write(0, b"MZ");
     write(0x3c, &(PE_HEADER as u32).to_le_bytes());
     write(PE_HEADER, b"PE\0\0");
-    write(PE_HEADER + 4, &0x8664_u16.to_le_bytes());
+    write(PE_HEADER + 4, &kind.machine.to_le_bytes());
     write(PE_HEADER + 6, &1_u16.to_le_bytes());
     write(
         PE_HEADER + 20,
         &(OPTIONAL_HEADER_BYTES as u16).to_le_bytes(),
     );
-    write(OPTIONAL_HEADER, &0x20b_u16.to_le_bytes());
-    write(OPTIONAL_HEADER + 108, &16_u32.to_le_bytes());
-    let import_directory = OPTIONAL_HEADER + 112 + 8;
+    write(OPTIONAL_HEADER, &kind.optional_header_magic.to_le_bytes());
+    let data_directories = OPTIONAL_HEADER + kind.data_directories_offset;
+    write(data_directories - 4, &16_u32.to_le_bytes());
+    let import_directory = data_directories + 8;
     write(import_directory, &SECTION_ADDRESS.to_le_bytes());
     write(
         import_directory + 4,
@@ -176,6 +199,16 @@ fn a_module_wheel_needing_only_what_python_and_windows_supply_is_taken() {
     for dll in ["python3.dll", "KERNEL32.dll"] {
         let wheels = a_folder_holding_a_module_wheel_linked_to(dll);
         run_over_module_wheels(wheels.path()).unwrap();
+    }
+}
+
+#[test]
+fn what_a_32_bit_program_needs_is_read_as_a_64_bit_ones_is() {
+    for kind in [X64, X86] {
+        assert_eq!(
+            dlls_a_program_needs(&a_dll_linked_to("VCRUNTIME140.dll", &kind)).unwrap(),
+            names(&["vcruntime140.dll"])
+        );
     }
 }
 

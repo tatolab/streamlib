@@ -161,7 +161,10 @@ def StartsAProcessThatOutlivesItProbe(
         nonlocal survivor_pid
         if survivor_pid is None:
             survivor = subprocess.Popen(
-                ["sleep", "30"], close_fds=False, stdin=subprocess.DEVNULL, start_new_session=True
+                [sys.executable, "-c", "import time; time.sleep(30)"],
+                close_fds=False,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
             )
             survivor_pid = survivor.pid
             report("SURVIVOR_PID", {"pid": survivor.pid})

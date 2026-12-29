@@ -9,7 +9,8 @@
 
 use anyhow::{Context, Result, ensure};
 use object::LittleEndian;
-use object::read::pe::PeFile64;
+use object::pe::{IMAGE_NT_OPTIONAL_HDR32_MAGIC, ImageNtHeaders32, ImageNtHeaders64};
+use object::read::pe::{ImageNtHeaders, PeFile, optional_header_magic};
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::Path;
@@ -301,7 +302,14 @@ fn file_names_in(directory: &Path) -> Result<BTreeSet<String>> {
 /// The lowercase names of the DLLs the program whose bytes are `contents` is linked to, and of
 /// those it loads on first use.
 fn dlls_a_program_needs(contents: &[u8]) -> Result<BTreeSet<String>> {
-    let program = PeFile64::parse(contents).context("this is no 64-bit Windows program")?;
+    match optional_header_magic(contents).context("this is no Windows program")? {
+        IMAGE_NT_OPTIONAL_HDR32_MAGIC => dlls_a_program_of::<ImageNtHeaders32>(contents),
+        _ => dlls_a_program_of::<ImageNtHeaders64>(contents),
+    }
+}
+
+fn dlls_a_program_of<Headers: ImageNtHeaders>(contents: &[u8]) -> Result<BTreeSet<String>> {
+    let program = PeFile::<Headers>::parse(contents).context("this is no whole Windows program")?;
     let sections = program.section_table();
     let directories = program.data_directories();
     let lowercase = |name: &[u8]| String::from_utf8_lossy(name).to_lowercase();
