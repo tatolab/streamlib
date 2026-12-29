@@ -246,15 +246,19 @@ impl Drop for MediaFoundationCameraCapture {
 }
 
 impl MediaFoundationCaptureLoop {
-    /// The camera's first answer, or how it refused to start; `None` for a camera slow to answer
-    /// or a node that stopped.
+    /// The camera's first answer, or its refusal to start where that names the camera missing, busy
+    /// or not permitted; any other failure stays in the answer, for the capture thread to end the
+    /// value with. `None` for a camera slow to answer or a node that stopped.
     fn first_answer(&self) -> windows::core::Result<Option<SampleAnswer>> {
         let asked_at = Instant::now();
         while asked_at.elapsed() < LONGEST_WAIT_FOR_THE_FIRST_ANSWER
             && !self.module_host.stop_requested()
         {
             match self.arriving_answers.recv_timeout(FRAME_WAIT_TIMEOUT) {
-                Ok(answer) => return answer.status.ok().map(|()| Some(answer)),
+                Ok(answer) if why_the_camera_refused(answer.status).is_some() => {
+                    return Err(answer.status.into());
+                }
+                Ok(answer) => return Ok(Some(answer)),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
             }
