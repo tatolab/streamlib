@@ -21,7 +21,7 @@ from .materialx_shaders import (
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS, laid_over_the_video
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_frame_passes import HDR_COLOR_FORMAT
-from .scene_render_lights_at_hand import LIGHT_TEXEL_SLANG
+from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
 from .scene_render_own_shader import OwnShader, OwnShaderPart
 from .scene_render_own_shadows import (
     OWN_SHADOW_FUNCTION,
@@ -57,7 +57,7 @@ def _around_the_shadows(bindings: SceneRenderBindings) -> "tuple[str, str]":
 {AREA_LIGHTS_REACHING_SLANG}
 {bindings.reflections_read}
 {SCENE_RENDER_OCCLUSION_READ_SLANG}
-{LIGHT_TEXEL_SLANG}
+{LIGHT_RECORDS_SLANG}
 {DOME_READ_SLANG}
 struct lightshader {{
     float3 intensity;

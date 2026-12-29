@@ -46,7 +46,8 @@ LIGHTS = [SPHERE, SPOT, RECT, DOME, SPHERE_BELOW, RECT_BELOW, RECT_NEAR, SPHERE_
 HARNESS = """struct lightshader { float3 intensity; float3 direction; };
 #define M_PI 3.1415926535897932
 static const float4 RECORDS[THE_TEXEL_COUNT] = { THE_RECORDS };
-float4 light_texel(uint light, uint texel) { return RECORDS[light * 6u + texel]; }
+interface LightRecords { static float4 texel(uint light, uint texel); }
+struct Lights : LightRecords { static float4 texel(uint light, uint texel) { return RECORDS[light * 6u + texel]; } }
 float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_light, float3 light_position) {
     return THE_SHADOW;
 }
@@ -56,7 +57,7 @@ RWStructuredBuffer<float4> results;
 void evaluate(uint3 id : SV_DispatchThreadID) {
     for (int light = 0; light < THE_LIGHT_COUNT; light++) {
         lightshader sent;
-        scene_light(light, float3(THE_POINT), float3(THE_NORMAL), float3(THE_EYE), sent);
+        scene_light<Lights>(light, float3(THE_POINT), float3(THE_NORMAL), float3(THE_EYE), sent);
         results[2 * light] = float4(sent.intensity, 0.0);
         results[2 * light + 1] = float4(sent.direction, 0.0);
     }

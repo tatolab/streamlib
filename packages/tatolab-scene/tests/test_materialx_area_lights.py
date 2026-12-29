@@ -81,6 +81,14 @@ static int records;
 static const float4 RECORDS[] = { THE_RECORDS };
 float4 texel_of(int data, uint index) { return RECORDS[index]; }
 float4 light_texel(uint light, uint texel) { return RECORDS[light * TEXELS_PER_LIGHT + texel]; }
+static const uint MOST_LIGHTS_AT_HAND = 2u;
+interface LightRecords { static float4 texel(uint light, uint texel); }
+struct LightsAtHand : LightRecords {
+    static float4 texel(uint light, uint texel) { return light < MOST_LIGHTS_AT_HAND ? light_texel(light, texel) : float4(0.0, 0.0, 0.0, 0.0); }
+}
+struct LightsInTheTexture : LightRecords {
+    static float4 texel(uint light, uint texel) { return light_texel(light, texel); }
+}
 struct Constant {
     float4 texel;
     float4 SampleLevel(float2 at, float level) { return texel; }
@@ -95,7 +103,7 @@ THE_AREA_LIGHTS
 THE_REACHING
 // What a surface scattering `diffuse` and reflecting `mirrored` sends the eye of one face's light.
 float3 reflected(uint light, bool disk, float3 p, float3 n, float3 v, float3 radiance, float3 diffuse, float3 mirrored) {
-    FaceSeen face = face_seen(light, disk, p, n, v);
+    FaceSeen face = face_seen<LightsInTheTexture>(light, disk, p, n, v);
     return radiance * (diffuse * light_off(face, SCATTERED) + mirrored * light_off(face, mirrored_by(0.4, saturate(dot(n, v)))));
 }
 RWStructuredBuffer<float4> results;
@@ -119,10 +127,10 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
     for (uint light = 0u; light < view.light_count; light++) {
         float4 kind = light_texel(light, 0u);
         if (kind.x < 1.5) continue;
-        if (face_cannot_land(light, kind.x > 2.5, p, n)) continue;
+        if (face_cannot_land<LightsInTheTexture>(light, kind.x > 2.5, p, n)) continue;
         float4 position_and_softness = light_texel(light, 2u);
         float3 l = normalize(position_and_softness.xyz - p);
-        float3 radiance = face_radiance(light) * 0.5;
+        float3 radiance = face_radiance<LightsInTheTexture>(light) * 0.5;
         if (kind.z > -1.5) {
             float fade = max((1.0 - kind.z) * position_and_softness.w, 1e-4);
             radiance *= smoothstep(kind.z, kind.z + fade, dot(-l, light_texel(light, 3u).xyz));

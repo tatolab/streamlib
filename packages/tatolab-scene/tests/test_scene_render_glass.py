@@ -161,8 +161,8 @@ struct Picture {
 struct Dome { float4 SampleLevel(float3 way, float level) { return float4(level, level, level, 1.0); } };
 static const Picture THE_PICTURE = {};
 static const Dome THE_DOME = {};
-float dome_radiance() { return 1.0; }
-float3 light_from_all_around() { return float3(0.0, 0.0, 0.0); }
+static const float4 from_the_domes_images = float4(1.0, 1.0, 1.0, 0.0);
+static const float4 from_every_way = float4(0.0, 0.0, 0.0, 0.0);
 float depth_behind_the_glass(float2 uv) { return 4.0; }
 float video_behind_the_glass(float2 uv) { return uv.x > 0.5 ? 1.0 : 0.0; }
 static float glass_roughness;

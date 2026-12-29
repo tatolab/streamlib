@@ -121,7 +121,7 @@ static float glass_turn;
 
 float3 dome_through_the_glass(float3 way) {{
     float level = glass_scatter > 0.0 ? {SPECULAR_LEVELS - 1}.0 * glass_roughness * (2.0 - glass_roughness) : 0.0;
-    return {SPECULAR_BINDING}.SampleLevel(way, level).rgb * dome_radiance() + light_from_all_around();
+    return {SPECULAR_BINDING}.SampleLevel(way, level).rgb * from_the_domes_images.rgb + from_every_way.rgb;
 }}
 
 // The share of light a boundary between two clear materials reflects: `cosine` of the angle on

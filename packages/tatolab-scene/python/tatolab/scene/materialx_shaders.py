@@ -21,7 +21,7 @@ from pathlib import Path
 from collections.abc import Mapping
 from typing import Any
 
-from .scene_render_lights_at_hand import LIGHT_TEXEL_SLANG
+from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
 
 #: The `cbuffer` the generator keeps a pixel shader's values in.
 PIXEL_UNIFORM_BUFFER = "pixelCB"
@@ -412,48 +412,21 @@ _RADIANCE_RETURNED = "    return Li * FG * u_envLightIntensity;\n}"
 _IRRADIANCE_RETURNED = re.compile(r"(    return Li \* u_envLightIntensity(?: \* sky_visible)?);\n\}")
 
 
-#: The light the scene's dome lights send, read from the records and from the prefiltered cube each
+#: The light the scene's dome lights send, read from `LIGHT_RECORDS_SLANG` and from the prefiltered cube each
 #: read is handed: from the image of one that has one, and as much from every way from one that
 #: has none, or in a scene without lights, which is lit softly all around. What blocks the sky dims
 #: it, `occlusion` the share it lets through.
 DOME_READ_SLANG = """
-// What the domes lit from an image multiply its light by.
-float3 dome_radiance() {
-    float3 radiance = float3(0.0, 0.0, 0.0);
-    for (uint light = 0u; light < view.light_count; light++) {
-        float4 kind_intensity_cone_size = light_texel(light, 0u);
-        float4 color_from_the_image = light_texel(light, 1u);
-        if (kind_intensity_cone_size.x > 3.5 && color_from_the_image.w > 0.5) {
-            radiance += color_from_the_image.rgb * kind_intensity_cone_size.y;
-        }
-    }
-    return radiance;
-}
-
-// The light that arrives alike from every way.
-float3 light_from_all_around() {
-    if (view.light_count == 0u) return float3(0.6, 0.6, 0.6);
-    float3 radiance = float3(0.0, 0.0, 0.0);
-    for (uint light = 0u; light < view.light_count; light++) {
-        float4 kind_intensity_cone_size = light_texel(light, 0u);
-        float4 color_from_the_image = light_texel(light, 1u);
-        if (kind_intensity_cone_size.x > 3.5 && color_from_the_image.w <= 0.5) {
-            radiance += color_from_the_image.rgb * kind_intensity_cone_size.y;
-        }
-    }
-    return radiance;
-}
-
 float3 domes_reflected(SamplerCube prefiltered, float3 way, float level, float occlusion) {
-    float3 light = light_from_all_around() * occlusion;
-    float3 radiance = dome_radiance();
+    float3 light = from_every_way.rgb * occlusion;
+    float3 radiance = from_the_domes_images.rgb;
     if (any(radiance > 0.0)) light += radiance * dome_reflection_reaching(prefiltered, way, level, occlusion);
     return light;
 }
 
 float3 domes_scattered(SamplerCube irradiance, float3 n, float occlusion) {
-    float3 light = light_from_all_around() * occlusion;
-    float3 radiance = dome_radiance();
+    float3 light = from_every_way.rgb * occlusion;
+    float3 radiance = from_the_domes_images.rgb;
     if (any(radiance > 0.0)) light += radiance * dome_irradiance_reaching(irradiance, n, occlusion);
     return light;
 }
@@ -492,7 +465,7 @@ _LIGHT_COUNT = "int numActiveLightSources()\n{\n    return min(u_numActiveLightS
 _LIGHT_SAMPLE = re.compile(r"sampleLightSource\(u_lightData\[activeLightIndex\], (\w+)\.positionWorld, lightShader\);")
 
 #: The light one of the scene's lights sends to a point, as MaterialX's light loop reads it, from
-#: what `light_texel(light, texel)` reads of the light's record and in the shadow `shadow_reaching`
+#: what `Records::texel(light, texel)` reads of the light's record and in the shadow `shadow_reaching`
 #: reads. `lightshader` and `M_PI` are MaterialX's; its source makes `material` a macro by here.
 SCENE_LIGHT_SLANG = """// The light the scene's light `index` sends to `position`, whose surface's own normal is
 // `surface_normal`, seen from `eye`, each in its shadow: a distant light along its facing; a
@@ -502,18 +475,18 @@ SCENE_LIGHT_SLANG = """// The light the scene's light `index` sends to `position
 // wholly behind the side of the surface the eye sees, a sphere's whole ball included, which is
 // never read in its shadow; a sphere whose center is under the horizon and whose ball rises above
 // it lights from its top.
-void scene_light(int index, float3 position, float3 surface_normal, float3 eye, out lightshader result)
+void scene_light<Records : LightRecords>(int index, float3 position, float3 surface_normal, float3 eye, out lightshader result)
 {
     result.intensity = float3(0.0, 0.0, 0.0);
     result.direction = float3(0.0, 0.0, 0.0);
     uint light = uint(index);
-    float4 kind_intensity_cone_size = light_texel(light, 0u);
+    float4 kind_intensity_cone_size = Records::texel(light, 0u);
     if (kind_intensity_cone_size.x > 1.5) return;
     float3 n = dot(surface_normal, eye - position) < 0.0 ? -surface_normal : surface_normal;
-    float3 radiance = light_texel(light, 1u).rgb * kind_intensity_cone_size.y;
-    float4 position_and_softness = light_texel(light, 2u);
+    float3 radiance = Records::texel(light, 1u).rgb * kind_intensity_cone_size.y;
+    float4 position_and_softness = Records::texel(light, 2u);
     float3 center = position_and_softness.xyz;
-    float3 facing = light_texel(light, 3u).xyz;
+    float3 facing = Records::texel(light, 3u).xyz;
     float3 l = -facing;
     float3 from = l;
     if (kind_intensity_cone_size.x > 0.5) {
@@ -556,7 +529,9 @@ int numActiveLightSources()
 void light_reaching(int index, float3 position, float3 surface_normal, float3 eye, out lightshader result)
 {
     if (view.light_count > 0u) {
-        scene_light(index, position, surface_normal, eye, result);
+        [branch]
+        if (uint(index) < MOST_LIGHTS_AT_HAND) scene_light<LightsAtHand>(index, position, surface_normal, eye, result);
+        else scene_light<LightsInTheTexture>(index, position, surface_normal, eye, result);
         return;
     }
     float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
@@ -586,28 +561,28 @@ bool shines_from_a_face(float4 kind_intensity_cone_size) {
 }
 
 // The way to the middle of the rect or disk light `light`.
-float3 way_to_the_face(uint light) {
-    return normalize(light_texel(light, 2u).xyz - lit_position);
+float3 way_to_the_face<Records : LightRecords>(uint light) {
+    return normalize(Records::texel(light, 2u).xyz - lit_position);
 }
 
 // The radiance the rect or disk light `light` sends the fragment from every
 // point of its face, in its cone and before its shadow. Whether the face can land on a closure's
 // own normal is the closure's to tell, as a normal map may bend it to a face the flat surface's
 // horizon hides.
-float3 radiance_of_a_face(uint light, float4 kind_intensity_cone_size) {
-    float3 radiance = face_radiance(light);
+float3 radiance_of_a_face<Records : LightRecords>(uint light, float4 kind_intensity_cone_size) {
+    float3 radiance = face_radiance<Records>(light);
     if (kind_intensity_cone_size.z > -1.5) {
-        float fade = max((1.0 - kind_intensity_cone_size.z) * light_texel(light, 2u).w, 1e-4);
+        float fade = max((1.0 - kind_intensity_cone_size.z) * Records::texel(light, 2u).w, 1e-4);
         radiance *= smoothstep(kind_intensity_cone_size.z, kind_intensity_cone_size.z + fade,
-                               dot(-way_to_the_face(light), light_texel(light, 3u).xyz));
+                               dot(-way_to_the_face<Records>(light), Records::texel(light, 3u).xyz));
     }
     return radiance;
 }
 
 // How much of the rect or disk light `light` its shadow leaves.
-float left_by_the_shadow_of_a_face(uint light) {
-    float3 l = way_to_the_face(light);
-    float left = shadow_reaching(light, lit_position, lit_surface_normal, l, light_texel(light, 2u).xyz);
+float left_by_the_shadow_of_a_face<Records : LightRecords>(uint light) {
+    float3 l = way_to_the_face<Records>(light);
+    float left = shadow_reaching(light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);
     return left;
 }
 
@@ -617,22 +592,19 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     for (uint face = 0u; face < AREA_LIGHTS_KEPT; face++) area_lights_left_by_their_shadow[face] = -1.0;
 }
 
-// What every rect and disk light lands on the fragment facing `n`, over pi, where `roughness` is
-// below 0, and what it sends the eye along `v` off a GGX surface of `roughness` that reflects all
-// of it otherwise.
-float3 area_lights_reaching(float3 n, float3 v, float roughness) {
-    float3 reaching = float3(0.0, 0.0, 0.0);
-    uint faces = 0u;
-    float4 to_the_cosine = roughness < 0.0 ? SCATTERED : mirrored_by(roughness, saturate(dot(n, v)));
-    for (uint light = 0u; light < view.light_count; light++) {
-        float4 kind_intensity_cone_size = light_texel(light, 0u);
+// Adds to `reaching` what the rect and disk lights from `first` to `past`, read from `Records`, send
+// a closure as `area_lights_reaching` says, `faces` those counted so far.
+void add_area_lights<Records : LightRecords>(uint first, uint past, float3 n, float3 v, float4 to_the_cosine,
+                                             inout uint faces, inout float3 reaching) {
+    for (uint light = first; light < past; light++) {
+        float4 kind_intensity_cone_size = Records::texel(light, 0u);
         if (!shines_from_a_face(kind_intensity_cone_size)) continue;
         uint kept_at = faces++;
         bool disk = kind_intensity_cone_size.x > 2.5;
-        if (face_cannot_land(light, disk, lit_position, n)) continue;
-        float3 light_sent = radiance_of_a_face(light, kind_intensity_cone_size);
+        if (face_cannot_land<Records>(light, disk, lit_position, n)) continue;
+        float3 light_sent = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
         if (all(light_sent <= 0.0)) continue;
-        light_sent *= light_off(face_seen(light, disk, lit_position, n, v), to_the_cosine);
+        light_sent *= light_off(face_seen<Records>(light, disk, lit_position, n, v), to_the_cosine);
         if (all(light_sent <= WORTH_ITS_SHADOW * reaching)) {
             reaching += light_sent;
             continue;
@@ -640,10 +612,25 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
         bool kept = kept_at < AREA_LIGHTS_KEPT;
         float left = kept ? area_lights_left_by_their_shadow[min(kept_at, AREA_LIGHTS_KEPT - 1u)] : -1.0;
         if (left < 0.0) {
-            left = left_by_the_shadow_of_a_face(light);
+            left = left_by_the_shadow_of_a_face<Records>(light);
             if (kept) area_lights_left_by_their_shadow[kept_at] = left;
         }
         reaching += light_sent * left;
+    }
+}
+
+// What every rect and disk light lands on the fragment facing `n`, over pi, where `roughness` is
+// below 0, and what it sends the eye along `v` off a GGX surface of `roughness` that reflects all
+// of it otherwise. The lights at hand and those in the texture have a loop each, as one loop that
+// might read either is as slow as one that reads the texture alone.
+float3 area_lights_reaching(float3 n, float3 v, float roughness) {
+    float3 reaching = float3(0.0, 0.0, 0.0);
+    uint faces = 0u;
+    float4 to_the_cosine = roughness < 0.0 ? SCATTERED : mirrored_by(roughness, saturate(dot(n, v)));
+    add_area_lights<LightsAtHand>(0u, min(view.light_count, MOST_LIGHTS_AT_HAND), n, v, to_the_cosine, faces, reaching);
+    [branch]
+    if (view.light_count > MOST_LIGHTS_AT_HAND) {
+        add_area_lights<LightsInTheTexture>(MOST_LIGHTS_AT_HAND, view.light_count, n, v, to_the_cosine, faces, reaching);
     }
     return reaching;
 }
@@ -670,7 +657,7 @@ _TEXCOORD_UNDER_A_RELIEF = (
 #: by the shadows a relief casts on itself, and how.
 _LIGHT_IN_ITS_SHADOW = "radiance *= shadow_reaching(light, position, surface_normal, l, center);"
 _SUN_IN_ITS_SHADOW = "towards, dome_lit_point);"
-_FACE_IN_ITS_SHADOW = "float left = shadow_reaching(light, lit_position, lit_surface_normal, l, light_texel(light, 2u).xyz);"
+_FACE_IN_ITS_SHADOW = "float left = shadow_reaching(light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);"
 
 
 @dataclass(frozen=True)
@@ -780,7 +767,7 @@ def _lit_by_the_scene(
         f"{area_lights_reaching}\n"
         f"{bindings.reflections_read}\n"
         f"{_SCENE_REFLECTED_SLANG}\n"
-        f"{LIGHT_TEXEL_SLANG}\n"
+        f"{LIGHT_RECORDS_SLANG}\n"
         f"{DOME_READ_SLANG}\n"
     )
 
