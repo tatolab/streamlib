@@ -571,11 +571,13 @@ void light_reaching(int index, float3 position, float3 surface_normal, float3 ey
 #: so every closure lights from a whole face as it does from the whole sky. It reads
 #: `AREA_LIGHT_FACES_SLANG` and `shadow_reaching`. The entry point calls `area_lights_reach` first.
 AREA_LIGHTS_REACHING_SLANG = """
-// How many rect and disk lights keep what they send the fragment between the closures that read
-// it, reading a shadow being the most of it, below 0 until one does; each past them is read again
-// by every closure.
+// How many rect and disk lights keep how much of them their shadow leaves between the closures that
+// read it, a shadow being the most of what a light costs, below 0 until one does; each past them is
+// read again by every closure.
 static const uint AREA_LIGHTS_KEPT = 8u;
-static float3 area_lights_sent[AREA_LIGHTS_KEPT];
+static float area_lights_left_by_their_shadow[AREA_LIGHTS_KEPT];
+// The share of what has landed so far under which a light is not worth its shadow: it lands whole.
+static const float WORTH_ITS_SHADOW = 0.002;
 static float3 lit_position;
 static float3 lit_surface_normal;
 
@@ -583,29 +585,36 @@ bool shines_from_a_face(float4 kind_intensity_cone_size) {
     return kind_intensity_cone_size.x > 1.5 && kind_intensity_cone_size.x < 3.5;
 }
 
-// The radiance the rect or disk light `light` sends the fragment from every point of its face, in
-// its cone and its shadow. Whether the face can land on a closure's own normal is the closure's to
-// tell, as a normal map may bend it to a face the flat surface's horizon hides.
-float3 radiance_of_a_face(uint light, float4 kind_intensity_cone_size) {
-    uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
+// The way to the middle of the rect or disk light whose record starts at `at`.
+float3 way_to_the_face(uint at) {
+    return normalize(texel_of(records, at + 2).xyz - lit_position);
+}
+
+// The radiance the rect or disk light whose record starts at `at` sends the fragment from every
+// point of its face, in its cone and before its shadow. Whether the face can land on a closure's
+// own normal is the closure's to tell, as a normal map may bend it to a face the flat surface's
+// horizon hides.
+float3 radiance_of_a_face(uint at, float4 kind_intensity_cone_size) {
     float3 radiance = face_radiance(at);
-    float4 position_and_softness = texel_of(records, at + 2);
-    float3 l = normalize(position_and_softness.xyz - lit_position);
     if (kind_intensity_cone_size.z > -1.5) {
-        float fade = max((1.0 - kind_intensity_cone_size.z) * position_and_softness.w, 1e-4);
+        float fade = max((1.0 - kind_intensity_cone_size.z) * texel_of(records, at + 2).w, 1e-4);
         radiance *= smoothstep(kind_intensity_cone_size.z, kind_intensity_cone_size.z + fade,
-                               dot(-l, texel_of(records, at + 3).xyz));
-    }
-    if (any(radiance > 0.0)) {
-        radiance *= shadow_reaching(light, lit_position, lit_surface_normal, l, position_and_softness.xyz);
+                               dot(-way_to_the_face(at), texel_of(records, at + 3).xyz));
     }
     return radiance;
+}
+
+// How much of the rect or disk light `light`, whose record starts at `at`, its shadow leaves.
+float left_by_the_shadow_of_a_face(uint light, uint at) {
+    float3 l = way_to_the_face(at);
+    float left = shadow_reaching(light, lit_position, lit_surface_normal, l, texel_of(records, at + 2).xyz);
+    return left;
 }
 
 void area_lights_reach(float3 position, float3 surface_normal) {
     lit_position = position;
     lit_surface_normal = surface_normal;
-    for (uint face = 0u; face < AREA_LIGHTS_KEPT; face++) area_lights_sent[face] = float3(-1.0, -1.0, -1.0);
+    for (uint face = 0u; face < AREA_LIGHTS_KEPT; face++) area_lights_left_by_their_shadow[face] = -1.0;
 }
 
 // What every rect and disk light lands on the fragment facing `n`, over pi, where `roughness` is
@@ -622,15 +631,20 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
         uint kept_at = faces++;
         bool disk = kind_intensity_cone_size.x > 2.5;
         if (face_cannot_land(at, disk, lit_position, n)) continue;
-        bool kept = kept_at < AREA_LIGHTS_KEPT;
-        float3 radiance = kept ? area_lights_sent[min(kept_at, AREA_LIGHTS_KEPT - 1u)] : float3(-1.0, -1.0, -1.0);
-        if (radiance.x < 0.0) {
-            radiance = radiance_of_a_face(light, kind_intensity_cone_size);
-            if (kept) area_lights_sent[kept_at] = radiance;
+        float3 light_sent = radiance_of_a_face(at, kind_intensity_cone_size);
+        if (all(light_sent <= 0.0)) continue;
+        light_sent *= light_off(face_seen(at, disk, lit_position, n, v), to_the_cosine);
+        if (all(light_sent <= WORTH_ITS_SHADOW * reaching)) {
+            reaching += light_sent;
+            continue;
         }
-        if (all(radiance <= 0.0)) continue;
-        FaceSeen face = face_seen(at, disk, lit_position, n, v);
-        reaching += radiance * light_off(face, to_the_cosine);
+        bool kept = kept_at < AREA_LIGHTS_KEPT;
+        float left = kept ? area_lights_left_by_their_shadow[min(kept_at, AREA_LIGHTS_KEPT - 1u)] : -1.0;
+        if (left < 0.0) {
+            left = left_by_the_shadow_of_a_face(light, at);
+            if (kept) area_lights_left_by_their_shadow[kept_at] = left;
+        }
+        reaching += light_sent * left;
     }
     return reaching;
 }
@@ -663,7 +677,7 @@ _TEXCOORD_UNDER_A_RELIEF = (
 #: by the shadows a relief casts on itself, and how.
 _LIGHT_IN_ITS_SHADOW = "radiance *= shadow_reaching(light, position, surface_normal, l, center);"
 _SUN_IN_ITS_SHADOW = "towards, dome_lit_point);"
-_FACE_IN_ITS_SHADOW = "radiance *= shadow_reaching(light, lit_position, lit_surface_normal, l, position_and_softness.xyz);"
+_FACE_IN_ITS_SHADOW = "float left = shadow_reaching(light, lit_position, lit_surface_normal, l, texel_of(records, at + 2).xyz);"
 
 
 @dataclass(frozen=True)
@@ -742,7 +756,7 @@ def _lit_by_the_scene(
     if RELIEF_HEIGHTS in shader.textures:
         source = _followed_by(source, _LIGHT_IN_ITS_SHADOW, " radiance *= relief_shadow(l);")
         dome_suns_read = _followed_by(dome_suns_read, _SUN_IN_ITS_SHADOW, " dome_suns_lit[sun] *= relief_shadow(towards);")
-        area_lights_reaching = _followed_by(area_lights_reaching, _FACE_IN_ITS_SHADOW, " radiance *= relief_shadow(l);")
+        area_lights_reaching = _followed_by(area_lights_reaching, _FACE_IN_ITS_SHADOW, " left *= relief_shadow(l);")
     source = _LIGHT_SAMPLE.sub(
         r"light_reaching(activeLightIndex, \1.positionWorld, normalize(\1.normalWorld), u_viewPosition, lightShader);\n"
         "            if (all(lightShader.intensity <= 0.0)) continue;",
