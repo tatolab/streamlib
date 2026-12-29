@@ -68,7 +68,7 @@ SCENES = {
     "under the flat surface's horizon alone": [UNDER_THE_FLAT_HORIZON],
     "in a cone's soft edge": [IN_A_CONE],
     "under the floor or facing away, beside a sphere": [UNDER_THE_FLOOR, A_SPHERE, FACING_AWAY],
-    "more than are kept between closures": [A_SPHERE, *[OVERHEAD, DISK, RISING] * 4],
+    "more than are kept between closures": [A_SPHERE, *[OVERHEAD, DISK, RISING] * 6],
 }
 DARK = ("under the floor or facing away, beside a sphere",)
 

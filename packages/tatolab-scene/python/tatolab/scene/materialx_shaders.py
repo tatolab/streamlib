@@ -573,8 +573,8 @@ void light_reaching(int index, float3 position, float3 surface_normal, float3 ey
 AREA_LIGHTS_REACHING_SLANG = """
 // How many rect and disk lights keep what they send the fragment between the closures that read
 // it, reading a shadow being the most of it, below 0 until one does; each past them is read again
-// by every closure.
-static const uint AREA_LIGHTS_KEPT = 8u;
+// by every closure. Room for a set lit by a dozen strips and panels.
+static const uint AREA_LIGHTS_KEPT = 16u;
 static float3 area_lights_sent[AREA_LIGHTS_KEPT];
 static float3 lit_position;
 static float3 lit_surface_normal;
