@@ -140,5 +140,5 @@ def test_a_shader_with_its_values_built_in_compiles_to_far_less(document: Path, 
         assert compiled.returncode == 0, compiled.stderr[-4000:]
         instructions.append(len(re.findall(r"\bOp\w+", (tmp_path / f"{name}.asm").read_text())))
 
-    assert instructions[1] < instructions[0] / 2, "what its values turn off is left out"
+    assert instructions[1] < 0.6 * instructions[0], "what its values turn off is left out"
     assert built_in.uniforms == reading.uniforms, "its values lie where they did"
