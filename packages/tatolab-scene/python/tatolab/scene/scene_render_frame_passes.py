@@ -682,12 +682,15 @@ class PassTargets:
 class ProgramTargets:
     """The textures a picture's passes draw into that the frame program holds, all of its extent
     shifted right by `shift`, each under its name in `kinds` with its format and usage, held by
-    the program under that name prefixed with `prefix`."""
+    the program under that name prefixed with `prefix`; those `of_the_picture` names, of the
+    picture's extent."""
 
-    def __init__(self, kinds: "dict[str, tuple[str, list[str]]]", prefix: str = "", shift: int = 0) -> None:
+    def __init__(
+        self, kinds: "dict[str, tuple[str, list[str]]]", prefix: str = "", shift: int = 0, of_the_picture: Sequence[str] = ()
+    ) -> None:
         self.kinds = kinds
         self.held = {
-            name: ProgramTexture(f"{prefix}{name}", texture_format, tuple(usage), shift)
+            name: ProgramTexture(f"{prefix}{name}", texture_format, tuple(usage), shift, of_the_picture=name in of_the_picture)
             for name, (texture_format, usage) in kinds.items()
         }
 

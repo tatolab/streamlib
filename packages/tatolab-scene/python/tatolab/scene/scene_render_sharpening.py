@@ -126,7 +126,7 @@ class Sharpening:
             push_constant_size=struct.calcsize(SHARPENING_PUSH_CONSTANT_FORMAT),
             label="scene-render-sharpening",
         )
-        self.light = ProgramTexture("sharpened light", HDR_COLOR_FORMAT, tuple(DRAWN_AND_READ_USAGE))
+        self.light = ProgramTexture("sharpened light", HDR_COLOR_FORMAT, tuple(DRAWN_AND_READ_USAGE), of_the_picture=True)
 
     def of(self, light: Any, video: Any, exposure: float) -> FramePass:
         """The pass drawing `light`, scaled by `exposure` when it is seen, sharpened into
@@ -137,7 +137,7 @@ class Sharpening:
             {
                 "bindings": {SHARPENED_LIGHT_BINDING: light, SHARPENED_VIDEO_BINDING: video},
                 "color_targets": [self.light],
-                "extent": ExtentOf(),
+                "extent": ExtentOf(of_the_picture=True),
                 "vertex_count": 3,
                 "push_constants": PerFrame(
                     struct.pack(

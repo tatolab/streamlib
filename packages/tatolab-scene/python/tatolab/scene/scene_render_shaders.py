@@ -57,6 +57,9 @@ FLAG_WHAT_IS_LAID_OVER = 8
 FLAG_WHAT_IS_BEHIND_THE_GLASS = 16
 #: `flags`: how many face points are bound in `face_points`, in the bits from this one up.
 FACE_POINT_COUNT_SHIFT = 8
+#: `flags`: how much smaller than the picture the scene is drawn, each way, in 256ths, in the bits
+#: from this one up: 0 where it is drawn at the picture's size.
+DRAWN_SMALLER_SHIFT = 24
 #: The most face points the vertex stage takes: each corner of a face's grid reads every point,
 #: so a cloud of points wired in by mistake would stall the GPU. Face landmarks hands on 478.
 MOST_FACE_POINTS = 1024
@@ -114,12 +117,24 @@ THE_TEXTURES_LAYOUT
 static const uint FLAG_ORTHOGRAPHIC = 1u;
 static const uint FLAG_Z_UP = 2u;
 static const uint FLAG_WHAT_IS_BEHIND_THE_GLASS = 16u;
+static const uint DRAWN_SMALLER_SHIFT = 24u;
 static const float PI = 3.14159265358979;
 
 // How the texture coordinates change from one pixel to the next across and down: `ddx` then
 // `ddy`, taken at the top of each fragment stage, where every pixel of a quad runs, so a
 // material's texture read picks its mip level from them wherever it is read.
 static float4 st_slopes;
+
+// The share of the picture's size the scene is drawn at, each way.
+float drawn_share() {
+    return 1.0 - float(view.flags >> DRAWN_SMALLER_SHIFT) / 256.0;
+}
+
+// The slopes of texture coordinates that change by `across` and `down` from one pixel drawn to the
+// next: from one of the picture's to the next, as sharp as the picture rebuilt from them.
+float4 slopes_of(float2 across, float2 down) {
+    return float4(across, down) * drawn_share();
+}
 
 // The mask value below which a camera card, its shadow or a background is cut away. The depth,
 // pick and shadow passes cut at the mask's middle; the color pass cuts lower and fades the
@@ -373,7 +388,7 @@ float3 face_point(uint index) {
 // points, nor off the face.
 float3 face_corner(float2 place_in_the_box, float2 middle_of_its_cell, float3 projection,
                    out bool drawn) {
-    uint count = view.flags >> FACE_POINT_COUNT_SHIFT;
+    uint count = (view.flags >> FACE_POINT_COUNT_SHIFT) & 0xFFFFu;
     drawn = false;
     if (count < 3u) return float3(0.0, 0.0, 0.0);
     // Down the video as far as across, at any depth.
@@ -694,7 +709,7 @@ bool of_an_opaque_surface(VertexToFragment fragment) {
 }
 
 Drawn main(VertexToFragment fragment) {
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
     card_mask_cut = CARD_EDGE_FROM;
     discard_what_is_not_drawn(fragment);
     // Black at its depth, which the pass shading it draws over.
@@ -765,7 +780,7 @@ struct DepthAndNormal {
 };
 
 DepthAndNormal main(VertexToFragment fragment) {
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
     discard_what_is_not_drawn(fragment);
     // A card's shadow is how light falls, a background is behind everything, and an occluder
     // is not seen: none is something drawn at a depth.
@@ -793,7 +808,7 @@ SCENE_RENDER_PICK_FRAGMENT_SLANG = _SHARED_SLANG + """
 // one, and 0 where none is; then which copy of an instanced object it is of, plus one, and 0
 // for a mesh drawn once.
 float4 main(VertexToFragment fragment) : SV_Target0 {
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
     discard_what_is_not_drawn(fragment);
     if (!stands_in_the_scene(fragment)) discard;
     return float4(fragment.mesh, fragment.copy, 0.0, 0.0);

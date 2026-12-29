@@ -26,7 +26,7 @@ SOLID_FROM = 0.9
 _SOLID_PARTS_SLANG = f"""{SCENE_RENDER_SHARED_SLANG}
 // Nothing of it shows: the blend keeps the light drawn, and its depth hides what is behind it.
 float4 main(VertexToFragment fragment) : SV_Target0 {{
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
     discard_what_is_not_drawn(fragment);
     if (fragment.card != 0 || fragment.material < 0) discard;
     // One opacity over a whole surface is glass's, or a film's, which hides nothing.

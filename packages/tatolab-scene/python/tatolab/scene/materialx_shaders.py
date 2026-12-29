@@ -30,7 +30,9 @@ PIXEL_UNIFORM_BUFFER = "pixelCB"
 _LIGHT_LOOP_SOURCES = 1
 
 #: How an image is read at a fragment, among those helpers.
-IMAGE_READ = "float4 texture(Sampler2D tex, float2 uv) { return tex.Sample(uv); }"
+IMAGE_READ = """// How many mip levels coarser than its footprint an image is read, below 0 finer.
+static float image_level_bias = 0.0;
+float4 texture(Sampler2D tex, float2 uv) { return tex.SampleBias(uv, image_level_bias); }"""
 
 #: The texture a relief reads its heights from, by the name its shader binds it under, which a
 #: shader with one holds: `materialx_relief`.
@@ -845,7 +847,8 @@ def scene_render_fragment(
         entry,
         "float4 main(VertexToFragment fragment) : SV_Target\n{\n"
         # What a cut-out's opacity image is read with.
-        + "    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));\n"
+        + "    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));\n"
+        + "    image_level_bias = log2(drawn_share());\n"
         + "    discard_what_is_not_drawn(fragment);\n"
         + light_reaches
         + entry_lines

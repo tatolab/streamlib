@@ -242,10 +242,16 @@ Smaller main(float4 position : SV_Position) {{
     smaller.normal_and_roughness = {BOUNCE_NORMALS_BINDING}.Load(int3(first, 0));
     float4 sum = float4(0.0, 0.0, 0.0, 0.0);
     int2 last = int2(picture_size) - 1;
+    // The light kept is larger where the scene is drawn smaller than the picture.
+    uint width, height;
+    {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING}.GetDimensions(width, height);
+    bool as_large_as_the_picture = int(width) == int(picture_size.x) && int(height) == int(picture_size.y);
     for (int y = 0; y < pixels_each_way(); y++) {{
         for (int x = 0; x < pixels_each_way(); x++) {{
             int2 at = min(first + int2(x, y), last);
-            float4 shown = max({BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING}.Load(int3(at, 0)), 0.0);
+            float4 shown = max(as_large_as_the_picture
+                ? {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING}.Load(int3(at, 0))
+                : {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING}.SampleLevel((float2(at) + 0.5) / picture_size, 0.0), 0.0);
             float most = brightest_sent({BOUNCE_NORMALS_BINDING}.Load(int3(at, 0)).w);
             float brightest = max(shown.r, max(shown.g, shown.b));
             shown.rgb *= min(1.0, most * shown.a / max(brightest, 1e-6));

@@ -180,9 +180,11 @@ class FrameParts:
 
 @dataclass
 class FrameInputs:
-    """What one frame of the stage camera is laid out from."""
+    """What one frame of the stage camera is laid out from: `extent`, the size its scene is drawn
+    at, and `picture_extent`, that of the pictures it hands on."""
 
     extent: "tuple[int, int]"
+    picture_extent: "tuple[int, int]"
     view: Any
     textures: Any
     draw_arguments: "dict[str, Any]"
@@ -293,7 +295,10 @@ def lay_out_the_frame(
 ) -> "tuple[FramePlan, set[str]]":
     """The plan of `frame` drawn with the parts `drawn_with`, and the parts it draws."""
     targets, extent, view = parts.targets, frame.extent, frame.view
-    whole = ExtentOf()
+    whole, whole_picture = ExtentOf(), ExtentOf(of_the_picture=True)
+    # `None` where the scene is drawn as large as the picture, and nothing is enlarged.
+    rebuilt_at = None if frame.picture_extent == extent else frame.picture_extent
+    motion = parts.motion.whole_picture if rebuilt_at is None else parts.motion.drawn_smaller
     finish, reflections = parts.finish, parts.reflections
     occluded = AmbientOcclusion.PART in drawn_with
     occlusion_passes = parts.occlusion.passes(targets, extent, view, frame.occlusion_radius) if occluded else []
@@ -301,7 +306,7 @@ def lay_out_the_frame(
     # anti-aliasing's jitter.
     if PictureFinish.ANTI_ALIASING in drawn_with:
         anti_aliasing_passes, finished_light = finish.anti_aliasing_passes(
-            targets, extent, view, frame.exposure, parts.motion.whole_picture, parts.motion.view_before is not None
+            targets, extent, view, frame.exposure, motion, parts.motion.view_before is not None, rebuilt_at
         )
     else:
         finish.not_anti_aliased_this_frame()
@@ -336,11 +341,12 @@ def lay_out_the_frame(
         held.data = push_constants(
             frame.textures, finish.color_view(view, extent), frame.card_slots, frame.face_point_count,
             bool(part), jitter_phase=finish.jitter_phase,
+            drawn_share=finish.drawn_share,
         )
     wrapped = LightWrap.PART in drawn_with
     wrap_passes, around = parts.wrap.passes(finished_light) if wrapped else ([], None)
     card_pass = parts.cards_through_the_view.pass_for(
-        gpu, frame.display, frame.shown_through_view, parts.render, targets[CARD_LIGHT], whole
+        gpu, frame.display, frame.shown_through_view, parts.render, targets[CARD_LIGHT], whole_picture
     )
     if card_pass is not None and isinstance(card_pass.arguments.get("push_constants"), bytes):
         card_pass = FramePass(
@@ -365,7 +371,7 @@ def lay_out_the_frame(
     tone_mapped = tone_map_pass(
         kernels.tone_map,
         parts.render,
-        whole,
+        whole_picture,
         frame.exposure,
         (
             finished_light,
@@ -379,7 +385,8 @@ def lay_out_the_frame(
     depths = [(targets[NEARNESS], constants)]
     if surfaces.some_glass_hides_its_depth:
         behind = push_constants(
-            frame.textures, view, frame.card_slots, frame.face_point_count, what_is_behind_the_glass=True
+            frame.textures, view, frame.card_slots, frame.face_point_count, what_is_behind_the_glass=True,
+            drawn_share=finish.drawn_share,
         )
         depths.insert(0, (targets[NEARNESS_BEHIND_THE_GLASS], PerFrame(behind)))
     # Each pass drawing the scene draws each instanced object's copies after it.
@@ -406,7 +413,12 @@ def lay_out_the_frame(
                 )
             )
         ),
-        parts.motion.whole_picture_pass(targets),
+        parts.motion.whole_picture_pass(targets, motion),
+        *(
+            [finish.enlarging_pass(targets[NEARNESS], motion, parts.motion.whole_picture, rebuilt_at)]
+            if rebuilt_at is not None
+            else []
+        ),
         *occlusion_passes,
         *reflection_passes,
         *bounce_passes,
@@ -431,7 +443,7 @@ def lay_out_the_frame(
         # The labels last, over the pictures as they are handed on; seen through glass that hides
         # the depth of what is behind it.
         *parts.labels.passes(
-            gpu, view, extent, whole,
+            gpu, view, frame.picture_extent, whole_picture,
             targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS],
             parts.render, parts.scene_linear, parts.video_mask,
         ),
@@ -447,8 +459,9 @@ def lay_out_the_frame(
         # The cards' newest frames, landed ahead of the passes that read them.
         copies_before=frame.card_landing.copies,
         # Copied out: the next frame's reflections and bounce read the light, and other processes the depth.
-        copies_after=[*light_kept, FrameCopy(targets[NEARNESS], parts.depth, COPY_OUT)],
+        copies_after=[*light_kept, FrameCopy(targets[NEARNESS] if rebuilt_at is None else finish.enlarged_nearness, parts.depth, COPY_OUT)],
         extent=extent,
+        picture_extent=rebuilt_at,
         enabled={
             Shadows.FLAG: parts.shadows.stale,
             Shadows.COPIES_FLAG: parts.shadows.the_copies_must_be_drawn,

@@ -37,9 +37,10 @@ from .materialx_shaders import (
 )
 
 #: The read of an image at the footprint the flat surface has, in place of `IMAGE_READ`.
-_IMAGE_READ_UNDER_A_RELIEF = """static float2x2 image_footprint = float2x2(1.0, 0.0, 0.0, 1.0);
+_IMAGE_READ_UNDER_A_RELIEF = """static float image_level_bias = 0.0;
+static float2x2 image_footprint = float2x2(1.0, 0.0, 0.0, 1.0);
 float4 texture(Sampler2D tex, float2 uv) {
-    float2x2 slopes = mul(image_footprint, float2x2(ddx(uv), ddy(uv)));
+    float2x2 slopes = mul(image_footprint, float2x2(ddx(uv), ddy(uv))) * exp2(image_level_bias);
     return tex.SampleGrad(uv, slopes[0], slopes[1]);
 }"""
 
@@ -386,7 +387,7 @@ float2 relief_reaching(float2 coordinates, float3 world, float3 surface_normal, 
     {RELIEF_HEIGHTS}.GetDimensions(width, height);
     float2 texels = float2(width, height) * relief_tiling / relief_image_size * relief_tile_size;
     float2 across = slopes.xy * texels, down = slopes.zw * texels;
-    relief_level = 0.5 * log2(max(max(dot(across, across), dot(down, down)), 1e-12));
+    relief_level = 0.5 * log2(max(max(dot(across, across), dot(down, down)), 1e-12)) + image_level_bias;
     relief_surface_normal = surface_normal;
     relief_world_across = ddx(world);
     relief_world_down = ddy(world);

@@ -54,13 +54,15 @@ _MADE = count()
 @dataclass(frozen=True, eq=False)
 class ProgramTexture:
     """A texture the program holds under `name`, of `texture_format` and `usage`, at the program's
-    extent shifted right by `shift`: one texture, or a temporal history's two where `history`."""
+    extent shifted right by `shift`: one texture, or a temporal history's two where `history`.
+    `of_the_picture`, it is of the picture's extent instead, which a plan may hold larger."""
 
     name: str
     texture_format: str
     usage: "tuple[str, ...]"
     shift: int = 0
     history: bool = False
+    of_the_picture: bool = False
     made: int = field(default_factory=lambda: next(_MADE))
 
     @property
@@ -89,7 +91,7 @@ class HistoryView:
 
 @dataclass(frozen=True, eq=False)
 class ProgramExport:
-    """The texture the program exports through `ring`, of the program's extent."""
+    """The texture the program exports through `ring`, of the picture's extent."""
 
     ring: Any
 
@@ -159,9 +161,11 @@ class Counts:
 
 @dataclass(frozen=True)
 class ExtentOf:
-    """A render area of the program's extent shifted right by `shift`."""
+    """A render area of the program's extent shifted right by `shift`, or `of_the_picture`, of the
+    picture's."""
 
     shift: int = 0
+    of_the_picture: bool = False
 
 
 @dataclass(frozen=True)
@@ -178,7 +182,7 @@ class FrameCopy:
 @dataclass
 class FramePlan:
     """One frame laid out: the copies ahead of the passes, the passes, the copies after them, the
-    program's extent, each enable flag's state, the frame each import reads, by its surface id
+    program's extent, and the picture's where it is another, each enable flag's state, the frame each import reads, by its surface id
     or the GPU attribute of a Tensor read, and which part of the frame owns each texture the program holds by its name, for a refusal of
     that texture. An import the frame names no frame for imports nothing, and no pass the frame
     runs may read it."""
@@ -187,6 +191,7 @@ class FramePlan:
     copies_before: "list[FrameCopy]" = field(default_factory=list)
     copies_after: "list[FrameCopy]" = field(default_factory=list)
     extent: "tuple[int, int]" = (1, 1)
+    picture_extent: "tuple[int, int] | None" = None
     enabled: "dict[str, bool]" = field(default_factory=dict)
     imported: "dict[ProgramImport, Any]" = field(default_factory=dict)
     owners: "dict[str, str]" = field(default_factory=dict)
@@ -408,7 +413,7 @@ def _walked(value: Any, marked: _Marked, mark: "Callable[[Any], Any] | None") ->
             return (_Same(texture), value.view) if isinstance(value, HistoryView) else _Same(texture)
         return mark(value)
     if isinstance(value, ExtentOf):
-        return ("extent of", value.shift) if mark is None else mark(value)
+        return ("extent of", value.shift, value.of_the_picture) if mark is None else mark(value)
     if isinstance(value, dict):
         return {name: _walked(each, marked, mark) for name, each in value.items()} if mark else tuple(
             (name, _walked(each, marked, mark)) for name, each in value.items()
@@ -575,7 +580,8 @@ def structure_of(plan: FramePlan, lists: "ListsWalked | None" = None) -> "tuple[
         bytes_needed=bytes_needed,
         bytes_laid_out=bytes_needed - sum(_aligned(len(each.data)) for each in as_they_are),
     )
-    structure = []
+    # A picture's extent of its own is declared, not set each frame: another declares the program again.
+    structure: "list[Any]" = [] if plan.picture_extent is None else [("picture", plan.picture_extent)]
     for kind, entry in _entries(plan):
         if kind == "copy":
             structure.append(
@@ -732,7 +738,17 @@ class SceneFrameProgram:
                     )
                     imports.append((texture, held[id(texture)]))
                 elif isinstance(texture, ProgramExport):
-                    held[id(texture)] = declaration.export_of_the_extent(texture.ring)
+                    held[id(texture)] = (
+                        declaration.export_of_the_extent(texture.ring)
+                        if plan.picture_extent is None
+                        else declaration.export(texture.ring, *plan.picture_extent)
+                    )
+                elif texture.of_the_picture and plan.picture_extent is not None:
+                    make = declaration.temporal_history if texture.history else declaration.transient
+                    held[id(texture)] = make(
+                        texture.name, *_shifted(plan.picture_extent, texture.shift), texture.texture_format,
+                        list(texture.usage),
+                    )
                 elif texture.history:
                     held[id(texture)] = declaration.temporal_history_of_the_extent(
                         texture.name, texture.texture_format, list(texture.usage), shift=texture.shift
@@ -763,6 +779,8 @@ class SceneFrameProgram:
                     made = declaration.per_frame_draw_counts(f"counts {len(counts)}")
                     counts.append(made)
                     return made
+                if isinstance(value, ExtentOf) and value.of_the_picture and plan.picture_extent is not None:
+                    return _shifted(plan.picture_extent, value.shift)
                 if isinstance(value, ExtentOf):
                     return declaration.of_the_extent(value.shift)
                 if isinstance(value, HistoryView):
@@ -824,6 +842,11 @@ class SceneFrameProgram:
             named = plan.imported.get(imported)
             if named is not None:
                 frame.import_frame(declared_import, named)
+
+
+def _shifted(extent: "tuple[int, int]", shift: int) -> "tuple[int, int]":
+    """`extent`, each side shifted right by `shift` and at least one pixel, as the program shifts its own."""
+    return max(extent[0] >> shift, 1), max(extent[1] >> shift, 1)
 
 
 def draw_counts_of(counts: Counts) -> "dict[str, int]":

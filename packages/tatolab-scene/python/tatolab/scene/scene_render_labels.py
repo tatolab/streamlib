@@ -222,7 +222,11 @@ THE_ENTRY_POINT
 _HIDDEN_BY_THE_NEARNESS = f"""
 [[vk::binding(1, 0)]] Sampler2D {SCENE_NEARNESS_BINDING};
 bool scene_stands_before(Seen seen) {{
-    return {SCENE_NEARNESS_BINDING}.Load(int3(int2(seen.position.xy), 0)).r > seen.nearness;
+    // The scene may be drawn smaller than the picture the label is laid over.
+    uint width, height;
+    {SCENE_NEARNESS_BINDING}.GetDimensions(width, height);
+    int2 at = int2(seen.position.xy / view.picture * float2(float(width), float(height)));
+    return {SCENE_NEARNESS_BINDING}.Load(int3(at, 0)).r > seen.nearness;
 }}
 """
 #: The editor view's hides it by its depth attachment.
