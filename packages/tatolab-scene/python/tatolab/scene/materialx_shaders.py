@@ -614,6 +614,7 @@ void area_lights_reach(float3 position, float3 surface_normal) {
 float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     float3 reaching = float3(0.0, 0.0, 0.0);
     uint faces = 0u;
+    float4 to_the_cosine = roughness < 0.0 ? SCATTERED : mirrored_by(roughness, saturate(dot(n, v)));
     for (uint light = 0u; light < view.light_count; light++) {
         uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
         float4 kind_intensity_cone_size = texel_of(records, at);
@@ -629,7 +630,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
         }
         if (all(radiance <= 0.0)) continue;
         FaceSeen face = face_seen(at, disk, lit_position, n, v);
-        reaching += radiance * (roughness < 0.0 ? landed_from(face) : mirrored_from(face, roughness));
+        reaching += radiance * light_off(face, to_the_cosine);
     }
     return reaching;
 }

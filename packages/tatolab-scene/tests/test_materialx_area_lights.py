@@ -49,7 +49,7 @@ IN_A_CONE = a_light(2.0, (0.6, 1.0, 0.0), DOWN, (0.1, 0.0, 0.0), (0.0, 0.0, -0.1
 UNDER_THE_FLOOR = a_light(2.0, (0.0, -1.0, 0.0), (0.0, 1.0, 0.0), (0.5, 0.0, 0.0), (0.0, 0.0, 0.5))
 FACING_AWAY = a_light(2.0, (0.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.5, 0.0, 0.0), (0.0, 0.0, 0.5))
 # Wholly under the flat floor's horizon, and over that of the normal a normal map bends towards it.
-UNDER_THE_FLAT_HORIZON = a_light(2.0, (2.0, -0.1, 0.0), (-1.0, 0.0, 0.0), (0.0, 0.0, 0.5), (0.0, 0.05, 0.0))
+UNDER_THE_FLAT_HORIZON = a_light(2.0, (2.0, -0.1, 0.0), (-1.0, 0.0, 0.0), (0.0, 0.0, -0.5), (0.0, 0.05, 0.0))
 # Standing on the surface of the material whose glow the live picture is, three times as bright as the
 # surface's own, on one no picture is wired to, and sending from the first what the picture does.
 LIVE_MATERIAL = 1501.0
@@ -95,7 +95,7 @@ THE_REACHING
 // What a surface scattering `diffuse` and reflecting `mirrored` sends the eye of one face's light.
 float3 reflected(uint at, bool disk, float3 p, float3 n, float3 v, float3 radiance, float3 diffuse, float3 mirrored) {
     FaceSeen face = face_seen(at, disk, p, n, v);
-    return radiance * (diffuse * landed_from(face) + mirrored * mirrored_from(face, 0.4));
+    return radiance * (diffuse * light_off(face, SCATTERED) + mirrored * light_off(face, mirrored_by(0.4, saturate(dot(n, v)))));
 }
 RWStructuredBuffer<float4> results;
 [numthreads(1, 1, 1)]
@@ -196,3 +196,61 @@ def test_a_light_on_a_live_screen_sends_the_picture_and_one_on_a_still_screen_it
     assert live == pytest.approx(lit_by([SENDING_THE_PICTURE], tmp_path)[0], rel=1e-5)
     still, _ = lit_by([ON_A_STILL_SCREEN], tmp_path)
     assert still == pytest.approx(lit_by([OVERHEAD], tmp_path)[0], rel=1e-5)
+
+
+def _dot(a, b) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _cross(a, b) -> "tuple[float, float, float]":
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _normalized(a) -> "tuple[float, ...]":
+    return tuple(x / math.sqrt(_dot(a, a)) for x in a)
+
+
+def added_up_over_its_face(light: "list[tuple[float, ...]]") -> "list[float]":
+    """What the harness's surface sends the eye of `light`, a rect wholly over its horizon, added up
+    over a grid of its face's points."""
+    n = _normalized((0.1, 1.0, 0.05))
+    v = _normalized((0.0, 1.0, 3.0))
+    t1 = _normalized([x - y * _dot(v, n) for x, y in zip(v, n)])
+    frame = (t1, _cross(n, t1), n)
+    center, across, up = ([_dot(light[texel][:3], axis) for axis in frame] for texel in (2, 4, 5))
+    sent = []
+    # A scattering surface's matrix, and the harness's constant for the fitted table's.
+    for x_x, x_z, z_x, z_z in ((1.0, 0.0, 0.0, 1.0), (1.3, 0.2, -0.15, 0.9)):
+        c, a, u = ((x_x * d[0] + x_z * d[2], d[1], z_x * d[0] + z_z * d[2]) for d in (center, across, up))
+        steps = 200
+        total = 0.0
+        for i in range(steps):
+            for j in range(4):
+                x, y = (2 * i + 1) / steps - 1.0, (2 * j + 1) / 4 - 1.0
+                point = [c[axis] + x * a[axis] + y * u[axis] for axis in range(3)]
+                total += max(point[2], 0.0) / _dot(point, point) ** 2
+        sent.append(abs(_dot(_cross(a, u), c)) * 4.0 / (steps * 4) * total / math.pi)
+    radiance = [light[0][1] * color * 0.5 for color in light[1][:3]]
+    return [r * (d * sent[0] + m * sent[1]) for r, d, m in zip(radiance, (0.4, 0.5, 0.6), (0.13, 0.12, 0.11))]
+
+
+@pytest.mark.parametrize(
+    "light",
+    [
+        # Small for how far they are, and just past being so.
+        a_light(2.0, (0.5, 3.0, 0.4), DOWN, (0.5, 0.0, 0.0), (0.0, 0.0, -0.5)),
+        a_light(2.0, (0.5, 1.5, 0.4), DOWN, (0.5, 0.0, 0.0), (0.0, 0.0, -0.01)),
+        # A light strip as the virtual set's risers have: seen from far, from as near as its points
+        # are summed, and from nearer.
+        a_light(2.0, (0.3, 2.5, 0.2), DOWN, (0.551, 0.0, 0.0), (0.0, 0.0, -0.0125)),
+        a_light(2.0, (0.3, 0.75, 0.2), DOWN, (0.551, 0.0, 0.0), (0.0, 0.0, -0.0125)),
+        a_light(2.0, (0.3, 0.45, 0.2), DOWN, (0.551, 0.0, 0.0), (0.0, 0.0, -0.0125)),
+        # Upright beside the surface.
+        a_light(2.0, (0.0, 2.0, -2.5), (0.0, 0.0, 1.0), (-0.015, 0.0, 0.0), (0.0, 1.5, 0.0)),
+    ],
+    ids=["small", "strip, end on", "strip, far", "strip, near", "strip, nearer", "strip, upright"],
+)
+def test_a_small_or_thin_face_lights_with_what_its_whole_face_sends(light: "list[tuple[float, ...]]", tmp_path: Path) -> None:
+    lit, _ = lit_by([light], tmp_path)
+    # The outline's own fit at the horizon is over 1% off where the table takes a face near it.
+    assert lit == pytest.approx(added_up_over_its_face(light), rel=0.02)
