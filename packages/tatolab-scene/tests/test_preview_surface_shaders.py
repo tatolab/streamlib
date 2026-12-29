@@ -108,6 +108,7 @@ float3 domes_reflected(WhiteCube dome, float3 way, float level, float occlusion)
 }
 static float sky_visible;
 static float4 scene_reflection;
+static const float3 scene_glow_shine = float3(0.0, 0.0, 0.0);
 THE_FUNCTIONS
 float3 reflected(float NdotV, float avgAlpha) {
     FresnelData fd;
