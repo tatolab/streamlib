@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER
+from .scene_render_area_lights import AreaLightTable
 from .scene_render_card_images import CardLanding
 from .scene_render_finish import PictureFinish
 from .scene_render_frame_passes import (
@@ -115,6 +116,7 @@ class FrameParts:
     shadows: Shadows
     copies_shadows: CopiesShadows
     card_shadows: Any
+    area_lights: AreaLightTable
     motion: SceneMotion
     occlusion: AmbientOcclusion
     reflections: SceneReflections
@@ -205,6 +207,8 @@ class FrameInputs:
     face_points_imported: "dict[Any, Any]"
     # What a draw of the whole scene takes to draw what the view may see alone.
     in_view: "dict[str, Any]"
+    # Each live picture that is a surface's glow, and the number of its material, for the light standing on it.
+    glowing_pictures: "list[tuple[Any, int]]"
 
 
 #: How soon after a pass's values changed they change again for a wire to be what changes them, and
@@ -394,6 +398,7 @@ def lay_out_the_frame(
         *parts.shadows.pass_while_stale(scene_draw_arguments, constants),
         *parts.copies_shadows.passes(copies, parts.shadows, scene_draw_arguments, constants),
         *parts.card_shadows.passes(scene_draw_arguments, constants),
+        *parts.area_lights.passes(frame.glowing_pictures),
         *(
             drawn
             for nearness, drawn_with_constants in depths

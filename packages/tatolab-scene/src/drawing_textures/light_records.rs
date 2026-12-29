@@ -3,6 +3,7 @@
 
 //! The texels each light takes in the records texture.
 
+use super::glow_a_light_stands_on::glows_the_lights_stand_on;
 use super::{LaidOutEnvironment, Texel, flag};
 use crate::scene_drawing::lights_and_camera::scale_of;
 use crate::scene_drawing::{DrawnLight, DrawnLightKind, SceneDrawing};
@@ -10,7 +11,8 @@ use crate::scene_drawing::{DrawnLight, DrawnLightKind, SceneDrawing};
 /// How many texels a light takes in the records texture: its kind and size, its color and
 /// whether it is lit from the environment's image, where it is and its cone's softness, which way
 /// it faces and how soft its shadow's edges are, the two half sides of a rect or disk light's face with whether its image is sRGB,
-/// and that image's index in `images`.
+/// and that image's index in `images`, or the glowing surface a rect light with no image stands on:
+/// how bright the light is to that surface's own glow, and its material's index and 1.
 pub const TEXELS_PER_LIGHT: usize = 7;
 
 /// The path of `light` and its kind as an editor names it.
@@ -50,6 +52,7 @@ pub(super) fn push_light_records(
     drawing: &SceneDrawing,
     environment: Option<&LaidOutEnvironment>,
 ) {
+    let standing_on = glows_the_lights_stand_on(drawing);
     for (index, light) in drawing.lights.iter().enumerate() {
         let (kind, size) = light_kind_and_size(light);
         let cone = light
@@ -106,6 +109,10 @@ pub(super) fn push_light_records(
             .transform_dir([0.0, f64::from(half_sides[1]), 0.0].into());
         records.push([up.x as f32, up.y as f32, up.z as f32, 0.0]);
         // The image's index in `images`, and 1 where the light has one.
-        records.push(image.map_or([0.0; 4], |(_, index)| [index as f32, 0.0, 1.0, 0.0]));
+        records.push(match (image, standing_on.get(index).copied().flatten()) {
+            (Some((_, texture)), _) => [texture as f32, 0.0, 1.0, 0.0],
+            (None, Some(glow)) => [0.0, glow.as_bright_as, 0.0, glow.material as f32 + 1.0],
+            (None, None) => [0.0; 4],
+        });
     }
 }

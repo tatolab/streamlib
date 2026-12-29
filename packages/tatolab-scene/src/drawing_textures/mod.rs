@@ -27,6 +27,7 @@ mod drawing_view;
 mod drawn_grid_kind;
 mod environment;
 mod face_grid;
+mod glow_a_light_stands_on;
 mod images_read;
 mod laid_out_vertices;
 mod light_records;

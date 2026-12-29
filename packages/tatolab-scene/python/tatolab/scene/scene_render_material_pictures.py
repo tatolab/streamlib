@@ -16,6 +16,7 @@ from . import _native
 from .scene_render_card_images import CARD_IMAGE_USAGE, CARD_VIDEO_FORMAT, CardLanding
 from .scene_render_frame_passes import CARD_LANDING_COPY
 from .scene_render_frame_program import FrameCopy, ProgramImport
+from .scene_render_live_lights import GLOW_INPUT
 from .scene_state import SceneState
 
 #: How many material inputs one Scene Render draws from live pictures.
@@ -196,6 +197,17 @@ class MaterialPictures:
     def materials_shown_anew(self) -> "set[str]":
         """The path of each material a newer frame lands for this frame."""
         return {slot.landed_for[0][0] for slot in self._slots if slot.named is not None and slot.landed_for is not None}
+
+    def glowing(self, numbers_of: "Callable[[str], list[int]]") -> "list[tuple[Any, int]]":
+        """Each picture that is what its material's surfaces give off, and the material's number in
+        the drawing, as `numbers_of` its path tells it."""
+        return [
+            (slot.texture, number)
+            for slot in self._slots
+            if slot.landed_for is not None and slot.landed_for[0][1] == GLOW_INPUT
+            and slot.texture is not None and (slot.holds_a_frame or slot.named)
+            for number in numbers_of(slot.landed_for[0][0])
+        ]
 
     def landed(self, surface_id_read_by: "Callable[[ProgramImport], str | None]") -> None:
         """Keep this frame's landing, the engine having taken the submission holding its copies. A

@@ -588,7 +588,7 @@ bool shines_from_a_face(float4 kind_intensity_cone_size) {
 // tell, as a normal map may bend it to a face the flat surface's horizon hides.
 float3 radiance_of_a_face(uint light, float4 kind_intensity_cone_size) {
     uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
-    float3 radiance = texel_of(records, at + 1).rgb * kind_intensity_cone_size.y;
+    float3 radiance = face_radiance(at);
     float4 position_and_softness = texel_of(records, at + 2);
     float3 l = normalize(position_and_softness.xyz - lit_position);
     if (kind_intensity_cone_size.z > -1.5) {
