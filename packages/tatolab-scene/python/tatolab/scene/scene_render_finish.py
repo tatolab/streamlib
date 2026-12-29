@@ -300,10 +300,13 @@ float how_well_the_history_foretold(int2 pixel, int2 size) {{
     float farthest_off = 0.0;
     for (int beside = 1; beside < 9; beside += beside == 3 || beside == 4 ? 1 : 2) {{
         int2 at = clamp(pixel + int2(beside % 3 - 1, beside / 3 - 1), int2(0, 0), size - 1);
-        float drawn = brightness({FINISH_LIGHT_BINDING}.Load(int3(at, 0)).rgb);
+        float3 drawn = {FINISH_LIGHT_BINDING}.Load(int3(at, 0)).rgb;
         float2 uv = (float2(at) + 0.5 - settings.jitter) / float2(size);
-        float foretold = brightness({FINISH_HISTORY_BINDING}.SampleLevel(uv, 0).rgb);
-        farthest_off = max(farthest_off, abs(drawn - foretold) / (drawn + foretold + 0.01 / settings.exposure));
+        float3 foretold = {FINISH_HISTORY_BINDING}.SampleLevel(uv, 0).rgb;
+        float3 off = abs(drawn - foretold);
+        float3 both = drawn + foretold;
+        float most_off = max(off.r, max(off.g, off.b)) / (max(both.r, max(both.g, both.b)) + 0.01 / settings.exposure);
+        farthest_off = max(farthest_off, most_off);
     }}
     return 1.0 - smoothstep(0.1, 0.25, farthest_off);
 }}
@@ -586,10 +589,10 @@ class PictureFinish:
         about once for the size, and the picture is drawn without it."""
         if (part, extent) not in self._refused:
             self._refused.add((part, extent))
-            if part == self.ANTI_ALIASING and self.drawn_share < 1.0:
-                self._not_rebuilt = self._asked
             log.warning(f"Scene Render draws without {part} at {extent[0]}x{extent[1]}: {reason}")
         if part == self.ANTI_ALIASING:
+            if self.drawn_share < 1.0:
+                self._not_rebuilt = self._asked
             self.turned_off_anti_aliasing()
 
     def anti_aliasing_passes(

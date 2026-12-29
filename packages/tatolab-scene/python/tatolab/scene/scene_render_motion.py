@@ -183,10 +183,15 @@ SCENE_RENDER_DEPTH_AND_MOTION_FRAGMENT_SLANG = _replaced(
         ? (fragment.clip_now.xy / fragment.clip_now.w - fragment.clip_before.xy / fragment.clip_before.w)
             * 0.5 * before_settings.yz
         : float2({NOWHERE_IN_THE_FRAME_BEFORE}, {NOWHERE_IN_THE_FRAME_BEFORE});
-    bool shows_anew = fragment.card == 0 && fragment.material >= 0
-        && (any(shows_anew_0 == fragment.material) || any(shows_anew_1 == fragment.material));
-    // Its material, counted from 1, so the edge between two such surfaces is told from the inside of one.
-    result.motion.zw = float2(shows_anew ? float(fragment.material) + 1.0 : 0.0, 0.0);
+    // Which of the materials it is, counted from 1, so the edge between two such surfaces is told
+    // from the inside of one.
+    result.motion.zw = 0.0;
+    if (fragment.card == 0 && fragment.material >= 0) {{
+        for (int place = 0; place < 4; place++) {{
+            if (shows_anew_0[place] == fragment.material) result.motion.z = float(place) + 1.0;
+            if (shows_anew_1[place] == fragment.material) result.motion.z = float(place) + 5.0;
+        }}
+    }}
 """,
     ),
 )

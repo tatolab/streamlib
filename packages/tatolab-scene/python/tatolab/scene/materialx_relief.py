@@ -387,7 +387,7 @@ float2 relief_reaching(float2 coordinates, float3 world, float3 surface_normal, 
     {RELIEF_HEIGHTS}.GetDimensions(width, height);
     float2 texels = float2(width, height) * relief_tiling / relief_image_size * relief_tile_size;
     float2 across = slopes.xy * texels, down = slopes.zw * texels;
-    relief_level = 0.5 * log2(max(max(dot(across, across), dot(down, down)), 1e-12));
+    relief_level = 0.5 * log2(max(max(dot(across, across), dot(down, down)), 1e-12)) + image_level_bias;
     relief_surface_normal = surface_normal;
     relief_world_across = ddx(world);
     relief_world_down = ddy(world);
