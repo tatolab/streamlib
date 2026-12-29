@@ -16,6 +16,8 @@ under `platforms` each machine a wheel of it installs on, left out when its one 
 pure, so an app can say a module brings nothing on a machine its wheels leave out, and under
 `lowest_runtime_version` the lowest `tatolab-sdk` its wheels require, which is the lowest
 runtime that can resolve it, so an app can say a module needs a newer runtime before adding it.
+`catalog/v1.json` holds the newest release's modules; each release also keeps a catalog of its
+own, `catalog/releases/<version>.json`, for the apps that run its runtime.
 
 A module names each platform it owes a wheel for in its `pyproject.toml`'s
 `[tool.tatolab.catalog]` `platforms`, of `MACHINES_OF_MODULE_PLATFORMS`.
@@ -47,7 +49,8 @@ Commands:
   `leave-out-incomplete <workspace root> <wheels directory> <platform this run built for>...`,
       removing every wheel of a module that lacks one for a platform it names
   `assemble <workspace root> <wheels directory> <release version> <output root>`
-  `write-catalog <output root> <uv> <tatolab-sdk wheel> [<catalog it replaces>]`
+  `write-catalog <output root> <uv> <tatolab-sdk wheel> [<catalog it replaces>
+      [<the release's own catalog it replaces>]]`
 """
 
 import email.parser
@@ -94,6 +97,8 @@ FILE_NAMES_AN_IMPORT_SKIPS = (".DS_Store",)
 PACKAGES_DIRECTORY_NAME = "packages"
 MODULES_DIRECTORY_NAME = "modules"
 CATALOG_RELATIVE_PATH = Path("catalog") / "v1.json"
+#: Where the release's own catalog is written, which is served at `catalog/releases/<version>.json`.
+CATALOG_OF_THE_RELEASE_RELATIVE_PATH = Path("catalog") / "of_this_release.json"
 CATALOG_VERSION = 1
 ARCHIVE_WHEELS_DIRECTORY_NAME = "wheels"
 COMPS_DIRECTORY_NAME = "comps"
@@ -649,20 +654,54 @@ def catalog_with_these_entries(entries, catalog_it_replaces):
     }
 
 
-def write_the_catalog(output_root, uv, tatolab_sdk_wheel, catalog_it_replaces_path=None):
-    """Write `catalog/v1.json` from every archive under `output_root/modules/`; raises on one that does not describe."""
+def release_order_of(version):
+    """`version`'s numbers, which compare as its releases were made."""
+    return tuple(int(number) for number in re.findall(r"\d+", version)[:3])
+
+
+def catalog_without_later_releases_than(version, catalog):
+    """`catalog` without each entry and each earlier version of a release after `version`."""
+    def is_of_a_later_release(named):
+        return release_order_of(named.get("version", "")) > release_order_of(version)
+
+    kept = []
+    for entry in catalog.get("entries", []):
+        if is_of_a_later_release(entry):
+            continue
+        earlier_versions = [earlier for earlier in entry.get("earlier_versions", []) if not is_of_a_later_release(earlier)]
+        kept.append({**entry, "earlier_versions": earlier_versions} if earlier_versions else {key: value for key, value in entry.items() if key != "earlier_versions"})
+    return {**catalog, "entries": kept}
+
+
+def catalog_read_from(catalog_path):
+    """The catalog at `catalog_path`, or `None` where no path is given or no file is there."""
+    if catalog_path is None or not Path(catalog_path).is_file():
+        return None
+    return json.loads(Path(catalog_path).read_text())
+
+
+def write_the_catalog(output_root, uv, tatolab_sdk_wheel, catalog_it_replaces_path=None, release_catalog_it_replaces_path=None):
+    """Write `catalog/v1.json` and the release's own catalog from every archive under `output_root/modules/`; raises on one that does not describe.
+
+    A module this run did not assemble keeps its entry of the catalog each replaces. A release run
+    again replaces its own catalog, or the newest where it has none, and takes no later release's module from either.
+    """
     output_root = Path(output_root)
     entries = [
         catalog_entry_of_the_archive(archive_path, uv, tatolab_sdk_wheel)
         for archive_path in sorted((output_root / MODULES_DIRECTORY_NAME).glob("*.zip"))
     ]
-    catalog_it_replaces = None
-    if catalog_it_replaces_path is not None and Path(catalog_it_replaces_path).is_file():
-        catalog_it_replaces = json.loads(Path(catalog_it_replaces_path).read_text())
-    catalog = catalog_with_these_entries(entries, catalog_it_replaces)
+    catalog_it_replaces = catalog_read_from(catalog_it_replaces_path)
+    release_catalog_it_replaces = catalog_read_from(release_catalog_it_replaces_path) or catalog_it_replaces
+    if entries and release_catalog_it_replaces is not None:
+        release_catalog_it_replaces = catalog_without_later_releases_than(entries[0]["version"], release_catalog_it_replaces)
     catalog_path = output_root / CATALOG_RELATIVE_PATH
     catalog_path.parent.mkdir(parents=True, exist_ok=True)
-    catalog_path.write_text(json.dumps(catalog, indent=2) + "\n")
+    for path, replaced in (
+        (catalog_path, catalog_it_replaces),
+        (output_root / CATALOG_OF_THE_RELEASE_RELATIVE_PATH, release_catalog_it_replaces),
+    ):
+        path.write_text(json.dumps(catalog_with_these_entries(entries, replaced), indent=2) + "\n")
     return catalog_path
 
 
@@ -677,7 +716,7 @@ def main(arguments):
     if len(arguments) == 5 and arguments[0] == "assemble":
         assemble_every_module_project(*arguments[1:])
         return 0
-    if len(arguments) in (4, 5) and arguments[0] == "write-catalog":
+    if len(arguments) in (4, 5, 6) and arguments[0] == "write-catalog":
         try:
             write_the_catalog(*arguments[1:])
         except ModuleProjectNotDescribed as not_described:

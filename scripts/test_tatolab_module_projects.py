@@ -11,6 +11,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+import unittest.mock
 import zipfile
 from pathlib import Path
 
@@ -528,6 +529,59 @@ class CatalogMerge(unittest.TestCase):
         self.assertEqual(
             catalog["entries"],
             [{"kind": "package", "name": "tatolab-camera", "version": "0.70.1"}, {"kind": "package", "name": "tatolab-rive", "version": "0.70.0"}],
+        )
+
+    def test_a_release_run_again_after_a_later_one_keeps_its_own_modules_in_its_own_catalog(self):
+        def catalog_of_the_camera_at(version):
+            return {"catalog_version": 1, "entries": [{"kind": "package", "name": "tatolab-camera", "version": version}]}
+
+        with tempfile.TemporaryDirectory() as working_directory:
+            working_directory = Path(working_directory)
+            newest, releases_own = working_directory / "newest.json", working_directory / "own.json"
+            newest.write_text(json.dumps(catalog_of_the_camera_at("0.70.1")))
+            of_the_release = working_directory / tatolab_module_projects.CATALOG_OF_THE_RELEASE_RELATIVE_PATH
+
+            tatolab_module_projects.write_the_catalog(working_directory, "uv", "unread.whl", newest, releases_own)
+            self.assertEqual(json.loads(of_the_release.read_text()), catalog_of_the_camera_at("0.70.1"))
+
+            releases_own.write_text(json.dumps(catalog_of_the_camera_at("0.70.0")))
+            catalog_path = tatolab_module_projects.write_the_catalog(working_directory, "uv", "unread.whl", newest, releases_own)
+            self.assertEqual(json.loads(of_the_release.read_text()), catalog_of_the_camera_at("0.70.0"))
+            self.assertEqual(json.loads(catalog_path.read_text()), catalog_of_the_camera_at("0.70.1"))
+
+    def test_a_release_run_again_with_no_catalog_of_its_own_takes_no_later_releases_module(self):
+        def camera_at(version, **more):
+            return {"kind": "package", "name": "tatolab-camera", "version": version, **more}
+
+        newest_catalog = {
+            "catalog_version": 1,
+            "entries": [
+                camera_at("0.70.10", copy_version="c10", earlier_versions=[{"version": "0.70.8", "copy_version": "c8"}]),
+                {"kind": "package", "name": "tatolab-rive", "version": "0.70.10"},
+                {
+                    "kind": "package",
+                    "name": "tatolab-scene",
+                    "version": "0.70.9",
+                    "earlier_versions": [{"version": "0.70.8", "copy_version": "s8"}, {"version": "0.70.10", "copy_version": "s10"}],
+                },
+            ],
+        }
+        with tempfile.TemporaryDirectory() as working_directory, unittest.mock.patch.object(
+            tatolab_module_projects, "catalog_entry_of_the_archive", return_value=camera_at("0.70.9", copy_version="c9")
+        ):
+            working_directory = Path(working_directory)
+            (working_directory / "modules").mkdir()
+            (working_directory / "modules" / "tatolab-camera-0.70.9.zip").touch()
+            newest = working_directory / "newest.json"
+            newest.write_text(json.dumps(newest_catalog))
+            tatolab_module_projects.write_the_catalog(working_directory, "uv", "unread.whl", newest, working_directory / "not_served.json")
+            of_the_release = json.loads((working_directory / tatolab_module_projects.CATALOG_OF_THE_RELEASE_RELATIVE_PATH).read_text())
+        self.assertEqual(
+            of_the_release["entries"],
+            [
+                camera_at("0.70.9", copy_version="c9"),
+                {"kind": "package", "name": "tatolab-scene", "version": "0.70.9", "earlier_versions": [{"version": "0.70.8", "copy_version": "s8"}]},
+            ],
         )
 
 
