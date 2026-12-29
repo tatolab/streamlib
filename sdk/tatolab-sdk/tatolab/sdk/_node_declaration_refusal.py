@@ -38,6 +38,7 @@ type NodeDeclarationFindingCode = Literal[
     "init_takes_parameters",
     "class_takes_a_config",
     "conversion_reads_no_pin_types",
+    "conversion_names_no_pin",
     "declaration_retired",
     "conversion_not_one_input_to_one_output",
     "conversion_end_states_no_one_pin_type",

@@ -245,10 +245,12 @@ def the_conversion_a_node_states(
         )
     if stated is not True:
         for pins in stated:
-            for direction, ports in (("input", input_ports), ("output", output_ports)):
-                _refuse_a_conversion_naming_no_pin(
-                    node, direction, pins[direction], ports, pin_groups
-                )
+            _refuse_a_conversion_naming_no_pin(
+                node, "input", pins["input"], input_ports, pin_groups
+            )
+            _refuse_a_conversion_naming_no_pin(
+                node, "output", pins["output"], output_ports, pin_groups
+            )
         return stated
     if pin_groups:
         _refuse_the_shape(
