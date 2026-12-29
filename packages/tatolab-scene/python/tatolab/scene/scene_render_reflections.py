@@ -372,14 +372,17 @@ REFLECTIONS_SMOOTHING_FRAGMENT_SLANG = f"""
 [[vk::binding(0, 0)]] Sampler2D {REFLECTIONS_NEARNESS_BINDING};
 [[vk::binding(1, 0)]] Sampler2D {REFLECTIONS_NORMALS_BINDING};
 [[vk::binding(2, 0)]] Sampler2D {REFLECTIONS_TRACED_BINDING};
+static const float FADED_BY = {ROUGHNESS_FADED_BY};
 {SURFACE_ALPHA_SLANG}
 float4 main(float4 position : SV_Position) : SV_Target0 {{
     int2 pixel = int2(position.xy);
     float nearness_here = {REFLECTIONS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
     float4 normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(pixel, 0));
-    if (nearness_here <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    float roughness = roughness_held(normal_and_roughness.w);
+    // Nothing drawn, or a surface too rough to show any of what is traced beside it.
+    if (nearness_here <= 0.0 || roughness >= FADED_BY) return float4(0.0, 0.0, 0.0, 0.0);
     float3 n = normalize(normal_and_roughness.xyz);
-    float spread = 1.0 + 6.0 * roughness_held(normal_and_roughness.w);
+    float spread = 1.0 + 6.0 * roughness;
     uint width, height;
     {REFLECTIONS_TRACED_BINDING}.GetDimensions(width, height);
     int2 size = int2(int(width), int(height));
