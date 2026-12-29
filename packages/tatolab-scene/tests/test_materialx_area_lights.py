@@ -5,7 +5,8 @@
 environment is, for a surface that scatters and reflects alike, what a loop over the lights adding
 each face's light lights it with. Both are compiled by
 slangc for the CPU and evaluated over records written here, with a constant for the fitted
-table's matrix, for a rect light's image and for the shadow."""
+table's matrix, for a rect light's image and for the shadow. A light standing on a surface whose
+glow is a live picture sends that picture's colors in place of its own."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -23,16 +25,16 @@ from tatolab.scene.scene_render_area_lights import AREA_LIGHT_FACES_SLANG
 NO_CONE = -2.0
 
 
-def a_light(kind: float, center, facing, across, up, cone: float = NO_CONE, image: bool = False) -> "list[tuple[float, ...]]":
+def a_light(kind: float, center, facing, across, up, cone: float = NO_CONE, image: bool = False, stands_on: "tuple[float, float]" = (0.0, 0.0), sent=(10.0, 1.0, 0.5, 0.25)) -> "list[tuple[float, ...]]":
     """A rect (2) or disk (3) light's record as the drawing's textures lay it out."""
     return [
-        (kind, 10.0, cone, 0.5),
-        (1.0, 0.5, 0.25, 0.0),
+        (kind, sent[0], cone, 0.5),
+        (*sent[1:], 0.0),
         (*center, 0.3),
         (*facing, 1.0),
         (*across, 0.0),
         (*up, 0.0),
-        (0.0, 0.0, 1.0 if image else 0.0, 0.0),
+        (0.0, stands_on[0], 1.0 if image else 0.0, stands_on[1]),
     ]
 
 
@@ -48,11 +50,19 @@ UNDER_THE_FLOOR = a_light(2.0, (0.0, -1.0, 0.0), (0.0, 1.0, 0.0), (0.5, 0.0, 0.0
 FACING_AWAY = a_light(2.0, (0.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.5, 0.0, 0.0), (0.0, 0.0, 0.5))
 # Wholly under the flat floor's horizon, and over that of the normal a normal map bends towards it.
 UNDER_THE_FLAT_HORIZON = a_light(2.0, (2.0, -0.1, 0.0), (-1.0, 0.0, 0.0), (0.0, 0.0, 0.5), (0.0, 0.05, 0.0))
+# Standing on the surface of the material whose glow the live picture is, three times as bright as the
+# surface's own, on one no picture is wired to, and sending from the first what the picture does.
+LIVE_MATERIAL = 1501.0
+_OVER_A_SCREEN = ((0.2, 2.0, 0.1), DOWN, (0.5, 0.0, 0.0), (0.0, 0.0, -0.25))
+ON_A_LIVE_SCREEN = a_light(2.0, *_OVER_A_SCREEN, stands_on=(3.0, LIVE_MATERIAL))
+ON_A_STILL_SCREEN = a_light(2.0, *_OVER_A_SCREEN, stands_on=(3.0, LIVE_MATERIAL + 1.0))
+SENDING_THE_PICTURE = a_light(2.0, *_OVER_A_SCREEN, sent=(3.0, 0.2, 0.9, 0.4))
 A_SPHERE = [(1.0, 10.0, NO_CONE, 0.1), (1.0, 1.0, 1.0, 0.0), (0.0, 1.0, 0.0, 0.0), (*DOWN, 1.0), *[(0.0,) * 4] * 3]
 
 SCENES = {
     "overhead": [OVERHEAD],
     "with an image": [WITH_AN_IMAGE],
+    "on a live screen": [ON_A_LIVE_SCREEN],
     "disk": [DISK],
     "rising over the horizon": [RISING],
     "under the flat surface's horizon alone": [UNDER_THE_FLAT_HORIZON],
@@ -73,9 +83,12 @@ float4 texel_of(int data, uint index) { return RECORDS[index]; }
 struct Constant {
     float4 texel;
     float4 SampleLevel(float2 at, float level) { return texel; }
+    // The third slot's mark names the live material.
+    float4 Load(int3 at) { return all(at == int3(66, 0, 0)) ? float4(477.0, 1.0, 0.0, 0.0) : float4(0.0, 0.0, 0.0, 0.0); }
 };
 static Constant area_light_table;
 float3 light_image_color(float3 c, float3 a, float3 u, uint image, bool srgb) { return float3(0.5, 0.25, 0.125); }
+float3 live_light_color(float3 c, float3 a, float3 u, int slot) { return slot == 2 ? float3(0.2, 0.9, 0.4) : float3(0.0, 0.0, 0.0); }
 float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_light, float3 light_position) { return 0.5; }
 THE_AREA_LIGHTS
 THE_REACHING
@@ -109,7 +122,7 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         if (face_cannot_land(at, kind.x > 2.5, p, n)) continue;
         float4 position_and_softness = texel_of(records, at + 2);
         float3 l = normalize(position_and_softness.xyz - p);
-        float3 radiance = texel_of(records, at + 1).rgb * kind.y * 0.5;
+        float3 radiance = face_radiance(at) * 0.5;
         if (kind.z > -1.5) {
             float fade = max((1.0 - kind.z) * position_and_softness.w, 1e-4);
             radiance *= smoothstep(kind.z, kind.z + fade, dot(-l, texel_of(records, at + 3).xyz));
@@ -137,18 +150,17 @@ int main() {
 def without_its_textures(area_lights: str) -> str:
     """`area_lights` without its table's declaration or its read of a rect light's image."""
     without_the_table, tables = re.subn(r"\[\[vk::binding\([^\n]*\)\]\] Sampler2D area_light_table;\n", "", area_lights)
-    without_the_image, images = re.subn(r"float3 light_image_color\(.*?\n\}\n", "", without_the_table, flags=re.S)
-    assert (tables, images) == (1, 1)
+    without_the_image, images = re.subn(r"float3 li\w+_color\(.*?\n\}\n", "", without_the_table, flags=re.S)
+    assert (tables, images) == (1, 2)
     return without_the_image
 
 
-@pytest.mark.parametrize("scene", SCENES)
-def test_the_faces_light_a_materialx_material_with_all_they_send(scene: str, tmp_path: Path) -> None:
+def lit_by(lights: "list[Any]", tmp_path: Path) -> "tuple[list[float], list[float]]":
+    """What `lights` light the material with, through `area_lights_reaching` and added up one by one."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate the lights on the CPU")
-    lights = SCENES[scene]
     records = ", ".join(f"float4({', '.join(repr(float(number)) for number in texel)})" for light in lights for texel in light)
     (tmp_path / "faces.slang").write_text(
         HARNESS.replace("THE_RECORDS", records)
@@ -169,5 +181,18 @@ def test_the_faces_light_a_materialx_material_with_all_they_send(scene: str, tmp
     assert built.returncode == 0, built.stderr[-4000:]
     run = subprocess.run([str(tmp_path / "faces")], capture_output=True, text=True, check=True)
     through_materialx, added_up = [[float(number) for number in line.split()] for line in run.stdout.splitlines()]
+    return through_materialx, added_up
+
+
+@pytest.mark.parametrize("scene", SCENES)
+def test_the_faces_light_a_materialx_material_with_all_they_send(scene: str, tmp_path: Path) -> None:
+    through_materialx, added_up = lit_by(SCENES[scene], tmp_path)
     assert through_materialx == pytest.approx(added_up, rel=1e-5, abs=1e-7)
     assert all(number > 0.0 for number in added_up) == (scene not in DARK)
+
+
+def test_a_light_on_a_live_screen_sends_the_picture_and_one_on_a_still_screen_its_own_color(tmp_path: Path) -> None:
+    live, _ = lit_by([ON_A_LIVE_SCREEN], tmp_path)
+    assert live == pytest.approx(lit_by([SENDING_THE_PICTURE], tmp_path)[0], rel=1e-5)
+    still, _ = lit_by([ON_A_STILL_SCREEN], tmp_path)
+    assert still == pytest.approx(lit_by([OVERHEAD], tmp_path)[0], rel=1e-5)

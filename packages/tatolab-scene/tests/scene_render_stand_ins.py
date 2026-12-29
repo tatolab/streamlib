@@ -465,7 +465,7 @@ class RecordingKernel:
             # An image's copy draws the written image into its chain's first level, and the area
             # lights' table copy draws the written table into the texture it is read through.
             (target,) = arguments["color_targets"]
-            target.pixels[:] = copied.pixels
+            target.pixels[: copied.pixels.shape[0], : copied.pixels.shape[1]] = copied.pixels
             target.copied_from = copied.surface_id
         if self.painting is not None:
             (target,) = arguments["color_targets"]

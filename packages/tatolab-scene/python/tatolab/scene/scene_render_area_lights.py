@@ -13,7 +13,9 @@ Research to Production" (2016): by the horizon-clipped light of a sphere with th
 form factor, with the sphere's closed form Lagarde and de Rousiers give in "Moving Frostbite to
 Physically Based Rendering" (2014). A disk is integrated as a regular octagon of the same area.
 A rect light's image colors its light by the image's texel where the polygon's plane is
-nearest the shaded point, read from the mip level its distance blurs it to, as Heitz et al. do.
+nearest the shaded point, read from the mip level its distance blurs it to, as Heitz et al. do;
+one standing on a surface whose glow is a live picture shines that picture, which
+`scene_render_live_lights` draws beside the table.
 
 The matrices are fitted ahead of time by `scripts/fit_area_light_table.py`, which writes
 `area_light_table.f16`: 64 x 64 texels of four 16-bit floats, a row for each angle and a column
@@ -28,6 +30,7 @@ from typing import Any
 import numpy
 
 from .scene_render_images import IMAGE_CHANNEL_TYPES, FULL_SCREEN_TRIANGLE_SLANG, STAGED_USAGE, write_texels_into
+from .scene_render_live_lights import AREA_LIGHT_TEXTURE_EXTENT, LIVE_LIGHTS_READ_SLANG, LiveLights
 
 #: How many texels the table has along each side: one column for each roughness from 0 to 1,
 #: one row for each angle, by `sqrt(1 - cos)` from 0 to 1.
@@ -38,7 +41,7 @@ AREA_LIGHT_TABLE_FILE = Path(__file__).with_name("area_light_table.f16")
 AREA_LIGHT_TABLE_FORMAT = "rgba16_float"
 #: The binding the surfaces read the table through.
 AREA_LIGHT_TABLE_BINDING = "area_light_table"
-#: The table, drawn into once and then only read.
+#: The table and the live pictures beside it, drawn into and read.
 _HELD_USAGE = ["render_attachment", "texture_binding"]
 #: How many corners a disk light is integrated as.
 DISK_CORNERS = 8
@@ -48,6 +51,7 @@ WRITTEN_TABLE_BINDING = "written_area_light_table"
 _COPY_SLANG = f"""
 [[vk::binding(0, 0)]] Sampler2D {WRITTEN_TABLE_BINDING};
 float4 main(float4 position : SV_Position) : SV_Target0 {{
+    if (any(position.xy >= {AREA_LIGHT_TABLE_SIDE}.0)) return float4(0.0, 0.0, 0.0, 0.0);
     return {WRITTEN_TABLE_BINDING}.Load(int3(int2(position.xy), 0));
 }}
 """
@@ -62,7 +66,7 @@ def area_light_table() -> numpy.ndarray:
 
 class AreaLightTable:
     """The table on the GPU, drawn the first time a drawing is taken up and kept for the
-    node's life."""
+    node's life, with the live pictures lights shine beside it."""
 
     def __init__(self, gpu: Any) -> None:
         self._copy = gpu.create_graphics_kernel(
@@ -71,14 +75,20 @@ class AreaLightTable:
             fragment_source=_COPY_SLANG,
             label="scene-render-area-light-table",
         )
+        self._live = LiveLights(gpu, AREA_LIGHT_TABLE_FORMAT)
         self._held: Any = None
+
+    def passes(self, shining: "list[tuple[Any, int]]") -> "list[Any]":
+        """The passes drawing this frame's live pictures beside the table, as
+        `LiveLights.passes` takes them."""
+        return self._live.passes(self._held, shining)
 
     def binding(self, gpu: Any) -> "dict[str, Any]":
         """The surfaces' binding of the table, drawn first if it is not yet. Raises
         `RuntimeError` when the GPU refuses a texture, leaving nothing held."""
         if self._held is None:
             side = AREA_LIGHT_TABLE_SIDE
-            held = gpu.acquire_texture(side, side, AREA_LIGHT_TABLE_FORMAT, _HELD_USAGE, stays_in_the_node=True)
+            held = gpu.acquire_texture(*AREA_LIGHT_TEXTURE_EXTENT, AREA_LIGHT_TABLE_FORMAT, _HELD_USAGE, stays_in_the_node=True)
             try:
                 staged = gpu.acquire_texture(side, side, AREA_LIGHT_TABLE_FORMAT, STAGED_USAGE, stays_in_the_node=True)
                 try:
@@ -92,7 +102,7 @@ class AreaLightTable:
                     self._copy.draw(
                         bindings={WRITTEN_TABLE_BINDING: staged},
                         color_targets=[held],
-                        extent=(side, side),
+                        extent=AREA_LIGHT_TEXTURE_EXTENT,
                         vertex_count=3,
                         color_target_mip_levels=[0],
                     )
@@ -117,6 +127,7 @@ AREA_LIGHT_FACES_SLANG = (
 [[vk::binding(THE_AREA_LIGHT_TABLE_BINDING_NUMBER, 0)]] Sampler2D THE_AREA_LIGHT_TABLE_BINDING;
 static const uint DISK_CORNERS = THE_DISK_CORNERS;
 
+THE_LIVE_LIGHTS
 // The edge from `from` to `to`, two directions to its ends, as its share of the vector form
 // factor: their cross product times Hill and Heitz's fit of the arc over its sine, over 2 pi.
 float3 edge_form_factor(float3 from, float3 to) {
@@ -181,11 +192,11 @@ float3 disk_form_factor(float3 c, float3 a, float3 u, float4 m) {
     return f + edge_form_factor(previous, first);
 }
 
-// The color of a rect light's image, `image` of the images, as the light that reaches the
-// shaded point at the origin carries it, the light's face given by its center `c` and half
-// sides `a` and `u`: its texel where the face's plane is nearest the point, blurred, and drawn
-// towards the image's middle, the farther the point is from the face for the face's size.
-float3 light_image_color(float3 c, float3 a, float3 u, uint image, bool srgb) {
+// Where a rect light's image colors the light that reaches the shaded point at the origin, the
+// light's face given by its center `c` and half sides `a` and `u`: where the face's plane is
+// nearest the point, drawn towards the image's middle the farther the point is from the face for
+// the face's size, which `far_for_its_size` is.
+float2 light_image_read_at(float3 c, float3 a, float3 u, out float far_for_its_size) {
     float3 across = cross(a, u);
     float area_squared = max(dot(across, across), 1e-12);
     // The point's offset from the center in the plane, by the half sides.
@@ -197,22 +208,49 @@ float3 light_image_color(float3 c, float3 a, float3 u, uint image, bool srgb) {
     float x = (dot(a, off) - a_u * y) / a_squared;
     float2 uv = float2(x, y) * 0.5 + 0.5;
     float past_the_edge = length(uv - saturate(uv));
-    float far_for_its_size = abs(dot(across, c)) / pow(area_squared, 0.75) + past_the_edge;
+    far_for_its_size = abs(dot(across, c)) / pow(area_squared, 0.75) + past_the_edge;
     uv = lerp(saturate(uv), float2(0.5, 0.5), saturate(far_for_its_size * 0.5));
+    // USD lays the image's coordinates (0, 0), its bottom left, at the light's +X, +Y corner and
+    // (1, 1) at its -X, -Y corner; an image's rows run from its top.
+    return float2(1.0 - uv.x, uv.y);
+}
+
+// How blurred an image `texels` on its longer side is read that far from it.
+float light_image_level(float texels, float far_for_its_size) {
+    return log2(1.0 + texels * far_for_its_size);
+}
+
+// The color of a rect light's image, `image` of the images, as the light that reaches the
+// shaded point carries it.
+float3 light_image_color(float3 c, float3 a, float3 u, uint image, bool srgb) {
+    float far_for_its_size;
+    float2 within = light_image_read_at(c, a, u, far_for_its_size);
     if (image >= MOST_IMAGES) return float3(1.0, 1.0, 1.0);
     uint width;
     uint height;
     uint levels;
     clamped_images[NonUniformResourceIndex(image)].GetDimensions(0, width, height, levels);
-    float texels = float(max(width, height));
-    float level = min(log2(1.0 + texels * far_for_its_size), float(levels) - 1.0);
-    // USD lays the image's coordinates (0, 0), its bottom left, at the light's +X, +Y corner and
-    // (1, 1) at its -X, -Y corner; an image's rows run from its top. Read through the sampler that
-    // clamps, so nothing of the far edge is taken in at a coarse level.
-    float2 within = float2(1.0 - uv.x, uv.y);
+    float level = min(light_image_level(float(max(width, height)), far_for_its_size), float(levels) - 1.0);
+    // Read through the sampler that clamps, so nothing of the far edge is taken in at a coarse level.
     float3 texel = clamped_images[NonUniformResourceIndex(image)].SampleLevel(within, level).rgb;
     if (srgb) texel = float3(srgb_to_linear(texel.r), srgb_to_linear(texel.g), srgb_to_linear(texel.b));
     return texel;
+}
+
+// The color of the live picture in slot `slot` as the light that reaches the shaded point carries it.
+float3 live_light_color(float3 c, float3 a, float3 u, int slot) {
+    float far_for_its_size;
+    float2 within = light_image_read_at(c, a, u, far_for_its_size);
+    return live_light_texel(slot, within, light_image_level(LIVE_LIGHT_SIDE, far_for_its_size));
+}
+
+// The radiance the light whose record starts at `at` sends from every point of its face, before
+// its image: its own, or, where it shines a live picture, as bright as it is to the surface's fixed
+// glow.
+float3 face_radiance(uint at) {
+    float4 image = texel_of(records, at + 6);
+    if (live_light_of(image.w) >= 0) return float3(image.y, image.y, image.y);
+    return texel_of(records, at + 1).rgb * texel_of(records, at).y;
 }
 
 // `d` in the frame whose z is the normal `n` and whose x is `t1`.
@@ -232,6 +270,8 @@ struct FaceSeen {
     bool has_an_image;
     uint image;
     bool srgb;
+    // The slot of the live picture it shines, or -1 for none.
+    int live;
 };
 
 // The face of the rect or disk light whose record starts at `at`, a disk where `disk` says, from
@@ -254,6 +294,7 @@ FaceSeen face_seen(uint at, bool disk, float3 p, float3 n, float3 v) {
     face.has_an_image = !disk && image.z > 0.0;
     face.image = uint(image.x + 0.5);
     face.srgb = across_and_srgb.w > 0.5;
+    face.live = disk ? -1 : live_light_of(image.w);
     return face;
 }
 
@@ -266,7 +307,8 @@ float3 landed_from(FaceSeen face) {
     float3 u = face.up;
     float share = horizon_clipped(face.disk ? disk_form_factor(c, a, u, plain) : rect_form_factor(c, a, u, plain));
     float3 light = float3(share, share, share);
-    if (face.has_an_image) light *= light_image_color(c, a, u, face.image, face.srgb);
+    if (face.live >= 0) light *= live_light_color(c, a, u, face.live);
+    else if (face.has_an_image) light *= light_image_color(c, a, u, face.image, face.srgb);
     return light;
 }
 
@@ -274,20 +316,21 @@ float3 landed_from(FaceSeen face) {
 // radiance of 1 sent from every point of it, colored by its image.
 float3 mirrored_from(FaceSeen face, float roughness) {
     float2 table_at = float2(roughness, sqrt(1.0 - face.n_dot_v));
-    table_at = table_at * ((THE_AREA_LIGHT_TABLE_SIDE - 1.0) / THE_AREA_LIGHT_TABLE_SIDE)
-             + 0.5 / THE_AREA_LIGHT_TABLE_SIDE;
+    // The table is the texture's first corner.
+    table_at = (table_at * (THE_AREA_LIGHT_TABLE_SIDE - 1.0) + 0.5) / float2(THE_AREA_LIGHT_TEXTURE_EXTENT);
     float4 m = THE_AREA_LIGHT_TABLE_BINDING.SampleLevel(table_at, 0.0);
     float3 c = face.center;
     float3 a = face.across;
     float3 u = face.up;
     float share = horizon_clipped(face.disk ? disk_form_factor(c, a, u, m) : rect_form_factor(c, a, u, m));
     float3 light = float3(share, share, share);
-    if (face.has_an_image) {
+    if (face.has_an_image || face.live >= 0) {
         // Linear, so the face taken to the cosine's space is its center and half sides taken.
         float3 mc = float3(m.x * c.x + m.y * c.z, c.y, m.z * c.x + m.w * c.z);
         float3 ma = float3(m.x * a.x + m.y * a.z, a.y, m.z * a.x + m.w * a.z);
         float3 mu = float3(m.x * u.x + m.y * u.z, u.y, m.z * u.x + m.w * u.z);
-        light *= light_image_color(mc, ma, mu, face.image, face.srgb);
+        light *= face.live >= 0 ? live_light_color(mc, ma, mu, face.live)
+                                : light_image_color(mc, ma, mu, face.image, face.srgb);
     }
     return light;
 }
@@ -305,6 +348,8 @@ bool face_cannot_land(uint at, bool disk, float3 p, float3 n) {
     return dot(center - p, n) + reach <= 0.0;
 }
 """
+    .replace("THE_LIVE_LIGHTS", LIVE_LIGHTS_READ_SLANG)
+    .replace("THE_AREA_LIGHT_TEXTURE_EXTENT", ", ".join(f"{side}.0" for side in AREA_LIGHT_TEXTURE_EXTENT))
     .replace("DISK_POLYGON_REACH", f"{DISK_POLYGON_REACH!r}")
     .replace("THE_AREA_LIGHT_TABLE_SIDE", f"{AREA_LIGHT_TABLE_SIDE}.0")
     .replace("THE_AREA_LIGHT_TABLE_BINDING_NUMBER", "THE_AREA_LIGHT_TABLE_NUMBER")

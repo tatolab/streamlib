@@ -204,7 +204,9 @@ def test_the_table_is_drawn_once_and_kept() -> None:
     table = AreaLightTable(FullGpuStandIn())
     first = table.binding(gpu)[AREA_LIGHT_TABLE_BINDING]
     assert table.binding(gpu)[AREA_LIGHT_TABLE_BINDING] is first
-    assert numpy.array_equal(first.pixels, area_light_table())
+    side = AREA_LIGHT_TABLE_SIDE
+    assert numpy.array_equal(first.pixels[:side, :side], area_light_table())
+    assert not first.pixels[side:].any(), "no live picture is marked yet"
     staged = [texture for texture in gpu.acquired if texture is not first]
     assert len(staged) == 1 and staged[0].closed and not first.closed
 

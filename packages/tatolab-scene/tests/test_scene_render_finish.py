@@ -224,11 +224,12 @@ def test_a_gpu_refusing_the_rebuilding_draws_the_scene_at_the_pictures_size(tmp_
 
     monkeypatch.setattr(FrameProgramStandIn, "_hold", refusing)
     for _ in range(2):  # Turned on, off and on again, it is refused each time and warned about once.
-        written = len(render.writes)
+        written, colored = len(render.writes), len(ctx.gpu_full_access.kernels[0].draws)
         anti_aliasing.value = True
         each_frame(ctx)
         each_frame(ctx)
         assert len(render.writes) > written, "the picture is drawn all the same"
+        assert len(ctx.gpu_full_access.kernels[0].draws) > colored
         assert ctx.gpu_full_access.kernels[0].draws[-1]["extent"] == (64, 32)
         assert (render.writes[-1].width, render.writes[-1].height) == (64, 32)
         anti_aliasing.value = False

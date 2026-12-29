@@ -260,3 +260,70 @@ fn a_light_scaled_by_what_it_stands_in_shines_from_its_size_in_the_world() {
         );
     }
 }
+
+/// A glowing quad two units wide and one tall on the stage's XY plane, facing +Z, and whatever
+/// `lights` holds.
+fn a_glowing_screen_with(lights: &str) -> String {
+    format!(
+        "    def Material \"Screen\"\n    {{\n        \
+         token outputs:surface.connect = </World/Screen/Surface.outputs:surface>\n        \
+         def Shader \"Surface\"\n        {{\n            \
+         uniform token info:id = \"UsdPreviewSurface\"\n            \
+         color3f inputs:emissiveColor = (0.5, 1, 2)\n            token outputs:surface\n        }}\n    }}\n    \
+         def Mesh \"Quad\" (prepend apiSchemas = [\"MaterialBindingAPI\"])\n    {{\n        \
+         int[] faceVertexCounts = [4]\n        int[] faceVertexIndices = [0, 1, 2, 3]\n        \
+         point3f[] points = [(-1, -0.5, 0), (1, -0.5, 0), (1, 0.5, 0), (-1, 0.5, 0)]\n        \
+         rel material:binding = </World/Screen>\n    }}\n{lights}"
+    )
+}
+
+/// A rect light as large as the screen at `z`, facing +Z where `turned` and -Z otherwise.
+fn a_light_over_it(name: &str, z: f64, turned: bool, rest: &str) -> String {
+    let turn = if turned { 180 } else { 0 };
+    format!(
+        "    def RectLight \"{name}\"\n    {{\n        float inputs:width = 2\n        \
+         float inputs:height = 1\n        float inputs:intensity = 6\n        \
+         color3f inputs:color = (0.25, 0.5, 1)\n        {rest}\n        \
+         double3 xformOp:translate = (0, 0, {z})\n        \
+         float3 xformOp:rotateXYZ = (0, {turn}, 0)\n        \
+         uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:rotateXYZ\"]\n    }}\n"
+    )
+}
+
+#[test]
+fn a_rect_light_names_the_glowing_surface_it_stands_on() {
+    let folder = tempfile::tempdir().unwrap();
+    let lights = [
+        a_light_over_it("OnIt", 0.01, true, ""),
+        a_light_over_it("FacingAway", 0.01, false, ""),
+        a_light_over_it("FarFromIt", 1.0, true, ""),
+        a_light_over_it(
+            "WithAnImage",
+            0.01,
+            true,
+            "asset inputs:texture:file = @./screen.png@",
+        ),
+    ]
+    .concat();
+    let drawing = drawing_of(folder.path(), &a_glowing_screen_with(&lights));
+    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
+    let screen = drawing
+        .materials
+        .iter()
+        .position(|material| material.path == "/World/Screen")
+        .unwrap();
+    let last_texel = |name: &str| {
+        let path = format!("/World/{name}");
+        let light = drawing
+            .lights
+            .iter()
+            .position(|light| light.path == path)
+            .unwrap();
+        record_of(&textures, light)[6]
+    };
+    // Three times as bright as the surface's own glow.
+    assert_eq!(last_texel("OnIt"), [0.0, 3.0, 0.0, screen as f32 + 1.0]);
+    assert_eq!(last_texel("FacingAway"), [0.0; 4]);
+    assert_eq!(last_texel("FarFromIt"), [0.0; 4]);
+    assert_eq!(last_texel("WithAnImage"), [0.0, 0.0, 1.0, 0.0]);
+}
