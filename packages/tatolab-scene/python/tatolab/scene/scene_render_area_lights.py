@@ -289,13 +289,13 @@ float3 live_light_color(float3 c, float3 a, float3 u, int slot) {
     return live_light_texel(slot, within, light_image_level(LIVE_LIGHT_SIDE, far_for_its_size));
 }
 
-// The radiance the light whose record starts at `at` sends from every point of its face, before
+// The radiance the light `light` sends from every point of its face, before
 // its image: its own, or, where it shines a live picture, as bright as it is to the surface's fixed
 // glow.
-float3 face_radiance(uint at) {
-    float4 image = texel_of(records, at + 6);
+float3 face_radiance(uint light) {
+    float4 image = light_texel(light, 6u);
     if (live_light_of(image.w) >= 0) return float3(image.y, image.y, image.y);
-    return texel_of(records, at + 1).rgb * texel_of(records, at).y;
+    return light_texel(light, 1u).rgb * light_texel(light, 0u).y;
 }
 
 // `d` in the frame whose z is the normal `n` and whose x is `t1`.
@@ -318,21 +318,21 @@ struct FaceSeen {
     int live;
 };
 
-// The face of the rect or disk light whose record starts at `at`, a disk where `disk` says, from
+// The face of the rect or disk light `light`, a disk where `disk` says, from
 // `p` facing `n` seen along `v`.
-FaceSeen face_seen(uint at, bool disk, float3 p, float3 n, float3 v) {
+FaceSeen face_seen(uint light, bool disk, float3 p, float3 n, float3 v) {
     float3 t1 = v - n * dot(v, n);
     if (dot(t1, t1) < 1e-8) {
         t1 = abs(n.x) < 0.9 ? cross(n, float3(1.0, 0.0, 0.0)) : cross(n, float3(0.0, 1.0, 0.0));
     }
     t1 = normalize(t1);
     float3 t2 = cross(n, t1);
-    float4 across_and_srgb = texel_of(records, at + 4);
-    float4 image = texel_of(records, at + 6);
+    float4 across_and_srgb = light_texel(light, 4u);
+    float4 image = light_texel(light, 6u);
     FaceSeen face;
-    face.center = in_frame(texel_of(records, at + 2).xyz - p, t1, t2, n);
+    face.center = in_frame(light_texel(light, 2u).xyz - p, t1, t2, n);
     face.across = in_frame(across_and_srgb.xyz, t1, t2, n);
-    face.up = in_frame(texel_of(records, at + 5).xyz, t1, t2, n);
+    face.up = in_frame(light_texel(light, 5u).xyz, t1, t2, n);
     face.disk = disk;
     face.has_an_image = !disk && image.z > 0.0;
     face.image = uint(image.x + 0.5);
@@ -369,15 +369,15 @@ float3 light_off(FaceSeen face, float4 m) {
     return light;
 }
 
-// Whether nothing of the face of the rect or disk light whose record is at `at`, a disk where
+// Whether nothing of the face of the rect or disk light `light`, a disk where
 // `disk` says, lands on a surface at `p` facing `n`: the surface lies behind the face, or the
 // face lies wholly below the surface's horizon, past every corner of a rect, or of a disk's
 // polygon, which reaches up to DISK_POLYGON_REACH times its radius.
-bool face_cannot_land(uint at, bool disk, float3 p, float3 n) {
-    float3 center = texel_of(records, at + 2).xyz;
-    if (dot(p - center, texel_of(records, at + 3).xyz) <= 0.0) return true;
-    float a = dot(texel_of(records, at + 4).xyz, n);
-    float u = dot(texel_of(records, at + 5).xyz, n);
+bool face_cannot_land(uint light, bool disk, float3 p, float3 n) {
+    float3 center = light_texel(light, 2u).xyz;
+    if (dot(p - center, light_texel(light, 3u).xyz) <= 0.0) return true;
+    float a = dot(light_texel(light, 4u).xyz, n);
+    float u = dot(light_texel(light, 5u).xyz, n);
     float reach = disk ? DISK_POLYGON_REACH * sqrt(a * a + u * u) : abs(a) + abs(u);
     return dot(center - p, n) + reach <= 0.0;
 }

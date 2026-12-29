@@ -80,6 +80,7 @@ static View view;
 static int records;
 static const float4 RECORDS[] = { THE_RECORDS };
 float4 texel_of(int data, uint index) { return RECORDS[index]; }
+float4 light_texel(uint light, uint texel) { return RECORDS[light * TEXELS_PER_LIGHT + texel]; }
 struct Constant {
     float4 texel;
     float4 SampleLevel(float2 at, float level) { return texel; }
@@ -93,8 +94,8 @@ float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_lig
 THE_AREA_LIGHTS
 THE_REACHING
 // What a surface scattering `diffuse` and reflecting `mirrored` sends the eye of one face's light.
-float3 reflected(uint at, bool disk, float3 p, float3 n, float3 v, float3 radiance, float3 diffuse, float3 mirrored) {
-    FaceSeen face = face_seen(at, disk, p, n, v);
+float3 reflected(uint light, bool disk, float3 p, float3 n, float3 v, float3 radiance, float3 diffuse, float3 mirrored) {
+    FaceSeen face = face_seen(light, disk, p, n, v);
     return radiance * (diffuse * light_off(face, SCATTERED) + mirrored * light_off(face, mirrored_by(0.4, saturate(dot(n, v)))));
 }
 RWStructuredBuffer<float4> results;
@@ -116,18 +117,17 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
                         + area_lights_reaching(n, v, 0.4) * mirrored, 0.0);
     float3 color = float3(0.0, 0.0, 0.0);
     for (uint light = 0u; light < view.light_count; light++) {
-        uint at = light * TEXELS_PER_LIGHT;
-        float4 kind = texel_of(records, at);
+        float4 kind = light_texel(light, 0u);
         if (kind.x < 1.5) continue;
-        if (face_cannot_land(at, kind.x > 2.5, p, n)) continue;
-        float4 position_and_softness = texel_of(records, at + 2);
+        if (face_cannot_land(light, kind.x > 2.5, p, n)) continue;
+        float4 position_and_softness = light_texel(light, 2u);
         float3 l = normalize(position_and_softness.xyz - p);
-        float3 radiance = face_radiance(at) * 0.5;
+        float3 radiance = face_radiance(light) * 0.5;
         if (kind.z > -1.5) {
             float fade = max((1.0 - kind.z) * position_and_softness.w, 1e-4);
-            radiance *= smoothstep(kind.z, kind.z + fade, dot(-l, texel_of(records, at + 3).xyz));
+            radiance *= smoothstep(kind.z, kind.z + fade, dot(-l, light_texel(light, 3u).xyz));
         }
-        color += reflected(at, kind.x > 2.5, p, n, v, radiance, diffuse, mirrored);
+        color += reflected(light, kind.x > 2.5, p, n, v, radiance, diffuse, mirrored);
     }
     results[1] = float4(color, 0.0);
 }
