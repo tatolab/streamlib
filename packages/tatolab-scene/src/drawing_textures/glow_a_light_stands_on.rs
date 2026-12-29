@@ -63,6 +63,41 @@ fn stands_on(
         && off.dot(up).abs() / sides[1].max(1e-6) < sides[1] + 0.02 * reach
 }
 
+/// Each of the triangles of `mesh` where it stands: its middle and the way its front faces.
+fn faces_of(mesh: &DrawnMesh) -> impl Iterator<Item = (gf::Vec3d, gf::Vec3d)> {
+    mesh.positions
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter_map(|corners| {
+            let [a, b, c]: [gf::Vec3d; 3] =
+                corners.map(|corner| mesh.world.transform(corner.map(f64::from).into()));
+            let normal = (b - a).cross(c - a);
+            (normal.length() > 0.0).then(|| ((a + b + c) * (1.0 / 3.0), normal.normalize()))
+        })
+}
+
+/// Whether a rect or disk light that gives off light stands on any of `mesh`, which the light then
+/// shines for: the shaders leave its glow to the light.
+pub(super) fn a_light_stands_on_the_mesh(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
+    let standing: Vec<(&DrawnLight, [f32; 2])> = drawing
+        .lights
+        .iter()
+        .filter(|light| light.intensity > 0.0)
+        .filter_map(|light| match light.kind {
+            DrawnLightKind::Rect { width, height } => Some((light, [width / 2.0, height / 2.0])),
+            DrawnLightKind::Disk { radius } => Some((light, [radius; 2])),
+            _ => None,
+        })
+        .collect();
+    !standing.is_empty()
+        && faces_of(mesh).any(|(middle, normal)| {
+            standing
+                .iter()
+                .any(|(light, half_sides)| stands_on(light, *half_sides, middle, normal))
+        })
+}
+
 /// The glow each of the drawing's lights stands on, by the light's index: none for a light that is
 /// no rect, has an image of its own or gives off nothing.
 pub(super) fn glows_the_lights_stand_on(drawing: &SceneDrawing) -> Vec<Option<GlowStoodOn>> {
@@ -94,15 +129,7 @@ pub(super) fn glows_the_lights_stand_on(drawing: &SceneDrawing) -> Vec<Option<Gl
         let Some((material, glow)) = glow_of(drawing, mesh) else {
             continue;
         };
-        for corners in mesh.positions.as_chunks::<3>().0 {
-            let [a, b, c]: [gf::Vec3d; 3] = std::array::from_fn(|corner| {
-                mesh.world.transform(corners[corner].map(f64::from).into())
-            });
-            let normal = (b - a).cross(c - a);
-            if normal.length() <= 0.0 {
-                continue;
-            }
-            let (normal, middle) = (normal.normalize(), (a + b + c) * (1.0 / 3.0));
+        for (middle, normal) in faces_of(mesh) {
             for (index, light, half_sides, radiance) in &looked_for {
                 if standing_on[*index].is_none() && stands_on(light, *half_sides, middle, normal) {
                     standing_on[*index] = Some(GlowStoodOn {

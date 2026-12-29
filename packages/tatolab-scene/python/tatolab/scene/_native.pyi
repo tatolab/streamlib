@@ -283,6 +283,12 @@ class DrawingTextures:
     def instanced_boxes(self) -> list[tuple[tuple[float, float, float], tuple[float, float, float]] | None]:
         """The box each of `instanced` fills, as `bounds` gives one, or `None` for one of no corners."""
     @property
+    def glowing_parts(self) -> bytes:
+        """Each part of a mesh that glows with one color, where it stands, as 16 little-endian
+        floats: its middle and the index of the instanced object it is of, or -1; `F` and `Q`'s zz;
+        its xx, xy, xz and yy; the light it sends and `Q`'s yz. Seen from the unit direction `v` its
+        front faces cover `(sqrt(v Q v) + v . F) / 2` of area."""
+    @property
     def meshes_shown(self) -> "list[bytes]":
         """Each mesh laid out, in order, as three arrays: its first corner, a `uint32`; whether a
         draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; and the

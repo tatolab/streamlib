@@ -103,6 +103,15 @@ impl PlacedRecord {
 }
 
 impl DrawingTextures {
+    /// Each instanced object's prim, its meshes' first corner and how many they have, in
+    /// `instanced`'s order.
+    pub fn instanced_corners(&self) -> Vec<(String, usize, usize)> {
+        self.instanced
+            .iter()
+            .map(|(prim, corners)| (prim.clone(), corners.start, corners.len()))
+            .collect()
+    }
+
     /// The box each instanced object's meshes fill together where the object itself stands, in
     /// `instanced`'s order; `None` for one with no corners.
     pub fn instanced_boxes(&self) -> Vec<Option<Range3d>> {

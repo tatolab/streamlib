@@ -79,7 +79,9 @@ def test_the_passes_read_the_view_the_frame_befores_clip_matrix_and_the_reach_in
     assert block[3] == BRIGHTEST_BOUNCED / 4.0, "measured before exposure, as the light kept is"
     assert block[4 + 3] == NEAR and block[8 + 3] == FAR and block[12 + 3] == 1.0
     assert block[24:40] == pytest.approx(tuple(before[0]))
-    assert block[40:] == pytest.approx((1920.0, 1080.0, BOUNCE_RADIUS, WIDEST_BOUNCE_SHARE * 1080))
+    assert block[40:44] == pytest.approx((1920.0, 1080.0, BOUNCE_RADIUS, WIDEST_BOUNCE_SHARE * 1080))
+    clip = tuple(view[0])
+    assert block[44:] == pytest.approx((*clip[0:8], *clip[12:16])), "this frame's x, y and w"
 
 
 @pytest.mark.parametrize(

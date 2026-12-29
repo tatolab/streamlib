@@ -39,12 +39,15 @@ VIDEO_LIGHT_FORMAT = "rgba16_float"
 #: Each pixel's surface normal in world space, facing the eye, with the roughness its reflection
 #: is read by in alpha, for the passes that shade from the scene's shape. A glowing surface's is
 #: -1 less its roughness, which `SURFACE_ALPHA_SLANG` reads, so a pass may tell a lamp from a highlight,
-#: and -3 less it for one a rect or disk light stands on, which already lights the scene for it.
+#: -3 less it for one a rect or disk light stands on, which already lights the scene for it, and -5
+#: less it for one `scene_render_glowing_objects` works out the light of.
 NORMALS_FORMAT = "rgba16_float"
 SURFACE_ALPHA_SLANG = """
 bool glows(float surface_alpha) { return surface_alpha < 0.0; }
-bool is_lit_for(float surface_alpha) { return surface_alpha < -2.5; }
+bool is_lit_for(float surface_alpha) { return surface_alpha < -2.5 && surface_alpha > -4.5; }
+bool is_told_apart(float surface_alpha) { return surface_alpha < -4.5; }
 float roughness_held(float surface_alpha) {
+    if (is_told_apart(surface_alpha)) return -5.0 - surface_alpha;
     return is_lit_for(surface_alpha) ? -3.0 - surface_alpha : glows(surface_alpha) ? -1.0 - surface_alpha : surface_alpha;
 }
 """

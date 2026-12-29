@@ -758,7 +758,7 @@ SCENE_RENDER_DEPTH_FRAGMENT_SLANG = _SHARED_SLANG + A_LIGHT_STANDS_ON_IT_SLANG +
 // The roughness the reflections read a surface's reflection by, as the color pass shades it, or its
 // clear coat's where that is smoother:
 // -1 less it for a glowing surface, whose light the bounce takes for a lamp's, -3 less it for one a
-// light stands on, and 1 for a camera card, whose video reflects nothing.
+// light stands on, -5 less it for one whose light the bounce works out from its object, and 1 for a camera card, whose video reflects nothing.
 float reflected_roughness(VertexToFragment fragment, float3 n) {
     if (fragment.card != 0) return 1.0;
     if (fragment.material < 0) return 0.5;
@@ -769,6 +769,7 @@ float reflected_roughness(VertexToFragment fragment, float3 n) {
     float4 coat = texel_of(records, record);
     if (coat.z > 0.5) roughness = min(roughness, saturate(coat.w));
     if (max(glow.r, max(glow.g, glow.b)) <= 0.0) return roughness;
+    if (texel_of(records, uint(max(fragment.mesh - 0.5, 0.0)) * TEXELS_PER_MESH + 12u).y > 0.5) return -5.0 - roughness;
     return (a_light_stands_on(fragment.world_position, n) ? -3.0 : -1.0) - roughness;
 }
 

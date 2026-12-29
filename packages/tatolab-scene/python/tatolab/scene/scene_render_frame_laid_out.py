@@ -332,7 +332,9 @@ def lay_out_the_frame(
         else ([], False)
     )
     bounce_passes, bounced = (
-        parts.bounced.passes(targets, extent, view, before, frame.exposure)
+        parts.bounced.passes(
+            targets, extent, view, before, frame.exposure, parts.bounced.glowing_objects.texture(gpu, frame.textures, parts.copies)
+        )
         if BouncedLight.PART in drawn_with
         else ([], False)
     )
