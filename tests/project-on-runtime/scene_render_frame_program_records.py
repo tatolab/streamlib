@@ -63,7 +63,8 @@ A_MATERIALX_KERNEL_READY = "through their MaterialX shader, its kernel ready"
 SURFACES_DRAWN_MATTE = re.compile(r"Scene Render draws the [^\n]* matte: ")
 
 #: The steady pictures reported after the last kernel is ready that may be of pictures drawn before
-#: it: the picture's node reads them after Scene Render says so, a few pictures behind it.
+#: it: the picture's node reads them after Scene Render says so. Two reports cover a node up to 16
+#: pictures behind, one report being of 8 pictures in a row.
 STEADY_PICTURES_THAT_MAY_BE_FROM_BEFORE = 2
 
 #: The bytes a frame writing the ranges of one index buffer or more asks, handed new pool slots or not.
