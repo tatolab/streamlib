@@ -8,7 +8,10 @@ One pass after the depth and normals pass finds them. Each pixel's ray is drawn 
 surface's GGX lobe, a different way each frame while the picture is anti-aliased, so the scene
 takes the share of the dome's highlight it fills of the lobe and no more; it is marched across
 the picture through this frame's depth until it passes behind
-a surface, as McGuire and Mara march it ("Efficient GPU Screen-Space Ray Tracing", 2014). The
+a surface, as McGuire and Mara march it ("Efficient GPU Screen-Space Ray Tracing", 2014). A march
+whose steps are `SPARSE_PICTURE_PIXELS` or more apart looks through every so many'th pixel of the
+depth, kept in a small picture of their own that far fewer of the GPU's reads miss its caches in,
+and reads the whole picture's only where that says the ray is behind something. The
 point it meets is found again in the frame before's light, as EEVEE reads its reflections from the
 frame before (Hoarau, "Screen Space Reflections in EEVEE", 2017), and read there blurred by the
 surface's roughness over the length of the ray. Each pixel's march starts at its own offset
@@ -47,10 +50,18 @@ from .scene_render_targets import DEPTH_TEXTURE_FORMAT
 #: Each pixel's reflected light, linear and unscaled by exposure, in rgb, and the share of the
 #: dome's reflected light it takes the place of in alpha, 0 where the scene reflects nothing.
 REFLECTIONS_FORMAT = "rgba16_float"
+#: How many times the picture is halved for the pixels a long march looks through, each standing
+#: for the whole picture's pixel in the middle of those it takes the place of.
+SPARSE_PICTURE_SHIFT = 2
+SPARSE_PICTURE_PIXELS = 1 << SPARSE_PICTURE_SHIFT
+
 #: The names the reflections' `ProgramTargets` holds them under: as the trace finds them, and
 #: smoothed over each pixel's surface.
 REFLECTIONS_TRACED = "reflections traced"
 REFLECTIONS = "reflections"
+#: The depth of every `SPARSE_PICTURE_PIXELS`'th pixel, in a `ProgramTargets` of its own size.
+SPARSE_NEARNESS = "reflections sparse nearness"
+SPARSE_TARGETS = {SPARSE_NEARNESS: (DEPTH_TEXTURE_FORMAT, DRAWN_AND_READ_USAGE)}
 REFLECTIONS_TARGETS = {
     REFLECTIONS_TRACED: (REFLECTIONS_FORMAT, DRAWN_AND_READ_USAGE),
     REFLECTIONS: (REFLECTIONS_FORMAT, DRAWN_AND_READ_USAGE),
@@ -66,6 +77,7 @@ REFLECTIONS_NEARNESS_BINDING = "reflections_nearness"
 REFLECTIONS_NORMALS_BINDING = "reflections_normals"
 REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING = "reflections_light_the_frame_before"
 REFLECTIONS_VIEW_BINDING = "reflections_view"
+REFLECTIONS_SPARSE_NEARNESS_BINDING = "reflections_sparse_nearness"
 #: The binding the smoothing reads the traced reflections through.
 REFLECTIONS_TRACED_BINDING = "reflections_traced"
 
@@ -129,6 +141,19 @@ def reflections_view(view: Any, before: Any, extent: "tuple[int, int]", march_of
     return struct.pack(REFLECTIONS_VIEW_FORMAT, *numbers)
 
 
+#: The depth and normals pass's nearness at every `SPARSE_PICTURE_PIXELS`'th pixel each way.
+REFLECTIONS_SPARSE_NEARNESS_FRAGMENT_SLANG = f"""
+[[vk::binding(0, 0)]] Sampler2D {REFLECTIONS_NEARNESS_BINDING};
+
+float4 main(float4 position : SV_Position) : SV_Target0 {{
+    uint width, height;
+    {REFLECTIONS_NEARNESS_BINDING}.GetDimensions(width, height);
+    int2 pixel = int2(position.xy) * {SPARSE_PICTURE_PIXELS} + {SPARSE_PICTURE_PIXELS // 2};
+    pixel = min(pixel, int2(int(width), int(height)) - 1);
+    return float4({REFLECTIONS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r, 0.0, 0.0, 0.0);
+}}
+"""
+
 #: The trace: each pixel's reflected light and its share.
 REFLECTIONS_TRACE_FRAGMENT_SLANG = f"""
 [[vk::binding(0, 0)]] Sampler2D {REFLECTIONS_NEARNESS_BINDING};
@@ -147,6 +172,7 @@ REFLECTIONS_TRACE_FRAGMENT_SLANG = f"""
     float farthest_reflected;
     float march_offset_phase;
 }};
+[[vk::binding(4, 0)]] Sampler2D {REFLECTIONS_SPARSE_NEARNESS_BINDING};
 
 static const uint MOST_STEPS = {MOST_MARCH_STEPS}u;
 static const uint HALVINGS = {CLOSING_IN_HALVINGS}u;
@@ -193,6 +219,15 @@ float2 pixel_of_clip(float4 c) {{
 float scene_depth_at(float2 pixel) {{
     float nearness_there = {REFLECTIONS_NEARNESS_BINDING}.Load(int3(int2(pixel), 0)).r;
     return nearness_there > 0.0 ? depth_of(nearness_there) : 0.0;
+}}
+
+// How far a ray at `ray_depth` is behind what is drawn, by the scene's depth near `pixel`, up to
+// half a sparse picture's pixel off; -1 where nothing is drawn.
+float ahead_of_the_sparse_scene(float2 pixel, float ray_depth) {{
+    int2 last = max(int2(picture_size) / {SPARSE_PICTURE_PIXELS}, 1) - 1;
+    int2 at = min(int2(pixel) / {SPARSE_PICTURE_PIXELS}, last);
+    float nearness_there = {REFLECTIONS_SPARSE_NEARNESS_BINDING}.Load(int3(at, 0)).r;
+    return nearness_there > 0.0 ? ray_depth - depth_of(nearness_there) : -1.0;
 }}
 
 // Where between its first two steps a pixel's march starts, from 0 to 1: interleaved gradient
@@ -288,11 +323,23 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float in_front_at = 0.0;
     float ahead_before = 0.0;
     float ray_depth_before = depth;
+    bool steps_far_apart = pixels_across >= {float(SPARSE_PICTURE_PIXELS)!r} * float(steps);
     for (uint step = 1u; step <= steps; step++) {{
         float t = reach * (float(step) - offset) / float(steps);
         float2 there = start + across * t;
         float key = lerp(start_key, end_key, t);
         float ray_depth = perspective() ? 1.0 / key : key;
+        // In front of all that is drawn there: no surface to go behind.
+        [branch]
+        if (steps_far_apart) {{
+            float ahead_nearby = ahead_of_the_sparse_scene(there, ray_depth);
+            if (ahead_nearby <= 0.0) {{
+                in_front_at = t;
+                ahead_before = ahead_nearby;
+                ray_depth_before = ray_depth;
+                continue;
+            }}
+        }}
         float scene_depth = scene_depth_at(there);
         float ahead = scene_depth > 0.0 ? ray_depth - scene_depth : -1.0;
         // Behind a surface by no more than the ray moved in depth since the step before, or a
@@ -458,6 +505,12 @@ class SceneReflections:
             fragment_source=REFLECTIONS_TRACE_FRAGMENT_SLANG,
             label="scene-render-reflections",
         )
+        self.sparse_nearness_kernel = gpu.create_graphics_kernel(
+            color_attachment_formats=[DEPTH_TEXTURE_FORMAT],
+            vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
+            fragment_source=REFLECTIONS_SPARSE_NEARNESS_FRAGMENT_SLANG,
+            label="scene-render-reflections-sparse-nearness",
+        )
         self.smoothing_kernel = gpu.create_graphics_kernel(
             color_attachment_formats=[REFLECTIONS_FORMAT],
             vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
@@ -465,11 +518,16 @@ class SceneReflections:
             label="scene-render-reflections-smoothing",
         )
         self.targets = ProgramTargets(REFLECTIONS_TARGETS)
+        self.sparse_targets = ProgramTargets(SPARSE_TARGETS, shift=SPARSE_PICTURE_SHIFT)
         self._nothing_reflected: "dict[str, Any] | None" = None
         self._refused_at: "tuple[int, int] | None" = None
         self._frames_traced = 0
         # Whether this frame's passes trace, which the next frame counts once this one is drawn.
         self._tracing = False
+
+    def names(self) -> "list[str]":
+        """The name the program holds each of the reflections' textures under."""
+        return [*self.targets.names(), *self.sparse_targets.names()]
 
     def passes(
         self,
@@ -492,13 +550,27 @@ class SceneReflections:
             return [], False
         phase = self._frames_traced + 1 if anti_aliased else 0
         surface = {REFLECTIONS_NEARNESS_BINDING: drawn[NEARNESS], REFLECTIONS_NORMALS_BINDING: drawn[NORMALS]}
+        sparse_nearness = self.sparse_targets[SPARSE_NEARNESS]
+        # Timed together, under one name: a node reports at most 24 named timings.
         return [
+            FramePass(
+                "reflections",
+                self.sparse_nearness_kernel,
+                {
+                    "bindings": {REFLECTIONS_NEARNESS_BINDING: drawn[NEARNESS]},
+                    "color_targets": [sparse_nearness],
+                    "extent": ExtentOf(SPARSE_PICTURE_SHIFT),
+                    "vertex_count": 3,
+                },
+                self.FLAG,
+            ),
             FramePass(
                 "reflections",
                 self.trace_kernel,
                 {
                     "bindings": {
                         **surface,
+                        REFLECTIONS_SPARSE_NEARNESS_BINDING: sparse_nearness,
                         REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING: light_before,
                         REFLECTIONS_VIEW_BINDING: PerFrame(
                             reflections_view(view, viewed_before if viewed_before is not None else view, extent, phase)
@@ -510,7 +582,6 @@ class SceneReflections:
                 },
                 self.FLAG,
             ),
-            # Timed with the trace, under one name: a node reports at most 24 named timings.
             FramePass(
                 "reflections",
                 self.smoothing_kernel,

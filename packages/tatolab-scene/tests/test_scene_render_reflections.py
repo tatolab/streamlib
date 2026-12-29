@@ -33,6 +33,8 @@ from tatolab.scene.scene_render_reflections import (
     REFLECTIONS_NEARNESS_BINDING,
     REFLECTIONS_NORMALS_BINDING,
     REFLECTIONS_SMOOTHING_FRAGMENT_SLANG,
+    REFLECTIONS_SPARSE_NEARNESS_BINDING,
+    REFLECTIONS_SPARSE_NEARNESS_FRAGMENT_SLANG,
     REFLECTIONS_TRACE_FRAGMENT_SLANG,
     REFLECTIONS_TRACED_BINDING,
     REFLECTIONS_VIEW_BINDING,
@@ -49,6 +51,7 @@ from tatolab.scene.scene_render_shaders import (
 NEAR, FAR = 0.5, 40.0
 TRACE = "scene-render-reflections"
 SMOOTHING = "scene-render-reflections-smoothing"
+SPARSE_NEARNESS_PASS = "scene-render-reflections-sparse-nearness"
 #: Where the block's last row starts: the picture's size, how far a ray is followed and the phase.
 LAST_ROW = 16 + 24 + 16
 
@@ -126,6 +129,19 @@ def test_each_frame_traces_from_its_depth_and_normals_and_the_light_kept_from_th
     assert block_of(trace)[16 + 24 : LAST_ROW] == pytest.approx(block_of(trace)[:16]), (
         "the frame before's view, a still camera's"
     )
+
+
+def test_the_trace_marches_through_a_quarter_size_picture_of_the_same_frames_depth(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    each_frame(ctx)
+    each_frame(ctx)
+
+    (sparse,) = kernel_labeled(ctx, SPARSE_NEARNESS_PASS).draws
+    (trace,) = kernel_labeled(ctx, TRACE).draws
+    assert sparse["bindings"] == {REFLECTIONS_NEARNESS_BINDING: trace["bindings"][REFLECTIONS_NEARNESS_BINDING]}
+    assert sparse["color_targets"] == [trace["bindings"][REFLECTIONS_SPARSE_NEARNESS_BINDING]]
+    assert sparse["extent"] == tuple(side // 4 for side in trace["extent"])
 
 
 def test_anti_aliased_the_trace_reads_the_history_the_anti_aliasing_drew_the_frame_before(tmp_path: Path):
@@ -257,12 +273,13 @@ def test_the_light_kept_is_let_go_once_the_picture_is_anti_aliased(tmp_path: Pat
 @pytest.mark.parametrize(
     "fragment",
     [
+        REFLECTIONS_SPARSE_NEARNESS_FRAGMENT_SLANG,
         REFLECTIONS_TRACE_FRAGMENT_SLANG,
         REFLECTIONS_SMOOTHING_FRAGMENT_SLANG,
         SCENE_RENDER_COLOR_FRAGMENT_SLANG,
         SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
     ],
-    ids=["trace", "smoothing", "color", "depth and normals"],
+    ids=["sparse nearness", "trace", "smoothing", "color", "depth and normals"],
 )
 def test_the_fragments_the_reflections_add_to_compile(tmp_path: Path, fragment: str):
     slangc = shutil.which("slangc")
