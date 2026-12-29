@@ -670,6 +670,7 @@ jobs:
       - name: Upload the module project archives, then the catalog
         if: ${{ !inputs.dry_run }}
         env:
+          RELEASE_TAG_NAME: ${{ inputs.tag_name }}
           AWS_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_GET_TATOLAB_COM_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_GET_TATOLAB_COM_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
@@ -724,6 +725,9 @@ jobs:
             esac
             put_object "$picture_path" "$picture_key" "$picture_type" "public, max-age=31536000, immutable"
           done
+          # The release keeps its own copy, which a later release never writes: a Tato Studio reads the catalog of the
+          # runtime it runs, whose modules that runtime can load.
+          put_object module-projects/catalog/v1.json "catalog/releases/${RELEASE_TAG_NAME#v}.json" "application/json" "public, max-age=0, must-revalidate"
           put_object module-projects/catalog/v1.json catalog/v1.json "application/json" "public, max-age=0, must-revalidate"
 
       - name: get.tatolab.com serves every archive the catalog lists
