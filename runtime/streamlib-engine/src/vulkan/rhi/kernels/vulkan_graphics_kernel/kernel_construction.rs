@@ -96,7 +96,7 @@ impl VulkanGraphicsKernelInner {
 
         let reconciled_bindings =
             validate_against_spirv(descriptor, vulkan_device.shader_capability_support())?;
-        refuse_texture_arrays_the_device_cannot_serve(
+        let descriptor_pool_kind = refuse_texture_arrays_the_device_cannot_serve(
             descriptor,
             &reconciled_bindings,
             vulkan_device.texture_array_support(),
@@ -118,14 +118,14 @@ impl VulkanGraphicsKernelInner {
         // never leak partial state.
         let shader_modules = create_shader_modules(device, descriptor)?;
 
-        let descriptor_set_layout = match create_descriptor_set_layout(device, descriptor.bindings)
-        {
-            Ok(l) => l,
-            Err(e) => {
-                destroy_shader_modules(device, &shader_modules);
-                return Err(e);
-            }
-        };
+        let descriptor_set_layout =
+            match create_descriptor_set_layout(device, descriptor.bindings, descriptor_pool_kind) {
+                Ok(l) => l,
+                Err(e) => {
+                    destroy_shader_modules(device, &shader_modules);
+                    return Err(e);
+                }
+            };
 
         let pipeline_layout = match create_pipeline_layout(
             device,
@@ -191,6 +191,7 @@ impl VulkanGraphicsKernelInner {
             device,
             descriptor.bindings,
             descriptor_set_layout,
+            descriptor_pool_kind,
             descriptor.descriptor_sets_in_flight,
         )?;
 
@@ -202,6 +203,7 @@ impl VulkanGraphicsKernelInner {
             push_constant_size: descriptor.push_constants.size,
             push_constant_stages: shader_stage_flags_to_vk(descriptor.push_constants.stages),
             pipeline_state: descriptor.pipeline_state.clone(),
+            descriptor_pool_kind,
             descriptor_sets_in_flight: descriptor.descriptor_sets_in_flight,
             shared_pipeline,
             descriptor_pool,
