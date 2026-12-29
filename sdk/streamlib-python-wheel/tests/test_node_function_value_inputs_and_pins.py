@@ -514,5 +514,10 @@ def test_a_value_stored_on_an_input_the_node_had_is_ignored_and_says_what_to_do_
             "the value set on `glow` is ignored: `HadAGlow` has no such input any more. "
             "Add a Glow node after this one.",
             {"node": "P-helper-test", "input_port": "glow"},
-        )
+        ),
+        (
+            "the value set on `drives` is ignored: `HadAGlow` has no such input any more. "
+            "Add a Drive node after this one.",
+            {"node": "P-helper-test", "input_port": "drives"},
+        ),
     ]

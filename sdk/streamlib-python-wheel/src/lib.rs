@@ -193,6 +193,10 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_function_node_island::read_the_message_of_a_stored_value_at_an_input_port,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_function_node_island::write_the_stored_value_on_an_output_port,
         module
     )?)?;
@@ -206,6 +210,10 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         python_function_node_island::read_the_named_value_at_an_input_port,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_function_node_island::read_the_message_of_a_named_value_at_an_input_port,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(

@@ -34,6 +34,8 @@ from tatolab.runtime._bundle_holding_a_texture import (
 from tatolab.runtime._engine import (
     read_the_bundle_frame_at_an_input_port,
     read_the_control_value_at_an_input_port,
+    read_the_message_of_a_named_value_at_an_input_port,
+    read_the_message_of_a_stored_value_at_an_input_port,
     read_the_named_value_at_an_input_port,
     read_the_parts_at_an_input_port,
     read_the_stored_value_at_an_input_port,
@@ -78,6 +80,11 @@ _CONTROL_VALUE_SAMPLE_RATE = 0
 
 type ValueReadAtAnInputPort = Callable[[], Any]
 """Reads the newest value its port holds, in its Python form, or `None` when none arrived."""
+
+
+type ValueMessageReadAtAnInputPort = Callable[[], Any]
+"""Reads the message its port's newest value arrived as, a `Message` holding the value in its
+Python form, or `None` when none arrived."""
 
 
 def bind_the_pins_of_a_class_node(
@@ -200,10 +207,57 @@ def the_reader_of_a_value_at_an_input_port(
     return None
 
 
+def _the_reader_of_a_value_message_at_an_input_port(
+    pin_type: "dict[str, Any]",
+    *,
+    link_data_access: NodeLinkDataAccess,
+    node_id: str,
+    input_port: str,
+    bundle_class: Optional[type] = None,
+) -> Optional[ValueMessageReadAtAnInputPort]:
+    """What reads the message the newest value of `pin_type` `input_port` holds arrived as, resolved
+    once; `None` for a number, a value of parts and a bundle holding a Texture, which are read as
+    their newest value alone."""
+    what_it_is = f"`{node_id}`'s input `{input_port}`"
+    if holds_a_texture(pin_type):
+        return None
+    if pin_type["type"] in STORED_VALUE_TYPES:
+        pin_type_as_json = json.dumps(pin_type)
+
+        def read_the_message_of_a_stored_value() -> Any:
+            message = read_the_message_of_a_stored_value_at_an_input_port(
+                link_data_access=link_data_access,
+                node_id=node_id,
+                input_port=input_port,
+                pin_type=pin_type_as_json,
+            )
+            if message is None:
+                return None
+            value = the_value_a_body_takes(
+                pin_type, message.payload[STORED_VALUE_RECORD_KEY], what_it_is, bundle_class
+            )
+            return dataclasses.replace(message, payload=value)
+
+        return read_the_message_of_a_stored_value
+    if pin_type["type"] == "named":
+        named_class: Any = the_class_a_named_pin_type_names(pin_type["named_pin_type"], what_it_is)
+
+        def read_the_message_of_a_named_value() -> Any:
+            message = read_the_message_of_a_named_value_at_an_input_port(
+                link_data_access=link_data_access, node_id=node_id, input_port=input_port
+            )
+            if message is None:
+                return None
+            return dataclasses.replace(message, payload=named_class.from_bytes(message.payload))
+
+        return read_the_message_of_a_named_value
+    return None
+
+
 class BoundInputPin:
     """An `InputPin` of a running class node: reads the messages its port receives."""
 
-    __slots__ = ("_inputs", "_port", "_node_id", "_read_a_value", "_kinds", "_pixel_formats", "_reads_a_fire")
+    __slots__ = ("_inputs", "_port", "_node_id", "_read_a_value", "_read_a_value_message", "_kinds", "_pixel_formats", "_reads_a_fire")
 
     def __init__(
         self,
@@ -220,6 +274,7 @@ class BoundInputPin:
         kinds = [_MESSAGE_KIND_OF_EACH_STREAM_PIN_TYPE.get(pin_type["type"]) for pin_type in pin_types]
         self._reads_a_fire = [pin_type["type"] for pin_type in pin_types] == ["trigger"]
         self._read_a_value: Optional[ValueReadAtAnInputPort] = None
+        self._read_a_value_message: Optional[ValueMessageReadAtAnInputPort] = None
         if len(pin_types) == 1 and kinds[0] is None:
             self._read_a_value = the_reader_of_a_value_at_an_input_port(
                 pin_types[0],
@@ -234,6 +289,13 @@ class BoundInputPin:
                     f"`{node_id}`'s pin `{member.port}` is a {pin_types[0]['type']}, which no "
                     f"wire carries"
                 )
+            self._read_a_value_message = _the_reader_of_a_value_message_at_an_input_port(
+                pin_types[0],
+                link_data_access=link_data_access,
+                node_id=node_id,
+                input_port=member.port,
+                bundle_class=member.bundle_class,
+            )
         self._kinds = list(dict.fromkeys(kind for kind in kinds if kind is not None)) or [
             "records_message"
         ]
@@ -250,6 +312,8 @@ class BoundInputPin:
 
     def read_message(self) -> Any:
         """The next message waiting at this pin with its stamp, group flag, losses and link, or `None`."""
+        if self._read_a_value_message is not None:
+            return self._read_a_value_message()
         if self._read_a_value is not None:
             raise TypeError(
                 f"`{self._node_id}`'s pin `{self._port}` carries a value, which arrives as its "
@@ -466,6 +530,7 @@ def _the_writer_of_a_value_on_an_output_port(
                 output_port=output_port,
                 pin_type=pin_type_as_json,
                 record={STORED_VALUE_RECORD_KEY: the_stored_value_of(pin_type, value, what_it_is)},
+                timestamp_ns=timestamp_ns,
             )
 
         return write_a_stored_value
@@ -478,7 +543,10 @@ def _the_writer_of_a_value_on_an_output_port(
                     f"{what_it_is} is a `{named_class.__name__}`, and was given {type(value).__name__}"
                 )
             write_the_named_value_on_an_output_port(
-                link_data_access=link_data_access, output_port=output_port, payload=bytes(value.to_bytes())
+                link_data_access=link_data_access,
+                output_port=output_port,
+                payload=bytes(value.to_bytes()),
+                timestamp_ns=timestamp_ns,
             )
 
         return write_a_named_value
