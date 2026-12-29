@@ -199,8 +199,9 @@ impl MediaFoundationCameraCapture {
     }
 
     /// Ask for the first frame, which starts the camera, and publish every frame from the capture
-    /// thread. A camera another project or program streams from opens, and refuses here. A capture
-    /// already started or stopped stays as it is.
+    /// thread. A camera another project or program streams from opens, and refuses here, so this
+    /// waits up to [`LONGEST_WAIT_FOR_THE_FIRST_ANSWER`] for the first answer. A capture already
+    /// started or stopped stays as it is.
     pub fn start(&mut self) -> Result<(), CameraCaptureRefusal> {
         let Some(capture_loop) = self.capture_loop_waiting_to_start.take() else {
             return Ok(());

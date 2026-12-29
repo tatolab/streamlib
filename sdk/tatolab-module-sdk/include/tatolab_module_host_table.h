@@ -798,7 +798,9 @@ typedef struct ModuleHostTable {
     /**
      * `MODULE_HOST_TABLE_STATUS_OK` while the device serves the stream;
      * once it stopped, the device status of why, `MODULE_HOST_TABLE_STATUS_DEVICE_MISSING` or
-     * `MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED`, with the failure written; and
+     * `MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED`, with the failure written, a device another
+     * program took answering missing; `MODULE_HOST_TABLE_STATUS_DEVICE_BUSY` only once a later
+     * open of the device by the same node took the stream over; and
      * `MODULE_HOST_TABLE_STATUS_ENDED`, with the failure written, once the host ended the
      * stream while its device still served it. Minor 1; before minor 16 a stopped stream
      * answered `MODULE_HOST_TABLE_STATUS_ENDED` whatever ended it.
@@ -857,7 +859,9 @@ typedef struct ModuleHostTable {
     /**
      * `MODULE_HOST_TABLE_STATUS_OK` while the device serves the stream;
      * once it stopped, the device status of why, `MODULE_HOST_TABLE_STATUS_DEVICE_MISSING` or
-     * `MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED`, with the failure written; and
+     * `MODULE_HOST_TABLE_STATUS_DEVICE_NOT_PERMITTED`, with the failure written, a device another
+     * program took answering missing; `MODULE_HOST_TABLE_STATUS_DEVICE_BUSY` only once a later
+     * open of the device by the same node took the stream over; and
      * `MODULE_HOST_TABLE_STATUS_ENDED`, with the failure written, once the host ended the
      * stream while its device still served it. Minor 3; before minor 16 a stopped stream
      * answered `MODULE_HOST_TABLE_STATUS_ENDED` whatever ended it.
