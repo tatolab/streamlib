@@ -4,7 +4,7 @@
 """Scene Render's anti-aliasing, its own shader run frame after frame on the CPU over a still
 picture: the edge of a screen many times brighter than white stays steady as the jitter moves, and
 a light that goes out is gone from the frames kept. Then over a dot moving across a still wall, which
-leaves no outline where it was."""
+leaves no outline where it was; and over both as a live picture a still surface shows."""
 
 from __future__ import annotations
 
@@ -33,8 +33,14 @@ static float2 drawn_with_jitter;
 // The dot's middle this frame, and how it moved since the last; there is none where it is far away.
 static float2 dot_at;
 static float2 dot_moved;
+// Whether the screen, or the wall and the dot on it, are a live picture that changes every frame.
+static const bool SHOWS_ANEW = THE_SURFACE_SHOWS_ANEW;
 bool is_the_dot(int2 at) {{ return distance(float2(at) - drawn_with_jitter, dot_at) < {DOT_RADIUS}; }}
-enum Drawn {{ Light, History, Nearness, Motion, Nothing }};
+bool is_the_screen(int2 at) {{
+    float2 point = float2(at) - drawn_with_jitter;
+    return point.y - 0.03 * point.x < {EDGE};
+}}
+enum Drawn {{ Light, History, Nearness, Motion, SurfaceMotion, Nothing }};
 struct Picture {{
     Drawn drawn;
     float4 texel(int2 at) {{
@@ -42,13 +48,14 @@ struct Picture {{
         if (drawn == Drawn.History) return kept[at.y * SIDE + at.x];
         if (drawn == Drawn.Nearness) return float4(is_the_dot(at) ? 0.9 : 0.5, 0.0, 0.0, 0.0);
         if (drawn == Drawn.Motion) return float4(is_the_dot(at) ? dot_moved : float2(0.0, 0.0), 0.0, 0.0);
+        if (drawn == Drawn.SurfaceMotion)
+            return float4(0.0, 0.0, SHOWS_ANEW && (dot_at.x > -100.0 || is_the_screen(at)) ? 1.0 : 0.0, 0.0);
         if (drawn == Drawn.Nothing) return float4(0.0, 0.0, 0.0, 0.0);
-        float2 point = float2(at) - drawn_with_jitter;
         if (dot_at.x > -100.0) {{
             float seen = is_the_dot(at) ? {DOT} : {WALL};
             return float4(seen, seen, seen, 1.0);
         }}
-        float light = point.y - 0.03 * point.x < {EDGE} ? screen_light : 0.006;
+        float light = is_the_screen(at) ? screen_light : 0.006;
         return float4(light, light, light, 1.0);
     }}
     float4 Load(int3 at) {{ return texel(at.xy); }}
@@ -81,6 +88,7 @@ void evaluate(uint3 id : SV_DispatchThreadID) {{
     finish_video.drawn = Drawn.Nothing;
     finish_video_history.drawn = Drawn.Nothing;
     finish_motion.drawn = Drawn.Motion;
+    finish_surface_motion.drawn = Drawn.SurfaceMotion;
     for (int frame = 0; frame < {FRAMES}; frame++) {{
         settings.kept_share = frames[frame].x;
         settings.exposure = 1.0;
@@ -120,9 +128,12 @@ int main() {{
 """
 
 
-def anti_aliased(scratch: Path, dots: "list[tuple[float, float, float, float]]") -> "numpy.ndarray":
+def anti_aliased(
+    scratch: Path, dots: "list[tuple[float, float, float, float]]", shows_anew: bool = False
+) -> "numpy.ndarray":
     """Each frame's finished light as a screen shows it, 0 to 255, by frame, row and column, of a dot
-    where `dots` has it, each its middle and how it moved, or of the screen where it is far away."""
+    where `dots` has it, each its middle and how it moved, or of the screen where it is far away,
+    the screen or the wall a live picture that changes every frame where it `shows_anew`."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
@@ -138,7 +149,8 @@ def anti_aliased(scratch: Path, dots: "list[tuple[float, float, float, float]]")
     ):
         assert text in source
         source = source.replace(text, stood_in)
-    (scratch / "anti_aliasing.slang").write_text(HARNESS + source + EVALUATE)
+    harness = HARNESS.replace("THE_SURFACE_SHOWS_ANEW", str(shows_anew).lower())
+    (scratch / "anti_aliasing.slang").write_text(harness + source + EVALUATE)
     translated = subprocess.run(
         [slangc, "anti_aliasing.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "anti_aliasing.cpp"],
         cwd=scratch, capture_output=True, text=True,
@@ -197,3 +209,28 @@ def test_a_dot_moving_over_a_still_wall_leaves_no_outline_where_it_was(tmp_path:
         beside.append(shown[frame][apart > DOT_RADIUS + 2.2].max())
     brightest = max(beside) - as_shown(WALL)
     assert brightest < 4.0, f"the wall beside the dot is {brightest:.0f} of 255 brighter than the wall"
+
+
+def test_what_moves_in_a_live_picture_on_a_still_surface_is_drawn_as_it_is_and_the_surfaces_edge_stays_steady(
+    tmp_path: Path,
+):
+    # The dot crosses a wall that stands still, a pixel and a half a frame, over and over.
+    middles = [(float(1.5 * frame % SIDE), 5.5, 0.0, 0.0) for frame in range(FRAMES)]
+    rows, columns = numpy.mgrid[0:SIDE, 0:SIDE]
+
+    def brightest_left_behind(shown: "numpy.ndarray") -> float:
+        return max(
+            shown[frame][numpy.hypot(columns - across, rows - down) > DOT_RADIUS + 1.8].max()
+            for frame, (across, down, _, _) in enumerate(middles)
+        ) - as_shown(WALL)
+
+    (tmp_path / "live").mkdir()
+    (tmp_path / "still").mkdir()
+    assert brightest_left_behind(anti_aliased(tmp_path / "live", middles, shows_anew=True)) < 4.0
+    assert brightest_left_behind(anti_aliased(tmp_path / "still", middles)) > 8.0, "what the frames kept leave behind"
+
+    (tmp_path / "edge").mkdir()
+    shown = anti_aliased(tmp_path / "edge", [(-1000.0, 0.0, 0.0, 0.0)] * FRAMES, shows_anew=True)
+    settled = shown[LIGHT_GOES_OUT_AT - 2 * JITTER_PHASES : LIGHT_GOES_OUT_AT]
+    changed = numpy.abs(numpy.diff(settled, axis=0)).max()
+    assert changed < 15.0, f"a pixel of the edge jumps by {changed:.0f} of 255 from one frame to the next"

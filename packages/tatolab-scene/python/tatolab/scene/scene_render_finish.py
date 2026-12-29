@@ -13,7 +13,8 @@ bright pixel does not flicker. This is the method Karis lays out ("High Quality 
 Supersampling", 2014), with the variance clipping of Salvi ("An Excursion in Temporal
 Supersampling", 2016) and the five-tap Catmull-Rom read of the history Jimenez's SMAA T2x uses.
 A camera card's or background's video takes nothing from the frames before, since it is live and
-its card's motion says nothing of how what it shows moves. The set's light and the video are anti-aliased
+its card's motion says nothing of how what it shows moves; nor does the inside of a surface in a
+frame a live picture its material reads changed in. The set's light and the video are anti-aliased
 apart, each clipped against its own frames before and blended with the same weights, so the video
 taken out of the finished light leaves the set's light alone. What the frame hands on is then
 sharpened, as `scene_render_sharpening` lays out, and the history the next frame reads is not.
@@ -37,6 +38,7 @@ from .scene_render_frame_passes import (
     HDR_COLOR_FORMAT,
     NEARNESS,
     SHOWN_AS_IT_ARRIVES,
+    SURFACE_MOTION,
     VIDEO_LIGHT,
     VIDEO_LIGHT_FORMAT,
     FinishedLight,
@@ -58,6 +60,7 @@ FINISH_SHOWN_BINDING = "finish_shown"
 FINISH_VIDEO_BINDING = "finish_video"
 FINISH_VIDEO_HISTORY_BINDING = "finish_video_history"
 FINISH_MOTION_BINDING = "finish_motion"
+FINISH_SURFACE_MOTION_BINDING = "finish_surface_motion"
 
 #: How many frames the jitter runs through before it repeats, which the three bits from
 #: `JITTER_PHASE_SHIFT` of the scene's flags count.
@@ -144,6 +147,7 @@ static const float STANDS_STILL_WITHIN = {STANDS_STILL_WITHIN};
 [[vk::binding(4, 0)]] Sampler2D {FINISH_VIDEO_BINDING};
 [[vk::binding(5, 0)]] Sampler2D {FINISH_VIDEO_HISTORY_BINDING};
 [[vk::binding(6, 0)]] Sampler2D {FINISH_MOTION_BINDING};
+[[vk::binding(7, 0)]] Sampler2D {FINISH_SURFACE_MOTION_BINDING};
 
 float3 to_ycocg(float3 c) {{
     return float3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b,
@@ -253,6 +257,20 @@ float4 clipped(float4 kept, Spread spread, float widening) {{
     return float4(from_ycocg(seen_kept.xyz), seen_kept.w);
 }}
 
+// Whether all that is drawn around `pixel` is a surface whose material reads a live picture that
+// changed this frame. How the surface moved says nothing of how what it shows did, so the frames
+// before would trail behind what moves there. Its edge goes with the surface and keeps them.
+bool within_a_live_picture_shown_anew(int2 pixel, int2 size) {{
+    for (int beside = 0; beside < 9; beside++) {{
+        // The pixel itself first, which settles it for most.
+        int around = (beside + 4) % 9;
+        int2 at = clamp(pixel + int2(around % 3 - 1, around / 3 - 1), int2(0, 0), size - 1);
+        if ({FINISH_SURFACE_MOTION_BINDING}.Load(int3(at, 0)).z < 0.5) return false;
+        if ({FINISH_NEARNESS_BINDING}.Load(int3(at, 0)).r <= 0.0) return false;
+    }}
+    return true;
+}}
+
 struct Finished {{
     float4 light : SV_Target0;
     float4 video : SV_Target1;
@@ -323,6 +341,7 @@ Finished main(float4 position : SV_Position) {{
             nearest_at = at;
         }}
     }}
+    if (within_a_live_picture_shown_anew(pixel, int2(width, height))) return finished(current);
     float2 motion = {FINISH_MOTION_BINDING}.Load(int3(nearest_at, 0)).xy;
     if (all(motion == {NOWHERE_IN_THE_FRAME_BEFORE})) return finished(current);
     if (length(motion) < STANDS_STILL_WITHIN) motion = 0.0;
@@ -476,6 +495,7 @@ class PictureFinish:
                         FINISH_VIDEO_BINDING: drawn[VIDEO_LIGHT],
                         FINISH_VIDEO_HISTORY_BINDING: self.video_history.previous,
                         FINISH_MOTION_BINDING: motion,
+                        FINISH_SURFACE_MOTION_BINDING: drawn[SURFACE_MOTION],
                     },
                     "color_targets": [light, video],
                     "extent": ExtentOf(),
