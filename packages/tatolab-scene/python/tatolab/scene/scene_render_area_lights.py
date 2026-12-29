@@ -119,6 +119,14 @@ class AreaLightTable:
 #: out so the polygon's area is the disk's.
 DISK_POLYGON_REACH = 1.1
 
+#: The faces whose light is summed over four of their points, which costs a fraction of their
+#: whole outline: the squares of the half sides, over that of the distance to the face, that a small
+#: face's two add up to at most, and that a thin strip's shorter and longer have at most. Against the
+#: whole outline, a face's light is less than 0.5% off on average.
+SMALL_FACE = 0.1
+THIN_STRIP = 0.0025
+SHORT_STRIP = 0.6
+
 #: What a rect or disk light's face lands on a point and sends the eye off it, with
 #: `THE_AREA_LIGHT_TABLE_NUMBER` for the table's binding. It reads the records and the images
 #: declared before it.
@@ -157,39 +165,76 @@ float horizon_clipped(float3 f) {
                 + atan(sin_theta_sqrt_y / cot_sigma)) / PI, 0.0);
 }
 
-// `corner`, from the shaded point in the frame whose z is the normal, taken to the cosine's
-// space by the matrix ((m.x, 0, m.y), (0, 1, 0), (m.z, 0, m.w)), as a direction.
-float3 taken(float3 corner, float4 m) {
-    return normalize(float3(m.x * corner.x + m.y * corner.z, corner.y, m.z * corner.x + m.w * corner.z));
+// `d`, in the frame whose z is the normal, taken to the cosine's space by the matrix
+// ((m.x, 0, m.y), (0, 1, 0), (m.z, 0, m.w)).
+float3 taken(float3 d, float4 m) {
+    return float3(m.x * d.x + m.y * d.z, d.y, m.z * d.x + m.w * d.z);
 }
 
-// The vector form factor of the rect light whose face, from the shaded point in its frame, has
-// center `c` and half sides `a` and `u`, after `m` takes it to the cosine's space. Its corners
-// run counter-clockwise about the light's +Z, so the vector points at the light from in front.
-float3 rect_form_factor(float3 c, float3 a, float3 u, float4 m) {
-    float3 first = taken(c - a - u, m);
-    float3 second = taken(c + a - u, m);
-    float3 third = taken(c + a + u, m);
-    float3 fourth = taken(c - a + u, m);
+// The vector form factor of the rect light whose face, from the shaded point in the cosine's
+// space, has center `c` and half sides `a` and `u`. Its corners run counter-clockwise about the
+// light's +Z, so the vector points at the light from in front.
+float3 rect_form_factor(float3 c, float3 a, float3 u) {
+    float3 first = normalize(c - a - u);
+    float3 second = normalize(c + a - u);
+    float3 third = normalize(c + a + u);
+    float3 fourth = normalize(c - a + u);
     return edge_form_factor(first, second) + edge_form_factor(second, third)
          + edge_form_factor(third, fourth) + edge_form_factor(fourth, first);
 }
 
-// The vector form factor of the disk light of center `c` and radius vectors `a` and `u`, as a
-// regular polygon of its area, after `m` takes it to the cosine's space.
-float3 disk_form_factor(float3 c, float3 a, float3 u, float4 m) {
+// The vector form factor of the disk light of center `c` and radius vectors `a` and `u` in the
+// cosine's space, as a regular polygon of its area.
+float3 disk_form_factor(float3 c, float3 a, float3 u) {
     float stretch = sqrt(2.0 * PI / (float(DISK_CORNERS) * sin(2.0 * PI / float(DISK_CORNERS))));
-    float3 first = taken(c + stretch * a, m);
+    float3 first = normalize(c + stretch * a);
     float3 previous = first;
     float3 f = float3(0.0, 0.0, 0.0);
     [ForceUnroll]
     for (uint corner = 1u; corner < DISK_CORNERS; corner++) {
         float angle = 2.0 * PI * float(corner) / float(DISK_CORNERS);
-        float3 next = taken(c + stretch * (cos(angle) * a + sin(angle) * u), m);
+        float3 next = normalize(c + stretch * (cos(angle) * a + sin(angle) * u));
         f += edge_form_factor(previous, next);
         previous = next;
     }
     return f + edge_form_factor(previous, first);
+}
+
+// The form factor of the face of center `c` and half sides or radius vectors `a` and `u` in the
+// cosine's space, wholly above the horizon, summed over four of its points by Gauss' rule: two by
+// two over a small face, or, where `strip` says, four along the longer side of a thin one.
+float form_factor_of_four_points(float3 c, float3 a, float3 u, bool disk, bool strip) {
+    float a_squared = dot(a, a);
+    float u_squared = dot(u, u);
+    bool a_is_longer = a_squared >= u_squared;
+    float3 longer = a_is_longer ? a : u;
+    float3 shorter = a_is_longer ? u : a;
+    float across = disk ? 0.5 : 0.57735027;
+    float4 x = strip ? float4(-0.86113631, -0.33998104, 0.33998104, 0.86113631) : across * float4(-1.0, -1.0, 1.0, 1.0);
+    float4 y = strip ? float4(0.0, 0.0, 0.0, 0.0) : across * float4(-1.0, 1.0, -1.0, 1.0);
+    float4 area = strip ? float4(0.69570969, 1.30429031, 1.30429031, 0.69570969) : float4(1.0, 1.0, 1.0, 1.0);
+    if (disk) area *= PI / 4.0;
+    float4 distance_squared = dot(c, c) + x * x * max(a_squared, u_squared) + y * y * min(a_squared, u_squared)
+                            + 2.0 * (x * dot(c, longer) + y * dot(c, shorter) + x * y * dot(a, u));
+    float4 height = c.z + x * longer.z + y * shorter.z;
+    return max(dot(cross(a, u), c), 0.0) * dot(area, height / (distance_squared * distance_squared)) / PI;
+}
+
+// The form factor of what is above the horizon of the face of center `c` and half sides or radius
+// vectors `a` and `u` in the cosine's space, a disk where `disk` says.
+float face_form_factor(float3 c, float3 a, float3 u, bool disk) {
+    float reach = disk ? DISK_POLYGON_REACH * sqrt(a.z * a.z + u.z * u.z) : abs(a.z) + abs(u.z);
+    if (c.z + reach <= 0.0) return 0.0;
+    if (c.z - reach > 0.0) {
+        float a_squared = dot(a, a);
+        float u_squared = dot(u, u);
+        float far_squared = dot(c, c);
+        bool small = a_squared + u_squared < SMALL_FACE * far_squared;
+        bool strip = !disk && min(a_squared, u_squared) < THIN_STRIP * far_squared
+                  && max(a_squared, u_squared) < SHORT_STRIP * far_squared;
+        if (small || strip) return form_factor_of_four_points(c, a, u, disk, strip);
+    }
+    return horizon_clipped(disk ? disk_form_factor(c, a, u) : rect_form_factor(c, a, u));
 }
 
 // Where a rect light's image colors the light that reaches the shaded point at the origin, the
@@ -244,13 +289,13 @@ float3 live_light_color(float3 c, float3 a, float3 u, int slot) {
     return live_light_texel(slot, within, light_image_level(LIVE_LIGHT_SIDE, far_for_its_size));
 }
 
-// The radiance the light whose record starts at `at` sends from every point of its face, before
+// The radiance the light `light` sends from every point of its face, before
 // its image: its own, or, where it shines a live picture, as bright as it is to the surface's fixed
 // glow.
-float3 face_radiance(uint at) {
-    float4 image = texel_of(records, at + 6);
+float3 face_radiance<Records : LightRecords>(uint light) {
+    float4 image = Records::texel(light, 6u);
     if (live_light_of(image.w) >= 0) return float3(image.y, image.y, image.y);
-    return texel_of(records, at + 1).rgb * texel_of(records, at).y;
+    return Records::texel(light, 1u).rgb * Records::texel(light, 0u).y;
 }
 
 // `d` in the frame whose z is the normal `n` and whose x is `t1`.
@@ -264,7 +309,6 @@ struct FaceSeen {
     float3 center;
     float3 across;
     float3 up;
-    float n_dot_v;
     bool disk;
     // A rect light's image: whether it has one, its index in the images, and whether it is sRGB.
     bool has_an_image;
@@ -274,22 +318,21 @@ struct FaceSeen {
     int live;
 };
 
-// The face of the rect or disk light whose record starts at `at`, a disk where `disk` says, from
+// The face of the rect or disk light `light`, a disk where `disk` says, from
 // `p` facing `n` seen along `v`.
-FaceSeen face_seen(uint at, bool disk, float3 p, float3 n, float3 v) {
+FaceSeen face_seen<Records : LightRecords>(uint light, bool disk, float3 p, float3 n, float3 v) {
     float3 t1 = v - n * dot(v, n);
     if (dot(t1, t1) < 1e-8) {
         t1 = abs(n.x) < 0.9 ? cross(n, float3(1.0, 0.0, 0.0)) : cross(n, float3(0.0, 1.0, 0.0));
     }
     t1 = normalize(t1);
     float3 t2 = cross(n, t1);
-    float4 across_and_srgb = texel_of(records, at + 4);
-    float4 image = texel_of(records, at + 6);
+    float4 across_and_srgb = Records::texel(light, 4u);
+    float4 image = Records::texel(light, 6u);
     FaceSeen face;
-    face.center = in_frame(texel_of(records, at + 2).xyz - p, t1, t2, n);
+    face.center = in_frame(Records::texel(light, 2u).xyz - p, t1, t2, n);
     face.across = in_frame(across_and_srgb.xyz, t1, t2, n);
-    face.up = in_frame(texel_of(records, at + 5).xyz, t1, t2, n);
-    face.n_dot_v = saturate(dot(n, v));
+    face.up = in_frame(Records::texel(light, 5u).xyz, t1, t2, n);
     face.disk = disk;
     face.has_an_image = !disk && image.z > 0.0;
     face.image = uint(image.x + 0.5);
@@ -298,52 +341,43 @@ FaceSeen face_seen(uint at, bool disk, float3 p, float3 n, float3 v) {
     return face;
 }
 
-// The light `face` lands on the point's surface, over pi: what a plain white surface scatters of
-// a radiance of 1 sent from every point of it, colored by its image.
-float3 landed_from(FaceSeen face) {
-    float4 plain = float4(1.0, 0.0, 0.0, 1.0);
-    float3 c = face.center;
-    float3 a = face.across;
-    float3 u = face.up;
-    float share = horizon_clipped(face.disk ? disk_form_factor(c, a, u, plain) : rect_form_factor(c, a, u, plain));
+// The matrix that takes the light a plain white surface scatters to the cosine's space, where it is
+// already.
+static const float4 SCATTERED = float4(1.0, 0.0, 0.0, 1.0);
+
+// The matrix that takes the light a GGX surface of `roughness` that reflects all of it mirrors to
+// the eye, `n_dot_v` off its normal, to the cosine's space.
+float4 mirrored_by(float roughness, float n_dot_v) {
+    float2 table_at = float2(roughness, sqrt(1.0 - n_dot_v));
+    // The table is the texture's first corner.
+    table_at = (table_at * (THE_AREA_LIGHT_TABLE_SIDE - 1.0) + 0.5) / float2(THE_AREA_LIGHT_TEXTURE_EXTENT);
+    return THE_AREA_LIGHT_TABLE_BINDING.SampleLevel(table_at, 0.0);
+}
+
+// The light `face` sends the eye off the surface `m` takes to the cosine's space, of a radiance of
+// 1 sent from every point of it, colored by its image: over pi where the surface scatters it.
+float3 light_off(FaceSeen face, float4 m) {
+    // Linear, so the face taken to the cosine's space is its center and half sides taken.
+    float3 c = taken(face.center, m);
+    float3 a = taken(face.across, m);
+    float3 u = taken(face.up, m);
+    float share = face_form_factor(c, a, u, face.disk);
     float3 light = float3(share, share, share);
+    if (share <= 0.0) return light;
     if (face.live >= 0) light *= live_light_color(c, a, u, face.live);
     else if (face.has_an_image) light *= light_image_color(c, a, u, face.image, face.srgb);
     return light;
 }
 
-// The light `face` sends the eye off a GGX surface of `roughness` that reflects all of it, of a
-// radiance of 1 sent from every point of it, colored by its image.
-float3 mirrored_from(FaceSeen face, float roughness) {
-    float2 table_at = float2(roughness, sqrt(1.0 - face.n_dot_v));
-    // The table is the texture's first corner.
-    table_at = (table_at * (THE_AREA_LIGHT_TABLE_SIDE - 1.0) + 0.5) / float2(THE_AREA_LIGHT_TEXTURE_EXTENT);
-    float4 m = THE_AREA_LIGHT_TABLE_BINDING.SampleLevel(table_at, 0.0);
-    float3 c = face.center;
-    float3 a = face.across;
-    float3 u = face.up;
-    float share = horizon_clipped(face.disk ? disk_form_factor(c, a, u, m) : rect_form_factor(c, a, u, m));
-    float3 light = float3(share, share, share);
-    if (face.has_an_image || face.live >= 0) {
-        // Linear, so the face taken to the cosine's space is its center and half sides taken.
-        float3 mc = float3(m.x * c.x + m.y * c.z, c.y, m.z * c.x + m.w * c.z);
-        float3 ma = float3(m.x * a.x + m.y * a.z, a.y, m.z * a.x + m.w * a.z);
-        float3 mu = float3(m.x * u.x + m.y * u.z, u.y, m.z * u.x + m.w * u.z);
-        light *= face.live >= 0 ? live_light_color(mc, ma, mu, face.live)
-                                : light_image_color(mc, ma, mu, face.image, face.srgb);
-    }
-    return light;
-}
-
-// Whether nothing of the face of the rect or disk light whose record is at `at`, a disk where
+// Whether nothing of the face of the rect or disk light `light`, a disk where
 // `disk` says, lands on a surface at `p` facing `n`: the surface lies behind the face, or the
 // face lies wholly below the surface's horizon, past every corner of a rect, or of a disk's
 // polygon, which reaches up to DISK_POLYGON_REACH times its radius.
-bool face_cannot_land(uint at, bool disk, float3 p, float3 n) {
-    float3 center = texel_of(records, at + 2).xyz;
-    if (dot(p - center, texel_of(records, at + 3).xyz) <= 0.0) return true;
-    float a = dot(texel_of(records, at + 4).xyz, n);
-    float u = dot(texel_of(records, at + 5).xyz, n);
+bool face_cannot_land<Records : LightRecords>(uint light, bool disk, float3 p, float3 n) {
+    float3 center = Records::texel(light, 2u).xyz;
+    if (dot(p - center, Records::texel(light, 3u).xyz) <= 0.0) return true;
+    float a = dot(Records::texel(light, 4u).xyz, n);
+    float u = dot(Records::texel(light, 5u).xyz, n);
     float reach = disk ? DISK_POLYGON_REACH * sqrt(a * a + u * u) : abs(a) + abs(u);
     return dot(center - p, n) + reach <= 0.0;
 }
@@ -351,6 +385,9 @@ bool face_cannot_land(uint at, bool disk, float3 p, float3 n) {
     .replace("THE_LIVE_LIGHTS", LIVE_LIGHTS_READ_SLANG)
     .replace("THE_AREA_LIGHT_TEXTURE_EXTENT", ", ".join(f"{side}.0" for side in AREA_LIGHT_TEXTURE_EXTENT))
     .replace("DISK_POLYGON_REACH", f"{DISK_POLYGON_REACH!r}")
+    .replace("SMALL_FACE", f"{SMALL_FACE!r}")
+    .replace("THIN_STRIP", f"{THIN_STRIP!r}")
+    .replace("SHORT_STRIP", f"{SHORT_STRIP!r}")
     .replace("THE_AREA_LIGHT_TABLE_SIDE", f"{AREA_LIGHT_TABLE_SIDE}.0")
     .replace("THE_AREA_LIGHT_TABLE_BINDING_NUMBER", "THE_AREA_LIGHT_TABLE_NUMBER")
     .replace("THE_AREA_LIGHT_TABLE_BINDING", AREA_LIGHT_TABLE_BINDING)
