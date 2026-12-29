@@ -63,6 +63,13 @@ BOUNCE_FORMAT = "rgba16_float"
 BOUNCE_GATHERED = "bounce gathered"
 BOUNCE_AVERAGED = "bounce averaged"
 BOUNCE = "bounce"
+#: The names of the light of the glowing objects each pixel's surface reflects to the eye, held and
+#: averaged beside the bounced light: linear and unscaled by exposure.
+SHINE_GATHERED = "glow shine gathered"
+SHINE_AVERAGED = "glow shine averaged"
+SHINE = "glow shine"
+#: Those held at half the picture's size.
+HALF_SIZE_KINDS = (BOUNCE_GATHERED, BOUNCE_AVERAGED, SHINE_GATHERED, SHINE_AVERAGED)
 
 #: The names it holds the smaller picture under that a large one's bounce is found in.
 SMALLER_NEARNESS = "bounce nearness"
@@ -75,12 +82,14 @@ MOST_PIXELS_SCANNED = 2560 * 1440
 #: each pixel's was found for.
 BOUNCED_LIGHT_BINDING = "bounced_light"
 BOUNCED_LIGHT_NEARNESS_BINDING = "bounced_light_nearness"
+GLOW_SHINE_BINDING = "glow_shine"
 #: The bindings the passes read the depth and normals pass's targets, the frame before's light, the
 #: light the pass before drew and their block of numbers through.
 BOUNCE_NEARNESS_BINDING = "bounce_nearness"
 BOUNCE_NORMALS_BINDING = "bounce_normals"
 BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING = "bounce_light_the_frame_before"
 BOUNCE_FOUND_BINDING = "bounce_found"
+BOUNCE_SHINE_FOUND_BINDING = "bounce_shine_found"
 BOUNCE_VIEW_BINDING = "bounce_view"
 
 #: What the node says its bounced light setting does.
@@ -146,6 +155,17 @@ def bounce_view(view: Any, before: Any, extent: "tuple[int, int]", exposure: flo
 
 
 _BOUNCE_VIEW_SLANG = f"""
+// The bounced light, and the light of the glowing objects the surface reflects to the eye.
+struct Found {{
+    float4 bounced : SV_Target0;
+    float4 shine : SV_Target1;
+}};
+Found found_of(float4 bounced, float3 shine) {{
+    Found found;
+    found.bounced = bounced;
+    found.shine = float4(shine, 1.0);
+    return found;
+}}
 [[vk::binding(0, 0)]] cbuffer {BOUNCE_VIEW_BINDING} {{
     float4 origin;
     float4 origin_x;
@@ -310,22 +330,25 @@ uint sectors_between(float low, float high) {{
     return count == 0u ? 0u : (count >= 32u ? 0xFFFFFFFFu : ((1u << count) - 1u) << first);
 }}
 
-float4 main(float4 position : SV_Position) : SV_Target0 {{
+Found main(float4 position : SV_Position) : SV_Target0 {{
     int2 at_half = int2(position.xy);
     int2 pixel = stands_for(at_half);
     float nearness_here = {BOUNCE_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
-    if (nearness_here <= 0.0) return float4(0.0, 0.0, 0.0, 1.0);
+    if (nearness_here <= 0.0) return found_of(float4(0.0, 0.0, 0.0, 1.0), float3(0.0, 0.0, 0.0));
     float depth = depth_of(nearness_here);
     float3 p = point_at(float2(pixel), depth);
-    float3 n = normalize({BOUNCE_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
+    float4 normal_and_roughness_here = {BOUNCE_NORMALS_BINDING}.Load(int3(pixel, 0));
+    float3 n = normalize(normal_and_roughness_here.xyz);
     bool perspective = direction.w > 0.5;
     float3 v = perspective ? normalize(origin.xyz - p) : -normalize(direction.xyz);
     float3 step_x = (origin_x.xyz + depth * direction_x.xyz) * (2.0 * direction_x.w / picture_size.x);
     float3 step_y = (origin_y.xyz + depth * direction_y.xyz) * (2.0 * direction_x.w / picture_size.y);
     uint order = order_in_its_block(uint2(at_half));
-    float3 glow = light_of_the_glowing_objects(p, n, depth, order);
+    float3 shine;
+    float3 glow = light_of_the_glowing_objects(p, n, v, roughness_held(normal_and_roughness_here.w), depth, order, shine);
+    shine = min(shine, BRIGHTEST);
     float reach = min(radius / max(length(step_x), 1e-8), widest_reach);
-    if (reach < 2.0) return float4(min(glow, BRIGHTEST), 1.0);
+    if (reach < 2.0) return found_of(float4(min(glow, BRIGHTEST), 1.0), shine);
     // How thick a surface the scan meets is taken to be, behind its face.
     float thickness = 0.1 + 0.02 * depth;
     float shift = float((order * 37u) & 63u) / 64.0 + 1.0 / 128.0;
@@ -413,7 +436,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
             }}
         }}
     }}
-    return float4(min(gathered / float(SLICES) + glow, BRIGHTEST), saturate(1.0 - filled / float(SLICES)));
+    return found_of(float4(min(gathered / float(SLICES) + glow, BRIGHTEST), saturate(1.0 - filled / float(SLICES))), shine);
 }}
 """
 ).replace(
@@ -430,12 +453,13 @@ def average_fragment_slang(first: int, step: int, taps: int) -> str:
         _bounce_shared_slang()
         + f"""
 [[vk::binding(3, 0)]] Sampler2D {BOUNCE_FOUND_BINDING};
+[[vk::binding(4, 0)]] Sampler2D {BOUNCE_SHINE_FOUND_BINDING};
 
-float4 main(float4 position : SV_Position) : SV_Target0 {{
+Found main(float4 position : SV_Position) : SV_Target0 {{
     int2 at_half = int2(position.xy);
     int2 pixel = stands_for(at_half);
     float nearness_here = {BOUNCE_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
-    if (nearness_here <= 0.0) return float4(0.0, 0.0, 0.0, 1.0);
+    if (nearness_here <= 0.0) return found_of(float4(0.0, 0.0, 0.0, 1.0), float3(0.0, 0.0, 0.0));
     float depth = depth_of(nearness_here);
     float3 p = point_at(float2(pixel), depth);
     float3 n = normalize({BOUNCE_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
@@ -443,16 +467,20 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     {BOUNCE_FOUND_BINDING}.GetDimensions(width, height);
     int2 last = int2(int(width), int(height)) - 1;
     float4 sum = float4(0.0, 0.0, 0.0, 0.0);
+    float3 shine = float3(0.0, 0.0, 0.0);
     float weights = 0.0;
     for (int y = 0; y < {taps}; y++) {{
         for (int x = 0; x < {taps}; x++) {{
             int2 at = clamp(at_half + int2(x, y) * {step} + ({first}), int2(0, 0), last);
             float weight = on_the_same_surface(stands_for(at), p, depth, n);
             sum += {BOUNCE_FOUND_BINDING}.Load(int3(at, 0)) * weight;
+            shine += {BOUNCE_SHINE_FOUND_BINDING}.Load(int3(at, 0)).rgb * weight;
             weights += weight;
         }}
     }}
-    return weights > 0.0 ? sum / weights : {BOUNCE_FOUND_BINDING}.Load(int3(at_half, 0));
+    int3 here = int3(at_half, 0);
+    if (weights <= 0.0) return found_of({BOUNCE_FOUND_BINDING}.Load(here), {BOUNCE_SHINE_FOUND_BINDING}.Load(here).rgb);
+    return found_of(sum / weights, shine / weights);
 }}
 """
     )
@@ -472,11 +500,12 @@ BOUNCE_SPREAD_FRAGMENT_SLANG = (
     _bounce_shared_slang(over_the_whole_picture=True)
     + f"""
 [[vk::binding(3, 0)]] Sampler2D {BOUNCE_FOUND_BINDING};
+[[vk::binding(4, 0)]] Sampler2D {BOUNCE_SHINE_FOUND_BINDING};
 
-float4 main(float4 position : SV_Position) : SV_Target0 {{
+Found main(float4 position : SV_Position) : SV_Target0 {{
     int2 pixel = int2(position.xy);
     float nearness_here = {BOUNCE_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
-    if (nearness_here <= 0.0) return float4(0.0, 0.0, 0.0, 1.0);
+    if (nearness_here <= 0.0) return found_of(float4(0.0, 0.0, 0.0, 1.0), float3(0.0, 0.0, 0.0));
     float depth = depth_of(nearness_here);
     float3 p = point_at(float2(pixel), depth);
     float3 n = normalize({BOUNCE_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);
@@ -487,52 +516,82 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     int2 first = min(pixel / apart_each_way, last);
     float2 past = float2(pixel % apart_each_way) / float(apart_each_way);
     float4 sum = float4(0.0, 0.0, 0.0, 0.0);
+    float3 shine = float3(0.0, 0.0, 0.0);
     float weights = 0.0;
-    float4 nearest = float4(0.0, 0.0, 0.0, 1.0);
-    float nearest_apart = 1e30;
     for (int y = 0; y < 2; y++) {{
         for (int x = 0; x < 2; x++) {{
             int2 at = min(first + int2(x, y), last);
             float2 between = lerp(1.0 - past, past, float2(x, y));
+            float weight = between.x * between.y * on_the_same_surface(stands_for(at) * pixels_each_way(), p, depth, n);
+            sum += {BOUNCE_FOUND_BINDING}.Load(int3(at, 0)) * weight;
+            shine += {BOUNCE_SHINE_FOUND_BINDING}.Load(int3(at, 0)).rgb * weight;
+            weights += weight;
+        }}
+    }}
+    if (weights > 0.05) return found_of(max(sum / weights, 0.0), max(shine / weights, 0.0));
+    // An edge or a thing thinner than the light's pixels may have none of its own beside it: it
+    // takes that of the pixels a step farther out on its surface, as along the edge, and where
+    // there are none, that of the one most like it in depth and facing.
+    float4 likest = float4(0.0, 0.0, 0.0, 1.0);
+    float3 likest_shine = float3(0.0, 0.0, 0.0);
+    float least_unlike = 1e30;
+    for (int y = -1; y < 3; y++) {{
+        for (int x = -1; x < 3; x++) {{
+            int2 at = clamp(first + int2(x, y), int2(0, 0), last);
             int2 drawn_at = stands_for(at) * pixels_each_way();
             float4 found = {BOUNCE_FOUND_BINDING}.Load(int3(at, 0));
-            float weight = between.x * between.y * on_the_same_surface(drawn_at, p, depth, n);
+            float3 shone = {BOUNCE_SHINE_FOUND_BINDING}.Load(int3(at, 0)).rgb;
+            float weight = on_the_same_surface(drawn_at, p, depth, n);
             sum += found * weight;
+            shine += shone * weight;
             weights += weight;
-            float apart = abs({BOUNCE_NEARNESS_BINDING}.Load(int3(drawn_at, 0)).r - nearness_here);
-            if (apart < nearest_apart) {{
-                nearest_apart = apart;
-                nearest = found;
+            float nearness_there = {BOUNCE_NEARNESS_BINDING}.Load(int3(drawn_at, 0)).r;
+            float facing = dot(normalize({BOUNCE_NORMALS_BINDING}.Load(int3(drawn_at, 0)).xyz), n);
+            float unlike = abs(nearness_there - nearness_here) / nearness_here + 0.1 * (1.0 - facing);
+            if (nearness_there > 0.0 && unlike < least_unlike) {{
+                least_unlike = unlike;
+                likest = found;
+                likest_shine = shone;
             }}
         }}
     }}
-    // A thing thinner than the light's pixels may have none of its own: it takes the one nearest in depth.
-    return max(weights > 1e-3 ? sum / weights : nearest, 0.0);
+    if (weights <= 0.05) return found_of(max(likest, 0.0), max(likest_shine, 0.0));
+    return found_of(max(sum / weights, 0.0), max(shine / weights, 0.0));
 }}
 """
 )
 
 #: The surfaces' reading of the bounced light at its pixel, inserted with its bindings' numbers
-#: in place of `THE_BOUNCED_LIGHT_BINDING_NUMBER` and `THE_BOUNCED_LIGHT_NEARNESS_BINDING_NUMBER`.
+#: in place of `THE_BOUNCED_LIGHT_BINDING_NUMBER`, `THE_BOUNCED_LIGHT_NEARNESS_BINDING_NUMBER` and
+#: `THE_GLOW_SHINE_BINDING_NUMBER`.
 BOUNCED_LIGHT_READ_SLANG = f"""
 [[vk::binding(THE_BOUNCED_LIGHT_BINDING_NUMBER, 0)]] Sampler2D {BOUNCED_LIGHT_BINDING};
 [[vk::binding(THE_BOUNCED_LIGHT_NEARNESS_BINDING_NUMBER, 0)]] Sampler2D {BOUNCED_LIGHT_NEARNESS_BINDING};
+[[vk::binding(THE_GLOW_SHINE_BINDING_NUMBER, 0)]] Sampler2D {GLOW_SHINE_BINDING};
 
-// The light bounced onto a surface at `position` of the picture, `depth` ahead along the view, and
-// in alpha the share of its hemisphere the surfaces sending it leave to the dome: no light, and
-// all of it, where the bounce was not found for the picture, or was found for another surface at
-// the pixel.
-float4 bounced_light_reaching(float4 position, float depth) {{
-    float4 nothing = float4(0.0, 0.0, 0.0, 1.0);
+// Whether the bounce was found for the surface at `position` of the picture, `depth` ahead along the
+// view, rather than for no picture, or for another surface at the pixel.
+bool bounce_was_found_for(float4 position, float depth) {{
     uint width, height;
     {BOUNCED_LIGHT_BINDING}.GetDimensions(width, height);
-    if (width <= 1u) return nothing;
-    int3 at = int3(int2(position.xy), 0);
-    float found_for = {BOUNCED_LIGHT_NEARNESS_BINDING}.Load(at).r;
-    if (found_for <= 0.0) return nothing;
+    if (width <= 1u) return false;
+    float found_for = {BOUNCED_LIGHT_NEARNESS_BINDING}.Load(int3(int2(position.xy), 0)).r;
+    if (found_for <= 0.0) return false;
     float found_depth = 1.0 / (found_for * (1.0 / view.near - 1.0 / view.far) + 1.0 / view.far);
-    if (abs(found_depth - depth) > 0.02 * depth + 1e-3) return nothing;
-    return {BOUNCED_LIGHT_BINDING}.Load(at);
+    return abs(found_depth - depth) <= 0.02 * depth + 1e-3;
+}}
+
+// The light bounced onto that surface, and in alpha the share of its hemisphere the surfaces
+// sending it leave to the dome: no light, and all of it, where none was found.
+float4 bounced_light_reaching(float4 position, float depth) {{
+    if (!bounce_was_found_for(position, depth)) return float4(0.0, 0.0, 0.0, 1.0);
+    return {BOUNCED_LIGHT_BINDING}.Load(int3(int2(position.xy), 0));
+}}
+
+// The light of the glowing objects that surface reflects to the eye.
+float3 glow_shine_reaching(float4 position, float depth) {{
+    if (!bounce_was_found_for(position, depth)) return float3(0.0, 0.0, 0.0);
+    return {GLOW_SHINE_BINDING}.Load(int3(int2(position.xy), 0)).rgb;
 }}
 """
 
@@ -567,24 +626,26 @@ class BouncedLight:
             BOUNCE_SMALLER_FRAGMENT_SLANG,
             (DEPTH_TEXTURE_FORMAT, NORMALS_FORMAT, BOUNCE_FORMAT),
         )
-        self.gather_kernel = kernel("scene-render-bounce", BOUNCE_GATHER_FRAGMENT_SLANG)
+        # The bounced light and the glowing objects' shine.
+        both = (BOUNCE_FORMAT, BOUNCE_FORMAT)
+        self.gather_kernel = kernel("scene-render-bounce", BOUNCE_GATHER_FRAGMENT_SLANG, both)
         self.average_kernels = [
-            kernel(f"scene-render-bounce-average-{step}", fragment)
+            kernel(f"scene-render-bounce-average-{step}", fragment, both)
             for step, fragment in enumerate(BOUNCE_AVERAGE_FRAGMENTS_SLANG)
         ]
-        self.spread_kernel = kernel("scene-render-bounce-spread", BOUNCE_SPREAD_FRAGMENT_SLANG)
+        self.spread_kernel = kernel("scene-render-bounce-spread", BOUNCE_SPREAD_FRAGMENT_SLANG, both)
         # Each by how many times the picture is halved for it, kept, since the program knows its
         # textures by which they are.
         self._half_size: "dict[int, ProgramTargets]" = {}
         self._smaller: "dict[int, ProgramTargets]" = {}
-        self.targets = ProgramTargets({BOUNCE: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE)})
+        self.targets = ProgramTargets({name: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE) for name in (BOUNCE, SHINE)})
         self.glowing_objects = GlowingObjects()
         self._nothing_bounced: "dict[str, Any] | None" = None
         self._refused_at: "tuple[int, int] | None" = None
 
     def names(self) -> "list[str]":
         """The name the program holds each of the bounce's textures under."""
-        return [BOUNCE_GATHERED, BOUNCE_AVERAGED, *SMALLER_KINDS, *self.targets.names()]
+        return [*HALF_SIZE_KINDS, *SMALLER_KINDS, *self.targets.names()]
 
     def passes(
         self, drawn: ProgramTargets, extent: "tuple[int, int]", view: Any, before: "tuple[Any, Any]", exposure: float,
@@ -638,23 +699,28 @@ class BouncedLight:
         half_size = self._half_size.setdefault(
             half,
             ProgramTargets(
-                {name: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE) for name in (BOUNCE_GATHERED, BOUNCE_AVERAGED)}, shift=half
+                {name: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE) for name in HALF_SIZE_KINDS}, shift=half
             ),
         )
-        gathered, averaged = half_size[BOUNCE_GATHERED], half_size[BOUNCE_AVERAGED]
+        gathered = [half_size[BOUNCE_GATHERED], half_size[SHINE_GATHERED]]
+        averaged = [half_size[BOUNCE_AVERAGED], half_size[SHINE_AVERAGED]]
+
+        def read(found: "list[Any]") -> "dict[str, Any]":
+            return dict(zip((BOUNCE_FOUND_BINDING, BOUNCE_SHINE_FOUND_BINDING), found))
+
         return [
             *passes,
             bounce_pass(
                 self.gather_kernel,
-                {**seen, BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light, GLOWING_PARTS_BINDING: glowing_parts}, [gathered], half,
+                {**seen, BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light, GLOWING_PARTS_BINDING: glowing_parts}, gathered, half,
             ),
             *(
-                bounce_pass(kernel, {**seen, BOUNCE_FOUND_BINDING: found}, [target], half)
+                bounce_pass(kernel, {**seen, **read(found)}, target, half)
                 for _ in range(TIMES_AVERAGED)
                 # Back into the gathered light's texture, which nothing reads after the first step.
                 for kernel, found, target in zip(self.average_kernels, (gathered, averaged), (averaged, gathered))
             ),
-            bounce_pass(self.spread_kernel, {**whole, BOUNCE_FOUND_BINDING: gathered}, [self.targets[BOUNCE]], 0),
+            bounce_pass(self.spread_kernel, {**whole, **read(gathered)}, [self.targets[BOUNCE], self.targets[SHINE]], 0),
         ], viewed_before is not None
 
     def refused(self, extent: "tuple[int, int]", reason: str) -> None:
@@ -678,6 +744,7 @@ class BouncedLight:
                 for name, texture_format in (
                     (BOUNCED_LIGHT_BINDING, BOUNCE_FORMAT),
                     (BOUNCED_LIGHT_NEARNESS_BINDING, DEPTH_TEXTURE_FORMAT),
+                    (GLOW_SHINE_BINDING, BOUNCE_FORMAT),
                 )
             }
         nothing = self._nothing_bounced
@@ -685,6 +752,7 @@ class BouncedLight:
             return nothing
         chosen = 0 if found else 1
         return {
+            GLOW_SHINE_BINDING: Choice((self.targets[SHINE], nothing[GLOW_SHINE_BINDING]), chosen),
             BOUNCED_LIGHT_BINDING: Choice((self.targets[BOUNCE], nothing[BOUNCED_LIGHT_BINDING]), chosen),
             BOUNCED_LIGHT_NEARNESS_BINDING: Choice((found_for, nothing[BOUNCED_LIGHT_NEARNESS_BINDING]), chosen),
         }

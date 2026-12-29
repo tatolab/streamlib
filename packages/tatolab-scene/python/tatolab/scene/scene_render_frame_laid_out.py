@@ -142,7 +142,7 @@ class FrameParts:
         """The part of the frame each texture the program holds belongs to, by its name."""
         owned = {name: THE_FRAME for name in self.targets.names()}
         owned.update({name: AmbientOcclusion.PART for name in self.occlusion.targets.names()})
-        owned.update({name: SceneReflections.PART for name in self.reflections.targets.names()})
+        owned.update({name: SceneReflections.PART for name in self.reflections.names()})
         owned.update({name: BouncedLight.PART for name in self.bounced.names()})
         finish = self.finish
         owned.update({texture.name: PictureFinish.ANTI_ALIASING for texture in finish.anti_aliasing_textures})

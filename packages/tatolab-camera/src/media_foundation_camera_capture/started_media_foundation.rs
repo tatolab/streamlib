@@ -196,7 +196,7 @@ pub(super) fn refused_by_windows(
             ". Windows' privacy settings block it: allow desktop apps to use the camera in \
              Settings > Privacy > Camera"
         }
-        Some(ModuleHostWhyTheDeviceRefused::Busy) => ". Another program is using it",
+        Some(ModuleHostWhyTheDeviceRefused::Busy) => ". Another project or program is using it",
         Some(ModuleHostWhyTheDeviceRefused::Missing) => ". It was unplugged or switched off",
         Some(ModuleHostWhyTheDeviceRefused::ListNotRead) | None => "",
     };

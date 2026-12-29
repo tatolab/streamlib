@@ -200,9 +200,23 @@ impl ModuleHostEndOfADevicesValue {
         }
     }
 
-    /// `device`'s stream ended as `ended` says: log it and end the value.
+    /// `device`'s stream, which the host serves, ended as `ended` says: log it and end the value.
+    /// The host answers busy for a stream alone whose device a later open by the same node took
+    /// over, which ends nothing: that open is the value's next build, already under way.
     pub fn ended(&self, device: &str, ended: &ModuleHostDeviceStreamEnded) {
         match ended {
+            ModuleHostDeviceStreamEnded::ItsDeviceStoppedServing(stopped)
+                if stopped.why == ModuleHostWhyTheDeviceRefused::Busy =>
+            {
+                self.module_host.log(
+                    ModuleHostLogLevel::Info,
+                    self.log_target,
+                    &format!(
+                        "{device}: a later open of its device took it over: {}",
+                        stopped.words
+                    ),
+                );
+            }
             ModuleHostDeviceStreamEnded::ItsDeviceStoppedServing(stopped) => {
                 self.ended_by_its_device(device, stopped);
             }
@@ -212,21 +226,9 @@ impl ModuleHostEndOfADevicesValue {
         }
     }
 
-    /// `device`'s device stopped serving it as `stopped` says: log it and end the value. A device
-    /// taken over by a later open of it by the same node ends nothing: that open is the value's
-    /// next build, already under way.
+    /// `device`'s device, which the module opened itself, stopped serving it as `stopped` says,
+    /// busy when another project or program took it: log it and end the value.
     pub fn ended_by_its_device(&self, device: &str, stopped: &ModuleHostDeviceStoppedServing) {
-        if stopped.why == ModuleHostWhyTheDeviceRefused::Busy {
-            self.module_host.log(
-                ModuleHostLogLevel::Info,
-                self.log_target,
-                &format!(
-                    "{device}: a later open of its device took it over: {}",
-                    stopped.words
-                ),
-            );
-            return;
-        }
         self.log_and_end(
             device,
             &format!(

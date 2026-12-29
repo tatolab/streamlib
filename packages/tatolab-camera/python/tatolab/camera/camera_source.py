@@ -159,13 +159,13 @@ def CameraSource(
             input_color_space.get(),
         )
         open_now.append(capture)
-        _log_the_camera_opened(capture)
         try:
             capture.start()
         except BaseException:
             open_now.remove(capture)
             capture.close()
             raise
+        _log_the_camera_opened(capture)
         return capture
 
     computed(open_the_camera)
