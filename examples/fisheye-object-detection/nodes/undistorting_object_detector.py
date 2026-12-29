@@ -141,9 +141,11 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 
     // The radius test asks whether a circle holds anything; the frame is a
     // rectangle. A texel straight above the center can reach past the top edge,
-    // where the sampler would clamp it into a smeared band.
+    // where the sampler would clamp it into a smeared band. The outermost texels
+    // reach half a texel past their centers, so a radius recovered a rounding
+    // away from the edge's own still reads the edge.
     float2 last_texel = float2(extent) - 1.0;
-    if (any(source_texel < float2(0.0)) || any(source_texel > last_texel)) {
+    if (any(source_texel < float2(-0.5)) || any(source_texel > last_texel + 0.5)) {
         undistorted_frame[invocation.xy] = float4(0.0, 0.0, 0.0, 1.0);
         return;
     }
@@ -411,11 +413,12 @@ def UndistortingObjectDetector(
                 draw_boxes_into(torch.from_dlpack(rectified_pixels), detections)
 
         report_detections(ctx.time, detections)
-        # Stamped with the capture's timestamp: downstream orders by it.
+        # Both stamped with the capture's timestamp: downstream orders by it, and draws the
+        # detections on the frame they were found in.
         annotated_frame_to_downstream.write(
             TextureToWrite.of_texture(undistorted_frame_texture, frame.color),
             timestamp_ns=frame.timestamp_ns,
         )
-        detections_to_downstream.write(detections)
+        detections_to_downstream.write(detections, timestamp_ns=frame.timestamp_ns)
 
     return each_frame

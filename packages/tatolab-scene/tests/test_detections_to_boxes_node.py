@@ -21,7 +21,7 @@ from tatolab.scene.detections_to_boxes import (
 )
 from tatolab.scene.instances import copies_numbers
 from tatolab.scene.places_in_the_picture import PictureView
-from tatolab.sdk import Transform
+from tatolab.sdk import Message, Transform
 from test_scene_node import RecordingOutputPin, ValueInput
 
 WIDTH, HEIGHT = 1920, 1080
@@ -102,13 +102,17 @@ def test_a_detection_with_no_box_is_left_out():
 
 
 class ArrivingDetections:
-    """A `detections` pin: each read takes the next list to arrive, or nothing once none is left."""
+    """A `detections` pin: each read takes the next list to arrive, the `n`th stamped `n`, or
+    nothing once none is left."""
 
     def __init__(self, *lists: "list[Detection]") -> None:
-        self.lists = list(lists)
+        self.messages = [
+            Message(payload=each, timestamp_ns=stamp, starts_group=True, lost_since_last_read=0, inbound_link="found")
+            for stamp, each in enumerate(lists, start=1)
+        ]
 
-    def read(self) -> "list[Detection] | None":
-        return self.lists.pop(0) if self.lists else None
+    def read_message(self) -> "Message[list[Detection]] | None":
+        return self.messages.pop(0) if self.messages else None
 
 
 def test_the_number_of_boxes_follows_the_detections_and_an_instances_node_draws_as_many():
@@ -128,6 +132,7 @@ def test_the_number_of_boxes_follows_the_detections_and_an_instances_node_draws_
         each_list(None)
 
     assert pins["count"].writes == [2, 0, 1], "nothing is written while nothing arrives"
+    assert all(pin.stamps == [1, 2, 3] for pin in pins.values()), "each has the stamp of its list"
     assert pins["labels"].writes == [["car 0.97", "person 0.50"], [], ["person 0.50"]]
     for index, count in enumerate((2, 0, 1)):
         arrays = [pins[name].writes[index][VALUES_ATTRIBUTE] for name in ("positions", "sizes", "colors")]
