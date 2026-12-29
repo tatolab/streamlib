@@ -48,6 +48,10 @@ class ValuesOverTime:
     def newest(self) -> "numpy.ndarray | None":
         return self._held[-1][1] if self._held else None
 
+    @property
+    def newest_stamped_ns(self) -> "int | None":
+        return self._held[-1][0] if self._held else None
+
     def add(self, stamped_ns: int, values: "numpy.ndarray") -> None:
         self._held.append((stamped_ns, values))
 

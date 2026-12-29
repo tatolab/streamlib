@@ -65,10 +65,12 @@ class ValueInput:
 class RecordingOutputPin:
     def __init__(self) -> None:
         self.writes: "list[Any]" = []
+        self.stamps: "list[int | None]" = []
 
     def write(self, value: Any, timestamp_ns: "int | None" = None, **keywords: Any) -> None:
-        del timestamp_ns, keywords
+        del keywords
         self.writes.append(value)
+        self.stamps.append(timestamp_ns)
 
 
 def the_animation_pins(**given: Any) -> "dict[str, Any]":

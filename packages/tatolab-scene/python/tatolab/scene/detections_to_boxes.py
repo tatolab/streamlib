@@ -125,7 +125,9 @@ def boxes_in_the_scene(
         "Each box stands `distance` in front of the camera and covers its detection as the camera "
         "sees it. Set `field_of_view` to the vertical field of view of the scene's camera, and "
         "wire where that camera stands into `camera` if it moved from the origin. The boxes stay "
-        "square to the scene's axes, so they face a camera that looks along -Z."
+        "square to the scene's axes, so they face a camera that looks along -Z.\n\n"
+        "Stamp the list with the stamp of the video frame it was found in, and Scene Render draws "
+        "the boxes while its camera card shows that frame."
     ),
     conversion={"detections": ["positions", "sizes", "colors"]},
 )
@@ -199,21 +201,23 @@ def DetectionsToBoxes(
     count: OutputPin[Annotated[int, Description("How many boxes there are")]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Hands on, for each list of detections that arrives, one box in the scene for each. With
-    none, `count` is 0 and the Tensors hold one box of no size, as a Tensor cannot be empty."""
+    none, `count` is 0 and the Tensors hold one box of no size, as a Tensor cannot be empty. Every
+    output has the stamp of the list, so what draws the boxes knows the frame they were found in."""
 
     def each_list(_: RuntimeContextLimitedAccess) -> None:
-        arrived = detections.read()
-        if arrived is None:
+        message = detections.read_message()
+        if message is None:
             return
+        found_at_ns = message.timestamp_ns
         height = picture_height.get()
         view = PictureView(picture_width.get() / height, field_of_view.get(), camera.get())
-        boxes = boxes_in_the_scene(arrived, view, height, distance.get(), depth.get())
+        boxes = boxes_in_the_scene(message.payload, view, height, distance.get(), depth.get())
         for pin, values in ((positions, boxes.positions), (sizes, boxes.sizes), (colors, boxes.colors)):
             # A Tensor write takes a mapping of name to array, which the pin's typed overloads
             # do not state.
             tensor: Any = {VALUES_ATTRIBUTE: values}
-            pin.write(tensor)
-        labels.write(boxes.labels)
-        count.write(boxes.count)
+            pin.write(tensor, timestamp_ns=found_at_ns)
+        labels.write(boxes.labels, timestamp_ns=found_at_ns)
+        count.write(boxes.count, timestamp_ns=found_at_ns)
 
     return each_list

@@ -801,7 +801,7 @@ def SceneRender(
         shown = list(material_pictures.get())
         if newest is not None and opened is not None:
             shown += pictures_down_the_wire.elements(newest, opened.prims_of_the_materials)
-        landed = [*card_images.land(gpu, elements), *pictures.land(gpu, shown)]
+        landed = [*card_images.land(gpu, elements, () if newest is None else newest.copies, time_the_frame_is_for(ctx)), *pictures.land(gpu, shown)]
         for warning in [*landed, *cards_not_drawn(card_paths, elements)]:
             if warning not in warned_cards:
                 warned_cards.add(warning)
@@ -901,8 +901,8 @@ def SceneRender(
             take_up_the_cards(ctx)
         with timed(ctx, "view and index buffer"):
             # The copies cast their shadows where they are now.
-            scene_shadows.copies_stale |= instanced_copies.take_up(gpu, drawing_textures, opened.state.added, newest.copies)
-            labels.take_up(drawing_textures, opened.state.added, newest.copies)
+            scene_shadows.copies_stale |= instanced_copies.take_up(gpu, drawing_textures, opened.state.added, card_images.copies_drawn)
+            labels.take_up(drawing_textures, opened.state.added, card_images.copies_drawn)
             copies_shadows.take_up(gpu, instanced_copies, scene_shadows)
             # Every draw of the scene reads its instance's row after its corners.
             drawn_this_frame["vertex_buffers"] = [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer]
