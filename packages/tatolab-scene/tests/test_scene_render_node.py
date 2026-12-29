@@ -159,7 +159,6 @@ def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
     smoothing_kernel = kernel_labeled(ctx, "scene-render-occlusion-smoothing")
     motion_kernel = kernel_labeled(ctx, "scene-render-motion")
     scene_linear_kernel = kernel_labeled(ctx, "scene-render-scene-linear")
-    sparse_nearness_kernel = kernel_labeled(ctx, "scene-render-reflections-sparse-nearness")
     trace_kernel = kernel_labeled(ctx, "scene-render-reflections")
     reflections_smoothing_kernel = kernel_labeled(ctx, "scene-render-reflections-smoothing")
     assert ctx.gpu_limited_access.batches == [
@@ -169,7 +168,6 @@ def test_each_frame_draws_its_passes_in_one_batch(tmp_path: Path):
             motion_kernel,
             scan_kernel,
             smoothing_kernel,
-            sparse_nearness_kernel,
             trace_kernel,
             reflections_smoothing_kernel,
             color_kernel,
