@@ -920,7 +920,7 @@ def SceneRender(
                 FrameMeasured(view, extent, (opened.state.source, through), played_camera.time_code),
                 length_across(opened.framed),
             )
-            frame_before = scene_motion.bindings(*uploaded.records_before(gpu), materialx.numbers_of(pictures.materials_shown_anew()))
+            frame_before = scene_motion.bindings(*uploaded.records_before(gpu), materialx.numbers_of(drawing_textures, pictures.materials_shown_anew()))
         frame_inputs = FrameInputs(
             extent, picture_extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
             card_images.landing().beside(pictures.landing()), exposure.get(), light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),

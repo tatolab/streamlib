@@ -282,11 +282,12 @@ float4 clipped(float4 kept, Spread spread, float widening) {{
 // changed this frame. How the surface moved says nothing of how what it shows did, so the frames
 // before would trail behind what moves there. Its edge goes with the surface and keeps them.
 bool within_a_live_picture_shown_anew(int2 pixel, int2 size) {{
+    float shown_here = {FINISH_SURFACE_MOTION_BINDING}.Load(int3(pixel, 0)).z;
     for (int beside = 0; beside < 9; beside++) {{
         // The pixel itself first, which settles it for most.
         int around = (beside + 4) % 9;
         int2 at = clamp(pixel + int2(around % 3 - 1, around / 3 - 1), int2(0, 0), size - 1);
-        if ({FINISH_SURFACE_MOTION_BINDING}.Load(int3(at, 0)).z < 0.5) return false;
+        if (shown_here < 0.5 || {FINISH_SURFACE_MOTION_BINDING}.Load(int3(at, 0)).z != shown_here) return false;
         if ({FINISH_NEARNESS_BINDING}.Load(int3(at, 0)).r <= 0.0) return false;
     }}
     return true;

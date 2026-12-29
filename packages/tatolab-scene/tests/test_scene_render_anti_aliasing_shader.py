@@ -66,7 +66,7 @@ struct Picture {{
         if (drawn == Drawn.Nearness) return float4(is_the_dot(at) ? 0.9 : 0.5, 0.0, 0.0, 0.0);
         if (drawn == Drawn.Motion) return float4(is_the_dot(at) ? dot_moved * float(DRAWN_SIDE) / float(SIDE) : float2(0.0, 0.0), 0.0, 0.0);
         if (drawn == Drawn.SurfaceMotion)
-            return float4(0.0, 0.0, SHOWS_ANEW && (dot_at.x > -100.0 || is_the_screen(at)) ? 1.0 : 0.0, 0.0);
+            return float4(0.0, 0.0, !SHOWS_ANEW ? 0.0 : dot_at.x > -100.0 || is_the_screen(at) ? 1.0 : THE_WALLS_OWN, 0.0);
         if (drawn == Drawn.Nothing) return float4(0.0, 0.0, 0.0, 0.0);
         if (dot_at.x > -100.0) {{
             float seen = is_the_dot(at) ? {DOT} : {WALL};
@@ -152,11 +152,13 @@ int main() {{
 def anti_aliased(
     scratch: Path, dots: "list[tuple[float, float, float, float]]", shows_anew: bool = False,
     drawn_side: int = SIDE, stripes: bool = False,
+    before_a_live_wall: bool = False,
 ) -> "numpy.ndarray":
     """Each frame's finished light as a screen shows it, 0 to 255, by frame, row and column, of a dot
     where `dots` has it, each its middle and how it moved, or of the screen where it is far away,
-    the screen or the wall a live picture that changes every frame where it `shows_anew`. Drawn
-    `drawn_side` pixels wide and high, the picture is rebuilt from it."""
+    the screen or the wall a live picture that changes every frame where it `shows_anew`. With
+    `before_a_live_wall`, the wall below the screen is another. Drawn `drawn_side` pixels wide and
+    high, the picture is rebuilt from it."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
@@ -174,6 +176,7 @@ def anti_aliased(
         source = source.replace(text, stood_in)
     harness = HARNESS.replace("THE_SURFACE_SHOWS_ANEW", str(shows_anew).lower())
     harness = harness.replace("THE_DRAWN_SIDE", str(drawn_side)).replace("IT_SHOWS_STRIPES", str(stripes).lower())
+    harness = harness.replace("THE_WALLS_OWN", "2.0" if before_a_live_wall else "0.0")
     phases = jitter_phases_of(drawn_side / SIDE)
     (scratch / "anti_aliasing.slang").write_text(harness + source + EVALUATE)
     translated = subprocess.run(
@@ -254,11 +257,16 @@ def test_what_moves_in_a_live_picture_on_a_still_surface_is_drawn_as_it_is_and_t
     assert brightest_left_behind(anti_aliased(tmp_path / "live", middles, shows_anew=True)) < 4.0
     assert brightest_left_behind(anti_aliased(tmp_path / "still", middles)) > 8.0, "what the frames kept leave behind"
 
-    (tmp_path / "edge").mkdir()
-    shown = anti_aliased(tmp_path / "edge", [(-1000.0, 0.0, 0.0, 0.0)] * FRAMES, shows_anew=True)
-    settled = shown[LIGHT_GOES_OUT_AT - 2 * JITTER_PHASES : LIGHT_GOES_OUT_AT]
-    changed = numpy.abs(numpy.diff(settled, axis=0)).max()
-    assert changed < 15.0, f"a pixel of the edge jumps by {changed:.0f} of 255 from one frame to the next"
+    for behind in (False, True):
+        scratch = tmp_path / f"edge before a wall that is live: {behind}".replace(": ", " ")
+        scratch.mkdir()
+        shown = anti_aliased(scratch, NOWHERE, shows_anew=True, before_a_live_wall=behind)
+        settled = shown[LIGHT_GOES_OUT_AT - 2 * JITTER_PHASES : LIGHT_GOES_OUT_AT]
+        changed = numpy.abs(numpy.diff(settled, axis=0)).max()
+        # Just past the edge of a wall that is live too, the frames that draw none of the screen around
+        # a pixel take nothing from the ones that do; told as one surface, the edge jumps by 129.
+        most = 50.0 if behind else 15.0
+        assert changed < most, f"a pixel of the edge jumps by {changed:.0f} of 255 from one frame to the next"
 
 
 NOWHERE = [(-1000.0, 0.0, 0.0, 0.0)] * FRAMES

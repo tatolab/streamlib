@@ -187,8 +187,8 @@ def test_a_documents_image_input_reads_the_picture_in_the_shader_already_built(t
     assert images_read() == [2, 5], "the file's own images"
     materials.pictures = {("/World/Looks/Parquet", "parquet_color:file"): 9}
     assert images_read() == [9, 5]
-    assert materials.numbers_of({"/World/Looks/Parquet"}) == [textures.materialx_materials[0]["index"]]
-    assert materials.numbers_of({"/World/Looks/Another"}) == []
+    assert materials.numbers_of(textures, {"/World/Looks/Parquet"}) == [textures.materialx_materials[0]["index"]]
+    assert materials.numbers_of(textures, {"/World/Looks/Another"}) == []
     materials.pictures = {}
     assert images_read() == [2, 5]
     assert len(gpu.requests) == 1, "wiring a picture asks for no other kernel"
