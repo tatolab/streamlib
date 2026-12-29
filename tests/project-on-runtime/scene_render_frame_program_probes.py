@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """The nodes of the Scene Render frame program tests: one that reports the picture Scene Render
-holds steady at each size it draws at, a video playing into a camera card, face points arriving
-each tick, and one that reports how many of Scene Render's pictures differ."""
+holds steady, a video playing into a camera card, face points arriving each tick, and one that
+reports how many of Scene Render's pictures differ."""
 
 import hashlib
 import json
@@ -50,19 +50,19 @@ def ReportsEachSteadyPicture(
     *,
     picture: InputPin[Annotated[Texture, StreamDelivery("newest")]],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Hashes each picture it receives and, once `PICTURES_IN_A_ROW_FOR_A_STEADY_ONE` pictures in
-    a row of one shape are identical, reports that shape and hash, once for each shape. The
-    fully transparent pictures the runtime sends in Scene Render's place until the scene arrives
-    are left out."""
-    reported_shapes: "set[tuple[int, ...]]" = set()
-    in_a_row: "list[tuple[tuple[int, ...], str]]" = []
+    """Hashes each picture it receives and reports its shape and hash each time
+    `PICTURES_IN_A_ROW_FOR_A_STEADY_ONE` more pictures in a row are identical. The fully
+    transparent pictures the runtime sends in Scene Render's place until the scene arrives are
+    left out."""
+    newest: "tuple[tuple[int, ...], str] | None" = None
+    in_a_row = 0
     failed = False
 
     def report(observation: dict) -> None:
         log.info(f"MARKER:{STEADY_PICTURE_MARKER} " + json.dumps({"pid": os.getpid(), **observation}))
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal failed
+        nonlocal failed, newest, in_a_row
         frame = picture.read()
         if frame is None or failed:
             return
@@ -76,12 +76,10 @@ def ReportsEachSteadyPicture(
             failed = True
             report({"failure": traceback.format_exc()})
             return
-        if in_a_row and in_a_row[-1] != seen:
-            in_a_row.clear()
-        in_a_row.append(seen)
-        shape, sha256 = seen
-        if len(in_a_row) >= PICTURES_IN_A_ROW_FOR_A_STEADY_ONE and shape not in reported_shapes:
-            reported_shapes.add(shape)
+        in_a_row = in_a_row + 1 if seen == newest else 1
+        newest = seen
+        if in_a_row % PICTURES_IN_A_ROW_FOR_A_STEADY_ONE == 0:
+            shape, sha256 = seen
             report({"shape": list(shape), "sha256": sha256})
 
     return each_frame

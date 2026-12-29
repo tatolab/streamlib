@@ -28,8 +28,8 @@ from scene_render_stepped_stand_in_scene import STAND_IN_SCENE_ASSET, STAND_IN_S
 from tatolab.scene import Scene, SceneRender
 from tatolab.sdk import Asset, CompBuilder, graph_generator
 
-#: An attribute's time samples in the stand-in scene, the value of its first sample in group 2.
-TIME_SAMPLED_ATTRIBUTE = re.compile(r"(\w+ [\w:]+)\.timeSamples = \{\s*0: (\([^)]*\)),[^}]*\}")
+#: The lines holding an attribute's time samples in the stand-in scene, beside its default value.
+TIME_SAMPLES_OF_AN_ATTRIBUTE = re.compile(r"^ *\w+ [\w:]+\.timeSamples = \{[^}]*\}\n", re.MULTILINE)
 
 #: The camera card the video plays into, which the still stand-in scene holds in view.
 CAMERA_CARD_PATH = "/World/Card"
@@ -124,10 +124,10 @@ def the_stand_in_scene_with_face_points_arriving(comp_builder: CompBuilder) -> N
 
 
 def write_the_stand_in_scene_seen_from_a_still_camera(project_directory: Path, with_a_camera_card: bool = False) -> None:
-    """Write the stand-in scene, its camera standing where its time samples start rather than
-    moving, with `CAMERA_CARD` in view where `with_a_camera_card`, and its asset sidecar into
+    """Write the stand-in scene without its time samples, its camera standing at its default
+    values, with `CAMERA_CARD` in view where `with_a_camera_card`, and its asset sidecar into
     `project_directory`."""
-    text = TIME_SAMPLED_ATTRIBUTE.sub(r"\1 = \2", stand_in_scene_text())
+    text = TIME_SAMPLES_OF_AN_ATTRIBUTE.sub("", stand_in_scene_text())
     if with_a_camera_card:
         text = text.replace(AHEAD_OF_THE_CAMERA, CAMERA_CARD + AHEAD_OF_THE_CAMERA, 1)
     content = text.encode("utf-8")

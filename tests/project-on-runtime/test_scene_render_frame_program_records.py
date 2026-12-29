@@ -4,6 +4,9 @@
 """The frames a Scene Render frame program's runtime test measures follow its every Preview
 Surface's MaterialX kernel being ready, never only some of them."""
 
+import json
+
+from scene_render_frame_program_probes import STEADY_PICTURE_MARKER
 from scene_render_frame_program_records import (
     FRAMES_HANDED_A_NEW_SLOT,
     NEW_POOL_SLOT_REQUEST_BYTES,
@@ -12,6 +15,7 @@ from scene_render_frame_program_records import (
     frames_since_every_preview_surface_kernel_is_ready,
     requests_past_those_for_new_pool_slots,
     requests_past_those_of_a_moving_camera,
+    steady_pictures_drawn_through_every_preview_surface_kernel,
     why_the_measured_frames_cannot_come,
 )
 from tatolab.scene.preview_surface_materialx import SurfaceShape
@@ -37,6 +41,19 @@ def test_no_frame_counts_until_every_generated_shader_s_kernel_is_ready():
     assert frames_since_every_preview_surface_kernel_is_ready(both) == [A_FRAME, A_FRAME], (
         "the frames after the last of them"
     )
+
+
+def a_steady_picture(sha256: str) -> str:
+    return f"MARKER:{STEADY_PICTURE_MARKER} " + json.dumps({"sha256": sha256}) + " node_run_id=1"
+
+
+def test_a_steady_picture_drawn_matte_is_never_taken_for_one_drawn_through_the_kernels():
+    matte, drawn = a_steady_picture("matte"), a_steady_picture("drawn through its shader")
+    lines = [matte, GENERATED, matte, READY, matte]
+    assert steady_pictures_drawn_through_every_preview_surface_kernel(lines) == []
+    assert steady_pictures_drawn_through_every_preview_surface_kernel([*lines, A_FRAME, drawn, drawn]) == [
+        {"sha256": "drawn through its shader"}
+    ]
 
 
 def test_new_pool_slots_are_told_apart_from_what_else_a_frame_asks():
