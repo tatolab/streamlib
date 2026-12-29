@@ -3,9 +3,11 @@
 
 """The small scene the stepped-clock picture test draws in place of the virtual set: a mirror-like
 metal floor for reflections, a pillar and a box that cast shadows from a sphere light and a sun,
-and a camera whose transform's time samples move it across the set. It has no dome light and no
-MaterialX material, whose shaders Scene Render builds on another thread and takes up at a frame
-that depends on the machine, not the clock.
+and a camera whose transform's time samples move it across the set. While they are not played the
+camera stands where they start. It has no dome light, whose light Scene Render builds on another
+thread. Scene Render draws its plain Preview Surfaces through one MaterialX shader, which it does
+build on another thread and takes up at a frame that depends on the machine, not the clock: until
+then it draws them matte.
 """
 
 import hashlib
@@ -108,10 +110,12 @@ def Xform "World"
         float horizontalAperture = 36
         float verticalAperture = 20.25
         float2 clippingRange = (0.1, 50)
+        double3 xformOp:translate = (-1.2, 1.4, 4)
         double3 xformOp:translate.timeSamples = {
             0: (-1.2, 1.4, 4),
             59: (1.2, 1.1, 3.4),
         }
+        float3 xformOp:rotateXYZ = (-14, -16, 0)
         float3 xformOp:rotateXYZ.timeSamples = {
             0: (-14, -16, 0),
             59: (-12, 16, 0),
