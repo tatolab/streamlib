@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Scene Render gathers the light the surfaces in the picture bounce onto each other after its
-depth and normals pass, from the frame before's light its finish keeps, in four passes the same
+depth and normals pass, from the frame before's light its finish keeps, in six passes the same
 every frame, and the color pass scatters it by each surface's color; turned off, in the editor
 view, or on a first frame, nothing is bounced."""
 
@@ -162,6 +162,10 @@ def test_each_frame_gathers_from_its_depth_and_normals_and_the_frame_befores_lig
         (averaged,) = average["color_targets"]
         assert averaged is not found
         found = averaged
+        assert len(kernel_labeled(ctx, label).draws) == 2 * len(kernel_labeled(ctx, GATHER).draws), (
+            "averaged twice, so a lamp one pixel's scan meets leaves no square"
+        )
+    assert found is gathered
     spread = kernel_labeled(ctx, SPREAD).draws[-1]
     assert spread["bindings"] == {**seen, BOUNCE_FOUND_BINDING: found} and spread["extent"] == (64, 32)
     (bounced,) = spread["color_targets"]

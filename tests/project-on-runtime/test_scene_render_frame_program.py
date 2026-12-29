@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Scene Render declares its frame once as a frame program and runs every later frame from what
-that frame changes, which reaches the engine through shared memory: no frame asks the engine
-anything over the node's socket.
+that frame changes, which reaches the engine through shared memory. All a frame asks the engine
+over the node's socket is a slot new to an output pool, and the ranges of the meshes in view
+written again as what a moving camera sees changes.
 
 Each frame Scene Render records says how many bytes of requests the engine has read from the
 node's socket. On the stepped stand-in scene, its camera moving through its time samples, that
@@ -15,7 +16,7 @@ A video playing into a camera card of the scene lands each of its frames with no
 while the pictures show it, and so do new face points arriving each tick. And the virtual set
 with 50 cubes of Preview Surfaces of their own, its camera orbiting, which changes the values
 of every material's draw each frame, runs frame after frame from one declaration of its program:
-its epoch holds, and so does the count.
+its epoch holds, and the count grows by those ranges alone.
 """
 
 import json
@@ -47,10 +48,11 @@ from scene_render_frame_program_projects import (
     write_the_virtual_set,
 )
 from scene_render_frame_program_records import (
-    PREVIEW_SURFACES_IN_THEIR_OWN_SHADING,
     REQUEST_BYTES_IN_A_RECORD,
+    SURFACES_DRAWN_MATTE,
     frames_since_every_preview_surface_kernel_is_ready,
     requests_past_those_for_new_pool_slots,
+    requests_past_those_of_a_moving_camera,
     why_the_measured_frames_cannot_come,
 )
 from scene_render_stepped_probes import PICTURES_HASHED
@@ -292,12 +294,12 @@ def test_fifty_materials_seen_from_an_orbiting_camera_run_each_frame_from_one_de
 
     records = frames_since_every_preview_surface_kernel_is_ready(tatolabd.stderr_text.splitlines())[SETTLING_FRAMES:]
     measured = records[:MEASURED_FRAMES]
-    assert PREVIEW_SURFACES_IN_THEIR_OWN_SHADING not in tatolabd.stderr_text, (
+    assert SURFACES_DRAWN_MATTE.search(tatolabd.stderr_text) is None, (
         "every Preview Surface is drawn through its MaterialX shader"
     )
     assert "Scene Render declares its frame program again" not in tatolabd.stderr_text
     counts = request_bytes_of_each_frame(measured)
-    assert requests_past_those_for_new_pool_slots(counts) == [], (
+    assert requests_past_those_of_a_moving_camera(counts) == [], (
         f"a frame of the orbiting camera asked the engine something over the node's socket, as "
         f"declaring the program again does: {counts}"
     )
