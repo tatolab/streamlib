@@ -107,9 +107,9 @@ class InputPin(_ClassNodePin, Generic[PinTypeTheInputReads]):
     def read_message(self) -> object:
         """The next message waiting at this pin with its stamp, group flag, losses and link, or `None`.
 
-        Its payload is what `read()` gives. A value carried as its parts, such as a Color, or as a
-        number is read with `read()`, which gives its newest value; every other value arrives here
-        with the stamp it was written with.
+        Its payload is what `read()` gives. A value carried as its parts, such as a Color, as
+        a number, or as a struct holding a Texture is read with `read()`, which gives its newest
+        value; every other value arrives here with the stamp it was written with.
         """
         raise NotImplementedError
 

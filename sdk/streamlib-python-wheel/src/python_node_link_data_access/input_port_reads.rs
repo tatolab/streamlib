@@ -123,13 +123,14 @@ impl PythonNodeLinkDataAccess {
             offered_gpu_limited_access,
         )?
         .map(|(payload, message, inbound_link_name)| {
-            message_handed_to_a_node(python, payload, &message, &inbound_link_name)
+            message_handed_to_a_node(python, payload, &message, inbound_link_name.as_str())
         })
         .transpose()
     }
 
     /// The next message on `port_name` as a `tatolab.sdk.Message` whose payload is the value
-    /// `value_carried_by` reads off it, or `None` when the mailbox is empty.
+    /// `value_carried_by` reads off it, or `None` when the mailbox is empty. A value a function
+    /// node island feeds, or one set on an unlinked port, names no inbound link.
     pub(crate) fn read_message_of_a_value<'py>(
         &self,
         python: Python<'py>,
@@ -140,14 +141,26 @@ impl PythonNodeLinkDataAccess {
         let Some(input_mailboxes) = self.input_mailboxes_reaching(port_name)? else {
             return Ok(None);
         };
-        python
-            .detach(|| input_mailboxes.read_raw_from_inbound_link(port_name))
-            .map_err(|refusal| PyRuntimeError::new_err(refusal.to_string()))?
-            .map(|(message, inbound_link_name)| {
-                let value = value_carried_by(&message)?;
-                message_handed_to_a_node(python, value, &message, &inbound_link_name)
+        let read = python
+            .detach(|| {
+                if input_mailboxes.inbound_link_names(port_name).is_empty() {
+                    let read = input_mailboxes.read_raw(port_name)?;
+                    return Ok(read.map(|message| (message, None)));
+                }
+                let read = input_mailboxes.read_raw_from_inbound_link(port_name)?;
+                Ok(read.map(|(message, inbound_link_name)| (message, Some(inbound_link_name))))
             })
-            .transpose()
+            .map_err(|refusal: streamlib::sdk::error::Error| {
+                PyRuntimeError::new_err(refusal.to_string())
+            })?;
+        read.map(|(message, inbound_link_name)| {
+            let value = value_carried_by(&message)?;
+            let inbound_link = inbound_link_name
+                .as_ref()
+                .map_or("", InboundLinkName::as_str);
+            message_handed_to_a_node(python, value, &message, inbound_link)
+        })
+        .transpose()
     }
 
     /// The one fan-in read body: the next message on `port_name`, its payload
@@ -239,7 +252,7 @@ fn message_handed_to_a_node<'py>(
     python: Python<'py>,
     payload: Bound<'py, PyAny>,
     message: &MessageReadFromInputPort,
-    inbound_link_name: &InboundLinkName,
+    inbound_link: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     static TATOLAB_PROJECT_MESSAGE_CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
     let message_fields = PyDict::new(python);
@@ -250,7 +263,7 @@ fn message_handed_to_a_node<'py>(
         message.group_boundary == MessageGroupBoundary::StartsGroup,
     )?;
     message_fields.set_item("lost_since_last_read", message.lost_since_last_read)?;
-    message_fields.set_item("inbound_link", inbound_link_name.as_str())?;
+    message_fields.set_item("inbound_link", inbound_link)?;
     TATOLAB_PROJECT_MESSAGE_CLASS
         .import(python, "tatolab.sdk._message", "Message")?
         .call((), Some(&message_fields))
