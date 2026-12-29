@@ -31,6 +31,7 @@ from tatolab.scene.scene_render_bounce import (
     BOUNCE_AVERAGE_FRAGMENTS_SLANG,
     BOUNCE_FORMAT,
     BOUNCE_FOUND_BINDING,
+    BOUNCE_SHINE_FOUND_BINDING,
     BOUNCE_GATHER_FRAGMENT_SLANG,
     BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING,
     BOUNCE_NEARNESS_BINDING,
@@ -42,6 +43,7 @@ from tatolab.scene.scene_render_bounce import (
     BOUNCE_VIEW_FORMAT,
     BOUNCED_LIGHT_BINDING,
     BOUNCED_LIGHT_NEARNESS_BINDING,
+    GLOW_SHINE_BINDING,
     BRIGHTEST_BOUNCED,
     WIDEST_BOUNCE_SHARE,
     bounce_view,
@@ -153,27 +155,27 @@ def test_each_frame_gathers_from_its_depth_and_normals_and_the_frame_befores_lig
     assert gather["bindings"][BOUNCE_NEARNESS_BINDING] is nearness
     assert gather["bindings"][BOUNCE_NORMALS_BINDING] is normals
     assert gather["vertex_count"] == 3 and gather["extent"] == (32, 16), "at half the picture's size"
-    (gathered,) = gather["color_targets"]
-    assert (gathered.format, gathered.width, gathered.height) == (BOUNCE_FORMAT, 32, 16)
+    gathered = gather["color_targets"]
+    assert [(each.format, each.width, each.height) for each in gathered] == [(BOUNCE_FORMAT, 32, 16)] * 2
     seen = {
         name: gather["bindings"][name] for name in (BOUNCE_VIEW_BINDING, BOUNCE_NEARNESS_BINDING, BOUNCE_NORMALS_BINDING)
     }
     found = gathered
     for label in AVERAGES:
         average = kernel_labeled(ctx, label).draws[-1]
-        assert average["bindings"] == {**seen, BOUNCE_FOUND_BINDING: found} and average["extent"] == (32, 16)
-        (averaged,) = average["color_targets"]
-        assert averaged is not found
+        assert average["bindings"] == {**seen, BOUNCE_FOUND_BINDING: found[0], BOUNCE_SHINE_FOUND_BINDING: found[1]} and average["extent"] == (32, 16)
+        averaged = average["color_targets"]
+        assert averaged[0] is not found[0] and averaged[1] is not found[1]
         found = averaged
         assert len(kernel_labeled(ctx, label).draws) == 2 * len(kernel_labeled(ctx, GATHER).draws), (
             "averaged twice, so a lamp one pixel's scan meets leaves no square"
         )
-    assert found is gathered
+    assert found == gathered
     spread = kernel_labeled(ctx, SPREAD).draws[-1]
-    assert spread["bindings"] == {**seen, BOUNCE_FOUND_BINDING: found} and spread["extent"] == (64, 32)
-    (bounced,) = spread["color_targets"]
+    assert spread["bindings"] == {**seen, BOUNCE_FOUND_BINDING: found[0], BOUNCE_SHINE_FOUND_BINDING: found[1]} and spread["extent"] == (64, 32)
+    bounced, shine = spread["color_targets"]
     surface_bindings = matte_kernel(ctx).draws[-1]["bindings"]
-    assert surface_bindings[BOUNCED_LIGHT_BINDING] is bounced
+    assert surface_bindings[BOUNCED_LIGHT_BINDING] is bounced and surface_bindings[GLOW_SHINE_BINDING] is shine
     assert surface_bindings[BOUNCED_LIGHT_NEARNESS_BINDING] is nearness, "the surface it was found for"
     trace = kernel_labeled(ctx, "scene-render-reflections").draws[-1]
     assert gather["bindings"][BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING] is trace["bindings"][
@@ -216,15 +218,14 @@ def test_turned_off_the_bounce_is_not_drawn_its_targets_are_let_go_and_nothing_i
     each_frame(ctx)
     each_frame(ctx)
     gather = kernel_labeled(ctx, GATHER).draws[-1]
-    (gathered,) = gather["color_targets"]
-    (bounced,) = kernel_labeled(ctx, SPREAD).draws[-1]["color_targets"]
+    held = [*gather["color_targets"], *kernel_labeled(ctx, SPREAD).draws[-1]["color_targets"]]
     kept = gather["bindings"][BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING]
 
     turned_on.value = False
     each_frame(ctx)
 
     assert len(kernel_labeled(ctx, GATHER).draws) == 1
-    assert gathered.closed and bounced.closed
+    assert len(held) == 4 and all(each.closed for each in held)
     assert kept.closed, "with the reflections off too, nothing reads the light kept"
     assert matte_kernel(ctx).draws[-1]["bindings"][BOUNCED_LIGHT_BINDING].width == 1
 

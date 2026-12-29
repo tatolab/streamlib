@@ -33,3 +33,5 @@ SUNS_SPECULAR_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 4
 #: The bindings of the light the scene's surfaces bounce onto each other and the nearness it was
 #: found for, ahead of the two of the far sides of clear glass.
 BOUNCED_LIGHT_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 6
+#: The binding of the glowing objects' light the surfaces reflect, past the lights at hand.
+GLOW_SHINE_BINDING_NUMBER = BOUNCED_LIGHT_BINDING_NUMBER + 5

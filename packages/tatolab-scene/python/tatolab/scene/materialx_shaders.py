@@ -448,12 +448,14 @@ static float4 scene_reflection;
 // The light the scene's surfaces bounce onto the fragment, which its surface scatters beside the
 // dome's.
 static float4 scene_bounced_light;
+// The light of the scene's glowing objects the fragment reflects to the eye.
+static float3 scene_glow_shine;
 
-// `dome`, the dome's light around the reflected direction, with the scene's own light the
-// reflections found in its place by their share and what a reflection of `roughness` shows of it; the dome's alone for light bent through the
+// `dome`, the dome's light around the reflected direction, and the light of the glowing objects
+// there, with the scene's own light the reflections found in their place by their share and what a reflection of `roughness` shows of it; the dome's alone for light bent through the
 // surface, which the reflections do not trace.
 float3 scene_reflected_over(bool refraction, float3 dome, float roughness) {
-    return refraction ? dome : lerp(dome, scene_reflection.rgb, scene_reflection.a * share_shown_by(roughness));
+    return refraction ? dome : lerp(dome + scene_glow_shine, scene_reflection.rgb, scene_reflection.a * share_shown_by(roughness));
 }
 """
 
@@ -705,6 +707,7 @@ def _names(source: str, name: str) -> bool:
 #: What the entry point of a lit surface's shader reads of the scene's light at its fragment.
 _LIGHT_REACHES_THE_FRAGMENT = """    scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);
     scene_bounced_light = bounced_light_reaching(fragment.clip_position, fragment.camera_depth);
+    scene_glow_shine = glow_shine_reaching(fragment.clip_position, fragment.camera_depth);
     dome_light_reaches(fragment.world_position, normalize(fragment.world_normal), fragment.clip_position.xy);
     area_lights_reach(fragment.world_position, normalize(fragment.world_normal));
 """

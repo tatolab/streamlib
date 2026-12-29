@@ -112,7 +112,12 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
     for (uint at = 0u; at < THE_POINT_COUNTu; at++) {
         float3 sum = float3(0.0, 0.0, 0.0);
         float depth = dot(POINTS[at] - origin.xyz, direction.xyz);
-        for (uint order = 0u; order < 64u; order++) sum += light_of_the_glowing_objects(POINTS[at], FACINGS[at], depth, order);
+        float3 v = normalize(origin.xyz - POINTS[at]);
+        for (uint order = 0u; order < 64u; order++) {
+            float3 shine;
+            float3 light = light_of_the_glowing_objects(POINTS[at], FACINGS[at], v, THE_ROUGHNESS, depth, order, shine);
+            sum += THE_SHINE ? shine : light;
+        }
         results[at] = float4(sum / 64.0, 0.0);
     }
 }
@@ -150,9 +155,10 @@ def _vectors(rows: Any) -> str:
 
 def light_reaching(
     tmp_path: Path, parts: "list[list[float]]", points: "list[tuple]", facings: "list[tuple]", wall_height: float = 0.0,
-    wall_front: float = 3.0, back_wall: float = -1e5, size: "tuple[int, int]" = SIZE,
+    wall_front: float = 3.0, back_wall: float = -1e5, size: "tuple[int, int]" = SIZE, shine_of: "float | None" = None,
 ) -> "numpy.ndarray":
-    """The light a block of 64 pixels finds the parts to send each of `points`."""
+    """The light a block of 64 pixels finds the parts to send each of `points`, or what of them a
+    surface there of the roughness `shine_of` reflects to the eye."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
@@ -171,6 +177,8 @@ def light_reaching(
         .replace("THE_ALPHA", SURFACE_ALPHA_SLANG)
         .replace("THE_NEAR", repr(NEAR))
         .replace("THE_FAR", repr(FAR))
+        .replace("THE_ROUGHNESS", repr(shine_of or 0.0))
+        .replace("THE_SHINE", "false" if shine_of is None else "true")
         .replace("THE_WALL_HEIGHT", repr(wall_height))
         .replace("THE_WALL_FRONT", repr(wall_front))
         .replace("THE_BACK_WALL", repr(back_wall))
@@ -274,6 +282,57 @@ def test_a_thin_wall_seen_nearly_edge_on_shades_a_wall_behind_it_without_bands(t
     let_through = walled / open_
     assert let_through.mean() < 0.05
     assert let_through.max() < 0.1
+
+
+def reflected_into(middle: "numpy.ndarray", radius: float, p: "numpy.ndarray", n: "numpy.ndarray", roughness: float) -> float:
+    """The share of the light a GGX surface at `p` facing `n` reflects to the eye that a ball
+    fills, its light counted even all around: directions drawn by the half vectors the eye sees
+    (Heitz, "Sampling the GGX Distribution of Visible Normals", 2018)."""
+    random, alpha = numpy.random.default_rng(5), roughness * roughness
+    right = numpy.cross(n, (0.0, 0.0, 1.0))
+    right /= numpy.linalg.norm(right)
+    axes = numpy.stack([right, numpy.cross(n, right), n])
+    v = axes @ ((EYE - p) / numpy.linalg.norm(EYE - p))
+    seen = v * (alpha, alpha, 1.0)
+    seen /= numpy.linalg.norm(seen)
+    across = numpy.array([-seen[1], seen[0], 0.0]) / math.hypot(seen[0], seen[1])
+    out_to, turn = random.random((2, 400_000))
+    first, second = numpy.sqrt(out_to) * (numpy.cos(2 * math.pi * turn), numpy.sin(2 * math.pi * turn))
+    second = (1 - (1 + seen[2]) / 2) * numpy.sqrt(1 - first**2) + (1 + seen[2]) / 2 * second
+    ahead = numpy.sqrt(numpy.clip(1 - first**2 - second**2, 0.0, None))
+    half = (first[:, None] * across + second[:, None] * numpy.cross(seen, across) + ahead[:, None] * seen) * (alpha, alpha, 1.0)
+    half /= numpy.linalg.norm(half, axis=1)[:, None]
+    leaving = 2.0 * (half @ v)[:, None] * half - v
+    up = numpy.clip(leaving[:, 2], 0.0, None)
+    weights = 2.0 * up / (up + numpy.sqrt(alpha**2 + (1.0 - alpha**2) * up**2))
+    off = axes @ (middle - p)
+    apart = numpy.linalg.norm(off)
+    met = leaving @ (off / apart) > math.sqrt(1.0 - (radius / apart) ** 2)
+    return float((weights * met).sum() / weights.sum())
+
+
+@pytest.mark.parametrize("roughness", [0.38, 0.6])
+def test_a_ball_shines_in_a_surface_as_much_as_its_roughness_reflects_of_it(tmp_path: Path, roughness: float):
+    up, radius = numpy.array([0.0, 1.0, 0.0]), 0.2
+    middle = numpy.array([-1.0, 0.6, -1.0])
+    # Under where the floor mirrors the ball, and beside it both ways.
+    points = [(-0.6, 0.0, 1.6), (-0.6, 0.0, 0.6), (-1.1, 0.0, 1.6), (-0.6, 0.0, 2.6)]
+
+    found = light_reaching(tmp_path, [a_ball(middle, radius)], points, [tuple(up)] * len(points), shine_of=roughness)[:, 0]
+
+    for each, p in zip(found, points):
+        assert each == pytest.approx(reflected_into(middle, radius, numpy.array(p), up, roughness), rel=0.4, abs=0.003)
+
+
+def test_a_smooth_surface_is_left_to_the_reflections_and_a_wall_takes_the_shine_of_a_lamp_behind_it(tmp_path: Path):
+    behind = [a_ball((2.0, 0.5, 0.0), 0.1, (8.0, 0.0, 0.0))]
+    p, up = [(0.2, 0.0, 0.0)], [(0.0, 1.0, 0.0)]
+
+    open_ = light_reaching(tmp_path, behind, p, up, shine_of=0.6)[0, 0]
+    walled = light_reaching(tmp_path, behind, p, up, wall_height=1.5, shine_of=0.6)[0, 0]
+
+    assert open_ > 0.001 and walled < 0.1 * open_
+    assert light_reaching(tmp_path, behind, p, up, shine_of=0.1)[0, 0] == 0.0
 
 
 def test_copies_send_the_light_of_their_own_place_and_size():

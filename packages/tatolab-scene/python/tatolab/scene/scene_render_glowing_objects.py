@@ -14,6 +14,9 @@ its turn, so the average holds all of them. One part, picked by how much light i
 is then looked for across the picture, and what stands in the way takes the light, so a block of
 64 pixels looks at 64 places of the lamps around it, which gives their shadows soft edges.
 
+The same parts shine in the surfaces that are not smooth enough for the reflections to mirror them:
+each fills a share of the cone of directions such a surface reflects, seen in the picture or not.
+
 A glowing surface told here sends nothing by the scan, which would count it twice. One whose glow
 is an image, or that bends, is left to the scan.
 """
@@ -45,6 +48,8 @@ MOST_PARTS_A_PIXEL = 32
 #: covers little of it, and one stepped over lets the light through in bands.
 FEWEST_STEPS_TOWARD_A_PART, MOST_STEPS_TOWARD_A_PART = 6, 24
 STEPS_ON_THE_PICTURES_HEIGHT = 60
+#: The roughness up to which a surface is not given the parts' shine, and from which it is whole.
+SMOOTHEST_SHONE_IN, SHONE_IN_WHOLE_FROM = 0.1, 0.25
 
 # What each column of a part's row holds, as `floats_of_the_glowing_parts` lays them out.
 _MIDDLE, _OBJECT, _FACING, _ZZ = slice(0, 3), 3, slice(4, 7), 7
@@ -130,7 +135,8 @@ class GlowingObjects:
 
 #: `light_of_part(first, p, n)`, the light the part whose first texel is `first` sends the
 #: surface at `p` facing `n`, as the share of the light around it that would light it as much, and
-#: `radius_of_part(first, towards)`, how wide a ball as large as it looks from there is.
+#: `radius_of_part(first, towards)`, how wide a ball as large as it looks from there is, and
+#: `shine_of_part(first, p, n, v, alpha)`, what of it the surface reflects toward `v`.
 #: Reads texels through `glowing_texel(index)`.
 LIGHT_OF_A_GLOWING_PART_SLANG = f"""
 static const float GLOW_PI = 3.14159265;
@@ -167,11 +173,39 @@ float3 light_of_part(uint first, float3 p, float3 n) {{
     float above = up >= sine ? up : (up <= -sine ? 0.0 : (up + sine) * (up + sine) / (4.0 * max(sine, 1e-4)));
     return glowing_texel(first + 3u).rgb * share * above;
 }}
+
+// What of the part's light a surface at `p` facing `n` of GGX's `alpha` reflects toward `v`: the
+// part's radiance by the share it fills of all the light reflected there. A ball of sine squared
+// `share` spans half vectors of tangent squared `share / (4 v.h)`, which the distribution is widened
+// by, so one filling the cone gives all of its light and a small one what the distribution holds
+// at it. The light reflected in all is a fit to a white surface's.
+float3 shine_of_part(uint first, float3 p, float3 n, float3 v, float alpha) {{
+    float3 off = glowing_texel(first).xyz - p;
+    float apart_squared = max(dot(off, off), 1e-8);
+    float3 towards = off / sqrt(apart_squared);
+    float2 area = area_of_part(first, -towards);
+    float share = min(area.x / (GLOW_PI * apart_squared + area.y), 1.0);
+    float sine = sqrt(share);
+    float up = dot(towards, n);
+    float above = saturate((up + sine) / (2.0 * max(sine, 1e-4)));
+    float3 between = towards + v;
+    float3 h = between / max(length(between), 1e-4);
+    float a = alpha * alpha;
+    float n_l = max(up, 0.5 * sine);
+    float n_v = max(dot(n, v), 0.05);
+    // Smith's masking and shadowing, by the height they share.
+    float seen = 0.5 / max(n_l * sqrt(a + (1.0 - a) * n_v * n_v) + n_v * sqrt(a + (1.0 - a) * n_l * n_l), 1e-6);
+    float wider = a + share / (4.0 * max(dot(h, v), 0.05));
+    float n_h = saturate(dot(h, n));
+    float lower = max(n_h * n_h * (wider - 1.0) + 1.0, 1e-6);
+    float filled = share * n_l * seen / (1.0 - 0.4 * sqrt(alpha)) * wider / (lower * lower);
+    return glowing_texel(first + 3u).rgb * min(filled, 1.0) * above;
+}}
 """
 
-#: `light_of_the_glowing_objects(p, n, depth, order)`, the light they all send the surface at `p`
-#: facing `n`, `depth` ahead, whose pixel is `order` of the 64 of its block: right on the average of
-#: a block, not in one pixel. Uses the bounce's own
+#: `light_of_the_glowing_objects(p, n, v, roughness, depth, order, shine)`, the light they all send
+#: the surface at `p` facing `n`, `depth` ahead, whose pixel is `order` of the 64 of its block, and
+#: `shine`, what of them it reflects toward `v`: right on the average of a block, not in one pixel. Uses the bounce's own
 #: reading of the picture.
 #: `BOUNCE_NEARNESS` and `BOUNCE_NORMALS` stand for the bindings it does.
 GLOWING_OBJECTS_SLANG = f"""
@@ -232,7 +266,15 @@ bool is_seen_from(float3 p, float3 there, float shift) {{
     return true;
 }}
 
-float3 light_of_the_glowing_objects(float3 p, float3 n, float depth, uint order) {{
+// How much of the shine a surface of `roughness` is given: none where it is smooth enough to
+// mirror a lamp sharply, which light found over blocks of pixels cannot show.
+float shine_given_to(float roughness) {{
+    return smoothstep({SMOOTHEST_SHONE_IN!r}, {SHONE_IN_WHOLE_FROM!r}, roughness);
+}}
+
+float3 light_of_the_glowing_objects(float3 p, float3 n, float3 v, float roughness, float depth, uint order, out float3 shine) {{
+    shine = float3(0.0, 0.0, 0.0);
+    float shine_given = shine_given_to(roughness);
     uint count = uint(glowing_texel(0u).x + 0.5);
     if (count == 0u) return float3(0.0, 0.0, 0.0);
     // Every `stride`th part, a power of two, so each part is met by as many pixels of a block.
@@ -245,23 +287,29 @@ float3 light_of_the_glowing_objects(float3 p, float3 n, float depth, uint order)
     float weight = 0.0;
     uint picked = 0u;
     float3 sent_by_it = float3(0.0, 0.0, 0.0);
+    float3 shone_by_it = float3(0.0, 0.0, 0.0);
     for (uint part = order % stride; part < count; part += stride) {{
         uint first = 1u + part * TEXELS_PER_PART;
         float3 sent = light_of_part(first, p, n);
-        float brightest = max(sent.r, max(sent.g, sent.b));
+        float3 shone = shine_given > 0.0 ? shine_of_part(first, p, n, v, roughness * roughness) * shine_given : float3(0.0, 0.0, 0.0);
+        float brightest = max(sent.r + shone.r, max(sent.g + shone.g, sent.b + shone.b));
         if (brightest <= 0.0) continue;
         light += sent;
+        shine += shone;
         weight += brightest;
         float chance = brightest / weight;
         if (pick < chance) {{
             picked = first;
             sent_by_it = sent;
+            shone_by_it = shone;
             pick /= chance;
         }} else {{
             pick = (pick - chance) / max(1.0 - chance, 1e-6);
         }}
     }}
-    if (weight * float(stride) <= 1e-4 * origin.w) return light * float(stride);
+    light *= float(stride);
+    shine *= float(stride);
+    if (weight * float(stride) <= 1e-4 * origin.w) return light;
     float3 middle = glowing_texel(picked).xyz;
     float3 towards = normalize(middle - p);
     // A place on the disk the part looks like, another for each pixel of a block, on a spiral.
@@ -274,11 +322,13 @@ float3 light_of_the_glowing_objects(float3 p, float3 n, float depth, uint order)
     there -= n * min(dot(there - p, n) - 0.005 * depth, 0.0);
     float3 lifted = p + n * (0.005 * depth);
     float shift = float((order * 29u + 11u) & 63u) / 64.0;
-    if (is_seen_from(lifted, there, shift)) return light * float(stride);
+    if (is_seen_from(lifted, there, shift)) return light;
     // What is hidden is the part picked, as often as its share of the light: taken out as many
     // times over, the pixels of a block are left with what reaches them, though one alone may
     // be left with less than none.
-    float share = max(sent_by_it.r, max(sent_by_it.g, sent_by_it.b)) / weight;
-    return (light - sent_by_it / share) * float(stride);
+    float3 by_it = sent_by_it + shone_by_it;
+    float times_over = float(stride) * weight / max(by_it.r, max(by_it.g, by_it.b));
+    shine -= shone_by_it * times_over;
+    return light - sent_by_it * times_over;
 }}
 """
