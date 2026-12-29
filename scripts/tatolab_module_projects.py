@@ -654,6 +654,25 @@ def catalog_with_these_entries(entries, catalog_it_replaces):
     }
 
 
+def release_order_of(version):
+    """`version`'s numbers, which compare as its releases were made."""
+    return tuple(int(number) for number in re.findall(r"\d+", version)[:3])
+
+
+def catalog_without_later_releases_than(version, catalog):
+    """`catalog` without each entry and each earlier version of a release after `version`."""
+    def is_of_a_later_release(named):
+        return release_order_of(named.get("version", "")) > release_order_of(version)
+
+    kept = []
+    for entry in catalog.get("entries", []):
+        if is_of_a_later_release(entry):
+            continue
+        earlier_versions = [earlier for earlier in entry.get("earlier_versions", []) if not is_of_a_later_release(earlier)]
+        kept.append({**entry, "earlier_versions": earlier_versions} if earlier_versions else {key: value for key, value in entry.items() if key != "earlier_versions"})
+    return {**catalog, "entries": kept}
+
+
 def catalog_read_from(catalog_path):
     """The catalog at `catalog_path`, or `None` where no path is given or no file is there."""
     if catalog_path is None or not Path(catalog_path).is_file():
@@ -665,7 +684,7 @@ def write_the_catalog(output_root, uv, tatolab_sdk_wheel, catalog_it_replaces_pa
     """Write `catalog/v1.json` and the release's own catalog from every archive under `output_root/modules/`; raises on one that does not describe.
 
     A module this run did not assemble keeps its entry of the catalog each replaces. A release run
-    again replaces its own catalog, so no later release's module joins it.
+    again replaces its own catalog, or the newest where it has none, and takes no later release's module from either.
     """
     output_root = Path(output_root)
     entries = [
@@ -674,6 +693,8 @@ def write_the_catalog(output_root, uv, tatolab_sdk_wheel, catalog_it_replaces_pa
     ]
     catalog_it_replaces = catalog_read_from(catalog_it_replaces_path)
     release_catalog_it_replaces = catalog_read_from(release_catalog_it_replaces_path) or catalog_it_replaces
+    if entries and release_catalog_it_replaces is not None:
+        release_catalog_it_replaces = catalog_without_later_releases_than(entries[0]["version"], release_catalog_it_replaces)
     catalog_path = output_root / CATALOG_RELATIVE_PATH
     catalog_path.parent.mkdir(parents=True, exist_ok=True)
     for path, replaced in (
