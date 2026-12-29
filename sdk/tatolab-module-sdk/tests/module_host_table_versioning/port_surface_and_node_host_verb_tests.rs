@@ -777,6 +777,42 @@ fn the_end_of_a_computed_value_is_taken_in_a_build_and_ends_the_value_once() {
     );
 }
 
+/// A device a module opened itself ends the value when another program holds it, while the busy
+/// the host answers for a stream a later open took over ends nothing.
+///
+/// Mental-revert: an SDK that read every busy as a later open's leaves the node healthy with no
+/// frame, and never opens the camera again.
+#[test]
+fn a_device_another_program_holds_ends_the_value_and_a_stream_taken_over_does_not() {
+    let node_host = stood_up_node_host();
+    let table = v1_20_table_over(node_host);
+    let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
+    let held_elsewhere = ModuleHostDeviceStoppedServing {
+        why: ModuleHostWhyTheDeviceRefused::Busy,
+        words: "another program is using it".to_string(),
+    };
+
+    let end = as_a_build(|| {
+        ModuleHostEndOfADevicesValue::taken_as_it_opens(&module_host, "camera", "CameraSource")
+    });
+    end.ended(
+        "CameraSource",
+        &ModuleHostDeviceStreamEnded::ItsDeviceStoppedServing(held_elsewhere.clone()),
+    );
+    assert_eq!(
+        *node_host.computed_value_ends.lock().unwrap(),
+        vec!["taken".to_string()]
+    );
+
+    end.ended_by_its_device("CameraSource", &held_elsewhere);
+    assert_eq!(
+        node_host.computed_value_ends.lock().unwrap().last(),
+        Some(&format!(
+            "ended 9 status={MODULE_HOST_TABLE_STATUS_DEVICE_BUSY} another program is using it"
+        ))
+    );
+}
+
 /// The end of a value whose stream the host ended, its device still serving it, ends the value
 /// through the same verb with the ended status, in the host's words.
 ///
