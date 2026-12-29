@@ -86,9 +86,10 @@ pub(super) fn refusal_of_a_project_taken_over(direction: &str) -> String {
 }
 
 /// What an audio stream's liveness verb answers, its words written to `error_message`: OK while
-/// its device serves it; the status of its device's reason once the device stopped serving it,
-/// and busy once a later open of the device by the same node took it over; ended once the arm
-/// failed it, its device not having stopped.
+/// its device serves it; busy once a later open of the device by the same node took it over, and
+/// for that alone; the status of its device's reason once the device stopped serving it, a device
+/// another program holds being missing; ended once the arm failed it, its device not having
+/// stopped.
 ///
 /// # Safety
 ///
@@ -109,6 +110,10 @@ pub(super) unsafe fn the_liveness_of_an_audio_stream(
             return MODULE_HOST_TABLE_STATUS_OK;
         };
         let status = match failure.why() {
+            // A module takes busy for a later open of its own, and never opens the device again.
+            WhyTheDeviceStreamEnded::ItsDeviceStoppedServing(WhyTheDeviceRefused::Busy) => {
+                the_module_host_tables_reason(WhyTheDeviceRefused::Missing).status_on_the_table()
+            }
             WhyTheDeviceStreamEnded::ItsDeviceStoppedServing(why) => {
                 the_module_host_tables_reason(why).status_on_the_table()
             }

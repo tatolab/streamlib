@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tatolab_module_sdk::{
     ModuleHost, ModuleHostDeviceStoppedServing, ModuleHostEndOfADevicesValue,
@@ -63,6 +63,9 @@ use crate::place_in_the_cameras_sequence::PlaceInTheCamerasSequence;
 
 /// How long one wait for a frame lasts before the capture thread looks at its stop flags again.
 const FRAME_WAIT_TIMEOUT: Duration = Duration::from_millis(200);
+
+/// How long a camera has to answer for its first frame before it is taken to be serving, slowly.
+const LONGEST_WAIT_FOR_THE_FIRST_ANSWER: Duration = Duration::from_secs(5);
 
 const FIRST_VIDEO_STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 
@@ -196,17 +199,21 @@ impl MediaFoundationCameraCapture {
     }
 
     /// Ask for the first frame, which starts the camera, and publish every frame from the capture
-    /// thread. A capture already started or stopped stays as it is.
+    /// thread. A camera another project or program streams from opens, and refuses here. A capture
+    /// already started or stopped stays as it is.
     pub fn start(&mut self) -> Result<(), CameraCaptureRefusal> {
         let Some(capture_loop) = self.capture_loop_waiting_to_start.take() else {
             return Ok(());
         };
-        capture_loop.ask_for_a_frame().map_err(|refusal| {
-            refused_by_windows("start the camera", &self.format.device_name, &refusal)
-        })?;
+        let first_answer = capture_loop
+            .ask_for_a_frame()
+            .and_then(|()| capture_loop.first_answer())
+            .map_err(|refusal| {
+                refused_by_windows("start the camera", &self.format.device_name, &refusal)
+            })?;
         let capture_thread = std::thread::Builder::new()
             .name("media-foundation-camera".to_string())
-            .spawn(move || capture_loop.run_until_stopped())
+            .spawn(move || capture_loop.run_until_stopped(first_answer))
             .map_err(|spawn_failure| {
                 CameraCaptureRefusal::new(format!(
                     "could not start the capture thread: {spawn_failure}"
@@ -238,12 +245,32 @@ impl Drop for MediaFoundationCameraCapture {
 }
 
 impl MediaFoundationCaptureLoop {
-    fn run_until_stopped(mut self) {
+    /// The camera's first answer, or how it refused to start; `None` for a camera slow to answer
+    /// or a node that stopped.
+    fn first_answer(&self) -> windows::core::Result<Option<SampleAnswer>> {
+        let asked_at = Instant::now();
+        while asked_at.elapsed() < LONGEST_WAIT_FOR_THE_FIRST_ANSWER
+            && !self.module_host.stop_requested()
+        {
+            match self.arriving_answers.recv_timeout(FRAME_WAIT_TIMEOUT) {
+                Ok(answer) => return answer.status.ok().map(|()| Some(answer)),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        Ok(None)
+    }
+
+    fn run_until_stopped(mut self, mut first_answer: Option<SampleAnswer>) {
         let mut frames_reported = FramesReportedToTheLog::default();
         let mut place_in_the_cameras_sequence = PlaceInTheCamerasSequence::default();
         let mut rising_frame_timestamps = RisingFrameTimestamps::default();
         while !self.stop_requested.load(Ordering::Acquire) && !self.module_host.stop_requested() {
-            let answer = match self.arriving_answers.recv_timeout(FRAME_WAIT_TIMEOUT) {
+            let arrived = first_answer.take().map_or_else(
+                || self.arriving_answers.recv_timeout(FRAME_WAIT_TIMEOUT),
+                Ok,
+            );
+            let answer = match arrived {
                 Ok(answer) => answer,
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => {
