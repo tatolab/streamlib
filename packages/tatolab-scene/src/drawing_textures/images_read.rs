@@ -4,6 +4,7 @@
 //! Which images the records name, so a draw of a few materials binds only the ones it reads.
 
 use super::MOST_IMAGES;
+use super::material_records::cut_away_glass;
 use crate::scene_drawing::{MaterialInput, SceneDrawing, TextureRead};
 
 /// The images each of a drawing's materials' records names, by the material's index, and those its
@@ -36,9 +37,7 @@ impl ImagesRead {
                 read(&material.emissive),
                 material.normal.as_ref(),
                 material.occlusion.as_ref(),
-                material
-                    .cut_away_glass()
-                    .and_then(|glass| read(&glass.alpha)),
+                cut_away_glass(material).and_then(|glass| read(&glass.alpha)),
             ];
             let heights = material.heights().map(|heights| heights.texture);
             let inputs = inputs.into_iter().flatten().map(|read| read.texture);

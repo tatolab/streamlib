@@ -5,8 +5,8 @@
 
 use super::{MOST_IMAGES, Texel, flag};
 use crate::scene_drawing::{
-    MaterialInput, NORMAL, OCCLUSION, OpacityMode, SceneDrawing, SurfaceHeights, TextureChannel,
-    TextureRead, TextureWrap,
+    DrawnMaterial, GltfTransmission, MaterialInput, NORMAL, OCCLUSION, OpacityMode, SceneDrawing,
+    SurfaceHeights, TextureChannel, TextureRead, TextureWrap,
 };
 
 /// How many texels one material input takes: its value, then the index of its texture in
@@ -119,7 +119,7 @@ pub(super) fn push_material_records(records: &mut Vec<Texel>, drawing: &SceneDra
     for material in &drawing.materials {
         // Glass keeps the alpha cutting it away apart from its opacity, the share of light it
         // holds back.
-        let cut_away = material.cut_away_glass();
+        let cut_away = cut_away_glass(material);
         // The threshold, 1 where the opacity fades all of the surface's light or less than 0 by
         // the alpha glass is cut away below, 1 where a clear coat lies over the surface, and the
         // coat's roughness.
@@ -160,4 +160,10 @@ pub(super) fn push_material_records(records: &mut Vec<Texel>, drawing: &SceneDra
         }
         records.extend(height_map_texels(material.heights().as_ref()));
     }
+}
+
+/// `material`'s glass, where its alpha cuts it away, apart from its opacity.
+pub(super) fn cut_away_glass(material: &DrawnMaterial) -> Option<&GltfTransmission> {
+    let glass = material.gltf_pbr()?.transmitting.as_ref()?;
+    (glass.alpha_cutoff > 0.0).then_some(glass)
 }

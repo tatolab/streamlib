@@ -30,6 +30,34 @@ impl InputMailboxesInner {
         )
     }
 
+    /// Those of the inbound links `link_ids` about to bring tick `tick` of the project's beat,
+    /// after receiving what is pending: the ones that bring nearly every tick and have not
+    /// brought this one yet.
+    pub(crate) fn links_about_to_bring_a_beat_tick<'link_id>(
+        &self,
+        link_ids: impl Iterator<Item = &'link_id String>,
+        tick: i64,
+    ) -> Vec<&'link_id String> {
+        self.receive_pending();
+        let subscribers_and_listener = self.inbound_link_subscribers_and_listener.lock();
+        link_ids
+            .filter(|link_id| {
+                subscribers_and_listener
+                    .subscribers
+                    .iter()
+                    .filter(|bound| &bound.link_id == *link_id)
+                    .any(|bound| {
+                        bound
+                            .beat_ticks_brought
+                            .zip(bound.times_of_the_beat_ticks_brought.oldest())
+                            .is_some_and(|(brought, first_brought)| {
+                                brought.is_about_to_bring(tick, first_brought)
+                            })
+                    })
+            })
+            .collect()
+    }
+
     /// The pace time tick `tick` had in the message that brought it on one of the inbound links
     /// `link_ids`, in nanoseconds: every message of a tick carries the time of the run or the
     /// device frame the tick began with. `None` when none of the links brought it.

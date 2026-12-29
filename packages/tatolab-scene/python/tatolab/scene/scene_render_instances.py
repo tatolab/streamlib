@@ -32,6 +32,7 @@ from tatolab.sdk import log
 
 from .scene_render_frame_program import Counts
 from .scene_render_frame_passes import FramePass
+from .scene_render_opened_stage import PrimOfANode
 from .scene_render_shadows import MOST_SHADOW_TILES
 from .scene_state import NUMBERS_PER_COPY, AddedObject, ObjectCopies
 
@@ -171,6 +172,14 @@ def box_around(boxes: "Sequence[Box]") -> "Box | None":
 def as_drawn(rows: bytes) -> bytes:
     """What of the instances buffer's `rows` says what a frame draws."""
     return numpy.frombuffer(rows, dtype="<f4").reshape(-1, FLOATS_PER_ROW)[:, :FLOATS_DRAWN_PER_ROW].tobytes()
+
+
+class CopyPicked(NamedTuple):
+    """A copy a pick in the editor view landed on: its object's name, and its number among all the
+    object ever had, which stays its own as older copies leave."""
+
+    name: str
+    number: int
 
 
 class CopiesDrawn:
@@ -323,6 +332,35 @@ class CopiesDrawn:
     def counts(self) -> "list[int]":
         """How many copies each drawn object has, in the drawing's order."""
         return [each.copies.copies for each in self.each_object]
+
+    def copy_picked(self, nodes: "Sequence[PrimOfANode]", path: "str | None", copy: "int | None") -> "CopyPicked | None":
+        """The copy at place `copy` this frame of the object `nodes` says the prim at `path` is of;
+        `None` where it is of none, or where the object has no copy there."""
+        if path is None or copy is None:
+            return None
+        for prim in nodes:
+            if prim["is_its"] == "copies" and (path == prim["path"] or path.startswith(f"{prim['path']}/")):
+                placed = self._placed_now.get(prim["node"])
+                if placed is None or not 0 <= copy < placed.count:
+                    return None
+                return CopyPicked(placed.name, placed.left + copy)
+        return None
+
+    def report_of(self, picked: CopyPicked) -> "dict[str, Any]":
+        """What the editor view reports of `picked` as this frame draws it: `copy`, its place among
+        its object's copies, from 0, with where it is, its size along each axis and the text over
+        it; `copy` alone, `None`, once it has left."""
+        placed = self._placed_now.get(picked.name)
+        copy = -1 if placed is None else picked.number - placed.left
+        if placed is None or not 0 <= copy < placed.count:
+            return {"copy": None}
+        numbers = numpy.frombuffer(placed.numbers, dtype="<f4", count=6, offset=4 * NUMBERS_PER_COPY * copy).tolist()
+        return {
+            "copy": copy,
+            "copy_position": numbers[:3],
+            "copy_size": numbers[3:],
+            "copy_label": placed.labels[copy] if copy < len(placed.labels) else "",
+        }
 
 
 def mesh_and_copy_drawn_at(picked: Any, at: Any) -> "tuple[int, int | None]":

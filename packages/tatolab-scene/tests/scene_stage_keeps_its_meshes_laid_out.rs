@@ -271,7 +271,7 @@ fn a_moved_prims_meshes_are_placed_from_the_last_drawing_as_a_drawing_of_the_sta
         .drive("/World/Stand", "xformOp:translate", 2.0)
         .unwrap();
     let worlds = stage
-        .worlds_of_the_moved_meshes(&[("/World/Stand".to_owned(), "xformOp:translate".to_owned())])
+        .worlds_of_the_moved_prims(&[("/World/Stand".to_owned(), "xformOp:translate".to_owned())])
         .unwrap()
         .expect("the stand holds a mesh alone");
 
@@ -285,7 +285,7 @@ fn a_moved_prims_meshes_are_placed_from_the_last_drawing_as_a_drawing_of_the_sta
         stage.world_transform_of("/World/Stand/Tile").unwrap()
     );
     assert_eq!(
-        first.with_meshes_moved(&worlds),
+        first.with_prims_moved(&worlds),
         Some(laid_out(&stage, Some(&first)))
     );
 }
@@ -301,7 +301,7 @@ fn a_moved_prim_holding_a_light_is_placed_only_by_a_drawing_of_the_stage() {
 
     assert_eq!(
         stage
-            .worlds_of_the_moved_meshes(&[(
+            .worlds_of_the_moved_prims(&[(
                 "/World/Lamp".to_owned(),
                 "xformOp:translate".to_owned()
             )])
@@ -310,7 +310,7 @@ fn a_moved_prim_holding_a_light_is_placed_only_by_a_drawing_of_the_stage() {
     );
     assert!(
         stage
-            .worlds_of_the_moved_meshes(&[(
+            .worlds_of_the_moved_prims(&[(
                 "/World/Missing".to_owned(),
                 "xformOp:translate".to_owned()
             )])
@@ -364,7 +364,7 @@ fn a_moved_skeleton_card_or_occluder_and_a_driven_value_other_than_a_transform_a
     let stage = SceneStage::open(&path, "", &folder.path().join("scratch")).unwrap();
     let moved = |prim: &str, attribute: &str| {
         stage
-            .worlds_of_the_moved_meshes(&[(prim.to_owned(), attribute.to_owned())])
+            .worlds_of_the_moved_prims(&[(prim.to_owned(), attribute.to_owned())])
             .unwrap()
     };
 

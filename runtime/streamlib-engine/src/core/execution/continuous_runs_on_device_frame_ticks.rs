@@ -12,8 +12,10 @@
 //! `newest` reads take no message written on a later tick than its run's, so a run that starts
 //! late never mixes in the next frame.
 
-use super::continuous_runs_on_what_function_nodes_answer::tick_once_the_links_waited_on_brought_it;
-use super::continuous_schedule::{TicksOfANodesRuns, WhatTheTickCounts, run_on_a_tick};
+use std::time::Duration;
+
+use super::continuous_runs_on_what_feeds_them::RunsOnWhatFeedsThem;
+use super::continuous_schedule::{TicksOfANodesRuns, WhatTheTickCounts};
 use super::node_scheduling_loop::{
     CONTINUOUS_LOOP_CLOCK_RECHECK, ClockANodeSchedulingLoopPacesOn, NodeSchedulingLoopControl,
     NodeSchedulingLoopHost, send_each_kept_message_to_a_reader_it_missed,
@@ -46,6 +48,9 @@ pub(crate) fn run_continuous_scheduling_on_device_frame_ticks(
     )
     .after_a_run_on(*last_beat_tick_run);
     let mut ticks_skipped_in_total: u64 = 0;
+    let beat_period_ns = driven_as_it_began.beat.period_ns_rounded();
+    let beat_period = Duration::from_nanos(u64::try_from(beat_period_ns).unwrap_or(0));
+    let mut runs_on_what_feeds_them = RunsOnWhatFeedsThem::default();
     loop {
         if host.take_arrived_control() == NodeSchedulingLoopControl::Stop {
             return WhyTheRunsOnDeviceFrameTicksEnded::Stopped;
@@ -89,12 +94,13 @@ pub(crate) fn run_continuous_scheduling_on_device_frame_ticks(
                  ({ticks_skipped_in_total} skipped so far)"
             );
         }
-        let tick_of_the_run = tick_once_the_links_waited_on_brought_it(
+        runs_on_what_feeds_them.run_once_its_links_brought(
             host,
             ticks.of_a_run_due(tick.index, tick.pace_ns, ticks_skipped),
-            driven_as_it_began.beat.period_ns_rounded(),
+            beat_period,
+            // The tick is published once its frame arrived, as the next will be about a period on.
+            beat_period,
         );
-        run_on_a_tick(tick_of_the_run, || host.process(false));
         *last_beat_tick_run = Some(tick);
     }
 }

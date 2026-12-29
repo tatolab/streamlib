@@ -7,6 +7,9 @@ which the node sends down the scene wire for a Scene Render to draw the file at.
 from __future__ import annotations
 
 import math
+import time
+
+from tatolab.sdk import OutputPin
 
 from . import _native
 from .scene_render_opened_stage import OpenedStage
@@ -16,6 +19,10 @@ NANOSECONDS_PER_SECOND = 1_000_000_000
 
 #: When a file's animation starts and ends, in seconds on the file's own time line.
 type AnimationSpan = tuple[float, float]
+
+#: How often how far along the animation is and its length are sent while neither changes, so
+#: what starts reading them then, such as Tato Studio's Properties, has them within that.
+SENT_AGAIN_AFTER_SECONDS = 0.5
 
 _GLTF_EXTENSIONS = (".gltf", ".glb")
 
@@ -38,6 +45,8 @@ class FileAnimation:
         self._begun = False
         #: How far into the animation it is, in seconds from its start.
         self.position = 0.0
+        self._sent: "tuple[float, float] | None" = None
+        self._sent_at = -math.inf
 
     @property
     def length(self) -> float:
@@ -76,3 +85,13 @@ class FileAnimation:
         if not loop or length <= 0.0:
             return min(max(seconds, 0.0), length)
         return math.fmod(math.fmod(seconds, length) + length, length)
+
+    def send(self, animation_time: "OutputPin[float]", animation_length: "OutputPin[float]") -> None:
+        """Sends how far along the animation is and how long it is, when either changes, and again
+        every `SENT_AGAIN_AFTER_SECONDS`, project time held or not."""
+        now = time.monotonic()
+        if (self.position, self.length) == self._sent and now - self._sent_at < SENT_AGAIN_AFTER_SECONDS:
+            return
+        self._sent, self._sent_at = (self.position, self.length), now
+        animation_time.write(self.position)
+        animation_length.write(self.length)

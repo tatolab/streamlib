@@ -42,6 +42,8 @@ class AddedObject:
     material: "str | None" = None
     drives: "tuple[DrivenAttribute, ...]" = ()
     animated_at: "float | None" = None
+    #: The UUID of the node adding it, empty where it is not known.
+    node: str = ""
 
     @classmethod
     def from_packed(cls, packed: Any) -> "AddedObject":
@@ -59,14 +61,14 @@ class AddedObject:
         animated_at = float(rest[4]) if len(rest) > 4 and rest[4] is not None else None
         return cls(
             str(name), str(shape), numbers, bool(visible), None if part is None else str(part), instanced, material,
-            drives, animated_at,
+            drives, animated_at, str(rest[5]) if len(rest) > 5 else "",
         )
 
     def packed(self) -> "list[Any]":
         placement = None if self.placement is None else list(self.placement)
         return [
             self.name, self.shape, placement, self.visible, self.part, self.instanced, self.material, list(self.drives),
-            self.animated_at,
+            self.animated_at, self.node,
         ]
 
 
@@ -220,6 +222,8 @@ class AddedLight:
     casts_shadow: bool = True
     shadow_softness: float = 1.0
     image: "str | None" = None
+    #: The UUID of the node adding it, empty where it is not known.
+    node: str = ""
 
     def __post_init__(self) -> None:
         if self.placement is not None and len(self.placement) != 16:
@@ -239,6 +243,28 @@ class AddedLight:
         )
 
 
+@dataclass(frozen=True)
+class AddedCamera:
+    """A camera a Scene Camera node down the scene wire adds: its node's name for it, where it
+    stands and which way it faces as a `Transform`'s 16 numbers, and how much it sees along the
+    shorter side of a picture, in degrees."""
+
+    name: str
+    placement: "tuple[float, ...] | None" = None
+    field_of_view: float = 40.0
+    #: The UUID of the node adding it, empty where it is not known.
+    node: str = ""
+
+    def __post_init__(self) -> None:
+        if self.placement is not None and len(self.placement) != 16:
+            raise ValueError(f"an added camera's placement is 16 numbers, not {len(self.placement)}")
+
+    @classmethod
+    def from_packed(cls, packed: Any) -> "AddedCamera":
+        placement = packed.get("placement")
+        return cls(**{**packed, "placement": None if placement is None else tuple(placement)})
+
+
 def _wired_value_of(packed: Any) -> "float | tuple[float, ...]":
     """A wired value as JSON holds it: a number, or a transform's numbers as a list."""
     if isinstance(packed, list):
@@ -249,7 +275,7 @@ def _wired_value_of(packed: Any) -> "float | tuple[float, ...]":
 @named_pin_type(
     description=(
         "A Scene node's stage: the scene file it opens, its override layer, and the objects, "
-        "lights and materials nodes down the wire add or drive"
+        "lights, cameras and materials nodes down the wire add or drive"
     )
 )
 @dataclass(frozen=True)
@@ -270,6 +296,7 @@ class SceneState:
     added: "tuple[AddedObject, ...]" = field(default_factory=tuple)
     copies: "tuple[ObjectCopies, ...]" = field(default_factory=tuple, compare=False)
     lights: "tuple[AddedLight, ...]" = field(default_factory=tuple)
+    cameras: "tuple[AddedCamera, ...]" = field(default_factory=tuple)
     #: The materials the objects of `added` name, none holding a picture.
     materials: "tuple[MaterialState, ...]" = field(default_factory=tuple)
     animated_at: "float | None" = None
@@ -305,6 +332,7 @@ class SceneState:
                 for material, picture in packed.get("pictures", [])
             ),
             lights=tuple(AddedLight.from_packed(light) for light in packed.get("lights", [])),
+            cameras=tuple(AddedCamera.from_packed(camera) for camera in packed.get("cameras", [])),
             animated_at=None if packed.get("animated_at") is None else float(packed["animated_at"]),
         )
 
@@ -316,6 +344,7 @@ class SceneState:
                 **({"added": [object_.packed() for object_ in self.added]} if self.added else {}),
                 **({"copies": [copies.packed() for copies in self.copies]} if self.copies else {}),
                 **({"lights": [asdict(light) for light in self.lights]} if self.lights else {}),
+                **({"cameras": [asdict(camera) for camera in self.cameras]} if self.cameras else {}),
                 **({"materials": [material.packed() for material in self.materials]} if self.materials else {}),
                 **({} if self.animated_at is None else {"animated_at": self.animated_at}),
                 **(

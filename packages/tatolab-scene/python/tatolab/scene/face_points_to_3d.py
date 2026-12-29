@@ -17,6 +17,7 @@ from tatolab.sdk import (
     InputPin,
     NumberRange,
     OutputPin,
+    PinMeaning,
     RuntimeContextLimitedAccess,
     StreamDelivery,
     Tensor,
@@ -76,6 +77,7 @@ def face_points_in_the_scene(
         "and `units_per_centimeter` to 1 for a scene in centimeters or 0.01 for one in meters. "
         "Wire where the scene's camera stands into `camera` if it moved from the origin."
     ),
+    conversion={"face_points": "positions"},
 )
 @node(execution="reactive")
 def FacePointsTo3D(
@@ -84,6 +86,7 @@ def FacePointsTo3D(
         Annotated[
             Tensor,
             StreamDelivery("newest"),
+            PinMeaning("places in the picture"),
             Description("The face's points in the picture, as Face landmarks hands them on"),
         ]
     ],
@@ -123,7 +126,11 @@ def FacePointsTo3D(
         ]
     ] = Input(1.0),
     positions: OutputPin[
-        Annotated[Tensor, Description("Where each point is in the scene: a row of x, y and z for each")]
+        Annotated[
+            Tensor,
+            PinMeaning("places in the scene"),
+            Description("Where each point is in the scene: a row of x, y and z for each"),
+        ]
     ],
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Hands on, for the points of each face that arrive, where they are in the scene. Points it

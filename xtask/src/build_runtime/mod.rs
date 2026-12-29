@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::cargo_build_messages::targets_cargo_built;
 use crate::check_no_tatolab_namespace_package_init::ensure_lend_directory_keeps_tatolab_a_namespace;
 use crate::check_the_windows_unit_carries_the_dlls_its_programs_need;
 use crate::programs_the_build_runs::bash_for_a_staging_script;
@@ -15,6 +16,7 @@ use crate::stage_runtime_unit_uv::stage_the_runtime_unit_uv;
 use crate::stage_sample_projects::{
     WhereASamplesFirstPartyModulesComeFrom, stage_the_sample_projects,
 };
+use crate::stage_the_directshow_camera::stage_the_directshow_camera;
 use anyhow::{Context, Result, bail};
 use engine_build_id_composition::{
     RUNTIME_UNIT_ENGINE_BUILD_NONCE_ENVIRONMENT_VARIABLE, mint_per_build_nonce,
@@ -336,6 +338,9 @@ pub fn run(
 
         stage_the_browser_host(workspace_root)?;
         stage_the_camera_extension(workspace_root, macos_deployment_target.as_deref())?;
+        if cfg!(windows) {
+            stage_the_directshow_camera(workspace_root, &runtime_unit_root)?;
+        }
         stage_the_first_party_modules(workspace_root)?;
         stage_the_core_nodes_project(workspace_root)?;
         stage_the_sample_projects(
@@ -524,21 +529,11 @@ pub fn runtime_unit_binaries_from_cargo_build_messages(
     cargo_build_messages: &str,
 ) -> Result<Vec<BuiltRuntimeUnitBinary>> {
     let mut built_binaries: Vec<BuiltRuntimeUnitBinary> = Vec::new();
-    for cargo_build_message in cargo_build_messages.lines() {
-        let Ok(cargo_build_message) =
-            serde_json::from_str::<serde_json::Value>(cargo_build_message)
-        else {
+    for built in targets_cargo_built(cargo_build_messages) {
+        let Some(built_executable) = built.executable else {
             continue;
         };
-        if cargo_build_message["reason"] != "compiler-artifact" {
-            continue;
-        }
-        let Some(built_executable) = cargo_build_message["executable"].as_str() else {
-            continue;
-        };
-        let binary_target_name = cargo_build_message["target"]["name"]
-            .as_str()
-            .unwrap_or_default();
+        let binary_target_name = built.name.as_str();
         if RUNTIME_UNIT_BINARY_PACKAGES_AND_TARGETS
             .iter()
             .any(|(_, target)| *target == binary_target_name)
@@ -547,7 +542,7 @@ pub fn runtime_unit_binaries_from_cargo_build_messages(
             built_binaries.retain(|built| built.file_name_in_bin != file_name_in_bin);
             built_binaries.push(BuiltRuntimeUnitBinary {
                 file_name_in_bin,
-                built_executable: PathBuf::from(built_executable),
+                built_executable,
             });
         }
     }

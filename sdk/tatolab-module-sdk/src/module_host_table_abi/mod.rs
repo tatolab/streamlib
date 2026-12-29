@@ -778,10 +778,10 @@ pub struct ModuleHostTable {
         reason: ModuleHostTableUtf8,
         error_message: *mut ModuleHostTableErrorMessage,
     ) -> ModuleHostTableStatus,
-    /// Minor 8: register a PipeWire `Video/Source` camera node named
-    /// `camera_name`, in this process, that any portal-based application can
-    /// select. Refused by name where no libpipewire loads, no PipeWire daemon
-    /// answers, or the platform is not Linux.
+    /// Minor 8: open the camera named `camera_name`, in this process: on Linux a
+    /// PipeWire `Video/Source` node any portal-based application can select, on
+    /// macOS and Windows Tato Studio Camera. Refused by name where the camera is
+    /// not there or cannot carry that name.
     pub virtual_camera_stream_open: unsafe extern "C" fn(
         node_host: *mut c_void,
         camera_name: ModuleHostTableUtf8,

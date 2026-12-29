@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+use super::pin_type_in_words::with_its_article;
 use super::{
     BundleMember, NodeInputMode, PinConversion, PinConversionOutputPicked, PinFlow, PinType,
     an_input_takes_a_wire,
@@ -125,6 +126,17 @@ pub enum PinLinkRefusal {
         /// Each conversion that bridges the two ends, none of which `connect` places.
         conversions_that_bridge: Vec<PinConversion>,
     },
+    /// The input takes the output's type, and the two state different meanings that a node type
+    /// states it converts between, so the values made as they are would be read as something
+    /// they are not.
+    MeaningsNeedAConversion {
+        /// The output end.
+        output: PinLinkEndNamed,
+        /// The input end.
+        input: PinLinkEndNamed,
+        /// Each conversion of the output's meaning into the input's.
+        conversions_that_bridge: Vec<PinConversion>,
+    },
     /// The output carries a bundle or a List holding a Texture, Audio or an encoded unit, which
     /// travels as one Bundle frame, and the input states no pin type, so it reads each message
     /// as it arrives and cannot take the frame apart.
@@ -159,6 +171,20 @@ pub struct PinLinkEndNamed {
     pub member_name: Option<String>,
     /// The type it carries.
     pub pin_type: PinType,
+    /// What it states its value stands for.
+    pub meaning: Option<String>,
+}
+
+impl PinLinkEndNamed {
+    /// Its node and port, and the member it names, as `node.port.member`.
+    fn its_place(&self) -> String {
+        let member = self
+            .member_name
+            .as_deref()
+            .map(|member_name| format!(".{member_name}"))
+            .unwrap_or_default();
+        format!("{}.{}{member}", self.node_name, self.port_name)
+    }
 }
 
 impl From<PinLinkEnd<'_>> for PinLinkEndNamed {
@@ -168,17 +194,14 @@ impl From<PinLinkEnd<'_>> for PinLinkEndNamed {
             port_name: end.port_name.to_owned(),
             member_name: end.member_name.map(str::to_owned),
             pin_type: end.pin_type.clone(),
+            meaning: end.meaning.map(str::to_owned),
         }
     }
 }
 
 impl fmt::Display for PinLinkEndNamed {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "`{}.{}", self.node_name, self.port_name)?;
-        if let Some(member_name) = &self.member_name {
-            write!(formatter, ".{member_name}")?;
-        }
-        write!(formatter, "` ({})", self.pin_type)
+        write!(formatter, "`{}` ({})", self.its_place(), self.pin_type)
     }
 }
 
@@ -198,6 +221,67 @@ fn in_words_listed(phrases: &[String]) -> String {
         [] => String::new(),
         [only] => only.clone(),
         [listed @ .., last] => format!("{}; and {last}", listed.join("; ")),
+    }
+}
+
+/// What `output` gives and what `input` needs, as two sentences a person reads: each by the
+/// meaning it states, or else by its type in a few words, or in full when the few words would
+/// name both ends alike.
+fn what_each_end_carries_in_words(output: &PinLinkEndNamed, input: &PinLinkEndNamed) -> String {
+    let carried = |end: &PinLinkEndNamed, in_full: bool| match &end.meaning {
+        Some(meaning) => meaning.clone(),
+        None if in_full => with_its_article(&end.pin_type.to_string()),
+        None => end.pin_type.in_a_few_words(),
+    };
+    let (mut given, mut needed) = (carried(output, false), carried(input, false));
+    if given == needed {
+        (given, needed) = (carried(output, true), carried(input, true));
+    }
+    format!(
+        "`{}` gives {given}. `{}` needs {needed}",
+        output.its_place(),
+        input.its_place()
+    )
+}
+
+/// What a person does to have one of `conversions` bridge the two ends of a refused link.
+fn placing_one_of(conversions: &[PinConversion]) -> String {
+    let node_in_words = |conversion: &PinConversion| {
+        let node_type = conversion.node_type.as_str();
+        let class_name = node_type.rsplit([':', '.']).next().unwrap_or(node_type);
+        with_its_article(&format!("{class_name} node (`{node_type}`)"))
+    };
+    let linked_through = |conversion: &PinConversion| {
+        if !conversion.names_its_pins {
+            return String::new();
+        }
+        format!(
+            ", linked through its `{}` and `{}`",
+            conversion.input_port_name, conversion.output_port_name
+        )
+    };
+    match conversions {
+        [only] => format!(
+            "To fix: place {} between them{}",
+            node_in_words(only),
+            linked_through(only)
+        ),
+        several => {
+            let nodes: Vec<String> = several
+                .iter()
+                .map(|conversion| {
+                    format!(
+                        "{}{}",
+                        node_in_words(conversion),
+                        linked_through(conversion)
+                    )
+                })
+                .collect();
+            format!(
+                "To fix: place one of these between them: {}",
+                in_words_listed(&nodes)
+            )
+        }
     }
 }
 
@@ -232,7 +316,7 @@ impl fmt::Display for PinLinkRefusal {
                 output,
                 input,
                 conversions_that_bridge,
-            } => {
+            } if conversions_that_bridge.is_empty() => {
                 write!(
                     formatter,
                     "cannot link {output} to {input}: a {} output does not connect to a {} \
@@ -248,24 +332,29 @@ impl fmt::Display for PinLinkRefusal {
                         in_words_listed(&members_not_held)
                     )?;
                 }
-                match conversions_that_bridge.as_slice() {
-                    [] if !members_not_held.is_empty() => Ok(()),
-                    [] => match node_placed_between(&output.pin_type, &input.pin_type) {
-                        Some(placement) => write!(formatter, "; {placement}"),
-                        None => formatter.write_str("; no node type converts between them"),
-                    },
-                    [conversion] => write!(
-                        formatter,
-                        ". To fix: place a `{}` node between them",
-                        conversion.node_type
-                    ),
-                    conversions => write!(
-                        formatter,
-                        ". To fix: place one of {} between them",
-                        in_backticks(conversions.iter().map(|conversion| &conversion.node_type))
-                    ),
+                if !members_not_held.is_empty() {
+                    return Ok(());
+                }
+                match node_placed_between(&output.pin_type, &input.pin_type) {
+                    Some(placement) => write!(formatter, "; {placement}"),
+                    None => formatter.write_str("; no node type converts between them"),
                 }
             }
+            Self::PinTypesDoNotConnect {
+                output,
+                input,
+                conversions_that_bridge,
+            }
+            | Self::MeaningsNeedAConversion {
+                output,
+                input,
+                conversions_that_bridge,
+            } => write!(
+                formatter,
+                "{}. {}",
+                what_each_end_carries_in_words(output, input),
+                placing_one_of(conversions_that_bridge)
+            ),
             Self::BundleFrameIntoAnUntypedInput {
                 output,
                 input_node_name,
@@ -313,7 +402,8 @@ impl std::error::Error for PinLinkRefusal {}
 /// What a link does that a person may not expect. It never blocks the link.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PinLinkWarning {
-    /// The two ends state different meanings for what they carry.
+    /// The two ends state different meanings for what they carry, and no node type states that it
+    /// converts one into the other.
     MeaningsDiffer {
         /// The output's meaning.
         output_meaning: String,
@@ -436,6 +526,33 @@ pub fn pin_link_verdict(
             }
         });
     if let Some(direct) = direct_link_between(output.pin_type, input.pin_type) {
+        if let (Some(output_meaning), Some(input_meaning)) = (output.meaning, input.meaning)
+            && output_meaning != input_meaning
+        {
+            let conversions_that_bridge: Vec<PinConversion> = conversions
+                .iter()
+                .filter(|conversion| {
+                    conversion.converts_one_meaning_into_the_other(output_meaning, input_meaning)
+                        && direct_link_between(output.pin_type, &conversion.input_pin_type)
+                            .is_some()
+                        && direct_link_between(&conversion.output_pin_type, input.pin_type)
+                            .is_some()
+                })
+                .cloned()
+                .collect();
+            if !conversions_that_bridge.is_empty() {
+                return PinLinkVerdict {
+                    outcome: PinLinkOutcome::Refused(Box::new(
+                        PinLinkRefusal::MeaningsNeedAConversion {
+                            output: output.into(),
+                            input: input.into(),
+                            conversions_that_bridge,
+                        },
+                    )),
+                    warnings: Vec::new(),
+                };
+            }
+        }
         let mut warnings = direct.warnings;
         warnings.extend(meanings_differ);
         return PinLinkVerdict {
@@ -450,6 +567,7 @@ pub fn pin_link_verdict(
     }
     let bridging: Vec<BridgingConversion<'_>> = conversions
         .iter()
+        .filter(|conversion| conversion.converts_between_meanings(output.meaning, input.meaning))
         .filter_map(|conversion| {
             let picked = conversion.output_picked_for(input.pin_type)?;
             Some(BridgingConversion {

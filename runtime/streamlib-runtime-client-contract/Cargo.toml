@@ -39,13 +39,17 @@ tracing.workspace = true
 uuid = { version = "1.11", features = ["serde"] }
 
 [target.'cfg(windows)'.dependencies]
+# The registry entries that list the virtual camera, and the names its DLLs go by.
+streamlib-windows-virtual-camera-contract = { path = "../streamlib-windows-virtual-camera-contract", version = "0.68.82" }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
+    "Win32_System_Memory",
     "Win32_System_Pipes",
+    "Win32_System_Registry",
     "Win32_System_Threading",
 ] }
 

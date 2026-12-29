@@ -89,6 +89,14 @@ def yuyv_picture_color_of(frame_color_info: "ColorInfo | None") -> ColorInfo:
     )
 
 
+def color_without_a_label_of(frame_color_info: "ColorInfo | None") -> ColorInfo:
+    """The color of a picture no field announces, as a DirectShow camera's is: the frame's, in the
+    SMPTE 170M matrix and limited range a program takes such a YUY2 picture to be in."""
+    return dataclasses.replace(
+        yuyv_picture_color_of(frame_color_info), matrix="smpte170m", range="limited"
+    )
+
+
 def v4l2_color_fields_of(yuyv_picture_color: ColorInfo) -> V4l2PixFormatColorFields:
     """The `v4l2_pix_format` color fields announcing a picture of this resolved color."""
     transfer = yuyv_picture_color.transfer

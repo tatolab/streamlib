@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scene_render_stand_ins import a_scene_render, kernel_labeled
-from tatolab.scene import Model
+from tatolab.scene import Model, file_animation
 from tatolab.scene.file_animation import FileAnimation
 from tatolab.scene.scene_render_opened_stage import OpenedStage
 from tatolab.scene.scene_state import AddedObject, SceneState
@@ -94,6 +95,23 @@ def test_a_time_given_drives_the_animation_in_place_of_the_clock():
     assert animation.look(500_000_000, True, 1.0, True, None) == 4.5, "going on from there once it is let go"
     animation.of(None)
     assert animation.look(0, True, 1.0, True, 1.0) is None and animation.length == 0.0
+
+
+def test_where_it_is_and_its_length_are_sent_again_while_neither_changes_so_a_late_reader_has_them(
+    tile: Path, monkeypatch: pytest.MonkeyPatch
+):
+    now = [50.0]
+    monkeypatch.setattr(file_animation, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    ctx, pins = ProjectContext({ROOM_ASSET.asset: tile}), the_animation_pins()
+    each_frame, *_ = a_scene_node(ROOM_ASSET, stage=RecordingOutputPin(), **pins)
+
+    look(each_frame, ctx, 100.0)
+    now[0] += 0.4
+    look(each_frame, ctx, 100.0)
+    assert pins["animation_length"].writes == [2.0]
+    now[0] += 0.1
+    look(each_frame, ctx, 100.0)
+    assert (pins["animation_time"].writes, pins["animation_length"].writes) == ([0.0, 0.0], [2.0, 2.0]), "project time held"
 
 
 def test_a_model_plays_its_shape_s_own_animation(tile: Path):

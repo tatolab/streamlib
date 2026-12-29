@@ -5,8 +5,9 @@
 //! wired layer, the session layer whose opinions are what wires drive; the driven layer, which
 //! holds the parts of the scene nodes down the scene wire drive, such as a Model node whose Part
 //! names one; the added layer, which holds each object such a node added; the lights layer, which
-//! holds each light a Light node added; and the empty root a scene that starts at such a node opens
-//! on.
+//! holds each light a Light node added; the cameras layer, which holds each camera a Scene Camera
+//! node added; and the empty root a scene that starts at such a node opens
+//! on. A layer replaced while the stage is open is replaced in memory, its file left as it was.
 //!
 //! The session layer stack is, strongest first, the wired layer, the driven layer, the override
 //! layer, the added layer and the lights layer. A wire is stronger than an edit, as a driven part is, and an edit
@@ -20,16 +21,21 @@ use std::path::{Path, PathBuf};
 
 use openusd::{sdf, usd};
 
+mod added_cameras;
 mod added_lights;
 mod added_materials;
 mod driven_parts;
+mod layers_in_memory;
 
+pub(crate) use added_cameras::usda_of_the_added_cameras;
+pub use added_cameras::{ADDED_CAMERAS_PRIM_NAME, AddedCamera};
 pub(crate) use added_lights::usda_of_the_added_lights;
 pub use added_lights::{ADDED_LIGHTS_PRIM_NAME, AddedLight};
 pub(crate) use added_materials::usda_of_the_added_materials;
 pub use added_materials::{ADDED_MATERIALS_PRIM_NAME, AddedMaterial};
 pub use driven_parts::DrivenPart;
 pub(crate) use driven_parts::usda_of_the_driven_parts;
+pub(crate) use layers_in_memory::{LayersInMemory, ReadsLayersInMemory};
 
 use crate::gltf_scene_layer::{unique_prim_name, usda_of_the_gltf_scene};
 use crate::scene_drawing::{RESET_XFORM_STACK, XFORM_OP_ORDER, order_of};
@@ -57,8 +63,8 @@ pub(crate) const WIRED_LAYER_FILE_NAME: &str = "wired.usda";
 /// The driven layer's file in the stage's scratch folder.
 pub(crate) const DRIVEN_LAYER_FILE_NAME: &str = "driven.usda";
 
-/// What the wired layer holds as it opens: the driven, override, added, lights and materials
-/// layers beneath it, strongest first, and no opinions.
+/// What the wired layer holds as it opens: the driven, override, added, lights, materials
+/// and cameras layers beneath it, strongest first, and no opinions.
 pub(crate) fn a_wired_layer_over_the_override_layer() -> String {
     let sublayers = [
         DRIVEN_LAYER_FILE_NAME,
@@ -66,6 +72,7 @@ pub(crate) fn a_wired_layer_over_the_override_layer() -> String {
         ADDED_LAYER_FILE_NAME,
         ADDED_LIGHTS_LAYER_FILE_NAME,
         ADDED_MATERIALS_LAYER_FILE_NAME,
+        ADDED_CAMERAS_LAYER_FILE_NAME,
     ]
     .map(|file_name| format!("        @./{file_name}@"))
     .join(",\n");
@@ -91,6 +98,9 @@ pub(crate) const ADDED_LAYER_FILE_NAME: &str = "added.usda";
 
 /// The lights layer's file in the stage's scratch folder.
 pub(crate) const ADDED_LIGHTS_LAYER_FILE_NAME: &str = "added-lights.usda";
+
+/// The cameras layer's file in the stage's scratch folder.
+pub(crate) const ADDED_CAMERAS_LAYER_FILE_NAME: &str = "added-cameras.usda";
 
 /// The materials layer's file in the stage's scratch folder.
 pub(crate) const ADDED_MATERIALS_LAYER_FILE_NAME: &str = "added-materials.usda";
@@ -349,24 +359,6 @@ pub(crate) fn defined_prim(stage: &usd::Stage, prim_path: &str) -> Result<usd::P
         .map_err(SceneRefusal::stage)?
         .then_some(prim)
         .ok_or_else(no_such_prim)
-}
-
-/// Write `usda` as `file_name` in `folder`, a layer of `stage`'s session layer stack, and have
-/// the stage read it again.
-pub(crate) fn reloaded(
-    stage: &usd::Stage,
-    folder: &Path,
-    file_name: &str,
-    usda: &str,
-) -> Result<(), SceneRefusal> {
-    let written = written_into(folder, file_name, usda)?;
-    stage
-        .layer(layer_path(&written)?)
-        .map_err(SceneRefusal::stage)?
-        .ok_or(SceneRefusal::NoAddedLayer)?
-        .reload(true)
-        .map_err(SceneRefusal::stage)?;
-    Ok(())
 }
 
 /// Write `rows`, a USD `matrix4d`'s rows, as USDA text into `text`.

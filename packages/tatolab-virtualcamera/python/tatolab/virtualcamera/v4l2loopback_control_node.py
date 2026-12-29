@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import enum
 import errno
-import fcntl
 import os
+import sys
 from typing import Callable, Protocol, TypeVar
+
+if sys.platform != "win32":
+    import fcntl
 
 from tatolab.sdk import DeviceRefused, WhyTheDeviceRefused, log
 

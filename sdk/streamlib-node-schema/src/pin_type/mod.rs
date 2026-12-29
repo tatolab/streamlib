@@ -29,7 +29,7 @@ pub use bundle_members_json_schema::ITEMS_UNIQUE_BY_KEYWORD;
 pub use bundle_message::BundleMessage;
 pub use pin_conversion::{
     PinConversion, PinConversionOutputPick, PinConversionOutputPicked, PinConversionRefusal,
-    PinConversionSavedValueCast, SavedValueNotCast,
+    PinConversionSavedValueCast, PinsConvertedBetween, SavedValueNotCast,
 };
 pub use pin_declaration::{
     DeclaredPinType, NodeInputMode, PinAnnotations, PinDeclaration, PinFlow, PinNumberRange,

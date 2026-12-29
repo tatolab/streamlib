@@ -5,6 +5,7 @@
 
 pub(crate) mod com;
 pub(crate) mod computer_name;
+pub(crate) mod directshow_virtual_camera;
 pub(crate) mod folder_moved_to_the_recycle_bin;
 pub(crate) mod media_clock;
 pub(crate) mod media_foundation_camera_list;

@@ -25,6 +25,7 @@ from local_api_client import LocalApiClient
 from platform_the_suite_runs_on import (
     MACHINE_ROOT_NAME_PREFIX,
     RUNS_ON_WINDOWS,
+    lower_this_windows_process_to_what_an_app_a_person_opens_runs_at,
     SHORT_TEMPORARY_DIRECTORY,
     options_that_start_a_process_in_a_group_of_its_own,
 )
@@ -180,6 +181,8 @@ def pytest_sessionstart(session: pytest.Session) -> None:
             "Windows: run it with `python -X utf8 -m pytest`",
             returncode=4,
         )
+    if RUNS_ON_WINDOWS:
+        lower_this_windows_process_to_what_an_app_a_person_opens_runs_at()
     lent_runtime_spec = importlib.util.find_spec("tatolab.runtime")
     if lent_runtime_spec is not None:
         pytest.exit(

@@ -13,6 +13,7 @@ import struct
 import subprocess
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
@@ -22,6 +23,7 @@ from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled, t
 from tatolab.scene import SceneState, scene_render_uploaded_drawing
 from tatolab.scene.scene_render_finish import ANTI_ALIASING_FRAGMENT_SLANG
 from tatolab.scene.scene_render_instances import FLOATS_PER_ROW, instance_rows
+from tatolab.scene.scene_render_material_pictures import MOST_MATERIAL_PICTURES
 from tatolab.scene.scene_render_motion import (
     CAMERA_MOTION_PUSH_CONSTANT_FORMAT,
     FRAME_BEFORE_BINDING,
@@ -32,6 +34,7 @@ from tatolab.scene.scene_render_motion import (
     SCENE_RENDER_DEPTH_AND_MOTION_VERTEX_SLANG,
     WHOLE_MOTION_FRAGMENT_SLANG,
     FrameMeasured,
+    SceneMotion,
     camera_motion_push_constants,
     is_a_cut,
 )
@@ -48,6 +51,18 @@ def measured_by(draw: "dict[str, Any]") -> "tuple[list[float], bool, tuple[float
     columns, whether its records changed, the picture's size, and whether there is a frame before."""
     numbers = struct.unpack(FRAME_BEFORE_FORMAT, bytes(draw["bindings"][FRAME_BEFORE_BINDING]))
     return list(numbers[:16]), numbers[16] > 0.5, (numbers[17], numbers[18]), numbers[19] > 0.5
+
+
+def test_the_materials_a_live_picture_changed_of_are_named_by_their_index():
+    motion = SceneMotion(SimpleNamespace(create_graphics_kernel=lambda **_: None))
+    motion.take_up(FrameMeasured(a_perspective_view(numpy.zeros(3)), (64, 32), "room"), 0.0)
+
+    def named(*materials: int) -> "tuple[int, ...]":
+        block = bytes(motion.bindings(None, False, materials)[FRAME_BEFORE_BINDING].data)
+        return struct.unpack(FRAME_BEFORE_FORMAT, block)[20:]
+
+    assert named() == (-1,) * MOST_MATERIAL_PICTURES
+    assert named(3, 0) == (3, 0, *(-1,) * (MOST_MATERIAL_PICTURES - 2))
 
 
 def depth_draws(ctx: Any) -> "list[dict[str, Any]]":
@@ -176,7 +191,9 @@ def turned(degrees: float, about: int = 1, across: "Any" = a_perspective_view) -
         (FrameMeasured(turned(0), (64, 32), "a"), FrameMeasured(turned(0), (64, 32), "b"), True),
         (FrameMeasured(turned(0), (64, 32), "a"), FrameMeasured(turned(0), (32, 32), "a"), True),
         (FrameMeasured(turned(0), (64, 32), "a", 5.0), FrameMeasured(turned(0), (64, 32), "a", 6.0), False),
-        (FrameMeasured(turned(0), (64, 32), "a", 6.0), FrameMeasured(turned(0), (64, 32), "a", 1.0), True),
+        # A saved path beginning again: one that ends where it starts goes on, and one that does not is cut.
+        (FrameMeasured(turned(1), (64, 32), "a", 499.0), FrameMeasured(turned(0), (64, 32), "a", 0.0), False),
+        (FrameMeasured(turned(40), (64, 32), "a", 499.0), FrameMeasured(turned(0), (64, 32), "a", 0.0), True),
         (FrameMeasured(turned(0), (64, 32), "a", 6.0), FrameMeasured(turned(0), (64, 32), "a"), True),
         (FrameMeasured(turned(0), (64, 32), "a"), FrameMeasured(turned(0), (64, 32), "a", 1.0), True),
     ],

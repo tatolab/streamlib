@@ -22,6 +22,7 @@ from tatolab.sdk import (
     Label,
     NodeOutputTextureRing,
     OutputPin,
+    PinMeaning,
     RuntimeContextFullAccess,
     RuntimeContextLimitedAccess,
     StreamDelivery,
@@ -122,6 +123,7 @@ def FaceLandmarks(
     face_points: OutputPin[
         Annotated[
             Tensor,
+            PinMeaning("places in the picture"),
             # A literal, as the catalog reads each description out of the source.
             Description(
                 "The face's 478 points as a GPU tensor named points, float32 [478, 3]: x and y "

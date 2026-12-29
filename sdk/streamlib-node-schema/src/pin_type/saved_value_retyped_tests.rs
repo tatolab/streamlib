@@ -36,8 +36,11 @@ fn a_conversion(
         node_type: NodeClassImportPath::of_built_in_node(name),
         input_port_name: "in".to_owned(),
         input_pin_type: from,
+        input_meaning: None,
         output_port_name: "out".to_owned(),
         output_pin_type: into,
+        output_meaning: None,
+        names_its_pins: false,
         output_picked_for_the_input: None,
         saved_value_cast: cast,
     }

@@ -24,11 +24,12 @@ use crate::scene_drawing::{
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
-    ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME, ADDED_MATERIALS_LAYER_FILE_NAME,
-    AN_EMPTY_ADDED_LAYER, AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE, AddedPrim,
-    DRIVEN_LAYER_FILE_NAME, EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME,
-    OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME, ReferencedFile,
-    WIRED_LAYER_FILE_NAME, a_wired_layer_over_the_override_layer, defined_prim, layer_path,
+    ADDED_CAMERAS_LAYER_FILE_NAME, ADDED_LAYER_FILE_NAME, ADDED_LIGHTS_LAYER_FILE_NAME,
+    ADDED_MATERIALS_LAYER_FILE_NAME, AN_EMPTY_ADDED_LAYER, AN_EMPTY_OVERRIDE_LAYER, AN_EMPTY_SCENE,
+    AddedPrim, DRIVEN_LAYER_FILE_NAME, EMPTY_SCENE_FILE_NAME, GLTF_SCENE_LAYER_FILE_NAME,
+    LayersInMemory, OVERRIDE_LAYER_FILE_NAME, REPLACING_OVERRIDE_LAYER_FILE_NAME,
+    ReadsLayersInMemory, ReferencedFile, WIRED_LAYER_FILE_NAME,
+    a_wired_layer_over_the_override_layer, defined_prim, layer_path,
     refuse_an_unreadable_override_layer, transposed, written_into,
 };
 
@@ -83,6 +84,8 @@ pub struct SceneStage {
     override_layer: String,
     /// The override layer's file, which a replaced override layer is written over.
     override_layer_file: PathBuf,
+    /// What the layers the nodes add to and drive the scene through hold.
+    layers_in_memory: LayersInMemory,
     /// What each file added as an object is referenced from, by its file.
     added_files: RefCell<std::collections::HashMap<PathBuf, ReferencedFile>>,
     /// Each added object's prim, file and whether it is drawn, then each driven part's, as the
@@ -196,6 +199,7 @@ impl SceneStage {
         for file_name in [
             ADDED_LAYER_FILE_NAME,
             ADDED_LIGHTS_LAYER_FILE_NAME,
+            ADDED_CAMERAS_LAYER_FILE_NAME,
             ADDED_MATERIALS_LAYER_FILE_NAME,
             DRIVEN_LAYER_FILE_NAME,
         ] {
@@ -206,7 +210,9 @@ impl SceneStage {
             WIRED_LAYER_FILE_NAME,
             &a_wired_layer_over_the_override_layer(),
         )?;
+        let layers_in_memory = LayersInMemory::default();
         let stage = usd::Stage::builder()
+            .resolver(ReadsLayersInMemory::of(&layers_in_memory))
             .session_layer(layer_path(&wired_layer)?)
             .open(layer_path(&root_layer)?)
             .map_err(|failure| SceneRefusal::unreadable(source, failure))?;
@@ -221,6 +227,7 @@ impl SceneStage {
             stage,
             override_layer,
             override_layer_file,
+            layers_in_memory,
             added_files: RefCell::default(),
             added_prims: RefCell::default(),
             instanced_prims: RefCell::default(),

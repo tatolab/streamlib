@@ -323,7 +323,7 @@ fn a_mesh_with_heights_is_laid_out_again_when_its_size_changes_and_not_when_it_m
     let first = DrawingTextures::of(&displaced(a_wall(), 64, 0.05), EarlierLayout::default());
     let moved_to = |world: Mat4d| {
         let worlds = HashMap::from([("/Wall".to_owned(), world)]);
-        first.with_meshes_moved(&worlds)
+        first.with_prims_moved(&worlds)
     };
 
     assert!(moved_to(Mat4d::translation([3.0, 0.0, 4.0])).is_some());

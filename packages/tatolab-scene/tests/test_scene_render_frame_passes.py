@@ -64,7 +64,7 @@ def test_the_color_pass_draws_light_the_tone_map_turns_into_the_picture(tmp_path
     (color,) = color_kernel.draws
     (tone_map,) = tone_map_kernel.draws
     nearness, normals, motion = prepass["color_targets"]
-    assert (nearness.format, normals.format, motion.format) == ("r32_float", "rgba16_float", "rg16_float")
+    assert (nearness.format, normals.format, motion.format) == ("r32_float", "rgba16_float", "rgba16_float")
     light, shown_as_it_arrives, video = color["color_targets"]
     assert (light.format, shown_as_it_arrives.format, video.format) == ("rgba16_float", "rgba8_unorm", "rgba16_float")
     assert prepass["depth_target"] is color["depth_target"], "one depth attachment, cleared by each"

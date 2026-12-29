@@ -7,6 +7,6 @@ streamlib-adapter-cuda compiles-with-parts-left-out everything but its DLPack mo
 streamlib-adapter-opengl compiles-with-parts-left-out the whole adapter
 streamlib-adapter-skia compiles-with-parts-left-out the whole adapter
 streamlib-engine compiles-with-parts-left-out it lends no DMA-BUF image and reads no texture another process made
-streamlib-python-wheel compiles-with-parts-left-out it refuses DMA-BUF and IOSurface handles and virtual cameras
+streamlib-python-wheel compiles-with-parts-left-out it refuses DMA-BUF and IOSurface handles
 streamlib-surface-adapter compiles-with-parts-left-out the check that a crashed helper gives its surfaces back
 tatolab-cli tests-do-not-compile its tests stand in for a runtime with a Unix socket

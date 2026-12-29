@@ -3,7 +3,7 @@
 
 [package]
 name = "tatolab-cli"
-description = "The `tatolab` CLI: `new` writes a project; `open`, `close`, `reload`, `dev`, `rm`, `projects` and `clock` load and manage the projects the machine's runtime holds, `graph`, `logs` and `mcp` observe them, and `call` runs any operation by name, each through the runtime's local API socket at its fixed path — `logs` also reads a project's JSONL log files; `enable-virtual-camera` grants this machine's users the virtual camera's loopback device, once. No verb starts a runtime."
+description = "The `tatolab` CLI: `new` writes a project; `open`, `close`, `reload`, `dev`, `rm`, `projects` and `clock` load and manage the projects the machine's runtime holds, `graph`, `logs` and `mcp` observe them, and `call` runs any operation by name, each through the runtime's local API socket at its fixed path — `logs` also reads a project's JSONL log files; `enable-virtual-camera` sets up what the virtual camera needs on this machine, once. No verb starts a runtime."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -47,6 +47,8 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 
 [target.'cfg(windows)'.dependencies]
+# Where the runtime unit carries the virtual camera's DLLs, and what `enable-virtual-camera` names.
+streamlib-windows-virtual-camera-contract = { path = "../streamlib-windows-virtual-camera-contract", version = "0.68.82" }
 # Ctrl-C, Ctrl-Break and a closed console, and what a runtime's pipe may learn of its client.
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_Console"] }
 

@@ -65,7 +65,7 @@ def test_a_stage_is_drawn_into_color_and_depth_from_its_corners_vertex_and_index
 
     color_kernel, depth_kernel, _ = ctx.gpu_full_access.kernels[:3]
     assert color_kernel.arguments["color_attachment_formats"] == ["rgba16_float", "rgba8_unorm", "rgba16_float"]
-    assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float", "rg16_float"]
+    assert depth_kernel.arguments["color_attachment_formats"] == ["r32_float", "rgba16_float", "rgba16_float"]
     vertices, instances = geometry(ctx, "vertex")
     indices, editor_indices, *_ = geometry(ctx, "index")
     for kernel in (color_kernel, depth_kernel):
@@ -642,7 +642,7 @@ def pixel_through(row: "dict[str, Any]", point: "tuple[float, float, float]") ->
 def test_the_scene_render_declares_a_view_camera_a_pick_and_an_editor_view():
     declared: "dict[str, Any]" = {member.port: member.pin_declaration for member in SceneRender.members}
 
-    assert {"view_camera", "view_field_of_view", "view_width", "view_height", "pick_at", "view_prim", "editor_view"} <= set(declared)
+    assert {"view_camera", "view_field_of_view", "view_width", "view_height", "pick_at", "view_prim", "view_copy", "editor_view"} <= set(declared)
     assert declared["view_camera"]["may_be_unset"] is True
     assert declared["pick_at"]["may_be_unset"] is True
     assert declared["view_prim"]["may_be_unset"] is True

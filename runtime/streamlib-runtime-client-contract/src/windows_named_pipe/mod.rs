@@ -49,7 +49,7 @@ pub fn create_a_named_pipe_only_this_user_opens(
         path,
         instance,
         PIPE_UNLIMITED_INSTANCES,
-        &SecurityDescriptorOwnedByThisUser::of_a_named_pipe_no_one_else_opens()?,
+        &SecurityDescriptorOwnedByThisUser::of_a_named_object_no_one_else_opens()?,
     )
 }
 

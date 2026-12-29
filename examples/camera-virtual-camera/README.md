@@ -145,6 +145,9 @@ applications list both `Tatolab Camera` and `Tatolab Camera Inverted`, as on
 Linux. A sink with no name feeds Tato Studio Camera, the extension's first
 camera. A camera stays listed for 30 seconds after its project stops.
 
+Windows has one virtual camera, Tato Studio Camera, so this project does not run there
+as it is: both its sinks are named, and a named sink is refused.
+
 With this machine's runtime running (`tatolabd`, which Tato Studio starts):
 
 ```bash

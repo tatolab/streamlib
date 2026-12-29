@@ -1,0 +1,42 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+[package]
+name = "tatolab-directshow-camera"
+description = "Tato Studio Camera on Windows: a DirectShow source filter in a COM DLL that loads into the program that opened the camera and shows the picture an open project sends, or a still card. Built for x64 and x86."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "tato_studio_camera"
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(windows)'.dependencies]
+streamlib-windows-virtual-camera-contract = { path = "../streamlib-windows-virtual-camera-contract", version = "0.68.82" }
+# DirectShow's COM interfaces, which `windows-sys` leaves out.
+windows = { version = "0.62", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_Media_DirectShow",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_MediaFoundation",
+    "Win32_Security",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+] }
+# Named by the code `windows::core::implement` writes.
+windows-core = "0.62"
+
+[target.'cfg(windows)'.dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

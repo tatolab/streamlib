@@ -283,7 +283,8 @@ def test_fifty_materials_seen_from_an_orbiting_camera_run_each_frame_from_one_de
         assert refusal is None, refusal
         assert time.monotonic() < deadline, (
             f"Scene Render did not draw {SETTLING_FRAMES + MEASURED_FRAMES} frames after every "
-            f"Preview Surface's MaterialX kernel was ready within {ORBITING_FRAMES_TIMEOUT_SECONDS}s"
+            f"Preview Surface's MaterialX kernel was ready within {ORBITING_FRAMES_TIMEOUT_SECONDS}s; "
+            f"standard error:\n{tatolabd.recent_stderr()}"
         )
         time.sleep(1.0)
     tatolabd.interrupt()

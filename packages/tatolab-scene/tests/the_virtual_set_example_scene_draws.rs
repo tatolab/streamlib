@@ -40,7 +40,7 @@ fn the_virtual_set_draws_its_studio_with_the_key_light_first() {
         ["/Set/Presenter"]
     );
     assert_eq!(
-        drawing.camera.as_ref().map(|camera| camera.path.as_str()),
+        drawing.cameras.first().map(|camera| camera.path.as_str()),
         Some("/Set/Shot")
     );
 

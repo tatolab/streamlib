@@ -65,7 +65,45 @@ impl fmt::Display for PinType {
     }
 }
 
+/// `name`, a thing named in a sentence, after `a` or `an`.
+pub(super) fn with_its_article(name: &str) -> String {
+    let first = name.chars().find(|character| character.is_alphanumeric());
+    let article = match first.map(|first| first.to_ascii_lowercase()) {
+        Some('a' | 'e' | 'i' | 'o') => "an",
+        _ => "a",
+    };
+    format!("{article} {name}")
+}
+
 impl PinType {
+    /// The type as one part of a sentence, after its article: its own name, or its built-in
+    /// type's, and nothing it states besides.
+    pub(super) fn in_a_few_words(&self) -> String {
+        with_its_article(&match self {
+            Self::ListOf { element_type } => {
+                format!("list of {}", element_type.its_name_alone())
+            }
+            _ => self.its_name_alone(),
+        })
+    }
+
+    fn its_name_alone(&self) -> String {
+        match self {
+            Self::Bundle {
+                name: Some(name), ..
+            } => name.clone(),
+            Self::Named { named_pin_type }
+            | Self::Connection {
+                connection_type: named_pin_type,
+                ..
+            } => {
+                let named = named_pin_type.as_str();
+                named.rsplit([':', '.']).next().unwrap_or(named).to_owned()
+            }
+            _ => built_in_pin_type(self.built_in_name()).label.to_owned(),
+        }
+    }
+
     /// What makes this a type that travels as one Bundle frame, in the words a refusal names it
     /// by: each heavy member of a bundle, as "member `picture` is a Texture", or the heavy
     /// element of a List; `None` for any other type.

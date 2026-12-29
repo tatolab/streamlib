@@ -773,6 +773,7 @@ dependencies = [
  "serde",
  "serde_json",
  "streamlib-node-schema",
+ "streamlib-windows-virtual-camera-contract",
  "thiserror",
  "tracing",
  "uuid",
@@ -820,6 +821,10 @@ dependencies = [
  "tatolab-vulkanalia-vma",
  "tracing",
 ]
+
+[[package]]
+name = "streamlib-windows-virtual-camera-contract"
+version = "0.68.82"
 
 [[package]]
 name = "syn"

@@ -18,12 +18,12 @@ use crate::scene_stage_layers::defined_prim;
 const SKELETON: &str = "Skeleton";
 
 impl SceneStage {
-    /// Each mesh at or under a prim whose transform operation `driven` names, as
+    /// Each mesh and camera at or under a prim whose transform operation `driven` names, as
     /// `(prim, attribute)`, by its path, with the world transform it composes to now. `None`
     /// where one of those attributes is not a transform operation, or one of those prims is or
     /// holds another prim a drawing reads or a skeleton, which only a drawing of the stage
     /// places.
-    pub fn worlds_of_the_moved_meshes(
+    pub fn worlds_of_the_moved_prims(
         &self,
         driven: &[(String, String)],
     ) -> Result<Option<HashMap<String, Mat4d>>, SceneRefusal> {
@@ -42,6 +42,12 @@ impl SceneStage {
             let type_name = prim.type_name().map_err(SceneRefusal::stage)?;
             match type_name.as_ref().map(|token| token.as_str()) {
                 Some("Mesh") => {
+                    worlds.insert(
+                        prim.path().to_string(),
+                        world_transform(&self.stage, prim.path())?,
+                    );
+                }
+                Some("Camera") => {
                     worlds.insert(
                         prim.path().to_string(),
                         world_transform(&self.stage, prim.path())?,

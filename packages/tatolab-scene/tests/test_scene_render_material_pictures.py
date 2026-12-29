@@ -154,10 +154,14 @@ def test_a_frame_of_a_tick_the_budget_drops_is_named_again_and_one_past_the_most
     landed.undo_this_landing()
     assert landed.bound_after(["file"]) == (["file"], {}), "its copy never ran"
 
+    assert landed.materials_shown_anew() == set()
+
     landed.land(Gpu(), [element])
     assert list(landed.landing().imported.values()) == ["camera-0"]
+    assert landed.materials_shown_anew() == {SCREEN}
     landed.landed(lambda imported: "camera-0")
     landed.land(Gpu(), [element])
+    assert landed.materials_shown_anew() == set(), "it goes on showing the frame before"
     assert landed.landing().imported == {} and landed.bound_after(["file"])[1] == {(SCREEN, "emissiveColor"): 1}
 
     many = [PictureElement(SCREEN, f"image_{number}:file") for number in range(MOST_MATERIAL_PICTURES + 1)]
@@ -183,6 +187,8 @@ def test_a_documents_image_input_reads_the_picture_in_the_shader_already_built(t
     assert images_read() == [2, 5], "the file's own images"
     materials.pictures = {("/World/Looks/Parquet", "parquet_color:file"): 9}
     assert images_read() == [9, 5]
+    assert materials.numbers_of({"/World/Looks/Parquet"}) == [textures.materialx_materials[0]["index"]]
+    assert materials.numbers_of({"/World/Looks/Another"}) == []
     materials.pictures = {}
     assert images_read() == [2, 5]
     assert len(gpu.requests) == 1, "wiring a picture asks for no other kernel"

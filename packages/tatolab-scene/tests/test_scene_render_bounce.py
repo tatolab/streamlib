@@ -231,9 +231,9 @@ def test_a_gpu_refusing_the_bounce_draws_the_picture_without_it_warning_once(
         ambient_occlusion=ValueInput(False), reflections=ValueInput(False), bounced_light=ValueInput(True)
     )
     acquire_texture = ctx.gpu_limited_access.acquire_texture
-    # The frame's normals, light and card light, then the light kept from the first frame, are
-    # the first four of the format at its size.
-    granted = [4]
+    # The frame's normals, surface motion, light and card light, then the light kept from the first
+    # frame, are the first five of the format at its size.
+    granted = [5]
 
     def refusing_the_bounce(width: int, height: int, texture_format: str, *rest: Any, **keywords: Any) -> Any:
         if (width, height, texture_format) == (64, 32, BOUNCE_FORMAT):

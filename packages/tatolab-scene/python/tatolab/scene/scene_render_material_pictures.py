@@ -193,6 +193,10 @@ class MaterialPictures:
                 landing.imported[slot.imported] = slot.named.surface_id
         return landing
 
+    def materials_shown_anew(self) -> "set[str]":
+        """The path of each material a newer frame lands for this frame."""
+        return {slot.landed_for[0][0] for slot in self._slots if slot.named is not None and slot.landed_for is not None}
+
     def landed(self, surface_id_read_by: "Callable[[ProgramImport], str | None]") -> None:
         """Keep this frame's landing, the engine having taken the submission holding its copies. A
         frame the GPU still wrote, an earlier one read in its place, is named again by the next."""
