@@ -8,17 +8,24 @@ from scene_render_frame_program_records import (
     FRAMES_HANDED_A_NEW_SLOT,
     NEW_POOL_SLOT_REQUEST_BYTES,
     OUTPUT_POOLS_OF_A_FRAME,
-    PREVIEW_SURFACES_IN_THEIR_OWN_SHADING,
+    RANGES_IN_VIEW_REQUEST_BYTES,
     frames_since_every_preview_surface_kernel_is_ready,
     requests_past_those_for_new_pool_slots,
+    requests_past_those_of_a_moving_camera,
     why_the_measured_frames_cannot_come,
 )
+from tatolab.scene.preview_surface_materialx import SurfaceShape
+from tatolab.scene.scene_render_surface_shaders import SurfaceKind
 
-GENERATED = "Scene Render generated the MaterialX shader of a Preview Surface reading its color in 40 ms"
+SURFACES_READING_THEIR_COLOR = SurfaceKind(
+    SurfaceShape((("diffuseColor", "rgb", True),), "UsdPreviewSurface", glass=False), see_through=False
+).named
+GENERATED = f"Scene Render generated the MaterialX shader of {SURFACES_READING_THEIR_COLOR} in 40 ms"
 READY = (
-    "Scene Render draws Preview Surfaces reading its color through their MaterialX shader, its kernel "
+    f"Scene Render draws {SURFACES_READING_THEIR_COLOR} through their MaterialX shader, its kernel "
     "ready 1200 ms after it was asked for"
 )
+MATTE = f"Scene Render draws {SURFACES_READING_THEIR_COLOR} matte: no MaterialX"
 A_FRAME = "Scene Render drew a frame whole_frame_ms=16.0 bytes_of_the_requests_the_engine_read_from_this_helper=1024"
 
 
@@ -51,6 +58,19 @@ def test_a_request_every_frame_is_never_taken_for_new_pool_slots():
     assert requests_past_those_for_new_pool_slots(every_frame) == [78] * (FRAMES_HANDED_A_NEW_SLOT + 1)
 
 
+def test_a_moving_camera_s_frame_may_write_the_ranges_of_the_meshes_come_into_view():
+    ranges = RANGES_IN_VIEW_REQUEST_BYTES[2]
+    still, both = [1000] * 20, 1000 + 2 * ranges + NEW_POOL_SLOT_REQUEST_BYTES
+    assert requests_past_those_of_a_moving_camera([*still, 1000 + ranges]) == []
+    assert requests_past_those_of_a_moving_camera([*still, both]) == [], "both buffers' ranges beside a new slot"
+    assert requests_past_those_of_a_moving_camera([*still, both, both + 22254]) == [22254]
+
+
+def test_ranges_written_every_frame_are_never_taken_for_meshes_come_into_view():
+    ranges = RANGES_IN_VIEW_REQUEST_BYTES[2]
+    assert requests_past_those_of_a_moving_camera([ranges * frame for frame in range(21)]) == [ranges] * 20
+
+
 class _ProcessExitedWith:
     """A stand-in for the runtime's process that has exited with `status`, or runs on for `None`."""
 
@@ -70,10 +90,10 @@ def test_the_wait_for_the_measured_frames_ends_once_the_runtime_has_exited():
     assert "the runtime's last words" in refusal, refusal
 
 
-def test_the_wait_for_the_measured_frames_ends_once_preview_surfaces_fall_back_to_scene_render_shading():
+def test_the_wait_for_the_measured_frames_ends_once_surfaces_are_drawn_matte():
     refusal = why_the_measured_frames_cannot_come(
         _ProcessExitedWith(None),
-        stderr_text=f"{PREVIEW_SURFACES_IN_THEIR_OWN_SHADING}: no MaterialX",
+        stderr_text=f"{READY}\n{MATTE}",
         recent_stderr=lambda: "the fallback line",
     )
     assert refusal is not None and "the fallback line" in refusal, refusal
@@ -82,7 +102,7 @@ def test_the_wait_for_the_measured_frames_ends_once_preview_surfaces_fall_back_t
 def test_the_wait_for_the_measured_frames_goes_on_while_the_runtime_runs_and_draws_through_materialx():
     assert (
         why_the_measured_frames_cannot_come(
-            _ProcessExitedWith(None), stderr_text=A_FRAME, recent_stderr=lambda: "unused"
+            _ProcessExitedWith(None), stderr_text=f"{READY}\n{A_FRAME}", recent_stderr=lambda: "unused"
         )
         is None
     )
