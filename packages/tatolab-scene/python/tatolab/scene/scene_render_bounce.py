@@ -518,30 +518,44 @@ Found main(float4 position : SV_Position) : SV_Target0 {{
     float4 sum = float4(0.0, 0.0, 0.0, 0.0);
     float3 shine = float3(0.0, 0.0, 0.0);
     float weights = 0.0;
-    float4 nearest = float4(0.0, 0.0, 0.0, 1.0);
-    float3 nearest_shine = float3(0.0, 0.0, 0.0);
-    float nearest_apart = 1e30;
     for (int y = 0; y < 2; y++) {{
         for (int x = 0; x < 2; x++) {{
             int2 at = min(first + int2(x, y), last);
             float2 between = lerp(1.0 - past, past, float2(x, y));
+            float weight = between.x * between.y * on_the_same_surface(stands_for(at) * pixels_each_way(), p, depth, n);
+            sum += {BOUNCE_FOUND_BINDING}.Load(int3(at, 0)) * weight;
+            shine += {BOUNCE_SHINE_FOUND_BINDING}.Load(int3(at, 0)).rgb * weight;
+            weights += weight;
+        }}
+    }}
+    if (weights > 0.05) return found_of(max(sum / weights, 0.0), max(shine / weights, 0.0));
+    // An edge or a thing thinner than the light's pixels may have none of its own beside it: it
+    // takes that of the pixels a step farther out on its surface, as along the edge, and where
+    // there are none, that of the one most like it in depth and facing.
+    float4 likest = float4(0.0, 0.0, 0.0, 1.0);
+    float3 likest_shine = float3(0.0, 0.0, 0.0);
+    float least_unlike = 1e30;
+    for (int y = -1; y < 3; y++) {{
+        for (int x = -1; x < 3; x++) {{
+            int2 at = clamp(first + int2(x, y), int2(0, 0), last);
             int2 drawn_at = stands_for(at) * pixels_each_way();
             float4 found = {BOUNCE_FOUND_BINDING}.Load(int3(at, 0));
-            float weight = between.x * between.y * on_the_same_surface(drawn_at, p, depth, n);
             float3 shone = {BOUNCE_SHINE_FOUND_BINDING}.Load(int3(at, 0)).rgb;
+            float weight = on_the_same_surface(drawn_at, p, depth, n);
             sum += found * weight;
             shine += shone * weight;
             weights += weight;
-            float apart = abs({BOUNCE_NEARNESS_BINDING}.Load(int3(drawn_at, 0)).r - nearness_here);
-            if (apart < nearest_apart) {{
-                nearest_apart = apart;
-                nearest = found;
-                nearest_shine = shone;
+            float nearness_there = {BOUNCE_NEARNESS_BINDING}.Load(int3(drawn_at, 0)).r;
+            float facing = dot(normalize({BOUNCE_NORMALS_BINDING}.Load(int3(drawn_at, 0)).xyz), n);
+            float unlike = abs(nearness_there - nearness_here) / nearness_here + 0.1 * (1.0 - facing);
+            if (nearness_there > 0.0 && unlike < least_unlike) {{
+                least_unlike = unlike;
+                likest = found;
+                likest_shine = shone;
             }}
         }}
     }}
-    // A thing thinner than the light's pixels may have none of its own: it takes the one nearest in depth.
-    if (weights <= 1e-3) return found_of(max(nearest, 0.0), max(nearest_shine, 0.0));
+    if (weights <= 0.05) return found_of(max(likest, 0.0), max(likest_shine, 0.0));
     return found_of(max(sum / weights, 0.0), max(shine / weights, 0.0));
 }}
 """
