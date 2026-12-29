@@ -62,6 +62,8 @@ THE_ALPHA
 float depth_of(float nearness) { return 1.0 / (nearness * (1.0 / THE_NEAR - 1.0 / THE_FAR) + 1.0 / THE_FAR); }
 // The picture: a floor at y 0, and a wall at x 1, 0.05 thick and 1.5 high, from z -3 to 3.
 static const float WALL_HEIGHT = THE_WALL_HEIGHT;
+static const float WALL_FRONT = THE_WALL_FRONT;
+static const float BACK_WALL = THE_BACK_WALL;
 float4 seen_at(int3 at, bool normal) {
     float2 ndc = (float2(at.xy) + 0.5) / picture_size * 2.0 - 1.0;
     float3 way = direction.xyz + ndc.x * direction_x.xyz + ndc.y * row(20).xyz;
@@ -71,10 +73,19 @@ float4 seen_at(int3 at, bool normal) {
     for (uint face = 0u; face < 2u; face++) {
         float ahead = ((face == 0u ? 0.975 : 1.025) - origin.x) / (abs(way.x) < 1e-6 ? 1e-6 : way.x);
         float3 met = origin.xyz + way * ahead;
-        if (ahead > 0.0 && ahead < nearest && met.y > 0.0 && met.y < WALL_HEIGHT && abs(met.z) < 3.0) {
+        if (ahead > 0.0 && ahead < nearest && met.y > 0.0 && met.y < WALL_HEIGHT && met.z > -3.0 && met.z < WALL_FRONT) {
             nearest = ahead;
             facing = float3(-sign(way.x), 0.0, 0.0);
         }
+    }
+    // A wall behind it all where asked, and the thin wall's own edge toward the eye.
+    float behind_it = (BACK_WALL - origin.z) / way.z;
+    if (behind_it > 0.0 && behind_it < nearest) { nearest = behind_it; facing = float3(0.0, 0.0, 1.0); }
+    float edge = (WALL_FRONT - origin.z) / way.z;
+    float3 on_the_edge = origin.xyz + way * edge;
+    if (edge > 0.0 && edge < nearest && abs(on_the_edge.x - 1.0) < 0.025 && on_the_edge.y > 0.0 && on_the_edge.y < WALL_HEIGHT) {
+        nearest = edge;
+        facing = float3(0.0, 0.0, 1.0);
     }
     if (normal) return float4(facing, 0.5);
     if (nearest > THE_FAR) return float4(0.0);
@@ -138,7 +149,8 @@ def _vectors(rows: Any) -> str:
 
 
 def light_reaching(
-    tmp_path: Path, parts: "list[list[float]]", points: "list[tuple]", facings: "list[tuple]", wall_height: float = 0.0
+    tmp_path: Path, parts: "list[list[float]]", points: "list[tuple]", facings: "list[tuple]", wall_height: float = 0.0,
+    wall_front: float = 3.0, back_wall: float = -1e5, size: "tuple[int, int]" = SIZE,
 ) -> "numpy.ndarray":
     """The light a block of 64 pixels finds the parts to send each of `points`."""
     slangc = shutil.which("slangc")
@@ -146,7 +158,7 @@ def light_reaching(
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate the test on the CPU")
     view = _view()
-    numbers = numpy.frombuffer(bounce_view(view, view, SIZE, 1.0), dtype="<f4")
+    numbers = numpy.frombuffer(bounce_view(view, view, size, 1.0), dtype="<f4")
     texels = numpy.concatenate([[[len(parts), 0.0, 0.0, 0.0]], numpy.array(parts).reshape(-1, 4)])
     glow = GLOWING_OBJECTS_SLANG.replace("BOUNCE_NEARNESS", "the_nearness").replace("BOUNCE_NORMALS", "the_normals")
     declared = f"[[vk::binding(4, 0)]] Sampler2D {GLOWING_PARTS_BINDING};"
@@ -160,6 +172,8 @@ def light_reaching(
         .replace("THE_NEAR", repr(NEAR))
         .replace("THE_FAR", repr(FAR))
         .replace("THE_WALL_HEIGHT", repr(wall_height))
+        .replace("THE_WALL_FRONT", repr(wall_front))
+        .replace("THE_BACK_WALL", repr(back_wall))
         .replace("THE_POINT_COUNT", str(len(points)))
         .replace("THE_POINTS", _vectors(points))
         .replace("THE_FACINGS", _vectors(facings))
@@ -244,8 +258,22 @@ def test_a_wall_in_the_picture_takes_most_of_the_light_of_a_lamp_behind_it_and_n
 
     assert open_[0] > 0.005 and open_[1] > 0.01
     # The wall is 0.05 thick and the picture sees it nearly edge on.
-    assert walled[0] < 0.2 * open_[0]
+    assert walled[0] < 0.1 * open_[0]
     assert walled[1] == pytest.approx(open_[1], rel=0.05)
+
+
+def test_a_thin_wall_seen_nearly_edge_on_shades_a_wall_behind_it_without_bands(tmp_path: Path):
+    lamp = [a_ball((2.0, 1.0, -0.3), 0.25, (100.0,) * 3)]
+    along = [(x, 1.0, -1.0) for x in numpy.linspace(-0.9, 0.9, 37)]
+    facing = [(0.0, 0.0, 1.0)] * len(along)
+    room = {"wall_front": 0.3, "back_wall": -1.0, "size": (960, 540)}
+
+    open_ = light_reaching(tmp_path, lamp, along, facing, **room)[:, 0]
+    walled = light_reaching(tmp_path, lamp, along, facing, wall_height=2.0, **room)[:, 0]
+
+    let_through = walled / open_
+    assert let_through.mean() < 0.05
+    assert let_through.max() < 0.1
 
 
 def test_copies_send_the_light_of_their_own_place_and_size():

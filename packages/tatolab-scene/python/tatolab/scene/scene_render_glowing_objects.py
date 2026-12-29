@@ -40,8 +40,11 @@ TEXELS_PER_PART = FLOATS_PER_PART // 4
 MOST_GLOWING_PARTS = (GLOWING_PARTS_ROWS * _native.DrawingTextures.DATA_TEXTURE_WIDTH - 1) // TEXELS_PER_PART
 #: The most of them one pixel adds up.
 MOST_PARTS_A_PIXEL = 32
-#: How many places between a pixel and a part are looked at for something in the way.
-STEPS_TOWARD_A_PART = 12
+#: How many places between a pixel and a part are looked at for something in the way, at least and
+#: at most, and how many on a way as long as the picture is high: a thin wall seen nearly edge on
+#: covers little of it, and one stepped over lets the light through in bands.
+FEWEST_STEPS_TOWARD_A_PART, MOST_STEPS_TOWARD_A_PART = 6, 24
+STEPS_ON_THE_PICTURES_HEIGHT = 60
 
 # What each column of a part's row holds, as `floats_of_the_glowing_parts` lays them out.
 _MIDDLE, _OBJECT, _FACING, _ZZ = slice(0, 3), 3, slice(4, 7), 7
@@ -193,9 +196,11 @@ bool is_seen_from(float3 p, float3 there, float shift) {{
     float ahead = 0.01 * abs(from.z);
     float3 end = to.z >= ahead ? there : lerp(p, there, saturate((from.z - ahead) / max(from.z - to.z, 1e-6)));
     if (to.z < ahead) to = clipped_now(end);
+    float2 on_the_picture = (to.xy / max(to.z, 1e-6) - from.xy / max(from.z, 1e-6)) * 0.5 * float2(picture_size.x / picture_size.y, 1.0);
+    uint steps = uint(clamp(ceil(length(on_the_picture) * {STEPS_ON_THE_PICTURES_HEIGHT}.0), {FEWEST_STEPS_TOWARD_A_PART}.0, {MOST_STEPS_TOWARD_A_PART}.0));
     float3 at_last = p;
-    for (uint index = 0u; index < {STEPS_TOWARD_A_PART}u; index++) {{
-        float across = (float(index) + 0.25 + 0.75 * shift) / {STEPS_TOWARD_A_PART}.0;
+    for (uint index = 0u; index < steps; index++) {{
+        float across = (float(index) + shift) / float(steps);
         // Even steps across the picture are uneven along the way, as what is farther is smaller.
         float along = across * from.z / max(lerp(to.z, from.z, across), 1e-6);
         float3 at = lerp(p, end, saturate(along));
@@ -211,9 +216,9 @@ bool is_seen_from(float3 p, float3 there, float shift) {{
         if (nearness_there <= 0.0 || glows(normal_there.w)) continue;
         float depth_there = depth_of(nearness_there);
         float behind = depth_here - depth_there;
-        if (behind <= 0.01 * depth_here) continue;
-        // Behind a surface by less than it is thick.
-        if (behind < 0.1 + 0.02 * depth_here) return false;
+        if (behind <= 0.0005 * depth_here) continue;
+        // Behind a surface by less than it is thick, and by more than its own depth is read wrong.
+        if (behind > 0.01 * depth_here && behind < 0.1 + 0.02 * depth_here) return false;
         // Or come through its plane since the last place, near enough to where it is seen: a wall
         // is met as far along it as the way went, times how foreshortened it is seen.
         float3 met = point_at(float2(pixel), depth_there);
@@ -265,6 +270,8 @@ float3 light_of_the_glowing_objects(float3 p, float3 n, float depth, uint order)
     float out_to = radius_of_part(picked, towards) * sqrt((float(on_the_spiral) + 0.5) / 64.0);
     float turn = 2.39996323 * float(on_the_spiral);
     float3 there = middle + out_to * (cos(turn) * aside + sin(turn) * cross(towards, aside));
+    // One below the surface's own plane is not seen from it, which the light sent already counts.
+    there -= n * min(dot(there - p, n) - 0.005 * depth, 0.0);
     float3 lifted = p + n * (0.005 * depth);
     float shift = float((order * 29u + 11u) & 63u) / 64.0;
     if (is_seen_from(lifted, there, shift)) return light * float(stride);
