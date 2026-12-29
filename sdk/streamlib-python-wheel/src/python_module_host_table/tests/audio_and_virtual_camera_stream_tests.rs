@@ -254,6 +254,7 @@ fn a_virtual_camera_opens_where_pipewire_answers_and_is_refused_by_name_elsewher
     let module_host = module_host_lending_no_port("virtual_camera");
 
     match module_host.open_virtual_camera_stream("tatolab test camera") {
+        Ok(_) if cfg!(target_os = "windows") => panic!("Windows opened a camera of another name"),
         Ok(camera) => {
             camera
                 .offer_extent(64, 48, None)
