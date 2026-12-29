@@ -50,8 +50,9 @@ RANGES_IN_VIEW_REQUEST_BYTES = [
 ]
 #: The index buffers whose ranges one view writes: the drawing's own and its surfaces'.
 INDEX_BUFFERS_WITH_RANGES = 2
-#: The largest share of a moving camera's frames that bring a mesh not yet among the ranges into view.
-FRAMES_BRINGING_A_MESH_INTO_VIEW = 0.25
+#: The largest share of a moving camera's frames that write the ranges again, as one bringing a mesh
+#: not yet among them into view does, or leaving many of them out of it.
+FRAMES_WRITING_RANGES_IN_VIEW = 0.125
 #: The start of a line Scene Render writes as it asks for the kernel of a MaterialX shader.
 A_MATERIALX_SHADER_GENERATED = "Scene Render generated the MaterialX shader of "
 #: A line Scene Render writes as the kernel of a MaterialX shader is ready.
@@ -85,11 +86,11 @@ def requests_past_those_for_new_pool_slots(counts: "list[int]") -> "list[int]":
 
 def requests_past_those_of_a_moving_camera(counts: "list[int]") -> "list[int]":
     """What `requests_past_those_for_new_pool_slots` returns of `counts`, but for the requests
-    writing the ranges of the meshes in view again as the camera brings one into view. All that was
+    writing the ranges of the meshes in view again as what the camera sees changes. All that was
     asked is returned once more frames wrote them than a camera moving through a scene accounts for."""
     past_new_slots = requests_past_those_for_new_pool_slots(counts)
     past_the_ranges = [size for size in past_new_slots if size not in _BYTES_WRITING_RANGES_IN_VIEW]
-    if len(past_new_slots) - len(past_the_ranges) > FRAMES_BRINGING_A_MESH_INTO_VIEW * len(counts):
+    if len(past_new_slots) - len(past_the_ranges) > FRAMES_WRITING_RANGES_IN_VIEW * len(counts):
         return past_new_slots
     return past_the_ranges
 

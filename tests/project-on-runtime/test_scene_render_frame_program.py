@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Scene Render declares its frame once as a frame program and runs every later frame from what
-that frame changes, which reaches the engine through shared memory: no frame asks the engine
-anything over the node's socket.
+that frame changes, which reaches the engine through shared memory. All a frame asks the engine
+over the node's socket is a slot new to an output pool, and the ranges of the meshes in view
+written again as what a moving camera sees changes.
 
 Each frame Scene Render records says how many bytes of requests the engine has read from the
 node's socket. On the stepped stand-in scene, its camera moving through its time samples, that
@@ -15,7 +16,7 @@ A video playing into a camera card of the scene lands each of its frames with no
 while the pictures show it, and so do new face points arriving each tick. And the virtual set
 with 50 cubes of Preview Surfaces of their own, its camera orbiting, which changes the values
 of every material's draw each frame, runs frame after frame from one declaration of its program:
-its epoch holds, and so does the count.
+its epoch holds, and the count grows by those ranges alone.
 """
 
 import json
