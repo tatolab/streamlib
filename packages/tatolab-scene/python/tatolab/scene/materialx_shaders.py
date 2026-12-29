@@ -580,6 +580,10 @@ static float area_lights_left_by_their_shadow[AREA_LIGHTS_KEPT];
 static const float WORTH_ITS_SHADOW = 0.002;
 static float3 lit_position;
 static float3 lit_surface_normal;
+// A bit for each of the first MOST_LIGHTS_FOUND_AHEAD lights that is a rect or disk light the
+// fragment lies in front of, found once so no closure goes through the others.
+static const uint MOST_LIGHTS_FOUND_AHEAD = 64u;
+static uint2 faces_ahead;
 
 bool shines_from_a_face(float4 kind_intensity_cone_size) {
     return kind_intensity_cone_size.x > 1.5 && kind_intensity_cone_size.x < 3.5;
@@ -615,6 +619,12 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     lit_position = position;
     lit_surface_normal = surface_normal;
     for (uint face = 0u; face < AREA_LIGHTS_KEPT; face++) area_lights_left_by_their_shadow[face] = -1.0;
+    faces_ahead = uint2(0u, 0u);
+    for (uint light = 0u; light < min(view.light_count, MOST_LIGHTS_FOUND_AHEAD); light++) {
+        if (!shines_from_a_face(light_texel(light, 0u))) continue;
+        if (dot(position - light_texel(light, 2u).xyz, light_texel(light, 3u).xyz) <= 0.0) continue;
+        faces_ahead[light / 32u] |= 1u << (light % 32u);
+    }
 }
 
 // What every rect and disk light lands on the fragment facing `n`, over pi, where `roughness` is
@@ -623,8 +633,22 @@ void area_lights_reach(float3 position, float3 surface_normal) {
 float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     float3 reaching = float3(0.0, 0.0, 0.0);
     uint faces = 0u;
+    uint2 ahead = faces_ahead;
+    uint past_those_found = MOST_LIGHTS_FOUND_AHEAD;
     float4 to_the_cosine = roughness < 0.0 ? SCATTERED : mirrored_by(roughness, saturate(dot(n, v)));
-    for (uint light = 0u; light < view.light_count; light++) {
+    while (true) {
+        uint light;
+        if (ahead.x != 0u) {
+            light = firstbitlow(ahead.x);
+            ahead.x &= ahead.x - 1u;
+        } else if (ahead.y != 0u) {
+            light = 32u + firstbitlow(ahead.y);
+            ahead.y &= ahead.y - 1u;
+        } else if (past_those_found < view.light_count) {
+            light = past_those_found++;
+        } else {
+            break;
+        }
         float4 kind_intensity_cone_size = light_texel(light, 0u);
         if (!shines_from_a_face(kind_intensity_cone_size)) continue;
         uint kept_at = faces++;

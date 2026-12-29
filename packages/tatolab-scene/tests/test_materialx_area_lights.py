@@ -69,6 +69,7 @@ SCENES = {
     "in a cone's soft edge": [IN_A_CONE],
     "under the floor or facing away, beside a sphere": [UNDER_THE_FLOOR, A_SPHERE, FACING_AWAY],
     "more than are kept between closures": [A_SPHERE, *[OVERHEAD, DISK, RISING] * 4],
+    "more than are looked for once": [*[A_SPHERE] * 31, OVERHEAD, DISK, *[FACING_AWAY] * 30, RISING, IN_A_CONE, A_SPHERE, DISK],
 }
 DARK = ("under the floor or facing away, beside a sphere",)
 
