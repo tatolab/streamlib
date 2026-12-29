@@ -47,6 +47,7 @@ from tatolab.scene.scene_render_bounce import (
     bounce_view,
     halvings_to_scan,
 )
+from tatolab.scene.scene_render_glowing_objects import GlowingObjects
 from tatolab.scene.scene_render_reflections import REFLECTIONS_LIGHT_THE_FRAME_BEFORE_BINDING
 
 NEAR, FAR = 0.5, 40.0
@@ -79,7 +80,9 @@ def test_the_passes_read_the_view_the_frame_befores_clip_matrix_and_the_reach_in
     assert block[3] == BRIGHTEST_BOUNCED / 4.0, "measured before exposure, as the light kept is"
     assert block[4 + 3] == NEAR and block[8 + 3] == FAR and block[12 + 3] == 1.0
     assert block[24:40] == pytest.approx(tuple(before[0]))
-    assert block[40:] == pytest.approx((1920.0, 1080.0, BOUNCE_RADIUS, WIDEST_BOUNCE_SHARE * 1080))
+    assert block[40:44] == pytest.approx((1920.0, 1080.0, BOUNCE_RADIUS, WIDEST_BOUNCE_SHARE * 1080))
+    clip = tuple(view[0])
+    assert block[44:] == pytest.approx((*clip[0:8], *clip[12:16])), "this frame's x, y and w"
 
 
 @pytest.mark.parametrize(
@@ -255,6 +258,26 @@ def test_a_gpu_refusing_the_bounce_draws_the_picture_without_it_warning_once(
     assert kernel_labeled(ctx, GATHER).draws == []
     assert matte_kernel(ctx).draws[-1]["bindings"][BOUNCED_LIGHT_BINDING].width == 1
     assert warned == ["Scene Render draws without bounced light at 64x32: the GPU refused a rgba16_float texture"]
+
+
+def test_a_gpu_refusing_the_glowing_objects_texture_draws_the_picture_without_the_bounce(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    warned: "list[str]" = []
+    monkeypatch.setattr(scene_render_bounce.log, "warning", lambda message, **attrs: warned.append(message))
+    each_frame, ctx, states, render, _ = a_scene_render(bounced_light=ValueInput(True))
+
+    def refused(*_: Any) -> Any:
+        raise RuntimeError("no room")
+
+    monkeypatch.setattr(GlowingObjects, "texture", refused)
+    states.waiting.append(SceneState(str(the_room(tmp_path))))
+    for _ in range(3):
+        each_frame(ctx)
+
+    assert len(render.writes) == 3, "the picture is still drawn"
+    assert kernel_labeled(ctx, GATHER).draws == []
+    assert warned == ["Scene Render draws without bounced light at 64x32: no room"]
 
 
 def test_the_editor_view_bounces_nothing(tmp_path: Path):

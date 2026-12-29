@@ -28,6 +28,7 @@ mod drawn_grid_kind;
 mod environment;
 mod face_grid;
 mod glow_a_light_stands_on;
+mod glowing_objects;
 mod images_read;
 mod laid_out_vertices;
 mod light_records;
@@ -39,6 +40,8 @@ mod surface_corners;
 
 pub use deformations::Deformations;
 pub(crate) use deformations::{deformation_texel_count, deformation_texels_of};
+pub use glowing_objects::GlowingPart;
+use glowing_objects::glowing_parts_of;
 pub use materialx_corners::MaterialXCorners;
 use materialx_corners::note_the_materialx_corners;
 pub use moved_meshes::{PlacedRecord, ShownWhere};
@@ -115,7 +118,8 @@ pub const MOST_TRIANGLES: usize = 4_000_000;
 /// points' joints in the deformations texture, how many joints it has and the first texel of
 /// their transforms in the records texture; and how wide the box of its corners is along each of
 /// its own axes, which says how much glass a ray through a clear one crosses; and the mip level its
-/// corners read their material's height map at plus one, 0 where no heights move them.
+/// corners read their material's height map at plus one, 0 where no heights move them, and whether
+/// its glow is told in `glowing_parts`.
 pub const TEXELS_PER_MESH: usize = 13;
 
 /// How many texels one point of one blend shape takes in the deformations texture: its offset,
@@ -246,6 +250,8 @@ pub struct DrawingTextures {
     pub images_read: ImagesRead,
     /// The box the meshes fill in the stage's space, or `None` for a stage with no meshes.
     pub bounds: Option<Range3d>,
+    /// Each part of a mesh that glows, whose light the bounce works out from it.
+    pub glowing_parts: Vec<GlowingPart>,
     /// Where each mesh record's grid stands, by its index, as `with_prims_moved` places it.
     pub placed_records: Vec<PlacedRecord>,
     /// The box the camera cards reach in the stage's space, which `bounds` takes in.
@@ -701,6 +707,7 @@ impl DrawingTextures {
         let grids: Vec<_> = drawn.iter().map(|(grid, _)| *grid).collect();
         let vertices = Vertices::of_or_kept(drawing, &grids, first_see_through, earlier_vertices);
         let mut mesh_paths = Vec::with_capacity(mesh_record_count(drawing));
+        let mut glowing_parts = Vec::new();
         let mut placed_records = Vec::with_capacity(mesh_record_count(drawing));
         let mut see_through_corners = Vec::new();
         let mut materialx_corners = std::collections::BTreeMap::new();
@@ -810,7 +817,9 @@ impl DrawingTextures {
             records.push(skin_texel);
             records.push(extents_texel(local_bounds, *thickness_within));
             let height_level = displacement.map_or(0.0, |held| held.texels_a_side.log2() + 1.0);
-            records.push([height_level, 0.0, 0.0, 0.0]);
+            let glows_in = glowing_parts_of(drawing, mesh, grid_kind, mesh_paths.len());
+            records.push([height_level, flag(!glows_in.is_empty()), 0.0, 0.0]);
+            glowing_parts.extend(glows_in);
             mesh_paths.push(mesh.path.clone());
         }
 
@@ -859,6 +868,7 @@ impl DrawingTextures {
             images: drawing.textures.clone(),
             images_read: ImagesRead::by(drawing),
             bounds: (!bounds.is_empty()).then_some(bounds),
+            glowing_parts,
             placed_records,
             reached_by_the_cards,
             cameras: drawing.cameras.clone(),
@@ -898,6 +908,8 @@ impl DrawingTextures {
 
 #[cfg(test)]
 mod face_grid_tests;
+#[cfg(test)]
+mod glowing_objects_tests;
 #[cfg(test)]
 mod instanced_tests;
 #[cfg(test)]

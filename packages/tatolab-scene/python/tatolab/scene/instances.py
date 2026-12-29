@@ -350,7 +350,11 @@ def Instances(
                             count.get(), {name: each.newest for name, each in held.items()}
                         )
                         copies = ObjectCopies(
-                            ctx.node_name, numbers, labels=labels_of(placed, held_labels), label_size=label_size.get()
+                            ctx.node_name,
+                            numbers,
+                            labels=labels_of(placed, held_labels),
+                            label_size=label_size.get(),
+                            found_at_ns=held["positions"].newest_stamped_ns,
                         )
                     drawn = copies.count
                     why = why or short

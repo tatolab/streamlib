@@ -12,8 +12,9 @@ sectors, so light from behind a nearer surface is not counted twice (Therrien, L
 "Screen Space Indirect Lighting with Visibility Bitmask", 2023). What the surfaces met fill of the
 hemisphere they take from the dome, which would otherwise light the surface through them. The light
 of the frame before already holds the bounce found then, so the light bounces once more with each
-frame. A glowing surface sends its light as any other does, so a lamp or a screen in the picture
-lights what is around it; one a rect or disk light stands on is left to that light, so it lights
+frame. A glowing object sends its light from all of it, seen or not, as `scene_render_glowing_objects`
+works out; one that bends, or whose glow is an image, sends what the picture shows of it, as any
+other surface does; one a rect or disk light stands on is left to that light, so it lights
 nothing twice, and hides nothing. One whose light the picture does not hold sends none and hides nothing. The slices turn by a fixed 8x8 pattern of the
 pixel's place on the picture, never by the frame, so a still scene bounces the same light every
 frame, and the next passes average each 8x8 block of pixels that lie on one surface, twice over, so
@@ -49,6 +50,7 @@ from .scene_render_frame_passes import (
     ProgramTargets,
 )
 from .scene_render_frame_program import Choice, ExtentOf, PerFrame
+from .scene_render_glowing_objects import GLOWING_OBJECTS_SLANG, GLOWING_PARTS_BINDING, GlowingObjects
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_occlusion import rays_of
 from .scene_render_targets import DEPTH_TEXTURE_FORMAT
@@ -103,14 +105,15 @@ BOUNCE_STEPS = 12
 JOINED_STEPS = 4
 
 #: `float4 origin, origin_x, origin_y, direction, direction_x, direction_y; float4 before_row[4];
-#: float2 picture_size; float radius; float widest_reach;`, std140: where each pixel's ray starts
+#: float2 picture_size; float radius; float widest_reach; float4 now_x, now_y, now_w;`, std140: where each pixel's ray starts
 #: and which way it runs, each affine in the pixel's place on the picture from -1 to 1, as the
 #: occlusion reads them, with the most light a point sends in the fourth number of `origin`, the near and far depths in the fourth numbers of `origin_x` and
 #: `origin_y`, whether the view is a perspective one in `direction`'s and how many pixels of the
 #: picture each way one of those the bounce is found in stands for in `direction_x`'s; the frame before's clip
 #: matrix, row by row, its light is read through; the picture's width and height; how far light is
-#: gathered from, in the scene's units; and the most pixels the scan reaches, of those it is found in.
-BOUNCE_VIEW_FORMAT = "<44f"
+#: gathered from, in the scene's units; the most pixels the scan reaches, of those it is found in; and the rows of
+#: this frame's clip matrix for x, y and w.
+BOUNCE_VIEW_FORMAT = "<56f"
 
 
 def halvings_to_scan(extent: "tuple[int, int]") -> int:
@@ -137,6 +140,8 @@ def bounce_view(view: Any, before: Any, extent: "tuple[int, int]", exposure: flo
     numbers += [float(number) for number in numpy.array(before[0], numpy.float64).reshape(16)]
     numbers += [float(extent[0]), float(extent[1]), BOUNCE_RADIUS]
     numbers += [WIDEST_BOUNCE_SHARE * extent[1] / pixels_each_way]
+    clip = numpy.array(view[0], numpy.float64).reshape(4, 4)
+    numbers += [float(number) for number in clip[[0, 1, 3]].reshape(-1)]
     return struct.pack(BOUNCE_VIEW_FORMAT, *numbers)
 
 
@@ -152,6 +157,9 @@ _BOUNCE_VIEW_SLANG = f"""
     float2 picture_size;
     float radius;
     float widest_reach;
+    float4 now_x;
+    float4 now_y;
+    float4 now_w;
 }};
 [[vk::binding(1, 0)]] Sampler2D {BOUNCE_NEARNESS_BINDING};
 [[vk::binding(2, 0)]] Sampler2D {BOUNCE_NORMALS_BINDING};
@@ -159,7 +167,7 @@ _BOUNCE_VIEW_SLANG = f"""
 {SURFACE_ALPHA_SLANG}
 // The most light a point of a surface with `surface_alpha` among the normals sends.
 float brightest_sent(float surface_alpha) {{
-    if (is_lit_for(surface_alpha)) return 0.0;
+    if (is_lit_for(surface_alpha) || is_told_apart(surface_alpha)) return 0.0;
     return min(glows(surface_alpha) ? origin.w * {BRIGHTEST_GLOW / BRIGHTEST_BOUNCED!r} : origin.w, {HDR_BRIGHTEST!r});
 }}
 
@@ -270,6 +278,7 @@ BOUNCE_GATHER_FRAGMENT_SLANG = (
     + f"""
 [[vk::binding(3, 0)]] Sampler2D {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING};
 
+THE_GLOWING_OBJECTS
 static const float PI = 3.14159265;
 static const float HALF_PI = 1.57079633;
 static const uint SLICES = {BOUNCE_SLICES}u;
@@ -313,11 +322,12 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float3 v = perspective ? normalize(origin.xyz - p) : -normalize(direction.xyz);
     float3 step_x = (origin_x.xyz + depth * direction_x.xyz) * (2.0 * direction_x.w / picture_size.x);
     float3 step_y = (origin_y.xyz + depth * direction_y.xyz) * (2.0 * direction_x.w / picture_size.y);
+    uint order = order_in_its_block(uint2(at_half));
+    float3 glow = light_of_the_glowing_objects(p, n, depth, order);
     float reach = min(radius / max(length(step_x), 1e-8), widest_reach);
-    if (reach < 2.0) return float4(0.0, 0.0, 0.0, 1.0);
+    if (reach < 2.0) return float4(min(glow, BRIGHTEST), 1.0);
     // How thick a surface the scan meets is taken to be, behind its face.
     float thickness = 0.1 + 0.02 * depth;
-    uint order = order_in_its_block(uint2(at_half));
     float shift = float((order * 37u) & 63u) / 64.0 + 1.0 / 128.0;
     float3 gathered = float3(0.0, 0.0, 0.0);
     float filled = 0.0;
@@ -348,7 +358,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
                 float nearness_there = {BOUNCE_NEARNESS_BINDING}.Load(int3(int2(at), 0)).r;
                 if (nearness_there <= 0.0) continue;
                 float4 normal_and_roughness = {BOUNCE_NORMALS_BINDING}.Load(int3(int2(at), 0));
-                if (is_lit_for(normal_and_roughness.w)) continue;
+                if (is_lit_for(normal_and_roughness.w) || is_told_apart(normal_and_roughness.w)) continue;
                 float depth_there = depth_of(nearness_there);
                 float3 met = point_at(at, depth_there);
                 float3 towards = met - p;
@@ -403,9 +413,12 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
             }}
         }}
     }}
-    return float4(min(gathered / float(SLICES), BRIGHTEST), saturate(1.0 - filled / float(SLICES)));
+    return float4(min(gathered / float(SLICES) + glow, BRIGHTEST), saturate(1.0 - filled / float(SLICES)));
 }}
 """
+).replace(
+    "THE_GLOWING_OBJECTS",
+    GLOWING_OBJECTS_SLANG.replace("BOUNCE_NEARNESS", BOUNCE_NEARNESS_BINDING).replace("BOUNCE_NORMALS", BOUNCE_NORMALS_BINDING),
 )
 
 
@@ -494,7 +507,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
         }}
     }}
     // A thing thinner than the light's pixels may have none of its own: it takes the one nearest in depth.
-    return weights > 1e-3 ? sum / weights : nearest;
+    return max(weights > 1e-3 ? sum / weights : nearest, 0.0);
 }}
 """
 )
@@ -565,6 +578,7 @@ class BouncedLight:
         self._half_size: "dict[int, ProgramTargets]" = {}
         self._smaller: "dict[int, ProgramTargets]" = {}
         self.targets = ProgramTargets({BOUNCE: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE)})
+        self.glowing_objects = GlowingObjects()
         self._nothing_bounced: "dict[str, Any] | None" = None
         self._refused_at: "tuple[int, int] | None" = None
 
@@ -573,11 +587,13 @@ class BouncedLight:
         return [BOUNCE_GATHERED, BOUNCE_AVERAGED, *SMALLER_KINDS, *self.targets.names()]
 
     def passes(
-        self, drawn: ProgramTargets, extent: "tuple[int, int]", view: Any, before: "tuple[Any, Any]", exposure: float
+        self, drawn: ProgramTargets, extent: "tuple[int, int]", view: Any, before: "tuple[Any, Any]", exposure: float,
+        glowing_parts: Any,
     ) -> "tuple[list[FramePass], bool]":
         """The gathering, its average and its spread for a picture `extent` pixels drawn through
         `view`, from the depth and normals pass's targets in `drawn` and the frame before's light
-        and view `before`, a picture shown by `exposure`, and whether they run this frame: while the flag `FLAG` is on, which is
+        and view `before`, a picture shown by `exposure`, and the texture `glowing_parts` of
+        `GlowingObjects`, and whether they run this frame: while the flag `FLAG` is on, which is
         off on a first frame, with no frame before; none where no light of a frame before is held
         to read."""
         light_before, viewed_before = before
@@ -628,7 +644,10 @@ class BouncedLight:
         gathered, averaged = half_size[BOUNCE_GATHERED], half_size[BOUNCE_AVERAGED]
         return [
             *passes,
-            bounce_pass(self.gather_kernel, {**seen, BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light}, [gathered], half),
+            bounce_pass(
+                self.gather_kernel,
+                {**seen, BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light, GLOWING_PARTS_BINDING: glowing_parts}, [gathered], half,
+            ),
             *(
                 bounce_pass(kernel, {**seen, BOUNCE_FOUND_BINDING: found}, [target], half)
                 for _ in range(TIMES_AVERAGED)

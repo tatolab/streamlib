@@ -614,21 +614,21 @@ impl PyDrawingTextures {
     /// meshes' corners laid out together, in the order `replace_added` named them.
     #[getter]
     fn instanced(&self) -> Vec<(String, usize, usize)> {
-        self.textures
-            .instanced
-            .iter()
-            .map(|(path, corners)| (path.clone(), corners.start, corners.len()))
-            .collect()
+        self.textures.instanced_corners()
     }
 
     /// The box each of `instanced` fills, as `bounds` gives one, or `None` for one of no corners.
     #[getter]
     fn instanced_boxes(&self) -> Vec<Option<PyBounds>> {
-        let boxes = self.textures.instanced_boxes();
-        boxes
-            .into_iter()
-            .map(|filled| filled.map(py_bounds))
-            .collect()
+        let boxes = self.textures.instanced_boxes().into_iter();
+        boxes.map(|filled| filled.map(py_bounds)).collect()
+    }
+
+    /// Each part of a mesh that glows, as `floats_of_the_glowing_parts` lays it out.
+    #[getter]
+    fn glowing_parts<'py>(&self, python: Python<'py>) -> Bound<'py, PyBytes> {
+        let told = self.textures.floats_of_the_glowing_parts();
+        PyBytes::new(python, &float_bytes(&told))
     }
 
     /// Each mesh laid out, in order, as three arrays: its first corner, a `uint32`; whether a

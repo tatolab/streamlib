@@ -160,13 +160,16 @@ class ObjectCopies:
     axis and its color. Where copies leave from the front, as an Instances node's oldest do,
     `left` counts those that have, so a copy is known from frame to frame by `left` plus its
     place here. `labels` holds the text drawn over each copy in turn, empty for one with none, and
-    may be shorter than the copies; `label_size` is that text's size in the scene's units."""
+    may be shorter than the copies; `label_size` is that text's size in the scene's units.
+    `found_at_ns` is the stamp the copies' places were written with, that of the video frame they
+    were found in where the node finding them hands it on, or `None` where nothing placed them."""
 
     name: str
     numbers: bytes
     left: int = 0
     labels: "tuple[str, ...]" = ()
     label_size: float = DEFAULT_LABEL_SIZE
+    found_at_ns: "int | None" = None
 
     def __post_init__(self) -> None:
         if len(self.numbers) % (4 * NUMBERS_PER_COPY):
@@ -182,15 +185,22 @@ class ObjectCopies:
 
     @classmethod
     def from_packed(cls, packed: "list[Any]") -> Self:
-        name, numbers, left, *labeled = packed
-        labels, label_size = labeled if labeled else ((), DEFAULT_LABEL_SIZE)
+        name, numbers, left, *more = packed
+        unlabeled: "list[Any]" = [(), DEFAULT_LABEL_SIZE, None]
+        labels, label_size, found_at_ns = more + unlabeled[len(more) :]
         return cls(
-            str(name), base64.b64decode(numbers), int(left), tuple(str(label) for label in labels), float(label_size)
+            str(name),
+            base64.b64decode(numbers),
+            int(left),
+            tuple(str(label) for label in labels),
+            float(label_size),
+            None if found_at_ns is None else int(found_at_ns),
         )
 
     def packed(self) -> "list[Any]":
         numbers = base64.b64encode(self.numbers).decode()
-        return [self.name, numbers, self.left, *([self.labels, self.label_size] if any(self.labels) else [])]
+        labeled = [self.labels, self.label_size] if any(self.labels) or self.found_at_ns is not None else []
+        return [self.name, numbers, self.left, *labeled, *([] if self.found_at_ns is None else [self.found_at_ns])]
 
 
 #: The kinds of light a Light node adds.
