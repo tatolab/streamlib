@@ -4,7 +4,7 @@
 """Scene Render's bounced light: the light the surfaces around a pixel send it, so a lit wall
 brightens and tints the floor beside it and a corner no light reaches is lit by the room.
 
-Four passes after the depth and normals pass find it. The first, at half the picture's size each
+Six passes after the depth and normals pass find it. The first, at half the picture's size each
 way, scans the picture around every other pixel along slices of the hemisphere above its surface,
 as the ambient occlusion does, but out to a room's reach: each point the scan meets sends the light
 the frame before shows of it, and the directions of each slice it fills are marked in a bitmask of
@@ -16,8 +16,8 @@ frame. A glowing surface sends its light as any other does, so a lamp or a scree
 lights what is around it; one a rect or disk light stands on is left to that light, so it lights
 nothing twice, and hides nothing. One whose light the picture does not hold sends none and hides nothing. The slices turn by a fixed 8x8 pattern of the
 pixel's place on the picture, never by the frame, so a still scene bounces the same light every
-frame, and the next two passes average each 8x8 block of pixels that lie on one surface, so the
-pattern does not show. No point sends light past `BRIGHTEST_BOUNCED`: what is brighter in a picture
+frame, and the next passes average each 8x8 block of pixels that lie on one surface, twice over, so
+neither the pattern nor the edges of the blocks show. No point sends light past `BRIGHTEST_BOUNCED`: what is brighter in a picture
 is the highlight of a shiny surface, which it sends the eye and not all around, and one pixel of it
 met by the scan would show as a bright square. A glowing surface does send its light all around, and
 may send up to `BRIGHTEST_GLOW`. The last takes the light to the picture's size, each pixel from the four
@@ -448,6 +448,10 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 #: The average over the whole 8x8 block around each pixel of the half-size light, in two steps:
 #: over 4x4 pixels, then over the four of those that make up the block.
 BOUNCE_AVERAGE_FRAGMENTS_SLANG = (average_fragment_slang(-2, 1, 4), average_fragment_slang(-2, 4, 2))
+#: How many times the light is averaged over its blocks. A small lamp is met by the scan of one
+#: pixel here and there: averaged once, each shows as a square as wide as the block; averaged
+#: again, as light fading out evenly around it.
+TIMES_AVERAGED = 2
 
 #: The averaged light over the whole picture: each pixel's between the four of the half-size light
 #: around it, by how near each lies and whether it lies on its surface.
@@ -625,9 +629,12 @@ class BouncedLight:
         return [
             *passes,
             bounce_pass(self.gather_kernel, {**seen, BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light}, [gathered], half),
-            bounce_pass(self.average_kernels[0], {**seen, BOUNCE_FOUND_BINDING: gathered}, [averaged], half),
-            # Back into the gathered light's texture, which nothing reads after the first average.
-            bounce_pass(self.average_kernels[1], {**seen, BOUNCE_FOUND_BINDING: averaged}, [gathered], half),
+            *(
+                bounce_pass(kernel, {**seen, BOUNCE_FOUND_BINDING: found}, [target], half)
+                for _ in range(TIMES_AVERAGED)
+                # Back into the gathered light's texture, which nothing reads after the first step.
+                for kernel, found, target in zip(self.average_kernels, (gathered, averaged), (averaged, gathered))
+            ),
             bounce_pass(self.spread_kernel, {**whole, BOUNCE_FOUND_BINDING: gathered}, [self.targets[BOUNCE]], 0),
         ], viewed_before is not None
 
