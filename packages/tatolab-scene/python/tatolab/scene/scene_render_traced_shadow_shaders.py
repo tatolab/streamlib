@@ -495,6 +495,10 @@ Found main(float4 position : SV_Position) {{
     float weight[9];
     float2 sum = float2(0.0, 0.0);
     float weights = 0.0;
+    // How far a pixel has only a frame or two behind it, as where its surface changes from frame to
+    // frame at a thing's edge: its own rays then say little, and the pixels around count for more,
+    // those a little off its plane or turned away from it too.
+    float young = saturate(1.25 - 0.25 * here.scattered.a);
     for (int place = 0; place < 9; place++) {{
         int2 across = int2(place % 3, place / 3) - 1;
         int2 at = traced + across * {step};
@@ -507,8 +511,12 @@ Found main(float4 position : SV_Position) {{
         float facing = saturate(dot(normalize({TRACED_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz), n));
         facing *= facing;
         facing *= facing;
-        weight[place] = (across.x == 0 ? 2.0 : 1.0) * (across.y == 0 ? 2.0 : 1.0)
-                      * saturate(1.0 - off_the_plane / (0.01 * depth)) * facing * facing;
+        float alike = saturate(1.0 - off_the_plane / (0.01 * depth)) * facing * facing;
+        // A frame's one ray counts no more than one of the pixels around.
+        bool itself = all(across == 0);
+        alike = itself ? lerp(1.0, 0.25, young)
+                       : max(alike, young * 0.25 * saturate(1.0 - off_the_plane / (0.05 * depth)));
+        weight[place] = (across.x == 0 ? 2.0 : 1.0) * (across.y == 0 ? 2.0 : 1.0) * alike;
         scattered[place] = {FOUND_BINDINGS[0]}.Load(int3(at, 0)).rgb;
         mirrored[place] = there.rgb;
         sum += weight[place] * float2(brightness(scattered[place]), brightness(mirrored[place]));
@@ -524,7 +532,7 @@ Found main(float4 position : SV_Position) {{
     for (int place = 0; place < 9; place++) {{
         if (weight[place] <= 0.0) continue;
         float2 differs = abs(float2(brightness(scattered[place]), brightness(mirrored[place])) - now);
-        float2 each = weight[place] * exp(-differs / (3.0 * chance + 1e-3));
+        float2 each = weight[place] * lerp(exp(-differs / (3.0 * chance + 1e-3)), 1.0, young);
         scattered_sum += scattered[place] * each.x;
         mirrored_sum += mirrored[place] * each.y;
         share += each;
