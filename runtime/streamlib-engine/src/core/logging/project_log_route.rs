@@ -29,8 +29,12 @@ use streamlib_runtime_client_contract::runtime_log_file_paths::{
 };
 
 use crate::core::logging::layer::JsonlSinkLayer;
+use crate::core::logging::record::LogRecord;
 use crate::core::logging::worker::DrainWorkerRecordQueue;
 use crate::core::logging::writer::JsonlBatchedWriter;
+use crate::core::performance_recording::{
+    LineLogged, PerformanceRecorderOfOneProject, for_the_node_this_thread_runs,
+};
 use crate::core::runtime::{ProjectThisThreadWorksFor, mark_this_thread_as_working_for};
 
 /// How long a flush of a project's log for one emitter waits for the drain
@@ -348,6 +352,7 @@ pub struct ProjectLogRouteEntry {
     records_dropped_from_a_full_queue: AtomicU64,
     helper_pipe_readers_still_reading: Mutex<usize>,
     a_helper_pipe_reader_finished: Condvar,
+    records_the_lines_of_its_project: OnceLock<Arc<PerformanceRecorderOfOneProject>>,
 }
 
 impl std::fmt::Debug for ProjectLogRouteEntry {
@@ -421,7 +426,27 @@ impl ProjectLogRouteEntry {
             records_dropped_from_a_full_queue: AtomicU64::new(0),
             helper_pipe_readers_still_reading: Mutex::new(0),
             a_helper_pipe_reader_finished: Condvar::new(),
+            records_the_lines_of_its_project: OnceLock::new(),
         })
+    }
+
+    /// Have `recorder`, its project's, record each line emitted through this entry; the first one
+    /// handed over is kept.
+    pub(crate) fn record_its_lines_with(&self, recorder: Arc<PerformanceRecorderOfOneProject>) {
+        let _ = self.records_the_lines_of_its_project.set(recorder);
+    }
+
+    /// Record `record`, emitted through this entry, while its project is recorded.
+    pub(super) fn record_a_line_of_its_project(&self, record: &LogRecord) {
+        if let Some(recorder) = self.records_the_lines_of_its_project.get() {
+            recorder.record_a_line_logged(LineLogged {
+                at_ns: record.emitted_at_monotonic_ns,
+                node_run_id: record.node_run_id.as_deref(),
+                level: record.level,
+                target: &record.target,
+                words: &record.message,
+            });
+        }
     }
 
     /// The route this entry leads into.
@@ -607,12 +632,14 @@ pub fn the_project_log_route_entry_of_this_thread() -> Option<Arc<ProjectLogRout
         .flatten()
 }
 
-/// `work`, made to run in the entry the calling thread carries now — for a
+/// `work`, made to run in the entry the calling thread carries now, on the rows of the node it
+/// runs in a recording — for a
 /// thread or a blocking task this thread spawns on a project's behalf.
 pub fn carrying_this_threads_project_log_route_entry<R>(
     work: impl FnOnce() -> R,
 ) -> impl FnOnce() -> R {
     let entry_of_the_spawning_thread = the_project_log_route_entry_of_this_thread();
+    let work = for_the_node_this_thread_runs(work);
     move || {
         run_in_the_project_log_route_entry_when_there_is_one(
             entry_of_the_spawning_thread.as_ref(),
@@ -628,6 +655,7 @@ pub(crate) fn carrying_this_threads_project_log_route_entry_and_reading_a_helper
     work: impl FnOnce() -> R,
 ) -> impl FnOnce() -> R {
     let entry_of_the_spawning_thread = the_project_log_route_entry_of_this_thread();
+    let work = for_the_node_this_thread_runs(work);
     let reading_into_the_entry = entry_of_the_spawning_thread
         .as_ref()
         .map(HelperPipeReaderOfOneEmitterStillReading::counted_against);

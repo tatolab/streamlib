@@ -46,6 +46,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("start_recording", params, callOptions);
   }
 
+  add_recording_marker(params, callOptions) {
+    return this.call("add_recording_marker", params, callOptions);
+  }
+
   stop_recording(params, callOptions) {
     return this.call("stop_recording", params, callOptions);
   }

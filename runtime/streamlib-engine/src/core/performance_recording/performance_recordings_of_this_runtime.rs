@@ -8,8 +8,10 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use streamlib_node_schema::cast_exposed_name_to_url_safe;
+use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    StartRecordingToolResult, StopRecordingToolResult, WhyARecordingEndedOnTheWire,
+    AddRecordingMarkerToolResult, StartRecordingToolResult, StopRecordingToolResult,
+    WhyARecordingEndedOnTheWire,
 };
 
 use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
@@ -142,8 +144,15 @@ impl PerformanceRecordingsOfThisRuntime {
     /// Stop the recording `recording_id` when it is still under way, and answer it saved: the
     /// same answer for one that ended by itself.
     pub(crate) fn stop_the_recording(&self, recording_id: &str) -> Result<StopRecordingToolResult> {
-        let recording = self
-            .recordings_made
+        self.recording_made(recording_id)?
+            .end_and_wait_until_it_is_saved(WhyARecordingEndedOnTheWire::Stopped)
+    }
+
+    fn recording_made(
+        &self,
+        recording_id: &str,
+    ) -> Result<Arc<PerformanceRecordingWrittenToItsFile>> {
+        self.recordings_made
             .lock()
             .by_id
             .get(recording_id)
@@ -152,8 +161,38 @@ impl PerformanceRecordingsOfThisRuntime {
                 Error::NotFound(format!(
                     "this runtime made no recording `{recording_id}` since it started"
                 ))
-            })?;
-        recording.end_and_wait_until_it_is_saved(WhyARecordingEndedOnTheWire::Stopped)
+            })
+    }
+
+    /// Add the marker `name`, by `author`, to the recording `recording_id` as of now; refused for a
+    /// blank name and for one that ended.
+    pub(crate) fn add_a_marker_to(
+        &self,
+        recording_id: &str,
+        name: &str,
+        author: &ProjectTransactionAuthor,
+    ) -> Result<AddRecordingMarkerToolResult> {
+        let name = name.trim();
+        if name.is_empty() || author.name.trim().is_empty() {
+            return Err(Error::Configuration(
+                "a marker of a recording, and its author, each need a name that is not blank"
+                    .to_owned(),
+            ));
+        }
+        let Some(after_ns) = self
+            .recording_made(recording_id)?
+            .add_a_marker(name, author)
+        else {
+            return Err(Error::Configuration(format!(
+                "the recording `{recording_id}` ended already, or is too far behind to take a \
+                 marker, so nothing marks it"
+            )));
+        };
+        Ok(AddRecordingMarkerToolResult {
+            recording_id: recording_id.to_owned(),
+            name: name.to_owned(),
+            after_ns,
+        })
     }
 
     /// End every recording still under way as the runtime shuts down, each saved, and start no more.

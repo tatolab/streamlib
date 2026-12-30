@@ -56,6 +56,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   start_recording(params: ControlOperations["start_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["start_recording"]["result"]>;
   /**
+   * Add a named marker to a recording under way, as of now.
+   */
+  add_recording_marker(params: ControlOperations["add_recording_marker"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["add_recording_marker"]["result"]>;
+  /**
    * Stop a recording and answer its saved file.
    */
   stop_recording(params: ControlOperations["stop_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["stop_recording"]["result"]>;

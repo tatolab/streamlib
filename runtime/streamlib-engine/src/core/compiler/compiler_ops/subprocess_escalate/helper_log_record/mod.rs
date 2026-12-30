@@ -15,6 +15,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestLog, EscalateRequestLogLevel, EscalateRequestLogSource,
 };
 use crate::core::logging::LogRecord;
+use crate::core::media_clock::MediaClock;
 
 /// Convert a wire-format [`EscalateRequestLog`] into a host-side
 /// [`LogRecord`]. Stamps `host_ts` at the moment of receipt — the
@@ -51,8 +52,15 @@ pub(super) fn log_record_from_wire(log: EscalateRequestLog) -> LogRecord {
         .map(|(k, v)| (k, v.unwrap_or(serde_json::Value::Null)))
         .collect();
 
+    let received_at_monotonic_ns = MediaClock::now().as_nanos() as u64;
     LogRecord {
         host_ts: now_ns(),
+        emitted_at_monotonic_ns: log
+            .emitted_at_monotonic_ns
+            .and_then(|emitted_at| emitted_at.parse().ok())
+            .map_or(received_at_monotonic_ns, |emitted_at: u64| {
+                emitted_at.min(received_at_monotonic_ns)
+            }),
         level,
         target,
         message: log.message,

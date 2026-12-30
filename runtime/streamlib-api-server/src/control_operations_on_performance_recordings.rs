@@ -6,21 +6,22 @@
 
 use streamlib::sdk::runtime::SavedPerformanceRecordings;
 use streamlib_control_contract::{
-    ChangeRecordingLimitsRequest, ChangeRecordingRequest, DeleteRecordingRequest,
-    ExportRecordingRequest, ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
-    StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
-    SubscribeRecordingChangesResult, TotalRecordedRunsByNodeRequest,
+    AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
+    DeleteRecordingRequest, ExportRecordingRequest, ListRecordedRunsRequest, ListRecordingsRequest,
+    QueryRecordingRequest, StartRecordingRequest, StopRecordingRequest,
+    SubscribeRecordingChangesRequest, SubscribeRecordingChangesResult,
+    TotalRecordedRunsByNodeRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
-    ExportRecordingToolResult, ListRecordedRunsToolResult, ListRecordingsToolResult,
-    QueryRecordingToolResult, RecordingLimits, StartRecordingToolResult, StopRecordingToolResult,
-    TotalRecordedRunsByNodeToolResult,
+    AddRecordingMarkerToolResult, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
+    DeleteRecordingToolResult, ExportRecordingToolResult, ListRecordedRunsToolResult,
+    ListRecordingsToolResult, QueryRecordingToolResult, RecordingLimits, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedRunsByNodeToolResult,
 };
 
 use crate::control_operation_dispatcher::{
     ControlOperationDispatcher, ControlOperationRefusal, ControlRequestOrigin,
-    the_subscriptions_of_the_connection_a_subscription_arrived_on,
+    the_author_of_a_change, the_subscriptions_of_the_connection_a_subscription_arrived_on,
 };
 
 impl ControlOperationDispatcher {
@@ -33,6 +34,26 @@ impl ControlOperationDispatcher {
     ) -> Result<StartRecordingToolResult, ControlOperationRefusal> {
         self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
             operations_on_the_loaded_projects.start_recording(&project_id, seconds)
+        })
+        .await
+    }
+
+    pub(crate) async fn add_recording_marker(
+        &self,
+        AddRecordingMarkerRequest {
+            recording_id,
+            name,
+            author,
+        }: AddRecordingMarkerRequest,
+        request_origin: &ControlRequestOrigin,
+    ) -> Result<AddRecordingMarkerToolResult, ControlOperationRefusal> {
+        let author = the_author_of_a_change(author, request_origin);
+        self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
+            operations_on_the_loaded_projects.add_a_marker_to_the_recording(
+                &recording_id,
+                &name,
+                &author,
+            )
         })
         .await
     }
