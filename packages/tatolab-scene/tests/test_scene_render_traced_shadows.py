@@ -113,7 +113,7 @@ def test_two_rays_a_pixel_are_traced_after_the_depth_pass_and_the_surfaces_read_
     assert each_frame(ctx) is not False
 
     order = ctx.gpu_limited_access.batches[-1]
-    (rays,) = [kernel for kernel in ctx.gpu_full_access.compute_kernels if kernel.dispatches]
+    (rays,) = [kernel for kernel in ctx.gpu_limited_access.compute_kernels if kernel.dispatches]
     assert order.index(kernel_labeled(ctx, "scene-render-depth")) < order.index(kernel_labeled(ctx, PICKS)) < order.index(rays)
     assert order.index(rays) < order.index(kernel_labeled(ctx, "scene-render-traced-spread")) < order.index(matte_kernel(ctx))
     (dispatch,) = rays.dispatches
@@ -192,7 +192,7 @@ def test_more_copies_than_there_is_room_for_build_the_scene_again(tmp_path: Path
 
     first, second = ctx.gpu_limited_access.traced_scenes
     assert (first.room, second.room) == (6, 84)
-    (dispatch,) = [d for k in ctx.gpu_full_access.compute_kernels for d in k.dispatches][-1:]
+    (dispatch,) = [d for k in ctx.gpu_limited_access.compute_kernels for d in k.dispatches][-1:]
     assert dispatch["bindings"]["traced_scene"] is second
 
 
@@ -220,7 +220,7 @@ def test_lights_nothing_is_traced_for_keep_the_shadows_of_the_atlas(why: str, tm
     assert each_frame(ctx) is not False
     assert each_frame(ctx) is not False
 
-    assert not any(kernel in ctx.gpu_limited_access.batches[-1] for kernel in ctx.gpu_full_access.compute_kernels)
+    assert not any(kernel in ctx.gpu_limited_access.batches[-1] for kernel in ctx.gpu_limited_access.compute_kernels)
     assert all((texture.width, texture.height) == (1, 1) for texture in shares_read(ctx))
     assert len(warnings) == (why == "no room on the GPU")
 

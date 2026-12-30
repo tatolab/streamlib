@@ -552,7 +552,7 @@ def SceneRender(
     picked, lights_seen, scene_cameras = PickedInTheView(), LightsSeen(), CamerasOfTheScene()
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
-    traced_shadows = TracedShadows(ctx.gpu_full_access)
+    traced_shadows = TracedShadows(ctx.gpu_full_access, ctx.gpu_limited_access)
     uploaded = UploadedDrawing(ImageKernels(ctx.gpu_full_access), traced_shadows.vertex_usage)
     opened: "OpenedStage | None" = None
     drawing_textures: Any = None

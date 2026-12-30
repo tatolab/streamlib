@@ -104,7 +104,9 @@ class TracedShadows:
     #: The part of the frame the shadows' targets belong to, which a refusal of them names.
     PART = "traced shadows"
 
-    def __init__(self, gpu: Any) -> None:
+    def __init__(self, gpu: Any, frame_gpu: Any) -> None:
+        """The graphics kernels come from the full access `gpu`, and the compute kernel from the
+        limited access `frame_gpu`, which alone creates one."""
         self._scene = TracedScene()
         self._nothing_traced: "dict[str, Any] | None" = None
         self._refused_at: "tuple[int, int] | None" = None
@@ -120,7 +122,7 @@ class TracedShadows:
         #: Whether the GPU traces rays from a dispatch.
         self.served = True
         try:
-            self._rays = gpu.create_compute_kernel(
+            self._rays = frame_gpu.create_compute_kernel(
                 source=RAYS_SLANG, push_constant_size=struct.calcsize(RAYS_PUSH_CONSTANT_FORMAT)
             )
         except RuntimeError:

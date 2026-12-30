@@ -319,6 +319,9 @@ class GpuStandIn:
         self.pixel_buffers: "dict[str, TextureStandIn]" = {}
         # Each list filling textures from pixel buffers, as the textures it copied into.
         self.fills: "list[list[TextureStandIn]]" = []
+        self.compute_kernels: "list[RecordingComputeKernel]" = []
+        # Whether this GPU traces rays from a dispatch, as many do not.
+        self.traces_rays = False
         # Each scene built for rays to be traced through.
         self.traced_scenes: "list[TracedSceneStandIn]" = []
 
@@ -346,6 +349,13 @@ class GpuStandIn:
         buffer = GeometryBufferStandIn(data.ljust(byte_size or len(data), b"\0"), usage)
         self.buffers.append(buffer)
         return buffer
+
+    def create_compute_kernel(self, **arguments: Any) -> "RecordingComputeKernel":
+        if not self.traces_rays and "RayQuery" in arguments["source"]:
+            raise RuntimeError("the kernel needs RayQueryKHR, which this GPU does not have")
+        kernel = RecordingComputeKernel(arguments)
+        self.compute_kernels.append(kernel)
+        return kernel
 
     def build_scene_of_triangle_meshes(
         self, vertices: Any, stride: int, meshes: "list[tuple[int, int]]", placed: bytes, *,
@@ -531,16 +541,6 @@ class RecordingComputeKernel:
 class FullGpuStandIn:
     def __init__(self) -> None:
         self.kernels: "list[RecordingKernel]" = []
-        self.compute_kernels: "list[RecordingComputeKernel]" = []
-        #: Whether this GPU traces rays from a dispatch, as many do not.
-        self.traces_rays = False
-
-    def create_compute_kernel(self, **arguments: Any) -> RecordingComputeKernel:
-        if not self.traces_rays and "RayQuery" in arguments["source"]:
-            raise RuntimeError("the kernel needs RayQueryKHR, which this GPU does not have")
-        kernel = RecordingComputeKernel(arguments)
-        self.compute_kernels.append(kernel)
-        return kernel
 
     def create_graphics_kernel(self, **arguments: Any) -> RecordingKernel:
         kernel = RecordingKernel(arguments)
@@ -619,7 +619,7 @@ def a_scene_render(
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
     editor = editor or EditorViewInputs()
-    ctx.gpu_full_access.traces_rays = traces_rays
+    ctx.gpu_limited_access.traces_rays = traces_rays
     each_frame = SceneRender.__wrapped__(
         scene=states,
         width=width or ValueInput(64),
