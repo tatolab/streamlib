@@ -285,7 +285,6 @@ class GpuStandIn:
         self.refusing: "str | None" = None
         # Each batch of draws submitted, as the kernels it drew in order.
         self.batches: "list[list[Any]]" = []
-        # The GPU times of the latest batch, which the next batch's reply carries.
         # Each kernel asked for off the frame.
         self.requested: "list[RequestedKernelStandIn]" = []
         # Each frame program, by its name, as a node keeps one per name.

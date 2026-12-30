@@ -235,7 +235,7 @@ def test_face_points_arriving_each_tick_are_imported_asking_the_engine_nothing(
     later_frames = a_recording_of_frames(
         local_api, project_id, SETTLING_FRAMES + LATER_FRAMES_ASKING_NOTHING_ELSE
     )
-    declared = from_the_first.values_of_each_frame(DECLARATIONS)
+    declarations = later_frames.values_of_each_frame(DECLARATIONS)[-1]
     counts = [
         *from_the_first.values_of_each_frame(REQUEST_BYTES),
         *later_frames.values_of_each_frame(REQUEST_BYTES),
@@ -250,7 +250,9 @@ def test_face_points_arriving_each_tick_are_imported_asking_the_engine_nothing(
     assert requests_past_those_for_new_pool_slots(later) == [], (
         f"a later frame asked the engine something over the node's socket as face points arrived: {later}"
     )
-    assert declared[0] == 1, "the recording began while Scene Render ran the first program it declared"
+    assert declarations <= 1 + KERNELS_BUILT_OFF_THE_FRAME, (
+        f"the program was declared {declarations} times over the whole run"
+    )
     assert len(requests_past_those_for_new_pool_slots(counts[1:])) <= KERNELS_BUILT_OFF_THE_FRAME, (
         "past the first frame, the program is declared again at most once for each kernel built off "
         f"the frame, as it is taken up, and never as points first arrive: {counts}"

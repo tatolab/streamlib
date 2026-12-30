@@ -43,7 +43,8 @@ class SceneRenderFramesRecorded:
             "select group_concat(value, ' ') from (select counter.value from counter "
             f"join track on counter.track_id = track.id where track.name = '{name}' order by counter.ts)"
         )
-        return [int(float(value)) for value in (reported or "").split()]
+        assert reported, f"the recording holds no frame that reported `{name}`"
+        return [int(float(value)) for value in reported.split()]
 
     def _ask(self, sql: str) -> "list[list[Any]]":
         return self._local_api.call_tool("query_recording", {**self._recording, "sql": sql})["rows"]
@@ -56,7 +57,7 @@ def a_recording_of_frames(local_api: LocalApiClient, project_id: str, at_least: 
         frames = SceneRenderFramesRecorded(local_api, project_id)
         time.sleep(seconds)
         frames.stop()
-        held.append(len(frames.values_of_each_frame(DECLARATIONS)))
+        held.append(len(frames.values_of_each_frame(REQUEST_BYTES)))
         if held[-1] >= at_least:
             return frames
     raise AssertionError(f"Scene Render drew {held} frames in {SECONDS_RECORDED} seconds, not {at_least}")
