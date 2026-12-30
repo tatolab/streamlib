@@ -325,6 +325,7 @@ fn a_binding_past_the_levels_of_an_imported_texture_is_refused() {
             group_count: [1, 1, 1],
             push_constants: Vec::new(),
             uniform_buffers: Vec::new(),
+            acceleration_structures: Vec::new(),
         }),
         vec![sampled],
     );
@@ -396,6 +397,7 @@ fn a_compute_pass_of_a_graphics_kernel_is_refused_naming_the_pass() {
                 group_count: [1, 1, 1],
                 push_constants: Vec::new(),
                 uniform_buffers: Vec::new(),
+                acceleration_structures: Vec::new(),
             }),
             Vec::new(),
         ))
@@ -460,6 +462,7 @@ fn a_dispatch_sampling_one_texture_while_it_writes_it_under_another_resource_is_
                 group_count: [1, 1, 1],
                 push_constants: Vec::new(),
                 uniform_buffers: Vec::new(),
+                acceleration_structures: Vec::new(),
             }),
             vec![
                 ResourceAccess::of(

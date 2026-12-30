@@ -40,6 +40,9 @@ pub(super) fn compute_binding_kind_from_wire(
 ) -> crate::core::rhi::ComputeBindingKind {
     use crate::core::rhi::ComputeBindingKind;
     match kind {
+        EscalateComputeBindingKind::AccelerationStructure => {
+            ComputeBindingKind::AccelerationStructure
+        }
         EscalateComputeBindingKind::SampledImage => ComputeBindingKind::SampledImage,
         EscalateComputeBindingKind::SampledTexture => ComputeBindingKind::SampledTexture,
         EscalateComputeBindingKind::StorageBuffer => ComputeBindingKind::StorageBuffer,
@@ -54,6 +57,9 @@ pub(super) fn compute_binding_kind_to_wire(
 ) -> EscalateComputeBindingKind {
     use crate::core::rhi::ComputeBindingKind;
     match kind {
+        ComputeBindingKind::AccelerationStructure => {
+            EscalateComputeBindingKind::AccelerationStructure
+        }
         ComputeBindingKind::SampledImage => EscalateComputeBindingKind::SampledImage,
         ComputeBindingKind::SampledTexture => EscalateComputeBindingKind::SampledTexture,
         ComputeBindingKind::StorageBuffer => EscalateComputeBindingKind::StorageBuffer,
@@ -297,6 +303,9 @@ pub(super) fn plan_supplied_compute_bindings<Name: AsRef<str>, Target>(
             ComputeBindingKind::StorageImage => SurfaceBoundKernelBindingKind::StorageImage,
             ComputeBindingKind::SampledTexture => SurfaceBoundKernelBindingKind::SampledTexture,
             ComputeBindingKind::StorageBuffer => SurfaceBoundKernelBindingKind::StorageBuffer,
+            ComputeBindingKind::AccelerationStructure => {
+                SurfaceBoundKernelBindingKind::AccelerationStructure
+            }
             ComputeBindingKind::SampledImage | ComputeBindingKind::UniformBuffer => {
                 return Err(Error::GpuError(format!(
                     "binding `{name}` is {}, which a dispatch cannot bind by surface id",
@@ -536,6 +545,7 @@ pub(in super::super) fn declare_one_dispatch_for_a_tick<'list>(
     )?;
 
     let mut accesses = Vec::with_capacity(planned.len());
+    let mut acceleration_structures = Vec::new();
     for ((plan, target_id), surface_bound_resource) in planned.iter().zip(resolved_resources) {
         let (resource, usage, subresources) = match surface_bound_resource {
             SurfaceBoundKernelBindingResource::SampledTexture(registration) => {
@@ -574,6 +584,12 @@ pub(in super::super) fn declare_one_dispatch_for_a_tick<'list>(
                 },
                 SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER,
             ),
+            SurfaceBoundKernelBindingResource::AccelerationStructure(top_level) => {
+                acceleration_structures.push(
+                    bound.trace_through_the_acceleration_structure(plan.binding_slot, top_level),
+                );
+                continue;
+            }
         };
         accesses.push(
             ResourceAccess::of(resource, usage, PassStages::COMPUTE_SHADER)
@@ -594,6 +610,7 @@ pub(in super::super) fn declare_one_dispatch_for_a_tick<'list>(
                 .and_then(|values| values.push_constants)
                 .map_or_else(|| resolved.push_constants.clone(), <[u8]>::to_vec),
             uniform_buffers: Vec::new(),
+            acceleration_structures,
         }),
         accesses,
     })

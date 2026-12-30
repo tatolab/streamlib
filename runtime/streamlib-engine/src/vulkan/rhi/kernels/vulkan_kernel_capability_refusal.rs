@@ -74,6 +74,8 @@ pub(crate) struct VulkanShaderCapabilitySupport {
     pub(crate) subgroup_operation_stages: vk::ShaderStageFlags,
     pub(crate) subgroup_operations: vk::SubgroupFeatureFlags,
     pub(crate) number_widths: ShaderNumberWidthSupport,
+    /// Whether a shader of any stage may trace rays inline (`RayQueryKHR`).
+    pub(crate) ray_queries: bool,
 }
 
 impl VulkanShaderCapabilitySupport {
@@ -94,6 +96,13 @@ impl VulkanShaderCapabilitySupport {
                 "{kernel_kind_label}: its {stage:?} stage uses {}, which the {} driver does not \
                  serve on this device",
                 unserved_numbers.join(" and "),
+                self.driver_name
+            )));
+        }
+        if !self.ray_queries && a_spirv_module_declares(shader_module, Capability::RayQueryKHR) {
+            return Err(Error::GpuError(format!(
+                "{kernel_kind_label}: its {stage:?} stage traces rays inline (RayQueryKHR), which \
+                 the {} driver does not serve on this device",
                 self.driver_name
             )));
         }
@@ -134,6 +143,7 @@ impl VulkanShaderCapabilitySupport {
                 int64: true,
                 int8: true,
             },
+            ray_queries: true,
         }
     }
 }
@@ -542,6 +552,7 @@ mod tests {
             subgroup_operation_stages,
             subgroup_operations,
             number_widths: SERVING_ONLY_16_BIT_INTEGERS,
+            ray_queries: false,
         }
     }
 

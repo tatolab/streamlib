@@ -13,7 +13,7 @@ from ._gpu_surface_protocols import GpuSurfaceHandle
 from ._runtime_lend import runtime_backed_protocol
 
 if TYPE_CHECKING:
-    from ._gpu_protocols import ComputeKernel, GeometryBuffer, GraphicsKernel
+    from ._gpu_protocols import AccelerationStructureHandle, ComputeKernel, GeometryBuffer, GraphicsKernel
     from .node_output_texture_ring import NodeOutputTextureRing
 
 
@@ -252,7 +252,7 @@ class PassList(Protocol):
     def dispatch(
         self,
         kernel: ComputeKernel,
-        bindings: dict[str, GpuSurfaceHandle | PassListTexture | str],
+        bindings: dict[str, GpuSurfaceHandle | AccelerationStructureHandle | PassListTexture | str],
         group_count: tuple[int, int, int],
         push_constants: bytes | None = None,
         name: str | None = None,

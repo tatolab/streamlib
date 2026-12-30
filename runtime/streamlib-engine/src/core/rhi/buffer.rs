@@ -37,6 +37,8 @@ impl BufferUsages {
     pub const VERTEX: Self = Self(1 << 4);
     /// Can be bound as an index buffer.
     pub const INDEX: Self = Self(1 << 5);
+    /// Can be read by an acceleration-structure build.
+    pub const ACCELERATION_STRUCTURE_INPUT: Self = Self(1 << 6);
 
     /// Whether every usage in `other` is in `self`.
     pub fn contains(&self, other: Self) -> bool {
@@ -61,6 +63,10 @@ impl std::fmt::Display for BufferUsages {
             (Self::UNIFORM, "uniform"),
             (Self::VERTEX, "vertex"),
             (Self::INDEX, "index"),
+            (
+                Self::ACCELERATION_STRUCTURE_INPUT,
+                "acceleration_structure_input",
+            ),
         ]
         .into_iter()
         .filter(|(usage, _)| self.contains(*usage))
@@ -193,11 +199,17 @@ impl Buffer {
         !self.is_bound_as_geometry() && self.may_cross_a_process()
     }
 
-    /// Whether this buffer was made to be bound as vertices, indices or both:
-    /// a geometry buffer.
+    /// Whether this buffer was made to be bound as vertices or indices, or read
+    /// by an acceleration-structure build: a geometry buffer.
     pub(crate) fn is_bound_as_geometry(&self) -> bool {
         let usages = self.usages();
-        usages.contains(BufferUsages::VERTEX) || usages.contains(BufferUsages::INDEX)
+        [
+            BufferUsages::VERTEX,
+            BufferUsages::INDEX,
+            BufferUsages::ACCELERATION_STRUCTURE_INPUT,
+        ]
+        .into_iter()
+        .any(|usage| usages.contains(usage))
     }
 
     /// This buffer as a weak reference, which keeps none of its memory alive

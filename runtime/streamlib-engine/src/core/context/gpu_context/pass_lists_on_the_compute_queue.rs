@@ -122,10 +122,13 @@ fn timing_each_pass_timed_on_its_own(
 }
 
 /// Whether the compute queue can run `passes`: dispatches and copies alone,
-/// over images and tensors both queues share, whose uses are noted on them.
+/// over images and tensors both queues share, whose uses are noted on them. An
+/// acceleration structure belongs to the graphics queue, which built it, so a
+/// dispatch tracing rays through one runs there.
 fn runs_on_the_compute_queue(passes: &[LoweredPassNamed]) -> bool {
     passes.iter().all(|named| {
         matches!(named.pass, LoweredPass::Compute(_) | LoweredPass::Copy(_))
+            && !named.pass.traces_rays()
             && named.accesses.iter().all(|access| match access.resource() {
                 BoundResource::Texture(registration) => registration
                     .texture()

@@ -53,6 +53,11 @@ impl HostVulkanBuffer {
                 "{CONSTRUCTOR_LABEL}: byte_size must be > 0"
             )));
         }
+        if usages.contains(BufferUsages::ACCELERATION_STRUCTURE_INPUT) {
+            vulkan_device.refuse_without_the_ray_tracing_tier(
+                "a buffer an acceleration-structure build reads",
+            )?;
+        }
         let usage = vk_buffer_usage_flags_of(usages);
         let buffer_info = vk::BufferCreateInfo::builder()
             .size(byte_size as vk::DeviceSize)

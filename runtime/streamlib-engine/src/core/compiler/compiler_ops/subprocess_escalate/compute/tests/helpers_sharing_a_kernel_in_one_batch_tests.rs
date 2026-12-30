@@ -100,6 +100,7 @@ fn two_helpers_dispatching_one_kernel_through_every_set_of_their_own_share_one_b
                         group_count: [1, 1, 1],
                         push_constants: u32::from(shade).to_le_bytes().to_vec(),
                         uniform_buffers: Vec::new(),
+                        acceleration_structures: Vec::new(),
                     }),
                     accesses: vec![
                         ResourceAccess::of(

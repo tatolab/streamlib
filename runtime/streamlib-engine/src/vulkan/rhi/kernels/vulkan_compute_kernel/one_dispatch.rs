@@ -6,7 +6,7 @@
 
 use crate::core::Result;
 use crate::core::rhi::Texture;
-use crate::vulkan::rhi::{SampledImageReadLayout, VulkanBufferLike};
+use crate::vulkan::rhi::{SampledImageReadLayout, VulkanAccelerationStructure, VulkanBufferLike};
 use vulkanalia::vk;
 
 use super::{PendingState, VulkanComputeKernel, VulkanComputeKernelInner};
@@ -92,6 +92,17 @@ impl<'kernel> ComputeKernelDispatch<'kernel> {
     pub fn set_storage_image_view(&mut self, binding: u32, view: vk::ImageView) -> Result<()> {
         self.inner()
             .stage_storage_image_view(&mut self.staged, binding, view)
+    }
+
+    /// Bind a top-level acceleration structure for the shader to trace rays
+    /// through. The caller keeps it alive until the dispatch has completed.
+    pub fn set_acceleration_structure(
+        &mut self,
+        binding: u32,
+        top_level: &VulkanAccelerationStructure,
+    ) -> Result<()> {
+        self.inner()
+            .stage_acceleration_structure(&mut self.staged, binding, top_level)
     }
 
     pub fn set_push_constants(&mut self, bytes: &[u8]) -> Result<()> {
