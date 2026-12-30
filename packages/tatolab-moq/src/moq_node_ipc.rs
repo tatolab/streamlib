@@ -150,6 +150,8 @@ pub enum MoqReceivedContentSampleKind {
     CatalogEntry = 1,
     /// Consecutive groups the gateway gave up, counted in the header.
     GroupsGivenUp = 2,
+    /// The group being read ended before its last object.
+    TheGroupBeingReadEndedEarly = 3,
 }
 
 /// The header of a sample a gateway writes to a receive node's content service.
@@ -161,6 +163,8 @@ pub struct MoqTrackContentReceivedFromTheGatewayHeader {
     pub sequence_number: u64,
     /// Groups given up, on a [`MoqReceivedContentSampleKind::GroupsGivenUp`] sample.
     pub groups_given_up: u64,
+    /// Groups the read has opened or given up so far, those this sample tells of included.
+    pub groups_opened_or_given_up_so_far: u64,
     /// The object's own timestamp in nanoseconds; zero when it carries none.
     pub object_timestamp_ns: u64,
     /// A [`MoqReceivedContentSampleKind`].
@@ -622,7 +626,7 @@ mod layout_regression_tests {
 
     #[test]
     fn the_header_a_gateway_writes_lays_out_as_its_readers_read_it() {
-        assert_eq!(size_of::<MoqTrackContentReceivedFromTheGatewayHeader>(), 32);
+        assert_eq!(size_of::<MoqTrackContentReceivedFromTheGatewayHeader>(), 40);
         assert_eq!(align_of::<MoqTrackContentReceivedFromTheGatewayHeader>(), 8);
         assert_eq!(
             offset_of!(MoqTrackContentReceivedFromTheGatewayHeader, sequence_number),
@@ -635,17 +639,24 @@ mod layout_regression_tests {
         assert_eq!(
             offset_of!(
                 MoqTrackContentReceivedFromTheGatewayHeader,
-                object_timestamp_ns
+                groups_opened_or_given_up_so_far
             ),
             16
         );
         assert_eq!(
-            offset_of!(MoqTrackContentReceivedFromTheGatewayHeader, kind),
+            offset_of!(
+                MoqTrackContentReceivedFromTheGatewayHeader,
+                object_timestamp_ns
+            ),
             24
         );
         assert_eq!(
+            offset_of!(MoqTrackContentReceivedFromTheGatewayHeader, kind),
+            32
+        );
+        assert_eq!(
             offset_of!(MoqTrackContentReceivedFromTheGatewayHeader, starts_group),
-            28
+            36
         );
     }
 

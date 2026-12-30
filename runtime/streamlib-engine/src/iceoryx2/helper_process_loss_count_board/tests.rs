@@ -204,6 +204,12 @@ fn the_parent_reads_each_entry_only_for_the_wiring_it_assigned() {
         .unwrap();
     first_channels_mirror.mirror_refused_bags(3);
     first_channels_mirror.mirror_written_bags(90);
+    first_channels_mirror.mirror_given_up_groups(5);
+    let given_up_groups = || counts.loss_count_snapshot().given_up_groups_by_output_port;
+    assert_eq!(
+        given_up_groups(),
+        BTreeMap::from([("video".to_string(), 5)])
+    );
     assert_eq!(
         refused_bags_of_video(),
         BTreeMap::from([("video".to_string(), 3)])
@@ -224,6 +230,11 @@ fn the_parent_reads_each_entry_only_for_the_wiring_it_assigned() {
         written_bags_of_video(),
         BTreeMap::from([("video".to_string(), 0)]),
         "the earlier channel's written total is not the reopened channel's"
+    );
+    assert_eq!(
+        given_up_groups(),
+        BTreeMap::new(),
+        "nor are the groups given up on it"
     );
     writer
         .claim_output_port_entry("video", second_channel)
@@ -311,10 +322,12 @@ fn a_restarted_helpers_board_keeps_each_wirings_counts_cumulative() {
         .claim_inbound_link_slot(inbound)
         .unwrap()
         .mirror_dropped_bags(6);
-    dead_helpers_writer
+    let dead_helpers_mirror = dead_helpers_writer
         .claim_output_port_entry("video", video_channel)
-        .unwrap()
-        .mirror_written_bags(100);
+        .unwrap();
+    dead_helpers_mirror.mirror_written_bags(100);
+    dead_helpers_mirror.mirror_given_up_groups(4);
+    drop(dead_helpers_mirror);
     drop(dead_helpers_writer);
     drop(dead_helper_node);
 
@@ -326,10 +339,11 @@ fn a_restarted_helpers_board_keeps_each_wirings_counts_cumulative() {
         .claim_inbound_link_slot(inbound)
         .unwrap()
         .mirror_dropped_bags(2);
-    new_helpers_writer
+    let new_helpers_mirror = new_helpers_writer
         .claim_output_port_entry("video", video_channel)
-        .unwrap()
-        .mirror_written_bags(5);
+        .unwrap();
+    new_helpers_mirror.mirror_written_bags(5);
+    new_helpers_mirror.mirror_given_up_groups(2);
 
     let snapshot = counts.loss_count_snapshot();
     assert_eq!(
@@ -339,6 +353,10 @@ fn a_restarted_helpers_board_keeps_each_wirings_counts_cumulative() {
     assert_eq!(
         snapshot.written_bags_by_output_port,
         BTreeMap::from([("video".to_string(), 105)])
+    );
+    assert_eq!(
+        snapshot.given_up_groups_by_output_port,
+        BTreeMap::from([("video".to_string(), 6)])
     );
 
     counts.assign_inbound_link_slot("L-in", false).unwrap();
