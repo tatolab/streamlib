@@ -1,6 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use streamlib_runtime_client_contract::runtime_log_event::LogLevel;
+
 use super::*;
 use crate::core::performance_recording::finished_events_awaiting_their_file::FinishedEventOfARecording;
 use crate::core::performance_recording::moments_of_a_recording::WhatHappenedAtAMoment;
@@ -42,7 +44,7 @@ fn the_lines_of_a_stretch_are_answered_in_order_with_their_level_and_node() {
         .map(|line| {
             (
                 line.written_after_ns,
-                &*line.level,
+                line.level,
                 &*line.words,
                 line.node.as_deref(),
             )
@@ -51,8 +53,13 @@ fn the_lines_of_a_stretch_are_answered_in_order_with_their_level_and_node() {
     assert_eq!(
         lines,
         [
-            (20, "error", "no camera", None),
-            (50, "warn", "late by 3 ms", Some("stage/node 0")),
+            (20, Some(LogLevel::Error), "no camera", None),
+            (
+                50,
+                Some(LogLevel::Warn),
+                "late by 3 ms",
+                Some("stage/node 0")
+            ),
         ]
     );
     assert!(!answer.more);

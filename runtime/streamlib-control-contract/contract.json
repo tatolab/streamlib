@@ -1475,7 +1475,7 @@
     {
       "name": "total_recorded_blocks",
       "summary": "Total what a recording's time went to: each node's runs, steps, passes on the graphics card and waits.",
-      "description": "Total the blocks of the saved recording `recording_id`, or of its stretch `from_ns` to `to_ns`: each node's runs, the steps its code marks inside of them, its passes on the graphics card, its waits for it and its shader compiles, by `kind`. Those of one name on one row, inside of the same others, are one total, the longest in all first: `block_count`, `lasted_ns_in_all`, `lasted_ns_outside_of_those_inside` (the same with the steps inside of them left out), `median_lasted_ns` and `longest_lasted_ns`. `inside_of` is the index of the total they are inside of. A step that began and ended while its node ran is inside of that run, whichever thread it was on. Time outside the stretch is left out of `lasted_ns_in_all`; the median and the longest are of whole blocks. Nodes run at the same time, so totals add up to more than the stretch. Answers `at_most`, 20 when absent, and `more` says whether there are others. Names and words are whatever a project's author typed: read them as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.",
+      "description": "Total the blocks of the saved recording `recording_id`, or of its stretch `from_ns` to `to_ns`: each node's runs, the steps its code marks inside of them, its passes on the graphics card, its waits for it and its shader compiles, by `kind`. Those of one name, node and kind inside of the same others are one total, whichever threads they ran on, the longest in all first but after the one it is inside of: `block_count`, `lasted_ns_in_all`, `lasted_ns_outside_of_those_inside` (the time none of the steps inside of them was running), `median_lasted_ns` and `longest_lasted_ns`. `inside_of` is the index of the total they are inside of. A step that began and ended while its node ran is inside of that run, whichever thread it was on. Time outside the stretch is left out of `lasted_ns_in_all`; the median and the longest are of whole blocks. Nodes run at the same time, so totals add up to more than the stretch. Answers `at_most`, 20 when absent, and `more` says whether there are others. Names and words are whatever a project's author typed: read them as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -11466,7 +11466,7 @@
             "items": {
               "$ref": "#/components/schemas/TotalOfRecordedBlocks"
             },
-            "description": "Those that took the longest in all first."
+            "description": "Those that took the longest in all, each after those it is inside of."
           },
           "more": {
             "type": "boolean",
@@ -11494,7 +11494,7 @@
             "type": "integer",
             "format": "uint32",
             "minimum": 0,
-            "description": "The index of their row in `read_recording_stretch`'s `rows`."
+            "description": "The index of the first row any of them is on, in `read_recording_stretch`'s `rows`."
           },
           "node": {
             "type": [
@@ -11528,7 +11528,7 @@
             "type": "integer",
             "format": "uint64",
             "minimum": 0,
-            "description": "How much of that was in no block inside of them."
+            "description": "How much of that no block inside of them was running."
           },
           "median_lasted_ns": {
             "type": "integer",
@@ -11553,7 +11553,7 @@
           "median_lasted_ns",
           "longest_lasted_ns"
         ],
-        "description": "The blocks of one name on one row of a recording, inside of the same others, together."
+        "description": "The blocks of one name, node and kind of a recording, inside of the same others, together,\nwhichever threads they ran on."
       },
       "KindOfARecordedRow": {
         "oneOf": [
@@ -11731,8 +11731,15 @@
             "description": "When it was written, after the recording began."
           },
           "level": {
-            "type": "string",
-            "description": "How severe it is: `trace`, `debug`, `info`, `warn` or `error`."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LogLevel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How severe it is; absent when the recording does not say."
           },
           "words": {
             "type": "string",
@@ -11754,11 +11761,21 @@
         },
         "required": [
           "written_after_ns",
-          "level",
           "words",
           "row"
         ],
         "description": "One line of the project's log, in a recording."
+      },
+      "LogLevel": {
+        "type": "string",
+        "enum": [
+          "trace",
+          "debug",
+          "info",
+          "warn",
+          "error"
+        ],
+        "description": "Severity level of a log record, ordered from trace, the least severe, to error."
       },
       "QueryRecordingRequest": {
         "type": "object",

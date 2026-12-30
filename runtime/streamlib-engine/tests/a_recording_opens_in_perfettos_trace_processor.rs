@@ -20,7 +20,8 @@ use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_direc
 use streamlib_engine::core::{Result, RuntimeContextLimitedAccess};
 use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    KindOfARecordedRow, StopRecordingToolResult, WhatARecordedTickCountsOnTheWire,
+    KindOfARecordedRow, StopRecordingToolResult, TotalOfRecordedBlocks,
+    WhatARecordedTickCountsOnTheWire,
 };
 
 /// Names the `trace_processor_shell` the recording is read with.
@@ -363,6 +364,30 @@ fn the_runtime_answers_questions_of_the_recording(
             "both answers total the same runs of {node}"
         );
     }
+
+    let a_step = recordings.query(
+        recording,
+        "SELECT count(*), sum(dur), max(dur) FROM slice WHERE name = 'rest';",
+        None,
+    )?;
+    let rest = by_step
+        .totals
+        .iter()
+        .find(|total| total.name == "rest")
+        .expect("a step of a run is totaled");
+    assert_eq!(
+        serde_json::to_value(&a_step.rows).unwrap(),
+        serde_json::json!([[
+            rest.block_count,
+            rest.lasted_ns_in_all,
+            rest.longest_lasted_ns
+        ]])
+    );
+    let around = |total: &TotalOfRecordedBlocks| {
+        &by_step.totals[total.inside_of.expect("it is inside of another") as usize]
+    };
+    assert_eq!(around(rest).name, "sink a tick");
+    assert_eq!(around(around(rest)).name, "sink");
 
     let answered = recordings.query(
         recording,

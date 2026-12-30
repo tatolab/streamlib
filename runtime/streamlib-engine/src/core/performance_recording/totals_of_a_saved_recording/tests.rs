@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::core::performance_recording::blocks_and_values_of_a_node::HowABlockEnded;
+use crate::core::performance_recording::blocks_and_values_of_a_node::{
+    BlockOrValue, HowABlockEnded,
+};
 use crate::core::performance_recording::finished_engine_work::EngineWork;
+use crate::core::performance_recording::finished_events_awaiting_their_file::FinishedEventOfARecording;
 use crate::core::performance_recording::recording_read_into_memory::tests::{
     a_block_or_value, a_recording_of, a_run, beat, engine_work, lasting, messages_lost, passes_of,
 };
@@ -105,4 +108,121 @@ fn the_ones_that_took_the_longest_are_answered_with_those_around_them() {
     assert_eq!(names, ["stage/node 0", "load", "sort"]);
     assert!(answer.more);
     assert_eq!(answer.totals[2].inside_of, Some(0));
+}
+
+fn on_a_lane(lane: u32, name: &str, from_ns: u64, elapsed_ns: u64) -> FinishedEventOfARecording {
+    let block = BlockOrValue::Block {
+        elapsed_ns,
+        thread_processor_time_ns: None,
+        ended: HowABlockEnded::Finished,
+        lane,
+    };
+    a_block_or_value(name, beat(3), from_ns, block)
+}
+
+#[test]
+fn steps_that_ran_at_the_same_time_take_what_they_share_from_their_run_once() {
+    let recording = a_recording_of(
+        &[
+            a_run(0, beat(3), 0, 10_000),
+            a_run(0, beat(4), 20_000, 25_000),
+            on_a_lane(0, "decode", 0, 6_000),
+            on_a_lane(1, "decode", 3_000, 6_000),
+        ],
+        100_000,
+    );
+    let totals = totals(&recording, 0, 100_000);
+    let runs = named(&totals, "stage/node 0");
+    assert_eq!(runs.lasted_ns_in_all, 15_000);
+    assert_eq!(runs.lasted_ns_outside_of_those_inside, 6_000);
+    let decode = named(&totals, "decode");
+    assert_eq!((decode.block_count, decode.lasted_ns_in_all), (2, 12_000));
+    assert_eq!(totals.len(), 2, "one step on two threads is one total");
+}
+
+#[test]
+fn steps_that_take_longer_in_all_than_their_run_are_answered_after_it() {
+    let recording = a_recording_of(
+        &[
+            a_run(0, beat(3), 0, 10_000),
+            on_a_lane(0, "decode", 0, 9_000),
+            on_a_lane(1, "decode", 0, 9_000),
+        ],
+        100_000,
+    );
+    let totals = totals(&recording, 0, 100_000);
+    let names: Vec<_> = totals.iter().map(|total| &*total.name).collect();
+    assert_eq!(names, ["stage/node 0", "decode"]);
+    assert_eq!(totals[1].inside_of, Some(0));
+    assert_eq!(totals[0].lasted_ns_outside_of_those_inside, 1_000);
+}
+
+#[test]
+fn a_step_inside_another_of_its_name_is_a_total_of_its_own() {
+    let recording = a_recording_of(
+        &[
+            a_run(0, beat(3), 0, 10_000),
+            on_a_lane(0, "blur", 1_000, 5_000),
+            on_a_lane(0, "blur", 2_000, 1_000),
+        ],
+        100_000,
+    );
+    let totals = totals(&recording, 0, 100_000);
+    let of_each: Vec<_> = totals
+        .iter()
+        .map(|total| (total.lasted_ns_outside_of_those_inside, total.inside_of))
+        .collect();
+    assert_eq!(of_each, [(5_000, None), (4_000, Some(0)), (1_000, Some(1))]);
+}
+
+#[test]
+fn only_a_step_that_ends_with_its_run_is_inside_of_it() {
+    let recording = a_recording_of(
+        &[
+            a_run(0, beat(3), 0, 10_000),
+            on_a_lane(0, "rounded up", 9_000, 1_500),
+            on_a_lane(1, "outlasts", 9_000, 3_000),
+        ],
+        100_000,
+    );
+    let totals = totals(&recording, 0, 100_000);
+    assert_eq!(named(&totals, "rounded up").inside_of, Some(0));
+    assert_eq!(named(&totals, "outlasts").inside_of, None);
+    let runs = named(&totals, "stage/node 0");
+    assert_eq!(runs.lasted_ns_outside_of_those_inside, 9_000);
+}
+
+#[test]
+fn a_step_of_no_length_is_on_a_stretch_when_its_run_is() {
+    let recording = a_recording_of(
+        &[
+            a_run(0, beat(3), 0, 10_000),
+            on_a_lane(0, "begins", 0, 0),
+            on_a_lane(0, "ends", 10_000, 0),
+        ],
+        100_000,
+    );
+    let names_on = |from_ns, to_ns| {
+        let mut names: Vec<_> = totals(&recording, from_ns, to_ns)
+            .into_iter()
+            .map(|total| (total.name, total.inside_of))
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names_on(10_000, 20_000), []);
+    assert_eq!(
+        names_on(5_000, 20_000),
+        [
+            ("ends".to_owned(), Some(0)),
+            ("stage/node 0".to_owned(), None)
+        ]
+    );
+    assert_eq!(
+        names_on(0, 5_000),
+        [
+            ("begins".to_owned(), Some(0)),
+            ("stage/node 0".to_owned(), None)
+        ]
+    );
 }

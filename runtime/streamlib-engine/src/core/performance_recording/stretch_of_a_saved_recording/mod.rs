@@ -118,12 +118,32 @@ impl PartOfARecording {
         Ok(Self { from_ns, to_ns })
     }
 
+    /// The part `block` ran on.
+    pub(super) fn during(block: &BlockInMemory) -> Self {
+        Self {
+            from_ns: block.began_after_ns,
+            to_ns: block.ended_after_ns(),
+        }
+    }
+
+    /// From when to when `block` was on it, which end together when it was not.
+    pub(super) fn what_it_holds_of(self, block: &BlockInMemory) -> (u64, u64) {
+        let from_ns = block.began_after_ns.max(self.from_ns);
+        (from_ns, block.ended_after_ns().min(self.to_ns).max(from_ns))
+    }
+
     /// How long `block` was on it.
     pub(super) fn how_much_it_holds_of(self, block: &BlockInMemory) -> u64 {
-        block
-            .ended_after_ns()
-            .min(self.to_ns)
-            .saturating_sub(block.began_after_ns.max(self.from_ns))
+        let (from_ns, to_ns) = self.what_it_holds_of(block);
+        to_ns - from_ns
+    }
+
+    /// Those of `blocks`, all of one depth of a row, that are on it or touch it.
+    pub(super) fn those_around_it(self, blocks: &[BlockInMemory]) -> &[BlockInMemory] {
+        let began_in_time =
+            &blocks[..blocks.partition_point(|block| block.began_after_ns <= self.to_ns)];
+        &began_in_time
+            [began_in_time.partition_point(|block| block.ended_after_ns() < self.from_ns)..]
     }
 
     /// Whether `block` was on it for a time, or, taking none, at a moment of it.

@@ -15,7 +15,7 @@ use super::pictures_of_a_saved_recording::{TickOfAnEpoch, when_a_tick_began};
 use super::recording_read_into_memory::{
     BlockInMemory, RecordingInMemory, RowInMemory, WHAT_TICKS_COUNT,
 };
-use super::stretch_of_a_saved_recording::{AppendsOneFactOfEach, MOST_ANSWERED};
+use super::stretch_of_a_saved_recording::{AppendsOneFactOfEach, MOST_ANSWERED, PartOfARecording};
 use crate::core::{Error, Result};
 
 /// Which block of a recording is asked for: the longest that began within a time.
@@ -200,12 +200,8 @@ fn what_ran_of_a_row_during(
     recording: &RecordingInMemory,
 ) -> Option<RanAtTheSameTime> {
     let outermost = on_row.blocks_by_depth.first()?;
-    let overlap_with = |other: &BlockInMemory| {
-        other
-            .ended_after_ns()
-            .min(block.ended_after_ns())
-            .saturating_sub(other.began_after_ns.max(block.began_after_ns))
-    };
+    let its_time = PartOfARecording::during(block);
+    let overlap_with = |other: &BlockInMemory| its_time.how_much_it_holds_of(other);
     let first = outermost.partition_point(|other| other.ended_after_ns() <= block.began_after_ns);
     let during = || {
         outermost[first..]

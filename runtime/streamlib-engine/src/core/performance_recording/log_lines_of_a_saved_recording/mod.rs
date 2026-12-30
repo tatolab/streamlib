@@ -6,7 +6,6 @@
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     KindOfARecordedRow, ListRecordedLogLinesToolResult, RecordedLogLine,
 };
-use streamlib_runtime_client_contract::runtime_log_event::LogLevel;
 
 use super::SavedPerformanceRecordings;
 use super::questions_of_a_saved_recording::how_many_rows_to_answer;
@@ -55,7 +54,7 @@ fn log_lines_in(
         .into_iter()
         .map(|(row, line)| RecordedLogLine {
             written_after_ns: line.began_after_ns,
-            level: line.level.unwrap_or(LogLevel::Info).as_str().to_owned(),
+            level: line.level,
             words: recording.names[line.name as usize].clone(),
             node: recording.name_of_the_node_of(row),
             row,
