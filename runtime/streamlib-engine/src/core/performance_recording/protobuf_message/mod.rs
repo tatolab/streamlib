@@ -16,6 +16,11 @@ const WIRE_TYPE_LENGTH_DELIMITED: u64 = 2;
 /// A field's value is 4 bytes.
 const WIRE_TYPE_32_BITS: u64 = 5;
 
+/// What stands before the length of a field of number `field` whose value is that many bytes.
+pub(super) const fn tag_of_a_length_delimited_field(field: u64) -> u64 {
+    field << 3 | WIRE_TYPE_LENGTH_DELIMITED
+}
+
 impl ProtobufMessage {
     pub(super) fn new() -> Self {
         Self::default()
@@ -59,7 +64,7 @@ impl ProtobufMessage {
     }
 
     fn with_bytes(mut self, field: u64, bytes: &[u8]) -> Self {
-        self.append_varint(field << 3 | WIRE_TYPE_LENGTH_DELIMITED);
+        self.append_varint(tag_of_a_length_delimited_field(field));
         self.append_varint(bytes.len() as u64);
         self.encoded.extend_from_slice(bytes);
         self
@@ -146,15 +151,37 @@ pub(super) fn packed_varints_of(mut encoded: &[u8]) -> Option<Vec<u64>> {
 }
 
 fn take_a_varint(encoded: &mut &[u8]) -> Option<u64> {
+    let Ok(read) =
+        read_a_varint(|| Ok::<_, std::convert::Infallible>(encoded.split_off_first().copied()));
+    match read {
+        VarintRead::Whole(value) => Some(value),
+        VarintRead::CutShort | VarintRead::TooLong => None,
+    }
+}
+
+/// What the bytes a varint is read from hold.
+pub(super) enum VarintRead {
+    Whole(u64),
+    CutShort,
+    /// It goes on past the bytes any number takes.
+    TooLong,
+}
+
+/// The varint `next_byte` hands over a byte at a time, `None` after the last.
+pub(super) fn read_a_varint<Failure>(
+    mut next_byte: impl FnMut() -> Result<Option<u8>, Failure>,
+) -> Result<VarintRead, Failure> {
     let mut value = 0;
     for shift in (0..u64::BITS).step_by(7) {
-        let byte = *encoded.split_off_first()?;
+        let Some(byte) = next_byte()? else {
+            return Ok(VarintRead::CutShort);
+        };
         value |= u64::from(byte & 0x7F) << shift;
         if byte & 0x80 == 0 {
-            return Some(value);
+            return Ok(VarintRead::Whole(value));
         }
     }
-    None
+    Ok(VarintRead::TooLong)
 }
 
 #[cfg(test)]

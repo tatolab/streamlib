@@ -63,7 +63,8 @@ pub struct RowOfARecording {
     /// The index in `rows` of the row it is under, always one before it; absent for the project's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub under: Option<u32>,
-    /// The UUID of the node whose runs it holds; absent for any other row and a node with none.
+    /// The UUID of the node whose runs it holds; absent for any other row, a node with none, and in
+    /// an older recording a node none of whose runs ended in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_id: Option<String>,
 }

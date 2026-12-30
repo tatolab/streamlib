@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    KindOfARecordedRow, MARK_OF_A_BLOCK_THAT_RAISED,
+    KindOfARecordedRow, MARK_OF_A_BLOCK_THAT_RAISED, MARK_OF_A_POINT,
 };
 
 use super::*;
@@ -10,7 +10,7 @@ use crate::core::performance_recording::blocks_and_values_of_a_node::{
     BlockOrValue, HowABlockEnded,
 };
 use crate::core::performance_recording::recording_read_into_memory::tests::{
-    a_block_or_value, a_recording_of, a_run, beat, lasting,
+    a_block_or_value, a_recording_of, a_run, beat, lasting, messages_lost,
 };
 use crate::core::performance_recording::tests::{recordings_saved_in, the_show};
 use crate::core::test_support::a_temporary_directory_at_owner_only_mode;
@@ -45,6 +45,7 @@ struct BlockAnswered<'a> {
     lasted_ns: f64,
     tick: Option<f64>,
     stands_for: u32,
+    messages: u32,
     depth: u16,
     marks: u8,
 }
@@ -60,7 +61,7 @@ fn blocks_answered(stretch: &StretchOfARecording) -> Vec<BlockAnswered<'_>> {
     let row = arrays.next_array(u32::from_le_bytes);
     let name = arrays.next_array(u32::from_le_bytes);
     let stands_for = arrays.next_array(u32::from_le_bytes);
-    let _messages = arrays.next_array(u32::from_le_bytes);
+    let messages = arrays.next_array(u32::from_le_bytes);
     let beat_epoch = arrays.next_array(u32::from_le_bytes);
     let depth = arrays.next_array(u16::from_le_bytes);
     let tick_counts = arrays.next_array(u8::from_le_bytes);
@@ -80,6 +81,7 @@ fn blocks_answered(stretch: &StretchOfARecording) -> Vec<BlockAnswered<'_>> {
                 lasted_ns: lasted[at],
                 tick: is_on_a_tick.then_some(tick[at]),
                 stands_for: stands_for[at],
+                messages: messages[at],
                 depth: depth[at],
                 marks: marks[at],
             }
@@ -142,6 +144,7 @@ fn blocks_thinner_than_a_pixel_are_one_named_for_the_longest() {
         lasted_ns,
         tick: Some(tick),
         stands_for,
+        messages: 0,
         depth: 0,
         marks: 0,
     };
@@ -158,11 +161,37 @@ fn blocks_thinner_than_a_pixel_are_one_named_for_the_longest() {
                 lasted_ns: 20.0,
                 tick: Some(2.0),
                 stands_for: 3,
+                messages: 0,
                 depth: 0,
                 marks: MARK_OF_A_BLOCK_THAT_RAISED,
             },
         ]
     );
+}
+
+#[test]
+fn messages_lost_in_one_pixel_are_counted_together() {
+    let recording = a_recording_of(
+        &[
+            messages_lost(4, 10),
+            messages_lost(3, 20),
+            messages_lost(1, 150),
+        ],
+        1_000,
+    );
+    let drawn = stretch_in(
+        &recording,
+        StretchAskedFor {
+            pixels: Some(10),
+            ..StretchAskedFor::default()
+        },
+    )
+    .unwrap();
+    let counted: Vec<_> = blocks_answered(&drawn)
+        .iter()
+        .map(|block| (block.messages, block.stands_for, block.marks))
+        .collect();
+    assert_eq!(counted, [(7, 2, MARK_OF_A_POINT), (1, 1, MARK_OF_A_POINT)]);
 }
 
 #[test]
@@ -292,10 +321,12 @@ fn a_recording_damaged_from_a_newer_version_or_gone_is_refused_saying_which() {
     let facts_path = saved
         .path
         .with_file_name(format!("{recording}.recording.json"));
-    let mut facts: serde_json::Value =
+    let facts_kept: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&facts_path).unwrap()).unwrap();
+    let mut facts = facts_kept.clone();
     facts["form"] = 2.into();
     facts["runtime_version"] = "99.0.0".into();
+    facts["began_at_unix_ms"] = "said another way".into();
     std::fs::write(&facts_path, facts.to_string()).unwrap();
     let by_an_older_runtime = recordings_saved_in(state_directory.path());
     let newer = stretch_or_refusal(&by_an_older_runtime).unwrap_err();
@@ -303,6 +334,7 @@ fn a_recording_damaged_from_a_newer_version_or_gone_is_refused_saying_which() {
         newer.contains("newer version") && newer.contains("99.0.0"),
         "{newer}"
     );
+    let mut facts = facts_kept;
     facts.as_object_mut().unwrap().remove("form");
     std::fs::write(&facts_path, facts.to_string()).unwrap();
     stretch_or_refusal(&by_an_older_runtime).unwrap();

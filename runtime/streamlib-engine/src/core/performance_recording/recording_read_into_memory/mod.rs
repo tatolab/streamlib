@@ -22,14 +22,18 @@ use super::perfetto_trace_encoding::perfetto_field_numbers::{
 };
 use super::perfetto_trace_encoding::{
     COUNTER, FactName, INSTANT, SLICE_BEGIN, SLICE_END, kind_of_the_track,
+    node_id_in_the_description,
 };
 use super::protobuf_message::{
-    ProtobufFieldValue, protobuf_fields_of, text_without_control_characters_of,
+    ProtobufFieldValue, VarintRead, protobuf_fields_of, read_a_varint,
+    tag_of_a_length_delimited_field, text_without_control_characters_of,
 };
 
-/// The first byte of each packet in a recording's file: its field's number, and that its length
-/// follows.
-const BYTE_BEFORE_EACH_PACKET: u8 = (trace_field::PACKET << 3) as u8 | 2;
+/// The byte before the length of each packet in a recording's file.
+const BYTE_BEFORE_EACH_PACKET: u8 = tag_of_a_length_delimited_field(trace_field::PACKET) as u8;
+
+/// The largest file read. What is held of it takes no more, 48 bytes for each block.
+const MOST_BYTES_READ: u64 = 1_000_000_000;
 
 /// The facts a block keeps, of all its packet states.
 const FACTS_READ: [FactName; 7] = [
@@ -42,7 +46,7 @@ const FACTS_READ: [FactName; 7] = [
     FactName::Node,
 ];
 
-/// What a tick counts, each by the number a client reads it as: its place here, from 1.
+/// What a tick may count.
 const WHAT_TICKS_COUNT: [WhatARecordedTickCountsOnTheWire; 3] = [
     WhatARecordedTickCountsOnTheWire::Beat,
     WhatARecordedTickCountsOnTheWire::Step,
@@ -82,7 +86,7 @@ pub(super) struct BlockInMemory {
     pub(super) beat_epoch: u32,
     /// How many messages were passed over or lost at it.
     pub(super) messages: u32,
-    /// The number of what its tick counts in [`WHAT_TICKS_COUNT`], from 1; 0 for a block on none.
+    /// The number a client reads what its tick counts as; 0 for a block on none.
     pub(super) tick_counts: u8,
     /// The `MARK_OF_A_…` numbers of what holds of it, together.
     pub(super) marks: u8,
@@ -98,6 +102,8 @@ impl BlockInMemory {
 #[derive(Debug)]
 pub(super) enum WhyARecordingDoesNotRead {
     TheFile(std::io::Error),
+    /// It is larger than [`MOST_BYTES_READ`].
+    TooLarge,
     Damaged {
         what_is_wrong: &'static str,
         /// Where in the file the packet that does not read begins.
@@ -124,6 +130,9 @@ pub(super) fn read_a_recording_into_memory(
         .map_err(WhyARecordingDoesNotRead::TheFile)?
         .len();
     let file_bytes = unread_bytes;
+    if file_bytes > MOST_BYTES_READ {
+        return Err(WhyARecordingDoesNotRead::TooLarge);
+    }
     let mut file = BufReader::with_capacity(1 << 20, file);
     let mut reading = RecordingBeingRead::default();
     let mut packet = Vec::new();
@@ -179,16 +188,11 @@ fn read_a_packet(
         Some(BYTE_BEFORE_EACH_PACKET) => {}
         Some(_) => return Ok(PacketRead::NotAPacket),
     }
-    let mut length = 0_u64;
-    for shift in (0..u64::BITS).step_by(7) {
-        let Some(byte) = next_byte()? else {
-            return Ok(PacketRead::CutShort);
-        };
-        length |= u64::from(byte & 0x7F) << shift;
-        if byte & 0x80 == 0 {
-            break;
-        }
-    }
+    let length = match read_a_varint(next_byte)? {
+        VarintRead::Whole(length) => length,
+        VarintRead::CutShort => return Ok(PacketRead::CutShort),
+        VarintRead::TooLong => return Ok(PacketRead::NotAPacket),
+    };
     if length > *unread_bytes {
         return Ok(PacketRead::CutShort);
     }
@@ -303,6 +307,7 @@ impl RecordingBeingRead {
         let mut track = 0;
         let mut name = String::new();
         let mut under = None;
+        let mut node_id = None;
         for field in protobuf_fields_of(descriptor) {
             match field? {
                 (track_descriptor_field::UUID, ProtobufFieldValue::Varint(number)) => {
@@ -313,6 +318,9 @@ impl RecordingBeingRead {
                 }
                 (track_descriptor_field::PARENT_UUID, ProtobufFieldValue::Varint(parent)) => {
                     under = Some(*self.row_of_each_track.get(&parent)?);
+                }
+                (track_descriptor_field::DESCRIPTION, ProtobufFieldValue::Bytes(text)) => {
+                    node_id = node_id_in_the_description(text);
                 }
                 _ => {}
             }
@@ -328,7 +336,7 @@ impl RecordingBeingRead {
             name,
             kind,
             under,
-            node_id: None,
+            node_id,
             blocks_by_depth: Vec::new(),
             numbers: Vec::new(),
         });
@@ -394,8 +402,8 @@ impl RecordingBeingRead {
             Some(FactName::TickCounts) => {
                 block.tick_counts = WHAT_TICKS_COUNT
                     .iter()
-                    .position(|counts| text.is_some_and(|text| text == counts.as_str()))
-                    .map_or(0, |place| place as u8 + 1);
+                    .find(|counts| text.is_some_and(|text| text == counts.as_str()))
+                    .map_or(0, |counts| counts.number_in_a_stretch());
             }
             Some(FactName::BeatEpoch) => block.beat_epoch = at_most_32_bits,
             Some(FactName::Raised) => block.marks |= MARK_OF_A_BLOCK_THAT_RAISED,

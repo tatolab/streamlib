@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
@@ -24,6 +25,7 @@ use streamlib_runtime_client_contract::owner_only_file_written_whole::{
 };
 
 use super::questions_of_a_saved_recording::TraceProcessorFound;
+use super::recording_read_into_memory::WhereAFileMayStop;
 use super::recordings_held_in_memory::RecordingsHeldInMemory;
 use crate::core::utils::free_bytes_on_the_filesystem_holding;
 use crate::core::{Error, Result};
@@ -35,7 +37,7 @@ const RECORDING_FACTS_FILE_SUFFIX: &str = ".recording.json";
 const LIMITS_FILE_NAME: &str = "limits.json";
 
 /// The form recordings are written in: raised with each change a reader of the form before it would
-/// misread.
+/// misread or refuse, a new kind of track or event among them.
 const FORM_OF_A_RECORDING: u32 = 1;
 
 /// How many announcements a listener may fall behind by before it misses one.
@@ -74,6 +76,14 @@ struct FactsKeptBesideARecording {
 
 fn the_first_form() -> u32 {
     1
+}
+
+/// The part of what is kept beside a recording that says whether this runtime reads the rest.
+#[derive(Debug, Deserialize)]
+struct FormOfARecording {
+    runtime_version: String,
+    #[serde(default = "the_first_form")]
+    form: u32,
 }
 
 /// What a listener for the changes of the saved recordings hears of.
@@ -324,19 +334,30 @@ impl SavedPerformanceRecordings {
         &self.held_in_memory
     }
 
-    /// Whether the recording `recording_id` was written to its end. Refused for one in a newer
-    /// form than this runtime's.
-    pub(super) fn ended_as_it_should(&self, recording_id: &str) -> Result<bool> {
-        let facts = self.facts_of(recording_id)?;
-        if facts.form > FORM_OF_A_RECORDING {
+    /// Where the file of the recording `recording_id` may stop. Refused for one in a newer form
+    /// than this runtime's.
+    pub(super) fn where_the_file_may_stop_of_one_in_a_form_read(
+        &self,
+        recording_id: &str,
+    ) -> Result<WhereAFileMayStop> {
+        let FormOfARecording {
+            runtime_version,
+            form,
+        } = self.kept_beside(recording_id)?;
+        if form > FORM_OF_A_RECORDING {
             return Err(Error::Configuration(format!(
-                "the recording `{recording_id}` is from a newer version, Tatolab {}, in a form \
-                 this one, {}, does not read; update Tatolab to read it",
-                facts.runtime_version,
+                "the recording `{recording_id}` is from a newer version, Tatolab \
+                 {runtime_version}, in a form this one, {}, does not read; update Tatolab to read \
+                 it",
                 env!("CARGO_PKG_VERSION")
             )));
         }
-        Ok(facts.ended.is_some())
+        let facts = self.facts_of(recording_id)?;
+        Ok(if facts.ended.is_some() {
+            WhereAFileMayStop::AtItsEnd
+        } else {
+            WhereAFileMayStop::Anywhere
+        })
     }
 
     pub(super) fn limits(&self) -> RecordingLimits {
@@ -563,6 +584,11 @@ impl SavedPerformanceRecordings {
     }
 
     fn facts_of(&self, recording_id: &str) -> Result<FactsKeptBesideARecording> {
+        self.kept_beside(recording_id)
+    }
+
+    /// `Kept` of what is kept beside the recording `recording_id`.
+    fn kept_beside<Kept: DeserializeOwned>(&self, recording_id: &str) -> Result<Kept> {
         refuse_an_id_that_is_not_one_file_name(recording_id)?;
         let facts = std::fs::read(self.path_of_the_facts_of(recording_id))
             .map_err(|failure| the_recording_does_not_read(recording_id, &failure))?;
@@ -639,7 +665,7 @@ pub(super) fn there_is_no_recording(recording_id: &str) -> Error {
     Error::NotFound(format!("there is no recording `{recording_id}`"))
 }
 
-fn the_recording_does_not_read(recording_id: &str, failure: &std::io::Error) -> Error {
+pub(super) fn the_recording_does_not_read(recording_id: &str, failure: &std::io::Error) -> Error {
     if failure.kind() == std::io::ErrorKind::NotFound {
         there_is_no_recording(recording_id)
     } else {

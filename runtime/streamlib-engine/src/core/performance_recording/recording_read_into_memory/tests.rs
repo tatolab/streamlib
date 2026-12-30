@@ -102,6 +102,22 @@ pub(in crate::core::performance_recording) fn lasting(
     }
 }
 
+/// `messages` lost by the render node `at_ns` after the recording began.
+pub(in crate::core::performance_recording) fn messages_lost(
+    messages: u64,
+    at_ns: u64,
+) -> FinishedEventOfARecording {
+    FinishedEventOfARecording::MarkedMessage(Box::new(MarkedMessageOfANode {
+        row: RENDER,
+        marked: MarkedMessage {
+            at_ns: BEGAN_AT_NS + at_ns,
+            what_became_of_it: WhatBecameOfAMessage::Lost(messages),
+            channel: Arc::from("frames"),
+            input: None,
+        },
+    }))
+}
+
 fn engine_work(work: EngineWork, at_ns: u64, elapsed_ns: u64) -> FinishedEventOfARecording {
     FinishedEventOfARecording::EngineWork(Box::new(FinishedEngineWork {
         row: RENDER,
@@ -213,15 +229,7 @@ fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
             engine_work(EngineWork::FramesInFlight(2), 20, 0),
             a_block_or_value("sort", beat(3), 11, lasting(9, HowABlockEnded::Raised)),
             a_block_or_value("blocks", beat(3), 11, BlockOrValue::Value(-1.5)),
-            FinishedEventOfARecording::MarkedMessage(Box::new(MarkedMessageOfANode {
-                row: RENDER,
-                marked: MarkedMessage {
-                    at_ns: BEGAN_AT_NS + 40,
-                    what_became_of_it: WhatBecameOfAMessage::Lost(4),
-                    channel: Arc::from("frames"),
-                    input: None,
-                },
-            })),
+            messages_lost(4, 40),
             moment(WhatHappenedAtAMoment::LineLogged {
                 row: Some(RENDER),
                 level: LogLevel::Info,
@@ -404,4 +412,19 @@ fn a_file_with_any_one_byte_wrong_is_read_or_refused() {
         read_back(b"not a recording", WhereAFileMayStop::Anywhere),
         Err(WhyARecordingDoesNotRead::Damaged { at_byte: 0, .. })
     ));
+}
+
+#[test]
+fn a_node_none_of_whose_runs_ended_in_the_recording_is_known_by_its_id() {
+    let recording = a_recording_of(
+        &[a_block_or_value(
+            "sort",
+            None,
+            1,
+            lasting(5, HowABlockEnded::Finished),
+        )],
+        100,
+    );
+    assert_eq!(recording.rows[1].kind, KindOfARecordedRow::Node);
+    assert_eq!(recording.rows[1].node_id, Some(NODE_ID.to_string()));
 }

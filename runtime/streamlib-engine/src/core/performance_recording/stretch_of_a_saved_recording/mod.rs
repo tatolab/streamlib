@@ -10,13 +10,12 @@ use streamlib_runtime_client_contract::local_api_wire_contract::RowOfARecording;
 
 use super::SavedPerformanceRecordings;
 use super::recording_read_into_memory::{
-    BlockInMemory, RecordingInMemory, WhereAFileMayStop, WhyARecordingDoesNotRead,
-    read_a_recording_into_memory,
+    BlockInMemory, RecordingInMemory, WhyARecordingDoesNotRead, read_a_recording_into_memory,
 };
-use super::saved_performance_recordings::there_is_no_recording;
+use super::saved_performance_recordings::the_recording_does_not_read;
 use crate::core::{Error, Result};
 
-/// The most blocks and stretches of lines one answer holds together.
+/// The most blocks and stretches of lines one answer holds, of each.
 const MOST_ANSWERED: usize = 500_000;
 
 /// Which part of a recording is asked for, and how fine.
@@ -59,8 +58,8 @@ pub struct StretchOfARecording {
 
 impl SavedPerformanceRecordings {
     /// What is on the stretch `asked_for` of the recording `recording_id`. Refused for a recording
-    /// under way, damaged or from a newer Tatolab, for a stretch that ends before it begins or no
-    /// pixels wide, and for more than one answer holds.
+    /// under way, damaged, too large or from a newer Tatolab, for a stretch that ends before it
+    /// begins or is no pixels wide, and for one of more than [`MOST_ANSWERED`] blocks.
     pub fn stretch_of(
         &self,
         recording_id: &str,
@@ -68,15 +67,14 @@ impl SavedPerformanceRecordings {
     ) -> Result<StretchOfARecording> {
         let path = self.path_of_one_that_ended(recording_id)?;
         let recording = self.held_in_memory().held_or_read(recording_id, || {
-            let it_may_stop = self.where_the_file_may_stop(recording_id)?;
+            let it_may_stop = self.where_the_file_may_stop_of_one_in_a_form_read(recording_id)?;
             read_a_recording_into_memory(&path, it_may_stop).map_err(|why| match why {
-                WhyARecordingDoesNotRead::TheFile(failure)
-                    if failure.kind() == std::io::ErrorKind::NotFound =>
-                {
-                    there_is_no_recording(recording_id)
+                WhyARecordingDoesNotRead::TheFile(failure) => {
+                    the_recording_does_not_read(recording_id, &failure)
                 }
-                WhyARecordingDoesNotRead::TheFile(failure) => Error::Runtime(format!(
-                    "the recording `{recording_id}` does not read: {failure}"
+                WhyARecordingDoesNotRead::TooLarge => Error::Configuration(format!(
+                    "the recording `{recording_id}` is too large to draw; export it and open it \
+                     in Perfetto"
                 )),
                 WhyARecordingDoesNotRead::Damaged {
                     what_is_wrong,
@@ -88,14 +86,6 @@ impl SavedPerformanceRecordings {
             })
         })?;
         stretch_in(&recording, asked_for)
-    }
-
-    fn where_the_file_may_stop(&self, recording_id: &str) -> Result<WhereAFileMayStop> {
-        Ok(if self.ended_as_it_should(recording_id)? {
-            WhereAFileMayStop::AtItsEnd
-        } else {
-            WhereAFileMayStop::Anywhere
-        })
     }
 }
 
@@ -123,22 +113,17 @@ fn stretch_in(
     let mut blocks = Vec::new();
     let mut lines = Vec::new();
     for (row, held) in (0..).zip(&recording.rows) {
-        for (depth, of_one_depth) in (0..).zip(&held.blocks_by_depth) {
+        for (depth, of_one_depth) in held.blocks_by_depth.iter().enumerate() {
+            let depth = u16::try_from(depth).unwrap_or(u16::MAX);
             let first = of_one_depth.partition_point(|block| block.ended_after_ns() < from_ns);
             let on_the_stretch = of_one_depth[first..]
                 .iter()
                 .take_while(|block| block.began_after_ns <= to_ns)
                 .filter(|block| asked_for.tick.is_none() || block.tick == asked_for.tick);
-            append_the_blocks(on_the_stretch, pixel_ns, row, depth, &mut blocks);
+            append_the_blocks(on_the_stretch, pixel_ns, row, depth, &mut blocks)?;
         }
         if asked_for.tick.is_none() {
-            append_the_lines(&held.numbers, from_ns..=to_ns, pixel_ns, row, &mut lines);
-        }
-        if blocks.len() + lines.len() > MOST_ANSWERED {
-            return Err(Error::Configuration(format!(
-                "the stretch holds more than {MOST_ANSWERED} blocks; ask for less of it, or for \
-                 fewer pixels"
-            )));
+            append_the_lines(&held.numbers, from_ns..=to_ns, pixel_ns, row, &mut lines)?;
         }
     }
     let mut names = NamesAnswered::default();
@@ -165,6 +150,17 @@ fn stretch_in(
         line_count: lines.len() as u32,
         lines: bytes_of_the_lines(&lines),
     })
+}
+
+fn push_unless_it_is_too_many<Drawn>(drawn: &mut Vec<Drawn>, one_more: Drawn) -> Result<()> {
+    if drawn.len() == MOST_ANSWERED {
+        return Err(Error::Configuration(format!(
+            "the stretch holds more than {MOST_ANSWERED} blocks; ask for less of it, or say how \
+             few pixels wide it is drawn"
+        )));
+    }
+    drawn.push(one_more);
+    Ok(())
 }
 
 /// One block as it is drawn, which may stand for several.
@@ -208,7 +204,7 @@ fn append_the_blocks<'a>(
     row: u32,
     depth: u16,
     drawn: &mut Vec<BlockDrawn>,
-) {
+) -> Result<()> {
     let mut pixel_of_the_last = None;
     for block in blocks {
         let its_pixel = pixel_ns
@@ -218,16 +214,20 @@ fn append_the_blocks<'a>(
             Some(last) if its_pixel.is_some() && its_pixel == pixel_of_the_last => {
                 last.stand_for_also(block);
             }
-            _ => drawn.push(BlockDrawn {
-                is: *block,
-                longest_ns: block.lasted_ns,
-                stands_for: 1,
-                row,
-                depth,
-            }),
+            _ => push_unless_it_is_too_many(
+                drawn,
+                BlockDrawn {
+                    is: *block,
+                    longest_ns: block.lasted_ns,
+                    stands_for: 1,
+                    row,
+                    depth,
+                },
+            )?,
         }
         pixel_of_the_last = its_pixel;
     }
+    Ok(())
 }
 
 /// The numbers of one line that fall in one pixel.
@@ -249,7 +249,7 @@ fn append_the_lines(
     pixel_ns: Option<u64>,
     row: u32,
     drawn: &mut Vec<LineDrawn>,
-) {
+) -> Result<()> {
     let first_within = numbers.partition_point(|(at_ns, _)| at_ns < stretch.start());
     let mut pixel_of_the_last = None;
     for &(after_ns, number) in numbers[first_within.saturating_sub(1)..]
@@ -264,17 +264,21 @@ fn append_the_lines(
                 last.last = number;
                 last.stands_for += 1;
             }
-            _ => drawn.push(LineDrawn {
-                after_ns,
-                lowest: number,
-                highest: number,
-                last: number,
-                row,
-                stands_for: 1,
-            }),
+            _ => push_unless_it_is_too_many(
+                drawn,
+                LineDrawn {
+                    after_ns,
+                    lowest: number,
+                    highest: number,
+                    last: number,
+                    row,
+                    stands_for: 1,
+                },
+            )?,
         }
         pixel_of_the_last = its_pixel;
     }
+    Ok(())
 }
 
 /// The names an answer's blocks refer to, each once.

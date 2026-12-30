@@ -28,7 +28,7 @@ impl TrackOfBlocksOrValues {
         }
     }
 
-    fn holds(&self) -> WhatATrackHolds {
+    fn holds(&self) -> WhatATrackHolds<'static> {
         match self {
             Self::Blocks(..) | Self::EveryValue(_) => WhatATrackHolds::Events,
             Self::Value(..) => WhatATrackHolds::Numbers,

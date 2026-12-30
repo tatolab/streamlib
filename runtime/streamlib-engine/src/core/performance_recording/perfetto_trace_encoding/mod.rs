@@ -189,7 +189,7 @@ impl TrackOfEngineWork {
         }
     }
 
-    fn holds(self) -> WhatATrackHolds {
+    fn holds(self) -> WhatATrackHolds<'static> {
         match self {
             Self::FramesInFlight(_) => WhatATrackHolds::Numbers,
             _ => WhatATrackHolds::Events,
@@ -251,7 +251,10 @@ fn track_of_the_node_written<'written>(
                 .and_then(|node| Some(node.node_uuid?.to_string())),
             node_name: node.map_or_else(|| "unknown".to_owned(), |node| node.row_name().to_owned()),
         };
-        append_a_track(
+        append_a_track_holding(
+            node.node_uuid
+                .as_deref()
+                .map_or(WhatATrackHolds::Events, WhatATrackHolds::RunsOfTheNode),
             file_bytes,
             track_of_the_node(row),
             &node.node_name,
@@ -832,6 +835,17 @@ impl NumberedNames {
     }
 }
 
+/// What the description of a node's track says before its UUID.
+const BEFORE_THE_NODE_ID_IN_A_DESCRIPTION: &str = "The runs of the node ";
+
+/// The node's UUID in the description of a track, when it is a node's.
+pub(super) fn node_id_in_the_description(description: &[u8]) -> Option<String> {
+    let node_id = std::str::from_utf8(description)
+        .ok()?
+        .strip_prefix(BEFORE_THE_NODE_ID_IN_A_DESCRIPTION)?;
+    Some(uuid::Uuid::parse_str(node_id).ok()?.to_string())
+}
+
 fn track_of_the_node(row: RowOfANodeInRecordings) -> u64 {
     FIRST_TRACK_OF_A_NODE + u64::from(row.0)
 }
@@ -862,7 +876,9 @@ fn event_packet(at_ns: u64, track_event: &ProtobufMessage) -> ProtobufMessage {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WhatATrackHolds {
+enum WhatATrackHolds<'a> {
+    /// The runs of the node of this UUID.
+    RunsOfTheNode(&'a str),
     Events,
     Numbers,
 }
@@ -878,7 +894,7 @@ fn append_a_track(file_bytes: &mut Vec<u8>, track: u64, name: &str, parent_track
 }
 
 fn append_a_track_holding(
-    holds: WhatATrackHolds,
+    holds: WhatATrackHolds<'_>,
     file_bytes: &mut Vec<u8>,
     track: u64,
     name: &str,
@@ -891,10 +907,16 @@ fn append_a_track_holding(
         track_descriptor =
             track_descriptor.with_unsigned(track_descriptor_field::PARENT_UUID, parent_track);
     }
-    if holds == WhatATrackHolds::Numbers {
-        track_descriptor =
-            track_descriptor.with_message(track_descriptor_field::COUNTER, &ProtobufMessage::new());
-    }
+    track_descriptor = match holds {
+        WhatATrackHolds::RunsOfTheNode(node_id) => track_descriptor.with_text(
+            track_descriptor_field::DESCRIPTION,
+            &format!("{BEFORE_THE_NODE_ID_IN_A_DESCRIPTION}{node_id}"),
+        ),
+        WhatATrackHolds::Events => track_descriptor,
+        WhatATrackHolds::Numbers => {
+            track_descriptor.with_message(track_descriptor_field::COUNTER, &ProtobufMessage::new())
+        }
+    };
     append_a_packet(
         file_bytes,
         &ProtobufMessage::new()

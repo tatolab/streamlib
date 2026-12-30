@@ -191,7 +191,7 @@ pub struct ReadRecordingStretchRequest {
     /// The one tick whose blocks to answer.
     #[serde(default)]
     #[schemars(
-        description = "Only the blocks and points of this tick, by its index, and no lines; everything when absent."
+        description = "Only the blocks and points on a tick of this index, and no lines; everything when absent. The beat, the steps and a node's own interval may each have one: `tick_counts` and `beat_epoch` tell them apart."
     )]
     pub tick: Option<i64>,
     /// How many pixels wide the stretch is drawn.

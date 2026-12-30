@@ -1151,7 +1151,7 @@ export interface ReadRecordingStretchRequest {
    */
   to_ns?: number | bigint | null;
   /**
-   * Only the blocks and points of this tick, by its index, and no lines; everything when absent.
+   * Only the blocks and points on a tick of this index, and no lines; everything when absent. The beat, the steps and a node's own interval may each have one: `tick_counts` and `beat_epoch` tell them apart.
    */
   tick?: number | bigint | null;
   /**
@@ -1231,7 +1231,8 @@ export interface RowOfARecording {
    */
   under?: number | null;
   /**
-   * The UUID of the node whose runs it holds; absent for any other row and a node with none.
+   * The UUID of the node whose runs it holds; absent for any other row, a node with none, and in
+   * an older recording a node none of whose runs ended in it.
    */
   node_id?: string | null;
 }

@@ -10,16 +10,20 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 
 use super::recording_read_into_memory::RecordingInMemory;
+use crate::core::Result;
 
 /// The most held at once: one, and one it is compared with.
 const MOST_HELD: usize = 2;
 /// How long one nobody reads is held.
 const HELD_UNREAD_FOR: Duration = Duration::from_secs(60);
 
+/// The recording once it is read, for whoever waits for it.
+type RecordingOnceRead = Arc<Mutex<Option<Arc<RecordingInMemory>>>>;
+
 #[derive(Debug)]
 struct RecordingHeld {
     recording_id: String,
-    recording: Arc<RecordingInMemory>,
+    recording: RecordingOnceRead,
     last_read_at: Instant,
 }
 
@@ -40,19 +44,36 @@ impl Default for RecordingsHeldInMemory {
 }
 
 impl RecordingsHeldInMemory {
-    /// The recording `recording_id`, through `read_it` when it is not held. Others wait while it
-    /// is read, so two askers of one read its file once.
-    pub(super) fn held_or_read<Refusal>(
+    /// The recording `recording_id`, through `read_it` when it is not held. Another that asks for
+    /// it as it is read waits, and its file is read once.
+    pub(super) fn held_or_read(
         &self,
         recording_id: &str,
-        read_it: impl FnOnce() -> Result<RecordingInMemory, Refusal>,
-    ) -> Result<Arc<RecordingInMemory>, Refusal> {
+        read_it: impl FnOnce() -> Result<RecordingInMemory>,
+    ) -> Result<Arc<RecordingInMemory>> {
+        let once_read = self.place_of(recording_id);
+        let mut recording = once_read.lock();
+        if let Some(recording) = &*recording {
+            return Ok(Arc::clone(recording));
+        }
+        match read_it() {
+            Ok(read) => Ok(Arc::clone(recording.insert(Arc::new(read)))),
+            Err(refusal) => {
+                self.held
+                    .lock()
+                    .retain(|one| !Arc::ptr_eq(&one.recording, &once_read));
+                Err(refusal)
+            }
+        }
+    }
+
+    /// Where the recording `recording_id` is held, or is to be once it is read.
+    fn place_of(&self, recording_id: &str) -> RecordingOnceRead {
         let mut held = self.held.lock();
         if let Some(one) = held.iter_mut().find(|one| one.recording_id == recording_id) {
             one.last_read_at = Instant::now();
-            return Ok(Arc::clone(&one.recording));
+            return Arc::clone(&one.recording);
         }
-        let recording = Arc::new(read_it()?);
         if held.is_empty() {
             let_go_of_those_unread_for(self.held_unread_for, Arc::downgrade(&self.held));
         }
@@ -60,12 +81,13 @@ impl RecordingsHeldInMemory {
             held.sort_by_key(|one| one.last_read_at);
             held.remove(0);
         }
+        let recording = RecordingOnceRead::default();
         held.push(RecordingHeld {
             recording_id: recording_id.to_owned(),
             recording: Arc::clone(&recording),
             last_read_at: Instant::now(),
         });
-        Ok(recording)
+        recording
     }
 }
 

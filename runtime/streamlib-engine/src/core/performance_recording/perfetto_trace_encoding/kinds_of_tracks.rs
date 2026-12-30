@@ -33,44 +33,38 @@ pub(in super::super) fn kind_of_the_track(
     name: &str,
     under: Option<KindOfARecordedRow>,
 ) -> Option<KindOfARecordedRow> {
-    let numbered_after = |first_track: u64| track >= first_track;
-    Some(if numbered_after(FIRST_TRACK_OF_A_NODES_TRANSFERS) {
-        KindOfARecordedRow::TransferPasses
-    } else if numbered_after(FIRST_TRACK_OF_MOMENTS) {
-        match name {
-            TRACK_NAME_OF_MOMENTS_OF_THE_PROJECT => KindOfARecordedRow::MomentsOfTheProject,
-            TRACK_NAME_OF_LOG_LINES => KindOfARecordedRow::LogLines,
-            TRACK_NAME_OF_EDITS => KindOfARecordedRow::Edits,
-            TRACK_NAME_OF_MARKERS => KindOfARecordedRow::Markers,
-            _ => return None,
+    Some(match track {
+        TRACK_OF_THE_PROJECT => KindOfARecordedRow::Project,
+        FIRST_TRACK_OF_A_NODE..FIRST_TRACK_OF_A_NODES_GRAPHICS_PASSES => KindOfARecordedRow::Node,
+        FIRST_TRACK_OF_A_NODES_GRAPHICS_PASSES..FIRST_TRACK_OF_A_NODES_COMPUTE_PASSES => {
+            KindOfARecordedRow::GraphicsPasses
         }
-    } else if numbered_after(FIRST_TRACK_OF_MESSAGES) {
-        KindOfARecordedRow::Messages
-    } else if numbered_after(FIRST_TRACK_OF_BLOCKS_AND_VALUES) {
-        match (under, name) {
-            // A node's own code names a value, by any name.
-            (Some(KindOfARecordedRow::Values), _) => KindOfARecordedRow::Value,
-            (_, TRACK_NAME_OF_BLOCKS) => KindOfARecordedRow::Blocks,
-            (_, TRACK_NAME_OF_EVERY_VALUE) => KindOfARecordedRow::Values,
-            _ => return None,
+        FIRST_TRACK_OF_A_NODES_COMPUTE_PASSES..FIRST_TRACK_OF_ENGINE_WORK => {
+            KindOfARecordedRow::ComputePasses
         }
-    } else if numbered_after(FIRST_TRACK_OF_ENGINE_WORK) {
-        match name {
+        FIRST_TRACK_OF_ENGINE_WORK..FIRST_TRACK_OF_BLOCKS_AND_VALUES => match name {
             TRACK_NAME_OF_WAITS => KindOfARecordedRow::Waits,
             TRACK_NAME_OF_SHADER_COMPILES => KindOfARecordedRow::ShaderCompiles,
             TRACK_NAME_OF_SUBMISSIONS => KindOfARecordedRow::Submissions,
             TRACK_NAME_OF_FRAMES_IN_FLIGHT => KindOfARecordedRow::FramesInFlight,
             _ => return None,
-        }
-    } else if numbered_after(FIRST_TRACK_OF_A_NODES_COMPUTE_PASSES) {
-        KindOfARecordedRow::ComputePasses
-    } else if numbered_after(FIRST_TRACK_OF_A_NODES_GRAPHICS_PASSES) {
-        KindOfARecordedRow::GraphicsPasses
-    } else if numbered_after(FIRST_TRACK_OF_A_NODE) {
-        KindOfARecordedRow::Node
-    } else if track == TRACK_OF_THE_PROJECT {
-        KindOfARecordedRow::Project
-    } else {
-        return None;
+        },
+        FIRST_TRACK_OF_BLOCKS_AND_VALUES..FIRST_TRACK_OF_MESSAGES => match (under, name) {
+            // A node's own code names a value, by any name.
+            (Some(KindOfARecordedRow::Values), _) => KindOfARecordedRow::Value,
+            (_, TRACK_NAME_OF_BLOCKS) => KindOfARecordedRow::Blocks,
+            (_, TRACK_NAME_OF_EVERY_VALUE) => KindOfARecordedRow::Values,
+            _ => return None,
+        },
+        FIRST_TRACK_OF_MESSAGES..FIRST_TRACK_OF_MOMENTS => KindOfARecordedRow::Messages,
+        FIRST_TRACK_OF_MOMENTS..FIRST_TRACK_OF_A_NODES_TRANSFERS => match name {
+            TRACK_NAME_OF_MOMENTS_OF_THE_PROJECT => KindOfARecordedRow::MomentsOfTheProject,
+            TRACK_NAME_OF_LOG_LINES => KindOfARecordedRow::LogLines,
+            TRACK_NAME_OF_EDITS => KindOfARecordedRow::Edits,
+            TRACK_NAME_OF_MARKERS => KindOfARecordedRow::Markers,
+            _ => return None,
+        },
+        FIRST_TRACK_OF_A_NODES_TRANSFERS.. => KindOfARecordedRow::TransferPasses,
+        _ => return None,
     })
 }

@@ -276,6 +276,16 @@ impl WhatARecordedTickCountsOnTheWire {
             Self::Other => "other",
         }
     }
+
+    /// The number a block of `read_recording_stretch` states it by, 0 standing for no tick.
+    pub fn number_in_a_stretch(self) -> u8 {
+        match self {
+            Self::Beat => 1,
+            Self::Step => 2,
+            Self::Interval => 3,
+            Self::Other => u8::MAX,
+        }
+    }
 }
 
 /// One run of a node in a recording.
