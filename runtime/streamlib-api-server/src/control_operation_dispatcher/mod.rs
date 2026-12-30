@@ -43,7 +43,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ProjectTransactionOnTheWire, ProjectTransactionsResourceContents, ReadAssetPreviewToolResult,
     ReadProjectFileToolResult, RemoveProjectToolResult, ReportPresentationToolResult,
     SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
-    UpdateDependencyToolResult,
+    StartRecordingToolResult, StopRecordingToolResult, UpdateDependencyToolResult,
 };
 
 use crate::asset_media_facts_reads::AssetMediaFactsReadsInThisRuntime;
@@ -113,6 +113,10 @@ pub(crate) enum ControlOperationAnswer {
     ListAudioCaptureDevices(ListAudioCaptureDevicesToolResult),
     /// `list_video_capture_devices`'.
     ListVideoCaptureDevices(ListVideoCaptureDevicesToolResult),
+    /// `start_recording`'s.
+    StartRecording(StartRecordingToolResult),
+    /// `stop_recording`'s.
+    StopRecording(StopRecordingToolResult),
     /// `list_open_projects`'s.
     ListOpenProjects(ListOpenProjectsToolResult),
     /// `graph`'s: one comp's graph, or every loaded comp's.
@@ -462,6 +466,14 @@ impl ControlOperationDispatcher {
                     .await
                     .map(ControlOperationAnswer::ListVideoCaptureDevices)
             }
+            ControlOperationCall::StartRecording(request) => self
+                .start_recording(request)
+                .await
+                .map(ControlOperationAnswer::StartRecording),
+            ControlOperationCall::StopRecording(request) => self
+                .stop_recording(request)
+                .await
+                .map(ControlOperationAnswer::StopRecording),
             ControlOperationCall::ListOpenProjects(ListOpenProjectsRequest {}) => self
                 .list_open_projects()
                 .await

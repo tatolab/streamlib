@@ -212,6 +212,12 @@ impl Runner {
             "the engine is shutting down",
         );
         crate::core::runtime::note_what_the_engine_teardown_is_waiting_on(
+            "the performance recordings under way",
+        );
+        engine
+            .performance_recordings
+            .end_every_recording_as_the_runtime_shuts_down();
+        crate::core::runtime::note_what_the_engine_teardown_is_waiting_on(
             "the shared native services",
         );
         engine.shared_native_services.stop_every_service();

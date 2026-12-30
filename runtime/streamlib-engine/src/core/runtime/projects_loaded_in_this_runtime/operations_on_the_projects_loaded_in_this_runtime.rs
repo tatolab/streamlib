@@ -9,7 +9,8 @@ use uuid::Uuid;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire, BeatAsAPresenterFindsIt,
     DescribeRuntimeToolResult, ListAudioCaptureDevicesToolResult, ListSamplesToolResult,
-    ListVideoCaptureDevicesToolResult, VideoCaptureDeviceOnTheWire,
+    ListVideoCaptureDevicesToolResult, StartRecordingToolResult, StopRecordingToolResult,
+    VideoCaptureDeviceOnTheWire,
 };
 
 use crate::core::NodeDescriptor;
@@ -218,6 +219,16 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         presenter: &str,
         presentation: PresentationReported,
     ) -> Result<BeatAsAPresenterFindsIt>;
+
+    /// [`Runner::start_recording`].
+    fn start_recording(
+        &self,
+        project_id: &str,
+        seconds: Option<u32>,
+    ) -> Result<StartRecordingToolResult>;
+
+    /// [`Runner::stop_recording`].
+    fn stop_recording(&self, recording_id: &str) -> Result<StopRecordingToolResult>;
 
     /// [`Runner::lock_the_python_requirements_of_the_project_in`].
     fn lock_the_python_requirements_of_the_project_in(
@@ -473,6 +484,18 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         presentation: PresentationReported,
     ) -> Result<BeatAsAPresenterFindsIt> {
         Runner::report_presentation(self, project_id, presenter, presentation)
+    }
+
+    fn start_recording(
+        &self,
+        project_id: &str,
+        seconds: Option<u32>,
+    ) -> Result<StartRecordingToolResult> {
+        Runner::start_recording(self, project_id, seconds)
+    }
+
+    fn stop_recording(&self, recording_id: &str) -> Result<StopRecordingToolResult> {
+        Runner::stop_recording(self, recording_id)
     }
 
     fn lock_the_python_requirements_of_the_project_in(

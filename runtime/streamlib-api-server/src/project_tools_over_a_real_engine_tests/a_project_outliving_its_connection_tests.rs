@@ -290,6 +290,28 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
             presentation,
         )
     }
+    fn start_recording(
+        &self,
+        project_id: &str,
+        seconds: Option<u32>,
+    ) -> Result<streamlib_runtime_client_contract::local_api_wire_contract::StartRecordingToolResult>
+    {
+        OperationsOnTheProjectsLoadedInThisRuntime::start_recording(
+            self.engine.as_ref(),
+            project_id,
+            seconds,
+        )
+    }
+    fn stop_recording(
+        &self,
+        recording_id: &str,
+    ) -> Result<streamlib_runtime_client_contract::local_api_wire_contract::StopRecordingToolResult>
+    {
+        OperationsOnTheProjectsLoadedInThisRuntime::stop_recording(
+            self.engine.as_ref(),
+            recording_id,
+        )
+    }
     fn lock_the_python_requirements_of_the_project_in(
         &self,
         project_directory: &Path,

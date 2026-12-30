@@ -163,6 +163,7 @@ impl Runner {
                     ),
                 function_node_states_carried_for_every_project: Default::default(),
                 project_stores_open_in_this_runtime: Default::default(),
+                performance_recordings: Default::default(),
                 shut_down: AtomicBool::new(false),
                 owns_the_machine_shutdown_signals: AtomicBool::new(false),
                 #[cfg(any(target_os = "linux", target_os = "windows"))]

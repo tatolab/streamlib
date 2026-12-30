@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! `tatolab`: `new` writes a project; `open`, `close`, `reload`, `dev`, `rm`,
-//! `projects` and `clock` open and manage the projects the machine's runtime holds; `graph`, `logs` and
-//! `mcp` observe them; `call` runs any operation by name — each through the runtime's local API socket, at its fixed path; `logs` also reads a project's JSONL log files; `enable-virtual-camera` grants this
+//! `projects` and `clock` open and manage the projects the machine's runtime holds; `graph`, `logs`,
+//! `record` and `mcp` observe them; `call` runs any operation by name — each through the runtime's local API socket, at its fixed path; `logs` also reads a project's JSONL log files; `enable-virtual-camera` grants this
 //! machine's users the virtual camera's loopback device, once; `--version` adds the runtime's
 //! description to the CLI's own version. No verb starts a runtime.
 
@@ -21,6 +21,7 @@ mod local_api_mcp_tool_client;
 mod local_api_unix_socket_http_client;
 mod machine_runtime_local_api_socket;
 mod operation_call_verb;
+mod performance_recording_verb;
 mod process_signal_handling;
 mod project_actions_on_the_runtime;
 mod project_argument_resolution_through_the_listing;
@@ -272,6 +273,28 @@ enum TatolabVerb {
         #[arg(long = "project", value_name = "PROJECT")]
         requested_project: Option<String>,
     },
+    /// Record when each node of an open project runs, into a file Perfetto opens.
+    #[command(
+        long_about = "The runtime records the project for --seconds and saves the recording \
+                      outside the project's folder, as a .pftrace file https://ui.perfetto.dev \
+                      opens: one track for each node that ran in the runtime's own process, one \
+                      slice for each of its runs, with the tick it was for and the processor time \
+                      its thread spent. Waits until it is saved, then prints the file, how many \
+                      events it holds and how many were lost. Ctrl-C leaves the recording to end \
+                      by itself at --seconds, and it is saved all the same. Refused while the \
+                      project is being recorded."
+    )]
+    Record {
+        #[arg(help = PROJECT_ARGUMENT_HELP, long_help = PROJECT_ARGUMENT_LONG_HELP)]
+        project: Option<String>,
+        /// How many seconds to record, 1 to 300.
+        #[arg(
+            long = "seconds",
+            default_value_t = 5,
+            value_parser = clap::value_parser!(u32).range(1..=300)
+        )]
+        seconds: u32,
+    },
     /// Run any operation the runtime serves to agents, by name, and print its JSON answer.
     #[command(
         long_about = "Run OPERATION with --params, the JSON object `describe_operations` states \
@@ -464,6 +487,9 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
         TatolabVerb::Projects => project_actions_on_the_runtime::list_open_projects(),
         TatolabVerb::Clock { project, scale } => {
             project_actions_on_the_runtime::set_project_clock_scale(project.as_deref(), scale)
+        }
+        TatolabVerb::Record { project, seconds } => {
+            performance_recording_verb::record_an_open_project(project.as_deref(), seconds)
         }
         TatolabVerb::Graph { requested_project } => {
             runtime_observation_verbs::print_local_api_tool_result_of_the_running_runtime(

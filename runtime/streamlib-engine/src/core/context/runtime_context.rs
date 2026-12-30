@@ -16,6 +16,7 @@ use super::{
 };
 use crate::core::graph::{BuildsOfItsComputedValues, NodeRunId};
 use crate::core::logging::ProjectLogRouteEntry;
+use crate::core::performance_recording::{PerformanceRecorderOfOneProject, RowOfANodeInRecordings};
 use crate::core::pubsub::LoadedProjectIdentity;
 use crate::core::runtime::{
     LoadedProjectTag, RuntimeOperations, RuntimeUniqueId, ShutdownEscalationOfOneProject,
@@ -47,6 +48,8 @@ pub(crate) struct LoadedProjectARuntimeContextBelongsTo {
         Arc<crate::core::runtime::FunctionNodeStatesCarriedForOneProject>,
     /// The project store of every project this runtime opened, the comp's own among them.
     pub(crate) project_stores: Arc<super::ProjectStoresOpenInThisRuntime>,
+    /// What the project's nodes hand their finished runs to while it is recorded.
+    pub(crate) performance_recorder: Arc<PerformanceRecorderOfOneProject>,
 }
 
 /// One node's keys of its comp's project store, opened each time they are used.
@@ -92,6 +95,8 @@ pub struct RuntimeContext {
     /// The timings the node reports onto, which its metrics show; `None` for
     /// the shared/global context.
     node_timings: Option<Arc<crate::core::graph::NodeTimingsReportedInThisProcess>>,
+    /// The row the node's runs are recorded on; `None` for the shared/global context.
+    row_of_the_node_in_recordings: Option<RowOfANodeInRecordings>,
     /// Runtime operations interface for graph mutations.
     runtime_ops: Arc<dyn RuntimeOperations>,
     /// Shared tokio runtime handle for async operations.
@@ -150,6 +155,7 @@ impl RuntimeContext {
             node_uuid: None,
             node_state: None,
             node_timings: None,
+            row_of_the_node_in_recordings: None,
             runtime_ops,
             tokio_handle,
             iceoryx2_node,
@@ -344,6 +350,7 @@ impl RuntimeContext {
             node_uuid: self.node_uuid,
             node_state: self.node_state.clone(),
             node_timings: self.node_timings.clone(),
+            row_of_the_node_in_recordings: self.row_of_the_node_in_recordings,
             runtime_ops: Arc::clone(&self.runtime_ops),
             tokio_handle: self.tokio_handle.clone(),
             iceoryx2_node: self.iceoryx2_node.clone(),
@@ -390,6 +397,29 @@ impl RuntimeContext {
         Self {
             node_state: Some(node_state),
             ..self.clone()
+        }
+    }
+
+    /// This context with its node, named already, given its row in the project's recordings.
+    pub(crate) fn with_a_row_for_its_node_in_recordings(&self) -> Self {
+        Self {
+            row_of_the_node_in_recordings: self.node_display_name.as_deref().map(|node_name| {
+                self.loaded_project
+                    .performance_recorder
+                    .row_of_the_node(self.node_uuid, node_name)
+            }),
+            ..self.clone()
+        }
+    }
+
+    /// Run `run`, one run of this context's node, on the node's row while its project is recorded.
+    pub(crate) fn record_a_run_of_its_node<R>(&self, run: impl FnOnce() -> R) -> R {
+        match self.row_of_the_node_in_recordings {
+            Some(row) => self
+                .loaded_project
+                .performance_recorder
+                .record_a_run_of_the_node(row, &self.project_clock, run),
+            None => run(),
         }
     }
 

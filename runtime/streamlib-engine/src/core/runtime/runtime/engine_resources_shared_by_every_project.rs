@@ -79,6 +79,9 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     /// The store of each project a comp of this runtime opened, one per project.
     pub(crate) project_stores_open_in_this_runtime:
         Arc<crate::core::context::ProjectStoresOpenInThisRuntime>,
+    /// Each project's performance recorder and the recordings made with them.
+    pub(crate) performance_recordings:
+        crate::core::performance_recording::PerformanceRecordingsOfThisRuntime,
     /// Whether [`Runner::shut_down`](super::Runner::shut_down) has run.
     pub(super) shut_down: AtomicBool,
     /// Whether this engine holds the machine's shutdown signals now, and so
