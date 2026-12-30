@@ -4,7 +4,7 @@
 //! `tatolab record`: an open project recorded for some seconds by the machine's runtime, and the
 //! file it saved printed.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     StartRecordingToolResult, StopRecordingToolResult,
@@ -16,10 +16,13 @@ use crate::project_actions_on_the_runtime::{
     call_one_tool_reading_its_result, project_tool_arguments,
 };
 use crate::project_argument_resolution_through_the_listing::project_id_the_project_argument_names_on_the_running_runtime;
+use crate::saved_recordings_verb::every_recording;
 use crate::verb_standard_output::{
     standard_output_closed_or_failed, write_and_flush_verb_standard_output,
     write_verb_standard_output,
 };
+
+const BETWEEN_TWO_LOOKS_AT_WHETHER_IT_ENDED: Duration = Duration::from_secs(2);
 
 /// `tatolab record [PROJECT] --seconds SECONDS`: record the project for `seconds`, wait for as
 /// long, and print where the runtime saved the recording and what it holds.
@@ -42,13 +45,38 @@ pub(crate) fn record_an_open_project(
     )) {
         return standard_output_closed_or_failed(write_failure);
     }
-    std::thread::sleep(Duration::from_secs(seconds.into()));
+    wait_until_it_ends_or_was_recorded_for(
+        &started.recording_id,
+        Duration::from_secs(seconds.into()),
+    )?;
     let saved: StopRecordingToolResult = call_one_tool_reading_its_result(
         "stop_recording",
         serde_json::Map::from_iter([("recording_id".to_owned(), started.recording_id.into())]),
         ONE_SHOT_VERB_TOOL_CALL_TIMEOUT,
     )?;
     write_verb_standard_output(&rendered_saved_recording_lines(&saved))
+}
+
+/// Wait for `longest`, or less for a recording the runtime ends before, as its disk fills up.
+fn wait_until_it_ends_or_was_recorded_for(
+    recording_id: &str,
+    longest: Duration,
+) -> Result<(), TatolabCommandFailure> {
+    let began_waiting_at = Instant::now();
+    loop {
+        let left = longest.saturating_sub(began_waiting_at.elapsed());
+        if left.is_zero() {
+            return Ok(());
+        }
+        std::thread::sleep(left.min(BETWEEN_TWO_LOOKS_AT_WHETHER_IT_ENDED));
+        let has_ended = every_recording()?
+            .recordings
+            .iter()
+            .any(|recording| recording.recording_id == recording_id && recording.ended.is_some());
+        if has_ended {
+            return Ok(());
+        }
+    }
 }
 
 fn rendered_saved_recording_lines(saved: &StopRecordingToolResult) -> String {

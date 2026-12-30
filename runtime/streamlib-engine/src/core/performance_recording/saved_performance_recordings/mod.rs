@@ -23,6 +23,7 @@ use streamlib_runtime_client_contract::owner_only_file_written_whole::{
     create_an_owner_only_file, write_an_owner_only_file_whole,
 };
 
+use super::questions_of_a_saved_recording::TraceProcessorFound;
 use crate::core::utils::free_bytes_on_the_filesystem_holding;
 use crate::core::{Error, Result};
 
@@ -109,6 +110,8 @@ impl LimitsHeldTo {
 #[derive(Debug)]
 pub struct SavedPerformanceRecordings {
     directory: PathBuf,
+    /// The program that answers questions of a recording.
+    trace_processor: TraceProcessorFound,
     limits: Mutex<LimitsHeldTo>,
     /// The ids of the recordings under way.
     under_way: Mutex<BTreeSet<String>>,
@@ -120,11 +123,15 @@ pub struct SavedPerformanceRecordings {
 
 impl SavedPerformanceRecordings {
     /// The recordings in `directory`, which is made as the first one begins, held to the limits
-    /// kept there.
-    pub(crate) fn in_the_directory(directory: PathBuf) -> Self {
+    /// kept there and asked questions through `trace_processor`.
+    pub(super) fn in_the_directory(
+        directory: PathBuf,
+        trace_processor: TraceProcessorFound,
+    ) -> Self {
         Self {
             limits: Mutex::new(LimitsHeldTo::kept_in(&directory)),
             directory,
+            trace_processor,
             under_way: Mutex::default(),
             one_change_at_a_time: Mutex::default(),
             changes: tokio::sync::broadcast::Sender::new(CHANGE_ANNOUNCEMENTS_HELD),
@@ -269,6 +276,23 @@ impl SavedPerformanceRecordings {
         };
         self.announce(ChangeOfTheSavedRecordings::Limits);
         Ok(ChangeRecordingLimitsToolResult { limits })
+    }
+
+    pub(super) fn trace_processor(&self) -> std::result::Result<&Path, &str> {
+        self.trace_processor
+            .as_deref()
+            .map_err(|why_there_is_none| why_there_is_none.as_str())
+    }
+
+    /// The file of the recording `recording_id`. Refused while it is under way.
+    pub(super) fn path_of_one_that_ended(&self, recording_id: &str) -> Result<PathBuf> {
+        self.refuse_one_under_way(recording_id)?;
+        refuse_an_id_that_is_not_one_file_name(recording_id)?;
+        let path = self.path_of(recording_id);
+        if !path.is_file() {
+            return Err(there_is_no_recording(recording_id));
+        }
+        Ok(path)
     }
 
     pub(super) fn limits(&self) -> RecordingLimits {
@@ -505,22 +529,14 @@ impl SavedPerformanceRecordings {
         write_as_json(&self.path_of_the_facts_of(recording_id), facts)
     }
 
-    /// Delete the recording's file, then the facts of it, so a failure between the two leaves
-    /// nothing that takes space.
+    /// Delete the recording's file, then the facts of it. Facts that could not be deleted are
+    /// logged and left: the recording is gone, and they take next to no space.
     fn delete_its_files(&self, recording_id: &str) -> Result<()> {
-        for path in [
-            self.path_of(recording_id),
-            self.path_of_the_facts_of(recording_id),
-        ] {
-            match remove_a_file_once_no_program_holds_it(&path) {
-                Err(failure) if failure.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(Error::Runtime(format!(
-                        "the recording's file {} could not be deleted: {failure}",
-                        path.display()
-                    )));
-                }
-                _ => {}
-            }
+        remove_a_file_that_may_be_gone(&self.path_of(recording_id))?;
+        if let Err(failure) =
+            remove_a_file_that_may_be_gone(&self.path_of_the_facts_of(recording_id))
+        {
+            tracing::warn!("The facts of the deleted recording {recording_id} are left: {failure}");
         }
         Ok(())
     }
@@ -571,7 +587,7 @@ fn refuse_an_id_that_is_not_one_file_name(recording_id: &str) -> Result<()> {
     }
 }
 
-fn there_is_no_recording(recording_id: &str) -> Error {
+pub(super) fn there_is_no_recording(recording_id: &str) -> Error {
     Error::NotFound(format!("there is no recording `{recording_id}`"))
 }
 
@@ -582,6 +598,18 @@ fn the_recording_does_not_read(recording_id: &str, failure: &std::io::Error) -> 
         Error::Runtime(format!(
             "the recording `{recording_id}` does not read: {failure}"
         ))
+    }
+}
+
+fn remove_a_file_that_may_be_gone(path: &Path) -> Result<()> {
+    match remove_a_file_once_no_program_holds_it(path) {
+        Err(failure) if failure.kind() != std::io::ErrorKind::NotFound => {
+            Err(Error::Runtime(format!(
+                "the recording's file {} could not be deleted: {failure}",
+                path.display()
+            )))
+        }
+        _ => Ok(()),
     }
 }
 

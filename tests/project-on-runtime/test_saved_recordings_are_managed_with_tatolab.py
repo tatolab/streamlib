@@ -91,6 +91,22 @@ def test_recordings_are_listed_renamed_kept_exported_deleted_and_held_to_their_l
     assert " kept " in row_of_the_kept and " s " in row_of_the_kept, table
     assert exported in table and oldest_not_kept in table
 
+    slowest = recordings("slowest", kept, "--at-most", "1")
+    print(slowest)
+    assert "main-ticking" in slowest and " ms " in slowest and "There are more" in slowest, slowest
+    runs_in_the_file = runs_on_each_track(Path(listed()[kept]["path"]).read_bytes()).all_runs
+    totals = recordings("totals", kept)
+    print(totals)
+    row_of_the_node = next(line for line in totals.splitlines() if "main-ticking" in line)
+    assert int(row_of_the_node.split()[1]) == runs_in_the_file["main-ticking"], totals
+    count = "SELECT count(*) AS runs FROM slice WHERE name = 'main-ticking'"
+    answered = local_api.call_tool("query_recording", {"recording_id": kept, "sql": count})
+    assert answered["rows"] == [[runs_in_the_file["main-ticking"]]], answered
+    changes_it = run_tatolab(
+        "recordings", "query", kept, "DELETE FROM slice", working_directory=project_directory
+    )
+    assert changes_it.returncode != 0 and "the query is not run" in changes_it.stderr, changes_it
+
     copy = tmp_path / "exported.pftrace"
     assert "names" in recordings("export", exported, str(copy))
     assert runs_on_each_track(copy.read_bytes()).runs_on_a_tick["main-ticking"] > 0

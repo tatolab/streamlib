@@ -66,6 +66,18 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("delete_recording", params, callOptions);
   }
 
+  list_recorded_runs(params, callOptions) {
+    return this.call("list_recorded_runs", params, callOptions);
+  }
+
+  total_recorded_runs_by_node(params, callOptions) {
+    return this.call("total_recorded_runs_by_node", params, callOptions);
+  }
+
+  query_recording(params, callOptions) {
+    return this.call("query_recording", params, callOptions);
+  }
+
   change_recording_limits(params = {}, callOptions) {
     return this.call("change_recording_limits", params, callOptions);
   }

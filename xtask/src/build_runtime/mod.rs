@@ -12,6 +12,7 @@ use crate::stage_first_party_modules::stage_the_first_party_modules;
 use crate::stage_runtime_client_package::stage_the_runtime_client_package;
 use crate::stage_runtime_unit_carried_packages::stage_the_carried_packages;
 use crate::stage_runtime_unit_code_checkers::stage_the_runtime_unit_code_checkers;
+use crate::stage_runtime_unit_trace_processor::stage_the_runtime_unit_trace_processor;
 use crate::stage_runtime_unit_uv::stage_the_runtime_unit_uv;
 use crate::stage_sample_projects::{
     WhereASamplesFirstPartyModulesComeFrom, stage_the_sample_projects,
@@ -40,10 +41,10 @@ pub(crate) use runtime_unit_layout::{
 };
 pub(crate) use runtime_unit_layout::{
     CAMERA_EXTENSION_BUNDLE_DIRECTORY_NAME, CAMERA_EXTENSION_BUNDLE_IDENTIFIER,
-    browser_host_directory_beside_the_lend, camera_extension_directory_beside_the_lend,
-    carried_python_downloads_directory_beside_the_lend, carried_python_downloads_metadata_file_in,
-    carried_wheels_directory_beside_the_lend, core_nodes_project_directory_beside_the_lend,
-    first_party_modules_directory_beside_the_lend,
+    RUNTIME_UNIT_TRACE_PROCESSOR_EXECUTABLE_FILE_NAME, browser_host_directory_beside_the_lend,
+    camera_extension_directory_beside_the_lend, carried_python_downloads_directory_beside_the_lend,
+    carried_python_downloads_metadata_file_in, carried_wheels_directory_beside_the_lend,
+    core_nodes_project_directory_beside_the_lend, first_party_modules_directory_beside_the_lend,
     runtime_client_package_directory_beside_the_lend, sample_projects_directory_beside_the_lend,
 };
 use std::path::{Path, PathBuf};
@@ -367,13 +368,18 @@ pub fn run(
             file_name_in_bin: RUNTIME_UNIT_LINTER_EXECUTABLE_FILE_NAME.to_string(),
             built_executable: code_checkers.linter,
         });
+        built_binaries.push(BuiltRuntimeUnitBinary {
+            file_name_in_bin: RUNTIME_UNIT_TRACE_PROCESSOR_EXECUTABLE_FILE_NAME.to_string(),
+            built_executable: stage_the_runtime_unit_trace_processor(workspace_root)?,
+        });
         replace_runtime_unit_binaries_in(&bin_directory, &built_binaries)?;
         replace_the_typescript_compiler_in(
             &bin_directory,
             &code_checkers.typescript_compiler_directory,
         )?;
         tracing::info!(
-            "build-runtime: tatolabd, tatolab, tatolab-video-poster-frame, uv, oxlint and \
+            "build-runtime: tatolabd, tatolab, tatolab-video-poster-frame, uv, oxlint, \
+             {RUNTIME_UNIT_TRACE_PROCESSOR_EXECUTABLE_FILE_NAME} and \
              {RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY} placed in {}",
             bin_directory.display()
         );

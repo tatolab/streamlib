@@ -218,3 +218,131 @@ pub struct ChangeRecordingLimitsToolResult {
     /// The limits as they stand now.
     pub limits: RecordingLimits,
 }
+
+/// The most rows one question of a recording is answered with.
+pub const MOST_ROWS_A_RECORDING_ANSWERS: u32 = 1_000;
+
+/// What the index of a run's tick counts. The set grows: a value a client does not know reads as
+/// `other`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", schemars(extend("x-may-grow" = true)))]
+#[serde(rename_all = "snake_case")]
+pub enum WhatARecordedTickCountsOnTheWire {
+    /// The project's beat.
+    Beat,
+    /// The project's steps.
+    Step,
+    /// The node's own interval.
+    Interval,
+    /// Something this client does not know; the runtime never sends it.
+    // `#[serde(other)]` holds only on the last variant, so a new one goes above this one.
+    #[serde(other)]
+    Other,
+}
+
+impl WhatARecordedTickCountsOnTheWire {
+    /// What it counts in the words the wire and the recording's file state it in.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Beat => "beat",
+            Self::Step => "step",
+            Self::Interval => "interval",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// One run of a node in a recording.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct RecordedRun {
+    /// The node's path of names.
+    pub node: String,
+    /// The node's UUID; absent for one with none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_id: Option<String>,
+    /// The index of the tick it was for; absent, with the two after it, for a run on none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick: Option<i64>,
+    /// What the tick counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick_counts: Option<WhatARecordedTickCountsOnTheWire>,
+    /// Raised each time what drives the beat changes, which counts its ticks anew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beat_epoch: Option<u64>,
+    /// How long after the recording began it began.
+    pub began_after_ns: u64,
+    /// How long it took.
+    pub lasted_ns: u64,
+    /// The processor time its thread spent in it; absent where the platform measures none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_processor_time_ns: Option<u64>,
+}
+
+/// The `list_recorded_runs` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ListRecordedRunsToolResult {
+    /// The runs, the longest first, or those of one tick in the order they began.
+    pub runs: Vec<RecordedRun>,
+    /// Whether there are more than were asked for.
+    pub more: bool,
+}
+
+/// Every run of one node in a recording together.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct RecordedRunsOfANode {
+    /// The node's path of names.
+    pub node: String,
+    /// The node's UUID; absent for one with none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_id: Option<String>,
+    /// How many times it ran.
+    pub runs: u64,
+    /// How long its runs took in all.
+    pub lasted_ns_in_all: u64,
+    /// How long a run took on average.
+    pub mean_lasted_ns: u64,
+    /// How long the longest took.
+    pub longest_lasted_ns: u64,
+    /// The processor time its threads spent in them; absent where the platform measures none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_processor_time_ns_in_all: Option<u64>,
+}
+
+/// The `total_recorded_runs_by_node` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct TotalRecordedRunsByNodeToolResult {
+    /// Each node, the one whose runs took longest in all first.
+    pub nodes: Vec<RecordedRunsOfANode>,
+    /// Whether there are more than were asked for.
+    pub more: bool,
+}
+
+/// One value a query of a recording answered.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(untagged)]
+pub enum CellOfARecordingQuery {
+    /// A whole number.
+    Integer(i64),
+    /// Any other number.
+    Number(f64),
+    /// A text, with no control character.
+    Text(String),
+}
+
+/// The `query_recording` operation's result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct QueryRecordingToolResult {
+    /// The name of each column.
+    pub columns: Vec<String>,
+    /// Each row's values, one for each column, `null` for none.
+    pub rows: Vec<Vec<Option<CellOfARecordingQuery>>>,
+    /// Whether there are more than were asked for.
+    pub more: bool,
+}

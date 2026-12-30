@@ -19,14 +19,15 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ListAudioCaptureDevicesToolResult, ListColorSpacesToolResult, ListCompsToolResult,
     ListDependenciesToolResult, ListNodeTypesToolResult, ListOpenProjectsToolResult,
     ListPendingChangesToolResult, ListPinTypesToolResult, ListProjectFilesToolResult,
-    ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult, ListRecordingsToolResult,
-    ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
-    ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
-    ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
-    ProjectTransactionsResourceContents, ReadAssetPreviewToolResult, ReadProjectFileToolResult,
-    RemoveProjectToolResult, ReportPresentationToolResult, SetNodeTypeGroupToolResult,
-    SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult, StartRecordingToolResult,
-    StopRecordingToolResult, UpdateDependencyToolResult,
+    ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult, ListRecordedRunsToolResult,
+    ListRecordingsToolResult, ListSamplesToolResult, ListVideoCaptureDevicesToolResult,
+    LogsToolResult, OpenViewerToolResult, ProjectActionQueuedToolResult, ProjectCodeCheckResult,
+    ProjectFileTransactionToolResult, ProjectSettingsTransactionToolResult,
+    ProjectTransactionOnTheWire, ProjectTransactionsResourceContents, QueryRecordingToolResult,
+    ReadAssetPreviewToolResult, ReadProjectFileToolResult, RemoveProjectToolResult,
+    ReportPresentationToolResult, SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult,
+    SetProjectTimeHeldToolResult, StartRecordingToolResult, StopRecordingToolResult,
+    TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
 };
 
 /// What a registered operation answers when it is not refused; it serializes as the result it
@@ -64,6 +65,12 @@ pub(crate) enum ControlOperationAnswer {
     ExportRecording(ExportRecordingToolResult),
     /// `delete_recording`'s.
     DeleteRecording(DeleteRecordingToolResult),
+    /// `list_recorded_runs`'.
+    ListRecordedRuns(ListRecordedRunsToolResult),
+    /// `total_recorded_runs_by_node`'s.
+    TotalRecordedRunsByNode(TotalRecordedRunsByNodeToolResult),
+    /// `query_recording`'s.
+    QueryRecording(QueryRecordingToolResult),
     /// `change_recording_limits`'.
     ChangeRecordingLimits(ChangeRecordingLimitsToolResult),
     /// `subscribe_recording_changes`'.

@@ -86,6 +86,65 @@ pub struct DeleteRecordingRequest {
     pub recording_id: String,
 }
 
+const ROWS_ARGUMENT_DESCRIPTION: &str =
+    "The most to answer, from 1 to 1000; 20 when absent. `more` says whether there are others.";
+
+/// `list_recorded_runs`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListRecordedRunsRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// The one node whose runs to list.
+    #[serde(default)]
+    #[schemars(
+        description = "Only the runs of this node, by its path of names or its UUID; every node's when absent."
+    )]
+    pub node: Option<String>,
+    /// The one tick whose runs to list.
+    #[serde(default)]
+    #[schemars(
+        description = "Only the runs of this tick, by its index, in the order they began; every tick's, the longest first, when absent."
+    )]
+    pub tick: Option<i64>,
+    /// The most runs to answer.
+    #[serde(default)]
+    #[schemars(range(min = 1), description = ROWS_ARGUMENT_DESCRIPTION)]
+    pub at_most: Option<u32>,
+}
+
+/// `total_recorded_runs_by_node`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TotalRecordedRunsByNodeRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// The most nodes to answer.
+    #[serde(default)]
+    #[schemars(range(min = 1), description = ROWS_ARGUMENT_DESCRIPTION)]
+    pub at_most: Option<u32>,
+}
+
+/// `query_recording`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QueryRecordingRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// The query.
+    #[schemars(
+        description = "One SQL query that only reads, a `SELECT` or a `WITH` ending in one, in the SQLite dialect Perfetto's trace processor reads."
+    )]
+    pub sql: String,
+    /// The most rows to answer.
+    #[serde(default)]
+    #[schemars(range(min = 1), description = ROWS_ARGUMENT_DESCRIPTION)]
+    pub at_most: Option<u32>,
+}
+
 /// `change_recording_limits`' params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

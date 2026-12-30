@@ -171,7 +171,12 @@ pub(super) fn recordings_saved_in(
     directory: &std::path::Path,
 ) -> PerformanceRecordingsOfThisRuntime {
     let recordings = PerformanceRecordingsOfThisRuntime::default();
-    recordings.save_each_in(directory.to_path_buf()).unwrap();
+    recordings
+        .save_each_in(
+            directory.to_path_buf(),
+            Err("this test was handed no program".to_owned()),
+        )
+        .unwrap();
     recordings
 }
 

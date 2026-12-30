@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A recording of a running project, read back by Perfetto's own `trace_processor_shell`: it
-//! loads with no error, and holds every run each node counted, named by node, with its tick.
+//! loads with no error, holds every run each node counted, named by node, with its tick, and
+//! answers the runtime's own questions with them.
 
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -15,6 +17,9 @@ use streamlib::sdk::runtime::Runner;
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use streamlib_engine::core::{Result, RuntimeContextLimitedAccess};
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    StopRecordingToolResult, WhatARecordedTickCountsOnTheWire,
+};
 
 /// Names the `trace_processor_shell` the recording is read with.
 const TRACE_PROCESSOR_ENVIRONMENT_VARIABLE: &str = "TATOLAB_TRACE_PROCESSOR_SHELL";
@@ -48,12 +53,16 @@ pub fn recorded_sink(
     }
 }
 
+fn trace_processor() -> PathBuf {
+    std::env::var_os(TRACE_PROCESSOR_ENVIRONMENT_VARIABLE)
+        .unwrap_or_else(|| panic!("{TRACE_PROCESSOR_ENVIRONMENT_VARIABLE} names no program"))
+        .into()
+}
+
 /// The rows `query` answers over the recording at `recording`, each a line of comma-separated
 /// values without the header.
 fn rows_trace_processor_answers(recording: &std::path::Path, query: &str) -> Vec<String> {
-    let trace_processor = std::env::var_os(TRACE_PROCESSOR_ENVIRONMENT_VARIABLE)
-        .unwrap_or_else(|| panic!("{TRACE_PROCESSOR_ENVIRONMENT_VARIABLE} names no program"));
-    let answered = Command::new(trace_processor)
+    let answered = Command::new(trace_processor())
         .args(["query", "--format", "csv"])
         .arg(recording)
         .arg(query)
@@ -82,7 +91,10 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new()?;
-    runner.set_performance_recordings_directory(recordings_directory.path().to_path_buf())?;
+    runner.set_performance_recordings_directory(
+        recordings_directory.path().to_path_buf(),
+        Ok(trace_processor()),
+    )?;
     let project = runner.load_comp_from_graph_snapshot(
         &GraphSnapshot::from_graph_document(serde_json::json!({
             "project_id": "recorded",
@@ -166,5 +178,100 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         ),
         [format!("\"{}\",0,\"stopped\"", project.project_id())]
     );
+    the_runtime_answers_questions_of_the_recording(
+        &runner,
+        &saved,
+        [("source", runs_of("source")), ("sink", runs_of("sink"))],
+    )
+}
+
+/// The questions [`Runner::saved_performance_recordings`] answers over the recording `saved`,
+/// which holds `runs_of_each_node`.
+fn the_runtime_answers_questions_of_the_recording(
+    runner: &Runner,
+    saved: &StopRecordingToolResult,
+    runs_of_each_node: [(&str, u64); 2],
+) -> Result<()> {
+    let recordings = runner.saved_performance_recordings()?;
+    let recording = saved.recording_id.as_str();
+
+    let slowest = recordings.runs_recorded(recording, None, None, Some(5))?;
+    assert_eq!(slowest.runs.len(), 5);
+    assert!(slowest.more);
+    assert!(
+        slowest
+            .runs
+            .is_sorted_by(|before, after| before.lasted_ns >= after.lasted_ns)
+    );
+    let a_run_of_the_source = recordings
+        .runs_recorded(recording, Some("source"), None, Some(1))?
+        .runs
+        .remove(0);
+    assert_eq!(a_run_of_the_source.node, "source");
+    assert_eq!(
+        a_run_of_the_source.tick_counts,
+        Some(WhatARecordedTickCountsOnTheWire::Beat)
+    );
+    let of_its_tick = recordings.runs_recorded(
+        recording,
+        a_run_of_the_source.node_id.as_deref(),
+        a_run_of_the_source.tick,
+        None,
+    )?;
+    assert_eq!(of_its_tick.runs, [a_run_of_the_source]);
+    assert!(!of_its_tick.more);
+
+    let totals = recordings.total_runs_of_each_node(recording, None)?;
+    assert!(!totals.more);
+    for (node, runs) in runs_of_each_node {
+        let total = totals
+            .nodes
+            .iter()
+            .find(|total| total.node == node)
+            .expect("each node that ran is totaled");
+        assert_eq!(total.runs, runs);
+        assert!(total.longest_lasted_ns >= total.mean_lasted_ns);
+        assert!(total.lasted_ns_in_all >= total.longest_lasted_ns);
+    }
+
+    let answered = recordings.query(
+        recording,
+        "SELECT 1 AS whole, 0.5 AS half, 'text' AS words, NULL AS absent UNION ALL SELECT 2, 1.5, '', NULL;",
+        Some(1),
+    )?;
+    assert_eq!(
+        serde_json::to_value(answered).unwrap(),
+        serde_json::json!({
+            "columns": ["whole", "half", "words", "absent"],
+            "rows": [[1, 0.5, "text", null]],
+            "more": true,
+        })
+    );
+    let bytes_before = std::fs::read(&saved.path).unwrap();
+    // Wherever its runtime died, among them between a run's beginning and its end.
+    let cut_short = saved.path.with_file_name("cut-short.pftrace");
+    for bytes_kept in (bytes_before.len() / 2..bytes_before.len())
+        .step_by(7)
+        .take(40)
+    {
+        std::fs::write(&cut_short, &bytes_before[..bytes_kept]).unwrap();
+        let totals = recordings.total_runs_of_each_node("cut-short", None)?;
+        assert_eq!(totals.nodes.len(), 2, "cut at {bytes_kept}");
+        recordings.runs_recorded("cut-short", None, None, Some(1_000))?;
+    }
+    for (query, why) in [
+        ("DELETE FROM slice", "syntax error"),
+        ("DROP VIEW slice", "syntax error"),
+        ("CREATE TABLE added AS SELECT 1", "syntax error"),
+        ("SELECT 1; DROP VIEW slice", "the query is not run"),
+        ("SELECT 1 FROM nowhere", "nowhere"),
+    ] {
+        let refusal = recordings
+            .query(recording, query, None)
+            .expect_err(query)
+            .to_string();
+        assert!(refusal.contains(why), "{query}: {refusal}");
+    }
+    assert_eq!(std::fs::read(&saved.path).unwrap(), bytes_before);
     Ok(())
 }

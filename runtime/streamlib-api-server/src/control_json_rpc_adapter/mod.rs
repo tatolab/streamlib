@@ -192,11 +192,19 @@ async fn serve_control_json_rpc_over_a_websocket(
         outgoing_message_sender.clone(),
         connection_ended.clone(),
     ));
+    // Listened to before a request can subscribe, so no change after its answer goes unheard. A
+    // runtime that saves no recording announces no change of one.
+    let recording_changes = dispatcher
+        .operations_on_the_loaded_projects
+        .saved_performance_recordings()
+        .ok()
+        .map(|saved| saved.listen_for_each_change());
     tokio::spawn(
         send_comp_graph_and_action_changes_until_the_connection_ends(
             Arc::clone(&dispatcher.operations_on_the_loaded_projects),
             subscriptions,
             project_changes_heard,
+            recording_changes,
             outgoing_message_sender.clone(),
             connection_ended.clone(),
         ),
@@ -552,16 +560,12 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
     operations_on_the_loaded_projects: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     subscriptions: Arc<ControlSubscriptionsOfOneConnection>,
     mut project_changes_heard: mpsc::Receiver<HeardOfAFollowedProject>,
+    mut recording_changes: Option<tokio::sync::broadcast::Receiver<ChangeOfTheSavedRecordings>>,
     outgoing_message_sender: mpsc::Sender<Value>,
     connection_ended: CancellationToken,
 ) {
     let mut project_action_changes =
         operations_on_the_loaded_projects.listen_for_each_project_action_change();
-    // A runtime that saves no recording announces no change of one.
-    let mut recording_changes = operations_on_the_loaded_projects
-        .saved_performance_recordings()
-        .ok()
-        .map(|saved| saved.listen_for_each_change());
     let mut drops_raises_and_link_states_sampling =
         tokio::time::interval(COMP_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY);
     drops_raises_and_link_states_sampling

@@ -7,13 +7,15 @@
 use streamlib::sdk::runtime::SavedPerformanceRecordings;
 use streamlib_control_contract::{
     ChangeRecordingLimitsRequest, ChangeRecordingRequest, DeleteRecordingRequest,
-    ExportRecordingRequest, ListRecordingsRequest, StartRecordingRequest, StopRecordingRequest,
-    SubscribeRecordingChangesRequest, SubscribeRecordingChangesResult,
+    ExportRecordingRequest, ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
+    StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
+    SubscribeRecordingChangesResult, TotalRecordedRunsByNodeRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
-    ExportRecordingToolResult, ListRecordingsToolResult, RecordingLimits, StartRecordingToolResult,
-    StopRecordingToolResult,
+    ExportRecordingToolResult, ListRecordedRunsToolResult, ListRecordingsToolResult,
+    QueryRecordingToolResult, RecordingLimits, StartRecordingToolResult, StopRecordingToolResult,
+    TotalRecordedRunsByNodeToolResult,
 };
 
 use crate::control_operation_dispatcher::{
@@ -79,6 +81,46 @@ impl ControlOperationDispatcher {
         DeleteRecordingRequest { recording_id }: DeleteRecordingRequest,
     ) -> Result<DeleteRecordingToolResult, ControlOperationRefusal> {
         self.on_the_saved_recordings(move |saved| saved.delete(&recording_id))
+            .await
+    }
+
+    pub(crate) async fn list_recorded_runs(
+        &self,
+        ListRecordedRunsRequest {
+            recording_id,
+            node,
+            tick,
+            at_most,
+        }: ListRecordedRunsRequest,
+    ) -> Result<ListRecordedRunsToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| {
+            saved.runs_recorded(&recording_id, node.as_deref(), tick, at_most)
+        })
+        .await
+    }
+
+    pub(crate) async fn total_recorded_runs_by_node(
+        &self,
+        TotalRecordedRunsByNodeRequest {
+            recording_id,
+            at_most,
+        }: TotalRecordedRunsByNodeRequest,
+    ) -> Result<TotalRecordedRunsByNodeToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| {
+            saved.total_runs_of_each_node(&recording_id, at_most)
+        })
+        .await
+    }
+
+    pub(crate) async fn query_recording(
+        &self,
+        QueryRecordingRequest {
+            recording_id,
+            sql,
+            at_most,
+        }: QueryRecordingRequest,
+    ) -> Result<QueryRecordingToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| saved.query(&recording_id, &sql, at_most))
             .await
     }
 
