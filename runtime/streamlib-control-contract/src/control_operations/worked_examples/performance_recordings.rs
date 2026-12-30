@@ -179,7 +179,7 @@ pub(in crate::control_operations) const LIST_RECORDED_RUNS: ControlOperationExam
 
 pub(in crate::control_operations) const TOTAL_RECORDED_BLOCKS: ControlOperationExample =
     ControlOperationExample {
-        params: || json!({ "recording_id": RECORDING, "from_ns": 2_000_000_000, "at_most": 2 }),
+        params: || json!({ "recording_id": RECORDING, "from_ns": 2_000_000_000_u64, "at_most": 2 }),
         answer: Some(|| {
             json!({
                 "totals": [
@@ -210,6 +210,7 @@ pub(in crate::control_operations) const TOTAL_RECORDED_BLOCKS: ControlOperationE
                 "more": true,
             })
         }),
+        refusal: None,
     };
 
 pub(in crate::control_operations) const LIST_RECORDED_LOG_LINES: ControlOperationExample =
@@ -227,6 +228,7 @@ pub(in crate::control_operations) const LIST_RECORDED_LOG_LINES: ControlOperatio
                 "more": false,
             })
         }),
+        refusal: None,
     };
 
 pub(in crate::control_operations) const TOTAL_RECORDED_RUNS_BY_NODE: ControlOperationExample =
