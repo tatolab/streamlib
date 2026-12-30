@@ -153,6 +153,13 @@ class Choice:
 
 
 @dataclass(eq=False)
+class Groups:
+    """How many groups a dispatch runs each way, which a frame may change."""
+
+    count: "tuple[int, int, int]"
+
+
+@dataclass(eq=False)
 class Counts:
     """A draw's counts a frame may change, by the names `draw` takes them under."""
 
@@ -299,7 +306,7 @@ def _walked_by_identity(value: Any) -> "tuple[_Same, ...] | None":
 #: What a walk reads more of than which object it is: the markers, the textures the program holds,
 #: what holds others, and plain values.
 _MORE_THAN_THEIR_IDENTITY = (
-    PerFrame, PerFrameAt, Choice, Counts, ExtentOf, ProgramTexture, HistoryView, ProgramExport, ProgramImport,
+    PerFrame, PerFrameAt, Choice, Counts, Groups, ExtentOf, ProgramTexture, HistoryView, ProgramExport, ProgramImport,
     dict, list, tuple, bytes, str, int, float, type(None),
 )  # fmt: skip
 
@@ -311,11 +318,11 @@ class _PassWalked:
     place among the plan's and its size, which that part names."""
 
     per_frame: "list[tuple[PerFrame, str]] | None" = None
-    draw_counts: "list[Counts]" = field(default_factory=list)
+    draw_counts: "list[Counts | Groups]" = field(default_factory=list)
     structure: "tuple[Any, ...] | None" = None
     values: "list[tuple[PerFrame, int, int]]" = field(default_factory=list)
     choices: "list[Choice]" = field(default_factory=list)
-    counts: "list[Counts]" = field(default_factory=list)
+    counts: "list[Counts | Groups]" = field(default_factory=list)
     textures: "list[Any]" = field(default_factory=list)
 
 
@@ -327,7 +334,7 @@ class _Marked:
     lists: ListsWalked = field(default_factory=ListsWalked)
     values: "list[PerFrame]" = field(default_factory=list)
     choices: "list[Choice]" = field(default_factory=list)
-    counts: "list[Counts]" = field(default_factory=list)
+    counts: "list[Counts | Groups]" = field(default_factory=list)
     textures: "list[Any]" = field(default_factory=list)
     #: The values the plan marked that are declared as they are, past the arena, and the bytes
     #: its per-frame values needed.
@@ -406,6 +413,9 @@ def _walked(value: Any, marked: _Marked, mark: "Callable[[Any], Any] | None") ->
     if isinstance(value, Counts):
         marked.counts.append(value)
         return ("counts", tuple(value.counts)) if mark is None else mark(value)
+    if isinstance(value, Groups):
+        marked.counts.append(value)
+        return ("groups",) if mark is None else mark(value)
     if isinstance(value, (ProgramTexture, HistoryView, ProgramExport, ProgramImport)):
         texture = value.texture if isinstance(value, HistoryView) else value
         marked.meet(texture)
@@ -463,7 +473,7 @@ def _with_each_per_frame(
     value: Any,
     visit: "Callable[[PerFrame, str], Any]",
     lists: ListsWalked,
-    counted: "Callable[[Counts], Any] | None" = None,
+    counted: "Callable[[Counts | Groups], Any] | None" = None,
     place: str = "",
 ) -> Any:
     """`value` with each `PerFrame` within it, in a dict, a list or a tuple, replaced by what
@@ -478,7 +488,7 @@ def _with_each_per_frame(
     if isinstance(value, PerFrameAt):
         visited = visit(value.value, place)
         return value if visited is value.value else value.written()
-    if isinstance(value, Counts):
+    if isinstance(value, (Counts, Groups)):
         if counted is not None:
             counted(value)
         return value
@@ -779,6 +789,10 @@ class SceneFrameProgram:
                     made = declaration.per_frame_draw_counts(f"counts {len(counts)}")
                     counts.append(made)
                     return made
+                if isinstance(value, Groups):
+                    made = declaration.per_frame_group_count(f"counts {len(counts)}", value.count)
+                    counts.append(made)
+                    return made
                 if isinstance(value, ExtentOf) and value.of_the_picture and plan.picture_extent is not None:
                     return _shifted(plan.picture_extent, value.shift)
                 if isinstance(value, ExtentOf):
@@ -797,6 +811,9 @@ class SceneFrameProgram:
                     declaration.copy(source, destination, name=entry.name, enabled_by=entry.enabled_by)
                     continue
                 arguments = _walked(entry.arguments, walk, declared)
+                if "group_count" in arguments:
+                    declaration.dispatch(entry.kernel, **arguments, name=entry.name, enabled_by=entry.enabled_by)
+                    continue
                 draw_counts = arguments.pop("draw_counts", None)
                 declaration.draw(
                     entry.kernel,
@@ -815,7 +832,10 @@ class SceneFrameProgram:
         self._set = {
             **{("value", index): value.data for index, value in enumerate(marked.values)},
             **{("choice", index): 0 for index in range(len(choices))},
-            **{("counts", index): dict(each.counts) for index, each in enumerate(marked.counts)},
+            **{
+                ("counts", index): each.count if isinstance(each, Groups) else dict(each.counts)
+                for index, each in enumerate(marked.counts)
+            },
             **{("flag", flag): True for flag in flags},
         }
 
@@ -830,7 +850,11 @@ class SceneFrameProgram:
                 frame.choose(declared, choice.chosen)
                 self._set[("choice", index)] = choice.chosen
         for index, (declared, counts) in enumerate(zip(self._counts, marked.counts)):
-            if self._set.get(("counts", index)) != counts.counts:
+            if isinstance(counts, Groups):
+                if self._set.get(("counts", index)) != counts.count:
+                    frame.set_group_count(declared, counts.count)
+                    self._set[("counts", index)] = counts.count
+            elif self._set.get(("counts", index)) != counts.counts:
                 frame.set_draw_counts(declared, **counts.counts)
                 self._set[("counts", index)] = dict(counts.counts)
         for flag in self._flags:

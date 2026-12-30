@@ -53,7 +53,8 @@ A_SHADER_READING_NOTHING = "float shadow(ShadowedPoint point) { return 0.5; }\n"
 class AProjectsShader:
     """A Scene Render whose project holds a shadow shader it names, with what it warned."""
 
-    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str = A_SHADER) -> None:
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str = A_SHADER, room: "Path | None" = None,
+                 traces_rays: bool = False) -> None:
         self.said: "list[str]" = []
         monkeypatch.setattr(scene_render_own_shader.log, "warning", lambda message, **attrs: self.said.append(message))
         monkeypatch.setattr(scene_render_own_shader.log, "info", lambda message, **attrs: None)
@@ -66,8 +67,8 @@ class AProjectsShader:
             scene_render_own_shader, "shader_file", lambda name, _directory: found(name, str(self.file.parent))
         )
         self.named = ValueInput("shadow.slang")
-        self.each_frame, self.ctx, states, self.render, _ = a_scene_render(shadow_shader=self.named)
-        states.waiting.append(SceneState(str(the_room(tmp_path))))
+        self.each_frame, self.ctx, states, self.render, _ = a_scene_render(shadow_shader=self.named, traces_rays=traces_rays)
+        states.waiting.append(SceneState(str(room or the_room(tmp_path))))
 
     @property
     def asked_for(self) -> "list[Any]":

@@ -145,6 +145,7 @@ from .scene_render_cameras import CAMERA_DESCRIPTION, CamerasOfTheScene
 from .scene_render_lights_seen import LightsSeen
 from .scene_render_picked import PickedInTheView
 from .scene_render_push_constants import push_constants
+from .scene_render_traced_shadows import TracedShadows
 from .scene_render_targets import (
     COLOR_BLEND,
     DEPTH_ATTACHMENT_FORMAT,
@@ -530,7 +531,6 @@ def SceneRender(
     )
     card_shadows = CardShadows(ctx.gpu_full_access, kernel_arguments)
     materialx = MaterialXMaterials(ctx.gpu_full_access, ctx.project_directory, kernel_arguments)
-    image_kernels = ImageKernels(ctx.gpu_full_access)
     area_light_table, lights_at_hand = AreaLightTable(ctx.gpu_full_access), LightsAtHand()
     scene_motion = SceneMotion(ctx.gpu_full_access)
     occlusion = AmbientOcclusion(ctx.gpu_full_access, ctx.project_directory)
@@ -552,7 +552,8 @@ def SceneRender(
     picked, lights_seen, scene_cameras = PickedInTheView(), LightsSeen(), CamerasOfTheScene()
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
-    uploaded = UploadedDrawing(image_kernels)
+    traced_shadows = TracedShadows(ctx.gpu_full_access, ctx.gpu_limited_access)
+    uploaded = UploadedDrawing(ImageKernels(ctx.gpu_full_access), traced_shadows.vertex_usage)
     opened: "OpenedStage | None" = None
     drawing_textures: Any = None
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
@@ -565,12 +566,11 @@ def SceneRender(
     frame_program = SceneFrameProgram("scene render")
     frame_kernels = FrameKernels(color_kernel, depth_kernel, tone_map_kernel, scene_linear_kernel)
     frame_parts = FrameParts(
-        scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, finish, wrap, materialx, instanced_copies, labels, cards_through_the_view,
+        scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, traced_shadows, finish, wrap, materialx, instanced_copies, labels, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
     )
-    # What every draw of this frame takes: the drawing's, with the camera cards' images bound,
-    # and which image slot each card draws from.
+    # What every draw of this frame takes, and which image slot each card draws from.
     drawn_this_frame: "dict[str, Any]" = {}
     # What the passes drawing the surfaces bind beside them: the light of the scene's lights.
     lit_by: "dict[str, Any]" = {}
@@ -888,8 +888,6 @@ def SceneRender(
         gpu = ctx.gpu_limited_access
         occlusion.own_shader.take_up(gpu, ambient_occlusion_shader.get())
         materialx.matte.take_up(gpu, shadow_shader.get(), materialx.own_shadows)
-        # The parts drawn this frame: each turned on, the frame program holding what it draws
-        # into while it is; one turned off is let go of with the declaration that leaves it out.
         wanted = {THE_FRAME}
         wanted |= {AmbientOcclusion.PART} if ambient_occlusion.get() else set()
         wanted |= {SceneReflections.PART} if reflections.get() else set()
@@ -905,6 +903,10 @@ def SceneRender(
             scene_shadows.copies_stale |= instanced_copies.take_up(gpu, drawing_textures, opened.state.added, card_images.copies_drawn)
             labels.take_up(drawing_textures, opened.state.added, card_images.copies_drawn)
             copies_shadows.take_up(gpu, instanced_copies, scene_shadows)
+            # A project's own shadows are read from the atlas, for every light.
+            casting = shadows.get() and materialx.matte.own_shader.kernel is None
+            if traced_shadows.follow(gpu, drawing_textures, drawn_from["vertex_buffers"][0], instanced_copies, casting):
+                wanted.add(TracedShadows.PART)
             # Every draw of the scene reads its instance's row after its corners.
             drawn_this_frame["vertex_buffers"] = [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer]
             through = scene_cameras.looked_through(drawing_textures, camera.get())
@@ -928,12 +930,11 @@ def SceneRender(
             reflections.get() or bounced_light.get(), held_face_points.frames_imported(), in_view, pictures.glowing(lambda path: materialx.numbers_of(drawing_textures, {path})),
         )
         passes_began = time.perf_counter()
-        # The passes in the order they draw, one frame of the program, submitted once:
-        # the shadows first, only in the frame after a change was taken up. The color pass
-        # clears the depth attachment the depth and normals pass drew, since a surface partly
-        # see-through is drawn there and hides nothing behind it. A part whose textures the
-        # engine cannot hold is drawn without, warned about once for the size. A frame whose
-        # program's declaration is refused draws nothing, warned about once for its structure.
+        # The passes in the order they draw, one frame of the program, submitted once: the shadows
+        # first, only in the frame after a change was taken up. The color pass clears the depth
+        # attachment, since a surface partly see-through drew there and hides nothing behind it. A
+        # part whose textures the engine cannot hold is drawn without, and a frame whose program's
+        # declaration is refused draws nothing, each warned about once.
         drawn_without: "set[str]" = set()
         with timed(ctx, "frame passes"):
             while True:
