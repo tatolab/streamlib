@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
@@ -32,14 +33,33 @@ use crate::iceoryx2::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct RowOfANodeInRecordings(pub(super) u32);
 
+/// What a project calls one of its nodes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NodeAsItsProjectNamesIt {
+    /// Its path of names from the project's root.
+    pub(crate) node_name: String,
+    /// The names of the shader nodes it evaluates joined into one, itself among them; `None` for a
+    /// node that evaluates no other.
+    pub(crate) shader_nodes_joined_on_it: Option<String>,
+}
+
 /// The node a row of a project's recordings is of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct NodeOfARow {
     /// Its latest run id, a new one each time the node is made anew.
     pub(super) node_run_id: NodeRunId,
     pub(super) node_uuid: Option<Uuid>,
-    /// Its path of names from the project's root.
-    pub(super) node_name: String,
+    pub(super) named: NodeAsItsProjectNamesIt,
+}
+
+impl NodeOfARow {
+    /// What its row goes by.
+    pub(super) fn row_name(&self) -> &str {
+        self.named
+            .shader_nodes_joined_on_it
+            .as_deref()
+            .unwrap_or(&self.named.node_name)
+    }
 }
 
 /// What the threads running one project's nodes hand their finished runs to, kept across the
@@ -52,6 +72,8 @@ pub(crate) struct PerformanceRecorderOfOneProject {
     finished_events_of_the_recording: RwLock<Option<Arc<FinishedEventsAwaitingTheirFile>>>,
     /// The node of each row, a row's number its place here.
     node_of_each_row: Mutex<Vec<NodeOfARow>>,
+    /// The name of each function node that runs inside its readers' runs, by its run id.
+    name_of_each_function_node: Mutex<HashMap<NodeRunId, Arc<str>>>,
     work_read_off_helper_boards: WorkReadOffHelperBoards,
     /// The clock of the project's latest load, which carries to its helpers whether it is
     /// recorded.
@@ -111,12 +133,15 @@ impl PerformanceRecorderOfOneProject {
         let mut node_of_each_row = self.node_of_each_row.lock();
         let its_place = node_of_each_row
             .iter()
-            .position(|node| node.node_uuid == node_uuid && node.node_name == node_name)
+            .position(|node| node.node_uuid == node_uuid && node.named.node_name == node_name)
             .unwrap_or_else(|| {
                 node_of_each_row.push(NodeOfARow {
                     node_run_id: node_run_id.clone(),
                     node_uuid,
-                    node_name: node_name.to_owned(),
+                    named: NodeAsItsProjectNamesIt {
+                        node_name: node_name.to_owned(),
+                        shader_nodes_joined_on_it: None,
+                    },
                 });
                 node_of_each_row.len() - 1
             });
@@ -124,15 +149,52 @@ impl PerformanceRecorderOfOneProject {
         RowOfANodeInRecordings(its_place as u32)
     }
 
-    /// Name each row's node as `name_of_the_node` answers now, one it does not know kept as it was.
+    /// Name `row` after `shader_nodes`, which its node evaluates joined into one, or after its node
+    /// alone for `None`.
+    pub(crate) fn name_the_row_after_the_shader_nodes_joined_on_it(
+        &self,
+        row: RowOfANodeInRecordings,
+        shader_nodes: Option<String>,
+    ) {
+        if let Some(node) = self.node_of_each_row.lock().get_mut(row.0 as usize) {
+            node.named.shader_nodes_joined_on_it = shader_nodes;
+        }
+    }
+
+    /// Name the function node `node_run_id`, which runs inside its readers' runs, `node_name`.
+    pub(crate) fn name_a_function_node(&self, node_run_id: NodeRunId, node_name: &str) {
+        self.name_of_each_function_node
+            .lock()
+            .insert(node_run_id, node_name.into());
+    }
+
+    /// Name each row's node and each function node as `name_of_the_node` answers now,
+    /// one it does not know kept as it was.
     pub(super) fn name_each_node_anew(
         &self,
-        name_of_the_node: impl Fn(&NodeRunId) -> Option<String>,
+        name_of_the_node: impl Fn(&NodeRunId) -> Option<NodeAsItsProjectNamesIt>,
     ) {
         for node in self.node_of_each_row.lock().iter_mut() {
-            if let Some(node_name) = name_of_the_node(&node.node_run_id) {
-                node.node_name = node_name;
+            if let Some(named) = name_of_the_node(&node.node_run_id) {
+                node.named = named;
             }
+        }
+        for (node_run_id, node_name) in self.name_of_each_function_node.lock().iter_mut() {
+            if let Some(named) = name_of_the_node(node_run_id) {
+                *node_name = named.node_name.into();
+            }
+        }
+    }
+
+    /// Name `block_or_value` after its function node, where it is one a helper timed, which it goes
+    /// by the run id of.
+    fn name_the_function_node_of(&self, block_or_value: &mut FinishedBlockOrValueOfANode) {
+        if let Some(node_name) = self
+            .name_of_each_function_node
+            .lock()
+            .get(&*block_or_value.name)
+        {
+            block_or_value.name = Arc::clone(node_name);
         }
     }
 
@@ -157,7 +219,7 @@ impl PerformanceRecorderOfOneProject {
     pub(super) fn name_the_sender_of(&self, marked: &mut MarkedMessage) {
         let named = self.node_of_each_row.lock().iter().find_map(|node| {
             output_a_channel_of_the_node_is_of(&marked.channel, node.node_run_id.as_str())
-                .map(|output| format!("{}{CHANNEL_CHUNK_SEPARATOR}{output}", node.node_name))
+                .map(|output| format!("{}{CHANNEL_CHUNK_SEPARATOR}{output}", node.named.node_name))
         });
         if let Some(named) = named {
             marked.channel = named.into();
@@ -281,7 +343,8 @@ impl PerformanceRecorderOfOneProject {
                                 MarkedMessageOfANode { row, marked },
                             ))
                         }
-                        WhatAHelperWrote::BlockOrValue(block_or_value) => {
+                        WhatAHelperWrote::BlockOrValue(mut block_or_value) => {
+                            self.name_the_function_node_of(&mut block_or_value);
                             FinishedEventOfARecording::BlockOrValue(Box::new(block_or_value))
                         }
                     });
