@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use streamlib_ipc_types::{
     BYTES_ONE_NAME_A_NODE_GIVES_HOLDS, FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS,
-    FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS, NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
-    ReaderOfAnOutputPort,
+    FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS, MessagesOfOneLinkAtItsReader,
+    NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS, ReaderOfAnOutputPort,
 };
 
 use crate::core::graph::{NODE_TIMINGS_AVERAGED_OVER_NS, NODE_TIMINGS_SHOWN_FOR_NS};
@@ -308,6 +308,37 @@ fn the_parent_reads_how_a_helpers_output_port_numbers_its_messages_for_the_chann
         NumberingOfAnOutputPort::default(),
         "the earlier channel's numbering is not the reopened channel's"
     );
+}
+
+#[test]
+fn a_links_unread_messages_go_with_the_helper_that_ended_and_what_it_read_stays() {
+    let counts = HelperPlacedNodeLossCounts::default();
+    let inbound = counts.assign_inbound_link_slot("L-in", false).unwrap();
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    counts.hold_the_board_of_this_spawn(board);
+    let counted = MessagesOfOneLinkAtItsReader {
+        subscriber: 7,
+        publisher: 40,
+        arrived: 5,
+        read: 3,
+        ..MessagesOfOneLinkAtItsReader::default()
+    };
+    writer
+        .claim_inbound_link_slot(inbound)
+        .unwrap()
+        .mirror_what_became_of_its_messages(counted);
+    let messages = || counts.loss_count_snapshot().messages_by_inbound_link["L-in"].clone();
+    assert_eq!(messages().at_its_reader_now, counted);
+
+    counts.note_the_helper_of_the_latest_spawn_ended();
+    let after_it_ended = messages();
+    assert_eq!(after_it_ended.read, 3);
+    assert_eq!(
+        after_it_ended.at_its_reader_now,
+        MessagesOfOneLinkAtItsReader::default()
+    );
+    assert_eq!(after_it_ended.at_its_earlier_readers, [counted]);
 }
 
 #[test]
