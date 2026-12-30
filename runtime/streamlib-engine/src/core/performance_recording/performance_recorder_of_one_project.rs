@@ -15,6 +15,9 @@ use super::finished_events_awaiting_their_file::{
     FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
 };
 use super::finished_graphics_passes::RecordedRunGraphicsWorkIsFor;
+use super::messages_of_a_node::{
+    MarkedMessage, MarkedMessageOfANode, TakesTheMarkedMessagesOfANode,
+};
 use super::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, measure_a_node_run,
 };
@@ -76,6 +79,31 @@ impl TakesTheBlocksAndValuesOfANode for TakesTheBlocksAndValuesOfARow<'_> {
     }
 }
 
+/// Records the marked messages of the node of `row`, which runs in this process.
+#[derive(Debug)]
+pub(crate) struct TakesTheMarkedMessagesOfARow {
+    pub(crate) recorder: Arc<PerformanceRecorderOfOneProject>,
+    pub(crate) row: RowOfANodeInRecordings,
+}
+
+impl TakesTheMarkedMessagesOfANode for TakesTheMarkedMessagesOfARow {
+    fn its_project_is_recorded(&self) -> bool {
+        self.recorder.a_recording_is_under_way()
+    }
+
+    fn take(&self, marked: MarkedMessage) {
+        let finished_events = self.recorder.finished_events_of_the_recording.read();
+        if let Some(finished_events) = finished_events.as_ref() {
+            finished_events.hold(FinishedEventOfARecording::MarkedMessage(Box::new(
+                MarkedMessageOfANode {
+                    row: self.row,
+                    marked,
+                },
+            )));
+        }
+    }
+}
+
 impl PerformanceRecorderOfOneProject {
     /// The row of the node `node_name`: the one it had before, when it is made anew.
     pub(crate) fn row_of_the_node(
@@ -127,11 +155,12 @@ impl PerformanceRecorderOfOneProject {
         if !self.a_recording_is_under_way() {
             return run();
         }
-        let (outcome, measured) = measure_a_node_run(project_clock, run);
+        let (outcome, measured, messages) = measure_a_node_run(project_clock, run);
         if let Some(finished_events) = self.finished_events_of_the_recording.read().as_ref() {
             finished_events.hold(FinishedEventOfARecording::NodeRun(FinishedNodeRun {
                 row,
                 measured,
+                messages,
             }));
         }
         outcome
@@ -192,7 +221,7 @@ impl PerformanceRecorderOfOneProject {
         );
     }
 
-    /// Hand `finished_events` every run, block and value the project's helpers wrote since this
+    /// Hand `finished_events` everything the project's helpers wrote since this
     /// last did.
     pub(super) fn hand_what_every_helper_wrote_to(
         &self,
@@ -202,11 +231,18 @@ impl PerformanceRecorderOfOneProject {
             .work_read_off_helper_boards
             .take_all_that_waits(|row, written| {
                 finished_events.hold(match written {
-                    WhatAHelperWrote::Run(run) => {
+                    WhatAHelperWrote::Run(run, messages) => {
                         FinishedEventOfARecording::NodeRun(FinishedNodeRun {
                             row,
                             measured: MeasuredNodeRun::as_a_helper_wrote_it(run),
+                            messages,
                         })
+                    }
+                    WhatAHelperWrote::MarkedMessage(marked) => {
+                        FinishedEventOfARecording::MarkedMessage(Box::new(MarkedMessageOfANode {
+                            row,
+                            marked,
+                        }))
                     }
                     WhatAHelperWrote::BlockOrValue(block_or_value) => {
                         FinishedEventOfARecording::BlockOrValue(Box::new(block_or_value))

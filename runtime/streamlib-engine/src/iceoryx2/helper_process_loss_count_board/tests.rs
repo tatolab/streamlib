@@ -634,7 +634,7 @@ fn write_runs_begun_at(
 
 fn runs_taken_off(board: &HelperProcessLossCountBoard, runs_taken: &mut u64) -> (Vec<u64>, u64) {
     let mut begun_at_ns = Vec::new();
-    let overwritten = board.take_the_finished_node_runs_after(runs_taken, |finished_node_run| {
+    let overwritten = board.take_the_finished_node_runs_after(runs_taken, u64::MAX, |finished_node_run| {
         begun_at_ns.push(finished_node_run.began_at_monotonic_ns);
     });
     (begun_at_ns, overwritten)

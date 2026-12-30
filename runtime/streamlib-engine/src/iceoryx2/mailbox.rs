@@ -13,6 +13,7 @@ use super::input_port_message_payload::InputPortMessagePayload;
 use super::loss_counters::InboundLinkDroppedBagCounter;
 use super::read_mode::ReadMode;
 use super::{DataChannelPayloadDescriptor, DataChannelSampleUserHeader};
+use crate::core::performance_recording::RecordedMessageAtAnInput;
 
 /// A per-frame measure a port may install so it can ask what its mailbox holds
 /// without consuming any of it.
@@ -51,6 +52,8 @@ struct PortMailboxQueuedFrame {
     /// This frame's share of [`PortMailbox::queued_frame_measure_total`], taken
     /// when it was pushed. Zero on a mailbox with no measure installed.
     measure: u64,
+    /// The message as a recording follows it; `None` for one sent while none was under way.
+    recorded: Option<RecordedMessageAtAnInput>,
 }
 
 impl PortMailboxQueuedFrame {
@@ -59,12 +62,18 @@ impl PortMailboxQueuedFrame {
         if let Some(counter) = self.dropped_bag_counter {
             counter.record_one_bag_evicted_from_the_mailbox();
         }
+        if let Some(recorded) = self.recorded {
+            recorded.is_lost();
+        }
     }
 
     /// Count this frame as passed over by a port that may pass bags over.
     fn record_eviction_as_passed_over(self) {
         if let Some(counter) = self.dropped_bag_counter {
             counter.record_one_bag_passed_over_on_eviction();
+        }
+        if let Some(recorded) = self.recorded {
+            recorded.is_passed_over();
         }
     }
 
@@ -81,6 +90,7 @@ impl PortMailboxQueuedFrame {
             channel_user_header: self.channel_user_header,
             inbound_link_name: self.inbound_link_name,
             dropped_bag_counter: self.dropped_bag_counter,
+            recorded: self.recorded,
         }
     }
 }
@@ -96,6 +106,18 @@ pub struct PortMailboxDeliveredBag {
     /// The dropped-bag count of the link it arrived on, which has noted this
     /// bag as taken.
     pub dropped_bag_counter: Option<InboundLinkDroppedBagCounter>,
+    /// The message as a recording follows it, still to be told that it is read.
+    pub(crate) recorded: Option<RecordedMessageAtAnInput>,
+}
+
+impl PortMailboxDeliveredBag {
+    /// `newer` in place of `latest`, which is passed over.
+    fn passing_over(latest: Option<Self>, newer: Self) -> Option<Self> {
+        if let Some(recorded) = latest.and_then(|passed_over| passed_over.recorded) {
+            recorded.is_passed_over();
+        }
+        Some(newer)
+    }
 }
 
 /// Per-port mailbox with configurable history depth.
@@ -182,12 +204,13 @@ impl PortMailbox {
     /// If the mailbox is full, the oldest entry is evicted to make room and, on
     /// an `ordered` port, counted against the link *it* arrived on.
     /// Thread-safe: can be called from any thread.
-    pub fn push_frame_from_inbound_link(
+    pub(crate) fn push_frame_from_inbound_link(
         &self,
         payload: InputPortMessagePayload,
         channel_user_header: DataChannelSampleUserHeader,
         dropped_bag_counter: &InboundLinkDroppedBagCounter,
         inbound_link_name: &InboundLinkName,
+        recorded: Option<RecordedMessageAtAnInput>,
     ) {
         let measure = self.measure_of(&channel_user_header.payload_descriptor);
         self.push_frame(PortMailboxQueuedFrame {
@@ -198,6 +221,7 @@ impl PortMailbox {
             dropped_bag_counter: Some(dropped_bag_counter.clone()),
             inbound_link_name: Some(inbound_link_name.clone()),
             measure,
+            recorded,
         });
     }
 
@@ -277,7 +301,7 @@ impl PortMailbox {
     pub fn pop_latest(&self) -> Option<PortMailboxDeliveredBag> {
         let mut latest = None;
         while let Some(frame) = self.pop_frame() {
-            latest = Some(frame.taken_by_a_reader());
+            latest = PortMailboxDeliveredBag::passing_over(latest, frame.taken_by_a_reader());
         }
         latest
     }
@@ -304,7 +328,7 @@ impl PortMailbox {
             {
                 written_on_a_later_tick.push(frame);
             } else {
-                latest = Some(frame.taken_by_a_reader());
+                latest = PortMailboxDeliveredBag::passing_over(latest, frame.taken_by_a_reader());
             }
         }
         for frame in written_on_a_later_tick {

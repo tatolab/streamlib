@@ -155,6 +155,7 @@ fn spawn_dedicated_thread(
         .iceoryx2_output_writer_inner()
     {
         output_writer_inner.reach_the_project_clock(Arc::clone(&runtime_ctx.project_clock));
+        runtime_ctx.record_the_messages_of_its_node_with(output_writer_inner.records_messages());
     }
     if let Some(input_mailboxes_inner) = node_to_attach
         .node_instance
@@ -162,6 +163,7 @@ fn spawn_dedicated_thread(
         .iceoryx2_input_mailboxes_inner()
     {
         input_mailboxes_inner.reach_the_project_clock(Arc::clone(&runtime_ctx.project_clock));
+        runtime_ctx.record_the_messages_of_its_node_with(input_mailboxes_inner.records_messages());
         input_mailboxes_inner.reach_the_claim_of_the_pooled_gpu_frames_its_bundles_hold(
             runtime_ctx
                 .gpu

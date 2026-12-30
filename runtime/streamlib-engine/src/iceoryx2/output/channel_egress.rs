@@ -12,6 +12,10 @@ use iceoryx2::port::notifier::Notifier;
 use iceoryx2::prelude::*;
 
 use crate::core::error::{ChannelTrustTierLabel, Error, Result};
+use crate::core::performance_recording::{
+    MessageOnItsLink, RecordsTheMessagesOfANode, record_a_message_sent,
+    when_a_recorded_send_begins_ns,
+};
 use crate::iceoryx2::loss_counters::OutputPortBagCounters;
 use crate::iceoryx2::{
     ChannelDataServiceLoanedSample, ChannelDataServicePublisher, ChannelTrustTier,
@@ -121,6 +125,8 @@ pub(super) struct ChannelEgress {
     pub(super) current_slot_capacity_bytes: usize,
     /// This port's share of the writer's refused-bag and written-bag counts.
     pub(super) bag_counters: OutputPortBagCounters,
+    /// Records what the port sends while its node's project is recorded.
+    pub(super) records_messages: Arc<RecordsTheMessagesOfANode>,
     /// Set while a loan of this port's publisher is out, so a second loan or a
     /// write on the port is refused by name rather than by iceoryx2's loan
     /// limit.
@@ -286,9 +292,18 @@ impl ChannelEgress {
     fn publish_and_wake_every_destination(
         &mut self,
         port: &str,
-        loaned_sample: ChannelDataServiceLoanedSample,
+        mut loaned_sample: ChannelDataServiceLoanedSample,
         takes_the_next_number: bool,
     ) -> Result<()> {
+        let recorded = self
+            .records_messages
+            .while_its_project_is_recorded()
+            .map(|takes| (Arc::clone(takes), when_a_recorded_send_begins_ns()));
+        loaned_sample
+            .user_header_mut()
+            .sent_while_recorded_at_monotonic_ns =
+            recorded.as_ref().map_or(0, |(_, sent_at_ns)| *sent_at_ns);
+        let sequence_number = loaned_sample.user_header().sequence_number;
         let readers_the_last_send_reached =
             (!takes_the_next_number).then(|| self.subscribers_connected_at_the_last_send.clone());
         self.channel.collect_connected_subscriber_ids_into(
@@ -311,6 +326,18 @@ impl ChannelEgress {
         }
         send_outcome.map_err(|e| Error::Link(format!("Failed to send sample: {:?}", e)))?;
         self.bag_counters.record_one_written_bag();
+        // One sent again is the message it was, already recorded as sent.
+        if let Some((takes, sent_at_ns)) = recorded.filter(|_| takes_the_next_number) {
+            let publisher = self.publisher.id();
+            record_a_message_sent(
+                &*takes,
+                sent_at_ns,
+                &self.channel_service_name,
+                self.links
+                    .iter()
+                    .map(|link| MessageOnItsLink::of(publisher, sequence_number, &link.link_id)),
+            );
+        }
 
         // Wake every downstream listener fd. notify() may transiently fail
         // (e.g. a listener not yet created) — log and continue rather than

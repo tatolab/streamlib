@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
@@ -12,13 +12,15 @@ use super::blocks_and_values_of_a_node::{
     BlockOrValue, FinishedBlockOrValue, FinishedBlockOrValueOfANode, HowABlockEnded, OTHER_NAMES,
     ProcessOfANodesBlocks,
 };
+use super::messages_of_a_node::{MarkedMessage, MessagesOfARun};
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use crate::core::media_clock::MediaClock;
 use crate::iceoryx2::HelperProcessLossCountBoard;
 
 /// What a helper wrote on its board for the recording its project is under.
 pub(super) enum WhatAHelperWrote<'written> {
-    Run(&'written HelperProcessFinishedNodeRun),
+    Run(&'written HelperProcessFinishedNodeRun, MessagesOfARun),
+    MarkedMessage(MarkedMessage),
     BlockOrValue(FinishedBlockOrValueOfANode),
 }
 
@@ -32,6 +34,9 @@ struct HelperBoardOfARow {
     held_for_the_recording: Option<Arc<HelperProcessLossCountBoard>>,
     runs_taken: u64,
     blocks_and_values_taken: u64,
+    messages_taken: u64,
+    /// The messages taken of each run that is not taken yet, by when it began.
+    messages_of_runs_to_come: BTreeMap<u64, MessagesOfARun>,
     blocks_and_values_named: BlocksAndValuesOfOneHelper,
 }
 
@@ -130,6 +135,8 @@ impl WorkReadOffHelperBoards {
                 .then(|| Arc::clone(board)),
             runs_taken: 0,
             blocks_and_values_taken: 0,
+            messages_taken: 0,
+            messages_of_runs_to_come: BTreeMap::new(),
             blocks_and_values_named: BlocksAndValuesOfOneHelper {
                 row,
                 number,
@@ -150,6 +157,8 @@ impl WorkReadOffHelperBoards {
             if let Some(board) = &helper.held_for_the_recording {
                 helper.runs_taken = board.finished_node_runs_written();
                 helper.blocks_and_values_taken = board.blocks_and_values_written();
+                helper.messages_taken = board.messages_written();
+                helper.messages_of_runs_to_come.clear();
             }
         }
         // Once each board's place is noted, so no run a helper writes on being told is passed
@@ -168,7 +177,7 @@ impl WorkReadOffHelperBoards {
             .retain(|helper| helper.board.strong_count() > 0);
     }
 
-    /// Hand `take` every run, block and value the helpers wrote since this last did, and answer how
+    /// Hand `take` every run, block, value and message the helpers wrote since this last did, and answer how
     /// many were overwritten first. The board of a helper that ended is let go of once its last are
     /// taken, among them the blocks it died in.
     pub(super) fn take_all_that_waits(
@@ -182,6 +191,8 @@ impl WorkReadOffHelperBoards {
                 held_for_the_recording: Some(board),
                 runs_taken,
                 blocks_and_values_taken,
+                messages_taken,
+                messages_of_runs_to_come,
                 blocks_and_values_named,
                 ..
             } = helper
@@ -192,9 +203,31 @@ impl WorkReadOffHelperBoards {
             let helper_ended_at_ns = board.its_helper_ended_at_ns().or_else(|| {
                 (Arc::strong_count(board) == 1).then(|| MediaClock::now().as_nanos() as u64)
             });
-            overwritten += board.take_the_finished_node_runs_after(runs_taken, |written| {
-                take(*row, WhatAHelperWrote::Run(&written));
+            // Read before the messages, which a helper writes ahead of their run, so each run
+            // taken below comes with all of its own.
+            let runs_written = board.finished_node_runs_written();
+            overwritten += board.take_the_messages_after(messages_taken, |written| {
+                if written.its_run_began_at_monotonic_ns == 0 {
+                    let marked = MarkedMessage::as_a_helper_wrote_it(&written);
+                    take(*row, WhatAHelperWrote::MarkedMessage(marked));
+                } else {
+                    messages_of_runs_to_come
+                        .entry(written.its_run_began_at_monotonic_ns)
+                        .or_default()
+                        .note_what_a_helper_wrote(&written);
+                }
             });
+            overwritten +=
+                board.take_the_finished_node_runs_after(runs_taken, runs_written, |written| {
+                    let later = messages_of_runs_to_come
+                        .split_off(&written.began_at_monotonic_ns.saturating_add(1));
+                    let messages = messages_of_runs_to_come
+                        .remove(&written.began_at_monotonic_ns)
+                        .unwrap_or_default();
+                    // What is left is of runs overwritten before they were taken.
+                    *messages_of_runs_to_come = later;
+                    take(*row, WhatAHelperWrote::Run(&written, messages));
+                });
             overwritten +=
                 board.take_the_blocks_and_values_after(blocks_and_values_taken, |written| {
                     take(

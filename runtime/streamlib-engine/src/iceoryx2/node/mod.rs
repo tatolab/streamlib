@@ -52,7 +52,7 @@ use streamlib_ipc_types::{
     create_the_reserved_slot_subscriber_of,
 };
 use streamlib_ipc_types::{
-    HelperProcessFinishedNodeRunsPageBoardEntry, HelperProcessFunctionNodeCallBreadcrumbBoardEntry,
+    HelperProcessFinishedNodeRunsPageBoardEntry, HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessMessagesPageBoardEntry,
     HelperProcessFunctionNodeOverrunBoardEntry, HelperProcessFunctionNodeStateBoardEntry,
     HelperProcessLossCountBoardKey, HelperProcessNodeTimingsBoardEntry,
     HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
@@ -446,6 +446,9 @@ impl Iceoryx2Node {
                     creator.add_with_default::<HelperProcessFinishedNodeRunsPageBoardEntry>(key);
             }
             creator = add_the_entries_of_blocks_and_values(creator);
+            for key in HelperProcessMessagesPageBoardEntry::keys() {
+                creator = creator.add_with_default::<HelperProcessMessagesPageBoardEntry>(key);
+            }
             creator.create().map_err(|refusal| {
                 Error::Runtime(format!(
                     "could not create the loss-count board '{service_name}': {refusal:?}"

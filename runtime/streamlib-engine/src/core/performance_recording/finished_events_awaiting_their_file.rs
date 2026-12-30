@@ -11,6 +11,7 @@ use super::blocks_and_values_of_a_node::FinishedBlockOrValueOfANode;
 use super::finished_engine_work::FinishedEngineWork;
 use super::finished_graphics_passes::FinishedGraphicsPasses;
 use super::finished_node_run::FinishedNodeRun;
+use super::messages_of_a_node::MarkedMessageOfANode;
 
 /// Something a recording holds, handed to it once it finished.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,6 +20,7 @@ pub(super) enum FinishedEventOfARecording {
     GraphicsPasses(Box<FinishedGraphicsPasses>),
     EngineWork(Box<FinishedEngineWork>),
     BlockOrValue(Box<FinishedBlockOrValueOfANode>),
+    MarkedMessage(Box<MarkedMessageOfANode>),
 }
 
 impl FinishedEventOfARecording {
@@ -28,13 +30,14 @@ impl FinishedEventOfARecording {
             Self::GraphicsPasses(passes) => passes.began_at_ns(),
             Self::EngineWork(work) => work.began_at_ns,
             Self::BlockOrValue(block_or_value) => block_or_value.finished.at_ns,
+            Self::MarkedMessage(message) => message.marked.at_ns,
         }
     }
 
     /// How many bars of the recording it is.
     pub(super) fn bars(&self) -> u64 {
         match self {
-            Self::NodeRun(_) | Self::EngineWork(_) | Self::BlockOrValue(_) => 1,
+            Self::NodeRun(_) | Self::EngineWork(_) | Self::BlockOrValue(_) | Self::MarkedMessage(_) => 1,
             Self::GraphicsPasses(passes) => passes.passes.len() as u64,
         }
     }
@@ -90,6 +93,9 @@ impl FinishedEventsAwaitingTheirFile {
                 && self.holds_graphics_passes_alone.load(Ordering::Relaxed))
         {
             return;
+        }
+        if let FinishedEventOfARecording::NodeRun(run) = &event {
+            self.count_lost(run.messages.past_the_most);
         }
         if let Err(not_held) = self.finished.push(event) {
             self.count_lost(not_held.bars());

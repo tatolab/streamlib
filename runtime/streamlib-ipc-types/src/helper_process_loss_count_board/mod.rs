@@ -4,6 +4,7 @@
 use iceoryx2::prelude::*;
 
 mod blocks_and_values_of_a_helpers_node;
+mod messages_of_a_helpers_node;
 
 pub use blocks_and_values_of_a_helpers_node::{
     A_BLOCK_OF_A_HELPERS_NODE, A_BLOCK_OF_A_HELPERS_NODE_THAT_RAISED, A_VALUE_OF_A_HELPERS_NODE,
@@ -11,6 +12,14 @@ pub use blocks_and_values_of_a_helpers_node::{
     BLOCKS_UNDER_WAY_A_BOARD_HOLDS, BYTES_ONE_NAME_A_NODE_GIVES_HOLDS,
     HelperProcessBlockOrValueOfItsNode, HelperProcessBlocksAndValuesPageBoardEntry,
     HelperProcessNameOfABlockOrValueBoardEntry, NAMES_OF_BLOCKS_AND_VALUES_A_BOARD_HOLDS,
+};
+
+pub use messages_of_a_helpers_node::{
+    A_MESSAGE_A_HELPERS_NODE_READ, A_MESSAGE_A_HELPERS_NODE_SENT,
+    BYTES_ONE_NAME_OF_A_MESSAGES_WAY_HOLDS, HelperProcessMessageOfItsNode,
+    HelperProcessMessagesPageBoardEntry, MESSAGES_A_BOARD_PAGE_HOLDS, MESSAGES_A_HELPERS_NODE_LOST,
+    MESSAGES_A_HELPERS_NODE_PASSED_OVER, MESSAGES_PAGES_A_BOARD_HOLDS,
+    MESSAGES_PAST_THE_MOST_RECORDED_OF_A_RUN,
 };
 
 /// The board section a [`HelperProcessLossCountBoardKey`] names an inbound-link slot in.
@@ -47,13 +56,17 @@ const HELPER_PROCESS_LOSS_COUNT_BOARD_BLOCKS_AND_VALUES_SECTION: u32 = 9;
 /// The board section holding the blocks the helper's node has under way.
 const HELPER_PROCESS_LOSS_COUNT_BOARD_BLOCKS_UNDER_WAY_SECTION: u32 = 10;
 
+/// The board section holding the pages of the messages the helper's node sent and read.
+const HELPER_PROCESS_LOSS_COUNT_BOARD_MESSAGES_SECTION: u32 = 11;
+
 /// The key of one entry on a helper process's loss-count blackboard: an
 /// inbound-link slot, a declared output port by its index, the helper's step
 /// progress, its function-node call breadcrumb, the state of one stateful
 /// function node it calls, the function node that overran its frame
 /// interval, the named timings its node reported, a page of its node's
 /// finished runs, or, of the blocks its node times and the values it reports, a
-/// name, a page of the finished ones or a block under way.
+/// name, a page of the finished ones or a block under way, or a page of its node's
+/// messages.
 ///
 /// The iceoryx2 type name is pinned for the reason
 /// [`DataChannelSampleUserHeader`](crate::DataChannelSampleUserHeader)'s is: the parent creates the board
@@ -136,6 +149,14 @@ impl HelperProcessLossCountBoardKey {
         Self {
             section: HELPER_PROCESS_LOSS_COUNT_BOARD_BLOCKS_UNDER_WAY_SECTION,
             index_within_section: place,
+        }
+    }
+
+    /// The key of page `page` of the messages the helper's node sent and read.
+    pub const fn messages_page(page: u32) -> Self {
+        Self {
+            section: HELPER_PROCESS_LOSS_COUNT_BOARD_MESSAGES_SECTION,
+            index_within_section: page,
         }
     }
 

@@ -38,6 +38,8 @@ use crate::core::execution::readable_wake_descriptor::{
 };
 use crate::core::graph::cast_exposed_name_to_url_safe;
 use crate::core::output_port_stream_facts::UpstreamStreamFactsByInboundLink;
+use crate::core::performance_recording::RecordsTheMessagesOfANode;
+use crate::iceoryx2::HelperProcessLossCountBoardWriter;
 use crate::iceoryx2::read_mode::ReadMode;
 use streamlib_ipc_types::BagsAGapInTheNumberingSaysWereLost;
 
@@ -353,6 +355,8 @@ pub struct InputMailboxesInner {
     /// The clock of its project, which stamps each read of an unlinked input's value; media time
     /// until it is reached.
     project_clock: Arc<std::sync::OnceLock<Arc<crate::core::context::ProjectClock>>>,
+    /// Records what becomes of the messages that arrive while the node's project is recorded.
+    records_messages: RecordsTheMessagesOfANode,
     /// Claims, in the process reading these mailboxes, the frame each Texture member of a bundle
     /// they hold names; unset until that process reaches it.
     claim_of_the_pooled_gpu_frames_its_bundles_hold:
@@ -382,6 +386,7 @@ impl InputMailboxesInner {
             input_ports_read_as_their_pin_value_while_unlinked: parking_lot::RwLock::default(),
             bundle_values_set_on_its_inputs: parking_lot::RwLock::default(),
             project_clock: Arc::default(),
+            records_messages: RecordsTheMessagesOfANode::default(),
             claim_of_the_pooled_gpu_frames_its_bundles_hold: std::sync::OnceLock::new(),
             queued_trigger_fires: parking_lot::Mutex::default(),
             reactive_loop_wake: ReadableWakeDescriptor::create()
@@ -393,6 +398,22 @@ impl InputMailboxesInner {
                 })
                 .ok(),
         }
+    }
+
+    /// What records what becomes of the messages that arrive.
+    pub(crate) fn records_messages(&self) -> &RecordsTheMessagesOfANode {
+        &self.records_messages
+    }
+
+    /// Record what becomes of the messages that arrive on `board`, the board of the helper this
+    /// is, while `its_project_is_recorded`.
+    pub fn record_messages_on_the_board(
+        &self,
+        board: Arc<HelperProcessLossCountBoardWriter>,
+        its_project_is_recorded: fn() -> bool,
+    ) {
+        self.records_messages
+            .hand_the_marked_ones_to_the_board(board, its_project_is_recorded);
     }
 
     pub(crate) fn reach_the_project_clock(

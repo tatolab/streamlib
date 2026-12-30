@@ -1,11 +1,16 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::sync::Arc;
+
 use serde::de::DeserializeOwned;
 
 use crate::core::error::{Error, Result};
 use crate::core::execution::continuous_schedule::beat_tick_a_run_reads_up_to;
 use crate::core::execution::reactive_runs_on_the_beat::BeatTicksALinkBrought;
+use crate::core::performance_recording::{
+    MessageOnItsLink, RecordedMessageAtAnInput, WhatBecameOfAMessage, mark_messages_never_read,
+};
 use crate::iceoryx2::channel_name::InboundLinkName;
 use crate::iceoryx2::input_port_message_payload::{BorrowedChannelSample, InputPortMessagePayload};
 use crate::iceoryx2::loss_counters::InboundLinkDroppedBagCounter;
@@ -52,6 +57,7 @@ impl InputMailboxesInner {
     /// called explicitly if needed.
     pub fn receive_pending(&self) {
         let mut subscribers_and_listener = self.inbound_link_subscribers_and_listener.lock();
+        let takes_marked_messages = self.records_messages.while_its_project_is_recorded();
         for bound in &mut subscribers_and_listener.subscribers {
             loop {
                 let sample = match bound.subscriber.receive() {
@@ -91,14 +97,41 @@ impl InputMailboxesInner {
                         sample.origin(),
                         channel_user_header.sequence_number,
                     );
+                let recorded = takes_marked_messages
+                    .filter(|_| channel_user_header.sent_while_recorded_at_monotonic_ns != 0)
+                    .map(|takes| RecordedMessageAtAnInput {
+                        takes: Arc::clone(takes),
+                        message: MessageOnItsLink::of(
+                            sample.origin(),
+                            channel_user_header.sequence_number,
+                            &bound.link_id,
+                        ),
+                        sent_at_ns: channel_user_header.sent_while_recorded_at_monotonic_ns,
+                        channel: bound.inbound_link_name.as_str().into(),
+                        input: bound.local_port.as_str().into(),
+                    });
                 let borrowed =
                     BorrowedChannelSample::holding(sample, &bound.samples_this_link_holds);
                 let mut ports = self.ports.lock();
                 let port_config = ports.get_mut(&bound.local_port);
-                if port_config
+                let a_bag_passed_over_is_lost = port_config
                     .as_ref()
-                    .is_some_and(|port| port.mailbox.read_mode().a_bag_passed_over_is_lost())
+                    .is_some_and(|port| port.mailbox.read_mode().a_bag_passed_over_is_lost());
+                if let Some(takes) = takes_marked_messages
+                    && bags_the_ring_overwrote > 0
                 {
+                    mark_messages_never_read(
+                        &**takes,
+                        bound.inbound_link_name.as_str(),
+                        &bound.local_port,
+                        if a_bag_passed_over_is_lost {
+                            WhatBecameOfAMessage::Lost(bags_the_ring_overwrote)
+                        } else {
+                            WhatBecameOfAMessage::PassedOver(bags_the_ring_overwrote)
+                        },
+                    );
+                }
+                if a_bag_passed_over_is_lost {
                     if bags_the_ring_overwrote > 0 {
                         bound
                             .dropped_bag_counter
@@ -114,6 +147,9 @@ impl InputMailboxesInner {
                 }
                 let Some(port_config) = port_config else {
                     bound.dropped_bag_counter.record_one_dropped_bag();
+                    if let Some(recorded) = recorded {
+                        recorded.is_lost();
+                    }
                     tracing::warn!(
                         port = %bound.local_port,
                         link = %bound.inbound_link_name,
@@ -130,6 +166,9 @@ impl InputMailboxesInner {
                         Ok(whole_payload) => whole_payload,
                         Err(refusal) => {
                             bound.dropped_bag_counter.record_one_dropped_bag();
+                            if let Some(recorded) = recorded {
+                                recorded.is_lost();
+                            }
                             tracing::warn!(
                                 port = %bound.local_port,
                                 link = %bound.inbound_link_name,
@@ -163,6 +202,9 @@ impl InputMailboxesInner {
                         }
                         Err(refusal) => {
                             bound.dropped_bag_counter.record_one_dropped_bag();
+                            if let Some(recorded) = recorded {
+                                recorded.is_lost();
+                            }
                             tracing::warn!(
                                 port = %bound.local_port,
                                 link = %bound.inbound_link_name,
@@ -188,6 +230,9 @@ impl InputMailboxesInner {
                         > most_samples_the_link_may_hold
                     {
                         bound.dropped_bag_counter.record_one_dropped_bag();
+                        if let Some(recorded) = recorded {
+                            recorded.is_lost();
+                        }
                         tracing::trace!(
                             port = %bound.local_port,
                             link = %bound.inbound_link_name,
@@ -204,6 +249,7 @@ impl InputMailboxesInner {
                     channel_user_header,
                     &bound.dropped_bag_counter,
                     &bound.inbound_link_name,
+                    recorded,
                 );
             }
         }
@@ -291,6 +337,9 @@ impl InputMailboxesInner {
             };
             (delivered, lost_since_last_read)
         };
+        if let Some(recorded) = delivered.recorded {
+            recorded.is_read();
+        }
         let inbound_link_name = delivered.inbound_link_name;
         let channel_user_header = delivered.channel_user_header;
         let payload_area_byte_len = match &delivered.payload {

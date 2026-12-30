@@ -14,7 +14,7 @@ use streamlib_ipc_types::{
     HelperProcessFinishedNodeRun, HelperProcessFinishedNodeRunsPageBoardEntry,
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
+    HelperProcessMessagesPageBoardEntry, HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
     InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry,
     STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
 };
@@ -42,7 +42,7 @@ use super::{
 /// read or wrote.
 pub struct HelperProcessLossCountBoardWriter {
     service_name: String,
-    board_write_handles: HelperProcessLossCountBoardWriteHandles,
+    pub(super) board_write_handles: HelperProcessLossCountBoardWriteHandles,
     /// Wakes the project's step coordinator as step progress is written, once
     /// the helper adopted a clock that may step.
     step_progress_notifier: OnceLock<ProjectStepProgressNotifier>,
@@ -103,7 +103,7 @@ struct HelperProcessNodeTimingsBoardEntryBeingWritten {
 }
 
 /// The writer and its entry handles, dropped together.
-struct HelperProcessLossCountBoardWriteHandles {
+pub(super) struct HelperProcessLossCountBoardWriteHandles {
     inbound_link_slots: Vec<Mutex<InboundLinkLossCountBoardSlotBeingWritten>>,
     output_ports: Vec<(String, Mutex<OutputPortBagCountBoardEntryBeingWritten>)>,
     step_progress: Mutex<HelperProcessStepProgressBoardEntryBeingWritten>,
@@ -115,6 +115,7 @@ struct HelperProcessLossCountBoardWriteHandles {
     )>,
     finished_node_runs: Mutex<PagesBeingWritten<HelperProcessFinishedNodeRunsPageBoardEntry>>,
     blocks_and_values: BlocksAndValuesWriteHandles,
+    pub(super) messages: Mutex<PagesBeingWritten<HelperProcessMessagesPageBoardEntry>>,
     _writer: Writer<ipc_threadsafe::Service, HelperProcessLossCountBoardKey>,
     _service: HelperProcessLossCountBoardService,
 }
@@ -223,6 +224,7 @@ impl HelperProcessLossCountBoardWriter {
             Mutex::new(PagesBeingWritten::of(&writer).map_err(unwritable_entry)?);
         let blocks_and_values =
             BlocksAndValuesWriteHandles::of(&writer).map_err(unwritable_entry)?;
+        let messages = Mutex::new(PagesBeingWritten::of(&writer).map_err(unwritable_entry)?);
         Ok(Self {
             service_name,
             board_write_handles: HelperProcessLossCountBoardWriteHandles {
@@ -234,6 +236,7 @@ impl HelperProcessLossCountBoardWriter {
                 function_node_states,
                 finished_node_runs,
                 blocks_and_values,
+                messages,
                 _writer: writer,
                 _service: service,
             },
@@ -343,7 +346,10 @@ impl HelperProcessLossCountBoardWriter {
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
         run: impl FnOnce() -> R,
     ) -> R {
-        let (outcome, measured) = measure_a_node_run(project_clock, run);
+        let (outcome, measured, messages) = measure_a_node_run(project_clock, run);
+        messages.write_as_a_helper(measured.began_at_ns(), |message| {
+            self.write_a_message_of_its_node(message);
+        });
         self.write_a_finished_node_run(measured.as_a_helper_writes_it());
         outcome
     }
