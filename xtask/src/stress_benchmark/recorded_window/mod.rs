@@ -13,8 +13,8 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ListRecordingsToolResult, MOST_ROWS_A_RECORDING_ANSWERS, StartRecordingToolResult,
-    StopRecordingToolResult,
+    ExportRecordingToolResult, ListRecordingsToolResult, MOST_ROWS_A_RECORDING_ANSWERS,
+    StartRecordingToolResult, StopRecordingToolResult,
 };
 
 use super::own_runtime::RuntimeUnderItsOwnRoot;
@@ -41,7 +41,10 @@ const INFERENCE_BLOCKS: [&str; 2] = ["estimate depth", "segment body parts"];
 /// The value Scene Render reports of a frame's submission, from its request leaving to its reply.
 const SUBMISSION_VALUE: &str = "submission ms";
 const RECORDING_COMMANDS_VALUE: &str = "submission, recording commands ms";
+const BLOCKED_IN_ITS_SUBMISSION_VALUE: &str = "submission, blocked on the GPU ms";
 const DECLARATIONS_VALUE: &str = "frame program declarations";
+/// The frame program's count of the frame, reported of every frame drawn and of no other.
+const TICKS_VALUE: &str = "frame program ticks";
 
 /// The value Scene Render reports of each part of a submission it times.
 const SPLIT_VALUES: [(&str, SetPart); 6] = [
@@ -73,7 +76,8 @@ const BLOCKS_SQL: &str = "\
       extract_arg(slice.arg_set_id, 'debug.raised') IS NOT NULL \
     FROM slice JOIN track ON slice.track_id = track.id \
       JOIN track AS node ON track.parent_id = node.id \
-    WHERE track.name = 'blocks' AND slice.dur >= 0 \
+    WHERE track.name = 'blocks' AND slice.dur >= 0 AND slice.name IN \
+      ('whole frame', 'frame passes', 'estimate depth', 'segment body parts') \
     ORDER BY slice.ts, slice.id";
 
 /// The engine's waits on the GPU, by node, when each began and how long it took.
@@ -84,16 +88,17 @@ const WAITS_SQL: &str = "\
     WHERE track.name = 'waits on the graphics card' \
     ORDER BY slice.ts + slice.dur, slice.id";
 
-/// The GPU's work for each tick of each node: when it began and finished, and the time on it. Work
-/// of no tick is each on its own.
+/// The GPU's work for each tick of each node: when it began and finished, and the time on it. Only
+/// a frame program's names its tick; a node's copies and uploads outside it are left out.
 const GPU_WORK_SQL: &str = "\
     SELECT node.name, min(slice.ts) - trace_start(), \
       max(slice.ts + slice.dur) - trace_start() AS finished, sum(slice.dur) \
     FROM slice JOIN track ON slice.track_id = track.id \
       JOIN track AS node ON track.parent_id = node.id \
     WHERE track.name = 'graphics card' \
+      AND extract_arg(slice.arg_set_id, 'debug.tick') IS NOT NULL \
     GROUP BY node.id, extract_arg(slice.arg_set_id, 'debug.beat_epoch'), \
-      ifnull(extract_arg(slice.arg_set_id, 'debug.tick'), 'slice ' || slice.id) \
+      extract_arg(slice.arg_set_id, 'debug.tick') \
     ORDER BY finished, node.id";
 
 /// The values nodes report, by node, name, when and what.
@@ -102,7 +107,9 @@ const VALUES_SQL: &str = "\
     FROM counter JOIN track ON counter.track_id = track.id \
       JOIN track AS above ON track.parent_id = above.id \
       JOIN track AS node ON above.parent_id = node.id \
-    WHERE above.name = 'values' \
+    WHERE above.name = 'values' AND (track.name IN \
+      ('pass building ms', 'submission ms', 'frame program declarations', 'frame program ticks') \
+      OR track.name GLOB 'submission, *') \
     ORDER BY counter.ts, counter.id";
 
 /// How many of each node's frames are on the GPU, as each is handed over.
@@ -176,7 +183,15 @@ pub(super) struct RowsOfARecording {
     pub(super) frames_in_flight: Vec<ReportedValue>,
 }
 
-/// The measured window of a project, recorded.
+/// A recording of a project over its measured window, ended and saved.
+pub(super) struct SavedRecordingOfTheWindow {
+    recording_id: String,
+    began_at_unix_ms: u64,
+    /// The window, from the recording's start.
+    window: MeasuredWindow,
+}
+
+/// The measured window, and what the project drew and inferred over its recording.
 pub(super) struct RecordedWindow {
     /// The window, from the recording's start.
     pub(super) window: MeasuredWindow,
@@ -186,15 +201,12 @@ pub(super) struct RecordedWindow {
     pub(super) inferences: Vec<InferenceRecord>,
 }
 
-impl RecordedWindow {
-    /// Record `project_id` over a window `measured_for` long, starting shortly, and read it; the
-    /// recording's file is copied under `out`. Refused where the recording lost events in the
-    /// window.
+impl SavedRecordingOfTheWindow {
+    /// Record `project_id` over a window `measured_for` long that starts shortly.
     pub(super) fn record(
         runtime: &RuntimeUnderItsOwnRoot,
         project_id: &str,
         measured_for: Duration,
-        out: &Path,
     ) -> Result<Self> {
         let recorded_for = measured_for + 2 * RECORDED_EITHER_SIDE_OF_THE_WINDOW;
         let started: StartRecordingToolResult = runtime.call(
@@ -204,30 +216,48 @@ impl RecordedWindow {
                 "seconds": (recorded_for + ENDS_BY_ITSELF_LATER_BY).as_secs(),
             }),
         )?;
-        let recording = serde_json::json!({ "recording_id": started.recording_id });
         std::thread::sleep(recorded_for);
-        let saved: StopRecordingToolResult = runtime.call("stop_recording", &recording)?;
-        std::fs::copy(&saved.path, out.join(RECORDING_FILE_NAME))
-            .with_context(|| format!("copying the recording {}", saved.path.display()))?;
+        let _saved: StopRecordingToolResult = runtime.call(
+            "stop_recording",
+            &serde_json::json!({ "recording_id": started.recording_id }),
+        )?;
         let listed: ListRecordingsToolResult =
             runtime.call("list_recordings", &serde_json::json!({}))?;
-        let began_at_unix_ms = listed
-            .recordings
-            .iter()
-            .find(|listed| listed.recording_id == started.recording_id)
-            .context("the recording just made is not listed")?
-            .began_at_unix_ms;
-
         let starts_ns = u64::try_from(RECORDED_EITHER_SIDE_OF_THE_WINDOW.as_nanos())?;
-        let window = MeasuredWindow::new(
-            starts_ns,
-            starts_ns + u64::try_from(measured_for.as_nanos())?,
+        Ok(Self {
+            began_at_unix_ms: listed
+                .recordings
+                .iter()
+                .find(|listed| listed.recording_id == started.recording_id)
+                .context("the recording just made is not listed")?
+                .began_at_unix_ms,
+            recording_id: started.recording_id,
+            window: MeasuredWindow::new(
+                starts_ns,
+                starts_ns + u64::try_from(measured_for.as_nanos())?,
+            )?,
+        })
+    }
+
+    /// Read the recording, once it is copied into `out`; refused where it lost events in the
+    /// window.
+    pub(super) fn read(
+        self,
+        runtime: &RuntimeUnderItsOwnRoot,
+        out: &Path,
+    ) -> Result<RecordedWindow> {
+        let _copied: ExportRecordingToolResult = runtime.call(
+            "export_recording",
+            &serde_json::json!({
+                "recording_id": self.recording_id,
+                "to": std::path::absolute(out)?.join(RECORDING_FILE_NAME),
+            }),
         )?;
         let reader = RecordingReader {
             runtime,
-            recording_id: &started.recording_id,
+            recording_id: &self.recording_id,
         };
-        refuse_events_lost_in(&window, &reader.every_row(EVENTS_LOST_SQL)?)?;
+        refuse_events_lost_in(&self.window, &reader.every_row(EVENTS_LOST_SQL)?)?;
         let rows = RowsOfARecording {
             blocks: reader.every_row(BLOCKS_SQL)?,
             waits: reader.every_row(WAITS_SQL)?,
@@ -235,13 +265,13 @@ impl RecordedWindow {
             values: reader.every_row(VALUES_SQL)?,
             frames_in_flight: reader.every_row(FRAMES_IN_FLIGHT_SQL)?,
         };
-        let began_at_unix_ns = began_at_unix_ms * 1_000_000;
-        Ok(Self {
+        let began_at_unix_ns = self.began_at_unix_ms * 1_000_000;
+        Ok(RecordedWindow {
             window_on_the_logs_clock: MeasuredWindow::new(
-                began_at_unix_ns + window.start_ns(),
-                began_at_unix_ns + window.end_ns(),
+                began_at_unix_ns + self.window.start_ns(),
+                began_at_unix_ns + self.window.end_ns(),
             )?,
-            window,
+            window: self.window,
             frames: rows.frames(),
             inferences: rows.inferences(),
         })
@@ -301,9 +331,7 @@ impl RecordingReader<'_> {
 }
 
 impl RowsOfARecording {
-    /// Each frame every Scene Render drew, in the order they ended: those whose passes were handed
-    /// over and that did not raise. One that raised as it handed them over took a number of the
-    /// frame program's and drew nothing.
+    /// Each frame every Scene Render drew, in the order they ended.
     pub(super) fn frames(&self) -> Vec<FrameRecord> {
         let mut blocks_of_each_node: BTreeMap<&str, BlocksOfASceneRender<'_>> = BTreeMap::new();
         for block in &self.blocks {
@@ -330,7 +358,6 @@ impl RowsOfARecording {
         let mut passes = blocks.passes.iter().peekable();
         let mut frames: Vec<FrameRecord> = Vec::new();
         let mut began_before_ns = None;
-        let mut tick = 0;
         let mut waited_ns = 0;
         for frame in &blocks.frames {
             while passes
@@ -340,15 +367,10 @@ impl RowsOfARecording {
             let Some(handed_over) = passes.next_if(|block| frame.holds(block.ended_ns())) else {
                 continue;
             };
-            tick += 1;
-            let mut waited_handing_over_ns = 0;
             while let Some(wait) =
                 waits.next_if(|wait| wait.began_ns + wait.lasted_ns <= handed_over.ended_ns())
             {
                 waited_ns += wait.lasted_ns;
-                if wait.began_ns >= handed_over.began_ns {
-                    waited_handing_over_ns += wait.lasted_ns;
-                }
             }
             let mut record = FrameRecord {
                 node_run_id: node.to_owned(),
@@ -358,10 +380,10 @@ impl RowsOfARecording {
                 whole_frame_ms: Some(milliseconds(frame.lasted_ns)),
                 cpu_ms_through_the_submit: None,
                 cpu_wait_ms: None,
-                blocked_in_its_submission_ms: Some(milliseconds(waited_handing_over_ns)),
+                blocked_in_its_submission_ms: None,
                 submit_to_answer_ms: None,
                 frames_in_flight: None,
-                frame_program_tick: Some(tick),
+                frame_program_tick: None,
                 gpu_ms: None,
                 gpu_ms_of_the_frames_before_the_latest: Vec::new(),
                 submission_split: SubmissionSplit::default(),
@@ -378,7 +400,7 @@ impl RowsOfARecording {
                     record.frames_in_flight = Some(count.value as u64);
                 }
             }
-            if frame.raised != 0 || handed_over.raised != 0 {
+            if frame.raised != 0 || record.frame_program_tick.is_none() {
                 continue;
             }
             record.cpu_wait_ms = Some(milliseconds(std::mem::take(&mut waited_ns)));
@@ -433,6 +455,12 @@ impl FrameRecord {
         }
         if value.name == RECORDING_COMMANDS_VALUE {
             self.cpu_ms_through_the_submit = Some(value.value);
+        }
+        if value.name == BLOCKED_IN_ITS_SUBMISSION_VALUE {
+            self.blocked_in_its_submission_ms = Some(value.value);
+        }
+        if value.name == TICKS_VALUE {
+            self.frame_program_tick = Some(value.value as u64);
         }
         if value.name == DECLARATIONS_VALUE {
             self.frame_program_epoch = Some(value.value as u64);

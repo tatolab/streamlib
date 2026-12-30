@@ -53,7 +53,7 @@ use self::own_runtime::{
     refuse_a_unit_that_would_take_the_machine_s_runtime, runtime_executable,
 };
 use self::pacing::StressPacing;
-use self::recorded_window::RecordedWindow;
+use self::recorded_window::SavedRecordingOfTheWindow;
 use self::records::frame_program_ticks::TRACING_FILTER_ADMITTING_FRAME_PROGRAM_TICKS;
 use self::records::model_form::{ModelFormRecord, each_model_s_form_at};
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
@@ -655,7 +655,7 @@ fn run_one_stress_project(
         .project_id()
         .context("the project is not listed as its measured window begins")?;
     let gpu_sharing = GpuSharingWatch::start(runtime.pid());
-    let recorded = RecordedWindow::record(&runtime, project_id, measured_for, out)?;
+    let recording = SavedRecordingOfTheWindow::record(&runtime, project_id, measured_for)?;
     let gpu_shared_with = gpu_sharing.end();
     let listing = runtime.the_project_listing()?;
     if listing.state == ProjectState::Failed {
@@ -677,6 +677,7 @@ fn run_one_stress_project(
             &BTreeSet::new()
         ));
     }
+    let recorded = recording.read(&runtime, out)?;
     let removed = runtime.tatolab(&["rm", "--dir", &project_argument])?;
     if !removed.status.success() {
         eprintln!(

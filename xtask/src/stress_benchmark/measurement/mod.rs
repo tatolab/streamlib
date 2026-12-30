@@ -79,8 +79,8 @@ pub struct FrameProgramEpochs {
 /// One Scene Render node over the measured window.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SceneRenderMeasurement {
-    /// The Scene Render's place among the project's, counted from 1 in the order each first
-    /// drew; the same from run to run, where its node's run id is not.
+    /// The Scene Render's place among the project's, counted from 1 in the order of their
+    /// names; the same from run to run.
     pub scene_render: usize,
     pub frames: usize,
     /// The frame program's ticks dropped or refused between two frames drawn, by the numbers
@@ -159,13 +159,8 @@ impl StressProjectMeasurement {
             "{} of the project's {scene_render_count} Scene Render(s) drew in the measured window",
             by_node.len()
         );
-        // A node's run id differs on every run; the order the Scene Renders first drew in over
-        // the whole run does not.
         let places = NodePlaces::of(records, inferences);
-        let mut in_the_order_they_drew: Vec<(&str, Vec<&FrameRecord>)> =
-            by_node.into_iter().collect();
-        in_the_order_they_drew.sort_by_key(|(node_run_id, _)| places.scene_render(node_run_id));
-        let scene_renders = in_the_order_they_drew
+        let scene_renders = by_node
             .into_iter()
             .map(|(node_run_id, frames)| {
                 scene_render_over(

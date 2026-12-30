@@ -69,7 +69,9 @@ fn a_frame_is_read_with_its_waits_its_values_and_the_earlier_frames_gpu_times() 
             value("set/render", "submission ms", 107, 3.0),
             value("set/render", "submission, recording commands ms", 107, 0.5),
             value("set/render", "frame program declarations", 107, 4.0),
-            value("set/render", "triangles", 107, 12.0),
+            value("set/render", "submission, blocked on the GPU ms", 107, 0.25),
+            value("set/render", "frame program ticks", 107, 8.0),
+            value("set/render", "frame program ticks", 123, 10.0),
         ],
         frames_in_flight: vec![value("set/render", "frames in flight", 105, 2.0)],
     };
@@ -83,7 +85,8 @@ fn a_frame_is_read_with_its_waits_its_values_and_the_earlier_frames_gpu_times() 
     assert_eq!(first.frame_period_ms, None, "none is before it");
     assert_eq!(first.whole_frame_ms, Some(10.0));
     assert_eq!(first.cpu_wait_ms, Some(1.0));
-    assert_eq!(first.blocked_in_its_submission_ms, Some(0.0));
+    assert_eq!(first.blocked_in_its_submission_ms, Some(0.25));
+    assert_eq!(first.frame_program_tick, Some(8));
     assert_eq!(first.cpu_ms_through_the_submit, Some(0.5));
     assert_eq!(first.frames_in_flight, Some(2));
     assert_eq!(first.frame_program_epoch, Some(4));
@@ -104,47 +107,59 @@ fn a_frame_is_read_with_its_waits_its_values_and_the_earlier_frames_gpu_times() 
         Some(3.0),
         "a wait after the frame before's passes counts for this one, and no other node's does"
     );
-    assert_eq!(second.blocked_in_its_submission_ms, Some(1.0));
+    assert_eq!(second.blocked_in_its_submission_ms, None);
+    assert_eq!(second.frame_program_tick, Some(10));
     assert_eq!(second.gpu_ms, Some(11.0));
     assert_eq!(second.submission, None, "no value says how long it took");
 }
 
 #[test]
-fn a_frame_that_raised_takes_a_tick_and_one_that_handed_nothing_over_takes_none() {
+fn a_frame_that_raised_or_was_refused_is_no_frame_and_its_waits_are_the_next_one_s() {
     let rows = RowsOfARecording {
         blocks: [
             a_frame("render", 0, 0).to_vec(),
             a_frame("render", 20, 1).to_vec(),
-            vec![block("render", FRAME_BLOCK, 40, 1, 0)],
-            a_frame("render", 60, 0).to_vec(),
+            a_frame("render", 40, 0).to_vec(),
+            vec![block("render", FRAME_BLOCK, 60, 1, 0)],
+            a_frame("render", 80, 0).to_vec(),
         ]
         .concat(),
-        waits: vec![wait("render", 23, 2)],
+        waits: vec![wait("render", 23, 2), wait("render", 43, 1)],
+        values: vec![
+            value("render", TICKS_VALUE, 7, 1.0),
+            value("render", TICKS_VALUE, 87, 4.0),
+        ],
         ..RowsOfARecording::default()
     };
-    let frames = rows.frames();
-    let read: Vec<_> = frames
-        .iter()
-        .map(|frame| (frame.frame_program_tick, frame.frame_period_ms))
+    let read: Vec<_> = rows
+        .frames()
+        .into_iter()
+        .map(|frame| {
+            (
+                frame.frame_program_tick,
+                frame.frame_period_ms,
+                frame.cpu_wait_ms,
+            )
+        })
         .collect();
-    assert_eq!(read, [(Some(1), None), (Some(3), Some(60.0))]);
     assert_eq!(
-        frames[1].cpu_wait_ms,
-        Some(2.0),
-        "what the engine waited for a frame not drawn is of the next one drawn"
+        read,
+        [(Some(1), None, Some(0.0)), (Some(4), Some(80.0), Some(3.0))]
     );
 }
 
 #[test]
 fn two_scene_renders_frames_are_told_apart_in_the_order_they_ended() {
+    let drawn = [("left", 0), ("right", 3), ("left", 16), ("right", 19)];
     let rows = RowsOfARecording {
-        blocks: [
-            a_frame("left", 0, 0),
-            a_frame("right", 3, 0),
-            a_frame("left", 16, 0),
-            a_frame("right", 19, 0),
-        ]
-        .concat(),
+        blocks: drawn
+            .iter()
+            .flat_map(|(node, began_ms)| a_frame(node, *began_ms, 0))
+            .collect(),
+        values: drawn
+            .iter()
+            .map(|(node, began_ms)| value(node, TICKS_VALUE, began_ms + 7, 1.0))
+            .collect(),
         ..RowsOfARecording::default()
     };
     let read: Vec<_> = rows
