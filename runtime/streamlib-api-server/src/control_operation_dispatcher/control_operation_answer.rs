@@ -25,10 +25,10 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
     ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
     ProjectTransactionsResourceContents, QueryRecordingToolResult, ReadAssetPreviewToolResult,
-    ReadProjectFileToolResult, RemoveProjectToolResult, ReportPresentationToolResult,
-    SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
-    StartRecordingToolResult, StopRecordingToolResult, TotalRecordedRunsByNodeToolResult,
-    UpdateDependencyToolResult,
+    ReadProjectFileToolResult, ReadRecordingStretchToolResult, RemoveProjectToolResult,
+    ReportPresentationToolResult, SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult,
+    SetProjectTimeHeldToolResult, StartRecordingToolResult, StopRecordingToolResult,
+    TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
 };
 
 /// What a registered operation answers when it is not refused; it serializes as the result it
@@ -74,6 +74,8 @@ pub(crate) enum ControlOperationAnswer {
     TotalRecordedRunsByNode(TotalRecordedRunsByNodeToolResult),
     /// `query_recording`'s.
     QueryRecording(QueryRecordingToolResult),
+    /// `read_recording_stretch`'s.
+    ReadRecordingStretch(ReadRecordingStretchToolResult),
     /// `change_recording_limits`'.
     ChangeRecordingLimits(ChangeRecordingLimitsToolResult),
     /// `subscribe_recording_changes`'.

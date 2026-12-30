@@ -6,9 +6,10 @@
 //! Each packet stands alone in the file, so a file cut short still opens with every packet before the cut.
 
 mod blocks_and_values;
+mod kinds_of_tracks;
 mod messages;
 mod moments;
-mod perfetto_field_numbers;
+pub(super) mod perfetto_field_numbers;
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
@@ -16,6 +17,8 @@ use std::ops::{Bound, RangeInclusive};
 
 use super::protobuf_message::ProtobufMessage;
 use blocks_and_values::TrackOfBlocksOrValues;
+pub(super) use kinds_of_tracks::kind_of_the_track;
+use kinds_of_tracks::*;
 use messages::ArrowsOfAnEvent;
 use moments::TrackOfMoments;
 use perfetto_field_numbers::{
@@ -52,24 +55,14 @@ const SEQUENCE_STATE_CLEARED: u64 = 1;
 const SEQUENCE_NEEDS_ITS_STATE: u64 = 2;
 
 /// `TrackEvent.Type`.
-const SLICE_BEGIN: u64 = 1;
-const SLICE_END: u64 = 2;
-const INSTANT: u64 = 3;
-const COUNTER: u64 = 4;
-
-const TRACK_OF_THE_PROJECT: u64 = 1;
-const FIRST_TRACK_OF_A_NODE: u64 = 0x1_0000;
-const FIRST_TRACK_OF_A_NODES_GRAPHICS_PASSES: u64 = 0x1_0000_0000;
-const FIRST_TRACK_OF_A_NODES_COMPUTE_PASSES: u64 = 0x2_0000_0000;
-const FIRST_TRACK_OF_ENGINE_WORK: u64 = 0x3_0000_0000;
-const FIRST_TRACK_OF_BLOCKS_AND_VALUES: u64 = 0x4_0000_0000;
-const FIRST_TRACK_OF_MESSAGES: u64 = 0x5_0000_0000;
-const FIRST_TRACK_OF_MOMENTS: u64 = 0x6_0000_0000;
-const FIRST_TRACK_OF_A_NODES_TRANSFERS: u64 = 0x7_0000_0000;
+pub(super) const SLICE_BEGIN: u64 = 1;
+pub(super) const SLICE_END: u64 = 2;
+pub(super) const INSTANT: u64 = 3;
+pub(super) const COUNTER: u64 = 4;
 
 /// The names of a run's facts, in Perfetto's query language read as `debug.<name>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum FactName {
+pub(super) enum FactName {
     Tick,
     TickCounts,
     BeatEpoch,
@@ -101,7 +94,7 @@ enum FactName {
 }
 
 impl FactName {
-    fn words(self) -> &'static str {
+    pub(super) fn words(self) -> &'static str {
         match self {
             Self::Tick => "tick",
             Self::TickCounts => "tick_counts",
@@ -189,10 +182,10 @@ impl TrackOfEngineWork {
 
     fn name(self) -> &'static str {
         match self {
-            Self::Waits(..) => "waits on the graphics card",
-            Self::ShaderCompiles(..) => "shader compiles",
-            Self::Submissions(_) => "submissions",
-            Self::FramesInFlight(_) => "frames in flight",
+            Self::Waits(..) => TRACK_NAME_OF_WAITS,
+            Self::ShaderCompiles(..) => TRACK_NAME_OF_SHADER_COMPILES,
+            Self::Submissions(_) => TRACK_NAME_OF_SUBMISSIONS,
+            Self::FramesInFlight(_) => TRACK_NAME_OF_FRAMES_IN_FLIGHT,
         }
     }
 

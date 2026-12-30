@@ -1135,6 +1135,113 @@ export interface QueryRecordingToolResult {
 export type CellOfARecordingQuery = (number | bigint) | number | string;
 
 /**
+ * `read_recording_stretch`'s params.
+ */
+export interface ReadRecordingStretchRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * Where the stretch begins, in nanoseconds after the recording did; its start when absent.
+   */
+  from_ns?: number | bigint | null;
+  /**
+   * Where the stretch ends, in nanoseconds after the recording began; the recording's end when absent.
+   */
+  to_ns?: number | bigint | null;
+  /**
+   * Only the blocks and points of this tick, by its index, and no lines; everything when absent.
+   */
+  tick?: number | bigint | null;
+  /**
+   * How many pixels wide the stretch is drawn: blocks thinner than one that begin in the same one are answered as one. Each by itself when absent.
+   */
+  pixels?: number | null;
+}
+
+/**
+ * The `read_recording_stretch` operation's result.
+ */
+export interface ReadRecordingStretchToolResult {
+  /**
+   * How long the recording is.
+   */
+  recording_lasted_ns: number | bigint;
+  /**
+   * Where the stretch answered begins, after the recording did.
+   */
+  from_ns: number | bigint;
+  /**
+   * Where it ends.
+   */
+  to_ns: number | bigint;
+  /**
+   * Every row of the recording, those with nothing in the stretch too, so each keeps its index
+   * from one stretch to the next.
+   */
+  rows: Array<RowOfARecording>;
+  /**
+   * The names the blocks refer to by index.
+   */
+  names: Array<string>;
+  /**
+   * How many blocks `blocks_base64` holds.
+   */
+  block_count: number;
+  /**
+   * The blocks and points, by row, then depth, then time, as standard base64 with padding of
+   * one array for each fact, one after another with nothing between, each of `block_count`
+   * little-endian numbers: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number
+   * for a block on no tick); as uint32 `row`, `name`, `stands_for` (how many blocks it is; one
+   * of several is as long as all of them and has the name and tick of the longest), `messages`
+   * (how many were passed over or lost, 0 for any other block) and `beat_epoch`; as uint16
+   * `depth` (how many blocks of its row it is inside of); as uint8 `tick_counts` (0 no tick, 1
+   * the project's beat, 2 its steps, 3 the node's own interval) and `marks` (1 raised, 2 its
+   * process died, 4 a point, added together).
+   */
+  blocks_base64: string;
+  /**
+   * How many stretches of a line `lines_base64` holds.
+   */
+  line_count: number;
+  /**
+   * The lines of the rows that hold numbers, by row, then time, laid out as the blocks are: as
+   * float64 `after_ns`, `lowest`, `highest` and `last`; as uint32 `row` and `stands_for` (how
+   * many numbers it is). A number stands until the next; the first of a row may be from before
+   * the stretch.
+   */
+  lines_base64: string;
+}
+
+/**
+ * One row of a recording.
+ */
+export interface RowOfARecording {
+  /**
+   * Its name: a node's path of names, a value's name, or what its events are.
+   */
+  name: string;
+  /**
+   * What its events are.
+   */
+  kind: KindOfARecordedRow;
+  /**
+   * The index in `rows` of the row it is under, always one before it; absent for the project's.
+   */
+  under?: number | null;
+  /**
+   * The UUID of the node whose runs it holds; absent for any other row and a node with none.
+   */
+  node_id?: string | null;
+}
+
+/**
+ * What the events on a row of a recording are.
+ */
+export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "other";
+
+/**
  * `change_recording_limits`' params.
  */
 export interface ChangeRecordingLimitsRequest {
@@ -8045,6 +8152,10 @@ export interface ControlContractComponents {
   QueryRecordingRequest: QueryRecordingRequest;
   QueryRecordingToolResult: QueryRecordingToolResult;
   CellOfARecordingQuery: CellOfARecordingQuery;
+  ReadRecordingStretchRequest: ReadRecordingStretchRequest;
+  ReadRecordingStretchToolResult: ReadRecordingStretchToolResult;
+  RowOfARecording: RowOfARecording;
+  KindOfARecordedRow: KindOfARecordedRow;
   ChangeRecordingLimitsRequest: ChangeRecordingLimitsRequest;
   ChangeRecordingLimitsToolResult: ChangeRecordingLimitsToolResult;
   SubscribeRecordingChangesRequest: SubscribeRecordingChangesRequest;
@@ -8592,6 +8703,17 @@ export interface ControlOperations {
   query_recording: {
     params: QueryRecordingRequest;
     result: QueryRecordingToolResult;
+  };
+  /**
+   * Read what is on a stretch of a recording, at the detail a window draws it.
+   *
+   * Read the rows, blocks, points and lines on a stretch of the saved recording `recording_id`, to draw: from `from_ns` to `to_ns` after it began, all of it when absent. `pixels` says how wide it is drawn, and blocks thinner than a pixel that begin in the same one are answered as one, which stands for them with the name and tick of the longest. `tick` keeps one tick's blocks alone. `blocks_base64` and `lines_base64` are arrays of numbers for a program to read, laid out as their descriptions say. The recording is held in memory while it is read, so the first reading takes longer than those after it. Refused for a recording under way, one that is damaged, one from a newer version of Tatolab in a form this one does not read, and a stretch of more than 500,000 blocks.
+   *
+   * Since contract version 7, experimental.
+   */
+  read_recording_stretch: {
+    params: ReadRecordingStretchRequest;
+    result: ReadRecordingStretchToolResult;
   };
   /**
    * Change what every recording is held to.
@@ -9556,7 +9678,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 26;
+export declare const CONTROL_CONTRACT_REVISION: 27;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

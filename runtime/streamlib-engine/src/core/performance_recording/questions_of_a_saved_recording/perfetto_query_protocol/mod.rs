@@ -6,6 +6,7 @@
 
 use super::super::protobuf_message::{
     ProtobufFieldValue, ProtobufMessage, packed_varints_of, protobuf_fields_of,
+    text_without_control_characters_of,
 };
 
 /// `TraceProcessorRpcStream.msg`.
@@ -102,7 +103,9 @@ pub(super) fn answer_in(bytes: &[u8]) -> Result<RowsAnswered, WhyNoAnswer> {
         for part in fields_of(message)? {
             match part {
                 (rpc_field::FATAL_ERROR, ProtobufFieldValue::Bytes(failure)) => {
-                    return Err(WhyNoAnswer::Refused(text_of(failure)));
+                    return Err(WhyNoAnswer::Refused(text_without_control_characters_of(
+                        failure,
+                    )));
                 }
                 (rpc_field::QUERY_RESULT, ProtobufFieldValue::Bytes(result)) => {
                     is_whole |= append_the_result(result, &mut columns, &mut cells)?;
@@ -133,12 +136,14 @@ fn append_the_result(
     for part in fields_of(result)? {
         match part {
             (query_result_field::COLUMN_NAMES, ProtobufFieldValue::Bytes(name)) => {
-                columns.push(text_of(name));
+                columns.push(text_without_control_characters_of(name));
             }
             (query_result_field::ERROR, ProtobufFieldValue::Bytes(failure))
                 if !failure.is_empty() =>
             {
-                return Err(WhyNoAnswer::Refused(text_of(failure)));
+                return Err(WhyNoAnswer::Refused(text_without_control_characters_of(
+                    failure,
+                )));
             }
             (query_result_field::BATCH, ProtobufFieldValue::Bytes(batch)) => {
                 is_last |= append_the_cells_of(batch, cells)?;
@@ -186,7 +191,9 @@ fn append_the_cells_of(batch: &[u8], cells: &mut Vec<CellOfAnAnswer>) -> Result<
                 .next()
                 .map(|integer| CellOfAnAnswer::Integer(integer as i64)),
             cell_type::FLOAT64 => reals.next().map(CellOfAnAnswer::Real),
-            cell_type::STRING => texts.next().map(|text| CellOfAnAnswer::Text(text_of(text))),
+            cell_type::STRING => texts
+                .next()
+                .map(|text| CellOfAnAnswer::Text(text_without_control_characters_of(text))),
             _ => None,
         };
         cells.push(cell.ok_or(WhyNoAnswer::CutShort)?);
@@ -195,17 +202,9 @@ fn append_the_cells_of(batch: &[u8], cells: &mut Vec<CellOfAnAnswer>) -> Result<
 }
 
 fn fields_of(message: &[u8]) -> Result<Vec<(u64, ProtobufFieldValue<'_>)>, WhyNoAnswer> {
-    protobuf_fields_of(message).ok_or(WhyNoAnswer::CutShort)
-}
-
-/// `text` with no control character: whoever wrote a project named what is in it, and an agent or
-/// a terminal reads it.
-fn text_of(text: &[u8]) -> String {
-    String::from_utf8_lossy(text)
-        .chars()
-        .map(|character| if character == '\n' { ' ' } else { character })
-        .filter(|character| !character.is_control())
-        .collect()
+    protobuf_fields_of(message)
+        .collect::<Option<_>>()
+        .ok_or(WhyNoAnswer::CutShort)
 }
 
 #[cfg(test)]

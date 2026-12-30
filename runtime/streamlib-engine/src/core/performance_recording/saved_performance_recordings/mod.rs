@@ -24,6 +24,7 @@ use streamlib_runtime_client_contract::owner_only_file_written_whole::{
 };
 
 use super::questions_of_a_saved_recording::TraceProcessorFound;
+use super::recordings_held_in_memory::RecordingsHeldInMemory;
 use crate::core::utils::free_bytes_on_the_filesystem_holding;
 use crate::core::{Error, Result};
 
@@ -32,6 +33,10 @@ const RECORDING_FILE_EXTENSION: &str = "pftrace";
 /// What follows a recording's id in the name of the file its facts are kept in.
 const RECORDING_FACTS_FILE_SUFFIX: &str = ".recording.json";
 const LIMITS_FILE_NAME: &str = "limits.json";
+
+/// The form recordings are written in: raised with each change a reader of the form before it would
+/// misread.
+const FORM_OF_A_RECORDING: u32 = 1;
 
 /// How many announcements a listener may fall behind by before it misses one.
 const CHANGE_ANNOUNCEMENTS_HELD: usize = 256;
@@ -59,9 +64,16 @@ struct FactsKeptBesideARecording {
     #[serde(flatten)]
     what_it_is_of: WhatARecordingIsOf,
     runtime_version: String,
+    /// The form its file is written in; the first when absent.
+    #[serde(default = "the_first_form")]
+    form: u32,
     began_at_unix_ms: u64,
     /// `None` until it ends, and for ever when its runtime was gone before it did.
     ended: Option<EndOfASavedRecording>,
+}
+
+fn the_first_form() -> u32 {
+    1
 }
 
 /// What a listener for the changes of the saved recordings hears of.
@@ -115,6 +127,7 @@ pub struct SavedPerformanceRecordings {
     limits: Mutex<LimitsHeldTo>,
     /// What each recording under way holds so far, by its id.
     under_way: Mutex<BTreeMap<String, RecordingUnderWaySoFar>>,
+    held_in_memory: RecordingsHeldInMemory,
     /// Held across each change of the directory, from its first read to its last write, and
     /// across a reading of all of it.
     one_change_at_a_time: Mutex<()>,
@@ -133,6 +146,7 @@ impl SavedPerformanceRecordings {
             directory,
             trace_processor,
             under_way: Mutex::default(),
+            held_in_memory: RecordingsHeldInMemory::default(),
             one_change_at_a_time: Mutex::default(),
             changes: tokio::sync::broadcast::Sender::new(CHANGE_ANNOUNCEMENTS_HELD),
         }
@@ -306,6 +320,25 @@ impl SavedPerformanceRecordings {
         Ok(path)
     }
 
+    pub(super) fn held_in_memory(&self) -> &RecordingsHeldInMemory {
+        &self.held_in_memory
+    }
+
+    /// Whether the recording `recording_id` was written to its end. Refused for one in a newer
+    /// form than this runtime's.
+    pub(super) fn ended_as_it_should(&self, recording_id: &str) -> Result<bool> {
+        let facts = self.facts_of(recording_id)?;
+        if facts.form > FORM_OF_A_RECORDING {
+            return Err(Error::Configuration(format!(
+                "the recording `{recording_id}` is from a newer version, Tatolab {}, in a form \
+                 this one, {}, does not read; update Tatolab to read it",
+                facts.runtime_version,
+                env!("CARGO_PKG_VERSION")
+            )));
+        }
+        Ok(facts.ended.is_some())
+    }
+
     pub(super) fn limits(&self) -> RecordingLimits {
         self.limits.lock().limits
     }
@@ -354,6 +387,7 @@ impl SavedPerformanceRecordings {
                     is_kept: false,
                     what_it_is_of: what_it_is_of.clone(),
                     runtime_version: env!("CARGO_PKG_VERSION").to_owned(),
+                    form: FORM_OF_A_RECORDING,
                     began_at_unix_ms: unix_ms(made_at),
                     ended: None,
                 };

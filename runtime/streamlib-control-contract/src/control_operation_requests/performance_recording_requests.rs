@@ -169,6 +169,40 @@ pub struct QueryRecordingRequest {
     pub at_most: Option<u32>,
 }
 
+/// `read_recording_stretch`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadRecordingStretchRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// Where the stretch begins.
+    #[serde(default)]
+    #[schemars(
+        description = "Where the stretch begins, in nanoseconds after the recording did; its start when absent."
+    )]
+    pub from_ns: Option<u64>,
+    /// Where it ends.
+    #[serde(default)]
+    #[schemars(
+        description = "Where the stretch ends, in nanoseconds after the recording began; the recording's end when absent."
+    )]
+    pub to_ns: Option<u64>,
+    /// The one tick whose blocks to answer.
+    #[serde(default)]
+    #[schemars(
+        description = "Only the blocks and points of this tick, by its index, and no lines; everything when absent."
+    )]
+    pub tick: Option<i64>,
+    /// How many pixels wide the stretch is drawn.
+    #[serde(default)]
+    #[schemars(
+        range(min = 1),
+        description = "How many pixels wide the stretch is drawn: blocks thinner than one that begin in the same one are answered as one. Each by itself when absent."
+    )]
+    pub pixels: Option<u32>,
+}
+
 /// `change_recording_limits`' params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

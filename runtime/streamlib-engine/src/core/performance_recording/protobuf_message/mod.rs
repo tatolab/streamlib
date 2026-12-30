@@ -80,35 +80,60 @@ pub(super) enum ProtobufFieldValue<'a> {
     Varint(u64),
     /// A text, a message, or packed numbers.
     Bytes(&'a [u8]),
-    /// The bits of a fixed-size number.
-    FixedSize,
+    /// The bits of a number of 8 bytes.
+    Fixed64(u64),
+    /// The bits of a number of 4 bytes.
+    Fixed32(u32),
 }
 
-/// The fields of the protobuf message `encoded`, each with its number, in order, or `None` when it
-/// is not a whole message.
-pub(super) fn protobuf_fields_of(mut encoded: &[u8]) -> Option<Vec<(u64, ProtobufFieldValue<'_>)>> {
-    let mut fields = Vec::new();
-    while !encoded.is_empty() {
-        let tag = take_a_varint(&mut encoded)?;
-        let value = match tag & 7 {
-            WIRE_TYPE_VARINT => ProtobufFieldValue::Varint(take_a_varint(&mut encoded)?),
-            WIRE_TYPE_LENGTH_DELIMITED => {
-                let length = usize::try_from(take_a_varint(&mut encoded)?).ok()?;
-                ProtobufFieldValue::Bytes(encoded.split_off(..length)?)
-            }
-            WIRE_TYPE_64_BITS => {
-                encoded.split_off(..8)?;
-                ProtobufFieldValue::FixedSize
-            }
-            WIRE_TYPE_32_BITS => {
-                encoded.split_off(..4)?;
-                ProtobufFieldValue::FixedSize
-            }
-            _ => return None,
-        };
-        fields.push((tag >> 3, value));
-    }
-    Some(fields)
+/// The fields of the protobuf message `encoded`, each with its number, in order, ending in a
+/// `None` where it is not a whole message.
+pub(super) fn protobuf_fields_of(
+    mut encoded: &[u8],
+) -> impl Iterator<Item = Option<(u64, ProtobufFieldValue<'_>)>> {
+    std::iter::from_fn(move || {
+        if encoded.is_empty() {
+            return None;
+        }
+        let field = take_a_field(&mut encoded);
+        if field.is_none() {
+            encoded = &[];
+        }
+        Some(field)
+    })
+}
+
+fn take_a_field<'a>(encoded: &mut &'a [u8]) -> Option<(u64, ProtobufFieldValue<'a>)> {
+    let tag = take_a_varint(encoded)?;
+    let value = match tag & 7 {
+        WIRE_TYPE_VARINT => ProtobufFieldValue::Varint(take_a_varint(encoded)?),
+        WIRE_TYPE_LENGTH_DELIMITED => {
+            let length = usize::try_from(take_a_varint(encoded)?).ok()?;
+            ProtobufFieldValue::Bytes(encoded.split_off(..length)?)
+        }
+        WIRE_TYPE_64_BITS => {
+            let (bits, rest) = encoded.split_first_chunk()?;
+            *encoded = rest;
+            ProtobufFieldValue::Fixed64(u64::from_le_bytes(*bits))
+        }
+        WIRE_TYPE_32_BITS => {
+            let (bits, rest) = encoded.split_first_chunk()?;
+            *encoded = rest;
+            ProtobufFieldValue::Fixed32(u32::from_le_bytes(*bits))
+        }
+        _ => return None,
+    };
+    Some((tag >> 3, value))
+}
+
+/// The text `encoded` with no control character: whoever wrote a project named what is in it, and
+/// a window, an agent or a terminal reads it.
+pub(super) fn text_without_control_characters_of(encoded: &[u8]) -> String {
+    String::from_utf8_lossy(encoded)
+        .chars()
+        .map(|character| if character == '\n' { ' ' } else { character })
+        .filter(|character| !character.is_control())
+        .collect()
 }
 
 /// The varints packed one after another in `encoded`, or `None` when the last is cut short.

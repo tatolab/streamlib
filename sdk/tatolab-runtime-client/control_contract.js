@@ -5,7 +5,7 @@
 
 export const CONTROL_CONTRACT_VERSION = 7;
 
-export const CONTROL_CONTRACT_REVISION = 26;
+export const CONTROL_CONTRACT_REVISION = 27;
 
 export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "discover",
@@ -27,6 +27,7 @@ export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "list_recorded_runs",
   "total_recorded_runs_by_node",
   "query_recording",
+  "read_recording_stretch",
   "change_recording_limits",
   "subscribe_recording_changes",
   "list_open_projects",
@@ -129,6 +130,7 @@ export const CONTROL_EXPERIMENTAL_OPERATION_METHOD_NAMES = Object.freeze([
   "list_recorded_runs",
   "total_recorded_runs_by_node",
   "query_recording",
+  "read_recording_stretch",
   "change_recording_limits",
   "subscribe_recording_changes",
   "graph",

@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 26
+    "x-contract-revision": 27
   },
   "methods": [
     {
@@ -1562,6 +1562,66 @@
           }
         }
       ]
+    },
+    {
+      "name": "read_recording_stretch",
+      "summary": "Read what is on a stretch of a recording, at the detail a window draws it.",
+      "description": "Read the rows, blocks, points and lines on a stretch of the saved recording `recording_id`, to draw: from `from_ns` to `to_ns` after it began, all of it when absent. `pixels` says how wide it is drawn, and blocks thinner than a pixel that begin in the same one are answered as one, which stands for them with the name and tick of the longest. `tick` keeps one tick's blocks alone. `blocks_base64` and `lines_base64` are arrays of numbers for a program to read, laid out as their descriptions say. The recording is held in memory while it is read, so the first reading takes longer than those after it. Refused for a recording under way, one that is damaged, one from a newer version of Tatolab in a form this one does not read, and a stretch of more than 500,000 blocks.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReadRecordingStretchRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "read_recording_stretch_result",
+        "schema": {
+          "$ref": "#/components/schemas/ReadRecordingStretchToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
     },
     {
       "name": "change_recording_limits",
@@ -11124,6 +11184,258 @@
           }
         ],
         "description": "One value a query of a recording answered."
+      },
+      "ReadRecordingStretchRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording, by the `recording_id` `list_recordings` lists."
+          },
+          "from_ns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Where the stretch begins, in nanoseconds after the recording did; its start when absent.",
+            "default": null
+          },
+          "to_ns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Where the stretch ends, in nanoseconds after the recording began; the recording's end when absent.",
+            "default": null
+          },
+          "tick": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Only the blocks and points of this tick, by its index, and no lines; everything when absent.",
+            "default": null
+          },
+          "pixels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "How many pixels wide the stretch is drawn: blocks thinner than one that begin in the same one are answered as one. Each by itself when absent.",
+            "default": null
+          }
+        },
+        "required": [
+          "recording_id"
+        ],
+        "description": "`read_recording_stretch`'s params."
+      },
+      "ReadRecordingStretchToolResult": {
+        "type": "object",
+        "properties": {
+          "recording_lasted_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long the recording is."
+          },
+          "from_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Where the stretch answered begins, after the recording did."
+          },
+          "to_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Where it ends."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowOfARecording"
+            },
+            "description": "Every row of the recording, those with nothing in the stretch too, so each keeps its index\nfrom one stretch to the next."
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names the blocks refer to by index."
+          },
+          "block_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many blocks `blocks_base64` holds."
+          },
+          "blocks_base64": {
+            "type": "string",
+            "description": "The blocks and points, by row, then depth, then time, as standard base64 with padding of\none array for each fact, one after another with nothing between, each of `block_count`\nlittle-endian numbers: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number\nfor a block on no tick); as uint32 `row`, `name`, `stands_for` (how many blocks it is; one\nof several is as long as all of them and has the name and tick of the longest), `messages`\n(how many were passed over or lost, 0 for any other block) and `beat_epoch`; as uint16\n`depth` (how many blocks of its row it is inside of); as uint8 `tick_counts` (0 no tick, 1\nthe project's beat, 2 its steps, 3 the node's own interval) and `marks` (1 raised, 2 its\nprocess died, 4 a point, added together)."
+          },
+          "line_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many stretches of a line `lines_base64` holds."
+          },
+          "lines_base64": {
+            "type": "string",
+            "description": "The lines of the rows that hold numbers, by row, then time, laid out as the blocks are: as\nfloat64 `after_ns`, `lowest`, `highest` and `last`; as uint32 `row` and `stands_for` (how\nmany numbers it is). A number stands until the next; the first of a row may be from before\nthe stretch."
+          }
+        },
+        "required": [
+          "recording_lasted_ns",
+          "from_ns",
+          "to_ns",
+          "rows",
+          "names",
+          "block_count",
+          "blocks_base64",
+          "line_count",
+          "lines_base64"
+        ],
+        "description": "The `read_recording_stretch` operation's result."
+      },
+      "RowOfARecording": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name: a node's path of names, a value's name, or what its events are."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/KindOfARecordedRow",
+            "description": "What its events are."
+          },
+          "under": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The index in `rows` of the row it is under, always one before it; absent for the project's."
+          },
+          "node_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The UUID of the node whose runs it holds; absent for any other row and a node with none."
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "description": "One row of a recording."
+      },
+      "KindOfARecordedRow": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "project",
+            "description": "The project, which every other row is under."
+          },
+          {
+            "type": "string",
+            "const": "node",
+            "description": "The runs of a node."
+          },
+          {
+            "type": "string",
+            "const": "graphics_passes",
+            "description": "A node's passes on the graphics card's graphics queue."
+          },
+          {
+            "type": "string",
+            "const": "compute_passes",
+            "description": "A node's passes on its compute queue."
+          },
+          {
+            "type": "string",
+            "const": "transfer_passes",
+            "description": "A node's passes on its transfer queue."
+          },
+          {
+            "type": "string",
+            "const": "waits",
+            "description": "A node's waits on the graphics card."
+          },
+          {
+            "type": "string",
+            "const": "shader_compiles",
+            "description": "Shaders compiled for a node."
+          },
+          {
+            "type": "string",
+            "const": "submissions",
+            "description": "Points at which work was handed to the graphics card for a node."
+          },
+          {
+            "type": "string",
+            "const": "frames_in_flight",
+            "description": "How many frames of a node's the graphics card had in hand."
+          },
+          {
+            "type": "string",
+            "const": "blocks",
+            "description": "The blocks a node's own code timed."
+          },
+          {
+            "type": "string",
+            "const": "values",
+            "description": "What every value a node reported is under."
+          },
+          {
+            "type": "string",
+            "const": "value",
+            "description": "One value a node reported."
+          },
+          {
+            "type": "string",
+            "const": "messages",
+            "description": "Points at which messages of a node were sent, read, passed over or lost outside its runs."
+          },
+          {
+            "type": "string",
+            "const": "moments_of_the_project",
+            "description": "What the moments of no node are under."
+          },
+          {
+            "type": "string",
+            "const": "log_lines",
+            "description": "Lines logged."
+          },
+          {
+            "type": "string",
+            "const": "edits",
+            "description": "Edits made to the project."
+          },
+          {
+            "type": "string",
+            "const": "markers",
+            "description": "Markers added to the recording."
+          },
+          {
+            "type": "string",
+            "const": "other",
+            "description": "Something this client does not know; the runtime never sends it."
+          }
+        ],
+        "description": "What the events on a row of a recording are.",
+        "x-may-grow": true
       },
       "ChangeRecordingLimitsRequest": {
         "type": "object",

@@ -1,0 +1,112 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What a stretch of a saved recording is answered as: its rows, and what is drawn on them as
+//! bytes a client reads in place.
+
+use serde::{Deserialize, Serialize};
+
+/// What the events on a row of a recording are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", schemars(extend("x-may-grow" = true)))]
+#[serde(rename_all = "snake_case")]
+pub enum KindOfARecordedRow {
+    /// The project, which every other row is under.
+    Project,
+    /// The runs of a node.
+    Node,
+    /// A node's passes on the graphics card's graphics queue.
+    GraphicsPasses,
+    /// A node's passes on its compute queue.
+    ComputePasses,
+    /// A node's passes on its transfer queue.
+    TransferPasses,
+    /// A node's waits on the graphics card.
+    Waits,
+    /// Shaders compiled for a node.
+    ShaderCompiles,
+    /// Points at which work was handed to the graphics card for a node.
+    Submissions,
+    /// How many frames of a node's the graphics card had in hand.
+    FramesInFlight,
+    /// The blocks a node's own code timed.
+    Blocks,
+    /// What every value a node reported is under.
+    Values,
+    /// One value a node reported.
+    Value,
+    /// Points at which messages of a node were sent, read, passed over or lost outside its runs.
+    Messages,
+    /// What the moments of no node are under.
+    MomentsOfTheProject,
+    /// Lines logged.
+    LogLines,
+    /// Edits made to the project.
+    Edits,
+    /// Markers added to the recording.
+    Markers,
+    /// Something this client does not know; the runtime never sends it.
+    // `#[serde(other)]` holds only on the last variant, so a new one goes above this one.
+    #[serde(other)]
+    Other,
+}
+
+/// One row of a recording.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct RowOfARecording {
+    /// Its name: a node's path of names, a value's name, or what its events are.
+    pub name: String,
+    /// What its events are.
+    pub kind: KindOfARecordedRow,
+    /// The index in `rows` of the row it is under, always one before it; absent for the project's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under: Option<u32>,
+    /// The UUID of the node whose runs it holds; absent for any other row and a node with none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_id: Option<String>,
+}
+
+/// Set in `marks` of a block that ended by raising.
+pub const MARK_OF_A_BLOCK_THAT_RAISED: u8 = 1;
+/// Set in `marks` of a block whose process died in it.
+pub const MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED: u8 = 2;
+/// Set in `marks` of a point, which is at a moment and takes no time.
+pub const MARK_OF_A_POINT: u8 = 4;
+
+/// The `read_recording_stretch` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ReadRecordingStretchToolResult {
+    /// How long the recording is.
+    pub recording_lasted_ns: u64,
+    /// Where the stretch answered begins, after the recording did.
+    pub from_ns: u64,
+    /// Where it ends.
+    pub to_ns: u64,
+    /// Every row of the recording, those with nothing in the stretch too, so each keeps its index
+    /// from one stretch to the next.
+    pub rows: Vec<RowOfARecording>,
+    /// The names the blocks refer to by index.
+    pub names: Vec<String>,
+    /// How many blocks `blocks_base64` holds.
+    pub block_count: u32,
+    /// The blocks and points, by row, then depth, then time, as standard base64 with padding of
+    /// one array for each fact, one after another with nothing between, each of `block_count`
+    /// little-endian numbers: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number
+    /// for a block on no tick); as uint32 `row`, `name`, `stands_for` (how many blocks it is; one
+    /// of several is as long as all of them and has the name and tick of the longest), `messages`
+    /// (how many were passed over or lost, 0 for any other block) and `beat_epoch`; as uint16
+    /// `depth` (how many blocks of its row it is inside of); as uint8 `tick_counts` (0 no tick, 1
+    /// the project's beat, 2 its steps, 3 the node's own interval) and `marks` (1 raised, 2 its
+    /// process died, 4 a point, added together).
+    pub blocks_base64: String,
+    /// How many stretches of a line `lines_base64` holds.
+    pub line_count: u32,
+    /// The lines of the rows that hold numbers, by row, then time, laid out as the blocks are: as
+    /// float64 `after_ns`, `lowest`, `highest` and `last`; as uint32 `row` and `stands_for` (how
+    /// many numbers it is). A number stands until the next; the first of a row may be from before
+    /// the stretch.
+    pub lines_base64: String,
+}

@@ -23,10 +23,10 @@ pub(super) enum TrackOfMoments {
 impl TrackOfMoments {
     fn name(self) -> &'static str {
         match self {
-            Self::OfTheProject => "of the project",
-            Self::LinesOfANode(_) | Self::LinesOfNoNode => "log lines",
-            Self::Edits => "edits",
-            Self::Markers => "markers",
+            Self::OfTheProject => TRACK_NAME_OF_MOMENTS_OF_THE_PROJECT,
+            Self::LinesOfANode(_) | Self::LinesOfNoNode => TRACK_NAME_OF_LOG_LINES,
+            Self::Edits => TRACK_NAME_OF_EDITS,
+            Self::Markers => TRACK_NAME_OF_MARKERS,
         }
     }
 }

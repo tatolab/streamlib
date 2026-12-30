@@ -1,0 +1,407 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use std::sync::Arc;
+
+use streamlib_project_repository::ProjectTransactionAuthorKind;
+use streamlib_runtime_client_contract::local_api_wire_contract::WhyARecordingEndedOnTheWire;
+use streamlib_runtime_client_contract::runtime_log_event::LogLevel;
+use uuid::Uuid;
+
+use super::*;
+use crate::core::performance_recording::blocks_and_values_of_a_node::{
+    BlockOrValue, FinishedBlockOrValue, FinishedBlockOrValueOfANode, HowABlockEnded,
+    ProcessOfANodesBlocks,
+};
+use crate::core::performance_recording::finished_engine_work::{
+    EngineWork, FinishedEngineWork, ThreadOfThisProcess,
+};
+use crate::core::performance_recording::finished_events_awaiting_their_file::FinishedEventOfARecording;
+use crate::core::performance_recording::finished_graphics_passes::{
+    FinishedGraphicsPass, FinishedGraphicsPasses, QueueARecordedPassRanOn,
+};
+use crate::core::performance_recording::finished_node_run::{
+    FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
+};
+use crate::core::performance_recording::messages_of_a_node::{
+    MarkedMessage, MarkedMessageOfANode, MessagesOfARun, WhatBecameOfAMessage,
+};
+use crate::core::performance_recording::moments_of_a_recording::{
+    AuthorOfAMoment, MomentOfARecording, WhatHappenedAtAMoment,
+};
+use crate::core::performance_recording::perfetto_trace_encoding::{
+    ClocksAsARecordingBegan, EndOfARecording, PerfettoTraceEncoder,
+};
+use crate::core::performance_recording::performance_recorder_of_one_project::{
+    NodeAsItsProjectNamesIt, NodeOfARow, RowOfANodeInRecordings,
+};
+use crate::core::performance_recording::tests::the_show;
+use crate::core::test_support::a_temporary_directory_at_owner_only_mode;
+
+/// When the recordings here began, on the machine's clock.
+const BEGAN_AT_NS: u64 = 5_000;
+const NODE_ID: Uuid = Uuid::from_u128(7);
+const RENDER: RowOfANodeInRecordings = RowOfANodeInRecordings(0);
+
+/// The beat's tick `index`.
+pub(in crate::core::performance_recording) fn beat(index: i64) -> Option<TickOfARecordedRun> {
+    Some(TickOfARecordedRun {
+        index,
+        counts: WhatARecordedTickCounts::TheProjectsBeat,
+        beat_epoch: 2,
+    })
+}
+
+/// A run of the node of `row`, `from_ns` to `to_ns` after the recording began.
+pub(in crate::core::performance_recording) fn a_run(
+    row: u32,
+    tick: Option<TickOfARecordedRun>,
+    from_ns: u64,
+    to_ns: u64,
+) -> FinishedEventOfARecording {
+    FinishedEventOfARecording::NodeRun(FinishedNodeRun {
+        row: RowOfANodeInRecordings(row),
+        measured: MeasuredNodeRun {
+            began_at_ns: BEGAN_AT_NS + from_ns,
+            elapsed_ns: to_ns - from_ns,
+            thread_processor_time_ns: None,
+            tick,
+        },
+        messages: MessagesOfARun::default(),
+    })
+}
+
+/// A block of the render node's own code, or a value it reported.
+pub(in crate::core::performance_recording) fn a_block_or_value(
+    name: &str,
+    tick: Option<TickOfARecordedRun>,
+    at_ns: u64,
+    what: BlockOrValue,
+) -> FinishedEventOfARecording {
+    FinishedEventOfARecording::BlockOrValue(Box::new(FinishedBlockOrValueOfANode {
+        row: RENDER,
+        process: ProcessOfANodesBlocks::ThisOne,
+        name: Arc::from(name),
+        finished: FinishedBlockOrValue {
+            at_ns: BEGAN_AT_NS + at_ns,
+            tick,
+            what,
+        },
+    }))
+}
+
+pub(in crate::core::performance_recording) fn lasting(
+    elapsed_ns: u64,
+    ended: HowABlockEnded,
+) -> BlockOrValue {
+    BlockOrValue::Block {
+        elapsed_ns,
+        thread_processor_time_ns: Some(1),
+        ended,
+        lane: 0,
+    }
+}
+
+fn engine_work(work: EngineWork, at_ns: u64, elapsed_ns: u64) -> FinishedEventOfARecording {
+    FinishedEventOfARecording::EngineWork(Box::new(FinishedEngineWork {
+        row: RENDER,
+        tick: beat(3),
+        work,
+        thread: ThreadOfThisProcess::this_one(),
+        began_at_ns: BEGAN_AT_NS + at_ns,
+        elapsed_ns,
+    }))
+}
+
+/// The bytes of a recording of `events`, ended after `lasted_ns`, or never when `None`.
+pub(in crate::core::performance_recording) fn a_file_of(
+    events: &[FinishedEventOfARecording],
+    lasted_ns: Option<u64>,
+) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let clocks = ClocksAsARecordingBegan {
+        monotonic_ns: BEGAN_AT_NS,
+        since_boot_ns: BEGAN_AT_NS,
+    };
+    let mut encoder = PerfettoTraceEncoder::opening_the_file(the_show("show"), clocks, &mut bytes);
+    for event in events {
+        encoder.append_an_event(event, |row| Some(node_of(row)), &mut bytes);
+    }
+    if let Some(recorded_for_ns) = lasted_ns {
+        encoder.append_the_end(
+            EndOfARecording {
+                recorded_for_ns,
+                events_recorded: events.len() as u64,
+                events_lost: 0,
+                ended_because: WhyARecordingEndedOnTheWire::Stopped,
+            },
+            &mut bytes,
+        );
+    }
+    bytes
+}
+
+fn node_of(row: RowOfANodeInRecordings) -> NodeOfARow {
+    NodeOfARow {
+        node_run_id: "run".into(),
+        node_uuid: Some(NODE_ID),
+        named: NodeAsItsProjectNamesIt {
+            node_name: format!("stage/node {}", row.0),
+            shader_nodes_joined_on_it: None,
+        },
+    }
+}
+
+fn read_back(
+    bytes: &[u8],
+    it_may_stop: WhereAFileMayStop,
+) -> Result<RecordingInMemory, WhyARecordingDoesNotRead> {
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let path = directory.path().join("recording.pftrace");
+    std::fs::write(&path, bytes).unwrap();
+    read_a_recording_into_memory(&path, it_may_stop)
+}
+
+/// The recording the events are written into and read back from.
+pub(in crate::core::performance_recording) fn a_recording_of(
+    events: &[FinishedEventOfARecording],
+    lasted_ns: u64,
+) -> RecordingInMemory {
+    read_back(
+        &a_file_of(events, Some(lasted_ns)),
+        WhereAFileMayStop::AtItsEnd,
+    )
+    .unwrap()
+}
+
+#[test]
+fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
+    let its_words = "bloom\u{1b}[2J up";
+    let author = || AuthorOfAMoment {
+        kind: ProjectTransactionAuthorKind::Agent,
+        name: "claude".to_owned(),
+    };
+    let moment = |what_happened| {
+        FinishedEventOfARecording::Moment(Box::new(MomentOfARecording {
+            at_ns: BEGAN_AT_NS + 70,
+            what_happened,
+            words: its_words.to_owned(),
+        }))
+    };
+    let a_pass = |queue| {
+        FinishedEventOfARecording::GraphicsPasses(Box::new(FinishedGraphicsPasses {
+            row: RENDER,
+            queue,
+            tick: beat(3),
+            passes: vec![FinishedGraphicsPass {
+                name: "Bloom".to_owned(),
+                began_at_ns: BEGAN_AT_NS + 30,
+                elapsed_ns: 5,
+            }],
+            clocks_off_by_at_most_ns: 0,
+        }))
+    };
+    let recording = a_recording_of(
+        &[
+            a_run(0, beat(3), 10, 60),
+            a_pass(QueueARecordedPassRanOn::Graphics),
+            a_pass(QueueARecordedPassRanOn::Compute),
+            a_pass(QueueARecordedPassRanOn::Transfer),
+            engine_work(EngineWork::WaitOnTheGraphicsCard, 20, 5),
+            engine_work(EngineWork::ShaderCompile("bloom.slang".to_owned()), 20, 5),
+            engine_work(EngineWork::Submission(9), 20, 0),
+            engine_work(EngineWork::FramesInFlight(2), 20, 0),
+            a_block_or_value("sort", beat(3), 11, lasting(9, HowABlockEnded::Raised)),
+            a_block_or_value("blocks", beat(3), 11, BlockOrValue::Value(-1.5)),
+            FinishedEventOfARecording::MarkedMessage(Box::new(MarkedMessageOfANode {
+                row: RENDER,
+                marked: MarkedMessage {
+                    at_ns: BEGAN_AT_NS + 40,
+                    what_became_of_it: WhatBecameOfAMessage::Lost(4),
+                    channel: Arc::from("frames"),
+                    input: None,
+                },
+            })),
+            moment(WhatHappenedAtAMoment::LineLogged {
+                row: Some(RENDER),
+                level: LogLevel::Info,
+                target: "render".to_owned(),
+            }),
+            moment(WhatHappenedAtAMoment::Edit(author())),
+            moment(WhatHappenedAtAMoment::Marker(author())),
+        ],
+        1_000,
+    );
+
+    assert_eq!(recording.lasted_ns, 1_000);
+    let kinds: Vec<_> = recording.rows.iter().map(|row| row.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            KindOfARecordedRow::Project,
+            KindOfARecordedRow::Node,
+            KindOfARecordedRow::GraphicsPasses,
+            KindOfARecordedRow::ComputePasses,
+            KindOfARecordedRow::TransferPasses,
+            KindOfARecordedRow::Waits,
+            KindOfARecordedRow::ShaderCompiles,
+            KindOfARecordedRow::Submissions,
+            KindOfARecordedRow::FramesInFlight,
+            KindOfARecordedRow::Blocks,
+            KindOfARecordedRow::Values,
+            KindOfARecordedRow::Value,
+            KindOfARecordedRow::Messages,
+            KindOfARecordedRow::LogLines,
+            KindOfARecordedRow::MomentsOfTheProject,
+            KindOfARecordedRow::Edits,
+            KindOfARecordedRow::Markers,
+        ]
+    );
+    let row_of = |kind| recording.rows.iter().find(|row| row.kind == kind).unwrap();
+    let only_block_of = |kind| {
+        let [of_one_depth] = &row_of(kind).blocks_by_depth[..] else {
+            panic!("the blocks of {kind:?} are inside of no other");
+        };
+        let [block] = of_one_depth[..] else {
+            panic!("one block is on the row of {kind:?}");
+        };
+        (block, &*recording.names[block.name as usize])
+    };
+    let node = row_of(KindOfARecordedRow::Node);
+    assert_eq!(node.name, "stage/node 0");
+    assert_eq!(node.under, Some(0));
+    assert_eq!(node.node_id, Some(NODE_ID.to_string()));
+    let (run, its_name) = only_block_of(KindOfARecordedRow::Node);
+    assert_eq!(its_name, "stage/node 0");
+    assert_eq!(
+        run,
+        BlockInMemory {
+            began_after_ns: 10,
+            lasted_ns: 50,
+            tick: Some(3),
+            name: run.name,
+            beat_epoch: 2,
+            messages: 0,
+            tick_counts: 1,
+            marks: 0,
+        }
+    );
+    let (sort, its_name) = only_block_of(KindOfARecordedRow::Blocks);
+    assert_eq!(
+        (its_name, sort.marks),
+        ("sort", MARK_OF_A_BLOCK_THAT_RAISED)
+    );
+    let (compile, its_name) = only_block_of(KindOfARecordedRow::ShaderCompiles);
+    assert_eq!((its_name, compile.lasted_ns), ("bloom.slang", 5));
+    let (lost, its_name) = only_block_of(KindOfARecordedRow::Messages);
+    assert_eq!(
+        (its_name, lost.messages, lost.marks, lost.began_after_ns),
+        ("messages lost", 4, MARK_OF_A_POINT, 40)
+    );
+    let (_, its_name) = only_block_of(KindOfARecordedRow::Markers);
+    assert_eq!(its_name, "bloom[2J up", "no control character is read");
+    let value = row_of(KindOfARecordedRow::Value);
+    assert_eq!(
+        (&*value.name, &value.numbers[..]),
+        ("blocks", &[(11, -1.5)][..])
+    );
+    assert_eq!(
+        row_of(KindOfARecordedRow::FramesInFlight).numbers,
+        [(20, 2.0)]
+    );
+}
+
+#[test]
+fn blocks_are_sorted_by_how_many_others_they_are_inside_of() {
+    let block = |name, from_ns, lasted_ns| {
+        a_block_or_value(
+            name,
+            None,
+            from_ns,
+            lasting(lasted_ns, HowABlockEnded::Finished),
+        )
+    };
+    let recording = a_recording_of(
+        &[
+            block("innermost", 12, 3),
+            block("inside", 10, 10),
+            block("beside", 20, 5),
+            block("around", 10, 20),
+            block("before", 0, 10),
+        ],
+        100,
+    );
+    let depths: Vec<Vec<&str>> = recording
+        .rows
+        .iter()
+        .find(|row| row.kind == KindOfARecordedRow::Blocks)
+        .unwrap()
+        .blocks_by_depth
+        .iter()
+        .map(|blocks| {
+            blocks
+                .iter()
+                .map(|block| &*recording.names[block.name as usize])
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        depths,
+        [
+            vec!["before", "around"],
+            vec!["inside", "beside"],
+            vec!["innermost"]
+        ]
+    );
+}
+
+#[test]
+fn a_file_that_stops_early_reads_to_there_only_when_its_runtime_was_gone() {
+    let runs = [a_run(0, beat(1), 0, 10), a_run(0, beat(2), 20, 30)];
+    let whole = a_file_of(&runs, Some(100));
+    let runs_in = |recording: RecordingInMemory| recording.rows[1].blocks_by_depth[0].len();
+    let without_its_end = a_file_of(&runs, None);
+    for stops_at in [whole.len() - 1, without_its_end.len()] {
+        let stopped = &whole[..stops_at];
+        assert_eq!(
+            runs_in(read_back(stopped, WhereAFileMayStop::Anywhere).unwrap()),
+            2
+        );
+        let Err(WhyARecordingDoesNotRead::Damaged { what_is_wrong, .. }) =
+            read_back(stopped, WhereAFileMayStop::AtItsEnd)
+        else {
+            panic!("a file cut at byte {stops_at} is damaged");
+        };
+        assert!(what_is_wrong.contains("stopping"), "{what_is_wrong}");
+    }
+    assert_eq!(
+        runs_in(read_back(&whole, WhereAFileMayStop::AtItsEnd).unwrap()),
+        2
+    );
+}
+
+/// No byte that is wrong, wherever it is, ends the runtime.
+#[test]
+fn a_file_with_any_one_byte_wrong_is_read_or_refused() {
+    let whole = a_file_of(
+        &[
+            a_run(0, beat(1), 0, 10),
+            a_block_or_value("sort", None, 1, lasting(5, HowABlockEnded::Finished)),
+            a_block_or_value("tokens", None, 1, BlockOrValue::Value(2.0)),
+        ],
+        Some(100),
+    );
+    let mut refused = 0;
+    for wrong_at in 0..whole.len() {
+        for wrong_byte in [0x00, 0xFF, whole[wrong_at] ^ 0x01] {
+            let mut damaged = whole.clone();
+            damaged[wrong_at] = wrong_byte;
+            refused += u32::from(read_back(&damaged, WhereAFileMayStop::AtItsEnd).is_err());
+        }
+    }
+    assert!(refused > 100, "{refused} were refused");
+    assert!(matches!(
+        read_back(b"not a recording", WhereAFileMayStop::Anywhere),
+        Err(WhyARecordingDoesNotRead::Damaged { at_byte: 0, .. })
+    ));
+}

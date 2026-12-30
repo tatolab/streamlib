@@ -42,7 +42,10 @@ mod performance_recording_written_to_its_file;
 mod performance_recordings_of_this_runtime;
 mod protobuf_message;
 mod questions_of_a_saved_recording;
+mod recording_read_into_memory;
+mod recordings_held_in_memory;
 mod saved_performance_recordings;
+mod stretch_of_a_saved_recording;
 mod work_read_off_helper_boards;
 
 pub use blocks_and_values_of_a_node::{BlockUnderWay, WhoseBlockItIs};
@@ -75,6 +78,7 @@ pub(crate) use performance_recorder_of_one_project::{
 pub(crate) use performance_recordings_of_this_runtime::PerformanceRecordingsOfThisRuntime;
 pub(crate) use saved_performance_recordings::WhatARecordingIsOf;
 pub use saved_performance_recordings::{ChangeOfTheSavedRecordings, SavedPerformanceRecordings};
+pub use stretch_of_a_saved_recording::{StretchAskedFor, StretchOfARecording};
 
 #[cfg(test)]
 pub(crate) mod tests;
