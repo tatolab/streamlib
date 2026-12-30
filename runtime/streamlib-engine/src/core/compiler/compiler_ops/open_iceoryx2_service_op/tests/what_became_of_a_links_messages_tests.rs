@@ -118,3 +118,31 @@ fn a_message_its_reader_counted_lost_after_reading_it_is_dropped_and_not_read() 
         .unwrap();
     assert_eq!(link.what_became_of_its_messages().0, [2, 1, 0, 1, 0]);
 }
+
+/// Mental-revert: count a read without its content's time, and a wire carrying seconds-old frames
+/// at full rate looks healthy.
+#[test]
+fn a_read_notes_when_it_read_and_the_time_its_content_is_stamped_with() {
+    let link = a_link_read("messages/content-read", DeliveryProfile::Ordered);
+    link.write_bags(3);
+    let before_the_reads = crate::core::media_clock::MediaClock::now().as_nanos() as u64;
+    for _ in 0..3 {
+        link.read_one();
+    }
+    let messages = link
+        .graph
+        .traversal()
+        .v(link.dest_id.clone())
+        .first()
+        .and_then(|node| node.get::<crate::core::graph::NodeMetrics>())
+        .expect("the reader counts")
+        .loss_counts
+        .loss_count_snapshot()
+        .messages_by_inbound_link;
+    let last = messages[link.link_id.as_str()]
+        .at_its_reader_now
+        .content_read
+        .last;
+    assert_eq!(last.content_time_ns, 2, "the third's stamp");
+    assert!(last.read_at_monotonic_ns >= before_the_reads);
+}

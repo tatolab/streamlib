@@ -19,8 +19,8 @@ use crate::core::graph::{Graph, LinkAsGiven, MessagesOfEachLinkOfAGraph};
 /// The wires of a graph.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct WiresListed {
-    counted: Vec<MeasuredWireOnTheWire>,
-    worked_out_at_each_read: Vec<MeasuredWireOnTheWire>,
+    pub(super) counted: Vec<MeasuredWireOnTheWire>,
+    pub(super) worked_out_at_each_read: Vec<MeasuredWireOnTheWire>,
 }
 
 impl WiresListed {
