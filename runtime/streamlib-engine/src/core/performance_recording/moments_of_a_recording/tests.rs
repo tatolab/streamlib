@@ -66,7 +66,7 @@ fn a_line_logged_is_on_the_rows_of_the_node_it_names_or_that_its_thread_runs() {
         recorder.row_of_the_node(&"camera-1".into(), None, "camera");
         let blur = recorder.row_of_the_node(&"blur-1".into(), None, "blur");
         tracing::info!("no node said this");
-        tracing::warn!(node_run_id = "camera-1", "the camera skipped a frame");
+        tracing::warn!(node_run_id = "camera-1", "the camera dropped a frame");
         let log_route_entry = Arc::clone(logging.log_route_entry());
         let the_pathway = tracing::dispatcher::get_default(Clone::clone);
         std::thread::scope(|scope| {
@@ -99,7 +99,7 @@ fn a_line_logged_is_on_the_rows_of_the_node_it_names_or_that_its_thread_runs() {
         Some("of the project")
     );
     for (line, node, level) in [
-        ("the camera skipped a frame", "camera", "warn"),
+        ("the camera dropped a frame", "camera", "warn"),
         ("the blur is late", "blur", "error"),
         ("the blur's reader is late", "blur", "error"),
     ] {
