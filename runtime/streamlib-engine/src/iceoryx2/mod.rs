@@ -51,6 +51,7 @@ pub use channel_idle_poll_backoff::{
     CHANNEL_LONGEST_IDLE_POLL_BACKOFF, CHANNEL_QUIET_BEFORE_THE_BACKOFF_CLIMBS,
     CHANNEL_SHORTEST_IDLE_POLL_BACKOFF, ChannelIdlePollBackoff,
 };
+pub(crate) use channel_name::output_a_channel_of_the_node_is_of;
 pub use channel_name::{
     CHANNEL_CHUNK_SEPARATOR, ChannelName, InboundLinkName, MAX_CHANNEL_NAME_BYTES,
     source_channel_name, validate_channel_name,

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The pages of a helper's board that hold what its node finished while its project was recorded,
-//! its runs and the blocks and values it marked, as the helper fills them and as its parent takes
+//! its runs, the blocks and values it marked and its messages, as the helper fills them and as its parent takes
 //! what is on them.
 //!
 //! The parent takes far less often than the helper finishes, and takes the last of a helper that
@@ -17,7 +17,8 @@ use streamlib_ipc_types::{
     FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS, FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS,
     HelperProcessBlockOrValueOfItsNode, HelperProcessBlocksAndValuesPageBoardEntry,
     HelperProcessFinishedNodeRun, HelperProcessFinishedNodeRunsPageBoardEntry,
-    HelperProcessLossCountBoardKey,
+    HelperProcessLossCountBoardKey, HelperProcessMessageOfItsNode,
+    HelperProcessMessagesPageBoardEntry, MESSAGES_A_BOARD_PAGE_HOLDS, MESSAGES_PAGES_A_BOARD_HOLDS,
 };
 
 /// A page of one kind of record, which a helper fills in turn with the others of its kind.
@@ -101,6 +102,37 @@ impl PageAHelperFillsInTurn for HelperProcessBlocksAndValuesPageBoardEntry {
     }
 }
 
+impl PageAHelperFillsInTurn for HelperProcessMessagesPageBoardEntry {
+    type Record = HelperProcessMessageOfItsNode;
+    const RECORDS_A_PAGE_HOLDS: usize = MESSAGES_A_BOARD_PAGE_HOLDS;
+    const PAGES_A_BOARD_HOLDS: usize = MESSAGES_PAGES_A_BOARD_HOLDS;
+
+    fn key(page: u32) -> HelperProcessLossCountBoardKey {
+        HelperProcessLossCountBoardKey::messages_page(page)
+    }
+
+    fn empty_after(written_before_this_page: u64) -> Self {
+        Self {
+            written_before_this_page,
+            ..Self::default()
+        }
+    }
+
+    fn written_before_this_page(&self) -> u64 {
+        self.written_before_this_page
+    }
+
+    fn records_written(&self) -> &[Self::Record] {
+        let written = (self.written_on_this_page as usize).min(Self::RECORDS_A_PAGE_HOLDS);
+        &self.messages[..written]
+    }
+
+    fn write(&mut self, record: Self::Record) {
+        self.messages[self.written_on_this_page as usize] = record;
+        self.written_on_this_page += 1;
+    }
+}
+
 /// Which page the record numbered `record_number` is on.
 fn page_of_the_record<Page: PageAHelperFillsInTurn>(record_number: u64) -> usize {
     ((record_number / Page::RECORDS_A_PAGE_HOLDS as u64) % Page::PAGES_A_BOARD_HOLDS as u64)
@@ -168,9 +200,15 @@ impl<Page: PageAHelperFillsInTurn> PagesRead<Page> {
 
     /// Hand `take` every record written after the first `taken`, oldest first, moving `taken` past
     /// each, and answer how many were overwritten before this took them.
-    pub(super) fn take_those_after(
+    pub(super) fn take_those_after(&self, taken: &mut u64, take: impl FnMut(Page::Record)) -> u64 {
+        self.take_those_between(taken, u64::MAX, take)
+    }
+
+    /// As [`Self::take_those_after`], leaving those past the first `up_to` for later.
+    pub(super) fn take_those_between(
         &self,
         taken: &mut u64,
+        up_to: u64,
         mut take: impl FnMut(Page::Record),
     ) -> u64 {
         let records_a_page_holds = Page::RECORDS_A_PAGE_HOLDS as u64;
@@ -196,6 +234,9 @@ impl<Page: PageAHelperFillsInTurn> PagesRead<Page> {
             }
             let already_taken = (*taken - written_before_its_page) as usize;
             for record in page.records_written().iter().skip(already_taken) {
+                if *taken >= up_to {
+                    return overwritten;
+                }
                 take(*record);
                 *taken += 1;
             }

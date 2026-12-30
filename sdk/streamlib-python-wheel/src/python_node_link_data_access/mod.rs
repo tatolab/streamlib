@@ -260,8 +260,21 @@ impl PythonNodeLinkDataAccess {
                 std::time::Duration::from_nanos(frame_interval_ns),
             );
         }
+        let board_writer = Arc::new(board_writer);
+        if let Some(output_writer) = self.output_writer.get() {
+            output_writer.record_messages_on_the_board(
+                Arc::clone(&board_writer),
+                crate::python_helper_project_clock::this_helpers_project_is_recorded,
+            );
+        }
+        if let Some(input_mailboxes) = self.input_mailboxes.get() {
+            input_mailboxes.record_messages_on_the_board(
+                Arc::clone(&board_writer),
+                crate::python_helper_project_clock::this_helpers_project_is_recorded,
+            );
+        }
         self.loss_count_board_writer
-            .set(Arc::new(board_writer))
+            .set(board_writer)
             .map_err(|_| {
                 PyRuntimeError::new_err(format!(
                     "this helper already mirrors its loss counts onto a board, so the board \

@@ -193,6 +193,13 @@ impl LoadedProjectInThisRuntime {
         self.this_projects_identity_and_handles
             .performance_recorder
             .tell_the_helpers_reading(&project_clock);
+        self.compiler.scope(|graph, _tx| {
+            graph
+                .values_wires_carry_into_settings()
+                .record_the_messages_with(Arc::clone(
+                    &self.this_projects_identity_and_handles.performance_recorder,
+                ));
+        });
         let budget = gpu.graphics_frames_in_flight_budget();
         budget.follow_the_project_clock(Arc::clone(&project_clock));
         budget.let_each_node_have_in_flight(

@@ -6,6 +6,7 @@
 //! Each packet stands alone in the file, so a file cut short still opens with every packet before the cut.
 
 mod blocks_and_values;
+mod messages;
 mod perfetto_field_numbers;
 
 use std::collections::{BTreeMap, HashMap};
@@ -14,6 +15,7 @@ use std::ops::{Bound, RangeInclusive};
 
 use super::protobuf_message::ProtobufMessage;
 use blocks_and_values::TrackOfBlocksOrValues;
+use messages::ArrowsOfAnEvent;
 use perfetto_field_numbers::{
     clock_field, clock_snapshot_field, debug_annotation_field, interned_data_field,
     interned_name_field, trace_field, trace_packet_defaults_field, trace_packet_field,
@@ -59,6 +61,7 @@ const FIRST_TRACK_OF_A_NODES_GRAPHICS_PASSES: u64 = 0x1_0000_0000;
 const FIRST_TRACK_OF_A_NODES_COMPUTE_PASSES: u64 = 0x2_0000_0000;
 const FIRST_TRACK_OF_ENGINE_WORK: u64 = 0x3_0000_0000;
 const FIRST_TRACK_OF_BLOCKS_AND_VALUES: u64 = 0x4_0000_0000;
+const FIRST_TRACK_OF_MESSAGES: u64 = 0x5_0000_0000;
 
 /// The names of a run's facts, in Perfetto's query language read as `debug.<name>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -84,6 +87,9 @@ enum FactName {
     MovedByAtMostNs,
     Raised,
     ItsProcessDied,
+    Channel,
+    Input,
+    Messages,
 }
 
 impl FactName {
@@ -110,6 +116,9 @@ impl FactName {
             Self::MovedByAtMostNs => "moved_by_at_most_ns",
             Self::Raised => "raised",
             Self::ItsProcessDied => "its_process_died",
+            Self::Channel => "channel",
+            Self::Input => "input",
+            Self::Messages => "messages",
         }
     }
 }
@@ -139,6 +148,7 @@ pub(super) struct PerfettoTraceEncoder {
     submissions_on_each_track_of_passes: HashMap<u64, SubmissionsOnATrackOfPasses>,
     tracks_of_engine_work_written: HashMap<TrackOfEngineWork, u64>,
     tracks_of_blocks_and_values_written: HashMap<TrackOfBlocksOrValues, u64>,
+    tracks_of_messages_written: HashMap<RowOfANodeInRecordings, u64>,
     /// The furthest the card's clock may have been from the machine's; `None` with no pass.
     graphics_clock_off_by_at_most_ns: Option<u64>,
 }
@@ -312,6 +322,7 @@ impl PerfettoTraceEncoder {
             submissions_on_each_track_of_passes: HashMap::new(),
             tracks_of_engine_work_written: HashMap::new(),
             tracks_of_blocks_and_values_written: HashMap::new(),
+            tracks_of_messages_written: HashMap::new(),
             graphics_clock_off_by_at_most_ns: None,
         }
     }
@@ -336,6 +347,9 @@ impl PerfettoTraceEncoder {
             }
             FinishedEventOfARecording::BlockOrValue(block_or_value) => {
                 self.append_a_block_or_value(block_or_value, node_of_the_row, file_bytes);
+            }
+            FinishedEventOfARecording::MarkedMessage(marked) => {
+                self.append_a_marked_message(marked, node_of_the_row, file_bytes);
             }
         }
     }
@@ -501,6 +515,7 @@ impl PerfettoTraceEncoder {
                     thread_processor_time_ns,
                     tick,
                 },
+            ref messages,
         } = *finished_node_run;
         let node = track_of_the_node_written(
             &mut self.node_of_each_track_written,
@@ -519,7 +534,7 @@ impl PerfettoTraceEncoder {
         if let Some(node_uuid) = &node.node_uuid {
             facts.push((FactName::Node, FactValue::Text(node_uuid)));
         }
-        self.names.append_a_slice(
+        self.names.append_a_slice_with_arrows(
             file_bytes,
             SliceOfARecording {
                 track: track_of_the_node(row),
@@ -528,6 +543,7 @@ impl PerfettoTraceEncoder {
                 lasts_ns: elapsed_ns,
                 facts: &facts,
             },
+            ArrowsOfAnEvent::of_a_run(messages),
         );
     }
 
@@ -613,6 +629,16 @@ struct SliceOfARecording<'a> {
     facts: &'a [(FactName, FactValue<'a>)],
 }
 
+/// One packet that begins a bar or marks a point.
+struct EventOfARecording<'a> {
+    event_type: u64,
+    track: u64,
+    name: &'a str,
+    at_ns: u64,
+    facts: &'a [(FactName, FactValue<'a>)],
+    arrows: ArrowsOfAnEvent<'a>,
+}
+
 #[derive(Debug, Clone, Copy)]
 enum FactValue<'a> {
     Unsigned(u64),
@@ -630,13 +656,25 @@ struct NamesOfARecording {
 
 impl NamesOfARecording {
     fn append_a_slice(&mut self, file_bytes: &mut Vec<u8>, slice: SliceOfARecording<'_>) {
+        self.append_a_slice_with_arrows(file_bytes, slice, ArrowsOfAnEvent::default());
+    }
+
+    fn append_a_slice_with_arrows(
+        &mut self,
+        file_bytes: &mut Vec<u8>,
+        slice: SliceOfARecording<'_>,
+        arrows: ArrowsOfAnEvent<'_>,
+    ) {
         self.append_an_event(
             file_bytes,
-            SLICE_BEGIN,
-            slice.track,
-            slice.name,
-            slice.begins_at_ns,
-            slice.facts,
+            EventOfARecording {
+                event_type: SLICE_BEGIN,
+                track: slice.track,
+                name: slice.name,
+                at_ns: slice.begins_at_ns,
+                facts: slice.facts,
+                arrows,
+            },
         );
         let ends = ProtobufMessage::new()
             .with_unsigned(track_event_field::TYPE, SLICE_END)
@@ -655,18 +693,28 @@ impl NamesOfARecording {
         at_ns: u64,
         facts: &[(FactName, FactValue<'_>)],
     ) {
-        self.append_an_event(file_bytes, INSTANT, track, name, at_ns, facts);
+        self.append_an_event(
+            file_bytes,
+            EventOfARecording {
+                event_type: INSTANT,
+                track,
+                name,
+                at_ns,
+                facts,
+                arrows: ArrowsOfAnEvent::default(),
+            },
+        );
     }
 
-    fn append_an_event(
-        &mut self,
-        file_bytes: &mut Vec<u8>,
-        event_type: u64,
-        track: u64,
-        name: &str,
-        at_ns: u64,
-        facts: &[(FactName, FactValue<'_>)],
-    ) {
+    fn append_an_event(&mut self, file_bytes: &mut Vec<u8>, event: EventOfARecording<'_>) {
+        let EventOfARecording {
+            event_type,
+            track,
+            name,
+            at_ns,
+            facts,
+            arrows,
+        } = event;
         let mut event = ProtobufMessage::new()
             .with_unsigned(track_event_field::TYPE, event_type)
             .with_unsigned(
@@ -680,7 +728,7 @@ impl NamesOfARecording {
                 &self.fact(*name, *value),
             );
         }
-        let event = self.stated_in(event_packet(at_ns, &event));
+        let event = self.stated_in(event_packet(at_ns, &arrows.drawn_on(event)));
         append_a_packet(file_bytes, &event);
     }
 

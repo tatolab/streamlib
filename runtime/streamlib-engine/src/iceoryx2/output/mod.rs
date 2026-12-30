@@ -21,6 +21,8 @@ use crate::core::descriptors::PortStreamFacts;
 use crate::core::error::{Error, Result};
 use crate::core::execution::continuous_schedule::beat_tick_a_message_written_now_carries;
 use crate::core::output_port_stream_facts::StreamFactsOfOutputPorts;
+use crate::core::performance_recording::RecordsTheMessagesOfANode;
+use crate::iceoryx2::HelperProcessLossCountBoardWriter;
 
 mod channel_egress;
 mod output_writer;
@@ -61,6 +63,7 @@ pub struct OutputWriterInner {
     bag_counts: Arc<BagCountsByOutputPort>,
     stream_facts_of_output_ports: std::sync::OnceLock<Arc<StreamFactsOfOutputPorts>>,
     project_clock: std::sync::OnceLock<Arc<ProjectClock>>,
+    records_messages: Arc<RecordsTheMessagesOfANode>,
     /// Each output port that keeps its last message, by name, with that message once it wrote
     /// one. Held apart from [`Self::channels`], so a port keeps it while no link reaches it.
     /// Locked after [`Self::channels`] wherever both are held.
@@ -171,6 +174,7 @@ impl OutputWriterInner {
             bag_counts: Arc::new(BagCountsByOutputPort::default()),
             stream_facts_of_output_ports: std::sync::OnceLock::new(),
             project_clock: std::sync::OnceLock::new(),
+            records_messages: Arc::default(),
             last_message_kept_by_output_port: Mutex::new(HashMap::new()),
             some_output_port_keeps_its_last_message: AtomicBool::new(false),
             output_frames_kept_by_its_output_links: Arc::default(),
@@ -186,6 +190,22 @@ impl OutputWriterInner {
 
     pub(crate) fn reach_the_project_clock(&self, project_clock: Arc<ProjectClock>) {
         let _ = self.project_clock.set(project_clock);
+    }
+
+    /// What records the messages the node sends.
+    pub(crate) fn records_messages(&self) -> &RecordsTheMessagesOfANode {
+        &self.records_messages
+    }
+
+    /// Record what the node sends on `board`, the board of the helper this is, while
+    /// `its_project_is_recorded`.
+    pub fn record_messages_on_the_board(
+        &self,
+        board: Arc<HelperProcessLossCountBoardWriter>,
+        its_project_is_recorded: fn() -> bool,
+    ) {
+        self.records_messages
+            .hand_the_marked_ones_to_the_board(board, its_project_is_recorded);
     }
 
     fn implicit_stamp_now_ns(&self) -> i64 {
@@ -402,6 +422,7 @@ impl OutputWriterInner {
                         expected_payload_bytes,
                     ),
                 bag_counters: self.bag_counts.counters_for_output_port(output_port),
+                records_messages: Arc::clone(&self.records_messages),
                 a_loan_is_open: Arc::new(AtomicBool::new(false)),
                 installation: NEXT_CHANNEL_EGRESS_INSTALLATION.fetch_add(1, Ordering::Relaxed),
             },

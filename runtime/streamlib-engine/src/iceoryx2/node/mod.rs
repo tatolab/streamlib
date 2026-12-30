@@ -4,6 +4,7 @@
 //! iceoryx2 Node wrapper for StreamLib runtime.
 
 mod frame_program_channel;
+mod helper_process_loss_count_board_services;
 
 use std::sync::Arc;
 
@@ -19,10 +20,6 @@ use iceoryx2::service::builder::publish_subscribe::{
     PublishSubscribeOpenOrCreateError,
 };
 
-use super::helper_process_loss_count_board::{
-    HelperProcessLossCountBoard, HelperProcessLossCountBoardWriter, PageAHelperFillsInTurn,
-    add_the_entries_of_blocks_and_values, inbound_link_slot_keys, output_port_keys,
-};
 use super::project_clock_board::{
     ProjectClockBoard, ProjectClockBoardPublishListener, ProjectClockBoardReader,
 };
@@ -52,12 +49,8 @@ use streamlib_ipc_types::{
     create_the_reserved_slot_subscriber_of,
 };
 use streamlib_ipc_types::{
-    HelperProcessFinishedNodeRunsPageBoardEntry, HelperProcessFunctionNodeCallBreadcrumbBoardEntry,
-    HelperProcessFunctionNodeOverrunBoardEntry, HelperProcessFunctionNodeStateBoardEntry,
-    HelperProcessLossCountBoardKey, HelperProcessNodeTimingsBoardEntry,
-    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
-    OutputPortBagCountBoardEntry, ProjectClockBoardEntry, ProjectClockBoardKey,
-    ProjectPerformanceRecordingBoardEntry, ProjectRenderSubmissionsBoardEntry,
+    ProjectClockBoardEntry, ProjectClockBoardKey, ProjectPerformanceRecordingBoardEntry,
+    ProjectRenderSubmissionsBoardEntry,
 };
 
 /// Nodes a channel or notify service admits per subscriber or notifier slot.
@@ -398,95 +391,6 @@ impl Iceoryx2Node {
                 service_name.as_str()
             ))),
         }
-    }
-    /// Create the loss-count board a helper spawn writes on: every inbound-link
-    /// slot, an entry per declared output port, the step-progress entry, the
-    /// call breadcrumb, the overrun entry, a state entry per stateful function
-    /// node the helper calls and the pages of its node's finished runs, all zero.
-    pub fn create_helper_process_loss_count_board(
-        &self,
-        service_name: &str,
-        output_port_names: Vec<String>,
-        stateful_function_node_breadcrumb_numbers: Vec<u32>,
-    ) -> Result<HelperProcessLossCountBoard> {
-        let service = {
-            let node = self.opening_services()?;
-            let iceoryx2_service_name = iceoryx2_service_name_of(service_name)?;
-            let mut creator = node
-                .service_builder(&iceoryx2_service_name)
-                .blackboard_creator::<HelperProcessLossCountBoardKey>()
-                .max_readers(LOSS_COUNT_BOARD_MAX_READERS)
-                .max_nodes(LOSS_COUNT_BOARD_MAX_NODES);
-            for key in inbound_link_slot_keys() {
-                creator = creator.add_with_default::<InboundLinkLossCountBoardSlot>(key);
-            }
-            for key in output_port_keys(output_port_names.len()) {
-                creator = creator.add_with_default::<OutputPortBagCountBoardEntry>(key);
-            }
-            creator = creator.add_with_default::<HelperProcessStepProgressBoardEntry>(
-                HelperProcessLossCountBoardKey::STEP_PROGRESS,
-            );
-            creator = creator
-                .add_with_default::<HelperProcessFunctionNodeCallBreadcrumbBoardEntry>(
-                    HelperProcessLossCountBoardKey::FUNCTION_NODE_CALL_BREADCRUMB,
-                );
-            creator = creator.add_with_default::<HelperProcessFunctionNodeOverrunBoardEntry>(
-                HelperProcessLossCountBoardKey::FUNCTION_NODE_OVERRUN,
-            );
-            creator = creator.add_with_default::<HelperProcessNodeTimingsBoardEntry>(
-                HelperProcessLossCountBoardKey::NODE_TIMINGS,
-            );
-            for &breadcrumb_number in &stateful_function_node_breadcrumb_numbers {
-                creator = creator.add_with_default::<HelperProcessFunctionNodeStateBoardEntry>(
-                    HelperProcessLossCountBoardKey::function_node_state(breadcrumb_number),
-                );
-            }
-            for key in HelperProcessFinishedNodeRunsPageBoardEntry::keys() {
-                creator =
-                    creator.add_with_default::<HelperProcessFinishedNodeRunsPageBoardEntry>(key);
-            }
-            creator = add_the_entries_of_blocks_and_values(creator);
-            creator.create().map_err(|refusal| {
-                Error::Runtime(format!(
-                    "could not create the loss-count board '{service_name}': {refusal:?}"
-                ))
-            })?
-        };
-        HelperProcessLossCountBoard::reading(
-            service_name.to_string(),
-            output_port_names,
-            stateful_function_node_breadcrumb_numbers,
-            service,
-        )
-    }
-
-    /// Open the loss-count board a helper's parent created and named, as the
-    /// one writer it admits.
-    pub fn open_helper_process_loss_count_board_writer(
-        &self,
-        service_name: &str,
-        output_port_names: &[String],
-        stateful_function_node_breadcrumb_numbers: &[u32],
-    ) -> Result<HelperProcessLossCountBoardWriter> {
-        let service = {
-            let node = self.opening_services()?;
-            let iceoryx2_service_name = iceoryx2_service_name_of(service_name)?;
-            node.service_builder(&iceoryx2_service_name)
-                .blackboard_opener::<HelperProcessLossCountBoardKey>()
-                .open()
-                .map_err(|refusal| {
-                    Error::Runtime(format!(
-                        "could not open the loss-count board '{service_name}' its parent \
-                         named: {refusal:?}"
-                    ))
-                })?
-        };
-        HelperProcessLossCountBoardWriter::writing(
-            service_name.to_string(),
-            output_port_names,
-            stateful_function_node_breadcrumb_numbers,
-            service,
-        )
     }
 
     /// Create the clock board a scaled or stepped project publishes `initial`

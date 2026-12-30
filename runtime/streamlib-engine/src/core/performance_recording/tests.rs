@@ -16,6 +16,7 @@ use super::finished_events_awaiting_their_file::{
 use super::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
 };
+use super::messages_of_a_node::MessagesOfARun;
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use super::saved_performance_recordings::WhatARecordingIsOf;
 use crate::core::Error;
@@ -89,6 +90,16 @@ impl DecodedMessage {
         })
     }
 
+    fn fixed_64s(&self, field: u64) -> Vec<u64> {
+        self.0
+            .iter()
+            .filter_map(|(number, value)| match value {
+                ProtobufValue::Double(value) if *number == field => Some(value.to_bits()),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn text(&self, field: u64) -> Option<String> {
         self.0.iter().find_map(|(number, value)| match value {
             ProtobufValue::Bytes(bytes) if *number == field => {
@@ -119,6 +130,10 @@ pub(crate) struct SliceOfAFile {
     pub(crate) began_at_ns: u64,
     pub(crate) lasts_ns: u64,
     facts: Vec<(String, String)>,
+    /// What each arrow that begins here is known by.
+    pub(crate) arrows_out: Vec<u64>,
+    /// What each arrow that ends here is known by.
+    pub(crate) arrows_in: Vec<u64>,
 }
 
 impl SliceOfAFile {
@@ -169,6 +184,8 @@ pub(crate) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile>
                         began_at_ns: at_ns,
                         lasts_ns: 0,
                         facts: Vec::new(),
+                        arrows_out: Vec::new(),
+                        arrows_in: Vec::new(),
                     });
                 }
                 Some(1 | 3) => {
@@ -198,6 +215,8 @@ pub(crate) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile>
                                 (names[&(3, fact.number(1).unwrap())].clone(), value)
                             })
                             .collect(),
+                        arrows_out: event.fixed_64s(47),
+                        arrows_in: event.fixed_64s(48),
                     });
                 }
                 Some(2) => {
@@ -256,6 +275,7 @@ fn a_run_of_row(row: RowOfANodeInRecordings) -> FinishedNodeRun {
             thread_processor_time_ns: None,
             tick: None,
         },
+        messages: MessagesOfARun::default(),
     }
 }
 

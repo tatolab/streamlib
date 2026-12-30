@@ -21,6 +21,7 @@
 mod blocks_and_values_a_helper_writes;
 mod helper_placed_node_loss_counts;
 mod helper_process_loss_count_board_writer;
+mod messages_a_helper_writes;
 mod pages_a_helper_fills_in_turn;
 
 pub(crate) use blocks_and_values_a_helper_writes::add_the_entries_of_blocks_and_values;
@@ -42,8 +43,9 @@ use streamlib_ipc_types::{
     HelperProcessFinishedNodeRun, HelperProcessFinishedNodeRunsPageBoardEntry,
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot, MAX_INBOUND_LINKS_PER_DESTINATION, OutputPortBagCountBoardEntry,
+    HelperProcessMessagesPageBoardEntry, HelperProcessNodeTimingsBoardEntry,
+    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
+    MAX_INBOUND_LINKS_PER_DESTINATION, OutputPortBagCountBoardEntry,
 };
 
 use self::blocks_and_values_a_helper_writes::BlocksAndValuesReadHandles;
@@ -147,6 +149,7 @@ struct HelperProcessLossCountBoardReadHandles {
     )>,
     finished_node_runs: PagesRead<HelperProcessFinishedNodeRunsPageBoardEntry>,
     blocks_and_values: BlocksAndValuesReadHandles,
+    messages: PagesRead<HelperProcessMessagesPageBoardEntry>,
     _reader: Reader<ipc_threadsafe::Service, HelperProcessLossCountBoardKey>,
     _service: HelperProcessLossCountBoardService,
 }
@@ -206,6 +209,7 @@ impl HelperProcessLossCountBoard {
         let finished_node_runs = PagesRead::of(&reader).map_err(unreadable_entry)?;
         let blocks_and_values =
             BlocksAndValuesReadHandles::of(&reader).map_err(unreadable_entry)?;
+        let messages = PagesRead::of(&reader).map_err(unreadable_entry)?;
         Ok(Self {
             service_name,
             its_helper_ended_at_ns: OnceLock::new(),
@@ -219,6 +223,7 @@ impl HelperProcessLossCountBoard {
                 function_node_states,
                 finished_node_runs,
                 blocks_and_values,
+                messages,
                 _reader: reader,
                 _service: service,
             },
@@ -314,16 +319,18 @@ impl HelperProcessLossCountBoard {
         self.board_read_handles.finished_node_runs.written()
     }
 
-    /// Hand `take` every run of its node the helper wrote after the first `runs_taken`, oldest
-    /// first, moving `runs_taken` past each, and answer how many were overwritten first.
+    /// Hand `take` every run of its node the helper wrote after the first `runs_taken` and among
+    /// the first `up_to`, oldest first, moving `runs_taken` past each, and answer how many were
+    /// overwritten first.
     pub(crate) fn take_the_finished_node_runs_after(
         &self,
         runs_taken: &mut u64,
+        up_to: u64,
         take: impl FnMut(HelperProcessFinishedNodeRun),
     ) -> u64 {
         self.board_read_handles
             .finished_node_runs
-            .take_those_after(runs_taken, take)
+            .take_those_between(runs_taken, up_to, take)
     }
 }
 

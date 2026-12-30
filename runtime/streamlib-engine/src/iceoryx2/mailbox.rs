@@ -13,6 +13,7 @@ use super::input_port_message_payload::InputPortMessagePayload;
 use super::loss_counters::InboundLinkDroppedBagCounter;
 use super::read_mode::ReadMode;
 use super::{DataChannelPayloadDescriptor, DataChannelSampleUserHeader};
+use crate::core::performance_recording::RecordedMessageAtAnInput;
 
 /// A per-frame measure a port may install so it can ask what its mailbox holds
 /// without consuming any of it.
@@ -51,6 +52,9 @@ struct PortMailboxQueuedFrame {
     /// This frame's share of [`PortMailbox::queued_frame_measure_total`], taken
     /// when it was pushed. Zero on a mailbox with no measure installed.
     measure: u64,
+    /// The messages it carries the values of, as a recording follows them: one, or one for each
+    /// member of a bundle; none sent while no recording was under way.
+    recorded: Vec<Arc<RecordedMessageAtAnInput>>,
 }
 
 impl PortMailboxQueuedFrame {
@@ -81,6 +85,7 @@ impl PortMailboxQueuedFrame {
             channel_user_header: self.channel_user_header,
             inbound_link_name: self.inbound_link_name,
             dropped_bag_counter: self.dropped_bag_counter,
+            recorded: self.recorded,
         }
     }
 }
@@ -96,6 +101,9 @@ pub struct PortMailboxDeliveredBag {
     /// The dropped-bag count of the link it arrived on, which has noted this
     /// bag as taken.
     pub dropped_bag_counter: Option<InboundLinkDroppedBagCounter>,
+    /// The messages it carries the values of, as a recording follows them, still to be recorded as
+    /// read.
+    pub(crate) recorded: Vec<Arc<RecordedMessageAtAnInput>>,
 }
 
 /// Per-port mailbox with configurable history depth.
@@ -182,12 +190,13 @@ impl PortMailbox {
     /// If the mailbox is full, the oldest entry is evicted to make room and, on
     /// an `ordered` port, counted against the link *it* arrived on.
     /// Thread-safe: can be called from any thread.
-    pub fn push_frame_from_inbound_link(
+    pub(crate) fn push_frame_from_inbound_link(
         &self,
         payload: InputPortMessagePayload,
         channel_user_header: DataChannelSampleUserHeader,
         dropped_bag_counter: &InboundLinkDroppedBagCounter,
         inbound_link_name: &InboundLinkName,
+        recorded: Vec<Arc<RecordedMessageAtAnInput>>,
     ) {
         let measure = self.measure_of(&channel_user_header.payload_descriptor);
         self.push_frame(PortMailboxQueuedFrame {
@@ -198,6 +207,7 @@ impl PortMailbox {
             dropped_bag_counter: Some(dropped_bag_counter.clone()),
             inbound_link_name: Some(inbound_link_name.clone()),
             measure,
+            recorded,
         });
     }
 
@@ -420,6 +430,7 @@ mod tests {
             channel_user_header,
             dropped_bag_counter,
             inbound_link_name,
+            Vec::new(),
         );
     }
 
@@ -629,6 +640,7 @@ mod tests {
                 })),
                 &counter,
                 &any_inbound_link_name(),
+                Vec::new(),
             );
         }
 

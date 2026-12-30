@@ -28,6 +28,7 @@ use crate::core::graph::input_values::ValuesWiresCarryIntoSettings;
 use crate::core::graph::{
     Graph, GraphEdgeWithComponents, GraphNode, InputLinkPortRef, LinkUniqueId, OutputLinkPortRef,
 };
+use crate::core::performance_recording::TakesTheMarkedMessagesOfARow;
 use crate::core::pin_value_packing::{PackedPinValueRef, unpack_pin_value};
 use crate::iceoryx2::{
     BundleMembersAtTheRead, DeliveryProfile, Iceoryx2Node, InboundLinkName, InputMailboxesInner,
@@ -115,6 +116,7 @@ pub(super) fn open_a_link_into_a_setting_read_by_the_engine(
         .ok_or_else(|| Error::NodeNotFound(to.node_run_id().to_string()))?;
     let pin_type = the_type_its_values_are_read_as(graph, from, to_node, to.port_name())?;
     let node_uuid = to_node.node_uuid;
+    let node_display_name = to_node.display_name.clone();
     let the_engines_reader = NodeRunId::new();
     let delivery = DeliveryProfile::Newest.resolve();
     let destination = DestinationOfALinkAsItsWiringReadsIt {
@@ -131,13 +133,23 @@ pub(super) fn open_a_link_into_a_setting_read_by_the_engine(
     };
     let opened = open_the_source_side_of_a_link(graph, from, link_id, &destination, iceoryx2_node)?;
     let carried = Arc::clone(graph.values_wires_carry_into_settings());
+    let mailboxes = InputMailboxesInner::new();
+    if let Some(recorder) = carried.performance_recorder() {
+        let row = recorder.row_of_the_node(to.node_run_id(), Some(node_uuid), &node_display_name);
+        mailboxes
+            .records_messages()
+            .hand_the_marked_ones_to(Arc::new(TakesTheMarkedMessagesOfARow {
+                recorder: Arc::clone(recorder),
+                row,
+            }));
+    }
     let reader = TheSettingAndWhereItsValuesGo {
         carried,
         node: node_uuid,
         setting: to.port_name().to_string(),
         pin_type,
     };
-    let opened_reader = match start_the_reader(&opened, link_id, delivery, reader) {
+    let opened_reader = match start_the_reader(&opened, link_id, delivery, mailboxes, reader) {
         Ok(opened_reader) => opened_reader,
         Err(not_started) => {
             release_the_source_side_of_a_link(graph, from.node_run_id(), from.port_name(), link_id);
@@ -162,9 +174,9 @@ fn start_the_reader(
     opened: &OpenedSourceSideOfALink,
     link_id: &LinkUniqueId,
     delivery: crate::iceoryx2::DeliveryResolution,
+    mailboxes: InputMailboxesInner,
     reader: TheSettingAndWhereItsValuesGo,
 ) -> Result<ReaderOfALinkIntoASettingComponent> {
-    let mailboxes = InputMailboxesInner::new();
     mailboxes.add_port(&reader.setting, delivery.depth, delivery.drain_order);
     mailboxes.add_channel_subscriber(
         &reader.setting,

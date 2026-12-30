@@ -22,9 +22,19 @@ const RENDERED_ID_CHARACTERS: usize = 4;
 
 /// FNV-1a over `bytes`, the same value on every run and every Rust version.
 pub fn fnv1a_64_hash_of(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(FNV1A_64_OFFSET_BASIS, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(FNV1A_64_PRIME)
-    })
+    fnv1a_64_hash_of_each_in_turn([bytes])
+}
+
+/// FNV-1a over each of `runs_of_bytes` in turn, as over them joined.
+pub(crate) fn fnv1a_64_hash_of_each_in_turn<const RUNS: usize>(
+    runs_of_bytes: [&[u8]; RUNS],
+) -> u64 {
+    runs_of_bytes
+        .into_iter()
+        .flatten()
+        .fold(FNV1A_64_OFFSET_BASIS, |hash, &byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(FNV1A_64_PRIME)
+        })
 }
 
 /// Four base-36 characters of `hash`, low digits first.
@@ -49,6 +59,10 @@ mod tests {
         assert_eq!(fnv1a_64_hash_of(b""), FNV1A_64_OFFSET_BASIS);
         assert_eq!(fnv1a_64_hash_of(b"a"), 0xaf63_dc4c_8601_ec8c);
         assert_eq!(fnv1a_64_hash_of(b"foobar"), 0x85944171f73967e8);
+        assert_eq!(
+            fnv1a_64_hash_of_each_in_turn([b"foo".as_slice(), b"", b"bar"]),
+            fnv1a_64_hash_of(b"foobar")
+        );
     }
 
     /// The same bytes render the same id, and different bytes differ.
