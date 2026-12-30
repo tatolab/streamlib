@@ -157,6 +157,26 @@ fn a_dispatch_traces_rays_through_the_structure_it_binds_by_name() {
 }
 
 #[test]
+fn a_kernel_binding_an_array_of_scenes_is_refused() {
+    let Some(scene) = a_scene_traced_inline_if_served() else {
+        println!("a kernel binding two scenes: no ray queries here — skipping");
+        return;
+    };
+    let refusal = refusal_message(handle_register_compute_kernel(
+        &scene.sandbox,
+        &EscalateHandleRegistry::default(),
+        "reg-two-scenes".to_string(),
+        register_from_slang(
+            &TRACE_ONE_INLINE_RAY_PER_PIXEL_SLANG
+                .replace("scene_geometry;", "scene_geometry[2];")
+                .replace("(scene_geometry,", "(scene_geometry[1],"),
+            "compute",
+        ),
+    ));
+    assert!(refusal.contains("is an array of 2"), "got: {refusal}");
+}
+
+#[test]
 fn only_a_registered_top_level_structure_is_traced_through() {
     let Some(scene) = a_scene_traced_inline_if_served() else {
         println!("structures a dispatch refuses: no ray queries here — skipping");
@@ -210,7 +230,12 @@ fn lowercase_hex(bytes: &[u8]) -> String {
 
 /// Mesh `mesh` moved `x` across, as the wire carries it.
 fn placed_across(x: f32, mesh: u32, mask: u32) -> String {
-    let transform = [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+    placed_scaled_across(1.0, x, mesh, mask)
+}
+
+/// Mesh `mesh` scaled by `scale` along its height and moved `x` across.
+fn placed_scaled_across(scale: f32, x: f32, mesh: u32, mask: u32) -> String {
+    let transform = [1.0, 0.0, 0.0, x, 0.0, scale, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
     let words = transform
         .iter()
         .map(|value: &f32| value.to_bits())
@@ -313,6 +338,9 @@ fn a_scene_of_a_geometry_buffers_meshes_is_traced_where_its_meshes_are_placed() 
     for (placed, hit) in [
         (placed_across(0.5, 0, 0xff), from_to(16, 48)),
         (placed_across(0.0, 0, 0), from_to(0, 0)),
+        (placed_across(0.0, 0, 0xff), from_to(0, 32)),
+        // One flattened is hit by no ray.
+        (placed_scaled_across(0.0, 0.0, 0, 0xff), from_to(0, 0)),
         (placed_across(1.0, 0, 0xff), from_to(32, 64)),
     ] {
         let answer = place(&built.handle_id, placed);
@@ -336,6 +364,10 @@ fn a_scene_of_a_geometry_buffers_meshes_is_traced_where_its_meshes_are_placed() 
         (
             place(&built.handle_id, placed_across(0.0, 0, 0xff).repeat(3)),
             "holds from 1 to 2",
+        ),
+        (
+            place(&built.handle_id, placed_across(f32::NAN, 0, 0xff)),
+            "not finite",
         ),
         (
             place(&scene.top_level_id, placed_across(0.0, 0, 0xff)),

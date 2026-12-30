@@ -303,11 +303,15 @@ impl HostVulkanDevice {
             );
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         let has_ray_tracing_pipeline = false;
-        shader_capability_support.ray_queries = has_ray_tracing_pipeline
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        let has_ray_queries = has_ray_tracing_pipeline
             && enable_inline_ray_queries_if_present(
                 &available_device_ext_names,
                 &mut device_extensions,
             );
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let has_ray_queries = false;
+        shader_capability_support.ray_queries = has_ray_queries;
 
         // VK_KHR_dynamic_rendering is core since Vulkan 1.3 — no extension string needed.
         // Feature struct (PhysicalDeviceDynamicRenderingFeatures) is still enabled below.

@@ -683,11 +683,15 @@ impl VulkanAccelerationStructureInner {
 impl Drop for VulkanAccelerationStructureInner {
     fn drop(&mut self) {
         // A top-level structure's traces read the bottom-level ones it
-        // instances, so those are let go of only after it is destroyed.
-        let Ok(referenced_blases) = self.submissions_reading_it.wait_before_it_is_destroyed(
+        // instances, so those are let go of only after it is destroyed, and
+        // never where the wait cannot tell that the GPU is done with them.
+        let Ok(read_through_it) = self.submissions_reading_it.wait_before_it_is_destroyed(
             &self.vulkan_device,
             format_args!("Acceleration structure '{}'", self.label),
-            std::mem::take(&mut self.referenced_blases),
+            (
+                std::mem::take(&mut self.referenced_blases),
+                self.meshes_of_a_scene.take(),
+            ),
         ) else {
             return;
         };
@@ -700,8 +704,7 @@ impl Drop for VulkanAccelerationStructureInner {
                     .destroy_buffer(self.storage_buffer, allocation);
             }
         }
-        drop(referenced_blases);
-        drop(self.meshes_of_a_scene.take());
+        drop(read_through_it);
     }
 }
 

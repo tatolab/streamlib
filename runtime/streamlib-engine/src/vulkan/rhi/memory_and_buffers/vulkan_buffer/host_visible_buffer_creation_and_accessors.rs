@@ -207,6 +207,11 @@ impl HostVulkanBuffer {
         byte_size: u64,
         usages: BufferUsages,
     ) -> Result<Self> {
+        if usages.contains(BufferUsages::ACCELERATION_STRUCTURE_INPUT) {
+            vulkan_device.refuse_without_the_ray_tracing_tier(
+                "a buffer an acceleration-structure build reads",
+            )?;
+        }
         Self::new_host_visible_with_usage(
             vulkan_device,
             byte_size,

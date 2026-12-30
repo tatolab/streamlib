@@ -6,6 +6,7 @@
 //! deeper member's, and a request of the helper that would write the one-off
 //! has the tick submitted ahead of it.
 
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -27,8 +28,13 @@ use super::retained_frame_program_under_test::{
 };
 use super::*;
 use crate::core::compiler::compiler_ops::subprocess_bridge::FrameProgramWorkerUnderTest;
+use crate::core::compiler::compiler_ops::subprocess_escalate::graphics::geometry_buffer_the_helper_holds;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    EscalateRequestAcquireTexture, EscalateRequestDrawPassBinding, EscalateStorageBufferRewrite,
+    EscalateComputeBindingKind, EscalateGeometryBufferUsage, EscalateRequestAcquireTexture,
+    EscalateRequestBuildSceneOfTriangleMeshes, EscalateRequestCreateGeometryBuffer,
+    EscalateRequestDispatchPass, EscalateRequestDispatchPassBinding,
+    EscalateRequestDrawPassBinding, EscalateRequestPass, EscalateRequestPlaceTheMeshesOfAScene,
+    EscalateRequestRegisterComputeKernel, EscalateStorageBufferRewrite,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
 use crate::core::context::PooledTextureHandle;
@@ -310,4 +316,152 @@ fn a_tick_reading_a_tensor_is_submitted_ahead_of_the_tensor_s_rewrite() {
     assert_it_ran(&deeper_ticking.join().expect("the tick is answered").1);
     order(EscalateStorageBufferRewrite::Ends);
     root.both_tick(&retained, 5);
+}
+
+/// Paints white where a ray cast down `-Z` hits the scene, black elsewhere.
+const WHITE_WHERE_A_RAY_HITS_SLANG: &str = "\
+[[vk::binding(0, 0)]] RaytracingAccelerationStructure scene;
+[[vk::binding(1, 0)]] [format(\"rgba8\")] RWTexture2D<float4> drawn;
+[numthreads(8, 8, 1)]
+void main(uint3 at : SV_DispatchThreadID) {
+    RayDesc ray;
+    ray.Origin = float3((float2(at.xy) + 0.5) / 16.0, 1.0);
+    ray.TMin = 0.001;
+    ray.Direction = float3(0.0, 0.0, -1.0);
+    ray.TMax = 100.0;
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+    query.TraceRayInline(scene, RAY_FLAG_NONE, 0xff, ray);
+    query.Proceed();
+    bool hit = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
+    drawn[at.xy] = float4(float3(hit ? 1.0 : 0.0), 1.0);
+}
+";
+
+/// The one mesh of a scene where its corners are, seen by the rays of `mask`.
+fn the_mesh_seen_by(mask: u32) -> String {
+    let transform = [
+        1.0f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0,
+    ];
+    transform
+        .map(f32::to_bits)
+        .into_iter()
+        .chain([0, mask])
+        .flat_map(u32::to_le_bytes)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// A tick tracing rays is answered before it is submitted, and placing the
+/// scene anew has it submitted first: its rays meet the scene as it was.
+///
+/// Fail-without-fix: let the placing by, and the tick traces a scene placed
+/// after it.
+#[test]
+fn a_tick_tracing_rays_is_submitted_ahead_of_its_scene_placed_anew() {
+    let root = RootReadingAOneOff::new();
+    let helper = &root.helper;
+    let device = Arc::clone(&helper.sandbox.host_inner().device().inner);
+    if !device.shader_capability_support().ray_queries {
+        println!("a tick tracing rays: no ray queries here — skipping");
+        return;
+    }
+    let ok = |request| match answered(&helper.sandbox, &helper.registry, request) {
+        EscalateResponse::Ok(ok) => ok.handle_id,
+        refused => panic!("refused: {refused:?}"),
+    };
+    let corners: Vec<u8> = [[-1.0f32, -1.0, 0.0], [3.0, -1.0, 0.0], [-1.0, 3.0, 0.0]]
+        .iter()
+        .flatten()
+        .flat_map(|number| number.to_le_bytes())
+        .collect();
+    let corners_id = ok(EscalateRequest::CreateGeometryBuffer(
+        EscalateRequestCreateGeometryBuffer {
+            byte_size: corners.len().to_string(),
+            request_id: "corners".to_string(),
+            usage: vec![EscalateGeometryBufferUsage::AccelerationStructureInput],
+        },
+    ));
+    geometry_buffer_the_helper_holds(&helper.registry, "the test", &corners_id)
+        .and_then(|buffer| buffer.copy_in_from_host_bytes_on_the_gpu(0, &corners))
+        .expect("the corners land");
+    let scene = ok(EscalateRequest::BuildSceneOfTriangleMeshes(
+        EscalateRequestBuildSceneOfTriangleMeshes {
+            label: "a scene".to_string(),
+            meshes_hex: "0000000003000000".to_string(),
+            placed_hex: the_mesh_seen_by(0xff),
+            position_offset: 0,
+            request_id: "scene".to_string(),
+            stride: 12,
+            surface_id: corners_id,
+        },
+    ));
+    let kernel_id = ok(EscalateRequest::RegisterComputeKernel(
+        EscalateRequestRegisterComputeKernel {
+            samplers: Vec::new(),
+            bindings: Vec::new(),
+            push_constant_size: 0,
+            request_id: "kernel".to_string(),
+            source: WHITE_WHERE_A_RAY_HITS_SLANG.to_string(),
+            stage: "compute".to_string(),
+            entry_point: String::new(),
+            spv_hex: String::new(),
+        },
+    ));
+    let binding = |kind, name: &str, resource| EscalateRequestDispatchPassBinding {
+        kind,
+        name: name.to_string(),
+        resource,
+    };
+    let retained = helper.declare_ok(a_program(
+        "tracing rays",
+        vec![a_surface(DRAWN_INTO), a_surface(&scene)],
+        vec![EscalateRequestPass::Dispatch(EscalateRequestDispatchPass {
+            name: None,
+            kernel_id,
+            bindings: vec![
+                binding(
+                    EscalateComputeBindingKind::AccelerationStructure,
+                    "scene",
+                    1,
+                ),
+                binding(EscalateComputeBindingKind::StorageImage, "drawn", 0),
+            ],
+            group_count_x: SIDE / 8,
+            group_count_y: SIDE / 8,
+            group_count_z: 1,
+            push_constants_hex: String::new(),
+            enable_bit: None,
+            slots: Default::default(),
+        })],
+        Vec::new(),
+    ));
+    for tick in 1..=2 {
+        root.both_tick(&retained, tick);
+    }
+
+    root.is_answered_and_left_waiting(&retained, 3);
+    assert!(
+        returns_by_itself(&root.project, || {
+            ok(EscalateRequest::PlaceTheMeshesOfAScene(
+                EscalateRequestPlaceTheMeshesOfAScene {
+                    acceleration_structure_id: scene.clone(),
+                    placed_hex: the_mesh_seen_by(0),
+                    request_id: "place".to_string(),
+                },
+            ));
+        }),
+        "the placing waits for the deeper member"
+    );
+    helper.assert_every_pixel_of_is(DRAWN_INTO, [255; 4], "the mesh was seen at the tick");
+
+    assert_it_ran(
+        &root
+            .deeper
+            .tick_on_its_thread(3, GREEN)
+            .join()
+            .expect("ticks")
+            .1,
+    );
+    root.both_tick(&retained, 4);
+    helper.assert_every_pixel_of_is(DRAWN_INTO, [0, 0, 0, 255], "the mesh is hidden by then");
 }

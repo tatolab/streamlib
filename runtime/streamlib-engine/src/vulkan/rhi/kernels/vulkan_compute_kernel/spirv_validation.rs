@@ -9,7 +9,7 @@ use crate::core::rhi::{
     ComputeBindingKind, ComputeBindingSpec, ComputeKernelDescriptor,
     reflect_spirv_without_what_rspirv_refuses, refuse_a_descriptor_set_other_than_set_0,
     refuse_an_array_sized_by_a_specialization_constant,
-    refuse_specialization_constants_the_shader_does_not_take,
+    refuse_specialization_constants_the_shader_does_not_take, resource_count_of_binding,
     storage_buffers_declared_never_written_in_set_0,
 };
 use crate::core::{Error, Result};
@@ -83,6 +83,15 @@ pub(super) fn validate_against_spirv(
             return Err(Error::GpuError(format!(
                 "Compute kernel '{}': binding {} declared name `{}`, but SPIR-V names it `{}`",
                 descriptor.label, spec.binding, declared_name, info.name
+            )));
+        }
+        let kernel = format!("Compute kernel '{}'", descriptor.label);
+        let count = resource_count_of_binding(&kernel, "compute", spec.binding, info)?;
+        if count != 1 {
+            return Err(Error::GpuError(format!(
+                "{kernel}: binding {} (`{}`) is an array of {count}, and a compute kernel binds \
+                 one resource at each binding",
+                spec.binding, info.name
             )));
         }
         let mut adopted = spec.clone();
