@@ -172,6 +172,23 @@ class DeclarationStandIn:
     def copy(self, source: Any, destination: Any, name: "str | None" = None, enabled_by: "str | None" = None) -> None:
         self.entries.append(("copy", None, {"source": source, "destination": destination}, name, enabled_by))
 
+    def per_frame_group_count(self, name: str, initial: "tuple[int, int, int]") -> _Value:
+        value = _Value(name, tuple(initial))
+        self.values.append(value)
+        return value
+
+    def dispatch(
+        self,
+        kernel: Any,
+        bindings: "dict[str, Any]",
+        group_count: Any,
+        push_constants: Any = None,
+        name: "str | None" = None,
+        enabled_by: "str | None" = None,
+    ) -> None:
+        arguments = {"bindings": bindings, "group_count": group_count, "push_constants": push_constants}
+        self.entries.append(("dispatch", kernel, arguments, name, enabled_by))
+
     def draw(self, kernel: Any, name: "str | None" = None, enabled_by: "str | None" = None, **arguments: Any) -> None:
         self.entries.append(("draw", kernel, arguments, name, enabled_by))
 
@@ -218,6 +235,9 @@ class FrameStandIn:
     def set(self, value: _Value, data: bytes) -> None:
         assert len(data) == len(value.data), "a value is set at its own size"
         self.values[id(value)] = data
+
+    def set_group_count(self, value: _Value, count: "tuple[int, int, int]") -> None:
+        self.values[id(value)] = tuple(count)
 
     def set_draw_counts(self, value: _Value, **counts: Any) -> None:
         self.values[id(value)] = {name: number for name, number in counts.items() if number is not None}
@@ -441,7 +461,7 @@ class FrameProgramStandIn:
             counts = arguments.get("draw_counts")
             if counts is not None and values.get(id(counts)) is not None:
                 resolved.update(values[id(counts)])
-            kernel.draw(**resolved)
+            (kernel.dispatch if kind == "dispatch" else kernel.draw)(**resolved)
             drawn.append(kernel)
         self.values, self.choices, self.flags, self.extent = values, choices, flags, extent
         for shape_and_textures in self.held.values():

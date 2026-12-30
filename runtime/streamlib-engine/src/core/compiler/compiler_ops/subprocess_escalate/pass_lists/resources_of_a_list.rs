@@ -711,7 +711,7 @@ fn descriptor_of(
 
 /// The one-off acquisition shape a texture of `descriptor` is counted under.
 fn shape_of(descriptor: DeclaredTextureDescriptor) -> OneOffAcquisitionShape {
-    OneOffAcquisitionShape::Texture {
+    OneOffAcquisitionShape::TextureHeldForThePassLists {
         width: descriptor.width,
         height: descriptor.height,
         format: descriptor.format,

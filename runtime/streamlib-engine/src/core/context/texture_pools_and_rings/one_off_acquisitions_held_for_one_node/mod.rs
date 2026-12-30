@@ -69,6 +69,14 @@ pub(crate) const ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE: usize =
 /// one each, as its eight material pictures do.
 pub(crate) const TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE: usize = 40;
 
+/// The most textures of one shape the engine may hold for one node's pass
+/// lists and frame programs at once, counted apart from its one-offs: each is
+/// held once under the name of a transient or temporal history and never
+/// published, so a frame drawn again takes none. Room for a renderer drawing
+/// many layers of one size, as Scene Render does its light, reflections,
+/// shadows and smoothing.
+pub(crate) const TEXTURES_HELD_FOR_THE_PASS_LISTS_OF_ONE_NODE_OF_ONE_SHAPE: usize = 48;
+
 /// The shape a node's one-off acquisition is counted under.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum OneOffAcquisitionShape {
@@ -104,6 +112,15 @@ pub(crate) enum OneOffAcquisitionShape {
         format: TextureFormat,
         usage: TextureUsages,
     },
+    /// The texture of a transient, or one of a temporal history's two, the
+    /// engine holds for the node's pass lists; counted under
+    /// [`TEXTURES_HELD_FOR_THE_PASS_LISTS_OF_ONE_NODE_OF_ONE_SHAPE`].
+    TextureHeldForThePassLists {
+        width: u32,
+        height: u32,
+        format: TextureFormat,
+        usage: TextureUsages,
+    },
     /// A texture with a mip chain, a cube's faces or a volume's slices, which
     /// stays in the engine; counted, never capped.
     TextureKeptInTheEngine {
@@ -131,6 +148,9 @@ impl OneOffAcquisitionShape {
             Self::TextureAFrameProgramCopiesInto { .. } => {
                 Some(TEXTURES_A_FRAME_PROGRAM_COPIES_INTO_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE)
             }
+            Self::TextureHeldForThePassLists { .. } => {
+                Some(TEXTURES_HELD_FOR_THE_PASS_LISTS_OF_ONE_NODE_OF_ONE_SHAPE)
+            }
             Self::TextureKeptInTheEngine { .. } => None,
         }
     }
@@ -150,6 +170,12 @@ impl std::fmt::Display for OneOffAcquisitionShape {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Texture {
+                width,
+                height,
+                format,
+                usage,
+            }
+            | Self::TextureHeldForThePassLists {
                 width,
                 height,
                 format,

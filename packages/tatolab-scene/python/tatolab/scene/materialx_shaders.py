@@ -22,6 +22,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
+from .scene_render_shadows import SHADOW_VIEWS_BINDING
+from .scene_render_traced_shadows_read import TRACED_SHADOWS_READ_SLANG
 
 #: The `cbuffer` the generator keeps a pixel shader's values in.
 PIXEL_UNIFORM_BUFFER = "pixelCB"
@@ -560,6 +562,15 @@ static uint area_light_shadows_read;
 static float3 last_mirrored;
 static float4 last_mirrored_by;
 static float3 last_mirrored_along;
+// Which rect and disk lights' shadows rays found, those of `traced_shares`: none, those without a
+// view in the shadow atlas, or every one of them.
+static const uint NO_FACE_TRACED = 0u;
+static const uint THE_REST_TRACED = 1u;
+static const uint EVERY_FACE_TRACED = 2u;
+static uint traced_faces;
+// How much of the light of those lights, scattered and mirrored, arrives.
+static float3 traced_shares[2];
+THE_TRACED_SHADOWS_READ
 // The share of what has landed so far that lights not worth their shadow add up to at most: each
 // lands whole.
 static const float WORTH_ITS_SHADOW = 0.002;
@@ -589,10 +600,17 @@ float3 radiance_of_a_face<Records : LightRecords>(uint light, float4 kind_intens
     return radiance;
 }
 
-// How much of the rect or disk light `light` its shadow leaves.
+// Whether rays found the shadow of the rect or disk light `light`, which casts one.
+bool is_traced<Records : LightRecords>(uint light) {
+    if (traced_faces == NO_FACE_TRACED || Records::texel(light, 3u).w < 0.0) return false;
+    return traced_faces == EVERY_FACE_TRACED || texel_of(THE_SHADOW_VIEWS, light).x < 0.0;
+}
+
+// How much of the rect or disk light `light` its shadow leaves, all of it where rays found that.
 float left_by_the_shadow_of_a_face<Records : LightRecords>(uint light) {
     float3 l = way_to_the_face<Records>(light);
-    float left = shadow_reaching(light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);
+    float left = is_traced<Records>(light) ? 1.0
+               : shadow_reaching(light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);
     return left;
 }
 
@@ -600,6 +618,9 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     lit_position = position;
     lit_surface_normal = surface_normal;
     area_light_shadows_read = 0u;
+    traced_faces = NO_FACE_TRACED;
+    // Read where no shadow was traced too, times no light at all.
+    traced_shares[0] = traced_shares[1] = float3(1.0, 1.0, 1.0);
     landing_on = float3(0.0, 0.0, 0.0);
     find_the_live_lights();
     last_mirrored = float3(0.0, 0.0, 0.0);
@@ -635,9 +656,9 @@ void find_the_faces_landing_on(float3 n) {
 
 // Adds to `reaching` what the rect or disk light `light`, read from `Records`, sends a closure as
 // `area_lights_reaching` says, `kept_at` the rect and disk lights before it and `without_shadows`
-// what those not worth their shadow add up to.
+// what those not worth their shadow add up to; to `traced` as well where rays found its shadow.
 void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, float3 t1, float3 t2, float4 to_the_cosine,
-                                            inout float3 without_shadows, inout float3 reaching) {
+                                            inout float3 without_shadows, inout float3 reaching, inout float3 traced) {
     float4 kind_intensity_cone_size = Records::texel(light, 0u);
     float3 light_sent = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
     if (all(light_sent <= 0.0)) return;
@@ -656,6 +677,7 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, 
         area_light_shadows_read |= its_bit;
     }
     reaching += light_sent * left;
+    if (is_traced<Records>(light)) traced += light_sent * left;
 }
 
 // What every rect and disk light lands on the fragment facing `n`, over pi, where `roughness` is
@@ -668,6 +690,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     float3 reaching = float3(0.0, 0.0, 0.0);
     uint faces = 0u;
     float3 without_shadows = float3(0.0, 0.0, 0.0);
+    float3 traced = float3(0.0, 0.0, 0.0);
     float4 to_the_cosine = roughness < 0.0 ? SCATTERED : mirrored_by(roughness, saturate(dot(n, v)));
     float3 t1, t2;
     fitted_frame(n, v, t1, t2);
@@ -678,7 +701,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
             uint place = firstbitlow(to_add);
             to_add &= to_add - 1u;
             uint kept_at = faces + countbits(faces_at_hand[word] & ((1u << place) - 1u));
-            add_area_light<LightsAtHand>(word * 32u + place, kept_at, n, t1, t2, to_the_cosine, without_shadows, reaching);
+            add_area_light<LightsAtHand>(word * 32u + place, kept_at, n, t1, t2, to_the_cosine, without_shadows, reaching, traced);
         }
         faces += countbits(faces_at_hand[word]);
     }
@@ -689,10 +712,10 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
             if (!shines_from_a_face(kind_intensity_cone_size)) continue;
             uint kept_at = faces++;
             if (face_cannot_land<LightsInTheTexture>(light, kind_intensity_cone_size.x > 2.5, lit_position, n)) continue;
-            add_area_light<LightsInTheTexture>(light, kept_at, n, t1, t2, to_the_cosine, without_shadows, reaching);
+            add_area_light<LightsInTheTexture>(light, kept_at, n, t1, t2, to_the_cosine, without_shadows, reaching, traced);
         }
     }
-    reaching += without_shadows;
+    reaching += without_shadows - traced * (1.0 - traced_shares[roughness < 0.0 ? 0 : 1]);
     if (roughness >= 0.0) {
         last_mirrored = reaching;
         last_mirrored_by = mirrored_by_now;
@@ -700,7 +723,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     }
     return reaching;
 }
-"""
+""".replace("THE_TRACED_SHADOWS_READ", TRACED_SHADOWS_READ_SLANG).replace("THE_SHADOW_VIEWS", SHADOW_VIEWS_BINDING)
 
 #: What each field of MaterialX's `VertexData` is, in the surfaces' own `VertexToFragment`.
 _VERTEX_DATA_FROM_THE_COLOR_PASS = {
@@ -723,7 +746,7 @@ _TEXCOORD_UNDER_A_RELIEF = (
 #: by the shadows a relief casts on itself, and how.
 _LIGHT_IN_ITS_SHADOW = "radiance *= shadow_reaching(light, position, surface_normal, l, center);"
 _SUN_IN_ITS_SHADOW = "towards, dome_lit_point);"
-_FACE_IN_ITS_SHADOW = "float left = shadow_reaching(light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);"
+_FACE_IN_ITS_SHADOW = ": shadow_reaching(light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);"
 
 
 @dataclass(frozen=True)
@@ -771,6 +794,7 @@ _LIGHT_REACHES_THE_FRAGMENT = """    scene_reflection = scene_reflection_reachin
     scene_glow_shine = glow_shine_reaching(fragment.clip_position, fragment.camera_depth);
     dome_light_reaches(fragment.world_position, normalize(fragment.world_normal), fragment.clip_position.xy);
     area_lights_reach(fragment.world_position, normalize(fragment.world_normal));
+    traced_shadows_reach(fragment.clip_position, fragment.camera_depth);
 """
 
 

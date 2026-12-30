@@ -31,6 +31,7 @@ SCENE_RENDER_TIMED_PARTS = (
     "occlusion",
     "reflections",
     "bounced light",
+    "traced shadows",
     "color",
     "anti-aliasing",
     "sharpening",

@@ -6,7 +6,7 @@ buffers, its records and deformations textures and its images."""
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 import numpy
 
@@ -41,7 +41,8 @@ class UploadedDrawing:
     what it holds changed: a moved prim writes the records alone, and an image is uploaded once
     while drawings go on reading it."""
 
-    def __init__(self, image_kernels: ImageKernels) -> None:
+    def __init__(self, image_kernels: ImageKernels, vertex_usage: "Sequence[str]" = ("vertex",)) -> None:
+        self._vertex_usage = list(vertex_usage)
         self._images = UploadedImages(image_kernels)
         self._held: "dict[str, Any]" = {}
         self._warned_of_the_records_before = False
@@ -88,7 +89,7 @@ class UploadedDrawing:
         byte_size: int,
         contents_key: Any,
         data: Callable[[], bytes],
-        usage: str,
+        usage: "Sequence[str]",
     ) -> Any:
         """A geometry buffer of `byte_size` bytes holding what `contents_key` stands for, whose
         bytes `data` makes only when they are written: the one held when it is the same size,
@@ -101,7 +102,7 @@ class UploadedDrawing:
             return held
         # Made before the one held is let go, so a refusal leaves it as it was; the engine frees
         # the one let go once no draw reads it.
-        made = gpu.create_geometry_buffer(data(), [usage])
+        made = gpu.create_geometry_buffer(data(), list(usage))
         self._held[name] = made
         self._written[name] = contents_key
         return made
@@ -212,7 +213,7 @@ class UploadedDrawing:
             vertex_bytes,
             ("vertices", textures.vertices_generation),
             lambda: textures.vertices.ljust(vertex_bytes, b"\0"),
-            "vertex",
+            self._vertex_usage,
         )
         # Made here, so a refusal leaves the last drawing drawn. One that fits keeps the order it
         # was last written in, as each view writes its own only where it differs.
@@ -220,7 +221,7 @@ class UploadedDrawing:
             if name in self._written and self._held[name].byte_size == corners * INDEX_BYTES:
                 continue
             as_laid_out = corners_in_order(corners, [])
-            self._buffer(gpu, name, corners * INDEX_BYTES, as_laid_out, lambda: indices_of(as_laid_out), "index")
+            self._buffer(gpu, name, corners * INDEX_BYTES, as_laid_out, lambda: indices_of(as_laid_out), ["index"])
         record_texels = textures.records
         records = self._float_texture(gpu, "records", record_texels, textures.record_rows)
         images = self._images.array(gpu, textures)
