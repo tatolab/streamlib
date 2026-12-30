@@ -635,7 +635,7 @@ def SceneOfMeshesMovedProbe(*, ctx: RuntimeContextFullAccess) -> None:
         corners = struct.pack(f"<{len(CORNERS_OF_THE_LEFT_HALF)}f", *CORNERS_OF_THE_LEFT_HALF)
         try:
             vertices = gpu.create_geometry_buffer(corners, ["vertex", "acceleration_structure_input"])
-            kernel = gpu.create_compute_kernel(
+            kernel = ctx.gpu_limited_access.create_compute_kernel(
                 source=RAYS_FROM_A_DISPATCH_SLANG, bindings=RAYS_FROM_A_DISPATCH_BINDINGS
             )
         except Exception as refusal:  # noqa: BLE001 — reported, then skipped on
