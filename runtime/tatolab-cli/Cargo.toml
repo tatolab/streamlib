@@ -27,6 +27,8 @@ clap = { version = "4.5", features = ["derive"] }
 # The local API tools' JSON results, read into the shapes each verb prints.
 serde = { workspace = true }
 serde_json = { workspace = true }
+# When a recording began, in the time zone of whoever reads it.
+jiff = "0.2"
 # Signal mask and sigwait: the signals that end dev's following, and Ctrl-C ending a read.
 libc = { workspace = true }
 # The CLI's failure types, each carrying the failure it came from as its source.

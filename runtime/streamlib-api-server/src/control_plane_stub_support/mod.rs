@@ -793,6 +793,15 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
                     "stop_recording",
                 ))
             }
+            fn saved_performance_recordings(
+                &self,
+            ) -> ::streamlib::sdk::error::Result<
+                ::std::sync::Arc<::streamlib::sdk::runtime::SavedPerformanceRecordings>,
+            > {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
+                    "saved_performance_recordings",
+                ))
+            }
             fn lock_the_python_requirements_of_the_project_in(
                 &self,
                 _project_directory: &::std::path::Path,

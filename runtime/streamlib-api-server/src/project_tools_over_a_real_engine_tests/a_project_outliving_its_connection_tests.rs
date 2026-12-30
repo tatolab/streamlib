@@ -312,6 +312,13 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
             recording_id,
         )
     }
+    fn saved_performance_recordings(
+        &self,
+    ) -> Result<Arc<streamlib::sdk::runtime::SavedPerformanceRecordings>> {
+        OperationsOnTheProjectsLoadedInThisRuntime::saved_performance_recordings(
+            self.engine.as_ref(),
+        )
+    }
     fn lock_the_python_requirements_of_the_project_in(
         &self,
         project_directory: &Path,

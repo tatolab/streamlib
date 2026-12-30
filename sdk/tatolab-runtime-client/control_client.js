@@ -50,6 +50,30 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("stop_recording", params, callOptions);
   }
 
+  list_recordings(params = {}, callOptions) {
+    return this.call("list_recordings", params, callOptions);
+  }
+
+  change_recording(params, callOptions) {
+    return this.call("change_recording", params, callOptions);
+  }
+
+  export_recording(params, callOptions) {
+    return this.call("export_recording", params, callOptions);
+  }
+
+  delete_recording(params, callOptions) {
+    return this.call("delete_recording", params, callOptions);
+  }
+
+  change_recording_limits(params = {}, callOptions) {
+    return this.call("change_recording_limits", params, callOptions);
+  }
+
+  subscribe_recording_changes(params = {}, callOptions) {
+    return this.call("subscribe_recording_changes", params, callOptions);
+  }
+
   list_open_projects(params = {}, callOptions) {
     return this.call("list_open_projects", params, callOptions);
   }
@@ -392,5 +416,9 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
 
   on_project_log_records_written(listener) {
     return this.onNotification("project_log_records_written", listener);
+  }
+
+  on_recordings_changed(listener) {
+    return this.onNotification("recordings_changed", listener);
   }
 }

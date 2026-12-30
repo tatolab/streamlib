@@ -12,6 +12,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use parking_lot::Mutex;
+use streamlib_runtime_client_contract::local_api_wire_contract::GraphicsDeviceOfARecording;
 use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRuntimeDirectory;
 
 use crate::core::compiler::node_thread_shutdown::{
@@ -64,8 +65,6 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     /// Where the host keeps the history of the core project the runtime unit carries, outside
     /// the unit, which may be read-only.
     pub(crate) core_project_history_directory: RuntimeUnitPathTheHostHandsTheEngineOnce,
-    /// Where the host keeps each performance recording's file.
-    pub(crate) performance_recordings_directory: RuntimeUnitPathTheHostHandsTheEngineOnce,
     /// What the host commits a created project's files with, as its history's first commit.
     pub(crate) created_project_first_commit: OnceLock<CreatedProjectFirstCommit>,
     /// The project history the host records each move of a project's first-party packages
@@ -229,6 +228,20 @@ impl EngineResourcesSharedByEveryProject {
             engine_gpu_context
         };
         make_the_starting_projects_view(&engine_gpu_context)
+    }
+
+    /// The graphics device as a recording names it, once a project has started on it.
+    pub(crate) fn graphics_device_a_recording_names(&self) -> Option<GraphicsDeviceOfARecording> {
+        self.gpu_context_created_by_the_first_project_start
+            .lock()
+            .as_ref()
+            .map(|engine_gpu_context| {
+                let device = &engine_gpu_context.device().inner;
+                GraphicsDeviceOfARecording {
+                    name: device.name(),
+                    driver: device.driver_description().to_owned(),
+                }
+            })
     }
 
     /// Hold the surface-sharing service's checkouts back and serve viewers'

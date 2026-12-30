@@ -63,6 +63,10 @@ pub struct SubscribeProjectActionChangesResult {
     pub actions_under_way: Vec<String>,
 }
 
+/// What `subscribe_recording_changes` answers: nothing but that the connection is subscribed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SubscribeRecordingChangesResult {}
+
 /// Which side of a refused connection was built against the older contract, and so is the one
 /// to update.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

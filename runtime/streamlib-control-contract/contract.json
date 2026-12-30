@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 16
+    "x-contract-revision": 17
   },
   "methods": [
     {
@@ -626,7 +626,7 @@
     {
       "name": "start_recording",
       "summary": "Record when each node of an open project runs, into a file Perfetto opens.",
-      "description": "Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, 300 when absent. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). A run is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file. Refused while the project is being recorded, for a project not open, and for `seconds` outside 1 to 300.",
+      "description": "Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, the longest the limits `list_recordings` answers allow when absent, or as the disk is nearly full. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). A run is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file. Refused while the project is being recorded, for a project not open, for `seconds` outside 1 to that longest, and while the disk has less free than the limits leave.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -710,7 +710,7 @@
     {
       "name": "stop_recording",
       "summary": "Stop a recording and answer its saved file.",
-      "description": "Stop the recording `recording_id` that `start_recording` began and answer once its file is saved: its `path` on the runtime's machine, `recorded_for_ms`, `events_recorded`, `events_lost` — runs handed over faster than the recording wrote them, which the file states too — and `ended_because`: `stopped`, `reached_its_limit` for one that ended by itself before this call, or `runtime_shut_down`. A recording that ended already answers the same each time. Refused for an id this runtime did not start since it last started, and for a recording whose file could not be written, naming why.",
+      "description": "Stop the recording `recording_id` that `start_recording` began and answer once its file is saved: its `path` on the runtime's machine, `recorded_for_ms`, `events_recorded`, `events_lost` — runs handed over faster than the recording wrote them, which the file states too — and `ended_because`: `stopped`, `reached_its_limit` for one that ended by itself before this call, `disk_nearly_full`, or `runtime_shut_down`. A recording that ended already answers the same each time. Refused for an id this runtime did not start since it last started, and for a recording whose file could not be written, naming why.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -792,6 +792,535 @@
           }
         }
       ]
+    },
+    {
+      "name": "list_recordings",
+      "summary": "List every performance recording and the limits they are held to.",
+      "description": "List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `ended` is absent while it is under way, and then says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ListRecordingsRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "list_recordings_result",
+        "schema": {
+          "$ref": "#/components/schemas/ListRecordingsToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "list_recordings_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {}
+            }
+          ],
+          "result": {
+            "name": "list_recordings_result",
+            "value": {
+              "recordings": [
+                {
+                  "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j",
+                  "name": "main",
+                  "is_kept": false,
+                  "project_id": "night-show-project-3fa2b1",
+                  "project_name": "night-show",
+                  "comp_name": "main",
+                  "beat": {
+                    "frames": 60,
+                    "per_seconds": 1
+                  },
+                  "runtime_version": "0.68.82",
+                  "graphics_device": {
+                    "name": "NVIDIA GeForce RTX 3090",
+                    "driver": "NVIDIA 595.112.07"
+                  },
+                  "began_at_unix_ms": 1798600000000,
+                  "path": "/home/ada/.local/state/tatolab/recordings/night-show-ck3f8a1b2c4d5e6f7g8h9i0j.pftrace",
+                  "bytes": 48213,
+                  "ended": {
+                    "recorded_for_ms": 5012,
+                    "events": {
+                      "recorded": 602,
+                      "lost": 0
+                    },
+                    "because": "stopped"
+                  }
+                }
+              ],
+              "limits": {
+                "most_bytes_in_all": 10000000000,
+                "longest_seconds": 300,
+                "least_free_bytes": 1000000000
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "change_recording",
+      "summary": "Rename a recording, or keep it from being deleted to make room.",
+      "description": "Give the recording `recording_id` the name `name`, keep it with `is_kept` `true` so it is never deleted to make room for another, or let it go with `false`. Answers the `recording` as it stands now. One under way may be changed. Refused when neither `name` nor `is_kept` is given, for a blank name or one holding a control character, and for an id `list_recordings` does not list.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ChangeRecordingRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "change_recording_result",
+        "schema": {
+          "$ref": "#/components/schemas/ChangeRecordingToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "change_recording_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j",
+                "name": "Before the fix",
+                "is_kept": true
+              }
+            }
+          ],
+          "result": {
+            "name": "change_recording_result",
+            "value": {
+              "recording": {
+                "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j",
+                "name": "Before the fix",
+                "is_kept": true,
+                "project_id": "night-show-project-3fa2b1",
+                "project_name": "night-show",
+                "comp_name": "main",
+                "beat": {
+                  "frames": 60,
+                  "per_seconds": 1
+                },
+                "runtime_version": "0.68.82",
+                "graphics_device": {
+                  "name": "NVIDIA GeForce RTX 3090",
+                  "driver": "NVIDIA 595.112.07"
+                },
+                "began_at_unix_ms": 1798600000000,
+                "path": "/home/ada/.local/state/tatolab/recordings/night-show-ck3f8a1b2c4d5e6f7g8h9i0j.pftrace",
+                "bytes": 48213,
+                "ended": {
+                  "recorded_for_ms": 5012,
+                  "events": {
+                    "recorded": 602,
+                    "lost": 0
+                  },
+                  "because": "stopped"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "export_recording",
+      "summary": "Copy a recording into a new file.",
+      "description": "Copy the recording `recording_id` into the new file `to`, an absolute path on the runtime's machine, and answer its `path`, its `bytes` and a `notice`: the file names the project, its comp, each node that ran and the graphics device, so say so to the person before the file goes to anyone else. Refused while the recording is under way, for a `to` that is relative, is there already or whose folder is not, and for an id `list_recordings` does not list.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ExportRecordingRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "export_recording_result",
+        "schema": {
+          "$ref": "#/components/schemas/ExportRecordingToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "export_recording_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j",
+                "to": "/home/ada/before-the-fix.pftrace"
+              }
+            }
+          ],
+          "result": {
+            "name": "export_recording_result",
+            "value": {
+              "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j",
+              "path": "/home/ada/before-the-fix.pftrace",
+              "bytes": 48213,
+              "notice": "The file names the project, its comp and each node that ran, private ones too, and this machine's graphics device: whoever is handed it can read them."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "delete_recording",
+      "summary": "Delete a recording.",
+      "description": "Delete the recording `recording_id`, a kept one too, for good: it goes to no Trash. Refused while it is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/DeleteRecordingRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "delete_recording_result",
+        "schema": {
+          "$ref": "#/components/schemas/DeleteRecordingToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "destroys",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "delete_recording_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j"
+              }
+            }
+          ],
+          "result": {
+            "name": "delete_recording_result",
+            "value": {
+              "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "change_recording_limits",
+      "summary": "Change what every recording is held to.",
+      "description": "Change the limits `list_recordings` answers, each left as it was when absent: `most_bytes_in_all`, `longest_seconds` and `least_free_bytes`. They hold from now on and across the runtime's restarts. Lowering `most_bytes_in_all` deletes nothing until the next recording is saved, which deletes the oldest that are not kept until all fit. Answers the `limits` as they stand. Refused for a `longest_seconds` of 0.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ChangeRecordingLimitsRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "change_recording_limits_result",
+        "schema": {
+          "$ref": "#/components/schemas/ChangeRecordingLimitsToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "change_recording_limits_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "most_bytes_in_all": 2000000000
+              }
+            }
+          ],
+          "result": {
+            "name": "change_recording_limits_result",
+            "value": {
+              "limits": {
+                "most_bytes_in_all": 2000000000,
+                "longest_seconds": 300,
+                "least_free_bytes": 1000000000
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "subscribe_recording_changes",
+      "summary": "Send this connection a `recordings_changed` notification each time a performance recording or their limits change.",
+      "description": "Subscribe the connection to the performance recordings: from then on, each time one begins, ends, is renamed, kept or deleted, its id is sent as a `recordings_changed` notification with `change` `changed`, with no id when the limits changed, and `list_recordings` lists them again, until the connection closes. A connection that falls behind is sent `missed`. Served only on a connection that stays open.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SubscribeRecordingChangesRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "subscribe_recording_changes_result",
+        "schema": {
+          "$ref": "#/components/schemas/SubscribeRecordingChangesResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
     },
     {
       "name": "list_open_projects",
@@ -7796,6 +8325,27 @@
         "studio",
         "public"
       ]
+    },
+    {
+      "name": "recordings_changed",
+      "summary": "A performance recording began, ended, changed or was deleted, or the limits they are held to changed, which `list_recordings` lists, or `missed`.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/RecordingsChangedNotificationParams"
+          }
+        }
+      ],
+      "x-subscribed-by": "subscribe_recording_changes",
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-exposures": [
+        "studio",
+        "public"
+      ]
     }
   ],
   "x-agent-discovery-tools": [
@@ -9189,7 +9739,7 @@
             ],
             "format": "uint32",
             "minimum": 0,
-            "description": "How many seconds it records for when `stop_recording` does not end it first: 1 to 300, 300 when absent.",
+            "description": "How many seconds it records for when `stop_recording` does not end it first: from 1 to the longest `list_recordings` answers in `limits`, that longest when absent.",
             "default": null
           }
         },
@@ -9305,8 +9855,18 @@
           },
           {
             "type": "string",
+            "const": "disk_nearly_full",
+            "description": "The disk holding it had less free than the limits leave."
+          },
+          {
+            "type": "string",
             "const": "runtime_shut_down",
             "description": "The runtime recording it shut down."
+          },
+          {
+            "type": "string",
+            "const": "interrupted",
+            "description": "Its runtime was gone, or could write its file no longer, before it ended: the file holds\nwhat was written until then."
           },
           {
             "type": "string",
@@ -9316,6 +9876,428 @@
         ],
         "description": "Why a recording ended. The set grows: a value a client does not know reads as `other`.",
         "x-may-grow": true
+      },
+      "ListRecordingsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "`list_recordings`' params, which name nothing."
+      },
+      "ListRecordingsToolResult": {
+        "type": "object",
+        "properties": {
+          "recordings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SavedRecordingOnTheWire"
+            },
+            "description": "Every recording, the latest first."
+          },
+          "limits": {
+            "$ref": "#/components/schemas/RecordingLimits",
+            "description": "What the runtime holds them to."
+          }
+        },
+        "required": [
+          "recordings",
+          "limits"
+        ],
+        "description": "The `list_recordings` operation's result."
+      },
+      "SavedRecordingOnTheWire": {
+        "type": "object",
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording's id, which each operation on one recording takes."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name people know it by: its comp's when it began, until it is renamed."
+          },
+          "is_kept": {
+            "type": "boolean",
+            "description": "Whether it is kept: never deleted to make room for another."
+          },
+          "project_id": {
+            "type": "string",
+            "description": "The project it is of, by the project id it was open under."
+          },
+          "project_name": {
+            "type": "string",
+            "description": "The project's name when it began."
+          },
+          "comp_name": {
+            "type": "string",
+            "description": "The comp's name when it began."
+          },
+          "beat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectBeat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rate of the project's beat when it began; absent for a project that was not running."
+          },
+          "runtime_version": {
+            "type": "string",
+            "description": "The version of the runtime that made it."
+          },
+          "graphics_device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphicsDeviceOfARecording"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The graphics device the project ran on; absent when none was in use as it began."
+          },
+          "began_at_unix_ms": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "When it began, in milliseconds since 1970 began, UTC."
+          },
+          "path": {
+            "type": "string",
+            "description": "Its file, on the runtime's machine."
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many bytes its file holds."
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EndOfASavedRecording"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How it ended; absent while it is under way."
+          }
+        },
+        "required": [
+          "recording_id",
+          "name",
+          "is_kept",
+          "project_id",
+          "project_name",
+          "comp_name",
+          "runtime_version",
+          "began_at_unix_ms",
+          "path",
+          "bytes"
+        ],
+        "description": "One recording in the runtime's recordings directory."
+      },
+      "ProjectBeat": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "frames": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1,
+            "description": "Ticks every `per_seconds` seconds; at least one."
+          },
+          "per_seconds": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1,
+            "description": "Seconds `frames` ticks take; at least one."
+          }
+        },
+        "required": [
+          "frames",
+          "per_seconds"
+        ],
+        "description": "An exact rate of `frames` ticks every `per_seconds` seconds, such as 60/1\nor 60000/1001; the graph document writes it `{\"frames\": 60000, \"per_seconds\": 1001}`."
+      },
+      "GraphicsDeviceOfARecording": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The device, as its driver names it."
+          },
+          "driver": {
+            "type": "string",
+            "description": "The driver and its version, in its own words."
+          }
+        },
+        "required": [
+          "name",
+          "driver"
+        ],
+        "description": "The graphics device a recorded project ran on."
+      },
+      "EndOfASavedRecording": {
+        "type": "object",
+        "properties": {
+          "recorded_for_ms": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long it recorded for."
+          },
+          "events": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventsOfASavedRecording"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many events it holds and lost; absent when it was `interrupted`, before they were\ncounted."
+          },
+          "because": {
+            "$ref": "#/components/schemas/WhyARecordingEndedOnTheWire",
+            "description": "Why it ended."
+          }
+        },
+        "required": [
+          "recorded_for_ms",
+          "because"
+        ],
+        "description": "How a recording ended."
+      },
+      "EventsOfASavedRecording": {
+        "type": "object",
+        "properties": {
+          "recorded": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many it holds."
+          },
+          "lost": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many it lost, handed over faster than it wrote them."
+          }
+        },
+        "required": [
+          "recorded",
+          "lost"
+        ],
+        "description": "The events of a recording, a node's run being one."
+      },
+      "RecordingLimits": {
+        "type": "object",
+        "properties": {
+          "most_bytes_in_all": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The most bytes every recording takes together: as one is saved past it, the oldest that\nare not kept are deleted."
+          },
+          "longest_seconds": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The longest one recording records for, in seconds."
+          },
+          "least_free_bytes": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The bytes a recording leaves free on the disk holding it: with less free, none starts and\none under way ends."
+          }
+        },
+        "required": [
+          "most_bytes_in_all",
+          "longest_seconds",
+          "least_free_bytes"
+        ],
+        "description": "What the runtime holds its recordings to, which `change_recording_limits` changes."
+      },
+      "ChangeRecordingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording, by the `recording_id` `list_recordings` lists."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name people know it by from now on, not blank; the same as before when absent.",
+            "default": null
+          },
+          "is_kept": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` so it is never deleted to make room for another, `false` so it may be; as before when absent.",
+            "default": null
+          }
+        },
+        "required": [
+          "recording_id"
+        ],
+        "description": "`change_recording`'s params."
+      },
+      "ChangeRecordingToolResult": {
+        "type": "object",
+        "properties": {
+          "recording": {
+            "$ref": "#/components/schemas/SavedRecordingOnTheWire",
+            "description": "The recording as it stands now."
+          }
+        },
+        "required": [
+          "recording"
+        ],
+        "description": "The `change_recording` operation's result."
+      },
+      "ExportRecordingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording, by the `recording_id` `list_recordings` lists."
+          },
+          "to": {
+            "type": "string",
+            "description": "The new file to copy it into, an absolute path on the runtime's machine whose folder is there; end it in `.pftrace`, which Perfetto opens."
+          }
+        },
+        "required": [
+          "recording_id",
+          "to"
+        ],
+        "description": "`export_recording`'s params."
+      },
+      "ExportRecordingToolResult": {
+        "type": "object",
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording's id."
+          },
+          "path": {
+            "type": "string",
+            "description": "The copy, on the runtime's machine."
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many bytes it holds."
+          },
+          "notice": {
+            "type": "string",
+            "description": "What whoever is handed the copy can read in it."
+          }
+        },
+        "required": [
+          "recording_id",
+          "path",
+          "bytes",
+          "notice"
+        ],
+        "description": "The `export_recording` operation's result."
+      },
+      "DeleteRecordingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording, by the `recording_id` `list_recordings` lists."
+          }
+        },
+        "required": [
+          "recording_id"
+        ],
+        "description": "`delete_recording`'s params."
+      },
+      "DeleteRecordingToolResult": {
+        "type": "object",
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The id of the recording that is gone."
+          }
+        },
+        "required": [
+          "recording_id"
+        ],
+        "description": "The `delete_recording` operation's result."
+      },
+      "ChangeRecordingLimitsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "most_bytes_in_all": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The most bytes every recording takes together; as before when absent.",
+            "default": null
+          },
+          "longest_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "The longest one recording records for, in seconds, at least 1; as before when absent.",
+            "default": null
+          },
+          "least_free_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The bytes a recording leaves free on the disk holding it; as before when absent.",
+            "default": null
+          }
+        },
+        "description": "`change_recording_limits`' params."
+      },
+      "ChangeRecordingLimitsToolResult": {
+        "type": "object",
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/RecordingLimits",
+            "description": "The limits as they stand now."
+          }
+        },
+        "required": [
+          "limits"
+        ],
+        "description": "The `change_recording_limits` operation's result."
+      },
+      "SubscribeRecordingChangesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "`subscribe_recording_changes`' params, which name nothing."
+      },
+      "SubscribeRecordingChangesResult": {
+        "type": "object",
+        "description": "What `subscribe_recording_changes` answers: nothing but that the connection is subscribed."
       },
       "ListOpenProjectsRequest": {
         "type": "object",
@@ -10261,29 +11243,6 @@
           }
         ],
         "description": "The clock a project's spec names: the graph document's `clock` key, tagged by its `mode`."
-      },
-      "ProjectBeat": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "frames": {
-            "type": "integer",
-            "format": "uint32",
-            "minimum": 1,
-            "description": "Ticks every `per_seconds` seconds; at least one."
-          },
-          "per_seconds": {
-            "type": "integer",
-            "format": "uint32",
-            "minimum": 1,
-            "description": "Seconds `frames` ticks take; at least one."
-          }
-        },
-        "required": [
-          "frames",
-          "per_seconds"
-        ],
-        "description": "An exact rate of `frames` ticks every `per_seconds` seconds, such as 60/1\nor 60000/1001; the graph document writes it `{\"frames\": 60000, \"per_seconds\": 1001}`."
       },
       "ProjectBeatSource": {
         "oneOf": [
@@ -22796,6 +23755,41 @@
           "records_no_longer_held"
         ],
         "description": "`project_log_records_written`'s params."
+      },
+      "RecordingsChangedNotificationParams": {
+        "type": "object",
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/RecordingChangeKindOnTheWire",
+            "description": "What happened; on either the client calls `list_recordings` again."
+          },
+          "recording_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The recording that changed, by id, when `change` is `changed` and it is not the limits."
+          }
+        },
+        "required": [
+          "change"
+        ],
+        "description": "`recordings_changed`'s params."
+      },
+      "RecordingChangeKindOnTheWire": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "changed",
+            "description": "The recording named by `recording_id` began, ended, changed or is gone, or the limits\nchanged when it names none."
+          },
+          {
+            "type": "string",
+            "const": "missed",
+            "description": "The connection missed changes."
+          }
+        ],
+        "description": "What happened to the runtime's performance recordings."
       },
       "ListOperationGroupsRequest": {
         "type": "object",

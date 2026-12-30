@@ -266,6 +266,42 @@ impl ControlNotification for ProjectActionChanged {
     ];
 }
 
+/// What happened to the runtime's performance recordings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordingChangeKindOnTheWire {
+    /// The recording named by `recording_id` began, ended, changed or is gone, or the limits
+    /// changed when it names none.
+    Changed,
+    /// The connection missed changes.
+    Missed,
+}
+
+/// `recordings_changed`'s params.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RecordingsChangedNotificationParams {
+    /// What happened; on either the client calls `list_recordings` again.
+    pub change: RecordingChangeKindOnTheWire,
+    /// The recording that changed, by id, when `change` is `changed` and it is not the limits.
+    pub recording_id: Option<String>,
+}
+
+/// `recordings_changed`: a performance recording, or the limits they are held to, changed.
+pub struct RecordingsChanged;
+
+impl ControlNotification for RecordingsChanged {
+    type Params = RecordingsChangedNotificationParams;
+    const METHOD_NAME: &'static str = "recordings_changed";
+    const ONE_LINE_DOC: &'static str = "A performance recording began, ended, changed or was deleted, or the limits they are held to changed, which `list_recordings` lists, or `missed`.";
+    const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_recording_changes";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const EXPOSURES: &'static [ControlOperationExposure] = &[
+        ControlOperationExposure::Studio,
+        ControlOperationExposure::Public,
+    ];
+}
+
 /// The most records one `project_log_records_written` carries; a longer run of writes is sent
 /// as several, one after another.
 pub const PROJECT_LOG_RECORDS_PER_NOTIFICATION: usize = 500;
@@ -311,6 +347,7 @@ pub const CONTROL_NOTIFICATIONS: &[ControlNotificationDeclaration] = &[
     ControlNotificationDeclaration::of::<InputValueChanged>(),
     ControlNotificationDeclaration::of::<ProjectActionChanged>(),
     ControlNotificationDeclaration::of::<ProjectLogRecordsWritten>(),
+    ControlNotificationDeclaration::of::<RecordingsChanged>(),
 ];
 
 #[cfg(test)]

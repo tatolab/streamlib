@@ -207,7 +207,7 @@ impl ControlOperationDispatcher {
 
 /// The subscriptions of the connection a subscription by `method_name` arrived on, refused for a
 /// connection that does not stay open.
-fn the_subscriptions_of_the_connection_a_subscription_arrived_on<'origin>(
+pub(crate) fn the_subscriptions_of_the_connection_a_subscription_arrived_on<'origin>(
     method_name: &str,
     request_origin: &'origin ControlRequestOrigin,
 ) -> Result<&'origin Arc<ControlSubscriptionsOfOneConnection>, ControlOperationRefusal> {

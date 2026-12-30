@@ -4,7 +4,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use streamlib_runtime_client_contract::local_api_wire_contract::WhyARecordingEndedOnTheWire;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    GraphicsDeviceOfARecording, ProjectBeat, WhyARecordingEndedOnTheWire,
+};
 use uuid::Uuid;
 
 use super::PerformanceRecordingsOfThisRuntime;
@@ -13,6 +15,7 @@ use super::finished_node_run::{
     WhatARecordedTickCounts,
 };
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
+use super::saved_performance_recordings::WhatARecordingIsOf;
 use crate::core::Error;
 use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::core::execution::continuous_schedule::{TickOfARun, WhatTheTickCounts, run_on_a_tick};
@@ -93,7 +96,7 @@ impl DecodedMessage {
 
 /// A slice of a recording's file, its names read out of the packets that state them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct SliceOfAFile {
+pub(super) struct SliceOfAFile {
     track_name: String,
     name: String,
     lasts_ns: u64,
@@ -101,7 +104,7 @@ struct SliceOfAFile {
 }
 
 impl SliceOfAFile {
-    fn fact(&self, name: &str) -> Option<&str> {
+    pub(super) fn fact(&self, name: &str) -> Option<&str> {
         self.facts
             .iter()
             .find(|(fact, _)| fact == name)
@@ -109,7 +112,7 @@ impl SliceOfAFile {
     }
 }
 
-fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile> {
+pub(super) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile> {
     let file = DecodedMessage::of(&std::fs::read(path).expect("the recording's file is there"));
     let mut track_names = std::collections::HashMap::new();
     let mut names = std::collections::HashMap::new();
@@ -164,6 +167,28 @@ fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile> {
     slices
 }
 
+pub(super) fn recordings_saved_in(
+    directory: &std::path::Path,
+) -> PerformanceRecordingsOfThisRuntime {
+    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    recordings.save_each_in(directory.to_path_buf()).unwrap();
+    recordings
+}
+
+/// The comp "The Show" of the project "Tour", open under `project_id`.
+pub(super) fn the_show(project_id: &str) -> WhatARecordingIsOf {
+    WhatARecordingIsOf {
+        project_id: project_id.to_owned(),
+        project_name: "Tour".to_owned(),
+        comp_name: "The Show".to_owned(),
+        beat: ProjectBeat::new(60_000, 1_001),
+        graphics_device: Some(GraphicsDeviceOfARecording {
+            name: "A Graphics Card".to_owned(),
+            driver: "its driver 1.2".to_owned(),
+        }),
+    }
+}
+
 fn beat_tick(index: i64) -> TickOfARun {
     TickOfARun {
         index,
@@ -190,7 +215,7 @@ fn a_run_of_row(row: RowOfANodeInRecordings) -> FinishedNodeRun {
 fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
     let state_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    let recordings = recordings_saved_in(state_directory.path());
     let recorder = recordings.recorder_of_the_project("show");
     let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
     let camera = Uuid::new_v4();
@@ -200,9 +225,7 @@ fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
     recorder.record_a_run_of_the_node(camera_row, &project_clock, || ());
 
     let started = recordings
-        .start_a_recording_of_the_project("show", "The Show", state_directory.path(), None, |_| {
-            None
-        })
+        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
         .unwrap();
     for index in [-1, 0, 1] {
         run_on_a_tick(beat_tick(index), || {
@@ -258,7 +281,18 @@ fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
         (end.track_name.as_str(), end.name.as_str()),
         ("The Show", "Recording")
     );
-    assert_eq!(end.fact("events_lost"), Some("0"));
+    for (fact, stated) in [
+        ("project_id", "show"),
+        ("project_name", "Tour"),
+        ("comp_name", "The Show"),
+        ("beat_frames", "60000"),
+        ("beat_per_seconds", "1001"),
+        ("graphics_device", "A Graphics Card"),
+        ("graphics_driver", "its driver 1.2"),
+        ("events_lost", "0"),
+    ] {
+        assert_eq!(end.fact(fact), Some(stated), "{fact}");
+    }
     assert_eq!(end.fact("ended_because"), Some("stopped"));
 }
 
@@ -282,13 +316,11 @@ fn a_run_past_a_full_queue_is_counted_lost_and_waits_for_nothing() {
 fn a_recording_nobody_stops_ends_at_its_limit_and_is_saved() {
     let state_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    let recordings = recordings_saved_in(state_directory.path());
     let recorder = recordings.recorder_of_the_project("show");
     let started = recordings
         .start_a_recording_of_the_project(
-            "show",
-            "The Show",
-            state_directory.path(),
+            the_show("show"),
             Some(Duration::from_millis(250)),
             |_| None,
         )
@@ -313,15 +345,9 @@ fn a_recording_nobody_stops_ends_at_its_limit_and_is_saved() {
 fn a_project_is_recorded_once_at_a_time_for_at_most_the_longest() {
     let state_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    let recordings = recordings_saved_in(state_directory.path());
     let start = |project_id: &str, at_most| {
-        recordings.start_a_recording_of_the_project(
-            project_id,
-            "The Show",
-            state_directory.path(),
-            at_most,
-            |_| None,
-        )
+        recordings.start_a_recording_of_the_project(the_show(project_id), at_most, |_| None)
     };
     for out_of_range in [Duration::ZERO, Duration::from_secs(301)] {
         assert!(matches!(
@@ -374,19 +400,15 @@ fn a_node_made_anew_keeps_its_row() {
 fn a_node_renamed_since_it_was_made_is_recorded_under_its_name_now() {
     let state_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    let recordings = recordings_saved_in(state_directory.path());
     let recorder = recordings.recorder_of_the_project("show");
     let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
     let renamed = recorder.row_of_the_node(&"camera-1".into(), Some(Uuid::new_v4()), "camera");
     let gone = recorder.row_of_the_node(&"blur-1".into(), Some(Uuid::new_v4()), "blur");
     let started = recordings
-        .start_a_recording_of_the_project(
-            "show",
-            "The Show",
-            state_directory.path(),
-            None,
-            |node_run_id| (node_run_id == "camera-1").then(|| "cam-left".to_owned()),
-        )
+        .start_a_recording_of_the_project(the_show("show"), None, |node_run_id| {
+            (node_run_id == "camera-1").then(|| "cam-left".to_owned())
+        })
         .unwrap();
     for row in [renamed, gone] {
         recorder.record_a_run_of_the_node(row, &project_clock, || ());
@@ -405,19 +427,13 @@ fn a_node_renamed_since_it_was_made_is_recorded_under_its_name_now() {
 fn a_run_begun_in_one_recording_is_not_in_the_next() {
     let state_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    let recordings = recordings_saved_in(state_directory.path());
     let recorder = recordings.recorder_of_the_project("show");
     let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
     let row = recorder.row_of_the_node(&"camera-1".into(), None, "camera");
     let start = || {
         recordings
-            .start_a_recording_of_the_project(
-                "show",
-                "The Show",
-                state_directory.path(),
-                None,
-                |_| None,
-            )
+            .start_a_recording_of_the_project(the_show("show"), None, |_| None)
             .unwrap()
     };
     let first = start();
@@ -434,7 +450,9 @@ fn a_recordings_file_states_why_it_ended_in_the_words_of_the_wire() {
     for ended_because in [
         WhyARecordingEndedOnTheWire::Stopped,
         WhyARecordingEndedOnTheWire::ReachedItsLimit,
+        WhyARecordingEndedOnTheWire::DiskNearlyFull,
         WhyARecordingEndedOnTheWire::RuntimeShutDown,
+        WhyARecordingEndedOnTheWire::Interrupted,
         WhyARecordingEndedOnTheWire::Other,
     ] {
         assert_eq!(
@@ -450,7 +468,7 @@ fn a_recordings_file_states_why_it_ended_in_the_words_of_the_wire() {
 fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_again() {
     let state_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    let recordings = recordings_saved_in(state_directory.path());
     let recorder = recordings.recorder_of_the_project("show");
     let clock_board_service_name = format!(
         "streamlib-test/project-clock/{}",
@@ -482,9 +500,7 @@ fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_a
     assert!(!its_helpers_are_told_it_is_recorded());
 
     let started = recordings
-        .start_a_recording_of_the_project("show", "The Show", state_directory.path(), None, |_| {
-            None
-        })
+        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
         .unwrap();
     assert!(its_helpers_are_told_it_is_recorded());
     run_in_the_helper(&first_writer, 2);
@@ -529,15 +545,9 @@ fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_a
 fn a_runtime_shutting_down_saves_the_recording_under_way_and_starts_no_other() {
     let state_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    let recordings = recordings_saved_in(state_directory.path());
     let start = |project_id| {
-        recordings.start_a_recording_of_the_project(
-            project_id,
-            "The Show",
-            state_directory.path(),
-            None,
-            |_| None,
-        )
+        recordings.start_a_recording_of_the_project(the_show(project_id), None, |_| None)
     };
     let under_way = start("show").unwrap();
     recordings.end_every_recording_as_the_runtime_shuts_down();

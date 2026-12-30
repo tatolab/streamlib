@@ -2,17 +2,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    StartRecordingToolResult, StopRecordingToolResult,
+    ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
+    ExportRecordingToolResult, ListRecordingsToolResult, StartRecordingToolResult,
+    StopRecordingToolResult,
 };
 
-use super::EVERY_SURFACE;
 use super::worked_examples;
+use super::{EVERY_SURFACE, EVERY_SURFACE_BUT_THE_AGENT_SURFACE};
 use crate::control_operation::{
     ControlOperation, ControlOperationAgentToolListing, ControlOperationEffect,
     ControlOperationExample, ControlOperationExposure, ControlOperationGroup,
     ControlOperationStability,
 };
-use crate::control_operation_requests::{StartRecordingRequest, StopRecordingRequest};
+use crate::control_operation_requests::{
+    ChangeRecordingLimitsRequest, ChangeRecordingRequest, DeleteRecordingRequest,
+    ExportRecordingRequest, ListRecordingsRequest, StartRecordingRequest, StopRecordingRequest,
+    SubscribeRecordingChangesRequest,
+};
+use crate::control_operation_results::SubscribeRecordingChangesResult;
 
 /// `start_recording`: record when each node of an open project runs, into a file Perfetto opens.
 pub struct StartRecording;
@@ -23,7 +30,7 @@ impl ControlOperation for StartRecording {
     const METHOD_NAME: &'static str = "start_recording";
     const ONE_LINE_DOC: &'static str =
         "Record when each node of an open project runs, into a file Perfetto opens.";
-    const AGENT_USAGE_NOTE: &'static str = "Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, 300 when absent. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). A run is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file. Refused while the project is being recorded, for a project not open, and for `seconds` outside 1 to 300.";
+    const AGENT_USAGE_NOTE: &'static str = "Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, the longest the limits `list_recordings` answers allow when absent, or as the disk is nearly full. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). A run is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file. Refused while the project is being recorded, for a project not open, for `seconds` outside 1 to that longest, and while the disk has less free than the limits leave.";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
@@ -42,7 +49,7 @@ impl ControlOperation for StopRecording {
     type Result = StopRecordingToolResult;
     const METHOD_NAME: &'static str = "stop_recording";
     const ONE_LINE_DOC: &'static str = "Stop a recording and answer its saved file.";
-    const AGENT_USAGE_NOTE: &'static str = "Stop the recording `recording_id` that `start_recording` began and answer once its file is saved: its `path` on the runtime's machine, `recorded_for_ms`, `events_recorded`, `events_lost` — runs handed over faster than the recording wrote them, which the file states too — and `ended_because`: `stopped`, `reached_its_limit` for one that ended by itself before this call, or `runtime_shut_down`. A recording that ended already answers the same each time. Refused for an id this runtime did not start since it last started, and for a recording whose file could not be written, naming why.";
+    const AGENT_USAGE_NOTE: &'static str = "Stop the recording `recording_id` that `start_recording` began and answer once its file is saved: its `path` on the runtime's machine, `recorded_for_ms`, `events_recorded`, `events_lost` — runs handed over faster than the recording wrote them, which the file states too — and `ended_because`: `stopped`, `reached_its_limit` for one that ended by itself before this call, `disk_nearly_full`, or `runtime_shut_down`. A recording that ended already answers the same each time. Refused for an id this runtime did not start since it last started, and for a recording whose file could not be written, naming why.";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
@@ -51,4 +58,120 @@ impl ControlOperation for StopRecording {
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::STOP_RECORDING);
+}
+
+/// `list_recordings`: list every performance recording and the limits they are held to.
+pub struct ListRecordings;
+
+impl ControlOperation for ListRecordings {
+    type Request = ListRecordingsRequest;
+    type Result = ListRecordingsToolResult;
+    const METHOD_NAME: &'static str = "list_recordings";
+    const ONE_LINE_DOC: &'static str =
+        "List every performance recording and the limits they are held to.";
+    const AGENT_USAGE_NOTE: &'static str = "List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `ended` is absent while it is under way, and then says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::LIST_RECORDINGS);
+}
+
+/// `change_recording`: rename a recording, or keep it from being deleted to make room.
+pub struct ChangeRecording;
+
+impl ControlOperation for ChangeRecording {
+    type Request = ChangeRecordingRequest;
+    type Result = ChangeRecordingToolResult;
+    const METHOD_NAME: &'static str = "change_recording";
+    const ONE_LINE_DOC: &'static str =
+        "Rename a recording, or keep it from being deleted to make room.";
+    const AGENT_USAGE_NOTE: &'static str = "Give the recording `recording_id` the name `name`, keep it with `is_kept` `true` so it is never deleted to make room for another, or let it go with `false`. Answers the `recording` as it stands now. One under way may be changed. Refused when neither `name` nor `is_kept` is given, for a blank name or one holding a control character, and for an id `list_recordings` does not list.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::CHANGE_RECORDING);
+}
+
+/// `export_recording`: copy a recording into a new file.
+pub struct ExportRecording;
+
+impl ControlOperation for ExportRecording {
+    type Request = ExportRecordingRequest;
+    type Result = ExportRecordingToolResult;
+    const METHOD_NAME: &'static str = "export_recording";
+    const ONE_LINE_DOC: &'static str = "Copy a recording into a new file.";
+    const AGENT_USAGE_NOTE: &'static str = "Copy the recording `recording_id` into the new file `to`, an absolute path on the runtime's machine, and answer its `path`, its `bytes` and a `notice`: the file names the project, its comp, each node that ran and the graphics device, so say so to the person before the file goes to anyone else. Refused while the recording is under way, for a `to` that is relative, is there already or whose folder is not, and for an id `list_recordings` does not list.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::EXPORT_RECORDING);
+}
+
+/// `delete_recording`: delete a recording.
+pub struct DeleteRecording;
+
+impl ControlOperation for DeleteRecording {
+    type Request = DeleteRecordingRequest;
+    type Result = DeleteRecordingToolResult;
+    const METHOD_NAME: &'static str = "delete_recording";
+    const ONE_LINE_DOC: &'static str = "Delete a recording.";
+    const AGENT_USAGE_NOTE: &'static str = "Delete the recording `recording_id`, a kept one too, for good: it goes to no Trash. Refused while it is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::Destroys;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::DELETE_RECORDING);
+}
+
+/// `change_recording_limits`: change what every recording is held to.
+pub struct ChangeRecordingLimits;
+
+impl ControlOperation for ChangeRecordingLimits {
+    type Request = ChangeRecordingLimitsRequest;
+    type Result = ChangeRecordingLimitsToolResult;
+    const METHOD_NAME: &'static str = "change_recording_limits";
+    const ONE_LINE_DOC: &'static str = "Change what every recording is held to.";
+    const AGENT_USAGE_NOTE: &'static str = "Change the limits `list_recordings` answers, each left as it was when absent: `most_bytes_in_all`, `longest_seconds` and `least_free_bytes`. They hold from now on and across the runtime's restarts. Lowering `most_bytes_in_all` deletes nothing until the next recording is saved, which deletes the oldest that are not kept until all fit. Answers the `limits` as they stand. Refused for a `longest_seconds` of 0.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::Changes;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::CHANGE_RECORDING_LIMITS);
+}
+
+/// `subscribe_recording_changes`: the connection is sent each change of the performance recordings.
+pub struct SubscribeRecordingChanges;
+
+impl ControlOperation for SubscribeRecordingChanges {
+    type Request = SubscribeRecordingChangesRequest;
+    type Result = SubscribeRecordingChangesResult;
+    const METHOD_NAME: &'static str = "subscribe_recording_changes";
+    const NEEDS_A_CONNECTION_THAT_STAYS_OPEN: bool = true;
+    const ONE_LINE_DOC: &'static str = "Send this connection a `recordings_changed` notification each time a performance recording or their limits change.";
+    const AGENT_USAGE_NOTE: &'static str = "Subscribe the connection to the performance recordings: from then on, each time one begins, ends, is renamed, kept or deleted, its id is sent as a `recordings_changed` notification with `change` `changed`, with no id when the limits changed, and `list_recordings` lists them again, until the connection closes. A connection that falls behind is sent `missed`. Served only on a connection that stays open.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE_BUT_THE_AGENT_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
 }

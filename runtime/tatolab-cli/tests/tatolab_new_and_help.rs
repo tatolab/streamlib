@@ -92,6 +92,7 @@ fn help_lists_exactly_the_served_verbs() {
             "clock",
             "graph",
             "record",
+            "recordings",
             "call",
             "check",
             "logs",

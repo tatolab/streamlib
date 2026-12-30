@@ -147,8 +147,15 @@ impl HostVulkanDevice {
                 physical_device,
             ),
         };
+        let driver_description = [
+            shader_capability_support.driver_name.as_str(),
+            &driver_props.driver_info.as_cstr().to_string_lossy(),
+        ]
+        .join(" ")
+        .trim_end()
+        .to_owned();
         tracing::info!(
-            driver = %shader_capability_support.driver_name,
+            driver = %driver_description,
             subgroup_operation_stages = ?shader_capability_support.subgroup_operation_stages,
             subgroup_operations = ?shader_capability_support.subgroup_operations,
             number_widths = ?shader_capability_support.number_widths,
@@ -723,6 +730,7 @@ impl HostVulkanDevice {
             transfer_queue_family_index,
             transfer_queue,
             device_name,
+            driver_description,
             supports_external_memory,
             device_is_software,
             supports_dma_buf_export,

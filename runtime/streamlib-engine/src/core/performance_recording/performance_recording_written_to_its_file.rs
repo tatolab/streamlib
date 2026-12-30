@@ -10,16 +10,17 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use parking_lot::{Condvar, Mutex};
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    StopRecordingToolResult, WhyARecordingEndedOnTheWire,
+    EndOfASavedRecording, EventsOfASavedRecording, StopRecordingToolResult,
+    WhyARecordingEndedOnTheWire,
 };
-use streamlib_runtime_client_contract::owner_only_file_written_whole::create_an_owner_only_file;
 
 use super::finished_node_run::FinishedNodeRunsAwaitingTheirFile;
 use super::machine_clocks_a_recording_reads::time_since_boot_ns;
 use super::perfetto_trace_encoding::{
-    ClocksAsARecordingBegan, EndOfARecording, PerfettoTraceEncoder, ProjectNamedInItsRecording,
+    ClocksAsARecordingBegan, EndOfARecording, PerfettoTraceEncoder,
 };
 use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
+use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
 use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
 
@@ -44,24 +45,19 @@ struct HowARecordingEnded {
 }
 
 impl PerformanceRecordingWrittenToItsFile {
-    /// Record `project`, whose nodes hand their runs to `recorder`, into a new file at `path`
-    /// for `at_most`.
+    /// Record `what_it_is_of`, whose nodes hand their runs to `recorder`, into a new file among
+    /// `saved` for `at_most`.
     pub(super) fn start(
         recording_id: String,
-        project: ProjectNamedInItsRecording,
+        what_it_is_of: WhatARecordingIsOf,
         recorder: Arc<PerformanceRecorderOfOneProject>,
-        path: PathBuf,
+        saved: Arc<SavedPerformanceRecordings>,
         at_most: Duration,
     ) -> Result<Arc<Self>> {
-        let file = create_an_owner_only_file(&path).map_err(|failure| {
-            Error::Runtime(format!(
-                "the recording's file {} could not be made: {failure}",
-                path.display()
-            ))
-        })?;
+        let (path, file) = saved.begin(&recording_id, &what_it_is_of)?;
         let (ask_it_to_end, asked_to_end) = crossbeam_channel::bounded(1);
         let how_it_ended = Arc::new(HowARecordingEnded::default());
-        let project_id = project.project_id.clone();
+        let project_id = what_it_is_of.project_id.clone();
         let monotonic_ns = MediaClock::now().as_nanos() as u64;
         let clocks = ClocksAsARecordingBegan {
             monotonic_ns,
@@ -73,13 +69,16 @@ impl PerformanceRecordingWrittenToItsFile {
         );
         recorder.hand_each_finished_run_to(Arc::clone(&finished_node_runs));
         let answered_as_its_thread_ends = AnsweredAsTheRecordingsThreadEnds {
+            recording_id: recording_id.clone(),
             recorder: Arc::clone(&recorder),
+            saved: Arc::clone(&saved),
             how_it_ended: Arc::clone(&how_it_ended),
             outcome: Err("the recording's thread ended before its file was whole".to_owned()),
         };
         let its_thread = RecordingThread {
             file,
             recorder,
+            saved: Arc::clone(&saved),
             finished_node_runs,
             asked_to_end,
             began_at: Duration::from_nanos(monotonic_ns),
@@ -106,7 +105,7 @@ impl PerformanceRecordingWrittenToItsFile {
                     // The closure takes the whole of it, dropped as the thread ends.
                     let mut answered_as_its_thread_ends = answered_as_its_thread_ends;
                     let outcome = its_thread
-                        .record_until_it_ends(project, clocks)
+                        .record_until_it_ends(what_it_is_of, clocks)
                         .map(saved_as)
                         .map_err(|failure| {
                             format!(
@@ -129,7 +128,7 @@ impl PerformanceRecordingWrittenToItsFile {
             })
             .map_err(|failure| {
                 // The recording that never began is refused below either way.
-                let _ = std::fs::remove_file(&path);
+                let _ = saved.delete(&recording_id);
                 Error::Runtime(format!("a recording's thread did not start: {failure}"))
             })?;
         Ok(Arc::new(Self {
@@ -167,7 +166,9 @@ impl PerformanceRecordingWrittenToItsFile {
 /// Ends the recording of a project however the recording's thread ends, a panic included, and
 /// answers `outcome` to whoever waits for it.
 struct AnsweredAsTheRecordingsThreadEnds {
+    recording_id: String,
     recorder: Arc<PerformanceRecorderOfOneProject>,
+    saved: Arc<SavedPerformanceRecordings>,
     how_it_ended: Arc<HowARecordingEnded>,
     outcome: std::result::Result<StopRecordingToolResult, String>,
 }
@@ -177,6 +178,20 @@ impl Drop for AnsweredAsTheRecordingsThreadEnds {
         // Before the answer: another recording may start as soon as this one has ended.
         self.recorder.hand_no_more_finished_runs();
         self.recorder.let_go_of_every_helper_board();
+        self.saved.end(
+            &self.recording_id,
+            self.outcome
+                .as_ref()
+                .ok()
+                .map(|saved| EndOfASavedRecording {
+                    recorded_for_ms: saved.recorded_for_ms,
+                    events: Some(EventsOfASavedRecording {
+                        recorded: saved.events_recorded,
+                        lost: saved.events_lost,
+                    }),
+                    because: saved.ended_because,
+                }),
+        );
         *self.how_it_ended.outcome.lock() = Some(self.outcome.clone());
         self.how_it_ended.it_ended.notify_all();
     }
@@ -185,6 +200,7 @@ impl Drop for AnsweredAsTheRecordingsThreadEnds {
 struct RecordingThread {
     file: std::fs::File,
     recorder: Arc<PerformanceRecorderOfOneProject>,
+    saved: Arc<SavedPerformanceRecordings>,
     finished_node_runs: Arc<FinishedNodeRunsAwaitingTheirFile>,
     asked_to_end: Receiver<WhyARecordingEndedOnTheWire>,
     /// On the machine's monotonic clock.
@@ -195,11 +211,12 @@ struct RecordingThread {
 impl RecordingThread {
     fn record_until_it_ends(
         mut self,
-        project: ProjectNamedInItsRecording,
+        what_it_is_of: WhatARecordingIsOf,
         clocks: ClocksAsARecordingBegan,
     ) -> std::io::Result<EndOfARecording> {
         let mut encoded = Vec::new();
-        let mut encoder = PerfettoTraceEncoder::opening_the_file(project, clocks, &mut encoded);
+        let mut encoder =
+            PerfettoTraceEncoder::opening_the_file(what_it_is_of, clocks, &mut encoded);
         let mut events_recorded = 0;
         loop {
             let ended_because = self.why_it_ended_by_the_next_write();
@@ -242,7 +259,10 @@ impl RecordingThread {
             Err(RecvTimeoutError::Timeout) if left <= TIME_BETWEEN_WRITES => {
                 Some(WhyARecordingEndedOnTheWire::ReachedItsLimit)
             }
-            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Timeout) => self
+                .saved
+                .the_disk_is_nearly_full()
+                .then_some(WhyARecordingEndedOnTheWire::DiskNearlyFull),
             Err(RecvTimeoutError::Disconnected) => {
                 Some(WhyARecordingEndedOnTheWire::RuntimeShutDown)
             }
