@@ -565,7 +565,7 @@ def RaysTracedFromADispatchProbe(*, ctx: RuntimeContextFullAccess) -> None:
                 vertices=LEFT_HALF_VERTICES, indices=LEFT_HALF_INDICES
             )
             scene = gpu.build_tlas(instances=[{"blas": left_half}])
-            kernel = gpu.create_compute_kernel(
+            kernel = ctx.gpu_limited_access.create_compute_kernel(
                 source=RAYS_FROM_A_DISPATCH_SLANG, bindings=RAYS_FROM_A_DISPATCH_BINDINGS
             )
         except Exception as refusal:  # noqa: BLE001 — reported, then skipped on
