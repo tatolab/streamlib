@@ -33,13 +33,13 @@ _MOST_BYTES = 64
 
 
 def names_of_materials(paths: "Iterable[str]") -> "dict[str, str]":
-    """What to call the material at each of `paths` of the stage: its own name, or its path where
-    another has that name too. A scene file may name one anything, so what does not print is left out."""
+    """What to call the material at each of `paths` of the stage: its own name, or its path, the end of
+    one too long, where another has that name too. A scene file may name one anything, so what does not print is left out."""
     called: "dict[str, list[str]]" = {}
     for path in dict.fromkeys(paths):
         called.setdefault(_printed(path.rpartition("/")[2]) or _NO_MATERIAL, []).append(path)
     return {
-        path: name if len(sharing) == 1 else _printed(path) or name
+        path: name if len(sharing) == 1 else _the_end_of(_printed(path)) or name
         for name, sharing in called.items()
         for path in sharing
     }
@@ -63,6 +63,11 @@ def pass_drawing(materials: "Sequence[str]") -> str:
 def timing_of_the_pass(name: str) -> str:
     """The timing the graph shows the pass `name` under."""
     return SURFACES_TIMING if name.startswith(_OF_MATERIALS) or name in _PASSES_BESIDE_THE_MATERIALS else name
+
+
+def _the_end_of(path: str) -> str:
+    room = _MOST_BYTES - len(_OF_MATERIALS)
+    return path if len(path.encode()) <= room else f"…{path.encode()[3 - room:].decode(errors='ignore')}"
 
 
 def _printed(text: str) -> str:

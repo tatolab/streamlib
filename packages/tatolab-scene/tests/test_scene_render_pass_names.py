@@ -31,6 +31,13 @@ def test_a_material_goes_by_its_own_name_and_by_its_path_where_another_has_that_
     }
 
 
+def test_materials_of_one_name_deep_in_the_stage_are_told_apart_by_the_end_of_their_paths():
+    deep = "/World" + "/AFolderNamedAtLength" * 4
+    (first, second) = names_of_materials([f"{deep}/Door/Paint", f"{deep}/Roof/Paint"]).values()
+    assert first.startswith("…") and first.endswith("/Door/Paint") and second.endswith("/Roof/Paint")
+    assert pass_drawing([first]) == f"material: {first}"
+
+
 def test_what_a_scene_file_names_a_material_that_does_not_print_is_left_out():
     named = names_of_materials(["/Looks/Red\n\x1b[31m\u202e\x00", "/Looks/\x07"])
     assert list(named.values()) == ["Red[31m", "none"]

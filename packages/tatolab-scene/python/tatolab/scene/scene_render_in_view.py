@@ -165,12 +165,17 @@ class RangesInView:
         view."""
         return {"index_ranges": self.buffer, **self.which_ranges(first_index, index_count)}
 
-    def indices_drawn(self, first_range: int, range_count: int) -> int:
-        """How many indices `range_count` of the ranges from `first_range` draw as last written."""
+    def draws_and_indices(self, first_range: int, range_count: int) -> "tuple[int, int]":
+        """How many draws the engine makes of `range_count` of the ranges from `first_range` as last
+        written, one for those that follow each other in the index buffer, and of how many indices."""
         if self._written is None:
-            return 0
+            return 0, 0
         which = slice(first_range, first_range + range_count)
-        return int(self._counts[which] @ self._written[0][which])
+        counts = self._counts[which] * self._written[0][which]
+        firsts, counts = self._first_indices[which][counts > 0], counts[counts > 0]
+        if not len(counts):
+            return 0, 0
+        return 1 + int(numpy.count_nonzero(firsts[1:] != (firsts + counts)[:-1])), int(counts.sum())
 
     def _lay_out(
         self, first_corners: "numpy.ndarray", runs: "list[tuple[int, int]]", whole: "tuple[int, int] | None"

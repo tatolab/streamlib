@@ -39,15 +39,17 @@ def test_each_draw_counts_the_triangles_of_all_its_copies_and_a_pass_that_does_n
     assert draw_calls_and_triangles(plan, []) == (6, 10 + 1 + 24 + 1200 + 3 + 2)
 
 
-def test_a_draw_of_ranges_is_one_call_of_the_triangles_left_in_view():
+def test_a_pass_of_ranges_makes_a_draw_of_each_stretch_left_in_view():
     before, behind = (0.0, 0.0, -10.0, 1.0, 1.0, 1.0), (0.0, 0.0, 10.0, 1.0, 1.0, 1.0)
     ranges = RangesInView()
-    meshes = meshes_of((0, IN_ITS_BOX, before), (6, IN_ITS_BOX, behind), (9, IN_ITS_BOX, before))
+    meshes = meshes_of(*((3 * at, IN_ITS_BOX, box) for at, box in enumerate((before, before, behind, before))))
     ranges.take_up(StandInGpu(), meshes, [(0, 12)], ALONG_MINUS_Z)
 
     whole = a_pass(first_index=0, index_count=12, **ranges.drawn_from(0, 12))
     behind_alone = a_pass(first_index=6, index_count=3, **ranges.drawn_from(6, 3))
-    assert draw_calls_and_triangles(FramePlan([whole, behind_alone]), [RangesInView(), ranges]) == (2, 3)
+    assert draw_calls_and_triangles(FramePlan([whole, behind_alone]), [RangesInView(), ranges]) == (2, 3), (
+        "the first two meshes in one draw, the last in another, and none of the one behind the camera"
+    )
 
 
 def test_each_frame_reports_what_it_drew_beside_its_passes(tmp_path: Path):
