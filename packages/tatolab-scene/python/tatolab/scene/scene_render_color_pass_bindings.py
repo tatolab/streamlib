@@ -35,3 +35,6 @@ SUNS_SPECULAR_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 4
 BOUNCED_LIGHT_BINDING_NUMBER = SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER + 6
 #: The binding of the glowing objects' light the surfaces reflect, past the lights at hand.
 GLOW_SHINE_BINDING_NUMBER = BOUNCED_LIGHT_BINDING_NUMBER + 5
+#: The first of the two bindings of how much of the rect and disk lights' light, scattered and then
+#: mirrored, the rays traced to them find to arrive.
+TRACED_SHADOWS_BINDING_NUMBER = GLOW_SHINE_BINDING_NUMBER + 1

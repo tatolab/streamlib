@@ -88,6 +88,7 @@ float3 matte_light(VertexToFragment fragment, float metal, bool lamps_reach, out
     float3 light = domes_scattered({bindings.irradiance}, lit_from, min(sky, bounced.a)) + bounced.rgb;
     if (!lamps_reach) return light;
     area_lights_reach(position, surface_normal);
+    traced_shadows_reach(fragment.clip_position, fragment.camera_depth);
     light += area_lights_reaching(n, toward, -1.0);
     for (int index = 0; index < numActiveLightSources(); index++) {{
         lightshader arriving;

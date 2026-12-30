@@ -319,6 +319,8 @@ class GpuStandIn:
         self.pixel_buffers: "dict[str, TextureStandIn]" = {}
         # Each list filling textures from pixel buffers, as the textures it copied into.
         self.fills: "list[list[TextureStandIn]]" = []
+        # Each scene built for rays to be traced through.
+        self.traced_scenes: "list[TracedSceneStandIn]" = []
 
     def pass_list(self) -> "PassListStandIn":
         return PassListStandIn(self)
@@ -344,6 +346,17 @@ class GpuStandIn:
         buffer = GeometryBufferStandIn(data.ljust(byte_size or len(data), b"\0"), usage)
         self.buffers.append(buffer)
         return buffer
+
+    def build_scene_of_triangle_meshes(
+        self, vertices: Any, stride: int, meshes: "list[tuple[int, int]]", placed: bytes, *,
+        position_offset: int = 0, label: str = "",
+    ) -> TracedSceneStandIn:
+        assert "acceleration_structure_input" in vertices.usage, "rays are traced through a buffer made for it"
+        assert meshes and all(count >= 3 and count % 3 == 0 for _, count in meshes), "whole triangles"
+        if self.refusing == "traced scene":
+            raise RuntimeError("the GPU has no memory for the scene's structure")
+        self.traced_scenes.append(TracedSceneStandIn(vertices, meshes, placed))
+        return self.traced_scenes[-1]
 
     def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
         if self.refusing == "copy":
@@ -431,6 +444,19 @@ class GpuStandIn:
         return texture
 
 
+class TracedSceneStandIn:
+    """What rays are traced through, keeping the meshes it was built of and each placement."""
+
+    def __init__(self, vertices: Any, meshes: "list[tuple[int, int]]", placed: bytes) -> None:
+        self.vertices, self.meshes = vertices, list(meshes)
+        self.room = len(placed) // 56
+        self.placements = [placed]
+
+    def place(self, placed: bytes) -> None:
+        assert len(placed) // 56 <= self.room, "no more are placed than it was built with"
+        self.placements.append(placed)
+
+
 class RecordingKernel:
     """A kernel that records each draw, and paints its color target with `painting` when one
     is given, as the GPU draws the pass."""
@@ -491,9 +517,30 @@ class RequestedKernelStandIn:
         return self._kernel
 
 
+class RecordingComputeKernel:
+    """A compute kernel that records each dispatch."""
+
+    def __init__(self, arguments: "dict[str, Any]") -> None:
+        self.arguments = arguments
+        self.dispatches: "list[dict[str, Any]]" = []
+
+    def dispatch(self, **arguments: Any) -> None:
+        self.dispatches.append(arguments)
+
+
 class FullGpuStandIn:
     def __init__(self) -> None:
         self.kernels: "list[RecordingKernel]" = []
+        self.compute_kernels: "list[RecordingComputeKernel]" = []
+        #: Whether this GPU traces rays from a dispatch, as many do not.
+        self.traces_rays = False
+
+    def create_compute_kernel(self, **arguments: Any) -> RecordingComputeKernel:
+        if not self.traces_rays and "RayQuery" in arguments["source"]:
+            raise RuntimeError("the kernel needs RayQueryKHR, which this GPU does not have")
+        kernel = RecordingComputeKernel(arguments)
+        self.compute_kernels.append(kernel)
+        return kernel
 
     def create_graphics_kernel(self, **arguments: Any) -> RecordingKernel:
         kernel = RecordingKernel(arguments)
@@ -568,9 +615,11 @@ def a_scene_render(
     light_wrap: "ValueInput | None" = None,
     shown_through_view: "ValueInput | None" = None,
     record_each_frame: "ValueInput | None" = None,
+    traces_rays: bool = False,
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
     editor = editor or EditorViewInputs()
+    ctx.gpu_full_access.traces_rays = traces_rays
     each_frame = SceneRender.__wrapped__(
         scene=states,
         width=width or ValueInput(64),

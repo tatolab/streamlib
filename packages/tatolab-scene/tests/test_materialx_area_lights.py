@@ -99,6 +99,10 @@ struct Constant {
     }
 };
 static Constant area_light_table;
+// The first light alone has no view in the shadow atlas.
+struct ShadowViews { int unread; };
+static ShadowViews shadow_views;
+float4 texel_of(ShadowViews views, uint light) { return float4(light == 0u ? -1.0 : 0.0, 0.0, 0.0, 0.0); }
 float3 light_image_color(float3 c, float3 a, float3 u, uint image, bool srgb) { return float3(0.5, 0.25, 0.125); }
 float3 live_light_color(float3 c, float3 a, float3 u, int slot) { return slot == 2 ? float3(0.2, 0.9, 0.4) : float3(0.0, 0.0, 0.0); }
 float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_light, float3 light_position) { return 0.5; }
@@ -126,6 +130,9 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
     float3 diffuse = float3(0.4, 0.5, 0.6);
     float3 mirrored = float3(0.13, 0.12, 0.11);
     area_lights_reach(p, surface_normal);
+    traced_faces = THE_FACES_TRACED;
+    traced_shares[0] = float3(0.9, 0.8, 0.7);
+    traced_shares[1] = float3(0.3, 0.2, 0.1);
     // Closures mirror one after another: one as rough as the last, after one rougher and one seen
     // from the mirrored way.
     float3 others = area_lights_reaching(n, v, 0.7) + area_lights_reaching(n, reflect(-v, n), 0.4);
@@ -139,12 +146,15 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         if (face_cannot_land<LightsInTheTexture>(light, kind.x > 2.5, p, n)) continue;
         float4 position_and_softness = light_texel(light, 2u);
         float3 l = normalize(position_and_softness.xyz - p);
-        float3 radiance = face_radiance<LightsInTheTexture>(light) * 0.5;
+        float3 radiance = face_radiance<LightsInTheTexture>(light);
+        bool traced = traced_faces == EVERY_FACE_TRACED || (traced_faces == THE_REST_TRACED && light == 0u);
+        float3 scattered_left = traced ? traced_shares[0] : float3(0.5, 0.5, 0.5);
+        float3 mirrored_left = traced ? traced_shares[1] : float3(0.5, 0.5, 0.5);
         if (kind.z > -1.5) {
             float fade = max((1.0 - kind.z) * position_and_softness.w, 1e-4);
             radiance *= smoothstep(kind.z, kind.z + fade, dot(-l, light_texel(light, 3u).xyz));
         }
-        color += reflected(light, kind.x > 2.5, p, n, v, radiance, diffuse, mirrored);
+        color += reflected(light, kind.x > 2.5, p, n, v, radiance, diffuse * scattered_left, mirrored * mirrored_left);
     }
     results[1] = float4(color, 0.0);
 }
@@ -172,7 +182,7 @@ def without_its_textures(area_lights: str) -> str:
     return without_the_image
 
 
-def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64) -> "tuple[list[float], list[float]]":
+def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: str = "NO_FACE_TRACED") -> "tuple[list[float], list[float]]":
     """What `lights` light the material with, through `area_lights_reaching` and added up one by one."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
@@ -182,6 +192,7 @@ def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64) -> "tupl
     (tmp_path / "faces.slang").write_text(
         HARNESS.replace("THE_RECORDS", records)
         .replace("THE_MOST_AT_HAND", str(most_at_hand))
+        .replace("THE_FACES_TRACED", traced)
         .replace("THE_LIGHT_COUNT", str(len(lights)))
         .replace("THE_AREA_LIGHTS", without_its_textures(AREA_LIGHT_FACES_SLANG))
         .replace("THE_REACHING", AREA_LIGHTS_REACHING_SLANG)
@@ -208,6 +219,13 @@ def test_the_faces_light_a_materialx_material_with_all_they_send(scene: str, mos
     through_materialx, added_up = lit_by(SCENES[scene], tmp_path, most_at_hand)
     assert through_materialx == pytest.approx(added_up, rel=1e-5, abs=1e-7)
     assert all(number > 0.0 for number in added_up) == (scene not in DARK)
+
+
+@pytest.mark.parametrize("traced", ["THE_REST_TRACED", "EVERY_FACE_TRACED"])
+@pytest.mark.parametrize("scene", SCENES)
+def test_the_faces_whose_shadows_rays_found_light_with_the_shares_found(scene: str, traced: str, tmp_path: Path) -> None:
+    through_materialx, added_up = lit_by(SCENES[scene], tmp_path, traced=traced)
+    assert through_materialx == pytest.approx(added_up, rel=1e-5, abs=1e-7)
 
 
 def test_a_light_on_a_live_screen_sends_the_picture_and_one_on_a_still_screen_its_own_color(tmp_path: Path) -> None:

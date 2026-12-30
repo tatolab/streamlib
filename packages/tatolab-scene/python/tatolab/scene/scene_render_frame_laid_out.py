@@ -54,6 +54,7 @@ from .scene_render_push_constants import push_constants
 from .scene_render_reflections import SCENE_REFLECTIONS_NEARNESS_BINDING, SceneReflections
 from .scene_render_copies_shadows import CopiesShadows
 from .scene_render_shadows import Shadows
+from .scene_render_traced_shadows import TracedShadows
 from .scene_render_surfaces import CardsLaidOver
 
 #: The part of the frame its own targets belong to, which it cannot be drawn without.
@@ -121,6 +122,7 @@ class FrameParts:
     occlusion: AmbientOcclusion
     reflections: SceneReflections
     bounced: BouncedLight
+    traced: TracedShadows
     finish: PictureFinish
     wrap: LightWrap
     materialx: Any
@@ -144,6 +146,7 @@ class FrameParts:
         owned.update({name: AmbientOcclusion.PART for name in self.occlusion.targets.names()})
         owned.update({name: SceneReflections.PART for name in self.reflections.names()})
         owned.update({name: BouncedLight.PART for name in self.bounced.names()})
+        owned.update({name: TracedShadows.PART for name in self.traced.names()})
         finish = self.finish
         owned.update({texture.name: PictureFinish.ANTI_ALIASING for texture in finish.anti_aliasing_textures})
         owned.update({texture.name: LightWrap.PART for texture in self.wrap.steps})
@@ -158,6 +161,8 @@ class FrameParts:
             self.reflections.refused(extent, reason)
         elif part == BouncedLight.PART:
             self.bounced.refused(extent, reason)
+        elif part == TracedShadows.PART:
+            self.traced.refused(extent, reason)
         elif part == LightWrap.PART:
             self.wrap.refused(extent, reason)
         else:
@@ -170,6 +175,7 @@ class FrameParts:
         self.finish.drawn(drawn_with, extent)
         self.motion.drawn()
         self.copies.drawn()
+        self.traced.drawn(TracedShadows.PART in drawn_with)
         for part, drawn_as in (
             (SceneReflections.PART, self.reflections),
             (BouncedLight.PART, self.bounced),
@@ -283,7 +289,7 @@ def editor_view_light_passes(
     nothing_reflected = parts.reflections.binding(gpu)
     drawn = surfaces.passes(
         gpu, draw_arguments, targets, extent, constants[0],
-        {**lit_by, **parts.occlusion.binding(gpu, False), **nothing_reflected, **parts.bounced.binding(gpu)}, view[1],
+        {**lit_by, **parts.occlusion.binding(gpu, False), **nothing_reflected, **parts.bounced.binding(gpu), **parts.traced.binding(gpu, False)}, view[1],
         copies.of_each_object, nothing_reflected[SCENE_REFLECTIONS_NEARNESS_BINDING],
         cards_laid_over(color_kernel, targets, extent, constants[1], draw_arguments),
     )
@@ -343,6 +349,15 @@ def lay_out_the_frame(
         if BouncedLight.PART in drawn_with
         else ([], False)
     )
+    traces = TracedShadows.PART in drawn_with
+    traced_passes = (
+        parts.traced.passes(
+            targets, extent, view, motion, parts.motion.view_before is not None, frame.textures,
+            {**frame.draw_arguments["bindings"], **frame.lit_by}, frame.constants,
+        )
+        if traces
+        else []
+    )
     surfaces, copies = parts.materialx.in_the_picture, parts.copies
     parts.materialx.plan(gpu, surfaces, frame.textures, view, copies.of_each_object)
     # The color pass draws in two parts around the passes drawing the opaque surfaces, the second in
@@ -368,6 +383,7 @@ def lay_out_the_frame(
         **parts.occlusion.binding(gpu, occluded),
         **reflections.binding(gpu, targets[NEARNESS] if reflection_passes else None, traced),
         **parts.bounced.binding(gpu, targets[NEARNESS] if bounce_passes else None, bounced),
+        **parts.traced.binding(gpu, traces),
     }
     scene_draw_arguments, constants = frame.draw_arguments, frame.constants
     parts.materialx_values.begin_a_frame()
@@ -434,6 +450,7 @@ def lay_out_the_frame(
         *occlusion_passes,
         *reflection_passes,
         *bounce_passes,
+        *traced_passes,
         *copies.with_the_copies(
             color_pass(kernels.color, targets, whole, color_constants, {**scene_draw_arguments, **frame.in_view})
         ),
@@ -465,6 +482,7 @@ def lay_out_the_frame(
     drawn |= {PictureFinish.ANTI_ALIASING} if anti_aliasing_passes else set()
     drawn |= {SceneReflections.PART} if reflection_passes else set()
     drawn |= {BouncedLight.PART} if bounce_passes else set()
+    drawn |= {TracedShadows.PART} if traces else set()
     drawn |= {LightWrap.PART} if wrapped else set()
     return FramePlan(
         passes,
