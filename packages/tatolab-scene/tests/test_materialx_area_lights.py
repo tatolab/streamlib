@@ -68,7 +68,7 @@ SCENES = {
     "under the flat surface's horizon alone": [UNDER_THE_FLAT_HORIZON],
     "in a cone's soft edge": [IN_A_CONE],
     "under the floor or facing away, beside a sphere": [UNDER_THE_FLOOR, A_SPHERE, FACING_AWAY],
-    "more than are kept between closures": [A_SPHERE, *[OVERHEAD, DISK, RISING] * 4],
+    "more than are kept between closures": [A_SPHERE, *[OVERHEAD, DISK, RISING] * 12],
 }
 DARK = ("under the floor or facing away, beside a sphere",)
 
@@ -103,7 +103,9 @@ THE_AREA_LIGHTS
 THE_REACHING
 // What a surface scattering `diffuse` and reflecting `mirrored` sends the eye of one face's light.
 float3 reflected(uint light, bool disk, float3 p, float3 n, float3 v, float3 radiance, float3 diffuse, float3 mirrored) {
-    FaceSeen face = face_seen<LightsInTheTexture>(light, disk, p, n, v);
+    float3 t1, t2;
+    fitted_frame(n, v, t1, t2);
+    FaceSeen face = face_seen<LightsInTheTexture>(light, disk, p, t1, t2, n);
     return radiance * (diffuse * light_off(face, SCATTERED) + mirrored * light_off(face, mirrored_by(0.4, saturate(dot(n, v)))));
 }
 RWStructuredBuffer<float4> results;
@@ -121,8 +123,11 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
     float3 diffuse = float3(0.4, 0.5, 0.6);
     float3 mirrored = float3(0.13, 0.12, 0.11);
     area_lights_reach(p, surface_normal);
+    // Three closures mirror: one as rough as another, after one rougher.
+    float3 rougher = area_lights_reaching(n, v, 0.7);
     results[0] = float4(diffuse * area_lights_reaching(n, n, -1.0)
-                        + area_lights_reaching(n, v, 0.4) * mirrored, 0.0);
+                        + area_lights_reaching(n, v, 0.4) * 0.25 * mirrored
+                        + area_lights_reaching(n, v, 0.4) * 0.75 * mirrored + 0.0 * rougher, 0.0);
     float3 color = float3(0.0, 0.0, 0.0);
     for (uint light = 0u; light < view.light_count; light++) {
         float4 kind = light_texel(light, 0u);
