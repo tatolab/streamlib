@@ -101,8 +101,9 @@ def the_frames_submission_split(passes: PassesDrawn, pass_list_ms: "float | None
 def report_how_the_frame_was_handed_over(passes: PassesDrawn, pass_list_ms: "float | None") -> None:
     """Report what a recording's blocks and passes don't show of a frame: how long building its
     passes took, `submission ms`, from their request leaving to its reply coming back, and what
-    that went to, on the wire and in each part of the engine's handling; and how many times the
-    frame program was declared so far. A part nobody timed is left out."""
+    that went to, on the wire, in each part of the engine's handling and blocked on the GPU; and
+    the frame program's count of the frame, one it dropped or refused counted too, and of its
+    declarations. A part nobody timed is left out."""
     split = the_frames_submission_split(passes, pass_list_ms)
     if "submission_began_ns" in split and "submission_ended_ns" in split:
         split["submission_ms"] = (split["submission_ended_ns"] - split["submission_began_ns"]) / 1e6
@@ -117,8 +118,13 @@ def report_how_the_frame_was_handed_over(passes: PassesDrawn, pass_list_ms: "flo
     ):
         if part in split:
             performance.report_value(name, split[part])
-    if passes.frame_program_epoch is not None:
-        performance.report_value("frame program declarations", passes.frame_program_epoch)
+    for name, count in (
+        ("submission, blocked on the GPU ms", passes.host_waits_on_gpu_work_in_the_submission_ms),
+        ("frame program ticks", passes.frame_program_tick),
+        ("frame program declarations", passes.frame_program_epoch),
+    ):
+        if count is not None:
+            performance.report_value(name, count)
 
 
 class EachFrameRecorded:
