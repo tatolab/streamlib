@@ -41,6 +41,18 @@ pub struct StopRecordingToolResult {
     pub ended_because: WhyARecordingEndedOnTheWire,
 }
 
+/// The `add_recording_marker` operation's result: a marker added to a recording under way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct AddRecordingMarkerToolResult {
+    /// The recording's id.
+    pub recording_id: String,
+    /// The marker's name.
+    pub name: String,
+    /// How many nanoseconds after the recording began it is at.
+    pub after_ns: u64,
+}
+
 /// Why a recording ended. The set grows: a value a client does not know reads as `other`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -132,9 +144,22 @@ pub struct SavedRecordingOnTheWire {
     pub path: PathBuf,
     /// How many bytes its file holds.
     pub bytes: u64,
+    /// What it holds so far, as of its latest write, ten a second; absent once it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub so_far: Option<RecordingUnderWaySoFar>,
     /// How it ended; absent while it is under way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<EndOfASavedRecording>,
+}
+
+/// What a recording under way holds so far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct RecordingUnderWaySoFar {
+    /// How long it has recorded for.
+    pub recorded_for_ms: u64,
+    /// How many events it holds and lost.
+    pub events: EventsOfASavedRecording,
 }
 
 /// The graphics device a recorded project ran on.
@@ -162,7 +187,7 @@ pub struct EndOfASavedRecording {
 }
 
 /// The events of a recording, a node's run being one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct EventsOfASavedRecording {
     /// How many it holds.
@@ -249,6 +274,16 @@ impl WhatARecordedTickCountsOnTheWire {
             Self::Step => "step",
             Self::Interval => "interval",
             Self::Other => "other",
+        }
+    }
+
+    /// The number a block of `read_recording_stretch` states it by, 0 standing for no tick.
+    pub fn number_in_a_stretch(self) -> u8 {
+        match self {
+            Self::Beat => 1,
+            Self::Step => 2,
+            Self::Interval => 3,
+            Self::Other => u8::MAX,
         }
     }
 }

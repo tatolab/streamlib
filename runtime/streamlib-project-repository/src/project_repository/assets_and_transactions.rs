@@ -404,6 +404,8 @@ impl ProjectRepository {
         operations: Vec<ProjectOperation>,
         lineage: ProjectTransactionLineage,
     ) -> Result<AppliedProjectTransaction, ProjectRepositoryRefusal> {
+        // A running comp was changed before this saves the change; a file is written just after.
+        let took_effect_at = Instant::now();
         refuse_an_author_without_a_name(author)?;
         if operations.is_empty() && !matches!(lineage, ProjectTransactionLineage::AcceptanceOf(_)) {
             return Err(ProjectRepositoryRefusal::EmptyTransaction);
@@ -680,6 +682,7 @@ impl ProjectRepository {
             transaction,
             commit,
             applied_at_unix_seconds,
+            took_effect_at: Some(took_effect_at),
         })
     }
 }

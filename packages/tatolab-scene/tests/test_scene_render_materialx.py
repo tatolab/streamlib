@@ -61,6 +61,7 @@ def test_a_material_is_drawn_matte_until_its_materialx_kernel_is_ready_over_the_
     (drawn,) = drawn_by(materials, gpu, textures)
 
     assert drawn.kernel is request.built
+    assert (waiting.name, drawn.name) == ("material: Parquet", "material: Parquet"), "by the name the scene gives it"
     arguments = drawn.arguments
     assert (arguments["first_index"], arguments["index_count"]) == (0, 12), "one draw of its meshes alone"
     assert arguments["index_buffer"].indices(0, 12) == (*range(6), *range(12, 18))

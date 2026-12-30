@@ -341,6 +341,22 @@ fn placing_the_islands_hands_the_island_to_its_host_and_its_group_to_every_membe
     let host = comp.graph.traversal().v(&comp.tint_again).first().unwrap();
     let hosted = host.get::<ShaderNodeIslandHostedHereComponent>().unwrap();
     assert_eq!(hosted.island.members().len(), 3);
+    let name_of = |node_id| {
+        let node = comp.graph.traversal().v(node_id).first().unwrap();
+        node.display_name.clone()
+    };
+    assert_eq!(
+        the_names_of_the_shader_nodes_joined_on(&comp.graph, &comp.tint_again),
+        Some(
+            [&comp.tint, &comp.blur, &comp.tint_again]
+                .map(name_of)
+                .join(" + ")
+        )
+    );
+    assert_eq!(
+        the_names_of_the_shader_nodes_joined_on(&comp.graph, &comp.tint),
+        None
+    );
     for member in [&comp.tint, &comp.blur, &comp.tint_again] {
         let node = comp.graph.traversal().v(member).first().unwrap();
         let fused_group = node.get::<ShaderNodeFusedGroupComponent>().unwrap();

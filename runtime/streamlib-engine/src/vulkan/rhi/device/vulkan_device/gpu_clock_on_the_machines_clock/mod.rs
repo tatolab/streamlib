@@ -152,6 +152,63 @@ impl HostVulkanDevice {
         self.extension_reading_the_gpu_clock.is_some()
     }
 
+    /// What the timestamps of a queue of the family are worth; `None` where it writes none.
+    pub(crate) fn ticks_of_a_queue_family(
+        &self,
+        queue_family_index: u32,
+    ) -> Option<TicksOfAQueuesTimestamps> {
+        let instance = self.instance();
+        // SAFETY: the physical device is one of the instance's.
+        let (properties, queue_families) = unsafe {
+            (
+                instance.get_physical_device_properties(self.physical_device),
+                instance.get_physical_device_queue_family_properties(self.physical_device),
+            )
+        };
+        let nanoseconds_per_tick = f64::from(properties.limits.timestamp_period);
+        let valid_bits = queue_families
+            .get(queue_family_index as usize)
+            .map_or(0, |family| family.timestamp_valid_bits);
+        (valid_bits > 0 && nanoseconds_per_tick > 0.0).then(|| TicksOfAQueuesTimestamps {
+            nanoseconds_per_tick,
+            valid_bits_mask: u64::MAX >> (64 - valid_bits.min(64)),
+        })
+    }
+
+    /// The first `count` timestamps of `query_pool`, `ticks` of the queue that wrote them; `None`
+    /// until every one is written.
+    pub(crate) fn timestamps_written_in(
+        &self,
+        query_pool: vk::QueryPool,
+        count: u32,
+        ticks: TicksOfAQueuesTimestamps,
+    ) -> Option<Vec<u64>> {
+        // Read as u64s, so the results land 8-byte aligned as `_64` requires.
+        let mut written = vec![0u64; count as usize];
+        // SAFETY: `written` holds as many u64s as are read.
+        let outcome = unsafe {
+            self.device.get_query_pool_results(
+                query_pool,
+                0,
+                count,
+                std::slice::from_raw_parts_mut(
+                    written.as_mut_ptr().cast::<u8>(),
+                    std::mem::size_of_val(written.as_slice()),
+                ),
+                std::mem::size_of::<u64>() as vk::DeviceSize,
+                vk::QueryResultFlags::_64,
+            )
+        }
+        .ok()?;
+        if outcome == vk::SuccessCode::NOT_READY {
+            return None;
+        }
+        for timestamp in &mut written {
+            *timestamp &= ticks.valid_bits_mask;
+        }
+        Some(written)
+    }
+
     /// When the GPU wrote each of `timestamps`, `ticks` of one of the device's queues, on the
     /// machine's monotonic clock, all of them `written_within` that long. `None` on a device that
     /// does not read its GPU's clock, and where the ticks may have wrapped past telling since.

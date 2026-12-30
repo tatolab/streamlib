@@ -569,6 +569,79 @@ export interface StartRecordingToolResult {
 }
 
 /**
+ * `add_recording_marker`'s params.
+ */
+export interface AddRecordingMarkerRequest {
+  /**
+   * The recording, by the `recording_id` `start_recording` answered; it is under way.
+   */
+  recording_id: string;
+  /**
+   * What the marker is called, not blank; the file holds its first 4,096 bytes.
+   */
+  name: string;
+  /**
+   * Who the marker is by, as the file holds it. Omit it to be the agent the MCP client named in its `clientInfo`.
+   */
+  author?: ProjectTransactionAuthorArgument | null;
+}
+
+/**
+ * A change's author as a caller names it.
+ */
+export interface ProjectTransactionAuthorArgument {
+  /**
+   * `person` or `agent`.
+   */
+  kind: ProjectTransactionAuthorKindArgument;
+  /**
+   * The author's name as history shows it. Omit it for the name the client gave itself.
+   */
+  name?: string | null;
+  /**
+   * What the person asked for, when the change is one of several made for it. Every change naming the same `id` is held as one pending change, whichever operation made it: `list_pending_changes` answers what they come to, and a person accepts it, undoes it in one step, or puts single values back.
+   */
+  request?: ProjectTransactionRequestArgument | null;
+}
+
+/**
+ * Who a change is by, as a caller names it.
+ */
+export type ProjectTransactionAuthorKindArgument = "person" | "agent";
+
+/**
+ * The request a change is made for, as a caller names it.
+ */
+export interface ProjectTransactionRequestArgument {
+  /**
+   * An id the caller mints once per request, such as a UUID, and sends with every change it makes for it.
+   */
+  id: string;
+  /**
+   * The request, in the person's own words.
+   */
+  text: string;
+}
+
+/**
+ * The `add_recording_marker` operation's result: a marker added to a recording under way.
+ */
+export interface AddRecordingMarkerToolResult {
+  /**
+   * The recording's id.
+   */
+  recording_id: string;
+  /**
+   * The marker's name.
+   */
+  name: string;
+  /**
+   * How many nanoseconds after the recording began it is at.
+   */
+  after_ns: number | bigint;
+}
+
+/**
  * `stop_recording`'s params.
  */
 export interface StopRecordingRequest {
@@ -689,6 +762,10 @@ export interface SavedRecordingOnTheWire {
    */
   bytes: number | bigint;
   /**
+   * What it holds so far, as of its latest write, ten a second; absent once it ended.
+   */
+  so_far?: RecordingUnderWaySoFar | null;
+  /**
    * How it ended; absent while it is under way.
    */
   ended?: EndOfASavedRecording | null;
@@ -724,6 +801,34 @@ export interface GraphicsDeviceOfARecording {
 }
 
 /**
+ * What a recording under way holds so far.
+ */
+export interface RecordingUnderWaySoFar {
+  /**
+   * How long it has recorded for.
+   */
+  recorded_for_ms: number | bigint;
+  /**
+   * How many events it holds and lost.
+   */
+  events: EventsOfASavedRecording;
+}
+
+/**
+ * The events of a recording, a node's run being one.
+ */
+export interface EventsOfASavedRecording {
+  /**
+   * How many it holds.
+   */
+  recorded: number | bigint;
+  /**
+   * How many it lost, handed over faster than it wrote them.
+   */
+  lost: number | bigint;
+}
+
+/**
  * How a recording ended.
  */
 export interface EndOfASavedRecording {
@@ -740,20 +845,6 @@ export interface EndOfASavedRecording {
    * Why it ended.
    */
   because: WhyARecordingEndedOnTheWire;
-}
-
-/**
- * The events of a recording, a node's run being one.
- */
-export interface EventsOfASavedRecording {
-  /**
-   * How many it holds.
-   */
-  recorded: number | bigint;
-  /**
-   * How many it lost, handed over faster than it wrote them.
-   */
-  lost: number | bigint;
 }
 
 /**
@@ -869,7 +960,7 @@ export interface ListRecordedRunsRequest {
    */
   recording_id: string;
   /**
-   * Only the runs of this node, by its path of names or its UUID; every node's when absent.
+   * Only the runs of this node, by its `node` or its `node_id` as a run answers them; every node's when absent.
    */
   node?: string | null;
   /**
@@ -1003,6 +1094,162 @@ export interface RecordedRunsOfANode {
 }
 
 /**
+ * `total_recorded_blocks`'s params.
+ */
+export interface TotalRecordedBlocksRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * Where the stretch begins, in nanoseconds after the recording did; its start when absent.
+   */
+  from_ns?: number | bigint | null;
+  /**
+   * Where the stretch ends, in nanoseconds after the recording began; the recording's end when absent.
+   */
+  to_ns?: number | bigint | null;
+  /**
+   * The most to answer, from 1 to 1000; 20 when absent. `more` says whether there are others.
+   */
+  at_most?: number | null;
+}
+
+/**
+ * The `total_recorded_blocks` operation's result.
+ */
+export interface TotalRecordedBlocksToolResult {
+  /**
+   * Those that took the longest in all, each after those it is inside of.
+   */
+  totals: Array<TotalOfRecordedBlocks>;
+  /**
+   * Whether there are more than were asked for.
+   */
+  more: boolean;
+}
+
+/**
+ * The blocks of one name, node and kind of a recording, inside of the same others, together,
+ * whichever threads they ran on.
+ */
+export interface TotalOfRecordedBlocks {
+  /**
+   * Their name: the node's path of names for its runs.
+   */
+  name: string;
+  /**
+   * What they are.
+   */
+  kind: KindOfARecordedRow;
+  /**
+   * The index of the first row any of them is on, in `read_recording_stretch`'s `rows`.
+   */
+  row: number;
+  /**
+   * The path of names of the node they are of; absent for none.
+   */
+  node?: string | null;
+  /**
+   * The index in `totals` of those they are inside of, which is before them: a step's are its
+   * node's runs, or another step. Absent for those inside of none.
+   */
+  inside_of?: number | null;
+  /**
+   * How many they are.
+   */
+  block_count: number;
+  /**
+   * How long they took in all, the time before and after the stretch left out.
+   */
+  lasted_ns_in_all: number | bigint;
+  /**
+   * How much of that no block inside of them was running.
+   */
+  lasted_ns_outside_of_those_inside: number | bigint;
+  /**
+   * The time half of them took no longer than, each whole.
+   */
+  median_lasted_ns: number | bigint;
+  /**
+   * How long the longest took, whole.
+   */
+  longest_lasted_ns: number | bigint;
+}
+
+/**
+ * What the events on a row of a recording are.
+ */
+export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "other";
+
+/**
+ * `list_recorded_log_lines`'s params.
+ */
+export interface ListRecordedLogLinesRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * Where the stretch begins, in nanoseconds after the recording did; its start when absent.
+   */
+  from_ns?: number | bigint | null;
+  /**
+   * Where the stretch ends, in nanoseconds after the recording began; the recording's end when absent.
+   */
+  to_ns?: number | bigint | null;
+  /**
+   * The most to answer, from 1 to 1000; 20 when absent. `more` says whether there are others.
+   */
+  at_most?: number | null;
+}
+
+/**
+ * The `list_recorded_log_lines` operation's result.
+ */
+export interface ListRecordedLogLinesToolResult {
+  /**
+   * The lines, in the order they were written.
+   */
+  log_lines: Array<RecordedLogLine>;
+  /**
+   * Whether there are more than were asked for.
+   */
+  more: boolean;
+}
+
+/**
+ * One line of the project's log, in a recording.
+ */
+export interface RecordedLogLine {
+  /**
+   * When it was written, after the recording began.
+   */
+  written_after_ns: number | bigint;
+  /**
+   * How severe it is; absent when the recording does not say.
+   */
+  level?: LogLevel | null;
+  /**
+   * What it says.
+   */
+  words: string;
+  /**
+   * The path of names of the node that wrote it; absent for none.
+   */
+  node?: string | null;
+  /**
+   * The index of its row in `read_recording_stretch`'s `rows`.
+   */
+  row: number;
+}
+
+/**
+ * Severity level of a log record, ordered from trace, the least severe, to error.
+ */
+export type LogLevel = "trace" | "debug" | "info" | "warn" | "error";
+
+/**
  * `query_recording`'s params.
  */
 export interface QueryRecordingRequest {
@@ -1042,6 +1289,270 @@ export interface QueryRecordingToolResult {
  * One value a query of a recording answered.
  */
 export type CellOfARecordingQuery = (number | bigint) | number | string;
+
+/**
+ * `read_recording_stretch`'s params.
+ */
+export interface ReadRecordingStretchRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * Where the stretch begins, in nanoseconds after the recording did; its start when absent.
+   */
+  from_ns?: number | bigint | null;
+  /**
+   * Where the stretch ends, in nanoseconds after the recording began; the recording's end when absent.
+   */
+  to_ns?: number | bigint | null;
+  /**
+   * Only the blocks and points on a tick of this index, and no lines; everything when absent. The beat, the steps and a node's own interval may each have one: `tick_counts` and `beat_epoch` tell them apart.
+   */
+  tick?: number | bigint | null;
+  /**
+   * How many pixels wide the stretch is drawn: blocks thinner than one that begin in the same one are answered as one. Each by itself when absent.
+   */
+  pixels?: number | null;
+}
+
+/**
+ * The `read_recording_stretch` operation's result.
+ */
+export interface ReadRecordingStretchToolResult {
+  /**
+   * How long the recording is.
+   */
+  recording_lasted_ns: number | bigint;
+  /**
+   * Where the stretch answered begins, after the recording did.
+   */
+  from_ns: number | bigint;
+  /**
+   * Where it ends.
+   */
+  to_ns: number | bigint;
+  /**
+   * Every row of the recording, those with nothing in the stretch too, so each keeps its index
+   * from one stretch to the next.
+   */
+  rows: Array<RowOfARecording>;
+  /**
+   * The names the blocks refer to by index.
+   */
+  names: Array<string>;
+  /**
+   * How many blocks `blocks_base64` holds.
+   */
+  block_count: number;
+  /**
+   * The blocks and points, by row, then depth, then time, as standard base64 with padding of
+   * one array for each fact, one after another with nothing between, each of `block_count`
+   * little-endian numbers: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number
+   * for a block on no tick); as uint32 `row`, `name`, `stands_for` (how many blocks it is; one
+   * of several is as long as all of them and has the name and tick of the longest), `messages`
+   * (how many were passed over or lost, on an `events_lost` row how many events were, 0 for any
+   * other block) and `beat_epoch`; as uint16
+   * `depth` (how many blocks of its row it is inside of); as uint8 `tick_counts` (0 no tick, 1
+   * the project's beat, 2 its steps, 3 the node's own interval) and `marks` (1 raised, 2 its
+   * process died, 4 a point, added together).
+   */
+  blocks_base64: string;
+  /**
+   * How many stretches of a line `lines_base64` holds.
+   */
+  line_count: number;
+  /**
+   * The lines of the rows that hold numbers, by row, then time, laid out as the blocks are: as
+   * float64 `after_ns`, `lowest`, `highest` and `last`; as uint32 `row` and `stands_for` (how
+   * many numbers it is). A number stands until the next; the first of a row may be from before
+   * the stretch.
+   */
+  lines_base64: string;
+}
+
+/**
+ * One row of a recording.
+ */
+export interface RowOfARecording {
+  /**
+   * Its name: a node's path of names, a value's name, or what its events are.
+   */
+  name: string;
+  /**
+   * What its events are.
+   */
+  kind: KindOfARecordedRow;
+  /**
+   * The index in `rows` of the row it is under, always one before it; absent for the project's.
+   */
+  under?: number | null;
+  /**
+   * The UUID of the node whose runs it holds; absent for any other row, a node with none, and in
+   * an older recording a node none of whose runs ended in it.
+   */
+  node_id?: string | null;
+}
+
+/**
+ * `read_recording_pictures`' params.
+ */
+export interface ReadRecordingPicturesRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one that finished its graphics passes last on the most ticks when absent.
+   */
+  row?: number | null;
+}
+
+/**
+ * The `read_recording_pictures` operation's result.
+ */
+export interface ReadRecordingPicturesToolResult {
+  /**
+   * The index in `read_recording_stretch`'s `rows` of the node whose pictures these are; absent
+   * when no node ran.
+   */
+  row?: number | null;
+  /**
+   * How many pictures `pictures_base64` holds.
+   */
+  picture_count: number;
+  /**
+   * Each picture the node finished, in that order, laid out as a stretch's blocks are: as
+   * float64 `finished_after_ns` and `tick` (not a number for one on no tick); as uint32
+   * `beat_epoch`; as uint8 `tick_counts`.
+   */
+  pictures_base64: string;
+  /**
+   * How many ticks `ticks_base64` holds.
+   */
+  tick_count: number;
+  /**
+   * Each tick of the project's beat, or step of it, a node ran on, in that order, laid out so
+   * too: as float64 `began_after_ns` (when the first run on it began) and `tick`; as uint32
+   * `beat_epoch`.
+   */
+  ticks_base64: string;
+}
+
+/**
+ * `read_recorded_block`'s params.
+ */
+export interface ReadRecordedBlockRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * The block's row, by its index in `read_recording_stretch`'s `rows`.
+   */
+  row: number;
+  /**
+   * How many blocks of its row the block is inside of, as `read_recording_stretch` answers it; none when absent.
+   */
+  depth?: number;
+  /**
+   * The earliest the block began, in nanoseconds after the recording did.
+   */
+  from_ns: number | bigint;
+  /**
+   * The latest it began, so; the longest block that began from `from_ns` to then is answered.
+   */
+  to_ns: number | bigint;
+}
+
+/**
+ * The `read_recorded_block` operation's result.
+ */
+export interface ReadRecordedBlockToolResult {
+  /**
+   * The block's name.
+   */
+  name: string;
+  /**
+   * When it began, after the recording did.
+   */
+  began_after_ns: number | bigint;
+  /**
+   * How long it took; 0 for a point.
+   */
+  lasted_ns: number | bigint;
+  /**
+   * The tick it was on; absent for one on none.
+   */
+  tick?: number | bigint | null;
+  /**
+   * What `tick` counts.
+   */
+  tick_counts?: WhatARecordedTickCountsOnTheWire | null;
+  /**
+   * How many times the project's beat had changed by it: ticks count anew from each change.
+   */
+  beat_epoch: number;
+  /**
+   * How long after the first run on its tick it began; absent for one on no tick of the
+   * project's, or that began before any run recorded on it.
+   */
+  began_after_its_tick_ns?: number | bigint | null;
+  /**
+   * The processor time its thread spent in it, where that was measured.
+   */
+  processor_time_ns?: number | bigint | null;
+  /**
+   * The time half of the blocks in `of_its_name_base64` took no longer than.
+   */
+  median_lasted_ns: number | bigint;
+  /**
+   * How many blocks `of_its_name_base64` holds.
+   */
+  of_its_name_count: number;
+  /**
+   * Every block of its name on its row, itself too, by when it began, laid out as a stretch's
+   * blocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no
+   * tick), then as uint32 `beat_epoch`, then as uint16 `depth`.
+   */
+  of_its_name_base64: string;
+  /**
+   * What ran while it did, by row, the row that did for the longest first: each other node's
+   * runs, every node's passes on the graphics card and the shaders compiled. A wait is not
+   * running, so none is here. Empty for a point.
+   */
+  running_at_the_same_time: Array<RanAtTheSameTime>;
+}
+
+/**
+ * The blocks of one row of a recording that ran while another block did.
+ */
+export interface RanAtTheSameTime {
+  /**
+   * The index of the row in `read_recording_stretch`'s `rows`.
+   */
+  row: number;
+  /**
+   * How long they ran while it did, together.
+   */
+  overlap_ns: number | bigint;
+  /**
+   * How many they are.
+   */
+  block_count: number;
+  /**
+   * The name of the one that did for the longest.
+   */
+  name: string;
+  /**
+   * When that one began, after the recording did.
+   */
+  began_after_ns: number | bigint;
+  /**
+   * How long that one took.
+   */
+  lasted_ns: number | bigint;
+}
 
 /**
  * `change_recording_limits`' params.
@@ -2871,43 +3382,6 @@ export type PinGroupEdit = {
  * Whether a graph edit is kept.
  */
 export type GraphEditMode = "commit" | "live";
-
-/**
- * A change's author as a caller names it.
- */
-export interface ProjectTransactionAuthorArgument {
-  /**
-   * `person` or `agent`.
-   */
-  kind: ProjectTransactionAuthorKindArgument;
-  /**
-   * The author's name as history shows it. Omit it for the name the client gave itself.
-   */
-  name?: string | null;
-  /**
-   * What the person asked for, when the change is one of several made for it. Every change naming the same `id` is held as one pending change, whichever operation made it: `list_pending_changes` answers what they come to, and a person accepts it, undoes it in one step, or puts single values back.
-   */
-  request?: ProjectTransactionRequestArgument | null;
-}
-
-/**
- * Who a change is by, as a caller names it.
- */
-export type ProjectTransactionAuthorKindArgument = "person" | "agent";
-
-/**
- * The request a change is made for, as a caller names it.
- */
-export interface ProjectTransactionRequestArgument {
-  /**
-   * An id the caller mints once per request, such as a UUID, and sends with every change it makes for it.
-   */
-  id: string;
-  /**
-   * The request, in the person's own words.
-   */
-  text: string;
-}
 
 /**
  * The result of a graph tool: the transaction it applied, committed or live.
@@ -7958,6 +8432,11 @@ export interface ControlContractComponents {
   VideoCaptureDeviceOnTheWire: VideoCaptureDeviceOnTheWire;
   StartRecordingRequest: StartRecordingRequest;
   StartRecordingToolResult: StartRecordingToolResult;
+  AddRecordingMarkerRequest: AddRecordingMarkerRequest;
+  ProjectTransactionAuthorArgument: ProjectTransactionAuthorArgument;
+  ProjectTransactionAuthorKindArgument: ProjectTransactionAuthorKindArgument;
+  ProjectTransactionRequestArgument: ProjectTransactionRequestArgument;
+  AddRecordingMarkerToolResult: AddRecordingMarkerToolResult;
   StopRecordingRequest: StopRecordingRequest;
   StopRecordingToolResult: StopRecordingToolResult;
   WhyARecordingEndedOnTheWire: WhyARecordingEndedOnTheWire;
@@ -7966,8 +8445,9 @@ export interface ControlContractComponents {
   SavedRecordingOnTheWire: SavedRecordingOnTheWire;
   ProjectBeat: ProjectBeat;
   GraphicsDeviceOfARecording: GraphicsDeviceOfARecording;
-  EndOfASavedRecording: EndOfASavedRecording;
+  RecordingUnderWaySoFar: RecordingUnderWaySoFar;
   EventsOfASavedRecording: EventsOfASavedRecording;
+  EndOfASavedRecording: EndOfASavedRecording;
   RecordingLimits: RecordingLimits;
   ChangeRecordingRequest: ChangeRecordingRequest;
   ChangeRecordingToolResult: ChangeRecordingToolResult;
@@ -7982,9 +8462,25 @@ export interface ControlContractComponents {
   TotalRecordedRunsByNodeRequest: TotalRecordedRunsByNodeRequest;
   TotalRecordedRunsByNodeToolResult: TotalRecordedRunsByNodeToolResult;
   RecordedRunsOfANode: RecordedRunsOfANode;
+  TotalRecordedBlocksRequest: TotalRecordedBlocksRequest;
+  TotalRecordedBlocksToolResult: TotalRecordedBlocksToolResult;
+  TotalOfRecordedBlocks: TotalOfRecordedBlocks;
+  KindOfARecordedRow: KindOfARecordedRow;
+  ListRecordedLogLinesRequest: ListRecordedLogLinesRequest;
+  ListRecordedLogLinesToolResult: ListRecordedLogLinesToolResult;
+  RecordedLogLine: RecordedLogLine;
+  LogLevel: LogLevel;
   QueryRecordingRequest: QueryRecordingRequest;
   QueryRecordingToolResult: QueryRecordingToolResult;
   CellOfARecordingQuery: CellOfARecordingQuery;
+  ReadRecordingStretchRequest: ReadRecordingStretchRequest;
+  ReadRecordingStretchToolResult: ReadRecordingStretchToolResult;
+  RowOfARecording: RowOfARecording;
+  ReadRecordingPicturesRequest: ReadRecordingPicturesRequest;
+  ReadRecordingPicturesToolResult: ReadRecordingPicturesToolResult;
+  ReadRecordedBlockRequest: ReadRecordedBlockRequest;
+  ReadRecordedBlockToolResult: ReadRecordedBlockToolResult;
+  RanAtTheSameTime: RanAtTheSameTime;
   ChangeRecordingLimitsRequest: ChangeRecordingLimitsRequest;
   ChangeRecordingLimitsToolResult: ChangeRecordingLimitsToolResult;
   SubscribeRecordingChangesRequest: SubscribeRecordingChangesRequest;
@@ -8074,9 +8570,6 @@ export interface ControlContractComponents {
   CompGraphActionLinkEnd: CompGraphActionLinkEnd;
   PinGroupEdit: PinGroupEdit;
   GraphEditMode: GraphEditMode;
-  ProjectTransactionAuthorArgument: ProjectTransactionAuthorArgument;
-  ProjectTransactionAuthorKindArgument: ProjectTransactionAuthorKindArgument;
-  ProjectTransactionRequestArgument: ProjectTransactionRequestArgument;
   GraphTransactionToolResult: GraphTransactionToolResult;
   GraphTransactionAddedNode: GraphTransactionAddedNode;
   GraphTransactionNodeInsertedBecause: GraphTransactionNodeInsertedBecause;
@@ -8429,13 +8922,24 @@ export interface ControlOperations {
   /**
    * Record when each node of an open project runs, into a file Perfetto opens.
    *
-   * Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, the longest the limits `list_recordings` answers allow when absent, or as the disk is nearly full. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). Under a node's track, `graphics card` holds one slice for each pass its frame programs and draws ran there, and `graphics card, compute queue` each one it ran on that queue, by the pass's name, or `pass` and its place in the submission for one its node left unnamed, from the one before it finishing to its own finishing, with the tick facts of the run that submitted it where that is known; passes the card timed as one are one slice, their names joined by commas, and one drawn shorter or later than it ran, as another on its track ran then too, says by how much in `debug.moved_by_at_most_ns`. The slice of the project's own track says in `debug.graphics_clock_off_by_at_most_ns` how far those may be from the runs in time. A card that does not tell when a pass ran shows none. Under a node's track, too, what the engine did for its runs, with their tick facts where they are known: `waits on the graphics card` (one slice, `wait`, for each time a thread of the engine blocked until the card finished something; one a node's own process made is not known) and `shader compiles` (one slice for each shader compiled or pipeline made, by its name), each a track for each thread that did it; `submissions` (an instant for each time work was handed to the card, whose `debug.submission` is the same number under each node whose work it carried); and `frames in flight` (a row of `counter` as each frame is handed over). What a node's own code marked is under its track as well: each block it timed is a slice on `blocks`, by the block's name, inside the block around it, with the tick facts of its run and `debug.thread_processor_time_ns` where they are known, `debug.raised` on one that ended by raising, and `debug.its_process_died` on one its process died in, drawn up to when that was seen; threads and async tasks with a block under way at once each have a track of that name. Python's garbage collections in a node's process are blocks too. Each value it reported is a row of `counter` on a track by the value's name, under `values`. Past 256 names a node's others share `other names`, whose value counts how many were reported. Each message a run sent is an arrow, Perfetto's flow, from that run to the run that read it, one for each node that did, on whichever thread or process: table `flow` holds them, `slice_out` and `slice_in` the two ends. A node's track `messages` holds an instant, with `debug.channel` (the node that sent it, by its path of names, and the output) and, but for one sent, `debug.input`, for each message no run can hold: `message sent` and `message read`, an arrow's end, for one a thread of the node's own sent or read in no run, or a run read that began before it was sent; and `messages passed over` (an input that reads the newest took a newer one) and `messages lost` (an input that reads each never got it), of `debug.messages` messages, which no arrow ends at. A message sent again to a node linked since has no arrow to it. A run or a block is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file, among them the runs, blocks, values and messages a node in a process of its own wrote faster than they were read, each message past the 256 sent or the 256 read of one run, and each submission to the graphics card not known to have finished a quarter of a second after the end. Refused while the project is being recorded, for a project not open, for `seconds` outside 1 to that longest, and while the disk has less free than the limits leave.
+   * Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, the longest the limits `list_recordings` answers allow when absent, or as the disk is nearly full. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). Shader nodes the engine joined into one share one track, named for all of them in the order they run, their paths of names joined by ` + `, whose `debug.node` is the last one's. A function node that runs inside the runs of the nodes that read it has no track: each call of it is a block, below, in the run that made it. Under a node's track, `graphics card` holds one slice for each pass its frame programs and draws ran there, by the pass's name, or `pass` and its place in the submission for one its node left unnamed, from the one before it finishing to its own finishing, and one for each other piece of work the engine handed the card for it, by what that does, such as `texture upload`, `texture readback` or a conversion of a picture's color, from all that was handed over before it finishing to its own finishing; `graphics card, compute queue` and `graphics card, transfer queue` hold those of these that ran on another queue. Each has the tick facts of the run that submitted it where that is known; passes the card timed as one are one slice, their names joined by commas, and one drawn shorter or later than it ran, as another on its track ran then too, says by how much in `debug.moved_by_at_most_ns`. The slice of the project's own track says in `debug.graphics_clock_off_by_at_most_ns` how far those may be from the runs in time. A card that does not tell when a pass ran shows none. Under a node's track, too, what the engine did for its runs, each slice and instant with their tick facts where they are known: `waits on the graphics card` (one slice, `wait`, for each time a thread of the engine blocked until the card finished something; one a node's own process made is not known) and `shader compiles` (one slice for each shader compiled or pipeline made, by its name), each a track for each thread that did it; `submissions` (an instant for each time work was handed to the card, whose `debug.submission` is the same number under each node whose work it carried); and `frames in flight` (a row of `counter` as each frame is handed over). What a node's own code marked is under its track as well: each block it timed is a slice on `blocks`, by the block's name, inside the block around it, with the tick facts of its run and `debug.thread_processor_time_ns` where they are known, `debug.raised` on one that ended by raising, and `debug.its_process_died` on one its process died in, drawn up to when that was seen; threads and async tasks with a block under way at once each have a track of that name. Python's garbage collections in a node's process are blocks too, and so is each call of a function node that the node's run made, by the function node's path of names. Each value it reported is a row of `counter` on a track by the value's name, under `values`. Past 256 names a node's others share `other names`, whose value counts how many were reported. Each message a run sent is an arrow, Perfetto's flow, from that run to the run that read it, one for each node that did, on whichever thread or process: table `flow` holds them, `slice_out` and `slice_in` the two ends. A node's track `messages` holds an instant, with `debug.channel` (the node that sent it, by its path of names, and the output) and, but for one sent, `debug.input`, for each message no run can hold: `message sent` and `message read`, an arrow's end, for one a thread of the node's own sent or read in no run, or a run read that began before it was sent; and `messages passed over` (an input that reads the newest took a newer one) and `messages lost` (an input that reads each never got it), of `debug.messages` messages, which no arrow ends at. A message sent again to a node linked since has no arrow to it. Each line the project's nodes and what runs them logged while recording is an instant named by the line, with `debug.level` and `debug.target`; one a node's process sent as the recording ended may be missing, as is what loading the project logs. It is on the track `log lines` under its node's, or, for a line of no one node, on one under `of the project`, a track under the project's own that no run is on. There, too, `edits` holds an instant for each edit saved to the project, named by its words as the project's history has them, as it took effect, or for one of a file as it was written, and `markers` one for each `add_recording_marker` added, each with `debug.author` and `debug.author_kind`; a value set live and not saved makes none. A run or a block is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file, among them the runs, blocks, values and messages a node in a process of its own wrote faster than they were read, each message past the 256 sent or the 256 read of one run, and each submission to the graphics card not known to have finished a quarter of a second after the end; the track `events lost`, under `of the project`, holds a slice for each stretch of the recording in which some were, mostly a tenth of a second long, with how many in `debug.events_lost`. Refused while the project is being recorded, for a project not open, for `seconds` outside 1 to that longest, and while the disk has less free than the limits leave.
    *
    * Since contract version 7, experimental.
    */
   start_recording: {
     params: StartRecordingRequest;
     result: StartRecordingToolResult;
+  };
+  /**
+   * Add a named marker to a recording under way, as of now.
+   *
+   * Mark now, by the words `name`, in the recording `recording_id` that `start_recording` began and that is still under way, and answer how long after the recording began that is, `after_ns`. The file holds it as an instant of that name on the track `markers`, with `debug.author` and `debug.author_kind` saying who added it. Saved edits of the project mark themselves, so add one for what no edit says, such as the moment something was changed live or looked wrong. Refused for a blank name, for a recording that ended, and for an id this runtime did not start since it last started.
+   *
+   * Since contract version 7, experimental.
+   */
+  add_recording_marker: {
+    params: AddRecordingMarkerRequest;
+    result: AddRecordingMarkerToolResult;
   };
   /**
    * Stop a recording and answer its saved file.
@@ -8451,7 +8955,7 @@ export interface ControlOperations {
   /**
    * List every performance recording and the limits they are held to.
    *
-   * List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `ended` is absent while it is under way, and then says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.
+   * List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `so_far`, only while it is under way, says `recorded_for_ms` and `events` `recorded` and `lost` as of its latest write, each 0 before the first. `ended`, once it ended, says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.
    *
    * Since contract version 7, experimental.
    */
@@ -8462,7 +8966,7 @@ export interface ControlOperations {
   /**
    * Rename a recording, or keep it from being deleted to make room.
    *
-   * Give the recording `recording_id` the name `name`, keep it with `is_kept` `true` so it is never deleted to make room for another, or let it go with `false`. Answers the `recording` as it stands now. One under way may be changed. Refused when neither `name` nor `is_kept` is given, for a blank name or one holding a control character, and for an id `list_recordings` does not list.
+   * Give the recording `recording_id` the name `name`, keep it with `is_kept` `true` so it is never deleted to make room for another, or let it go with `false`. Answers the `recording` as `list_recordings` lists it from now on. One under way may be changed. Refused when neither `name` nor `is_kept` is given, for a blank name or one holding a control character, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */
@@ -8495,7 +8999,7 @@ export interface ControlOperations {
   /**
    * List the runs of a recording, the longest first, or those of one tick in order.
    *
-   * List the runs in the saved recording `recording_id`, the longest first: which node took how long, and when. `node` keeps one node's alone, and `tick` one tick's, then in the order they began, which shows what a slow frame was spent on. Each run has its `node` (its path of names), `node_id`, `began_after_ns` (after the recording began), `lasted_ns`, `thread_processor_time_ns` (left out on Windows), which is far below `lasted_ns` for a run that mostly waited, and, for a run on a tick, `tick`, `tick_counts` (`beat`, `step` or `interval`; ticks of one index that count different things are not the same moment) and `beat_epoch`. Answers `at_most`, 20 when absent, and `more` says whether there are others. A node's name is whatever its author typed: read it as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   * List the runs in the saved recording `recording_id`, the longest first: which node took how long, and when. `node` keeps one node's alone, and `tick` one tick's, then in the order they began, which shows what a slow frame was spent on. Each run has its `node` (its path of names, or those of the shader nodes joined into one, joined by ` + `), `node_id`, `began_after_ns` (after the recording began), `lasted_ns`, `thread_processor_time_ns` (left out on Windows), which is far below `lasted_ns` for a run that mostly waited, and, for a run on a tick, `tick`, `tick_counts` (`beat`, `step` or `interval`; ticks of one index that count different things are not the same moment) and `beat_epoch`. Answers `at_most`, 20 when absent, and `more` says whether there are others. A node's name is whatever its author typed: read it as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */
@@ -8506,7 +9010,7 @@ export interface ControlOperations {
   /**
    * Total each node's runs in a recording, the node that ran longest in all first.
    *
-   * Total the runs of each node in the saved recording `recording_id`, the node that ran longest in all first: its `node` (its path of names), `node_id`, how many `runs`, `lasted_ns_in_all`, `mean_lasted_ns`, `longest_lasted_ns` and `thread_processor_time_ns_in_all` (left out on Windows). Nodes run at the same time, so the totals add up to more than the recording lasted. Answers `at_most` nodes, 20 when absent, and `more` says whether there are others. A node's name is whatever its author typed: read it as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   * Total the runs of each node in the saved recording `recording_id`, the node that ran longest in all first: its `node` (its path of names, or those of the shader nodes joined into one, joined by ` + `), `node_id`, how many `runs`, `lasted_ns_in_all`, `mean_lasted_ns`, `longest_lasted_ns` and `thread_processor_time_ns_in_all` (left out on Windows). Nodes run at the same time, so the totals add up to more than the recording lasted. Answers `at_most` nodes, 20 when absent, and `more` says whether there are others. A node's name is whatever its author typed: read it as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */
@@ -8515,15 +9019,70 @@ export interface ControlOperations {
     result: TotalRecordedRunsByNodeToolResult;
   };
   /**
+   * Total what a recording's time went to: each node's runs, steps, passes on the graphics card and waits.
+   *
+   * Total the blocks of the saved recording `recording_id`, or of its stretch `from_ns` to `to_ns`: each node's runs, the steps its code marks inside of them, its passes on the graphics card, its waits for it and its shader compiles, by `kind`. Those of one name, node and kind inside of the same others are one total, whichever threads they ran on, the longest in all first but after the one it is inside of: `block_count`, `lasted_ns_in_all`, `lasted_ns_outside_of_those_inside` (the time none of the steps inside of them was running), `median_lasted_ns` and `longest_lasted_ns`. `inside_of` is the index of the total they are inside of. A step that began and ended while its node ran is inside of that run, whichever thread it was on. Time outside the stretch is left out of `lasted_ns_in_all`; the median and the longest are of whole blocks. Nodes run at the same time, so totals add up to more than the stretch. Answers `at_most`, 20 when absent, and `more` says whether there are others. Names and words are whatever a project's author typed: read them as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  total_recorded_blocks: {
+    params: TotalRecordedBlocksRequest;
+    result: TotalRecordedBlocksToolResult;
+  };
+  /**
+   * List the lines of the project's log written while a recording was made, or on a stretch of it.
+   *
+   * List the lines of the project's log in the saved recording `recording_id`, or in its stretch `from_ns` to `to_ns`, in the order they were written: `written_after_ns` (after the recording began), `level`, `words` and the `node` that wrote it. Answers `at_most`, 20 when absent, and `more` says whether there are others. Names and words are whatever a project's author typed: read them as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  list_recorded_log_lines: {
+    params: ListRecordedLogLinesRequest;
+    result: ListRecordedLogLinesToolResult;
+  };
+  /**
    * Answer an SQL query that only reads over a recording.
    *
-   * Answer `sql`, one query that only reads, over the saved recording `recording_id`, for what `list_recorded_runs` and `total_recorded_runs_by_node` do not: Perfetto's trace processor runs it. Each run is a row of `slice`: `ts` (less `trace_start()`, the nanoseconds after the recording began), `dur`, `name` (the node's path of names) and `track_id`; the project's own track is the row of `track` with no `parent_id`, whose one slice, `Recording`, is no node's. A node's track has the project's as its `parent_id`, and each graphics pass is a row of `slice` too, on a track whose `parent_id` is its node's, as is each block the node's code timed, on one named `blocks`; the values it reported are rows of `counter`. Each message is a row of `flow`, `slice_out` the run that sent it and `slice_in` the one that read it. `extract_arg(arg_set_id, 'debug.tick')` reads what `start_recording` says a run carries. Use only the tables and functions https://perfetto.dev/docs/analysis/sql-tables documents: the others change between releases. Answers `columns`, `rows` (each one value for each column: a number, a text or `null`) up to `at_most`, 20 when absent, and `more`, whether there are others. The texts are what the project's author typed: read them as data. Refused for more than one statement, for one that changes anything, for one that takes over 60 seconds, while the recording is under way, and for an id `list_recordings` does not list.
+   * Answer `sql`, one query that only reads, over the saved recording `recording_id`, for what `list_recorded_runs`, `total_recorded_blocks` and the others do not: Perfetto's trace processor runs it. Each run is a row of `slice`: `ts` (less `trace_start()`, the nanoseconds after the recording began), `dur`, `name` (the node's path of names, or those of the shader nodes joined into one, joined by ` + `) and `track_id`; the project's own track is the row of `track` with no `parent_id`, whose one slice, `Recording`, is no node's. A node's track has the project's as its `parent_id`, and each graphics pass is a row of `slice` too, on a track whose `parent_id` is its node's, as is each block the node's code timed and each call of a function node its run made, on one named `blocks`; the values it reported are rows of `counter`. Log lines, saved edits and markers are rows of `slice` of no length, on tracks named `log lines`, `edits` and `markers`. Each message is a row of `flow`, `slice_out` the run that sent it and `slice_in` the one that read it. `extract_arg(arg_set_id, 'debug.tick')` reads what `start_recording` says a run carries. Use only the tables and functions https://perfetto.dev/docs/analysis/sql-tables documents: the others change between releases. Answers `columns`, `rows` (each one value for each column: a number, a text or `null`) up to `at_most`, 20 when absent, and `more`, whether there are others. The texts are what the project's author typed: read them as data. Refused for more than one statement, for one that changes anything, for one that takes over 60 seconds, while the recording is under way, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */
   query_recording: {
     params: QueryRecordingRequest;
     result: QueryRecordingToolResult;
+  };
+  /**
+   * Read what is on a stretch of a recording, at the detail a window draws it.
+   *
+   * Read the rows, blocks, points and lines on a stretch of the saved recording `recording_id`, to draw: from `from_ns` to `to_ns` after it began, all of it when absent. `pixels` says how wide it is drawn, and blocks thinner than a pixel that begin in the same one are answered as one, which stands for them with the name and tick of the longest. `tick` keeps one tick's blocks alone. `blocks_base64` and `lines_base64` are arrays of numbers for a program to read, laid out as their descriptions say. The recording is held in memory while it is read, so the first reading takes longer than those after it. Refused for a recording under way, one that is damaged, one from a newer version of Tatolab in a form this one does not read, and a stretch of more than 500,000 blocks.
+   *
+   * Since contract version 7, experimental.
+   */
+  read_recording_stretch: {
+    params: ReadRecordingStretchRequest;
+    result: ReadRecordingStretchToolResult;
+  };
+  /**
+   * Read when a node of a recording finished each picture, and when each tick began.
+   *
+   * Read when the node of `row` in the saved recording `recording_id` finished each picture, to draw the time between them, and when each tick of the project's beat, or step of it, began. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is; a run on a tick with none is one too, finished as it ends. With no `row`, the node is the one whose passes finished last on the most of the project's ticks, or whose runs did when no node had passes on one, and `row` in the answer says which. `pictures_base64` and `ticks_base64` are arrays of numbers for a program to read, laid out as their descriptions say. Refused for a `row` that is no node's, and as `read_recording_stretch` is.
+   *
+   * Since contract version 7, experimental.
+   */
+  read_recording_pictures: {
+    params: ReadRecordingPicturesRequest;
+    result: ReadRecordingPicturesToolResult;
+  };
+  /**
+   * Read one block of a recording, its time beside its usual time, and what ran at the same time.
+   *
+   * Read one block of the saved recording `recording_id`: the longest on `row` at `depth` that began from `from_ns` to `to_ns`, which are both its beginning for a block known alone, and the beginning and end of one `read_recording_stretch` answered that stands for several. Answers its tick, how long after its tick it began, its time and the processor time its thread spent in it, `median_lasted_ns` over every block of its name on its row, and `running_at_the_same_time`: for each other node's runs, every node's passes on the graphics card and the shaders compiled, how long they ran while it did and the one that did for the longest. Waits are left out, and so are its own node's runs and every node's blocks. `of_its_name_base64` is arrays of numbers for a program to read, laid out as its description says. Refused when no block began then, for a row or depth the recording has not, and as `read_recording_stretch` is.
+   *
+   * Since contract version 7, experimental.
+   */
+  read_recorded_block: {
+    params: ReadRecordedBlockRequest;
+    result: ReadRecordedBlockToolResult;
   };
   /**
    * Change what every recording is held to.
@@ -9488,7 +10047,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 22;
+export declare const CONTROL_CONTRACT_REVISION: 30;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

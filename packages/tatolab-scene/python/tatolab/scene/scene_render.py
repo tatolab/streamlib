@@ -19,9 +19,8 @@ and surfaces bounce their light onto each other as `scene_render_bounce` gathers
 A rect or disk light lights from its whole face, through the table `scene_render_area_lights`
 holds. The stage camera's picture is anti-aliased between its color pass and its tone map, as `scene_render_finish` draws it.
 
-Each call reports the time the node spends on it as the timing `whole frame`, and on each part of
-a frame it draws under the names in `SCENE_RENDER_TIMED_PARTS`, which the graph shows in the
-node's metrics averaged over the last second.
+Each call times itself as the block `whole frame`, and its parts inside it; the graph shows them and the
+GPU's time on its passes under the names in `SCENE_RENDER_TIMED_PARTS`.
 """
 
 from __future__ import annotations
@@ -51,6 +50,7 @@ from tatolab.sdk import (
     Vector3,
     log,
     node,
+    performance,
 )
 from tatolab.sdk.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 
@@ -131,7 +131,8 @@ from .scene_render_materialx import MaterialXMaterials
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from .scene_render_shadows import SHADOW_ATLAS_FORMAT, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
-from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, time_the_frame_is_for, timed
+from .scene_render_what_a_frame_draws import report_what_the_frame_drew
+from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, time_the_frame_is_for
 from .scene_render_shaders import (
     SCENE_RENDER_COLOR_FRAGMENT_SLANG,
     SCENE_RENDER_PICK_FRAGMENT_SLANG,
@@ -822,7 +823,7 @@ def SceneRender(
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         began = time.perf_counter()
-        with timed(ctx, "whole frame"):
+        with performance.timed_block("whole frame"):
             try:
                 published = draw_one_frame(ctx)
             except BaseException as failure:
@@ -867,7 +868,7 @@ def SceneRender(
             opened is None or newest != opened.state or uploaded.must_be_uploaded_again or scene_shadows.must_be_taken_up_again
         ):
             try:
-                with timed(ctx, "take_up"):
+                with performance.timed_block("take_up"):
                     take_up(ctx, newest)
             except (ValueError, LookupError, RuntimeError) as failure:
                 # A RuntimeError is the GPU refusing a texture the drawing needs.
@@ -896,9 +897,9 @@ def SceneRender(
         wanted |= {LightWrap.PART} if light_wrap.get() > 0 else set()
         if not anti_aliasing.get():
             finish.turned_off_anti_aliasing()
-        with timed(ctx, "cards"):
+        with performance.timed_block("cards"):
             take_up_the_cards(ctx)
-        with timed(ctx, "view and index buffer"):
+        with performance.timed_block("view and index buffer"):
             # The copies cast their shadows where they are now.
             scene_shadows.copies_stale |= instanced_copies.take_up(gpu, drawing_textures, opened.state.added, card_images.copies_drawn)
             labels.take_up(drawing_textures, opened.state.added, card_images.copies_drawn)
@@ -935,7 +936,7 @@ def SceneRender(
         # part whose textures the engine cannot hold is drawn without, and a frame whose program's
         # declaration is refused draws nothing, each warned about once.
         drawn_without: "set[str]" = set()
-        with timed(ctx, "frame passes"):
+        with performance.timed_block("frame passes"):
             while True:
                 plan, drawn_with = lay_out_the_frame(gpu, frame_kernels, frame_parts, wanted - drawn_without, frame_inputs)
                 opened_at = time.perf_counter()
@@ -975,13 +976,11 @@ def SceneRender(
         frame_parts.drawn(drawn_with, extent)
         uploaded.drawn()
         report_the_passes(ctx, passes_drawn)
+        report_what_the_frame_drew(plan, len(drawing_textures.lights), [uploaded.ranges_in_view("indices"), materialx.in_the_picture.ranges_in_view])
         frames_recorded.drawn(passes_drawn, passes_began)
-        render.write(
-            TextureToWrite.of_texture(frame_program.exported(render_ring), SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx)
-        )
+        render.write(TextureToWrite.of_texture(frame_program.exported(render_ring), SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx))
         scene_linear.write(
-            TextureToWrite.of_texture(frame_program.exported(scene_linear_ring), SCENE_LINEAR_COLOR),
-            timestamp_ns=time_the_frame_is_for(ctx),
+            TextureToWrite.of_texture(frame_program.exported(scene_linear_ring), SCENE_LINEAR_COLOR), timestamp_ns=time_the_frame_is_for(ctx)
         )
         video_mask.write(
             TextureToWrite.of_texture(frame_program.exported(video_mask_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx)
@@ -990,7 +989,7 @@ def SceneRender(
         motion.write(TextureToWrite.of_texture(frame_program.exported(scene_motion.ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
         if seen_from is None:
             return True
-        with timed(ctx, "editor view"):
+        with performance.timed_block("editor view"):
             contents = draw_the_editor_view(ctx, seen_from)
         if contents is not None:
             report(ctx, contents)

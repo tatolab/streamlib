@@ -4,23 +4,32 @@
 //! The operations that record what an open project's nodes did and when, and those on the
 //! recordings saved.
 
-use streamlib::sdk::runtime::SavedPerformanceRecordings;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as STANDARD_BASE64;
+use streamlib::sdk::runtime::{
+    BlockOfARecordingAskedFor, PicturesOfARecording, SavedPerformanceRecordings, StretchAskedFor,
+    StretchOfARecording,
+};
 use streamlib_control_contract::{
-    ChangeRecordingLimitsRequest, ChangeRecordingRequest, DeleteRecordingRequest,
-    ExportRecordingRequest, ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
+    AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
+    DeleteRecordingRequest, ExportRecordingRequest, ListRecordedLogLinesRequest,
+    ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
+    ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
     StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
-    SubscribeRecordingChangesResult, TotalRecordedRunsByNodeRequest,
+    SubscribeRecordingChangesResult, TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
-    ExportRecordingToolResult, ListRecordedRunsToolResult, ListRecordingsToolResult,
-    QueryRecordingToolResult, RecordingLimits, StartRecordingToolResult, StopRecordingToolResult,
-    TotalRecordedRunsByNodeToolResult,
+    AddRecordingMarkerToolResult, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
+    DeleteRecordingToolResult, ExportRecordingToolResult, ListRecordedLogLinesToolResult,
+    ListRecordedRunsToolResult, ListRecordingsToolResult, QueryRecordingToolResult,
+    ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
+    RecordingLimits, StartRecordingToolResult, StopRecordingToolResult,
+    TotalRecordedBlocksToolResult, TotalRecordedRunsByNodeToolResult,
 };
 
 use crate::control_operation_dispatcher::{
     ControlOperationDispatcher, ControlOperationRefusal, ControlRequestOrigin,
-    the_subscriptions_of_the_connection_a_subscription_arrived_on,
+    the_author_of_a_change, the_subscriptions_of_the_connection_a_subscription_arrived_on,
 };
 
 impl ControlOperationDispatcher {
@@ -33,6 +42,26 @@ impl ControlOperationDispatcher {
     ) -> Result<StartRecordingToolResult, ControlOperationRefusal> {
         self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
             operations_on_the_loaded_projects.start_recording(&project_id, seconds)
+        })
+        .await
+    }
+
+    pub(crate) async fn add_recording_marker(
+        &self,
+        AddRecordingMarkerRequest {
+            recording_id,
+            name,
+            author,
+        }: AddRecordingMarkerRequest,
+        request_origin: &ControlRequestOrigin,
+    ) -> Result<AddRecordingMarkerToolResult, ControlOperationRefusal> {
+        let author = the_author_of_a_change(author, request_origin);
+        self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
+            operations_on_the_loaded_projects.add_a_marker_to_the_recording(
+                &recording_id,
+                &name,
+                &author,
+            )
         })
         .await
     }
@@ -112,6 +141,36 @@ impl ControlOperationDispatcher {
         .await
     }
 
+    pub(crate) async fn total_recorded_blocks(
+        &self,
+        TotalRecordedBlocksRequest {
+            recording_id,
+            from_ns,
+            to_ns,
+            at_most,
+        }: TotalRecordedBlocksRequest,
+    ) -> Result<TotalRecordedBlocksToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| {
+            saved.totals_of_blocks(&recording_id, from_ns, to_ns, at_most)
+        })
+        .await
+    }
+
+    pub(crate) async fn list_recorded_log_lines(
+        &self,
+        ListRecordedLogLinesRequest {
+            recording_id,
+            from_ns,
+            to_ns,
+            at_most,
+        }: ListRecordedLogLinesRequest,
+    ) -> Result<ListRecordedLogLinesToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| {
+            saved.log_lines_recorded(&recording_id, from_ns, to_ns, at_most)
+        })
+        .await
+    }
+
     pub(crate) async fn query_recording(
         &self,
         QueryRecordingRequest {
@@ -122,6 +181,111 @@ impl ControlOperationDispatcher {
     ) -> Result<QueryRecordingToolResult, ControlOperationRefusal> {
         self.on_the_saved_recordings(move |saved| saved.query(&recording_id, &sql, at_most))
             .await
+    }
+
+    pub(crate) async fn read_recording_stretch(
+        &self,
+        ReadRecordingStretchRequest {
+            recording_id,
+            from_ns,
+            to_ns,
+            tick,
+            pixels,
+        }: ReadRecordingStretchRequest,
+    ) -> Result<ReadRecordingStretchToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| {
+            let StretchOfARecording {
+                recording_lasted_ns,
+                from_ns,
+                to_ns,
+                rows,
+                names,
+                block_count,
+                blocks,
+                line_count,
+                lines,
+            } = saved.stretch_of(
+                &recording_id,
+                StretchAskedFor {
+                    from_ns,
+                    to_ns,
+                    tick,
+                    pixels,
+                },
+            )?;
+            Ok(ReadRecordingStretchToolResult {
+                recording_lasted_ns,
+                from_ns,
+                to_ns,
+                rows,
+                names,
+                block_count,
+                blocks_base64: STANDARD_BASE64.encode(blocks),
+                line_count,
+                lines_base64: STANDARD_BASE64.encode(lines),
+            })
+        })
+        .await
+    }
+
+    pub(crate) async fn read_recorded_block(
+        &self,
+        ReadRecordedBlockRequest {
+            recording_id,
+            row,
+            depth,
+            from_ns,
+            to_ns,
+        }: ReadRecordedBlockRequest,
+    ) -> Result<ReadRecordedBlockToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| {
+            let read = saved.block_of(
+                &recording_id,
+                BlockOfARecordingAskedFor {
+                    row,
+                    depth,
+                    began_after_ns: from_ns..=to_ns,
+                },
+            )?;
+            Ok(ReadRecordedBlockToolResult {
+                name: read.name,
+                began_after_ns: read.began_after_ns,
+                lasted_ns: read.lasted_ns,
+                tick: read.tick,
+                tick_counts: read.tick_counts,
+                beat_epoch: read.beat_epoch,
+                began_after_its_tick_ns: read.began_after_its_tick_ns,
+                processor_time_ns: read.processor_time_ns,
+                median_lasted_ns: read.median_lasted_ns,
+                of_its_name_count: read.of_its_name_count,
+                of_its_name_base64: STANDARD_BASE64.encode(read.of_its_name),
+                running_at_the_same_time: read.running_at_the_same_time,
+            })
+        })
+        .await
+    }
+
+    pub(crate) async fn read_recording_pictures(
+        &self,
+        ReadRecordingPicturesRequest { recording_id, row }: ReadRecordingPicturesRequest,
+    ) -> Result<ReadRecordingPicturesToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| {
+            let PicturesOfARecording {
+                row,
+                picture_count,
+                pictures,
+                tick_count,
+                ticks,
+            } = saved.pictures_of(&recording_id, row)?;
+            Ok(ReadRecordingPicturesToolResult {
+                row,
+                picture_count,
+                pictures_base64: STANDARD_BASE64.encode(pictures),
+                tick_count,
+                ticks_base64: STANDARD_BASE64.encode(ticks),
+            })
+        })
+        .await
     }
 
     pub(crate) async fn change_recording_limits(

@@ -21,6 +21,8 @@ use crate::core::logging::project_log_route::ProjectLogRouteEntry;
 #[derive(Debug, Clone)]
 pub(crate) struct LogRecord {
     pub host_ts: u64,
+    /// When the record was made, on the machine's monotonic clock.
+    pub emitted_at_monotonic_ns: u64,
     pub level: LogLevel,
     pub target: String,
     pub message: String,

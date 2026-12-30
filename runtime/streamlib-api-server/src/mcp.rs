@@ -114,6 +114,7 @@ impl LocalApiMcpServerHandler {
         local_api_stopping_token: CancellationToken,
     ) -> Self {
         let runtime_locking_python_requirements = Arc::clone(&operations_on_the_loaded_projects);
+        let runtime_recording_the_projects = Arc::clone(&operations_on_the_loaded_projects);
         let runtime_carrying_the_core_nodes_project =
             Arc::clone(&operations_on_the_loaded_projects);
         let project_repositories_open_in_this_runtime = Arc::new(
@@ -126,6 +127,14 @@ impl LocalApiMcpServerHandler {
             .reading_the_core_project_the_runtime_carries_at(Arc::new(move || {
                 runtime_carrying_the_core_nodes_project
                     .the_core_nodes_project_directory_this_runtime_carries()
+            }))
+            .telling_of_each_edit_applied(Arc::new(move |edit| {
+                runtime_recording_the_projects.record_an_edit_of_the_project_in(
+                    edit.project_directory,
+                    &edit.transaction.summary(),
+                    &edit.transaction.author,
+                    edit.took_effect_at,
+                );
             }))
             .keeping_the_core_projects_history_in(
                 operations_on_the_loaded_projects.the_core_project_history_directory(),

@@ -1,0 +1,314 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the time of a saved recording went to: each node's runs, its steps inside of them, its passes
+//! on the graphics card, its waits and shader compiles, each kind of block together.
+
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
+
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    KindOfARecordedRow, TotalOfRecordedBlocks, TotalRecordedBlocksToolResult,
+};
+
+use super::SavedPerformanceRecordings;
+use super::one_block_of_a_saved_recording::median_of;
+use super::questions_of_a_saved_recording::how_many_rows_to_answer;
+use super::recording_read_into_memory::{BlockInMemory, RecordingInMemory};
+use super::stretch_of_a_saved_recording::PartOfARecording;
+use crate::core::Result;
+
+impl SavedPerformanceRecordings {
+    /// The blocks that ran on the part `from_ns` to `to_ns` of the recording `recording_id`, all of
+    /// it for `None`, those of one name inside of the same others together: the `at_most` that
+    /// took the longest in all, each after those it is inside of.
+    pub fn totals_of_blocks(
+        &self,
+        recording_id: &str,
+        from_ns: Option<u64>,
+        to_ns: Option<u64>,
+        at_most: Option<u32>,
+    ) -> Result<TotalRecordedBlocksToolResult> {
+        let at_most = how_many_rows_to_answer(at_most)?;
+        let recording = self.recording_in_memory(recording_id)?;
+        let part = PartOfARecording::of(&recording, from_ns, to_ns)?;
+        Ok(totals_in(&recording, part, at_most))
+    }
+}
+
+/// How long after a run a step of it may end: a recording rounds the times of short blocks up.
+const A_STEP_ENDS_WITH_ITS_RUN_WITHIN_NS: u64 = 1_000;
+
+/// The blocks of one name, node and kind, inside of the same others.
+struct BlocksTogether {
+    /// The first row any of them is on.
+    row: u32,
+    name: u32,
+    inside_of: Option<u32>,
+    /// How long each took, whole.
+    times: Vec<u64>,
+    lasted_ns_in_the_part: u64,
+    /// When each of those inside of them was on the part, from when to when.
+    those_inside: Vec<(u64, u64)>,
+}
+
+impl BlocksTogether {
+    /// How long some block inside of them was running, once where several were.
+    fn time_of_those_inside(&mut self) -> u64 {
+        self.those_inside.sort_unstable();
+        let mut counted_to = 0;
+        let mut time = 0;
+        for (from_ns, to_ns) in &self.those_inside {
+            time += to_ns.saturating_sub(counted_to.max(*from_ns));
+            counted_to = counted_to.max(*to_ns);
+        }
+        time
+    }
+}
+
+/// The blocks of one depth of a row around the part, in the order they began, and among which each
+/// is, absent for one that only touches the part.
+struct BlocksOfOneDepth<'a> {
+    blocks: &'a [BlockInMemory],
+    among: Vec<Option<u32>>,
+}
+
+/// The innermost block of a recording another began and ended in.
+enum WhatIsAroundABlock {
+    Nothing,
+    Blocks {
+        its: u32,
+        that_ended_after_ns: u64,
+    },
+    /// One that only touches the part, as the block itself then does.
+    OneLeftOut,
+}
+
+/// Finds the innermost block each of some blocks began in, asked in the order they began.
+struct FindsWhatIsAround<'a> {
+    /// The outermost first, each with how many of its blocks began no later than the last asked of.
+    depths: Vec<(&'a BlocksOfOneDepth<'a>, usize)>,
+}
+
+impl FindsWhatIsAround<'_> {
+    fn around(&mut self, block: &BlockInMemory) -> WhatIsAroundABlock {
+        for (depth, began_no_later) in self.depths.iter_mut().rev() {
+            *began_no_later += depth.blocks[*began_no_later..]
+                .iter()
+                .take_while(|other| other.began_after_ns <= block.began_after_ns)
+                .count();
+            let Some(place) = began_no_later.checked_sub(1) else {
+                continue;
+            };
+            let that_ended_after_ns = depth.blocks[place].ended_after_ns();
+            if block.began_after_ns > that_ended_after_ns
+                || block.ended_after_ns() > that_ended_after_ns + A_STEP_ENDS_WITH_ITS_RUN_WITHIN_NS
+                || (block.lasted_ns > 0 && block.began_after_ns == that_ended_after_ns)
+            {
+                continue;
+            }
+            return match depth.among[place] {
+                Some(its) => WhatIsAroundABlock::Blocks {
+                    its,
+                    that_ended_after_ns,
+                },
+                None => WhatIsAroundABlock::OneLeftOut,
+            };
+        }
+        WhatIsAroundABlock::Nothing
+    }
+}
+
+/// What makes blocks one total.
+#[derive(PartialEq, Eq, Hash)]
+struct WhatBlocksShare {
+    /// The row of their node, or their own when they are of none.
+    row: u32,
+    kind: KindOfARecordedRow,
+    inside_of: Option<u32>,
+    name: u32,
+}
+
+/// The blocks of a recording taken together by what they are.
+struct TakenTogether<'a> {
+    recording: &'a RecordingInMemory,
+    part: PartOfARecording,
+    /// For each of the recording's names, the first that reads the same.
+    first_of_each_name: Vec<u32>,
+    together: Vec<BlocksTogether>,
+    of_each: HashMap<WhatBlocksShare, u32>,
+}
+
+impl<'a> TakenTogether<'a> {
+    fn of(recording: &'a RecordingInMemory, part: PartOfARecording) -> Self {
+        let mut first_of_each = HashMap::with_capacity(recording.names.len());
+        let first_of_each_name = (0..)
+            .zip(&recording.names)
+            .map(|(index, name)| *first_of_each.entry(&**name).or_insert(index))
+            .collect();
+        Self {
+            recording,
+            part,
+            first_of_each_name,
+            together: Vec::new(),
+            of_each: HashMap::new(),
+        }
+    }
+
+    /// Take `block`, unless it only touches the part; answers those it is among.
+    fn take(
+        &mut self,
+        row: u32,
+        around_it: WhatIsAroundABlock,
+        block: &BlockInMemory,
+    ) -> Option<u32> {
+        if !self.part.holds_some_of(block) {
+            return None;
+        }
+        let inside_of = match around_it {
+            WhatIsAroundABlock::Nothing => None,
+            WhatIsAroundABlock::Blocks { its, .. } => Some(its),
+            WhatIsAroundABlock::OneLeftOut => return None,
+        };
+        let shared = WhatBlocksShare {
+            row: self.recording.row_of_the_node_of(row).unwrap_or(row),
+            kind: self.recording.rows[row as usize].kind,
+            inside_of,
+            name: self.first_of_each_name[block.name as usize],
+        };
+        let its = *self.of_each.entry(shared).or_insert_with(|| {
+            self.together.push(BlocksTogether {
+                row,
+                name: block.name,
+                inside_of,
+                times: Vec::new(),
+                lasted_ns_in_the_part: 0,
+                those_inside: Vec::new(),
+            });
+            self.together.len() as u32 - 1
+        });
+        let (from_ns, to_ns) = self.part.what_it_holds_of(block);
+        let blocks = &mut self.together[its as usize];
+        blocks.times.push(block.lasted_ns);
+        blocks.lasted_ns_in_the_part += to_ns - from_ns;
+        if let WhatIsAroundABlock::Blocks {
+            its: around,
+            that_ended_after_ns,
+        } = around_it
+        {
+            self.together[around as usize]
+                .those_inside
+                .push((from_ns, to_ns.min(that_ended_after_ns)));
+        }
+        Some(its)
+    }
+
+    /// Take every block of `row`, all of them inside of `runs` or of none; answers the outermost.
+    fn take_a_row(
+        &mut self,
+        row: u32,
+        runs: Option<&BlocksOfOneDepth<'a>>,
+    ) -> Option<BlocksOfOneDepth<'a>> {
+        let recording = self.recording;
+        let mut depths = Vec::<BlocksOfOneDepth<'a>>::new();
+        for blocks in &recording.rows[row as usize].blocks_by_depth {
+            let blocks = self.part.those_around_it(blocks);
+            let mut finds = FindsWhatIsAround {
+                depths: runs
+                    .into_iter()
+                    .chain(&depths)
+                    .map(|depth| (depth, 0))
+                    .collect(),
+            };
+            let among = blocks
+                .iter()
+                .map(|block| self.take(row, finds.around(block), block))
+                .collect();
+            depths.push(BlocksOfOneDepth { blocks, among });
+        }
+        depths.into_iter().next()
+    }
+}
+
+fn totals_in(
+    recording: &RecordingInMemory,
+    part: PartOfARecording,
+    at_most: usize,
+) -> TotalRecordedBlocksToolResult {
+    let mut taken = TakenTogether::of(recording, part);
+    let mut runs_of_each_node = HashMap::new();
+    for (row, held) in (0..).zip(&recording.rows) {
+        match held.kind {
+            KindOfARecordedRow::Node => {
+                if let Some(runs) = taken.take_a_row(row, None) {
+                    runs_of_each_node.insert(row, runs);
+                }
+            }
+            // A node's steps are inside of its runs, on whichever thread they were.
+            KindOfARecordedRow::Blocks => {
+                let runs = recording
+                    .row_of_the_node_of(row)
+                    .and_then(|node| runs_of_each_node.get(&node));
+                taken.take_a_row(row, runs);
+            }
+            KindOfARecordedRow::GraphicsPasses
+            | KindOfARecordedRow::ComputePasses
+            | KindOfARecordedRow::TransferPasses
+            | KindOfARecordedRow::ShaderCompiles
+            | KindOfARecordedRow::Waits => {
+                taken.take_a_row(row, None);
+            }
+            _ => {}
+        }
+    }
+    answered(recording, taken.together, at_most)
+}
+
+/// The `at_most` of `together` that took the longest in all, each after those it is inside of.
+fn answered(
+    recording: &RecordingInMemory,
+    mut together: Vec<BlocksTogether>,
+    at_most: usize,
+) -> TotalRecordedBlocksToolResult {
+    let mut inside_of_each = vec![Vec::new(); together.len()];
+    let mut next = BinaryHeap::new();
+    for (its, blocks) in (0..).zip(&together) {
+        let in_order = (blocks.lasted_ns_in_the_part, Reverse(its));
+        match blocks.inside_of {
+            Some(around) => inside_of_each[around as usize].push(in_order),
+            None => next.push((in_order, None)),
+        }
+    }
+    let mut totals = Vec::new();
+    while totals.len() < at_most
+        && let Some(((lasted_ns_in_all, Reverse(its)), inside_of)) = next.pop()
+    {
+        let place = totals.len() as u32;
+        next.extend(
+            inside_of_each[its as usize]
+                .iter()
+                .map(|in_order| (*in_order, Some(place))),
+        );
+        let blocks = &mut together[its as usize];
+        totals.push(TotalOfRecordedBlocks {
+            name: recording.names[blocks.name as usize].clone(),
+            kind: recording.rows[blocks.row as usize].kind,
+            row: blocks.row,
+            node: recording.name_of_the_node_of(blocks.row),
+            inside_of,
+            block_count: blocks.times.len() as u32,
+            lasted_ns_in_all,
+            lasted_ns_outside_of_those_inside: lasted_ns_in_all
+                .saturating_sub(blocks.time_of_those_inside()),
+            longest_lasted_ns: blocks.times.iter().copied().max().unwrap_or(0),
+            median_lasted_ns: median_of(&mut blocks.times),
+        });
+    }
+    TotalRecordedBlocksToolResult {
+        totals,
+        more: !next.is_empty(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

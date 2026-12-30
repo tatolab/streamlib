@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use crate::core::performance_recording::{
     EngineWork, PerformanceRecorderOfOneProject, RecordedRunGraphicsWorkIsFor,
+    the_recorded_run_of_the_node_this_thread_runs,
 };
 
 /// A node, by its run id, and the tick of the project's beat its run is on;
@@ -89,14 +90,16 @@ pub(crate) fn naming_whose_work_this_thread_submits<Outcome>(
     work()
 }
 
-/// The recorded run this thread submits work for; `None` where it named no
-/// node, or several, or their project is not recorded.
+/// The recorded run this thread submits work for: the one it named, or, where
+/// it named no node, that of the node it runs. `None` where it named several
+/// or runs none, or their project is not recorded.
 pub(crate) fn the_one_recorded_run_this_thread_submits_for() -> Option<RecordedRunGraphicsWorkIsFor>
 {
     WHOSE_WORK_THIS_THREAD_DOES
         .try_with(|named| {
             let named = named.borrow();
             match (named.nodes.as_slice(), named.recorded_runs.as_slice()) {
+                ([], _) => the_recorded_run_of_the_node_this_thread_runs(),
                 ([_], [run]) => Some(run.clone()),
                 _ => None,
             }
@@ -106,10 +109,17 @@ pub(crate) fn the_one_recorded_run_this_thread_submits_for() -> Option<RecordedR
 }
 
 /// Record what `work` answers, done on this thread in the last `elapsed`, for
-/// each recorded run it works for.
+/// each recorded run it works for: those it named, or, where it named no node,
+/// that of the node it runs.
 pub(super) fn record_engine_work_of_this_thread(work: impl Fn() -> EngineWork, elapsed: Duration) {
     let _ = WHOSE_WORK_THIS_THREAD_DOES.try_with(|named| {
-        for run in &named.borrow().recorded_runs {
+        let named = named.borrow();
+        let of_the_node_it_runs = named
+            .nodes
+            .is_empty()
+            .then(the_recorded_run_of_the_node_this_thread_runs)
+            .flatten();
+        for run in named.recorded_runs.iter().chain(&of_the_node_it_runs) {
             run.record_engine_work(work(), elapsed);
         }
     });
@@ -139,12 +149,12 @@ pub(crate) fn recorded_as_a_shader_compile<Outcome>(
     outcome
 }
 
-/// Record the queue submission this thread made as the device's `number`th, and
-/// log it with the nodes whose work it carries as JSON. The numbers of a device's
-/// submissions, on every queue, rise by one, so one missing from a log is a
-/// submission the log lacks.
-pub(crate) fn note_a_queue_submission(number: usize) {
-    record_engine_work_of_this_thread(|| EngineWork::Submission(number as u64), Duration::ZERO);
+/// Record the queue submission this thread made as the device's `number`th,
+/// begun `begun_ago`, and log it with the nodes whose work it carries as JSON.
+/// The numbers of a device's submissions, on every queue, rise by one, so one
+/// missing from a log is a submission the log lacks.
+pub(crate) fn note_a_queue_submission(number: usize, begun_ago: Duration) {
+    record_engine_work_of_this_thread(|| EngineWork::Submission(number as u64), begun_ago);
     if !submissions_are_logged() {
         return;
     }

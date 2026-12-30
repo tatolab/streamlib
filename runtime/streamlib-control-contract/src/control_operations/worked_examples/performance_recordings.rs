@@ -24,6 +24,19 @@ pub(in crate::control_operations) const START_RECORDING: ControlOperationExample
         refusal: None,
     };
 
+pub(in crate::control_operations) const ADD_RECORDING_MARKER: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "recording_id": RECORDING, "name": "Turned the bloom up" }),
+        answer: Some(|| {
+            json!({
+                "recording_id": RECORDING,
+                "name": "Turned the bloom up",
+                "after_ns": 2_140_033_512_u64,
+            })
+        }),
+        refusal: None,
+    };
+
 pub(in crate::control_operations) const STOP_RECORDING: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "recording_id": RECORDING }),
@@ -67,12 +80,27 @@ fn the_recording(name: &str, is_kept: bool) -> Value {
     })
 }
 
+/// A second recording of the same project, as `list_recordings` lists it while it is under way.
+fn the_recording_under_way() -> Value {
+    let mut recording = the_recording("main again", false);
+    recording["recording_id"] = json!("main-r7d2k9x4c1v8b5n3m6q0w2e5");
+    recording["path"] = json!(RECORDING_FILE.replace(RECORDING, "main-r7d2k9x4c1v8b5n3m6q0w2e5"));
+    recording["so_far"] = json!({
+        "recorded_for_ms": 2_310,
+        "events": { "recorded": 278, "lost": 0 },
+    });
+    if let Some(fields) = recording.as_object_mut() {
+        fields.remove("ended");
+    }
+    recording
+}
+
 pub(in crate::control_operations) const LIST_RECORDINGS: ControlOperationExample =
     ControlOperationExample {
         params: || json!({}),
         answer: Some(|| {
             json!({
-                "recordings": [the_recording("main", false)],
+                "recordings": [the_recording_under_way(), the_recording("main", false)],
                 "limits": {
                     "most_bytes_in_all": 10_000_000_000_u64,
                     "longest_seconds": 300,
@@ -144,6 +172,60 @@ pub(in crate::control_operations) const LIST_RECORDED_RUNS: ControlOperationExam
                     "thread_processor_time_ns": 2_310_442,
                 }],
                 "more": true,
+            })
+        }),
+        refusal: None,
+    };
+
+pub(in crate::control_operations) const TOTAL_RECORDED_BLOCKS: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "recording_id": RECORDING, "from_ns": 2_000_000_000_u64, "at_most": 2 }),
+        answer: Some(|| {
+            json!({
+                "totals": [
+                    {
+                        "name": "scene_render",
+                        "kind": "node",
+                        "row": 4,
+                        "node": "scene_render",
+                        "block_count": 180,
+                        "lasted_ns_in_all": 720_198_440,
+                        "lasted_ns_outside_of_those_inside": 97_310_020,
+                        "median_lasted_ns": 3_998_310,
+                        "longest_lasted_ns": 21_480_113,
+                    },
+                    {
+                        "name": "sort splats",
+                        "kind": "blocks",
+                        "row": 5,
+                        "node": "scene_render",
+                        "inside_of": 0,
+                        "block_count": 180,
+                        "lasted_ns_in_all": 622_888_420,
+                        "lasted_ns_outside_of_those_inside": 622_888_420,
+                        "median_lasted_ns": 3_450_070,
+                        "longest_lasted_ns": 20_015_602,
+                    },
+                ],
+                "more": true,
+            })
+        }),
+        refusal: None,
+    };
+
+pub(in crate::control_operations) const LIST_RECORDED_LOG_LINES: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "recording_id": RECORDING }),
+        answer: Some(|| {
+            json!({
+                "log_lines": [{
+                    "written_after_ns": 1_204_331_870,
+                    "level": "warn",
+                    "words": "the camera sent no frame for 40 ms",
+                    "node": "camera",
+                    "row": 9,
+                }],
+                "more": false,
             })
         }),
         refusal: None,

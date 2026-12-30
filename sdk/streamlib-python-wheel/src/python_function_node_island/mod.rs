@@ -5,6 +5,7 @@
 //! called in turn, once per project time, through its compiled evaluate entry
 //! or as Python in this helper's interpreter.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -18,7 +19,7 @@ use streamlib::sdk::iceoryx2::{
     ChannelsBlockDescriptorBody, DataChannelPayloadDescriptor, DataChannelPayloadDescriptorKind,
     FunctionNodeIslandEvaluatedAtEachRead, FunctionNodeIslandOutputValue,
     HelperProcessLossCountBoardWriter, InputMailboxesInner,
-    MessageAFunctionNodeIslandHandsOnUnread, MessageReadFromInputPort,
+    MessageAFunctionNodeIslandHandsOnUnread, MessageReadFromInputPort, WhoseBlockItIs,
 };
 
 use streamlib::sdk::pin_value_packing::{
@@ -29,7 +30,9 @@ use streamlib::sdk::pin_value_packing::{
 };
 
 use crate::python_bag_conversion::{records_message_dict_of, records_message_payload_of};
-use crate::python_helper_project_clock::helper_project_clock_now_ns;
+use crate::python_helper_project_clock::{
+    HelperProcessProjectClock, helper_project_clock_now_ns, this_helpers_project_is_recorded,
+};
 use crate::python_logging::monotonic_clock_now_ns;
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
@@ -609,8 +612,21 @@ impl FunctionNodeIslandEvaluation {
                 hand_out_nothing_on_every_output(&mut function_node.output_values);
                 continue;
             }
+            let board_writer = self.call_breadcrumb_board_writer.as_deref();
+            let recorded_as_a_block = board_writer
+                .filter(|_| this_helpers_project_is_recorded())
+                .map(|board_writer| {
+                    let block = board_writer.begin_a_block_of_its_node(
+                        Cow::Borrowed(&function_node.node_id),
+                        WhoseBlockItIs::AFunctionNodeItCalls,
+                        None,
+                        &HelperProcessProjectClock,
+                        true,
+                    );
+                    (board_writer, block)
+                });
             let called = call_noting_its_breadcrumb_on(
-                self.call_breadcrumb_board_writer.as_deref(),
+                board_writer,
                 &function_node.node_id,
                 function_node.breadcrumb_number,
                 &mut function_node.how_it_is_called,
@@ -618,6 +634,12 @@ impl FunctionNodeIslandEvaluation {
                 &input_values,
                 now_ns,
             );
+            if let Some((board_writer, block)) = recorded_as_a_block {
+                let raised = called.as_ref().is_err_and(|call_failure| {
+                    !call_failure.is_a_frame_dropped_at_the_frames_in_flight_budget()
+                });
+                board_writer.finish_a_block_of_its_node(block, raised, &HelperProcessProjectClock);
+            }
             if let Err(call_failure) = called {
                 let notes = &self.where_it_notes_the_raises_of_its_function_nodes;
                 if call_failure.is_a_frame_dropped_at_the_frames_in_flight_budget() {

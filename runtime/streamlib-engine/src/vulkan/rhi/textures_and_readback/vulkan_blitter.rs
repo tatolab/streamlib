@@ -134,7 +134,12 @@ impl RhiBlitter for VulkanBlitter {
                 .build();
 
             self.vulkan_device
-                .submit_to_queue(self.queue, &[submit], vk::Fence::null())
+                .submit_to_queue_as(
+                    "copy between images",
+                    self.queue,
+                    &[submit],
+                    vk::Fence::null(),
+                )
                 .inspect_err(|_e| {
                     self.device.destroy_semaphore(timeline_semaphore, None);
                 })?;

@@ -26,7 +26,9 @@ use pyo3::prelude::*;
 use pyo3::types::PyCapsule;
 use streamlib::sdk::context::CaptureDeviceAccessPrompting;
 use streamlib::sdk::error::Error;
-use streamlib::sdk::iceoryx2::{InputMailboxesInner, OutputWriterInner};
+use streamlib::sdk::iceoryx2::{
+    HelperProcessLossCountBoardWriter, InputMailboxesInner, OutputWriterInner,
+};
 use streamlib_scope::CallTooSlowForAFrame;
 use tatolab_module_sdk::module_host_table_abi::{
     MODULE_HOST_TABLE_ABI_MAJOR, MODULE_HOST_TABLE_ABI_MINOR,
@@ -79,6 +81,8 @@ use audio_playback_streams::{
     audio_playback_stream_stop,
 };
 
+use blocks_and_values_marked_by_native_code::{block_begin, block_end, report_value};
+
 use virtual_camera_streams::{
     VirtualCameraStreamsOpenedForOneNode, virtual_camera_stream_close,
     virtual_camera_stream_liveness, virtual_camera_stream_offer_extent, virtual_camera_stream_open,
@@ -88,6 +92,7 @@ use virtual_camera_streams::{
 mod audio_capture_streams;
 mod audio_playback_streams;
 mod audio_stream_on_a_device;
+mod blocks_and_values_marked_by_native_code;
 mod virtual_camera_streams;
 
 /// The `tracing` target a module's records are emitted under in this helper;
@@ -106,6 +111,7 @@ struct ModuleHostOfOneNode {
     output_writer: Arc<OutputWriterInner>,
     lent_input_port_names: Vec<String>,
     lent_output_port_names: Vec<String>,
+    loss_count_board_writer: Option<Arc<HelperProcessLossCountBoardWriter>>,
     escalate_request_to_parent: Option<Py<PyAny>>,
     stop_requested_by_parent: Arc<AtomicBool>,
     host_capabilities_json: String,
@@ -243,11 +249,15 @@ fn module_host_of_one_node(
                 device_frame_write_on_the_projects_beat,
                 surface_import_opaque_win32_handle,
                 surface_import_d3d11_texture,
+                block_begin,
+                block_end,
+                report_value,
             },
             node_id: node_id.to_string(),
             input_mailboxes: data_plane.input_mailboxes,
             output_writer: data_plane.output_writer,
             lent_input_port_names: data_plane.lent_input_port_names,
+            loss_count_board_writer: data_plane.loss_count_board_writer,
             lent_output_port_names: data_plane.lent_output_port_names,
             escalate_request_to_parent,
             stop_requested_by_parent,

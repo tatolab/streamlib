@@ -46,6 +46,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("start_recording", params, callOptions);
   }
 
+  add_recording_marker(params, callOptions) {
+    return this.call("add_recording_marker", params, callOptions);
+  }
+
   stop_recording(params, callOptions) {
     return this.call("stop_recording", params, callOptions);
   }
@@ -74,8 +78,28 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("total_recorded_runs_by_node", params, callOptions);
   }
 
+  total_recorded_blocks(params, callOptions) {
+    return this.call("total_recorded_blocks", params, callOptions);
+  }
+
+  list_recorded_log_lines(params, callOptions) {
+    return this.call("list_recorded_log_lines", params, callOptions);
+  }
+
   query_recording(params, callOptions) {
     return this.call("query_recording", params, callOptions);
+  }
+
+  read_recording_stretch(params, callOptions) {
+    return this.call("read_recording_stretch", params, callOptions);
+  }
+
+  read_recording_pictures(params, callOptions) {
+    return this.call("read_recording_pictures", params, callOptions);
+  }
+
+  read_recorded_block(params, callOptions) {
+    return this.call("read_recorded_block", params, callOptions);
   }
 
   change_recording_limits(params = {}, callOptions) {

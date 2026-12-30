@@ -5,7 +5,7 @@
 
 export const CONTROL_CONTRACT_VERSION = 7;
 
-export const CONTROL_CONTRACT_REVISION = 22;
+export const CONTROL_CONTRACT_REVISION = 30;
 
 export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "discover",
@@ -18,6 +18,7 @@ export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "list_audio_capture_devices",
   "list_video_capture_devices",
   "start_recording",
+  "add_recording_marker",
   "stop_recording",
   "list_recordings",
   "change_recording",
@@ -25,7 +26,12 @@ export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "delete_recording",
   "list_recorded_runs",
   "total_recorded_runs_by_node",
+  "total_recorded_blocks",
+  "list_recorded_log_lines",
   "query_recording",
+  "read_recording_stretch",
+  "read_recording_pictures",
+  "read_recorded_block",
   "change_recording_limits",
   "subscribe_recording_changes",
   "list_open_projects",
@@ -119,6 +125,7 @@ export const CONTROL_EXPERIMENTAL_OPERATION_METHOD_NAMES = Object.freeze([
   "list_audio_capture_devices",
   "list_video_capture_devices",
   "start_recording",
+  "add_recording_marker",
   "stop_recording",
   "list_recordings",
   "change_recording",
@@ -126,7 +133,12 @@ export const CONTROL_EXPERIMENTAL_OPERATION_METHOD_NAMES = Object.freeze([
   "delete_recording",
   "list_recorded_runs",
   "total_recorded_runs_by_node",
+  "total_recorded_blocks",
+  "list_recorded_log_lines",
   "query_recording",
+  "read_recording_stretch",
+  "read_recording_pictures",
+  "read_recorded_block",
   "change_recording_limits",
   "subscribe_recording_changes",
   "graph",

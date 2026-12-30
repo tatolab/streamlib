@@ -32,6 +32,7 @@ from tatolab.sdk import (
     computed,
     log,
     node,
+    performance,
 )
 
 from .gpu_a_model_runs_on import gpu_a_model_runs_on
@@ -60,6 +61,7 @@ class LoadedFlowModel:
     device: Any
 
 
+@performance.timed_block("load: RAFT Small")
 def loaded_flow_model() -> LoadedFlowModel:
     """torchvision's RAFT Small, trained on FlyingChairs then FlyingThings3D, on the accelerator
     a frame's DLPack capsule imports onto. torchvision checks the weights' hash as it loads
@@ -134,8 +136,11 @@ def OpticalFlow(
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
         frame = video.read()
-        if frame is None:
-            return
+        if frame is not None:
+            find_and_hand_on_the_motion(frame_ctx, frame)
+
+    @performance.timed_block("find the motion")
+    def find_and_hand_on_the_motion(frame_ctx: RuntimeContextLimitedAccess, frame: Any) -> None:
         import torch
 
         flow_model_now = loaded_model.get()
@@ -151,9 +156,10 @@ def OpticalFlow(
                     .clone()
                 )
             if previous_pixels:
-                flow = flow_model_now.model(
-                    previous_pixels[0], pixels, num_flow_updates=RAFT_FLOW_UPDATES
-                )[-1]
+                with performance.timed_block("run in PyTorch: RAFT Small"):
+                    flow = flow_model_now.model(
+                        previous_pixels[0], pixels, num_flow_updates=RAFT_FLOW_UPDATES
+                    )[-1]
                 moved = motion_at_frame_size(flow, frame.width, frame.height)
             else:
                 moved = torch.zeros(

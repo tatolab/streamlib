@@ -28,7 +28,8 @@ pub(crate) trait PageAHelperFillsInTurn: ZeroCopySend + Copy + Default + 'static
     const PAGES_A_BOARD_HOLDS: usize;
 
     fn key(page: u32) -> HelperProcessLossCountBoardKey;
-    fn empty_after(written_before_this_page: u64) -> Self;
+    /// The empty page that follows this one, which is full.
+    fn next(&self) -> Self;
     fn written_before_this_page(&self) -> u64;
     fn records_written(&self) -> &[Self::Record];
     /// Write `record` after those written, of which there are fewer than the page holds.
@@ -49,9 +50,10 @@ impl PageAHelperFillsInTurn for HelperProcessFinishedNodeRunsPageBoardEntry {
         HelperProcessLossCountBoardKey::finished_node_runs_page(page)
     }
 
-    fn empty_after(runs_written_before_this_page: u64) -> Self {
+    fn next(&self) -> Self {
         Self {
-            runs_written_before_this_page,
+            runs_written_before_this_page: self.runs_written_before_this_page
+                + Self::RECORDS_A_PAGE_HOLDS as u64,
             ..Self::default()
         }
     }
@@ -80,9 +82,11 @@ impl PageAHelperFillsInTurn for HelperProcessBlocksAndValuesPageBoardEntry {
         HelperProcessLossCountBoardKey::blocks_and_values_page(page)
     }
 
-    fn empty_after(written_before_this_page: u64) -> Self {
+    fn next(&self) -> Self {
         Self {
-            written_before_this_page,
+            written_before_this_page: self.written_before_this_page
+                + Self::RECORDS_A_PAGE_HOLDS as u64,
+            left_out_so_far: self.left_out_so_far,
             ..Self::default()
         }
     }
@@ -111,9 +115,10 @@ impl PageAHelperFillsInTurn for HelperProcessMessagesPageBoardEntry {
         HelperProcessLossCountBoardKey::messages_page(page)
     }
 
-    fn empty_after(written_before_this_page: u64) -> Self {
+    fn next(&self) -> Self {
         Self {
-            written_before_this_page,
+            written_before_this_page: self.written_before_this_page
+                + Self::RECORDS_A_PAGE_HOLDS as u64,
             ..Self::default()
         }
     }
@@ -160,11 +165,16 @@ impl<Page: PageAHelperFillsInTurn> PagesBeingWritten<Page> {
     pub(super) fn write(&mut self, record: Page::Record) {
         let page = &mut self.page_being_filled;
         if page.records_written().len() == Page::RECORDS_A_PAGE_HOLDS {
-            *page = Page::empty_after(
-                page.written_before_this_page() + Page::RECORDS_A_PAGE_HOLDS as u64,
-            );
+            *page = page.next();
         }
         page.write(record);
+        self.update_the_page_being_filled(|_| {});
+    }
+
+    /// `update` the page being filled, and write it.
+    pub(super) fn update_the_page_being_filled(&mut self, update: impl FnOnce(&mut Page)) {
+        let page = &mut self.page_being_filled;
+        update(page);
         self.pages[page_of_the_record::<Page>(page.written_before_this_page())]
             .update_with_copy(*page);
     }
@@ -186,14 +196,15 @@ impl<Page: PageAHelperFillsInTurn> PagesRead<Page> {
         })
     }
 
+    /// Every page as it is now, in no order.
+    pub(super) fn pages(&self) -> impl Iterator<Item = Page> {
+        self.pages.iter().map(|page| *page.get())
+    }
+
     /// How many records the helper has written so far.
     pub(super) fn written(&self) -> u64 {
-        self.pages
-            .iter()
-            .map(|page| {
-                let page = page.get();
-                page.written_before_this_page() + page.records_written().len() as u64
-            })
+        self.pages()
+            .map(|page| page.written_before_this_page() + page.records_written().len() as u64)
             .max()
             .unwrap_or_default()
     }

@@ -107,8 +107,8 @@ pub struct HelperProcessBlocksAndValuesPageBoardEntry {
     pub written_before_this_page: u64,
     /// How many of `blocks_and_values` are written, the oldest first.
     pub written_on_this_page: u32,
-    /// Zero; keeps the entry free of padding.
-    pub reserved: u32,
+    /// How many the helper left out for want of room by the time it last wrote this page.
+    pub left_out_so_far: u32,
     /// Those written, then ones left of an earlier page or zero.
     pub blocks_and_values:
         [HelperProcessBlockOrValueOfItsNode; BLOCKS_AND_VALUES_A_BOARD_PAGE_HOLDS],

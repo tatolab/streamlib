@@ -3,14 +3,18 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    StartRecordingToolResult, StopRecordingToolResult,
+    AddRecordingMarkerToolResult, StartRecordingToolResult, StopRecordingToolResult,
 };
 
 use super::*;
-use crate::core::performance_recording::{SavedPerformanceRecordings, WhatARecordingIsOf};
+use crate::core::compiler::compiler_ops::shader_node_island::the_names_of_the_shader_nodes_joined_on;
+use crate::core::performance_recording::{
+    NodeAsItsProjectNamesIt, SavedPerformanceRecordings, WhatARecordingIsOf,
+};
 
 impl Runner {
     /// Record the loaded project `project_id` from now on into a new file in the directory
@@ -44,7 +48,15 @@ impl Runner {
                 .traversal()
                 .v(())
                 .iter()
-                .map(|node| (node.id.clone(), node.display_name.clone()))
+                .map(|node| {
+                    let named = NodeAsItsProjectNamesIt {
+                        node_name: node.display_name.clone(),
+                        shader_nodes_joined_on_it: the_names_of_the_shader_nodes_joined_on(
+                            graph, &node.id,
+                        ),
+                    };
+                    (node.id.clone(), named)
+                })
                 .collect()
         });
         loaded.log_route().run_entered(|| {
@@ -64,6 +76,39 @@ impl Runner {
         self.engine_resources_shared_by_every_project
             .performance_recordings
             .stop_the_recording(recording_id)
+    }
+
+    /// Add the marker `name`, by `author`, to the recording `recording_id` as of now. Refused for a
+    /// blank name, and for a recording that ended or that this runtime did not make.
+    pub fn add_a_marker_to_the_recording(
+        &self,
+        recording_id: &str,
+        name: &str,
+        author: &ProjectTransactionAuthor,
+    ) -> Result<AddRecordingMarkerToolResult> {
+        self.engine_resources_shared_by_every_project
+            .performance_recordings
+            .add_a_marker_to(recording_id, name, author)
+    }
+
+    /// Record that `author` made the edit `words` describes to the project in `project_directory`,
+    /// which took effect at `took_effect_at`, in each recording under way of a comp the edit may
+    /// reach: one of that project, or of one that holds it as an import.
+    pub fn record_an_edit_of_the_project_in(
+        &self,
+        project_directory: &Path,
+        words: &str,
+        author: &ProjectTransactionAuthor,
+        took_effect_at: Instant,
+    ) {
+        for loaded in self.every_loaded_project() {
+            let recorder = loaded.performance_recorder();
+            if recorder.a_recording_is_under_way()
+                && is_in_the_directory(project_directory, loaded.project_directory())
+            {
+                recorder.record_an_edit(words, author, took_effect_at);
+            }
+        }
     }
 
     /// Every recording in the directory [`Runner::set_performance_recordings_directory`] was

@@ -87,6 +87,11 @@ pub(crate) struct EscalateRequestLog {
     /// sort key.
     pub(crate) source_ts: String,
 
+    /// When the record was made, on the machine's monotonic clock (u64 as string, as `source_seq`
+    /// is): where a recording of the project shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) emitted_at_monotonic_ns: Option<String>,
+
     /// The record's `tracing` target, for a captured engine record. Absent
     /// from a `tatolab.sdk.log` call, whose target is the source's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]

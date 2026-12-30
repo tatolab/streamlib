@@ -56,6 +56,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   start_recording(params: ControlOperations["start_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["start_recording"]["result"]>;
   /**
+   * Add a named marker to a recording under way, as of now.
+   */
+  add_recording_marker(params: ControlOperations["add_recording_marker"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["add_recording_marker"]["result"]>;
+  /**
    * Stop a recording and answer its saved file.
    */
   stop_recording(params: ControlOperations["stop_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["stop_recording"]["result"]>;
@@ -84,9 +88,29 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   total_recorded_runs_by_node(params: ControlOperations["total_recorded_runs_by_node"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_runs_by_node"]["result"]>;
   /**
+   * Total what a recording's time went to: each node's runs, steps, passes on the graphics card and waits.
+   */
+  total_recorded_blocks(params: ControlOperations["total_recorded_blocks"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_blocks"]["result"]>;
+  /**
+   * List the lines of the project's log written while a recording was made, or on a stretch of it.
+   */
+  list_recorded_log_lines(params: ControlOperations["list_recorded_log_lines"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_recorded_log_lines"]["result"]>;
+  /**
    * Answer an SQL query that only reads over a recording.
    */
   query_recording(params: ControlOperations["query_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["query_recording"]["result"]>;
+  /**
+   * Read what is on a stretch of a recording, at the detail a window draws it.
+   */
+  read_recording_stretch(params: ControlOperations["read_recording_stretch"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_recording_stretch"]["result"]>;
+  /**
+   * Read when a node of a recording finished each picture, and when each tick began.
+   */
+  read_recording_pictures(params: ControlOperations["read_recording_pictures"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_recording_pictures"]["result"]>;
+  /**
+   * Read one block of a recording, its time beside its usual time, and what ran at the same time.
+   */
+  read_recorded_block(params: ControlOperations["read_recorded_block"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_recorded_block"]["result"]>;
   /**
    * Change what every recording is held to.
    */

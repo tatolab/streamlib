@@ -199,7 +199,7 @@ impl VulkanCommandBuffer {
                 .build();
 
             self.vulkan_device
-                .submit_to_queue(self.queue, &[submit], vk::Fence::null())
+                .submit_to_queue_as("command buffer", self.queue, &[submit], vk::Fence::null())
                 .expect("Failed to submit command buffer");
 
             // Wait for GPU completion via timeline semaphore before freeing
@@ -263,7 +263,7 @@ impl VulkanCommandBuffer {
                 .build();
 
             self.vulkan_device
-                .submit_to_queue(self.queue, &[submit], vk::Fence::null())
+                .submit_to_queue_as("command buffer", self.queue, &[submit], vk::Fence::null())
                 .expect("Failed to submit command buffer");
 
             // Wait for this specific command buffer via timeline semaphore

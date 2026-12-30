@@ -55,10 +55,12 @@ pub use pending_change_requests::{
     PutBackChangeValuesRequest,
 };
 pub use performance_recording_requests::{
-    ChangeRecordingLimitsRequest, ChangeRecordingRequest, DeleteRecordingRequest,
-    ExportRecordingRequest, ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
+    AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
+    DeleteRecordingRequest, ExportRecordingRequest, ListRecordedLogLinesRequest,
+    ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
+    ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
     StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
-    TotalRecordedRunsByNodeRequest,
+    TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
 };
 pub use project_action_requests::{
     OneProjectActionRequest, PROJECT_ACTION_ARGUMENT_DESCRIPTION,

@@ -168,13 +168,8 @@ impl SavedPerformanceRecordings {
         query: &str,
         at_most: Option<u32>,
     ) -> Result<(RowsAnswered, bool)> {
-        let at_most = at_most.unwrap_or(ROWS_ANSWERED_BY_DEFAULT);
-        if !(1..=MOST_ROWS_A_RECORDING_ANSWERS).contains(&at_most) {
-            return Err(Error::Configuration(format!(
-                "a recording answers from 1 to {MOST_ROWS_A_RECORDING_ANSWERS} rows, not {at_most}"
-            )));
-        }
-        let query = read_only_query_of(query, at_most + 1)?;
+        let at_most = how_many_rows_to_answer(at_most)?;
+        let query = read_only_query_of(query, at_most as u32 + 1)?;
         let recording = self.path_of_one_that_ended(recording_id)?;
         let trace_processor = self.trace_processor().map_err(|why| {
             Error::Configuration(format!("no recording can be asked anything: {why}"))
@@ -187,10 +182,21 @@ impl SavedPerformanceRecordings {
                     there_is_no_recording(recording_id)
                 }
             })?;
-        let more = answered.rows.len() > at_most as usize;
-        answered.rows.truncate(at_most as usize);
+        let more = answered.rows.len() > at_most;
+        answered.rows.truncate(at_most);
         Ok((answered, more))
     }
+}
+
+/// How many rows an answer asked for with `at_most` holds; refused for none and for more than one may.
+pub(super) fn how_many_rows_to_answer(at_most: Option<u32>) -> Result<usize> {
+    let at_most = at_most.unwrap_or(ROWS_ANSWERED_BY_DEFAULT);
+    if !(1..=MOST_ROWS_A_RECORDING_ANSWERS).contains(&at_most) {
+        return Err(Error::Configuration(format!(
+            "a recording answers from 1 to {MOST_ROWS_A_RECORDING_ANSWERS} rows, not {at_most}"
+        )));
+    }
+    Ok(at_most as usize)
 }
 
 /// What `trace_processor` answers `query`, a read-only one, over the file `recording`.

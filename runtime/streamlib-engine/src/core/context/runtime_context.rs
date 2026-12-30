@@ -406,8 +406,12 @@ impl RuntimeContext {
         }
     }
 
-    /// This context with its node, named already, given its row in the project's recordings.
-    pub(crate) fn with_a_row_for_its_node_in_recordings(&self) -> Self {
+    /// This context with its node, named already, given its row in the project's recordings, named
+    /// after `shader_nodes_joined_on_it` where it evaluates others joined into it.
+    pub(crate) fn with_a_row_for_its_node_in_recordings(
+        &self,
+        shader_nodes_joined_on_it: Option<String>,
+    ) -> Self {
         Self {
             blocks_and_values_of_the_node: Arc::default(),
             row_of_the_node_in_recordings: self
@@ -415,11 +419,13 @@ impl RuntimeContext {
                 .as_ref()
                 .zip(self.node_display_name.as_deref())
                 .map(|(node_run_id, node_name)| {
-                    self.loaded_project.performance_recorder.row_of_the_node(
-                        node_run_id,
-                        self.node_uuid,
-                        node_name,
-                    )
+                    let recorder = &self.loaded_project.performance_recorder;
+                    let row = recorder.row_of_the_node(node_run_id, self.node_uuid, node_name);
+                    recorder.name_the_row_after_the_shader_nodes_joined_on_it(
+                        row,
+                        shader_nodes_joined_on_it,
+                    );
+                    row
                 }),
             ..self.clone()
         }

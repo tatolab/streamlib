@@ -22,13 +22,13 @@ pub(super) enum TrackOfBlocksOrValues {
 impl TrackOfBlocksOrValues {
     fn name(&self) -> &str {
         match self {
-            Self::Blocks(..) => "blocks",
-            Self::EveryValue(_) => "values",
+            Self::Blocks(..) => TRACK_NAME_OF_BLOCKS,
+            Self::EveryValue(_) => TRACK_NAME_OF_EVERY_VALUE,
             Self::Value(_, name) => name,
         }
     }
 
-    fn holds(&self) -> WhatATrackHolds {
+    fn holds(&self) -> WhatATrackHolds<'static> {
         match self {
             Self::Blocks(..) | Self::EveryValue(_) => WhatATrackHolds::Events,
             Self::Value(..) => WhatATrackHolds::Numbers,
