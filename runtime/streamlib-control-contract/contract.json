@@ -11643,9 +11643,8 @@
           },
           "depth": {
             "type": "integer",
-            "format": "uint16",
+            "format": "uint32",
             "minimum": 0,
-            "maximum": 65535,
             "description": "How many blocks of its row the block is inside of, as `read_recording_stretch` answers it; none when absent.",
             "default": 0
           },

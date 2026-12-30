@@ -100,6 +100,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   read_recording_pictures(params: ControlOperations["read_recording_pictures"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_recording_pictures"]["result"]>;
   /**
+   * Read one block of a recording, its time beside its usual time, and what ran at the same time.
+   */
+  read_recorded_block(params: ControlOperations["read_recorded_block"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_recorded_block"]["result"]>;
+  /**
    * Change what every recording is held to.
    */
   change_recording_limits(params?: ControlOperations["change_recording_limits"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["change_recording_limits"]["result"]>;

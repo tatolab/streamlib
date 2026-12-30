@@ -24,7 +24,7 @@ pub struct BlockOfARecordingAskedFor {
     /// The index of the block's row.
     pub row: u32,
     /// How many blocks of its row it is inside of.
-    pub depth: u16,
+    pub depth: u32,
     /// When it began, after the recording did.
     pub began_after_ns: RangeInclusive<u64>,
 }
@@ -85,7 +85,7 @@ fn block_in(
     })?;
     let of_its_depth = on_row
         .blocks_by_depth
-        .get(usize::from(depth))
+        .get(depth as usize)
         .map_or(&[][..], Vec::as_slice);
     let first =
         of_its_depth.partition_point(|block| block.began_after_ns < *began_after_ns.start());

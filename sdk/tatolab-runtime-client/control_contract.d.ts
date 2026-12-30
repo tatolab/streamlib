@@ -1289,6 +1289,117 @@ export interface ReadRecordingPicturesToolResult {
 }
 
 /**
+ * `read_recorded_block`'s params.
+ */
+export interface ReadRecordedBlockRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * The block's row, by its index in `read_recording_stretch`'s `rows`.
+   */
+  row: number;
+  /**
+   * How many blocks of its row the block is inside of, as `read_recording_stretch` answers it; none when absent.
+   */
+  depth?: number;
+  /**
+   * The earliest the block began, in nanoseconds after the recording did.
+   */
+  from_ns: number | bigint;
+  /**
+   * The latest it began, so; the longest block that began from `from_ns` to then is answered.
+   */
+  to_ns: number | bigint;
+}
+
+/**
+ * The `read_recorded_block` operation's result.
+ */
+export interface ReadRecordedBlockToolResult {
+  /**
+   * The block's name.
+   */
+  name: string;
+  /**
+   * When it began, after the recording did.
+   */
+  began_after_ns: number | bigint;
+  /**
+   * How long it took; 0 for a point.
+   */
+  lasted_ns: number | bigint;
+  /**
+   * The tick it was on; absent for one on none.
+   */
+  tick?: number | bigint | null;
+  /**
+   * What `tick` counts.
+   */
+  tick_counts?: WhatARecordedTickCountsOnTheWire | null;
+  /**
+   * How long after the first run on its tick it began; absent for one on no tick of the
+   * project's.
+   */
+  began_after_its_tick_ns?: number | bigint | null;
+  /**
+   * The processor time its thread spent in it, where that was measured.
+   */
+  processor_time_ns?: number | bigint | null;
+  /**
+   * The time half of the blocks in `of_its_name_base64` took no longer than.
+   */
+  median_lasted_ns: number | bigint;
+  /**
+   * How many blocks `of_its_name_base64` holds.
+   */
+  of_its_name_count: number;
+  /**
+   * Every block of its name on its row, itself too, by when it began, laid out as a stretch's
+   * blocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no
+   * tick).
+   */
+  of_its_name_base64: string;
+  /**
+   * What ran while it did, by row, the row that did for the longest first: each other node's
+   * runs, every node's passes on the graphics card and the shaders compiled. A wait is not
+   * running, so none is here.
+   */
+  running_at_the_same_time: Array<RanAtTheSameTime>;
+}
+
+/**
+ * The blocks of one row of a recording that ran while another block did.
+ */
+export interface RanAtTheSameTime {
+  /**
+   * The index of the row in `read_recording_stretch`'s `rows`.
+   */
+  row: number;
+  /**
+   * How long they ran while it did, together.
+   */
+  overlap_ns: number | bigint;
+  /**
+   * How many they are.
+   */
+  block_count: number;
+  /**
+   * The name of the one that did for the longest.
+   */
+  name: string;
+  /**
+   * When that one began, after the recording did.
+   */
+  began_after_ns: number | bigint;
+  /**
+   * How long that one took.
+   */
+  lasted_ns: number | bigint;
+}
+
+/**
  * `change_recording_limits`' params.
  */
 export interface ChangeRecordingLimitsRequest {
@@ -8205,6 +8316,9 @@ export interface ControlContractComponents {
   KindOfARecordedRow: KindOfARecordedRow;
   ReadRecordingPicturesRequest: ReadRecordingPicturesRequest;
   ReadRecordingPicturesToolResult: ReadRecordingPicturesToolResult;
+  ReadRecordedBlockRequest: ReadRecordedBlockRequest;
+  ReadRecordedBlockToolResult: ReadRecordedBlockToolResult;
+  RanAtTheSameTime: RanAtTheSameTime;
   ChangeRecordingLimitsRequest: ChangeRecordingLimitsRequest;
   ChangeRecordingLimitsToolResult: ChangeRecordingLimitsToolResult;
   SubscribeRecordingChangesRequest: SubscribeRecordingChangesRequest;
@@ -8774,6 +8888,17 @@ export interface ControlOperations {
   read_recording_pictures: {
     params: ReadRecordingPicturesRequest;
     result: ReadRecordingPicturesToolResult;
+  };
+  /**
+   * Read one block of a recording, its time beside its usual time, and what ran at the same time.
+   *
+   * Read one block of the saved recording `recording_id`: the longest on `row` at `depth` that began from `from_ns` to `to_ns`, which are the same for a block whose beginning `read_recording_stretch` or `query_recording` answered. Answers its tick, how long after its tick it began, its time and the processor time its thread spent in it, `median_lasted_ns` over every block of its name on its row, and `running_at_the_same_time`: for each row with blocks that ran while it did, how long they did together and the one that did for the longest. `of_its_name_base64` is arrays of numbers for a program to read, laid out as its description says. Refused when no block began then, for a row or depth the recording has not, and as `read_recording_stretch` is.
+   *
+   * Since contract version 7, experimental.
+   */
+  read_recorded_block: {
+    params: ReadRecordedBlockRequest;
+    result: ReadRecordedBlockToolResult;
   };
   /**
    * Change what every recording is held to.
@@ -9738,7 +9863,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 28;
+export declare const CONTROL_CONTRACT_REVISION: 29;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 28
+    "x-contract-revision": 29
   },
   "methods": [
     {
@@ -1641,6 +1641,66 @@
         "name": "read_recording_pictures_result",
         "schema": {
           "$ref": "#/components/schemas/ReadRecordingPicturesToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "read_recorded_block",
+      "summary": "Read one block of a recording, its time beside its usual time, and what ran at the same time.",
+      "description": "Read one block of the saved recording `recording_id`: the longest on `row` at `depth` that began from `from_ns` to `to_ns`, which are the same for a block whose beginning `read_recording_stretch` or `query_recording` answered. Answers its tick, how long after its tick it began, its time and the processor time its thread spent in it, `median_lasted_ns` over every block of its name on its row, and `running_at_the_same_time`: for each row with blocks that ran while it did, how long they did together and the one that did for the longest. `of_its_name_base64` is arrays of numbers for a program to read, laid out as its description says. Refused when no block began then, for a row or depth the recording has not, and as `read_recording_stretch` is.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReadRecordedBlockRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "read_recorded_block_result",
+        "schema": {
+          "$ref": "#/components/schemas/ReadRecordedBlockToolResult"
         }
       },
       "errors": [
@@ -11566,6 +11626,187 @@
           "ticks_base64"
         ],
         "description": "The `read_recording_pictures` operation's result."
+      },
+      "ReadRecordedBlockRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording, by the `recording_id` `list_recordings` lists."
+          },
+          "row": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The block's row, by its index in `read_recording_stretch`'s `rows`."
+          },
+          "depth": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many blocks of its row the block is inside of, as `read_recording_stretch` answers it; none when absent.",
+            "default": 0
+          },
+          "from_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The earliest the block began, in nanoseconds after the recording did."
+          },
+          "to_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The latest it began, so; the longest block that began from `from_ns` to then is answered."
+          }
+        },
+        "required": [
+          "recording_id",
+          "row",
+          "from_ns",
+          "to_ns"
+        ],
+        "description": "`read_recorded_block`'s params."
+      },
+      "ReadRecordedBlockToolResult": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The block's name."
+          },
+          "began_after_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "When it began, after the recording did."
+          },
+          "lasted_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long it took; 0 for a point."
+          },
+          "tick": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The tick it was on; absent for one on none."
+          },
+          "tick_counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhatARecordedTickCountsOnTheWire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What `tick` counts."
+          },
+          "began_after_its_tick_ns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long after the first run on its tick it began; absent for one on no tick of the\nproject's."
+          },
+          "processor_time_ns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The processor time its thread spent in it, where that was measured."
+          },
+          "median_lasted_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The time half of the blocks in `of_its_name_base64` took no longer than."
+          },
+          "of_its_name_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many blocks `of_its_name_base64` holds."
+          },
+          "of_its_name_base64": {
+            "type": "string",
+            "description": "Every block of its name on its row, itself too, by when it began, laid out as a stretch's\nblocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no\ntick)."
+          },
+          "running_at_the_same_time": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RanAtTheSameTime"
+            },
+            "description": "What ran while it did, by row, the row that did for the longest first: each other node's\nruns, every node's passes on the graphics card and the shaders compiled. A wait is not\nrunning, so none is here."
+          }
+        },
+        "required": [
+          "name",
+          "began_after_ns",
+          "lasted_ns",
+          "median_lasted_ns",
+          "of_its_name_count",
+          "of_its_name_base64",
+          "running_at_the_same_time"
+        ],
+        "description": "The `read_recorded_block` operation's result."
+      },
+      "RanAtTheSameTime": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The index of the row in `read_recording_stretch`'s `rows`."
+          },
+          "overlap_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long they ran while it did, together."
+          },
+          "block_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many they are."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the one that did for the longest."
+          },
+          "began_after_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "When that one began, after the recording did."
+          },
+          "lasted_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long that one took."
+          }
+        },
+        "required": [
+          "row",
+          "overlap_ns",
+          "block_count",
+          "name",
+          "began_after_ns",
+          "lasted_ns"
+        ],
+        "description": "The blocks of one row of a recording that ran while another block did."
       },
       "ChangeRecordingLimitsRequest": {
         "type": "object",

@@ -235,7 +235,7 @@ pub struct ReadRecordedBlockRequest {
     #[schemars(
         description = "How many blocks of its row the block is inside of, as `read_recording_stretch` answers it; none when absent."
     )]
-    pub depth: u16,
+    pub depth: u32,
     /// The first moment it may have begun at.
     #[schemars(
         description = "The earliest the block began, in nanoseconds after the recording did."
