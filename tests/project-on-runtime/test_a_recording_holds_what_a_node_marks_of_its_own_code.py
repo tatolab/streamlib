@@ -111,7 +111,7 @@ def MarksWithoutEnd(
 
 @node(execution="manual")
 def MarksFromItsNativeCode(
-    ctx: RuntimeContextFullAccess, *, nothing_to_downstream: OutputPin[Trigger]
+    *, nothing_to_downstream: OutputPin[Trigger], ctx: RuntimeContextFullAccess
 ) -> None:
     """Leaves the marking to a thread of its compiled module."""
     mark_until_its_node_stops(ctx.open_module_host_table())
