@@ -69,11 +69,24 @@ struct SubmissionBeingTimed {
 
 /// The timestamps written around submissions to one queue.
 struct TimestampsOnAQueue {
+    queue: QueueARecordedPassRanOn,
     command_pool: vk::CommandPool,
     ticks: TicksOfAQueuesTimestamps,
     made: usize,
     idle: Vec<TimestampsAroundASubmission>,
     with_the_gpu: VecDeque<SubmissionBeingTimed>,
+    /// Whether the log says a submission to the queue was not timed.
+    told_one_was_not_timed: bool,
+}
+
+impl From<HostVulkanSubmissionQueue> for QueueARecordedPassRanOn {
+    fn from(queue: HostVulkanSubmissionQueue) -> Self {
+        match queue {
+            HostVulkanSubmissionQueue::Graphics => Self::Graphics,
+            HostVulkanSubmissionQueue::Transfer => Self::Transfer,
+            HostVulkanSubmissionQueue::Compute => Self::Compute,
+        }
+    }
 }
 
 /// The submissions to each queue timed for a recording, made as each queue's first is.
@@ -107,56 +120,59 @@ impl QueueSubmissionsTimedForARecording {
     }
 }
 
+/// Whether `submit` hands its queue a command buffer.
+pub(super) fn has_work(submit: &vk::SubmitInfo2) -> bool {
+    submit.command_buffer_info_count > 0
+}
+
 impl SubmissionAboutToBeTimed {
     /// The command buffers of each of `submits`, with the timestamps written before the first and
-    /// after the last. `None` where they have none.
+    /// after the last.
     ///
     /// # Safety
     /// `submits` are valid for `vkQueueSubmit2`.
     pub(super) unsafe fn command_buffers_with_the_timestamps_around(
         &self,
         submits: &[vk::SubmitInfo2],
-    ) -> Option<Vec<Vec<vk::CommandBufferSubmitInfo>>> {
-        let has_work = |submit: &vk::SubmitInfo2| submit.command_buffer_info_count > 0;
-        let first = submits.iter().position(has_work)?;
-        let last = submits.iter().rposition(has_work)?;
+    ) -> Vec<Vec<vk::CommandBufferSubmitInfo>> {
+        let first = submits.iter().position(has_work);
+        let last = submits.iter().rposition(has_work);
         let writing = |command_buffer| {
             vk::CommandBufferSubmitInfo::builder()
                 .command_buffer(command_buffer)
                 .build()
         };
-        Some(
-            submits
-                .iter()
-                .enumerate()
-                .map(|(place, submit)| {
-                    let its_own: &[vk::CommandBufferSubmitInfo] = if has_work(submit) {
-                        // SAFETY: a valid submit info points at that many live infos.
-                        unsafe {
-                            std::slice::from_raw_parts(
-                                submit.command_buffer_infos,
-                                submit.command_buffer_info_count as usize,
-                            )
-                        }
-                    } else {
-                        &[]
-                    };
-                    (place == first)
-                        .then(|| writing(self.timestamps.before))
-                        .into_iter()
-                        .chain(its_own.iter().copied())
-                        .chain((place == last).then(|| writing(self.timestamps.after)))
-                        .collect()
-                })
-                .collect(),
-        )
+        submits
+            .iter()
+            .enumerate()
+            .map(|(place, submit)| {
+                let its_own: &[vk::CommandBufferSubmitInfo] = if has_work(submit) {
+                    // SAFETY: a valid submit info points at that many live infos.
+                    unsafe {
+                        std::slice::from_raw_parts(
+                            submit.command_buffer_infos,
+                            submit.command_buffer_info_count as usize,
+                        )
+                    }
+                } else {
+                    &[]
+                };
+                (Some(place) == first)
+                    .then(|| writing(self.timestamps.before))
+                    .into_iter()
+                    .chain(its_own.iter().copied())
+                    .chain((Some(place) == last).then(|| writing(self.timestamps.after)))
+                    .collect()
+            })
+            .collect()
     }
 }
 
 impl HostVulkanDevice {
     /// Get ready to time a submission this thread is about to make to `queue`, where `how` has it
     /// timed around and it is for a node of a recorded project. Records first what has completed of
-    /// those timed before. One that can't be timed is counted lost by the recording.
+    /// those timed before. `None`, too, on a device or a queue that tells no such times; one that
+    /// could not be timed on another is counted lost by the recording.
     pub(super) fn time_a_submission_for_a_recording(
         &self,
         queue: HostVulkanSubmissionQueue,
@@ -179,8 +195,14 @@ impl HostVulkanDevice {
                 queue,
             }),
             Err(refusal) => {
-                tracing::warn!(%refusal, "a recording lacks when a submission ran");
-                drop(made_for.submitted(true));
+                let mut on_each_queue = self.queue_submissions_timed_for_a_recording.lock();
+                let told_before = on_each_queue[queue.index()].as_mut().is_some_and(|queue| {
+                    std::mem::replace(&mut queue.told_one_was_not_timed, true)
+                });
+                if !told_before {
+                    tracing::warn!(%refusal, ?queue, "a recording lacks when submissions ran");
+                }
+                made_for.count_it_lost();
                 None
             }
         }
@@ -205,7 +227,11 @@ impl HostVulkanDevice {
                 else {
                     return Ok(None);
                 };
-                not_made_yet.insert(self.timestamps_on_a_queue_of(queue_family_index, ticks)?)
+                not_made_yet.insert(self.timestamps_on_a_queue_of(
+                    queue.into(),
+                    queue_family_index,
+                    ticks,
+                )?)
             }
         };
         let timestamps = match on_the_queue.idle.pop() {
@@ -223,6 +249,7 @@ impl HostVulkanDevice {
 
     fn timestamps_on_a_queue_of(
         &self,
+        queue: QueueARecordedPassRanOn,
         queue_family_index: u32,
         ticks: TicksOfAQueuesTimestamps,
     ) -> Result<TimestampsOnAQueue> {
@@ -234,11 +261,13 @@ impl HostVulkanDevice {
                 Error::GpuError(format!("command pool for a recording's timestamps: {e}"))
             })?;
         Ok(TimestampsOnAQueue {
+            queue,
             command_pool,
             ticks,
             made: 0,
             idle: Vec::new(),
             with_the_gpu: VecDeque::new(),
+            told_one_was_not_timed: false,
         })
     }
 
@@ -259,11 +288,8 @@ impl HostVulkanDevice {
             .build();
         let query_pool =
             unsafe { self.device.create_query_pool(&query_pool_info, None) }.map_err(refused)?;
-        let recorded = [0, 1].map(|query| {
-            self.command_buffer_writing_a_timestamp(on_the_queue.command_pool, query_pool, query)
-        });
-        match recorded {
-            [Ok(before), Ok(after)] => {
+        match self.command_buffers_writing_timestamps(on_the_queue.command_pool, query_pool) {
+            Ok([before, after]) => {
                 on_the_queue.made += 1;
                 Ok(TimestampsAroundASubmission {
                     query_pool,
@@ -271,39 +297,56 @@ impl HostVulkanDevice {
                     after,
                 })
             }
-            [Err(e), _] | [_, Err(e)] => {
-                // SAFETY: neither command buffer that names the pool is ever submitted.
+            Err(e) => {
+                // SAFETY: no command buffer that names the pool is ever submitted.
                 unsafe { self.device.destroy_query_pool(query_pool, None) };
                 Err(refused(e))
             }
         }
     }
 
-    /// A command buffer of `command_pool` that writes `query` of `query_pool` once everything
-    /// before it on its queue has finished.
-    fn command_buffer_writing_a_timestamp(
+    /// Two command buffers of `command_pool` that write a timestamp each into `query_pool`, the
+    /// first and the second, once everything before them on their queue has finished.
+    fn command_buffers_writing_timestamps(
         &self,
         command_pool: vk::CommandPool,
         query_pool: vk::QueryPool,
-        query: u32,
-    ) -> std::result::Result<vk::CommandBuffer, vk::ErrorCode> {
-        let allocated = vk::CommandBufferAllocateInfo::builder()
-            .command_pool(command_pool)
-            .level(vk::CommandBufferLevel::PRIMARY)
-            .command_buffer_count(1);
-        unsafe {
-            let command_buffer = self.device.allocate_command_buffers(&allocated)?[0];
-            self.device
-                .begin_command_buffer(command_buffer, &vk::CommandBufferBeginInfo::default())?;
-            self.device.cmd_write_timestamp2(
-                command_buffer,
-                vk::PipelineStageFlags2::ALL_COMMANDS,
-                query_pool,
-                query,
-            );
-            self.device.end_command_buffer(command_buffer)?;
-            Ok(command_buffer)
+    ) -> std::result::Result<[vk::CommandBuffer; 2], vk::ErrorCode> {
+        let mut command_buffers = [vk::CommandBuffer::null(); 2];
+        for (query, command_buffer) in (0..).zip(&mut command_buffers) {
+            let recorded = unsafe {
+                self.device
+                    .allocate_command_buffers(
+                        &vk::CommandBufferAllocateInfo::builder()
+                            .command_pool(command_pool)
+                            .level(vk::CommandBufferLevel::PRIMARY)
+                            .command_buffer_count(1),
+                    )
+                    .and_then(|allocated| {
+                        *command_buffer = allocated[0];
+                        self.device.begin_command_buffer(
+                            *command_buffer,
+                            &vk::CommandBufferBeginInfo::default(),
+                        )?;
+                        self.device.cmd_write_timestamp2(
+                            *command_buffer,
+                            vk::PipelineStageFlags2::ALL_COMMANDS,
+                            query_pool,
+                            query,
+                        );
+                        self.device.end_command_buffer(*command_buffer)
+                    })
+            };
+            if let Err(refusal) = recorded {
+                // SAFETY: neither was submitted, and a null one is let be.
+                unsafe {
+                    self.device
+                        .free_command_buffers(command_pool, &command_buffers);
+                }
+                return Err(refusal);
+            }
         }
+        Ok(command_buffers)
     }
 
     /// Record `timed` once it completes, which the queue took as `submission`.
@@ -336,17 +379,7 @@ impl HostVulkanDevice {
     /// Record when each submission timed that has completed ran, without waiting for one.
     fn record_the_submissions_timed_that_completed(&self) {
         let mut on_each_queue = self.queue_submissions_timed_for_a_recording.lock();
-        for (queue, on_the_queue) in [
-            QueueARecordedPassRanOn::Graphics,
-            QueueARecordedPassRanOn::Transfer,
-            QueueARecordedPassRanOn::Compute,
-        ]
-        .into_iter()
-        .zip(on_each_queue.iter_mut())
-        {
-            let Some(on_the_queue) = on_the_queue else {
-                continue;
-            };
+        for on_the_queue in on_each_queue.iter_mut().flatten() {
             while on_the_queue.with_the_gpu.front().is_some_and(|oldest| {
                 self.every_queue_submission_in_snapshot_has_completed(&oldest.submission)
                     .unwrap_or(false)
@@ -354,10 +387,9 @@ impl HostVulkanDevice {
                 let Some(completed) = on_the_queue.with_the_gpu.pop_front() else {
                     break;
                 };
-                let ticks = on_the_queue.ticks;
-                on_the_queue
-                    .idle
-                    .push(self.record_when_it_ran(completed, queue, ticks));
+                let timestamps =
+                    self.record_when_it_ran(completed, on_the_queue.queue, on_the_queue.ticks);
+                on_the_queue.idle.push(timestamps);
             }
         }
     }
@@ -370,28 +402,19 @@ impl HostVulkanDevice {
         queue: QueueARecordedPassRanOn,
         ticks: TicksOfAQueuesTimestamps,
     ) -> TimestampsAroundASubmission {
-        let mut written = [0u64; TIMESTAMPS_AROUND_A_SUBMISSION as usize];
-        // SAFETY: `written` holds as many u64s as are read, and is read back as they are.
-        let read = unsafe {
-            let size = std::mem::size_of_val(&written);
-            self.device.get_query_pool_results(
+        let ran = self
+            .timestamps_written_in(
                 completed.timestamps.query_pool,
-                0,
                 TIMESTAMPS_AROUND_A_SUBMISSION,
-                std::slice::from_raw_parts_mut(written.as_mut_ptr().cast::<u8>(), size),
-                std::mem::size_of::<u64>() as vk::DeviceSize,
-                vk::QueryResultFlags::_64,
+                ticks,
             )
-        };
-        let ran = matches!(read, Ok(vk::SuccessCode::SUCCESS))
-            .then(|| {
+            .and_then(|written| {
                 self.gpu_timestamps_on_the_machines_clock(
-                    &written.map(|ticks_written| ticks_written & ticks.valid_bits_mask),
+                    &written,
                     ticks,
                     completed.submitted_at.elapsed(),
                 )
-            })
-            .flatten();
+            });
         if let Some(ran) = ran {
             completed
                 .made_for

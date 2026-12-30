@@ -53,6 +53,10 @@ impl FinishedEventOfARecording {
     }
 }
 
+/// How long a recording that ended waits for the last submissions before it has the device read again
+/// those it timed.
+const LONGEST_BETWEEN_TWO_READS_OF_THE_LAST_SUBMISSIONS: Duration = Duration::from_millis(5);
+
 /// The submissions to the graphics card made for the runs of a recording.
 #[derive(Debug, Default)]
 struct SubmissionsToTheCard {
@@ -163,19 +167,27 @@ impl FinishedEventsAwaitingTheirFile {
         self.holds_graphics_passes_alone
             .store(true, Ordering::Relaxed);
         let ended_at = Instant::now();
-        if let Some(device) = self
-            .reads_the_submissions_it_timed
-            .get()
-            .and_then(Weak::upgrade)
-        {
-            device.read_what_completes_within(at_most);
-        }
-        let mut submissions = self.submissions_to_the_card.lock();
-        self.no_submission_is_on_the_card.wait_while_for(
-            &mut submissions,
-            |submissions| submissions.not_read > 0,
-            at_most.saturating_sub(ended_at.elapsed()),
-        );
+        let mut submissions = loop {
+            let left = at_most.saturating_sub(ended_at.elapsed());
+            // Not held as the device reads: it tells this of each submission it read.
+            if let Some(device) = self
+                .reads_the_submissions_it_timed
+                .get()
+                .and_then(Weak::upgrade)
+            {
+                device.read_what_completes_within(left);
+            }
+            let mut submissions = self.submissions_to_the_card.lock();
+            // One being made as the device read is with the card only after.
+            self.no_submission_is_on_the_card.wait_while_for(
+                &mut submissions,
+                |submissions| submissions.not_read > 0,
+                left.min(LONGEST_BETWEEN_TWO_READS_OF_THE_LAST_SUBMISSIONS),
+            );
+            if submissions.not_read == 0 || ended_at.elapsed() >= at_most {
+                break submissions;
+            }
+        };
         submissions.the_rest_are_counted_lost = true;
         self.count_lost(submissions.not_read);
     }

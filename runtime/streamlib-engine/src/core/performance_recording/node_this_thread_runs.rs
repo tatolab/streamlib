@@ -35,7 +35,7 @@ pub(crate) fn this_thread_runs_the_node_of(
 /// `work`, made to run as the work of the node the calling thread runs, where it runs one: for a
 /// thread that works for that node.
 pub(crate) fn for_the_node_this_thread_runs<R>(work: impl FnOnce() -> R) -> impl FnOnce() -> R {
-    let node = the_node_this_thread_runs();
+    let node = of_the_node_this_thread_runs(|node| Some(node.clone()));
     move || {
         let ran_before = NODE_THIS_THREAD_RUNS
             .try_with(|this_threads| this_threads.replace(node))
@@ -55,24 +55,28 @@ impl Drop for NodeThisThreadRanBefore {
     }
 }
 
-/// `None`, too, while the thread's locals are being torn down.
-fn the_node_this_thread_runs() -> Option<NodeAThreadRuns> {
+/// What `asks` answers of the node this thread runs; `None` where it runs none, or its locals are
+/// being torn down.
+fn of_the_node_this_thread_runs<Answer>(
+    asks: impl FnOnce(&NodeAThreadRuns) -> Option<Answer>,
+) -> Option<Answer> {
     NODE_THIS_THREAD_RUNS
-        .try_with(|node| node.borrow().clone())
+        .try_with(|node| node.borrow().as_ref().and_then(asks))
         .ok()
         .flatten()
 }
 
 /// The row of the node this thread runs, where it runs one.
 pub(super) fn row_of_the_node_this_thread_runs() -> Option<RowOfANodeInRecordings> {
-    the_node_this_thread_runs().map(|node| node.row)
+    of_the_node_this_thread_runs(|node| Some(node.row))
 }
 
 /// The run in progress of the node this thread runs, or what the thread does between its runs;
 /// `None` where it runs none, or its project is not recorded.
 pub(crate) fn the_recorded_run_of_the_node_this_thread_runs() -> Option<RecordedRunGraphicsWorkIsFor>
 {
-    let node = the_node_this_thread_runs()?;
-    node.recorder
-        .run_in_progress_on_this_thread_of_the_node_of(node.row)
+    of_the_node_this_thread_runs(|node| {
+        node.recorder
+            .run_in_progress_on_this_thread_of_the_node_of(node.row)
+    })
 }

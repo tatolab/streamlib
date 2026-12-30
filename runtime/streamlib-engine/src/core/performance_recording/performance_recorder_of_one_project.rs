@@ -278,21 +278,11 @@ impl PerformanceRecorderOfOneProject {
         node_run_id: &str,
         beat_tick: Option<i64>,
     ) -> Option<RecordedRunGraphicsWorkIsFor> {
-        if !self.a_recording_is_under_way() {
-            return None;
-        }
-        let finished_events = Arc::clone(self.finished_events_of_the_recording.read().as_ref()?);
-        let row = self.row_of_the_node_running_as(node_run_id)?;
-        let tick = beat_tick
-            .zip(self.project_clock_its_helpers_read.lock().upgrade())
-            .map(|(index, project_clock)| {
-                TickOfARecordedRun::of_the_beat_of(&*project_clock, index)
-            });
-        Some(RecordedRunGraphicsWorkIsFor {
-            finished_events,
-            row,
-            tick,
-        })
+        self.recorded_run_of(
+            || self.row_of_the_node_running_as(node_run_id),
+            beat_tick,
+            |index, project_clock| TickOfARecordedRun::of_the_beat_of(project_clock, index),
+        )
     }
 
     /// The run of the node of `row` in progress on this thread, which is about to do graphics work
@@ -301,13 +291,27 @@ impl PerformanceRecorderOfOneProject {
         &self,
         row: RowOfANodeInRecordings,
     ) -> Option<RecordedRunGraphicsWorkIsFor> {
+        self.recorded_run_of(
+            || Some(row),
+            tick_of_the_run_in_progress(),
+            TickOfARecordedRun::of_a_run_on,
+        )
+    }
+
+    fn recorded_run_of<Tick>(
+        &self,
+        row: impl FnOnce() -> Option<RowOfANodeInRecordings>,
+        tick: Option<Tick>,
+        as_recorded: impl FnOnce(Tick, &ProjectClock) -> TickOfARecordedRun,
+    ) -> Option<RecordedRunGraphicsWorkIsFor> {
         if !self.a_recording_is_under_way() {
             return None;
         }
         let finished_events = Arc::clone(self.finished_events_of_the_recording.read().as_ref()?);
-        let tick = tick_of_the_run_in_progress()
+        let row = row()?;
+        let tick = tick
             .zip(self.project_clock_its_helpers_read.lock().upgrade())
-            .map(|(tick, project_clock)| TickOfARecordedRun::of_a_run_on(tick, &*project_clock));
+            .map(|(tick, project_clock)| as_recorded(tick, &project_clock));
         Some(RecordedRunGraphicsWorkIsFor {
             finished_events,
             row,

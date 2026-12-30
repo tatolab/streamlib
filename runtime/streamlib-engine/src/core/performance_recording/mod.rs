@@ -14,8 +14,8 @@
 //! each placed on the machine's clock from the card's own timestamps, under the run that made the
 //! submission. What else is submitted for a node, such as an upload or a conversion of a picture's
 //! color, is timed around the submission by the device. A recording that ends waits a little for
-//! those the card still has. The engine's own
-//! work for a run, such as a wait on the card, is handed over by the thread that did it.
+//! those the card still has. The engine's own work for a run, such as a wait on the card, is handed
+//! over by the thread that did it.
 //!
 //! The blocks a node's own code times and the values it reports go the way its runs do. The messages
 //! a run sent and read go with the run, and what became of any other goes the same way by itself.

@@ -7,13 +7,17 @@ use std::sync::Arc;
 use streamlib_runtime_client_contract::local_api_wire_contract::StopRecordingToolResult;
 use uuid::Uuid;
 
-use super::{QueueARecordedPassRanOn, WhenGraphicsPassesRan};
+use super::{
+    QueueARecordedPassRanOn, ReadsTheGraphicsWorkItTimedForARecording, SubmissionForARecordedRun,
+    WhenGraphicsPassesRan,
+};
 use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::core::media_clock::MediaClock;
 use crate::core::performance_recording::PerformanceRecordingsOfThisRuntime;
 use crate::core::performance_recording::tests::{
     SliceOfAFile, recordings_saved_in, slices_of_the_file_at, the_show,
 };
+use std::time::Duration;
 
 const A_MILLISECOND_NS: u64 = 1_000_000;
 
@@ -328,4 +332,56 @@ fn a_pass_is_under_its_node_in_perfettos_reader_and_is_no_run_of_it() {
         serde_json::to_value(passes.rows).unwrap(),
         serde_json::json!([["shadows", "render"], ["lighting", "render"]])
     );
+}
+
+/// A device that is handed `submission` only after it was first asked to read what it timed.
+struct HandedASubmissionAsTheRecordingEnds {
+    submission: parking_lot::Mutex<Option<SubmissionForARecordedRun>>,
+    was_asked: std::sync::atomic::AtomicBool,
+}
+
+impl ReadsTheGraphicsWorkItTimedForARecording for HandedASubmissionAsTheRecordingEnds {
+    fn read_what_completes_within(&self, _at_most: Duration) {
+        if self
+            .was_asked
+            .swap(true, std::sync::atomic::Ordering::Relaxed)
+            && let Some(submission) = self.submission.lock().take()
+        {
+            submission.record_its_passes(&passes_that_ran(
+                QueueARecordedPassRanOn::Graphics,
+                MediaClock::now().as_nanos() as u64,
+                0,
+                &[("texture upload", 1)],
+            ));
+        }
+    }
+}
+
+/// Fail-without-fix: a submission handed to the card as the recording ends is counted lost though
+/// it finished at once.
+#[test]
+fn a_submission_made_as_the_recording_ends_is_read_once_the_card_has_it() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    recorder.row_of_the_node(&"render-1".into(), None, "render");
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .unwrap();
+    let device = Arc::new(HandedASubmissionAsTheRecordingEnds {
+        submission: parking_lot::Mutex::default(),
+        was_asked: false.into(),
+    });
+    let submission = recorder
+        .recorded_run_graphics_work_is_for("render-1", None)
+        .unwrap()
+        .about_to_submit_timed_by(&Arc::downgrade(&device))
+        .unwrap()
+        .submitted(true);
+    *device.submission.lock() = Some(submission);
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+    assert_eq!((saved.events_recorded, saved.events_lost), (1, 0));
 }

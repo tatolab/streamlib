@@ -115,8 +115,7 @@ impl RecordedRunGraphicsWorkIsFor {
             )));
     }
 
-    /// [`Self::about_to_submit`], of a submission `timed_by` times, which the recording has read it
-    /// as it ends.
+    /// [`Self::about_to_submit`], of a submission `timed_by` times and, as the recording ends, reads.
     pub(crate) fn about_to_submit_timed_by(
         self,
         timed_by: &Weak<impl ReadsTheGraphicsWorkItTimedForARecording + 'static>,
@@ -159,6 +158,11 @@ impl SubmissionForARecordedRun {
     pub(crate) fn submitted(mut self, timed_by_the_card: bool) -> Self {
         self.is_lost = timed_by_the_card;
         self
+    }
+
+    /// Have the recording count the submission lost: it is made without being timed.
+    pub(crate) fn count_it_lost(mut self) {
+        self.is_lost = true;
     }
 
     /// Record the passes of the submission, once it completed.

@@ -20,6 +20,7 @@ use crate::vulkan::rhi::device::host_waits_on_gpu_work::{
 };
 use crate::vulkan::rhi::device::whose_work_a_queue_submission_carries::note_a_queue_submission;
 
+use super::queue_submissions_timed_for_a_recording::has_work;
 use super::{HostVulkanDevice, HowARecordingTimesASubmission, WhatASubmissionUses};
 
 /// What a holder of a timeline answers once it was asked for the signal it
@@ -139,8 +140,11 @@ impl HostVulkanDevice {
                     .into(),
             ));
         };
-        let timed =
-            self.time_a_submission_for_a_recording(submission_queue, how_a_recording_times_it);
+        let timed = if submits.iter().any(has_work) {
+            self.time_a_submission_for_a_recording(submission_queue, how_a_recording_times_it)
+        } else {
+            None
+        };
         let _lock = self
             .mutex_for_queue(queue)
             .lock()
@@ -170,7 +174,7 @@ impl HostVulkanDevice {
         // SAFETY: the caller answers for `submits` being valid.
         let with_timestamps_around = timed
             .as_ref()
-            .and_then(|timed| unsafe { timed.command_buffers_with_the_timestamps_around(submits) });
+            .map(|timed| unsafe { timed.command_buffers_with_the_timestamps_around(submits) });
         let submits_timed;
         let submits = match &with_timestamps_around {
             None => submits,
@@ -197,10 +201,10 @@ impl HostVulkanDevice {
             )
         };
         match (timed, &submitted) {
-            (Some(timed), Ok(submission)) if with_timestamps_around.is_some() => {
+            (Some(timed), Ok(submission)) => {
                 self.read_once_it_completes(timed, *submission, submitted_at);
             }
-            (Some(timed), _) => self.time_it_no_longer(timed),
+            (Some(timed), Err(_)) => self.time_it_no_longer(timed),
             (None, _) => {}
         }
         let this_submission = submitted?;

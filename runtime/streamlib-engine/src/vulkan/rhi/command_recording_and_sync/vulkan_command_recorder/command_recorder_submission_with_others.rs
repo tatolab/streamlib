@@ -140,19 +140,14 @@ pub(crate) fn submit_each_recording_with_the_others(
                 .into(),
         ));
     }
-    let how_a_recording_times_them = recordings
+    let any_wrote_marks = recordings
         .iter()
-        .map(|recording| {
-            recording
-                .recorder
-                .host_inner()
-                .how_a_recording_times_its_submission()
-        })
-        .reduce(|first, other| match other {
-            HowARecordingTimesASubmission::ByTimestampsOfItsOwn => other,
-            HowARecordingTimesASubmission::AsOneSliceNamed(_) => first,
-        })
-        .unwrap_or(HowARecordingTimesASubmission::ByTimestampsOfItsOwn);
+        .any(|recording| recording.recorder.host_inner().wrote_marks_of_its_own());
+    let how_a_recording_times_them = if any_wrote_marks {
+        HowARecordingTimesASubmission::ByTimestampsOfItsOwn
+    } else {
+        HowARecordingTimesASubmission::AsOneSliceNamed(&first.label)
+    };
     let submitted = unsafe {
         vulkan_device.submit_to_queue_beside_the_other_queues(
             queue,

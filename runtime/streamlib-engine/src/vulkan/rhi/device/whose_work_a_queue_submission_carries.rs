@@ -150,9 +150,9 @@ pub(crate) fn recorded_as_a_shader_compile<Outcome>(
 }
 
 /// Record the queue submission this thread made as the device's `number`th,
-/// begun `begun_ago`, and log it with the nodes whose work it carries as JSON. The numbers of a device's
-/// submissions, on every queue, rise by one, so one missing from a log is a
-/// submission the log lacks.
+/// begun `begun_ago`, and log it with the nodes whose work it carries as JSON.
+/// The numbers of a device's submissions, on every queue, rise by one, so one
+/// missing from a log is a submission the log lacks.
 pub(crate) fn note_a_queue_submission(number: usize, begun_ago: Duration) {
     record_engine_work_of_this_thread(|| EngineWork::Submission(number as u64), begun_ago);
     if !submissions_are_logged() {
