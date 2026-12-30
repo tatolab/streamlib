@@ -552,7 +552,7 @@ fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_a
     let (first_board, first_writer, first_helper_node) =
         a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
     let first_board = Arc::new(first_board);
-    recorder.take_the_runs_of_the_node_off(row, &first_board);
+    recorder.take_the_work_of_the_node_off(row, &first_board);
     run_in_the_helper(&first_writer, 1);
     assert!(!its_helpers_are_told_it_is_recorded());
 
@@ -567,7 +567,7 @@ fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_a
     let (second_board, second_writer, _second_helper_node) =
         a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
     let second_board = Arc::new(second_board);
-    recorder.take_the_runs_of_the_node_off(row, &second_board);
+    recorder.take_the_work_of_the_node_off(row, &second_board);
     run_in_the_helper(&second_writer, 7);
     let saved = recordings
         .stop_the_recording(&started.recording_id)

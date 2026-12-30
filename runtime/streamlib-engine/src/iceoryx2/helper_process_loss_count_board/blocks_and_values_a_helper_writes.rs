@@ -5,6 +5,7 @@
 //! once, each finished block and value on the pages filled in turn, and each block under way in a
 //! place of its own, so one a helper died in is known to its parent.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use iceoryx2::port::reader::{EntryHandle, EntryHandleError, Reader};
@@ -22,12 +23,12 @@ use super::pages_a_helper_fills_in_turn::{PageAHelperFillsInTurn, PagesBeingWrit
 use super::{HelperProcessLossCountBoard, HelperProcessLossCountBoardWriter};
 use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
 use crate::core::performance_recording::{
-    BlockUnderWay, FinishedBlockOrValue, TakesTheBlocksAndValuesOfANode, name_as_recorded,
+    BlockUnderWay, FinishedBlockOrValue, TakesTheBlocksAndValuesOfANode, WhoseBlockItIs,
 };
 
-type BoardCreator = Creator<HelperProcessLossCountBoardKey, ipc_threadsafe::Service>;
-type BoardReader = Reader<ipc_threadsafe::Service, HelperProcessLossCountBoardKey>;
-type BoardWriter = Writer<ipc_threadsafe::Service, HelperProcessLossCountBoardKey>;
+type CreatorOfAHelpersBoard = Creator<HelperProcessLossCountBoardKey, ipc_threadsafe::Service>;
+type ReaderOfAHelpersBoard = Reader<ipc_threadsafe::Service, HelperProcessLossCountBoardKey>;
+type WriterOfAHelpersBoard = Writer<ipc_threadsafe::Service, HelperProcessLossCountBoardKey>;
 type EntryRead<Entry> = EntryHandle<ipc_threadsafe::Service, HelperProcessLossCountBoardKey, Entry>;
 type EntryBeingWritten<Entry> =
     EntryHandleMut<ipc_threadsafe::Service, HelperProcessLossCountBoardKey, Entry>;
@@ -42,7 +43,9 @@ fn block_under_way_keys() -> impl Iterator<Item = HelperProcessLossCountBoardKey
 }
 
 /// `creator` with every entry a board has for its node's blocks and values.
-pub(crate) fn add_the_entries_of_blocks_and_values(mut creator: BoardCreator) -> BoardCreator {
+pub(crate) fn add_the_entries_of_blocks_and_values(
+    mut creator: CreatorOfAHelpersBoard,
+) -> CreatorOfAHelpersBoard {
     for key in name_keys() {
         creator = creator.add_with_default::<HelperProcessNameOfABlockOrValueBoardEntry>(key);
     }
@@ -63,7 +66,7 @@ pub(super) struct BlocksAndValuesWriteHandles {
 }
 
 impl BlocksAndValuesWriteHandles {
-    pub(super) fn of(writer: &BoardWriter) -> Result<Self, EntryHandleMutError> {
+    pub(super) fn of(writer: &WriterOfAHelpersBoard) -> Result<Self, EntryHandleMutError> {
         Ok(Self {
             names: Mutex::new(
                 name_keys()
@@ -114,7 +117,7 @@ pub(super) struct BlocksAndValuesReadHandles {
 }
 
 impl BlocksAndValuesReadHandles {
-    pub(super) fn of(reader: &BoardReader) -> Result<Self, EntryHandleError> {
+    pub(super) fn of(reader: &ReaderOfAHelpersBoard) -> Result<Self, EntryHandleError> {
         Ok(Self {
             names: name_keys()
                 .map(|key| reader.entry(&key))
@@ -128,40 +131,34 @@ impl BlocksAndValuesReadHandles {
 }
 
 impl HelperProcessLossCountBoardWriter {
-    /// Begin the block `name` of the helper's node on this thread, or in the async task numbered
-    /// `async_task`, for [`Self::finish_a_block_of_its_node`].
-    pub fn begin_a_block_of_its_node(
+    /// Begin the block `name` of the helper's node, or of its interpreter as `whose` says, on this
+    /// thread or in the async task numbered `async_task`, for [`Self::finish_a_block_of_its_node`].
+    pub fn begin_a_block_of_its_node<'name>(
         &self,
-        name: &str,
+        name: Cow<'name, str>,
+        whose: WhoseBlockItIs,
         async_task: Option<u64>,
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
         its_project_is_recorded: bool,
-    ) -> BlockUnderWay {
+    ) -> BlockUnderWay<'name> {
         self.blocks_and_values_of_its_node().begin_a_block(
             name,
+            whose,
             async_task,
             project_clock,
             its_project_is_recorded.then(|| self.blocks_and_values_write_handles()),
         )
     }
 
-    /// Finish `block`, begun as `name`, writing it for the recording its project is under and, as
-    /// `also_a_timing` of the node's unless it raised, for `graph`.
-    pub fn finish_a_block_of_its_node(
-        &self,
-        name: &str,
-        block: BlockUnderWay,
-        raised: bool,
-        also_a_timing: bool,
-    ) {
-        let elapsed_ms = self.blocks_and_values_of_its_node().finish_a_block(
+    /// Finish `block`, which `raised` or not, writing it for the recording its project is under
+    /// and, where it is a timing of the node's too, for `graph`.
+    pub fn finish_a_block_of_its_node(&self, block: BlockUnderWay<'_>, raised: bool) {
+        if let Some((name, elapsed_ms)) = self.blocks_and_values_of_its_node().finish_a_block(
             block,
             raised,
             self.blocks_and_values_write_handles(),
-        );
-        if also_a_timing && !raised {
-            // Refused past the timings `graph` shows of one node.
-            let _ = self.note_a_node_timing(&name_as_recorded(name), elapsed_ms);
+        ) {
+            self.note_the_time_of_a_block(&name, elapsed_ms);
         }
     }
 

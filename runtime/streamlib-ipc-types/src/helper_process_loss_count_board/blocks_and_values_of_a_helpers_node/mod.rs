@@ -3,6 +3,8 @@
 
 use iceoryx2::prelude::*;
 
+use super::text_of_a_zero_padded_name;
+
 /// The most UTF-8 bytes a name a node gives a block, a value or a timing holds.
 pub const BYTES_ONE_NAME_A_NODE_GIVES_HOLDS: usize = 64;
 
@@ -25,6 +27,7 @@ pub const BLOCKS_UNDER_WAY_A_BOARD_HOLDS: usize = 64;
 #[type_name("HelperProcessNameOfABlockOrValueBoardEntry")]
 #[repr(C)]
 pub struct HelperProcessNameOfABlockOrValueBoardEntry {
+    /// Zero from the end of the name on.
     pub name: [u8; BYTES_ONE_NAME_A_NODE_GIVES_HOLDS],
 }
 
@@ -47,12 +50,7 @@ impl HelperProcessNameOfABlockOrValueBoardEntry {
 
     /// The name as its helper wrote it.
     pub fn name_written(&self) -> String {
-        let ends_at = self
-            .name
-            .iter()
-            .position(|byte| *byte == 0)
-            .unwrap_or(self.name.len());
-        String::from_utf8_lossy(&self.name[..ends_at]).into_owned()
+        text_of_a_zero_padded_name(&self.name)
     }
 }
 
@@ -111,6 +109,7 @@ pub struct HelperProcessBlocksAndValuesPageBoardEntry {
     pub written_on_this_page: u32,
     /// Zero; keeps the entry free of padding.
     pub reserved: u32,
+    /// Those written, then ones left of an earlier page or zero.
     pub blocks_and_values:
         [HelperProcessBlockOrValueOfItsNode; BLOCKS_AND_VALUES_A_BOARD_PAGE_HOLDS],
 }

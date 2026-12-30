@@ -22,13 +22,17 @@ class SinkStandIn:
     def __init__(self) -> None:
         self.marked: "list[tuple[Any, ...]]" = []
         self.async_task_of_each_block: "dict[object, int | None]" = {}
+        self.blocks_begun = 0
+        #: Whether a block is its name rather than its number.
+        self.blocks_are_named = True
 
     def begin_a_timed_block(
-        self, name: object, *, async_task: "int | None", also_a_timing: bool
+        self, name: object, *, async_task: "int | None"
     ) -> object:
         self.marked.append(("begin", name))
         self.async_task_of_each_block[name] = async_task
-        return name
+        self.blocks_begun += 1
+        return name if self.blocks_are_named else self.blocks_begun
 
     def finish_a_timed_block(self, block: Any, *, raised: bool) -> None:
         self.marked.append(("raised" if raised else "finish", block))
@@ -107,6 +111,35 @@ def test_each_async_task_is_told_apart(sink: SinkStandIn):
     assert tasks["left"] != tasks["right"]
 
 
-def test_a_value_that_is_no_number_is_refused_wherever_it_is_reported():
+def test_one_object_used_by_two_tasks_at_once_finishes_each_ones_own_block(sink: SinkStandIn):
+    """Fail-without-fix: with one stack for the object, the first to leave finishes the other's."""
+    sink.blocks_are_named = False
+    find = performance.timed_block("find")
+
+    async def find_and_wait(turns: int, raises: bool) -> None:
+        with find:
+            for _ in range(turns):
+                await asyncio.sleep(0)
+            if raises:
+                raise ValueError
+
+    async def both() -> None:
+        await asyncio.gather(
+            find_and_wait(1, raises=True), find_and_wait(3, raises=False), return_exceptions=True
+        )
+
+    asyncio.run(both())
+    assert sink.marked[2:] == [("raised", 1), ("finish", 2)]
+
+
+def test_a_block_is_not_finished_once_its_process_hands_its_blocks_to_nobody(sink: SinkStandIn):
+    with performance.timed_block("fork"):
+        performance.install_helper_process_sink(None)
+    assert sink.marked == [("begin", "fork")]
+
+
+def test_a_value_too_large_or_that_is_no_number_is_told_apart(sink: SinkStandIn):
+    performance.report_value("people", 10**400)
+    assert sink.marked == [], "left out"
     with pytest.raises(TypeError):
         performance.report_value("people", None)  # pyright: ignore[reportArgumentType]

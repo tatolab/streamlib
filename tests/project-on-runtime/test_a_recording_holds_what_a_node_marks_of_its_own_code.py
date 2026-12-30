@@ -23,10 +23,16 @@ pytestmark = pytest.mark.requires_gpu
 
 SECONDS_RECORDED = 1.5
 
+#: Less than the second the runtime waits first.
+SECONDS_BEFORE_A_NODE_THAT_DIED_IS_STARTED_AGAIN = 0.7
+
 FINDING_NODE_SOURCE = '''\
 """A node that finds people, as its author would write it, and one that never stops marking."""
 
 import gc
+import os
+import time
+from pathlib import Path
 from typing import Callable
 
 from tatolab.sdk import OutputPin, RuntimeContextLimitedAccess, Trigger, node, performance
@@ -60,6 +66,27 @@ def FindPeople(
 
 
 @node(execution="continuous")
+def DiesInABlock(
+    *, nothing_to_downstream: OutputPin[Trigger]
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Forks a process that marks what is not its to mark, then dies, each time it is started."""
+
+    def die(ctx: RuntimeContextLimitedAccess) -> None:
+        if not Path("die-now").exists():
+            return
+        with performance.timed_block("the last block"):
+            if os.fork() == 0:
+                gc.collect()
+                with performance.timed_block("of the fork"):
+                    os._exit(0)
+            os.wait()
+            time.sleep(0.05)
+            os._exit(3)
+
+    return die
+
+
+@node(execution="continuous")
 def MarksWithoutEnd(
     *, nothing_to_downstream: OutputPin[Trigger]
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
@@ -89,10 +116,12 @@ def main(comp_builder: CompBuilder) -> None:
 def record_a_project_of(
     make_tatolab_project: "Callable[..., Any]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
-) -> "Callable[[str], tuple[dict[str, Any], Callable[[str], list[list[Any]]]]]":
+) -> "Callable[..., tuple[dict[str, Any], Callable[[str], list[list[Any]]]]]":
     """Records a project of one node; answers what stopping said and what asks the recording."""
 
-    def record(node: str) -> "tuple[dict[str, Any], Callable[[str], list[list[Any]]]]":
+    def record(
+        node: str, *, dying: bool = False
+    ) -> "tuple[dict[str, Any], Callable[[str], list[list[Any]]]]":
         project_directory = make_tatolab_project(
             {
                 "nodes/__init__.py": "",
@@ -108,7 +137,11 @@ def record_a_project_of(
         local_api = tatolabd.local_api_client()
         local_api.await_every_node_running(project=project_id)
         started = local_api.call_tool("start_recording", {"project_id": project_id, "seconds": 30})
-        time.sleep(SECONDS_RECORDED)
+        if dying:
+            Path(project_directory, "die-now").touch()
+            time.sleep(SECONDS_BEFORE_A_NODE_THAT_DIED_IS_STARTED_AGAIN)
+        else:
+            time.sleep(SECONDS_RECORDED)
         saved = local_api.call_tool("stop_recording", {"recording_id": started["recording_id"]})
 
         def ask(sql: str) -> "list[list[Any]]":
@@ -124,7 +157,7 @@ def record_a_project_of(
 
 
 def test_a_nodes_blocks_nest_under_it_its_value_is_a_line_and_no_name_fails_it(
-    record_a_project_of: "Callable[[str], Any]",
+    record_a_project_of: "Callable[..., Any]",
 ):
     """Fail-without-fix: a recording holds nothing of what a node's own code did."""
     saved, ask = record_a_project_of("FindPeople")
@@ -162,7 +195,7 @@ def test_a_nodes_blocks_nest_under_it_its_value_is_a_line_and_no_name_fails_it(
 
 
 def test_a_node_marking_in_a_tight_loop_keeps_running_and_what_is_lost_is_counted(
-    record_a_project_of: "Callable[[str], Any]",
+    record_a_project_of: "Callable[..., Any]",
 ):
     saved, ask = record_a_project_of("MarksWithoutEnd")
     [[runs, longest_ns]] = ask("select count(*), max(dur) from slice where name = 'main-marking'")
@@ -171,3 +204,19 @@ def test_a_node_marking_in_a_tight_loop_keeps_running_and_what_is_lost_is_counte
     assert blocks > 0
     assert blocks + saved["events_lost"] >= 20_000 * (runs - 1), "each is there or counted lost"
     assert longest_ns / 20_000 < 100_000, f"a block took {longest_ns / 20_000} ns"
+
+
+def test_the_block_a_node_died_in_is_drawn_up_to_then_and_a_process_it_forked_marks_nothing(
+    record_a_project_of: "Callable[..., Any]",
+):
+    """Fail-without-fix: the block is in the recording only once the node is started again, or
+    never where the recording ends first; and the fork writes over what the node marked."""
+    saved, ask = record_a_project_of("DiesInABlock", dying=True)
+    assert saved["events_lost"] == 0, saved
+    [[died, longest_ns]] = ask(
+        "select extract_arg(arg_set_id, 'debug.its_process_died'), dur from slice "
+        "where name = 'the last block'"
+    )
+    assert died == 1
+    assert 50e6 < longest_ns < 500e6, f"it slept 50 ms, and took {longest_ns / 1e6} ms"
+    assert ask("select count(*) from slice where name = 'of the fork'") == [[0]]

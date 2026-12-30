@@ -33,6 +33,7 @@ pub(crate) use pages_a_helper_fills_in_turn::PageAHelperFillsInTurn;
 
 #[cfg(test)]
 use std::sync::Arc;
+use std::sync::OnceLock;
 
 use iceoryx2::port::reader::{EntryHandle, Reader};
 use iceoryx2::prelude::*;
@@ -48,6 +49,7 @@ use streamlib_ipc_types::{
 use self::blocks_and_values_a_helper_writes::BlocksAndValuesReadHandles;
 use self::pages_a_helper_fills_in_turn::PagesRead;
 use crate::core::error::{Error, Result};
+use crate::core::media_clock::MediaClock;
 
 /// The inbound-link slots every board declares: one per inbound link a
 /// destination may hold.
@@ -91,6 +93,8 @@ pub struct InboundLinkLossCountBoardSlotAndWiringGeneration {
 pub struct HelperProcessLossCountBoard {
     service_name: String,
     board_read_handles: HelperProcessLossCountBoardReadHandles,
+    /// When the parent saw that the helper ended, on the machine's monotonic clock.
+    its_helper_ended_at_ns: OnceLock<u64>,
 }
 
 /// The reader and its entry handles, dropped together.
@@ -204,6 +208,7 @@ impl HelperProcessLossCountBoard {
             BlocksAndValuesReadHandles::of(&reader).map_err(unreadable_entry)?;
         Ok(Self {
             service_name,
+            its_helper_ended_at_ns: OnceLock::new(),
             board_read_handles: HelperProcessLossCountBoardReadHandles {
                 inbound_link_slots,
                 output_ports,
@@ -218,6 +223,18 @@ impl HelperProcessLossCountBoard {
                 _service: service,
             },
         })
+    }
+
+    /// Note that the helper ended, so what is on the board is the last it wrote; only the first
+    /// time counts.
+    pub(crate) fn note_its_helper_ended(&self) {
+        self.its_helper_ended_at_ns
+            .get_or_init(|| MediaClock::now().as_nanos() as u64);
+    }
+
+    /// When the parent saw that the helper ended; `None` while it runs.
+    pub(crate) fn its_helper_ended_at_ns(&self) -> Option<u64> {
+        self.its_helper_ended_at_ns.get().copied()
     }
 
     /// The name the helper opens this board by.

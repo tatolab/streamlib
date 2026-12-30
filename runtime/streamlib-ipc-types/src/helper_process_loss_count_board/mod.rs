@@ -338,6 +338,12 @@ pub struct HelperProcessNodeTimingsBoardEntry {
     pub average_ms: [f64; NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS],
 }
 
+/// `name` up to its first zero byte.
+fn text_of_a_zero_padded_name(name: &[u8; BYTES_ONE_NAME_A_NODE_GIVES_HOLDS]) -> String {
+    let ends_at = name.iter().position(|&byte| byte == 0);
+    String::from_utf8_lossy(&name[..ends_at.unwrap_or(name.len())]).into_owned()
+}
+
 impl Default for HelperProcessNodeTimingsBoardEntry {
     fn default() -> Self {
         Self {
@@ -396,16 +402,7 @@ impl HelperProcessNodeTimingsBoardEntry {
         self.names[..timing_count]
             .iter()
             .zip(&self.average_ms[..timing_count])
-            .map(|(name, &average_ms)| {
-                let name_len = name
-                    .iter()
-                    .position(|&byte| byte == 0)
-                    .unwrap_or(name.len());
-                (
-                    String::from_utf8_lossy(&name[..name_len]).into_owned(),
-                    average_ms,
-                )
-            })
+            .map(|(name, &average_ms)| (text_of_a_zero_padded_name(name), average_ms))
             .collect()
     }
 }

@@ -5,6 +5,7 @@
 //! whether it is ready, what it holds, its timings and the work it does in the background, and the
 //! blocks it times and values it reports for a recording of its project.
 
+use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowOnTheWire;
@@ -12,7 +13,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowO
 use super::{RuntimeContext, RuntimeContextFullAccess, RuntimeContextLimitedAccess};
 use crate::core::error::Result;
 use crate::core::performance_recording::{
-    BlockUnderWay, TakesTheBlocksAndValuesOfARow, name_as_recorded,
+    BlockUnderWay, TakesTheBlocksAndValuesOfARow, WhoseBlockItIs,
 };
 
 /// A block of a node's being timed on this thread, over as it is dropped. See
@@ -20,8 +21,7 @@ use crate::core::performance_recording::{
 #[must_use = "a block is timed until this is dropped"]
 pub struct TimedBlock<'node> {
     context: &'node RuntimeContext,
-    name: &'node str,
-    under_way: Option<BlockUnderWay>,
+    under_way: Option<BlockUnderWay<'node>>,
     began_as_the_thread_panicked: bool,
     /// Its thread is the one it began on.
     stays_on_its_thread: PhantomData<*const ()>,
@@ -31,7 +31,6 @@ impl<'node> TimedBlock<'node> {
     fn beginning(context: &'node RuntimeContext, name: &'node str) -> Self {
         Self {
             context,
-            name,
             began_as_the_thread_panicked: std::thread::panicking(),
             under_way: Some(context.begin_a_block_of_the_node(name)),
             stays_on_its_thread: PhantomData,
@@ -43,8 +42,7 @@ impl Drop for TimedBlock<'_> {
     fn drop(&mut self) {
         if let Some(under_way) = self.under_way.take() {
             let raised = std::thread::panicking() && !self.began_as_the_thread_panicked;
-            self.context
-                .finish_a_block_of_the_node(self.name, under_way, raised);
+            self.context.finish_a_block_of_the_node(under_way, raised);
         }
     }
 }
@@ -58,20 +56,21 @@ impl RuntimeContext {
             .map(|row| TakesTheBlocksAndValuesOfARow { recorder, row })
     }
 
-    fn begin_a_block_of_the_node(&self, name: &str) -> BlockUnderWay {
+    fn begin_a_block_of_the_node<'name>(&self, name: &'name str) -> BlockUnderWay<'name> {
         self.blocks_and_values_of_the_node.begin_a_block(
-            name,
+            Cow::Borrowed(name),
+            WhoseBlockItIs::TheNodesOwnCode,
             None,
             self.project_clock.as_ref(),
             self.takes_the_blocks_and_values_of_the_node().as_ref(),
         )
     }
 
-    fn finish_a_block_of_the_node(&self, name: &str, block: BlockUnderWay, raised: bool) {
+    fn finish_a_block_of_the_node(&self, block: BlockUnderWay<'_>, raised: bool) {
         let Some(row) = self.row_of_the_node_in_recordings else {
             return;
         };
-        let elapsed_ms = self.blocks_and_values_of_the_node.finish_a_block(
+        let its_timing = self.blocks_and_values_of_the_node.finish_a_block(
             block,
             raised,
             &TakesTheBlocksAndValuesOfARow {
@@ -79,9 +78,9 @@ impl RuntimeContext {
                 row,
             },
         );
-        if !raised {
-            // Refused past the timings `graph` shows of one node.
-            let _ = self.report_a_timing_of_the_node(&name_as_recorded(name), elapsed_ms);
+        if let Some(((name, elapsed_ms), node_timings)) = its_timing.zip(self.node_timings.as_ref())
+        {
+            node_timings.note_the_time_of_a_block(&name, elapsed_ms);
         }
     }
 

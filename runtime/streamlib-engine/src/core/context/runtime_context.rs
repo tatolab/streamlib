@@ -96,7 +96,7 @@ pub struct RuntimeContext {
     node_state: Option<Arc<crate::core::graph::ObservableNodeState>>,
     /// The timings the node reports onto, which its metrics show; `None` for
     /// the shared/global context.
-    node_timings: Option<Arc<crate::core::graph::NodeTimingsReportedInThisProcess>>,
+    pub(super) node_timings: Option<Arc<crate::core::graph::NodeTimingsReportedInThisProcess>>,
     /// The names and lanes of the blocks and values the node marks in this process.
     pub(super) blocks_and_values_of_the_node: Arc<BlocksAndValuesOfANode>,
     /// The row the node's runs are recorded on; `None` for the shared/global context.
@@ -436,16 +436,16 @@ impl RuntimeContext {
         }
     }
 
-    /// Take the runs of this context's node off `board`, the board of the helper about to run it,
+    /// Take what this context's node finishes off `board`, the board of the helper about to run it,
     /// while its project is recorded.
-    pub(crate) fn record_the_runs_its_helper_writes_on(
+    pub(crate) fn record_the_work_its_helper_writes_on(
         &self,
         board: &Arc<HelperProcessLossCountBoard>,
     ) {
         if let Some(row) = self.row_of_the_node_in_recordings {
             self.loaded_project
                 .performance_recorder
-                .take_the_runs_of_the_node_off(row, board);
+                .take_the_work_of_the_node_off(row, board);
         }
     }
 

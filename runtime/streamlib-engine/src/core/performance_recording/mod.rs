@@ -26,7 +26,6 @@ mod finished_events_awaiting_their_file;
 mod finished_graphics_passes;
 mod finished_node_run;
 mod machine_clocks_a_recording_reads;
-mod node_runs_read_off_helper_boards;
 mod perfetto_trace_encoding;
 mod performance_recorder_of_one_project;
 mod performance_recording_written_to_its_file;
@@ -34,10 +33,11 @@ mod performance_recordings_of_this_runtime;
 mod protobuf_message;
 mod questions_of_a_saved_recording;
 mod saved_performance_recordings;
+mod work_read_off_helper_boards;
 
-pub use blocks_and_values_of_a_node::BlockUnderWay;
+pub use blocks_and_values_of_a_node::{BlockUnderWay, WhoseBlockItIs};
 pub(crate) use blocks_and_values_of_a_node::{
-    BlocksAndValuesOfANode, FinishedBlockOrValue, TakesTheBlocksAndValuesOfANode, name_as_recorded,
+    BlocksAndValuesOfANode, FinishedBlockOrValue, TakesTheBlocksAndValuesOfANode,
 };
 pub(crate) use finished_engine_work::EngineWork;
 pub(crate) use finished_graphics_passes::{

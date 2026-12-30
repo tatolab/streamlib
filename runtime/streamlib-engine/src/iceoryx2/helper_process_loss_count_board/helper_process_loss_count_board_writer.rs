@@ -506,6 +506,29 @@ impl HelperProcessLossCountBoardWriter {
     ) -> Result<()> {
         let mut node_timings = self.board_write_handles.node_timings.lock();
         node_timings.averaging.add_a_report(name, spent_ms)?;
+        self.write_the_seconds_averages_if_it_ended(&mut node_timings, now_monotonic_ns)
+    }
+
+    /// Note that a block `name` of the node took `spent_ms`, among the timings
+    /// [`Self::note_a_node_timing`] averages while they leave room.
+    pub(super) fn note_the_time_of_a_block(&self, name: &str, spent_ms: f64) {
+        let mut node_timings = self.board_write_handles.node_timings.lock();
+        node_timings
+            .averaging
+            .add_the_time_of_a_block(name, spent_ms);
+        if let Err(refusal) = self.write_the_seconds_averages_if_it_ended(
+            &mut node_timings,
+            MediaClock::now().as_nanos() as u64,
+        ) {
+            tracing::debug!("{refusal}");
+        }
+    }
+
+    fn write_the_seconds_averages_if_it_ended(
+        &self,
+        node_timings: &mut HelperProcessNodeTimingsBoardEntryBeingWritten,
+        now_monotonic_ns: u64,
+    ) -> Result<()> {
         let Some(averages) = node_timings
             .averaging
             .the_seconds_averages_if_it_ended(now_monotonic_ns)

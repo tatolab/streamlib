@@ -27,7 +27,7 @@ impl FinishedEventOfARecording {
             Self::NodeRun(run) => run.measured.began_at_ns,
             Self::GraphicsPasses(passes) => passes.began_at_ns(),
             Self::EngineWork(work) => work.began_at_ns,
-            Self::BlockOrValue(it) => it.finished.at_ns,
+            Self::BlockOrValue(block_or_value) => block_or_value.finished.at_ns,
         }
     }
 

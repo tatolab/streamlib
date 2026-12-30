@@ -391,7 +391,7 @@ impl NodeInterpreterSpawnHost {
             .helper_placed_node_loss_counts()
             .board_of_the_latest_spawn()
         {
-            ctx.host_base().record_the_runs_its_helper_writes_on(&board);
+            ctx.host_base().record_the_work_its_helper_writes_on(&board);
         }
         if let (Some(frame_interval), Some(board_named_to_the_helper)) = (
             self.frame_interval_its_helper_times_function_node_calls_against(),

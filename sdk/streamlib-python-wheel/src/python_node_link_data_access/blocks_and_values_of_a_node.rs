@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use parking_lot::Mutex;
 use pyo3::prelude::*;
 use pyo3::types::PyString;
-use streamlib::sdk::iceoryx2::{BlockUnderWay, HelperProcessLossCountBoardWriter};
+use streamlib::sdk::iceoryx2::{BlockUnderWay, HelperProcessLossCountBoardWriter, WhoseBlockItIs};
 
 use super::PythonNodeLinkDataAccess;
 use crate::python_helper_project_clock::{
@@ -19,11 +19,8 @@ use crate::python_helper_project_clock::{
 /// A block a node began, for `finish_a_timed_block`.
 #[pyclass(name = "TimedBlockUnderWay", module = "tatolab.runtime", frozen)]
 pub(crate) struct PythonTimedBlockUnderWay {
-    name: String,
     /// `None` once it finished.
-    under_way: Mutex<Option<BlockUnderWay>>,
-    /// Whether its name's average is among the node's timings in `graph`.
-    also_a_timing: bool,
+    under_way: Mutex<Option<BlockUnderWay<'static>>>,
 }
 
 /// `name` as text; empty for one that is not a `str`, its unpaired surrogates replaced.
@@ -58,31 +55,40 @@ impl PythonBlocksAndValuesOfThisHelpersNode {
     }
 
     /// Begin the block `name` of this helper's node on this thread, or in the async task numbered
-    /// `async_task`; `None` before the helper is set up. One that is not `also_a_timing` begins
-    /// only while the project is recorded.
-    #[pyo3(signature = (name, *, async_task, also_a_timing))]
+    /// `async_task`; `None` before the helper is set up.
+    #[pyo3(signature = (name, *, async_task))]
     fn begin_a_timed_block(
         &self,
         name: &Bound<'_, PyAny>,
         async_task: Option<u64>,
-        also_a_timing: bool,
     ) -> Option<PythonTimedBlockUnderWay> {
-        let board = self.board()?;
-        let is_recorded = this_helpers_project_is_recorded();
-        if !is_recorded && !also_a_timing {
-            return None;
-        }
-        let name = text_of(name).into_owned();
-        let under_way = board.begin_a_block_of_its_node(
-            &name,
+        let under_way = self.board()?.begin_a_block_of_its_node(
+            Cow::Owned(text_of(name).into_owned()),
+            WhoseBlockItIs::TheNodesOwnCode,
             async_task,
             &HelperProcessProjectClock,
-            is_recorded,
+            this_helpers_project_is_recorded(),
         );
         Some(PythonTimedBlockUnderWay {
-            name,
             under_way: Mutex::new(Some(under_way)),
-            also_a_timing,
+        })
+    }
+
+    /// Begin a garbage collection of `generation` on this thread, for `finish_a_timed_block`;
+    /// `None` while the project is not recorded.
+    fn begin_a_garbage_collection(&self, generation: u32) -> Option<PythonTimedBlockUnderWay> {
+        let board = self
+            .board()
+            .filter(|_| this_helpers_project_is_recorded())?;
+        let under_way = board.begin_a_block_of_its_node(
+            Cow::Owned(format!("garbage collection of generation {generation}")),
+            WhoseBlockItIs::ItsInterpreter,
+            None,
+            &HelperProcessProjectClock,
+            true,
+        );
+        Some(PythonTimedBlockUnderWay {
+            under_way: Mutex::new(Some(under_way)),
         })
     }
 
@@ -91,7 +97,7 @@ impl PythonBlocksAndValuesOfThisHelpersNode {
     fn finish_a_timed_block(&self, block: &PythonTimedBlockUnderWay, raised: bool) {
         let under_way = block.under_way.lock().take();
         if let Some((board, under_way)) = self.board().zip(under_way) {
-            board.finish_a_block_of_its_node(&block.name, under_way, raised, block.also_a_timing);
+            board.finish_a_block_of_its_node(under_way, raised);
         }
     }
 

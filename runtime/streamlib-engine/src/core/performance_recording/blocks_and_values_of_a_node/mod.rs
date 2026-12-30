@@ -34,13 +34,17 @@ pub(crate) const NUMBER_OF_OTHER_NAMES: u32 = NAMES_OF_BLOCKS_AND_VALUES_A_BOARD
 /// The name every one past the most a node may use goes by.
 pub(crate) const OTHER_NAMES: &str = "other names";
 
+/// How much later than now a block may be said to begin so that it stays on a lane whose last block
+/// finished within the same reading of a coarse clock.
+const A_LANE_IS_FREE_WITHIN_NS: u64 = 1_000;
+
 /// `name` as a recording holds it, whatever a node gave: as many whole characters as fit, no zero
 /// byte among them, and `unnamed` for none.
-pub(crate) fn name_as_recorded(name: &str) -> Cow<'_, str> {
+fn name_as_recorded(name: Cow<'_, str>) -> Cow<'_, str> {
     let name = if name.contains('\0') {
         Cow::Owned(name.replace('\0', ""))
     } else {
-        Cow::Borrowed(name)
+        name
     };
     let fits = name.floor_char_boundary(BYTES_ONE_NAME_A_NODE_GIVES_HOLDS);
     match name {
@@ -60,6 +64,24 @@ enum WhatRunsABlock {
     AsyncTask(u64),
 }
 
+/// How a block of a node's ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HowABlockEnded {
+    Finished,
+    Raised,
+    /// Its process died in it, so it is as long as it was until that was seen.
+    ItsProcessDied,
+}
+
+/// Whose a block is, which says where its length goes beside a recording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhoseBlockItIs {
+    /// One the node's own code timed, averaged among the node's timings too.
+    TheNodesOwnCode,
+    /// One of the interpreter running the node, such as a garbage collection.
+    ItsInterpreter,
+}
+
 /// A block of a node's as a recording holds it, or a value.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum BlockOrValue {
@@ -68,7 +90,7 @@ pub(crate) enum BlockOrValue {
         /// The processor time its thread spent in it, where the platform measures that and one
         /// thread ran it with nothing else.
         thread_processor_time_ns: Option<u64>,
-        raised: bool,
+        ended: HowABlockEnded,
         lane: u32,
     },
     Value(f64),
@@ -104,7 +126,7 @@ impl FinishedBlockOrValue {
             BlockOrValue::Block {
                 elapsed_ns,
                 thread_processor_time_ns,
-                raised,
+                ended,
                 lane,
             } => HelperProcessBlockOrValueOfItsNode {
                 elapsed_ns,
@@ -113,7 +135,7 @@ impl FinishedBlockOrValue {
                     thread_processor_time_ns.is_some(),
                 ),
                 lane,
-                what_it_is: if raised {
+                what_it_is: if ended == HowABlockEnded::Raised {
                     A_BLOCK_OF_A_HELPERS_NODE_THAT_RAISED
                 } else {
                     A_BLOCK_OF_A_HELPERS_NODE
@@ -145,7 +167,11 @@ impl FinishedBlockOrValue {
                     elapsed_ns: written.elapsed_ns,
                     thread_processor_time_ns: (written.its_thread_processor_time_was_measured != 0)
                         .then_some(written.thread_processor_time_ns),
-                    raised: written.what_it_is == A_BLOCK_OF_A_HELPERS_NODE_THAT_RAISED,
+                    ended: if written.what_it_is == A_BLOCK_OF_A_HELPERS_NODE_THAT_RAISED {
+                        HowABlockEnded::Raised
+                    } else {
+                        HowABlockEnded::Finished
+                    },
                     lane: written.lane,
                 }
             },
@@ -168,24 +194,32 @@ pub(super) struct FinishedBlockOrValueOfANode {
     pub(super) process: ProcessOfANodesBlocks,
     pub(super) name: Arc<str>,
     pub(super) finished: FinishedBlockOrValue,
-    /// Whether it is a block its process died in, drawn up to when that was seen.
-    pub(super) its_process_died_in_it: bool,
 }
 
-/// Takes what a node marked while its project is recorded.
+/// Takes what a node marked while its project is recorded. One in the recording's own process has
+/// no use for the names' numbers or the blocks under way, which are for a process that dies.
 pub(crate) trait TakesTheBlocksAndValuesOfANode {
     /// `name` goes by `number` from now on, told before anything is taken by that.
-    fn number_a_name(&self, number: u32, name: &str);
+    fn number_a_name(&self, _number: u32, _name: &str) {}
     /// The block in `place` began, `block` saying what is known of it.
-    fn keep_a_block_under_way(&self, place: u32, name_number: u32, block: &FinishedBlockOrValue);
-    fn forget_the_block_under_way(&self, place: u32);
+    fn keep_a_block_under_way(
+        &self,
+        _place: u32,
+        _name_number: u32,
+        _block: &FinishedBlockOrValue,
+    ) {
+    }
+    fn forget_the_block_under_way(&self, _place: u32) {}
     fn take(&self, name_number: u32, name: &Arc<str>, finished: FinishedBlockOrValue);
 }
 
-/// A block of a node's that began, for [`BlocksAndValuesOfANode::finish_a_block`].
+/// A block of a node's that began, for
+/// [`HelperProcessLossCountBoardWriter::finish_a_block_of_its_node`](crate::iceoryx2::HelperProcessLossCountBoardWriter::finish_a_block_of_its_node).
 #[must_use]
 #[derive(Debug)]
-pub struct BlockUnderWay {
+pub struct BlockUnderWay<'name> {
+    name: Cow<'name, str>,
+    whose: WhoseBlockItIs,
     began_at_ns: u64,
     /// `None` for one that began while the project was not recorded.
     recorded: Option<RecordedBlockUnderWay>,
@@ -209,16 +243,17 @@ struct LaneInUse {
     lane: u32,
     /// The blocks under way on it, the outermost first.
     blocks: Vec<u64>,
-    latest_began_at_ns: u64,
+    /// When the latest of its blocks began or finished.
+    latest_at_ns: u64,
 }
 
-/// What a node's blocks and values have in common while it runs: the names they go by and the
-/// lanes its blocks are on.
+/// What a node's blocks and values have in common while it runs: the names they go by, the
+/// lanes its blocks are on and where the ones under way are kept.
 #[derive(Debug, Default)]
-pub(crate) struct BlocksAndValuesOfANode(Mutex<NamesAndLanes>);
+pub(crate) struct BlocksAndValuesOfANode(Mutex<NamesLanesAndPlaces>);
 
 #[derive(Debug, Default)]
-struct NamesAndLanes {
+struct NamesLanesAndPlaces {
     names: Vec<Arc<str>>,
     number_of_each_name: HashMap<Arc<str>, u32>,
     other_names: Option<Arc<str>>,
@@ -233,7 +268,7 @@ struct NamesAndLanes {
 
 const _: () = assert!(BLOCKS_UNDER_WAY_A_BOARD_HOLDS == u64::BITS as usize);
 
-impl NamesAndLanes {
+impl NamesLanesAndPlaces {
     fn number_of(&mut self, name: &str, goes_to: &impl TakesTheBlocksAndValuesOfANode) -> u32 {
         if let Some(number) = self.number_of_each_name.get(name) {
             return *number;
@@ -256,18 +291,18 @@ impl NamesAndLanes {
         }
     }
 
-    /// The first lane free since `since_ns` or longer, in use from now on.
-    fn take_a_lane_free_since(&mut self, since_ns: u64) -> u32 {
+    /// The first lane free by `by_ns`, in use from now on, and since when it was free.
+    fn take_a_lane_free_by(&mut self, by_ns: u64) -> (u32, u64) {
         let free = self
             .free_since_ns
             .iter()
-            .position(|free_since_ns| free_since_ns.is_some_and(|free| free <= since_ns));
+            .position(|free_since_ns| free_since_ns.is_some_and(|free| free <= by_ns));
         let lane = free.unwrap_or_else(|| {
             self.free_since_ns.push(None);
             self.free_since_ns.len() - 1
         });
-        self.free_since_ns[lane] = None;
-        lane as u32
+        let free_since_ns = self.free_since_ns[lane].take().unwrap_or(0);
+        (lane as u32, free_since_ns)
     }
 
     fn take_a_place(&mut self) -> Option<u32> {
@@ -278,18 +313,51 @@ impl NamesAndLanes {
         })
     }
 
-    /// The lane the block numbered `number` was on from `began_at_ns` to `finished_at_ns`, which
-    /// `runs_on` ran.
-    fn lane_of_the_finished_block(
+    fn give_back_the_place(&mut self, place: u32) {
+        self.places_taken &= !(1 << place);
+    }
+
+    /// The lane the block numbered `number`, which `runs_on` runs, is on, and when it began:
+    /// `now_ns`, or later where the clock has not moved since the one around or before it.
+    fn lane_of_a_block_begun(
+        &mut self,
+        number: u64,
+        runs_on: WhatRunsABlock,
+        now_ns: u64,
+    ) -> (u32, u64) {
+        if let Some(in_use) = self.lane_of_each.get_mut(&runs_on) {
+            in_use.latest_at_ns = now_ns.max(in_use.latest_at_ns + 1);
+            in_use.blocks.push(number);
+            return (in_use.lane, in_use.latest_at_ns);
+        }
+        let (lane, free_since_ns) = self.take_a_lane_free_by(now_ns + A_LANE_IS_FREE_WITHIN_NS);
+        let began_at_ns = now_ns.max(free_since_ns);
+        self.lane_of_each.insert(
+            runs_on,
+            LaneInUse {
+                lane,
+                blocks: vec![number],
+                latest_at_ns: began_at_ns,
+            },
+        );
+        (lane, began_at_ns)
+    }
+
+    /// The lane the block numbered `number`, which `runs_on` ran, was on from `began_at_ns`, and
+    /// when it finished: `now_ns`, or later where one inside it was said to.
+    fn lane_of_the_block_finished(
         &mut self,
         number: u64,
         runs_on: WhatRunsABlock,
         began_at_ns: u64,
-        finished_at_ns: u64,
-    ) -> u32 {
+        now_ns: u64,
+    ) -> (u32, u64) {
+        let now_ns = now_ns.max(began_at_ns);
         let Some(in_use) = self.lane_of_each.get_mut(&runs_on) else {
-            return self.lane_apart(began_at_ns, finished_at_ns);
+            return (self.lane_apart(began_at_ns, now_ns), now_ns);
         };
+        let finished_at_ns = now_ns.max(in_use.latest_at_ns);
+        in_use.latest_at_ns = finished_at_ns;
         let lane = in_use.lane;
         let is_the_innermost = in_use.blocks.last() == Some(&number);
         in_use.blocks.retain(|block| *block != number);
@@ -297,15 +365,16 @@ impl NamesAndLanes {
             self.lane_of_each.remove(&runs_on);
             self.free_since_ns[lane as usize] = Some(finished_at_ns);
         }
-        if is_the_innermost {
+        let lane = if is_the_innermost {
             lane
         } else {
             self.lane_apart(began_at_ns, finished_at_ns)
-        }
+        };
+        (lane, finished_at_ns)
     }
 
     fn lane_apart(&mut self, began_at_ns: u64, finished_at_ns: u64) -> u32 {
-        let lane = self.take_a_lane_free_since(began_at_ns);
+        let (lane, _) = self.take_a_lane_free_by(began_at_ns);
         self.free_since_ns[lane as usize] = Some(finished_at_ns);
         lane
     }
@@ -320,15 +389,19 @@ fn tick_of_this_threads_run(
 impl BlocksAndValuesOfANode {
     /// Begin the block `name` on this thread, or in the async task numbered `async_task`, and tell
     /// `goes_to` of it, which is `None` while the project is not recorded.
-    pub(crate) fn begin_a_block(
+    pub(crate) fn begin_a_block<'name>(
         &self,
-        name: &str,
+        name: Cow<'name, str>,
+        whose: WhoseBlockItIs,
         async_task: Option<u64>,
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
         goes_to: Option<&impl TakesTheBlocksAndValuesOfANode>,
-    ) -> BlockUnderWay {
+    ) -> BlockUnderWay<'name> {
+        let name = name_as_recorded(name);
         let Some(goes_to) = goes_to else {
             return BlockUnderWay {
+                name,
+                whose,
                 began_at_ns: MediaClock::now().as_nanos() as u64,
                 recorded: None,
             };
@@ -338,27 +411,11 @@ impl BlocksAndValuesOfANode {
         let runs_on =
             async_task.map_or(WhatRunsABlock::Thread(began_on), WhatRunsABlock::AsyncTask);
         let mut state = self.0.lock();
-        let name_number = state.number_of(&name_as_recorded(name), goes_to);
+        let name_number = state.number_of(&name, goes_to);
         let number = state.blocks_begun;
         state.blocks_begun += 1;
         let now_ns = MediaClock::now().as_nanos() as u64;
-        let (lane, began_at_ns) = if let Some(in_use) = state.lane_of_each.get_mut(&runs_on) {
-            // Later than the one around it even where the clock has not moved, so it is inside.
-            in_use.latest_began_at_ns = now_ns.max(in_use.latest_began_at_ns + 1);
-            in_use.blocks.push(number);
-            (in_use.lane, in_use.latest_began_at_ns)
-        } else {
-            let lane = state.take_a_lane_free_since(now_ns);
-            state.lane_of_each.insert(
-                runs_on,
-                LaneInUse {
-                    lane,
-                    blocks: vec![number],
-                    latest_began_at_ns: now_ns,
-                },
-            );
-            (lane, now_ns)
-        };
+        let (lane, began_at_ns) = state.lane_of_a_block_begun(number, runs_on, now_ns);
         let place = state.take_a_place();
         drop(state);
         if let Some(place) = place {
@@ -371,13 +428,15 @@ impl BlocksAndValuesOfANode {
                     what: BlockOrValue::Block {
                         elapsed_ns: 0,
                         thread_processor_time_ns: None,
-                        raised: false,
+                        ended: HowABlockEnded::Finished,
                         lane,
                     },
                 },
             );
         }
         BlockUnderWay {
+            name,
+            whose,
             began_at_ns,
             recorded: Some(RecordedBlockUnderWay {
                 number,
@@ -395,52 +454,68 @@ impl BlocksAndValuesOfANode {
         }
     }
 
-    /// Finish `block`, telling `goes_to` where its beginning was, and answer how long it took in
-    /// milliseconds. `raised` is whether it ended by raising.
-    pub(crate) fn finish_a_block(
+    /// Finish `block`, which `raised` or not, telling `goes_to` where its beginning was, and answer
+    /// the timing of the node's it is, a name and its milliseconds; `None` for one that raised and
+    /// one not the node's own.
+    pub(crate) fn finish_a_block<'name>(
         &self,
-        block: BlockUnderWay,
+        block: BlockUnderWay<'name>,
         raised: bool,
         goes_to: &impl TakesTheBlocksAndValuesOfANode,
-    ) -> f64 {
-        let finished_at_ns = (MediaClock::now().as_nanos() as u64).max(block.began_at_ns);
-        let elapsed_ns = finished_at_ns - block.began_at_ns;
-        let elapsed_ms = elapsed_ns as f64 / 1_000_000.0;
-        let Some(recorded) = block.recorded else {
-            return elapsed_ms;
-        };
+    ) -> Option<(Cow<'name, str>, f64)> {
+        let now_ns = MediaClock::now().as_nanos() as u64;
+        if let Some(recorded) = block.recorded {
+            self.finish_a_recorded_block(recorded, block.began_at_ns, now_ns, raised, goes_to);
+        }
+        (block.whose == WhoseBlockItIs::TheNodesOwnCode && !raised).then(|| {
+            let elapsed_ns = now_ns.saturating_sub(block.began_at_ns);
+            (block.name, elapsed_ns as f64 / 1_000_000.0)
+        })
+    }
+
+    fn finish_a_recorded_block(
+        &self,
+        recorded: RecordedBlockUnderWay,
+        began_at_ns: u64,
+        now_ns: u64,
+        raised: bool,
+        goes_to: &impl TakesTheBlocksAndValuesOfANode,
+    ) {
         let thread_processor_time_ns = recorded
             .processor_time_before_ns
             .filter(|_| recorded.began_on == ThreadOfThisProcess::this_one())
             .zip(processor_time_of_this_thread_ns())
             .map(|(before_ns, after_ns)| after_ns.saturating_sub(before_ns));
         let mut state = self.0.lock();
-        let lane = state.lane_of_the_finished_block(
+        let (lane, finished_at_ns) = state.lane_of_the_block_finished(
             recorded.number,
             recorded.runs_on,
-            block.began_at_ns,
-            finished_at_ns,
+            began_at_ns,
+            now_ns,
         );
         let name = state.name_of(recorded.name_number);
         if let Some(place) = recorded.place {
             goes_to.forget_the_block_under_way(place);
-            state.places_taken &= !(1 << place);
+            state.give_back_the_place(place);
         }
         goes_to.take(
             recorded.name_number,
             &name,
             FinishedBlockOrValue {
-                at_ns: block.began_at_ns,
+                at_ns: began_at_ns,
                 tick: recorded.tick,
                 what: BlockOrValue::Block {
-                    elapsed_ns,
+                    elapsed_ns: finished_at_ns - began_at_ns,
                     thread_processor_time_ns,
-                    raised,
+                    ended: if raised {
+                        HowABlockEnded::Raised
+                    } else {
+                        HowABlockEnded::Finished
+                    },
                     lane,
                 },
             },
         );
-        elapsed_ms
     }
 
     /// Tell `goes_to` that the node reported `value` under `name`. One past the most names counts
@@ -457,7 +532,7 @@ impl BlocksAndValuesOfANode {
         }
         let tick = tick_of_this_threads_run(project_clock);
         let mut state = self.0.lock();
-        let number = state.number_of(&name_as_recorded(name), goes_to);
+        let number = state.number_of(&name_as_recorded(Cow::Borrowed(name)), goes_to);
         let value = if number == NUMBER_OF_OTHER_NAMES {
             state.values_reported_under_other_names += 1;
             state.values_reported_under_other_names as f64

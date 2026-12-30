@@ -18,7 +18,7 @@ use super::finished_graphics_passes::RecordedRunGraphicsWorkIsFor;
 use super::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, measure_a_node_run,
 };
-use super::node_runs_read_off_helper_boards::{NodeRunsReadOffHelperBoards, WhatAHelperWrote};
+use super::work_read_off_helper_boards::{WhatAHelperWrote, WorkReadOffHelperBoards};
 use crate::core::context::ProjectClock;
 use crate::core::graph::NodeRunId;
 use crate::iceoryx2::HelperProcessLossCountBoard;
@@ -47,7 +47,7 @@ pub(crate) struct PerformanceRecorderOfOneProject {
     finished_events_of_the_recording: RwLock<Option<Arc<FinishedEventsAwaitingTheirFile>>>,
     /// The node of each row, a row's number its place here.
     node_of_each_row: Mutex<Vec<NodeOfARow>>,
-    node_runs_read_off_helper_boards: NodeRunsReadOffHelperBoards,
+    work_read_off_helper_boards: WorkReadOffHelperBoards,
     /// The clock of the project's latest load, which carries to its helpers whether it is
     /// recorded.
     project_clock_its_helpers_read: Mutex<Weak<ProjectClock>>,
@@ -61,19 +61,6 @@ pub(crate) struct TakesTheBlocksAndValuesOfARow<'recorder> {
 }
 
 impl TakesTheBlocksAndValuesOfANode for TakesTheBlocksAndValuesOfARow<'_> {
-    fn number_a_name(&self, _number: u32, _name: &str) {}
-
-    fn keep_a_block_under_way(
-        &self,
-        _place: u32,
-        _name_number: u32,
-        _block: &FinishedBlockOrValue,
-    ) {
-        // One this process dies in has no recording left to be in.
-    }
-
-    fn forget_the_block_under_way(&self, _place: u32) {}
-
     fn take(&self, _name_number: u32, name: &Arc<str>, finished: FinishedBlockOrValue) {
         let finished_events = self.recorder.finished_events_of_the_recording.read();
         if let Some(finished_events) = finished_events.as_ref() {
@@ -83,7 +70,6 @@ impl TakesTheBlocksAndValuesOfANode for TakesTheBlocksAndValuesOfARow<'_> {
                     process: ProcessOfANodesBlocks::ThisOne,
                     name: Arc::clone(name),
                     finished,
-                    its_process_died_in_it: false,
                 },
             )));
         }
@@ -192,15 +178,18 @@ impl PerformanceRecorderOfOneProject {
         self.publish_whether_a_recording_is_under_way_on(&project_clock_its_helpers_read);
     }
 
-    /// Take the runs of the node of `row` off `board` while the project is recorded: the board of
+    /// Take what the node of `row` finishes off `board` while the project is recorded: the board of
     /// a helper about to start, which runs the node in a process of its own.
-    pub(crate) fn take_the_runs_of_the_node_off(
+    pub(crate) fn take_the_work_of_the_node_off(
         &self,
         row: RowOfANodeInRecordings,
         board: &Arc<HelperProcessLossCountBoard>,
     ) {
-        self.node_runs_read_off_helper_boards
-            .take_the_runs_of_a_row_off(row, board, &self.a_recording_is_under_way);
+        self.work_read_off_helper_boards.take_the_work_of_a_row_off(
+            row,
+            board,
+            &self.a_recording_is_under_way,
+        );
     }
 
     /// Hand `finished_events` every run, block and value the project's helpers wrote since this
@@ -209,28 +198,27 @@ impl PerformanceRecorderOfOneProject {
         &self,
         finished_events: &FinishedEventsAwaitingTheirFile,
     ) {
-        let overwritten =
-            self.node_runs_read_off_helper_boards
-                .take_all_that_waits(|row, written| {
-                    finished_events.hold(match written {
-                        WhatAHelperWrote::Run(run) => {
-                            FinishedEventOfARecording::NodeRun(FinishedNodeRun {
-                                row,
-                                measured: MeasuredNodeRun::as_a_helper_wrote_it(run),
-                            })
-                        }
-                        WhatAHelperWrote::BlockOrValue(it) => {
-                            FinishedEventOfARecording::BlockOrValue(Box::new(it))
-                        }
-                    });
+        let overwritten = self
+            .work_read_off_helper_boards
+            .take_all_that_waits(|row, written| {
+                finished_events.hold(match written {
+                    WhatAHelperWrote::Run(run) => {
+                        FinishedEventOfARecording::NodeRun(FinishedNodeRun {
+                            row,
+                            measured: MeasuredNodeRun::as_a_helper_wrote_it(run),
+                        })
+                    }
+                    WhatAHelperWrote::BlockOrValue(block_or_value) => {
+                        FinishedEventOfARecording::BlockOrValue(Box::new(block_or_value))
+                    }
                 });
+            });
         finished_events.count_lost(overwritten);
     }
 
     /// Keep no helper's board for a recording any longer.
     pub(super) fn let_go_of_every_helper_board(&self) {
-        self.node_runs_read_off_helper_boards
-            .let_go_of_every_board();
+        self.work_read_off_helper_boards.let_go_of_every_board();
     }
 
     fn tell_the_helpers_whether_a_recording_is_under_way(&self) {
@@ -258,7 +246,7 @@ impl PerformanceRecorderOfOneProject {
         finished_events: Arc<FinishedEventsAwaitingTheirFile>,
     ) {
         *self.finished_events_of_the_recording.write() = Some(finished_events);
-        self.node_runs_read_off_helper_boards
+        self.work_read_off_helper_boards
             .hold_every_board_as_a_recording_begins(&self.a_recording_is_under_way);
         self.tell_the_helpers_whether_a_recording_is_under_way();
     }

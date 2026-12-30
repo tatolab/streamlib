@@ -426,14 +426,20 @@ def queue_a_fire_of_each_trigger_input(
 ) -> None:
     """Queue one fire of each Trigger input of `fired`, in order and stamped with this helper's project time, for its node to read as a Trigger message; an input named twice fires twice."""
 
+@final
 class BlocksAndValuesOfThisHelpersNode:
     """Takes what a helper's node measures of itself to the helper's parent, for `tatolab.sdk.performance`."""
 
-    def __init__(self, link_data_access: _project_protocols.NodeLinkDataAccess) -> None: ...
+    def __new__(
+        cls, link_data_access: _project_protocols.NodeLinkDataAccess
+    ) -> BlocksAndValuesOfThisHelpersNode: ...
     def begin_a_timed_block(
-        self, name: object, *, async_task: int | None, also_a_timing: bool
+        self, name: object, *, async_task: int | None
     ) -> TimedBlockUnderWay | None:
-        """Begin the block `name` on this thread, or in the async task numbered `async_task`; `None` before the helper is set up, and for one that is not `also_a_timing` while the project is not recorded."""
+        """Begin the block `name` on this thread, or in the async task numbered `async_task`; `None` before the helper is set up."""
+
+    def begin_a_garbage_collection(self, generation: int) -> TimedBlockUnderWay | None:
+        """Begin a garbage collection of `generation` on this thread; `None` while the project is not recorded."""
 
     def finish_a_timed_block(self, block: TimedBlockUnderWay, *, raised: bool) -> None:
         """Finish `block`, `raised` saying whether it ended by raising."""
@@ -441,8 +447,9 @@ class BlocksAndValuesOfThisHelpersNode:
     def report_a_value(self, name: object, value: float) -> None:
         """Report that what `name` names is `value` now, for the recording the project is under."""
 
+@final
 class TimedBlockUnderWay:
-    """A block a node began."""
+    """A block a node began, for `finish_a_timed_block`."""
 
 def open_node_link_data_access_for_helper_process() -> _project_protocols.NodeLinkDataAccess:
     """A helper process's own data plane, opened in the iceoryx2 domain its parent handed it.

@@ -9,6 +9,7 @@ mod blocks_and_values;
 mod perfetto_field_numbers;
 
 use std::collections::{BTreeMap, HashMap};
+use std::hash::Hash;
 use std::ops::{Bound, RangeInclusive};
 
 use super::protobuf_message::ProtobufMessage;
@@ -244,6 +245,23 @@ fn track_of_the_node_written<'written>(
     })
 }
 
+/// The number of `its_track`, the next after those `written` where it is not among them, which
+/// `write_it` then writes to the file; theirs begin at `first_track`.
+fn track_written<Track: Eq + Hash>(
+    written: &mut HashMap<Track, u64>,
+    first_track: u64,
+    its_track: Track,
+    write_it: impl FnOnce(&Track, u64),
+) -> u64 {
+    if let Some(track) = written.get(&its_track) {
+        return *track;
+    }
+    let track = first_track + written.len() as u64;
+    write_it(&its_track, track);
+    written.insert(its_track, track);
+    track
+}
+
 impl PerfettoTraceEncoder {
     /// An encoder of the recording of `what_it_is_of` that began at `clocks`, with the packets that
     /// open its file appended to `file_bytes`.
@@ -316,8 +334,8 @@ impl PerfettoTraceEncoder {
             FinishedEventOfARecording::EngineWork(work) => {
                 self.append_engine_work(work, node_of_the_row, file_bytes);
             }
-            FinishedEventOfARecording::BlockOrValue(it) => {
-                self.append_a_block_or_value(it, node_of_the_row, file_bytes);
+            FinishedEventOfARecording::BlockOrValue(block_or_value) => {
+                self.append_a_block_or_value(block_or_value, node_of_the_row, file_bytes);
             }
         }
     }
@@ -413,22 +431,20 @@ impl PerfettoTraceEncoder {
             node_of_the_row,
             file_bytes,
         );
-        let its_track = TrackOfEngineWork::of(finished);
-        let next_track =
-            FIRST_TRACK_OF_ENGINE_WORK + self.tracks_of_engine_work_written.len() as u64;
-        let track = *self
-            .tracks_of_engine_work_written
-            .entry(its_track)
-            .or_insert_with(|| {
+        let track = track_written(
+            &mut self.tracks_of_engine_work_written,
+            FIRST_TRACK_OF_ENGINE_WORK,
+            TrackOfEngineWork::of(finished),
+            |its_track, track| {
                 append_a_track_holding(
                     its_track.holds(),
                     file_bytes,
-                    next_track,
+                    track,
                     its_track.name(),
                     Some(track_of_the_node(finished.row)),
                 );
-                next_track
-            });
+            },
+        );
         let begins_at_ns = finished
             .began_at_ns
             .saturating_sub(self.began_at_monotonic_ns);
