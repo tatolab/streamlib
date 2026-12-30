@@ -863,6 +863,7 @@ fn refuse_the_cancel_of_a_running_unload(running: &ProjectLifecycleAction) -> Re
     Ok(())
 }
 
+mod performance_recording_actions;
 mod project_action_queue;
 mod project_clock_actions;
 mod project_lifecycle_actions;

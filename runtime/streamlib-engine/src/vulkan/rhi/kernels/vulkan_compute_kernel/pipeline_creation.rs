@@ -18,6 +18,7 @@ use crate::vulkan::rhi::kernels::vulkan_pipeline_cache_on_disk::{
     PipelineCacheKernelKind, create_pipeline_cache_handle, persist_pipeline_cache,
     pipeline_cache_file_path_keyed_by, read_cache_blob,
 };
+use crate::vulkan::rhi::recorded_as_a_shader_compile;
 
 use super::{COMPUTE_DISPATCH_SLOTS, ComputeDispatchSlot, RECORDING_DESCRIPTOR_SETS};
 
@@ -196,7 +197,10 @@ pub(super) fn create_compute_pipeline_with_cache(
         .layout(pipeline_layout)
         .build();
 
-    let pipelines_result = unsafe { device.create_compute_pipelines(cache_handle, &[info], None) };
+    let pipelines_result = recorded_as_a_shader_compile(
+        || format!("pipeline of {label}"),
+        || unsafe { device.create_compute_pipelines(cache_handle, &[info], None) },
+    );
 
     // Persist whatever the driver populated, even if one of the pipelines in
     // a hypothetical multi-pipeline batch failed (we only build one here).

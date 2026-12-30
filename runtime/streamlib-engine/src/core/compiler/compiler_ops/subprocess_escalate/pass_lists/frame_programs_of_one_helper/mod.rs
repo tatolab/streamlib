@@ -41,6 +41,7 @@ use crate::iceoryx2::{
     FrameProgramChannelServiceNames, FrameProgramDelta, FrameProgramTickAnswered,
     FrameProgramTickOutcome, FrameProgramTickRefusal,
 };
+use crate::vulkan::rhi::record_the_frames_in_flight_of_this_threads_node;
 
 mod answers_of_the_ticks_that_ran;
 mod gpu_times_an_answer_carries;
@@ -705,14 +706,18 @@ pub(crate) fn run_a_frame_program_tick(
         }
         host_waits.count_those_so_far();
         answered.host_waits_on_gpu_work_ns = registry.take_its_host_waits_on_gpu_work_ns();
-        let frames_in_flight = registry
+        match registry
             .pass_lists_of_the_helper()
             .frames_in_flight(sandbox.host_inner())
-            .unwrap_or_else(|failure| {
+        {
+            Ok(frames_in_flight) => {
+                answered.frames_in_flight = u32::try_from(frames_in_flight).unwrap_or(u32::MAX);
+                record_the_frames_in_flight_of_this_threads_node(answered.frames_in_flight);
+            }
+            Err(failure) => {
                 tracing::warn!(tick = delta.tick, %failure, "the frames in flight were not read");
-                0
-            });
-        answered.frames_in_flight = u32::try_from(frames_in_flight).unwrap_or(u32::MAX);
+            }
+        }
         answered
     };
     let mut answered_at_its_collection = None;

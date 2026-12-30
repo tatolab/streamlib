@@ -41,10 +41,14 @@ use crate::python_helper_scheduling_loop::WaitedDescriptorNumber;
 use crate::python_node_declaration::read_a_channel_count_or_the_source_spelling;
 use crate::python_port_payload::PythonPortPayloadLoan;
 
+mod blocks_and_values_of_a_node;
 mod helper_wiring_and_port_lending;
 mod input_port_reads;
 mod output_port_writes_and_loans;
 
+pub(crate) use blocks_and_values_of_a_node::{
+    PythonBlocksAndValuesOfThisHelpersNode, PythonTimedBlockUnderWay,
+};
 pub(crate) use input_port_reads::{
     MessageKindOfTheRead, MessageKindsOfTheRead, PicturesTheInputTakes, PortPayloadReadShape,
     image_frame_of_the_read,

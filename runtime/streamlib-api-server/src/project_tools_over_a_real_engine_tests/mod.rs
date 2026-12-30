@@ -91,6 +91,7 @@ mod node_holding_the_stub_device_as_a_computed_value;
 mod node_type_group_tests;
 mod node_type_reads_tests;
 mod node_types_of_the_graph_itself_tests;
+mod performance_recording_tests;
 mod pin_group_count_set_as_an_input_value_tests;
 mod pin_group_edit_tests;
 mod pin_retyped_by_its_input_tests;
@@ -327,6 +328,12 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
         engine
             .record_projects_in_the_state_directory(&projects_directory)
             .expect("the engine records its projects there");
+        engine
+            .set_performance_recordings_directory(
+                state_directory.path().join("recordings"),
+                Err("this engine was handed no program".to_owned()),
+            )
+            .expect("the engine saves its recordings there");
         Self {
             engine,
             projects_directory,

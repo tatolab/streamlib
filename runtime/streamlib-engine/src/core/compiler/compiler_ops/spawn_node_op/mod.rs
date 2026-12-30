@@ -338,7 +338,8 @@ fn spawn_dedicated_thread(
                         .with_node_state(Arc::clone(&state_arc))
                         .with_node_timings_reported_in_this_process(
                             node_timings_reported_in_this_process.clone(),
-                        );
+                        )
+                        .with_a_row_for_its_node_in_recordings();
                     let input_mailboxes = {
                         let tokio_handle = runtime_ctx_clone.tokio_handle();
                         let Some(full_access_grant) =

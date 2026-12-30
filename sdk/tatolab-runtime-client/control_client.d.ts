@@ -52,6 +52,50 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   list_video_capture_devices(params?: ControlOperations["list_video_capture_devices"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_video_capture_devices"]["result"]>;
   /**
+   * Record when each node of an open project runs, into a file Perfetto opens.
+   */
+  start_recording(params: ControlOperations["start_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["start_recording"]["result"]>;
+  /**
+   * Stop a recording and answer its saved file.
+   */
+  stop_recording(params: ControlOperations["stop_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["stop_recording"]["result"]>;
+  /**
+   * List every performance recording and the limits they are held to.
+   */
+  list_recordings(params?: ControlOperations["list_recordings"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_recordings"]["result"]>;
+  /**
+   * Rename a recording, or keep it from being deleted to make room.
+   */
+  change_recording(params: ControlOperations["change_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["change_recording"]["result"]>;
+  /**
+   * Copy a recording into a new file.
+   */
+  export_recording(params: ControlOperations["export_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["export_recording"]["result"]>;
+  /**
+   * Delete a recording.
+   */
+  delete_recording(params: ControlOperations["delete_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["delete_recording"]["result"]>;
+  /**
+   * List the runs of a recording, the longest first, or those of one tick in order.
+   */
+  list_recorded_runs(params: ControlOperations["list_recorded_runs"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_recorded_runs"]["result"]>;
+  /**
+   * Total each node's runs in a recording, the node that ran longest in all first.
+   */
+  total_recorded_runs_by_node(params: ControlOperations["total_recorded_runs_by_node"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_runs_by_node"]["result"]>;
+  /**
+   * Answer an SQL query that only reads over a recording.
+   */
+  query_recording(params: ControlOperations["query_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["query_recording"]["result"]>;
+  /**
+   * Change what every recording is held to.
+   */
+  change_recording_limits(params?: ControlOperations["change_recording_limits"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["change_recording_limits"]["result"]>;
+  /**
+   * Send this connection a `recordings_changed` notification each time a performance recording or their limits change.
+   */
+  subscribe_recording_changes(params?: ControlOperations["subscribe_recording_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_recording_changes"]["result"]>;
+  /**
    * List every project the runtime holds, by project id, with its location and state.
    */
   list_open_projects(params?: ControlOperations["list_open_projects"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_open_projects"]["result"]>;
@@ -395,4 +439,8 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    * Hear each `project_log_records_written` the connection is sent, checked against the contract; the returned function stops it. The new records of a project's log the connection subscribed to, with the cursors they follow and end at.
    */
   on_project_log_records_written(listener: (params: ControlNotifications["project_log_records_written"]) => void): () => void;
+  /**
+   * Hear each `recordings_changed` the connection is sent, checked against the contract; the returned function stops it. A performance recording began, ended, changed or was deleted, or the limits they are held to changed, which `list_recordings` lists, or `missed`.
+   */
+  on_recordings_changed(listener: (params: ControlNotifications["recordings_changed"]) => void): () => void;
 }

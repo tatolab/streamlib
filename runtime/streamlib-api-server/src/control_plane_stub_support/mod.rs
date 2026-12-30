@@ -772,6 +772,36 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
                     "report_presentation",
                 ))
             }
+            fn start_recording(
+                &self,
+                _project_id: &str,
+                _seconds: ::std::option::Option<u32>,
+            ) -> ::streamlib::sdk::error::Result<
+                ::streamlib_runtime_client_contract::local_api_wire_contract::StartRecordingToolResult,
+            > {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
+                    "start_recording",
+                ))
+            }
+            fn stop_recording(
+                &self,
+                _recording_id: &str,
+            ) -> ::streamlib::sdk::error::Result<
+                ::streamlib_runtime_client_contract::local_api_wire_contract::StopRecordingToolResult,
+            > {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
+                    "stop_recording",
+                ))
+            }
+            fn saved_performance_recordings(
+                &self,
+            ) -> ::streamlib::sdk::error::Result<
+                ::std::sync::Arc<::streamlib::sdk::runtime::SavedPerformanceRecordings>,
+            > {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
+                    "saved_performance_recordings",
+                ))
+            }
             fn lock_the_python_requirements_of_the_project_in(
                 &self,
                 _project_directory: &::std::path::Path,

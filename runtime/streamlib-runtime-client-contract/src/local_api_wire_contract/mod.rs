@@ -20,6 +20,7 @@ mod node_ui_wire_types;
 mod ocio_wire_types;
 mod open_project_listing_wire_types;
 mod pending_change_wire_types;
+mod performance_recording_wire_types;
 mod project_beat;
 mod project_beat_source;
 mod project_clock_spec;
@@ -106,6 +107,15 @@ pub use open_project_listing_wire_types::{
 pub use pending_change_wire_types::{
     ListPendingChangesToolResult, PendingChangeLinkOnTheWire, PendingChangeNodeOnTheWire,
     PendingChangeOnTheWire, PendingChangeValueOnTheWire,
+};
+pub use performance_recording_wire_types::{
+    CellOfARecordingQuery, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
+    DeleteRecordingToolResult, EndOfASavedRecording, EventsOfASavedRecording,
+    ExportRecordingToolResult, GraphicsDeviceOfARecording, ListRecordedRunsToolResult,
+    ListRecordingsToolResult, MOST_ROWS_A_RECORDING_ANSWERS, QueryRecordingToolResult, RecordedRun,
+    RecordedRunsOfANode, RecordingLimits, SavedRecordingOnTheWire, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedRunsByNodeToolResult, WhatARecordedTickCountsOnTheWire,
+    WhyARecordingEndedOnTheWire,
 };
 pub use project_beat::{
     AnchoredProjectBeat, ProjectBeat, ProjectBeatAnchor, ProjectBeatTick, ticks_passed_over_between,

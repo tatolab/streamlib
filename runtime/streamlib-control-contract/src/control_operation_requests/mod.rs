@@ -14,6 +14,7 @@ mod discovery_and_subscription_requests;
 mod graph_edit_requests;
 mod node_type_requests;
 mod pending_change_requests;
+mod performance_recording_requests;
 mod project_action_requests;
 mod project_file_and_view_requests;
 mod project_lifecycle_requests;
@@ -52,6 +53,12 @@ pub use node_type_requests::{
 pub use pending_change_requests::{
     AcceptOrUndoChangeRequest, ChangeValueArgument, DuplicateProjectBeforeChangeRequest,
     PutBackChangeValuesRequest,
+};
+pub use performance_recording_requests::{
+    ChangeRecordingLimitsRequest, ChangeRecordingRequest, DeleteRecordingRequest,
+    ExportRecordingRequest, ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
+    StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
+    TotalRecordedRunsByNodeRequest,
 };
 pub use project_action_requests::{
     OneProjectActionRequest, PROJECT_ACTION_ARGUMENT_DESCRIPTION,

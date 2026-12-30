@@ -42,6 +42,7 @@ use crate::core::{Error, Result};
 use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::VulkanKernelSamplers;
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, VulkanAccelerationStructure,
+    recorded_as_a_shader_compile,
 };
 use shader_binding_table::{build_sbt, drop_sbt};
 use spirv_binding_and_push_constant_validation::{
@@ -242,14 +243,17 @@ impl VulkanRayTracingKernelInner {
             .max_pipeline_ray_recursion_depth(descriptor.max_recursion_depth)
             .layout(pipeline_layout)
             .build();
-        let pipeline_result = unsafe {
-            device.create_ray_tracing_pipelines_khr(
-                vk::DeferredOperationKHR::null(),
-                vk::PipelineCache::null(),
-                &[pipeline_info],
-                None,
-            )
-        };
+        let pipeline_result = recorded_as_a_shader_compile(
+            || format!("pipeline of {}", descriptor.label),
+            || unsafe {
+                device.create_ray_tracing_pipelines_khr(
+                    vk::DeferredOperationKHR::null(),
+                    vk::PipelineCache::null(),
+                    &[pipeline_info],
+                    None,
+                )
+            },
+        );
         let pipeline = match pipeline_result {
             Ok(pipelines) => pipelines.0[0],
             Err(e) => {

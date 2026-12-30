@@ -35,6 +35,7 @@ pub mod machine_global_unique_name;
 pub mod media_clock;
 pub mod nodes;
 pub(crate) mod output_port_stream_facts;
+pub(crate) mod performance_recording;
 pub mod pin_value_packing;
 pub mod prelude;
 pub mod pubsub;
@@ -74,7 +75,7 @@ pub use context::{
     SurfaceCheckOutLeaseRegistry, SurfaceClaimedAgainstProducerReuse, SurfaceStore,
     TEXTURE_RING_SLOT_SURFACE_ID_MAX_BYTES, TextureCrossProcessImportability, TexturePool,
     TexturePoolDescriptor, TexturePoolKey, TexturePoolStats, TextureRegistration, TextureRing,
-    TextureRingInner, TextureRingSlot, VideoCaptureDevice, VideoCaptureStream,
+    TextureRingInner, TextureRingSlot, TimedBlock, VideoCaptureDevice, VideoCaptureStream,
     VideoCaptureStreamFormat, VideoDeviceBackend, VideoDeviceStreamRequest,
     WhyTheDeviceStreamEnded, list_audio_capture_devices, machine_time_ns_a_published_clock_reaches,
     open_capture_stream_in_requested_format, open_playback_stream_in_requested_format,
@@ -234,6 +235,7 @@ pub mod node_interpreter {
         BUNDLED_ICD_MANIFEST_FILE_NAME, FIRST_PARTY_MODULES_DIRECTORY_NAME,
         LEND_DIRECTORY_RELATIVE_TO_THE_APP_BUNDLE_CONTENTS,
         LEND_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT_ROOT, RUNTIME_UNIT_LINTER_EXECUTABLE_FILE_NAME,
+        RUNTIME_UNIT_TRACE_PROCESSOR_EXECUTABLE_FILE_NAME,
         RUNTIME_UNIT_TYPESCRIPT_COMPILER_RELATIVE_TO_THE_BINARY_DIRECTORY,
         RUNTIME_UNIT_UV_EXECUTABLE_FILE_NAME, VIDEO_CODEC_HOST_EXECUTABLE_FILE_NAME,
         VIDEO_CODEC_HOST_SHARED_NATIVE_SERVICE_NAME,

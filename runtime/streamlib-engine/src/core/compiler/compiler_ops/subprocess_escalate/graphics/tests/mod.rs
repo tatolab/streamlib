@@ -235,6 +235,18 @@ fn make_gpu_sandbox_if_available() -> Option<GpuContextLimitedAccess> {
         .map(GpuContextLimitedAccess::new)
 }
 
+/// Whether the device of `sandbox` tells when a pass ran on the machine's clock.
+fn the_card_tells_when_a_pass_ran(sandbox: &GpuContextLimitedAccess) -> bool {
+    let mut recorder = sandbox
+        .host_inner()
+        .create_command_recorder("clock support")
+        .expect("a recorder");
+    recorder.time_each_recording_on_the_gpu(1).expect("timing");
+    recorder
+        .host_inner()
+        .tells_when_its_submissions_ran_on_the_machines_clock()
+}
+
 fn refusal_message(response: EscalateResponse) -> String {
     match response {
         EscalateResponse::Err(err) => err.message,

@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use streamlib_ipc_types::{
-    BYTES_ONE_NODE_TIMING_NAME_HOLDS, NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
+    BYTES_ONE_NAME_A_NODE_GIVES_HOLDS, FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS,
+    FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS, NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
 };
 
 use crate::core::graph::{NODE_TIMINGS_AVERAGED_OVER_NS, NODE_TIMINGS_SHOWN_FOR_NS};
@@ -593,7 +594,7 @@ fn a_helper_refuses_a_node_timing_its_board_cannot_hold() {
     assert!(writer.note_a_node_timing_at("", 1.0, 0).is_err());
     assert!(
         writer
-            .note_a_node_timing_at(&"n".repeat(BYTES_ONE_NODE_TIMING_NAME_HOLDS + 1), 1.0, 0)
+            .note_a_node_timing_at(&"n".repeat(BYTES_ONE_NAME_A_NODE_GIVES_HOLDS + 1), 1.0, 0)
             .is_err()
     );
     assert!(writer.note_a_node_timing_at("frame\0x", 1.0, 0).is_err());
@@ -613,4 +614,97 @@ fn a_helper_refuses_a_node_timing_its_board_cannot_hold() {
     writer
         .note_a_node_timing_at("pass 3", 1.0, 0)
         .expect("a name already reported is still taken");
+}
+
+const RUNS_A_PAGE_HOLDS: u64 = FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS as u64;
+const RUNS_A_BOARD_HOLDS: u64 = RUNS_A_PAGE_HOLDS * FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS as u64;
+
+/// Write a run begun at each of `begun_at_ns`.
+fn write_runs_begun_at(
+    writer: &HelperProcessLossCountBoardWriter,
+    begun_at_ns: std::ops::Range<u64>,
+) {
+    for began_at_monotonic_ns in begun_at_ns {
+        writer.write_a_finished_node_run(HelperProcessFinishedNodeRun {
+            began_at_monotonic_ns,
+            ..HelperProcessFinishedNodeRun::default()
+        });
+    }
+}
+
+fn runs_taken_off(board: &HelperProcessLossCountBoard, runs_taken: &mut u64) -> (Vec<u64>, u64) {
+    let mut begun_at_ns = Vec::new();
+    let overwritten = board.take_the_finished_node_runs_after(runs_taken, |finished_node_run| {
+        begun_at_ns.push(finished_node_run.began_at_monotonic_ns);
+    });
+    (begun_at_ns, overwritten)
+}
+
+#[test]
+fn each_finished_run_is_taken_once_and_in_order_across_pages() {
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let mut runs_taken = 0;
+    assert_eq!(runs_taken_off(&board, &mut runs_taken), (vec![], 0));
+
+    write_runs_begun_at(&writer, 0..5);
+    assert_eq!(
+        runs_taken_off(&board, &mut runs_taken),
+        ((0..5).collect(), 0)
+    );
+    assert_eq!(runs_taken_off(&board, &mut runs_taken), (vec![], 0));
+
+    write_runs_begun_at(&writer, 5..2 * RUNS_A_PAGE_HOLDS);
+    assert_eq!(
+        runs_taken_off(&board, &mut runs_taken),
+        ((5..2 * RUNS_A_PAGE_HOLDS).collect(), 0),
+        "a page filled to its last run hands on to the next"
+    );
+    write_runs_begun_at(&writer, 2 * RUNS_A_PAGE_HOLDS..RUNS_A_BOARD_HOLDS + 40);
+    assert_eq!(
+        runs_taken_off(&board, &mut runs_taken),
+        (
+            (2 * RUNS_A_PAGE_HOLDS..RUNS_A_BOARD_HOLDS + 40).collect(),
+            0
+        ),
+        "the pages are filled over again"
+    );
+    assert_eq!(board.finished_node_runs_written(), RUNS_A_BOARD_HOLDS + 40);
+}
+
+#[test]
+fn runs_overwritten_before_they_were_taken_are_counted() {
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let mut runs_taken = 0;
+    write_runs_begun_at(&writer, 0..10);
+    runs_taken_off(&board, &mut runs_taken);
+
+    write_runs_begun_at(&writer, 10..5 * RUNS_A_BOARD_HOLDS + 10);
+    let (begun_at_ns, overwritten) = runs_taken_off(&board, &mut runs_taken);
+
+    assert_eq!(runs_taken, 5 * RUNS_A_BOARD_HOLDS + 10);
+    assert_eq!(
+        begun_at_ns,
+        (10 + overwritten..runs_taken).collect::<Vec<_>>()
+    );
+    assert!(
+        begun_at_ns.len() as u64 > RUNS_A_BOARD_HOLDS - RUNS_A_PAGE_HOLDS,
+        "every page but the one being filled over is still whole, so {} runs are left",
+        begun_at_ns.len()
+    );
+}
+
+#[test]
+fn a_helpers_last_runs_are_taken_after_it_is_gone() {
+    let (board, writer, helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    write_runs_begun_at(&writer, 0..40);
+    drop(writer);
+    drop(helper_node);
+
+    assert_eq!(
+        runs_taken_off(&board, &mut 0),
+        ((0..40).collect::<Vec<_>>(), 0)
+    );
 }

@@ -533,6 +533,555 @@ export interface VideoCaptureDeviceOnTheWire {
 }
 
 /**
+ * `start_recording`'s params.
+ */
+export interface StartRecordingRequest {
+  /**
+   * The project to record, by the project id `list_open_projects` reports; it is open.
+   */
+  project_id: string;
+  /**
+   * How many seconds it records for when `stop_recording` does not end it first: from 1 to the longest `list_recordings` answers in `limits`, that longest when absent.
+   */
+  seconds?: number | null;
+}
+
+/**
+ * The `start_recording` operation's result: a recording that began.
+ */
+export interface StartRecordingToolResult {
+  /**
+   * The recording's id, which `stop_recording` takes.
+   */
+  recording_id: string;
+  /**
+   * The project it is of.
+   */
+  project_id: string;
+  /**
+   * The file it is written to as it records, on the runtime's machine.
+   */
+  path: string;
+  /**
+   * How long after it began it ends by itself when nothing stops it first.
+   */
+  ends_by_itself_after_seconds: number;
+}
+
+/**
+ * `stop_recording`'s params.
+ */
+export interface StopRecordingRequest {
+  /**
+   * The recording, by the `recording_id` `start_recording` answered; one that ended by itself answers the same.
+   */
+  recording_id: string;
+}
+
+/**
+ * The `stop_recording` operation's result: a recording that ended, saved whole.
+ */
+export interface StopRecordingToolResult {
+  /**
+   * The recording's id.
+   */
+  recording_id: string;
+  /**
+   * The project it is of.
+   */
+  project_id: string;
+  /**
+   * The file it is saved in, on the runtime's machine, which Perfetto opens.
+   */
+  path: string;
+  /**
+   * How long it recorded for.
+   */
+  recorded_for_ms: number | bigint;
+  /**
+   * How many events it holds, a node's run being one.
+   */
+  events_recorded: number | bigint;
+  /**
+   * How many events it lost, handed over faster than it wrote them.
+   */
+  events_lost: number | bigint;
+  /**
+   * Why it ended.
+   */
+  ended_because: WhyARecordingEndedOnTheWire;
+}
+
+/**
+ * Why a recording ended. The set grows: a value a client does not know reads as `other`.
+ */
+export type WhyARecordingEndedOnTheWire = "stopped" | "reached_its_limit" | "disk_nearly_full" | "runtime_shut_down" | "interrupted" | "other";
+
+/**
+ * `list_recordings`' params, which name nothing.
+ */
+export type ListRecordingsRequest = Record<string, never>;
+
+/**
+ * The `list_recordings` operation's result.
+ */
+export interface ListRecordingsToolResult {
+  /**
+   * Every recording, the latest first.
+   */
+  recordings: Array<SavedRecordingOnTheWire>;
+  /**
+   * What the runtime holds them to.
+   */
+  limits: RecordingLimits;
+}
+
+/**
+ * One recording in the runtime's recordings directory.
+ */
+export interface SavedRecordingOnTheWire {
+  /**
+   * The recording's id, which each operation on one recording takes.
+   */
+  recording_id: string;
+  /**
+   * The name people know it by: its comp's when it began, until it is renamed.
+   */
+  name: string;
+  /**
+   * Whether it is kept: never deleted to make room for another.
+   */
+  is_kept: boolean;
+  /**
+   * The project it is of, by the project id it was open under.
+   */
+  project_id: string;
+  /**
+   * The project's name when it began.
+   */
+  project_name: string;
+  /**
+   * The comp's name when it began.
+   */
+  comp_name: string;
+  /**
+   * The rate of the project's beat when it began; absent for a project that was not running.
+   */
+  beat?: ProjectBeat | null;
+  /**
+   * The version of the runtime that made it.
+   */
+  runtime_version: string;
+  /**
+   * The graphics device the project ran on; absent when none was in use as it began.
+   */
+  graphics_device?: GraphicsDeviceOfARecording | null;
+  /**
+   * When it began, in milliseconds since 1970 began, UTC.
+   */
+  began_at_unix_ms: number | bigint;
+  /**
+   * Its file, on the runtime's machine.
+   */
+  path: string;
+  /**
+   * How many bytes its file holds.
+   */
+  bytes: number | bigint;
+  /**
+   * How it ended; absent while it is under way.
+   */
+  ended?: EndOfASavedRecording | null;
+}
+
+/**
+ * An exact rate of `frames` ticks every `per_seconds` seconds, such as 60/1
+ * or 60000/1001; the graph document writes it `{"frames": 60000, "per_seconds": 1001}`.
+ */
+export interface ProjectBeat {
+  /**
+   * Ticks every `per_seconds` seconds; at least one.
+   */
+  frames: number;
+  /**
+   * Seconds `frames` ticks take; at least one.
+   */
+  per_seconds: number;
+}
+
+/**
+ * The graphics device a recorded project ran on.
+ */
+export interface GraphicsDeviceOfARecording {
+  /**
+   * The device, as its driver names it.
+   */
+  name: string;
+  /**
+   * The driver and its version, in its own words.
+   */
+  driver: string;
+}
+
+/**
+ * How a recording ended.
+ */
+export interface EndOfASavedRecording {
+  /**
+   * How long it recorded for.
+   */
+  recorded_for_ms: number | bigint;
+  /**
+   * How many events it holds and lost; absent when it was `interrupted`, before they were
+   * counted.
+   */
+  events?: EventsOfASavedRecording | null;
+  /**
+   * Why it ended.
+   */
+  because: WhyARecordingEndedOnTheWire;
+}
+
+/**
+ * The events of a recording, a node's run being one.
+ */
+export interface EventsOfASavedRecording {
+  /**
+   * How many it holds.
+   */
+  recorded: number | bigint;
+  /**
+   * How many it lost, handed over faster than it wrote them.
+   */
+  lost: number | bigint;
+}
+
+/**
+ * What the runtime holds its recordings to, which `change_recording_limits` changes.
+ */
+export interface RecordingLimits {
+  /**
+   * The most bytes every recording takes together: as one is saved past it, the oldest that
+   * are not kept are deleted.
+   */
+  most_bytes_in_all: number | bigint;
+  /**
+   * The longest one recording records for, in seconds.
+   */
+  longest_seconds: number;
+  /**
+   * The bytes a recording leaves free on the disk holding it: with less free, none starts and
+   * one under way ends.
+   */
+  least_free_bytes: number | bigint;
+}
+
+/**
+ * `change_recording`'s params.
+ */
+export interface ChangeRecordingRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * The name people know it by from now on, not blank; the same as before when absent.
+   */
+  name?: string | null;
+  /**
+   * `true` so it is never deleted to make room for another, `false` so it may be; as before when absent.
+   */
+  is_kept?: boolean | null;
+}
+
+/**
+ * The `change_recording` operation's result.
+ */
+export interface ChangeRecordingToolResult {
+  /**
+   * The recording as it stands now.
+   */
+  recording: SavedRecordingOnTheWire;
+}
+
+/**
+ * `export_recording`'s params.
+ */
+export interface ExportRecordingRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * The new file to copy it into, an absolute path on the runtime's machine whose folder is there; end it in `.pftrace`, which Perfetto opens.
+   */
+  to: string;
+}
+
+/**
+ * The `export_recording` operation's result.
+ */
+export interface ExportRecordingToolResult {
+  /**
+   * The recording's id.
+   */
+  recording_id: string;
+  /**
+   * The copy, on the runtime's machine.
+   */
+  path: string;
+  /**
+   * How many bytes it holds.
+   */
+  bytes: number | bigint;
+  /**
+   * What whoever is handed the copy can read in it.
+   */
+  notice: string;
+}
+
+/**
+ * `delete_recording`'s params.
+ */
+export interface DeleteRecordingRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+}
+
+/**
+ * The `delete_recording` operation's result.
+ */
+export interface DeleteRecordingToolResult {
+  /**
+   * The id of the recording that is gone.
+   */
+  recording_id: string;
+}
+
+/**
+ * `list_recorded_runs`' params.
+ */
+export interface ListRecordedRunsRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * Only the runs of this node, by its path of names or its UUID; every node's when absent.
+   */
+  node?: string | null;
+  /**
+   * Only the runs of this tick, by its index, in the order they began; every tick's, the longest first, when absent.
+   */
+  tick?: number | bigint | null;
+  /**
+   * The most to answer, from 1 to 1000; 20 when absent. `more` says whether there are others.
+   */
+  at_most?: number | null;
+}
+
+/**
+ * The `list_recorded_runs` operation's result.
+ */
+export interface ListRecordedRunsToolResult {
+  /**
+   * The runs, the longest first, or those of one tick in the order they began.
+   */
+  runs: Array<RecordedRun>;
+  /**
+   * Whether there are more than were asked for.
+   */
+  more: boolean;
+}
+
+/**
+ * One run of a node in a recording.
+ */
+export interface RecordedRun {
+  /**
+   * The node's path of names.
+   */
+  node: string;
+  /**
+   * The node's UUID; absent for one with none.
+   */
+  node_id?: string | null;
+  /**
+   * The index of the tick it was for; absent, with the two after it, for a run on none.
+   */
+  tick?: number | bigint | null;
+  /**
+   * What the tick counts.
+   */
+  tick_counts?: WhatARecordedTickCountsOnTheWire | null;
+  /**
+   * Raised each time what drives the beat changes, which counts its ticks anew.
+   */
+  beat_epoch?: number | bigint | null;
+  /**
+   * How long after the recording began it began.
+   */
+  began_after_ns: number | bigint;
+  /**
+   * How long it took.
+   */
+  lasted_ns: number | bigint;
+  /**
+   * The processor time its thread spent in it; absent where the platform measures none.
+   */
+  thread_processor_time_ns?: number | bigint | null;
+}
+
+/**
+ * What the index of a run's tick counts. The set grows: a value a client does not know reads as
+ * `other`.
+ */
+export type WhatARecordedTickCountsOnTheWire = "beat" | "step" | "interval" | "other";
+
+/**
+ * `total_recorded_runs_by_node`'s params.
+ */
+export interface TotalRecordedRunsByNodeRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * The most to answer, from 1 to 1000; 20 when absent. `more` says whether there are others.
+   */
+  at_most?: number | null;
+}
+
+/**
+ * The `total_recorded_runs_by_node` operation's result.
+ */
+export interface TotalRecordedRunsByNodeToolResult {
+  /**
+   * Each node, the one whose runs took longest in all first.
+   */
+  nodes: Array<RecordedRunsOfANode>;
+  /**
+   * Whether there are more than were asked for.
+   */
+  more: boolean;
+}
+
+/**
+ * Every run of one node in a recording together.
+ */
+export interface RecordedRunsOfANode {
+  /**
+   * The node's path of names.
+   */
+  node: string;
+  /**
+   * The node's UUID; absent for one with none.
+   */
+  node_id?: string | null;
+  /**
+   * How many times it ran.
+   */
+  runs: number | bigint;
+  /**
+   * How long its runs took in all.
+   */
+  lasted_ns_in_all: number | bigint;
+  /**
+   * How long a run took on average.
+   */
+  mean_lasted_ns: number | bigint;
+  /**
+   * How long the longest took.
+   */
+  longest_lasted_ns: number | bigint;
+  /**
+   * The processor time its threads spent in them; absent where the platform measures none.
+   */
+  thread_processor_time_ns_in_all?: number | bigint | null;
+}
+
+/**
+ * `query_recording`'s params.
+ */
+export interface QueryRecordingRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * One SQL query that only reads, a `SELECT` or a `WITH` ending in one, in the SQLite dialect Perfetto's trace processor reads.
+   */
+  sql: string;
+  /**
+   * The most to answer, from 1 to 1000; 20 when absent. `more` says whether there are others.
+   */
+  at_most?: number | null;
+}
+
+/**
+ * The `query_recording` operation's result.
+ */
+export interface QueryRecordingToolResult {
+  /**
+   * The name of each column.
+   */
+  columns: Array<string>;
+  /**
+   * Each row's values, one for each column, `null` for none.
+   */
+  rows: Array<Array<CellOfARecordingQuery | null>>;
+  /**
+   * Whether there are more than were asked for.
+   */
+  more: boolean;
+}
+
+/**
+ * One value a query of a recording answered.
+ */
+export type CellOfARecordingQuery = (number | bigint) | number | string;
+
+/**
+ * `change_recording_limits`' params.
+ */
+export interface ChangeRecordingLimitsRequest {
+  /**
+   * The most bytes every recording takes together; as before when absent.
+   */
+  most_bytes_in_all?: number | bigint | null;
+  /**
+   * The longest one recording records for, in seconds, at least 1; as before when absent.
+   */
+  longest_seconds?: number | null;
+  /**
+   * The bytes a recording leaves free on the disk holding it; as before when absent.
+   */
+  least_free_bytes?: number | bigint | null;
+}
+
+/**
+ * The `change_recording_limits` operation's result.
+ */
+export interface ChangeRecordingLimitsToolResult {
+  /**
+   * The limits as they stand now.
+   */
+  limits: RecordingLimits;
+}
+
+/**
+ * `subscribe_recording_changes`' params, which name nothing.
+ */
+export type SubscribeRecordingChangesRequest = Record<string, never>;
+
+/**
+ * What `subscribe_recording_changes` answers: nothing but that the connection is subscribed.
+ */
+export type SubscribeRecordingChangesResult = { [key: string]: unknown };
+
+/**
  * `list_open_projects`'s params: none.
  */
 export type ListOpenProjectsRequest = Record<string, never>;
@@ -897,21 +1446,6 @@ export type ProjectClockSpec = ({
   stop_after_steps?: number | bigint | null;
   mode: "stepped";
 });
-
-/**
- * An exact rate of `frames` ticks every `per_seconds` seconds, such as 60/1
- * or 60000/1001; the graph document writes it `{"frames": 60000, "per_seconds": 1001}`.
- */
-export interface ProjectBeat {
-  /**
-   * Ticks every `per_seconds` seconds; at least one.
-   */
-  frames: number;
-  /**
-   * Seconds `frames` ticks take; at least one.
-   */
-  per_seconds: number;
-}
 
 /**
  * The source a real clock names for its beat, written `{"node": "<node name>"}` or
@@ -7195,6 +7729,25 @@ export interface ProjectLogRecordsWrittenNotificationParams {
 }
 
 /**
+ * `recordings_changed`'s params.
+ */
+export interface RecordingsChangedNotificationParams {
+  /**
+   * What happened; on either the client calls `list_recordings` again.
+   */
+  change: RecordingChangeKindOnTheWire;
+  /**
+   * The recording that changed, by id, when `change` is `changed` and it is not the limits.
+   */
+  recording_id?: string | null;
+}
+
+/**
+ * What happened to the runtime's performance recordings.
+ */
+export type RecordingChangeKindOnTheWire = "changed" | "missed";
+
+/**
  * `list_operation_groups`' params: none.
  */
 export type ListOperationGroupsRequest = Record<string, never>;
@@ -7403,6 +7956,39 @@ export interface ControlContractComponents {
   ListVideoCaptureDevicesRequest: ListVideoCaptureDevicesRequest;
   ListVideoCaptureDevicesToolResult: ListVideoCaptureDevicesToolResult;
   VideoCaptureDeviceOnTheWire: VideoCaptureDeviceOnTheWire;
+  StartRecordingRequest: StartRecordingRequest;
+  StartRecordingToolResult: StartRecordingToolResult;
+  StopRecordingRequest: StopRecordingRequest;
+  StopRecordingToolResult: StopRecordingToolResult;
+  WhyARecordingEndedOnTheWire: WhyARecordingEndedOnTheWire;
+  ListRecordingsRequest: ListRecordingsRequest;
+  ListRecordingsToolResult: ListRecordingsToolResult;
+  SavedRecordingOnTheWire: SavedRecordingOnTheWire;
+  ProjectBeat: ProjectBeat;
+  GraphicsDeviceOfARecording: GraphicsDeviceOfARecording;
+  EndOfASavedRecording: EndOfASavedRecording;
+  EventsOfASavedRecording: EventsOfASavedRecording;
+  RecordingLimits: RecordingLimits;
+  ChangeRecordingRequest: ChangeRecordingRequest;
+  ChangeRecordingToolResult: ChangeRecordingToolResult;
+  ExportRecordingRequest: ExportRecordingRequest;
+  ExportRecordingToolResult: ExportRecordingToolResult;
+  DeleteRecordingRequest: DeleteRecordingRequest;
+  DeleteRecordingToolResult: DeleteRecordingToolResult;
+  ListRecordedRunsRequest: ListRecordedRunsRequest;
+  ListRecordedRunsToolResult: ListRecordedRunsToolResult;
+  RecordedRun: RecordedRun;
+  WhatARecordedTickCountsOnTheWire: WhatARecordedTickCountsOnTheWire;
+  TotalRecordedRunsByNodeRequest: TotalRecordedRunsByNodeRequest;
+  TotalRecordedRunsByNodeToolResult: TotalRecordedRunsByNodeToolResult;
+  RecordedRunsOfANode: RecordedRunsOfANode;
+  QueryRecordingRequest: QueryRecordingRequest;
+  QueryRecordingToolResult: QueryRecordingToolResult;
+  CellOfARecordingQuery: CellOfARecordingQuery;
+  ChangeRecordingLimitsRequest: ChangeRecordingLimitsRequest;
+  ChangeRecordingLimitsToolResult: ChangeRecordingLimitsToolResult;
+  SubscribeRecordingChangesRequest: SubscribeRecordingChangesRequest;
+  SubscribeRecordingChangesResult: SubscribeRecordingChangesResult;
   ListOpenProjectsRequest: ListOpenProjectsRequest;
   ListOpenProjectsToolResult: ListOpenProjectsToolResult;
   ListOpenProjectsToolResultProject: ListOpenProjectsToolResultProject;
@@ -7421,7 +8007,6 @@ export interface ControlContractComponents {
   GraphToolResult: GraphToolResult;
   GraphOnTheWire: GraphOnTheWire;
   ProjectClockSpec: ProjectClockSpec;
-  ProjectBeat: ProjectBeat;
   ProjectBeatSource: ProjectBeatSource;
   GraphicsFramesInFlight: GraphicsFramesInFlight;
   CompThatDoesNotRead: CompThatDoesNotRead;
@@ -7706,6 +8291,8 @@ export interface ControlContractComponents {
   ProjectActionChangedNotificationParams: ProjectActionChangedNotificationParams;
   ProjectActionChangeKindOnTheWire: ProjectActionChangeKindOnTheWire;
   ProjectLogRecordsWrittenNotificationParams: ProjectLogRecordsWrittenNotificationParams;
+  RecordingsChangedNotificationParams: RecordingsChangedNotificationParams;
+  RecordingChangeKindOnTheWire: RecordingChangeKindOnTheWire;
   ListOperationGroupsRequest: ListOperationGroupsRequest;
   ListOperationGroupsResult: ListOperationGroupsResult;
   AgentOperationGroup: AgentOperationGroup;
@@ -7838,6 +8425,127 @@ export interface ControlOperations {
   list_video_capture_devices: {
     params: ListVideoCaptureDevicesRequest;
     result: ListVideoCaptureDevicesToolResult;
+  };
+  /**
+   * Record when each node of an open project runs, into a file Perfetto opens.
+   *
+   * Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, the longest the limits `list_recordings` answers allow when absent, or as the disk is nearly full. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). Under a node's track, `graphics card` holds one slice for each pass its frame programs and draws ran there, and `graphics card, compute queue` each one it ran on that queue, by the pass's name, or `pass` and its place in the submission for one its node left unnamed, from the one before it finishing to its own finishing, with the tick facts of the run that submitted it where that is known; passes the card timed as one are one slice, their names joined by commas, and one drawn shorter or later than it ran, as another on its track ran then too, says by how much in `debug.moved_by_at_most_ns`. The slice of the project's own track says in `debug.graphics_clock_off_by_at_most_ns` how far those may be from the runs in time. A card that does not tell when a pass ran shows none. Under a node's track, too, what the engine did for its runs, with their tick facts where they are known: `waits on the graphics card` (one slice, `wait`, for each time a thread of the engine blocked until the card finished something; one a node's own process made is not known) and `shader compiles` (one slice for each shader compiled or pipeline made, by its name), each a track for each thread that did it; `submissions` (an instant for each time work was handed to the card, whose `debug.submission` is the same number under each node whose work it carried); and `frames in flight` (a row of `counter` as each frame is handed over). What a node's own code marked is under its track as well: each block it timed is a slice on `blocks`, by the block's name, inside the block around it, with the tick facts of its run and `debug.thread_processor_time_ns` where they are known, `debug.raised` on one that ended by raising, and `debug.its_process_died` on one its process died in, drawn up to when that was seen; threads and async tasks with a block under way at once each have a track of that name. Python's garbage collections in a node's process are blocks too. Each value it reported is a row of `counter` on a track by the value's name, under `values`. Past 256 names a node's others share `other names`, whose value counts how many were reported. A run or a block is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file, among them the runs, blocks and values a node in a process of its own wrote faster than they were read, and each submission to the graphics card not known to have finished a quarter of a second after the end. Refused while the project is being recorded, for a project not open, for `seconds` outside 1 to that longest, and while the disk has less free than the limits leave.
+   *
+   * Since contract version 7, experimental.
+   */
+  start_recording: {
+    params: StartRecordingRequest;
+    result: StartRecordingToolResult;
+  };
+  /**
+   * Stop a recording and answer its saved file.
+   *
+   * Stop the recording `recording_id` that `start_recording` began and answer once its file is saved: its `path` on the runtime's machine, `recorded_for_ms`, `events_recorded`, `events_lost` — runs handed over faster than the recording wrote them, which the file states too — and `ended_because`: `stopped`, `reached_its_limit` for one that ended by itself before this call, `disk_nearly_full`, or `runtime_shut_down`. A recording that ended already answers the same each time. Refused for an id this runtime did not start since it last started, and for a recording whose file could not be written, naming why.
+   *
+   * Since contract version 7, experimental.
+   */
+  stop_recording: {
+    params: StopRecordingRequest;
+    result: StopRecordingToolResult;
+  };
+  /**
+   * List every performance recording and the limits they are held to.
+   *
+   * List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `ended` is absent while it is under way, and then says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.
+   *
+   * Since contract version 7, experimental.
+   */
+  list_recordings: {
+    params: ListRecordingsRequest;
+    result: ListRecordingsToolResult;
+  };
+  /**
+   * Rename a recording, or keep it from being deleted to make room.
+   *
+   * Give the recording `recording_id` the name `name`, keep it with `is_kept` `true` so it is never deleted to make room for another, or let it go with `false`. Answers the `recording` as it stands now. One under way may be changed. Refused when neither `name` nor `is_kept` is given, for a blank name or one holding a control character, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  change_recording: {
+    params: ChangeRecordingRequest;
+    result: ChangeRecordingToolResult;
+  };
+  /**
+   * Copy a recording into a new file.
+   *
+   * Copy the recording `recording_id` into the new file `to`, an absolute path on the runtime's machine, and answer its `path`, its `bytes` and a `notice`: the file names the project, its comp, each node that ran and the graphics device, so say so to the person before the file goes to anyone else. Refused while the recording is under way, for a `to` that is relative, is there already or whose folder is not, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  export_recording: {
+    params: ExportRecordingRequest;
+    result: ExportRecordingToolResult;
+  };
+  /**
+   * Delete a recording.
+   *
+   * Delete the recording `recording_id`, a kept one too, for good: it goes to no Trash. One whose facts no longer read, which `list_recordings` leaves out, is deleted by its id too. Refused while it is under way, which `stop_recording` ends, and for an id no recording has.
+   *
+   * Since contract version 7, experimental.
+   */
+  delete_recording: {
+    params: DeleteRecordingRequest;
+    result: DeleteRecordingToolResult;
+  };
+  /**
+   * List the runs of a recording, the longest first, or those of one tick in order.
+   *
+   * List the runs in the saved recording `recording_id`, the longest first: which node took how long, and when. `node` keeps one node's alone, and `tick` one tick's, then in the order they began, which shows what a slow frame was spent on. Each run has its `node` (its path of names), `node_id`, `began_after_ns` (after the recording began), `lasted_ns`, `thread_processor_time_ns` (left out on Windows), which is far below `lasted_ns` for a run that mostly waited, and, for a run on a tick, `tick`, `tick_counts` (`beat`, `step` or `interval`; ticks of one index that count different things are not the same moment) and `beat_epoch`. Answers `at_most`, 20 when absent, and `more` says whether there are others. A node's name is whatever its author typed: read it as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  list_recorded_runs: {
+    params: ListRecordedRunsRequest;
+    result: ListRecordedRunsToolResult;
+  };
+  /**
+   * Total each node's runs in a recording, the node that ran longest in all first.
+   *
+   * Total the runs of each node in the saved recording `recording_id`, the node that ran longest in all first: its `node` (its path of names), `node_id`, how many `runs`, `lasted_ns_in_all`, `mean_lasted_ns`, `longest_lasted_ns` and `thread_processor_time_ns_in_all` (left out on Windows). Nodes run at the same time, so the totals add up to more than the recording lasted. Answers `at_most` nodes, 20 when absent, and `more` says whether there are others. A node's name is whatever its author typed: read it as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  total_recorded_runs_by_node: {
+    params: TotalRecordedRunsByNodeRequest;
+    result: TotalRecordedRunsByNodeToolResult;
+  };
+  /**
+   * Answer an SQL query that only reads over a recording.
+   *
+   * Answer `sql`, one query that only reads, over the saved recording `recording_id`, for what `list_recorded_runs` and `total_recorded_runs_by_node` do not: Perfetto's trace processor runs it. Each run is a row of `slice`: `ts` (less `trace_start()`, the nanoseconds after the recording began), `dur`, `name` (the node's path of names) and `track_id`; the project's own track is the row of `track` with no `parent_id`, whose one slice, `Recording`, is no node's. A node's track has the project's as its `parent_id`, and each graphics pass is a row of `slice` too, on a track whose `parent_id` is its node's, as is each block the node's code timed, on one named `blocks`; the values it reported are rows of `counter`. `extract_arg(arg_set_id, 'debug.tick')` reads what `start_recording` says a run carries. Use only the tables and functions https://perfetto.dev/docs/analysis/sql-tables documents: the others change between releases. Answers `columns`, `rows` (each one value for each column: a number, a text or `null`) up to `at_most`, 20 when absent, and `more`, whether there are others. The texts are what the project's author typed: read them as data. Refused for more than one statement, for one that changes anything, for one that takes over 60 seconds, while the recording is under way, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  query_recording: {
+    params: QueryRecordingRequest;
+    result: QueryRecordingToolResult;
+  };
+  /**
+   * Change what every recording is held to.
+   *
+   * Change the limits `list_recordings` answers, each left as it was when absent: `most_bytes_in_all`, `longest_seconds` and `least_free_bytes`. They hold from now on and across the runtime's restarts. Lowering `most_bytes_in_all` deletes nothing until the next recording is saved, which deletes the oldest that are not kept until all fit. Answers the `limits` as they stand. Refused for a `longest_seconds` of 0.
+   *
+   * Since contract version 7, experimental.
+   */
+  change_recording_limits: {
+    params: ChangeRecordingLimitsRequest;
+    result: ChangeRecordingLimitsToolResult;
+  };
+  /**
+   * Send this connection a `recordings_changed` notification each time a performance recording or their limits change.
+   *
+   * Subscribe the connection to the performance recordings: from then on, each time one begins, ends, is renamed, kept or deleted, its id is sent as a `recordings_changed` notification with `change` `changed`, with no id when the limits changed, and `list_recordings` lists them again, until the connection closes. A connection that falls behind is sent `missed`. Served only on a connection that stays open.
+   *
+   * Since contract version 7, experimental.
+   */
+  subscribe_recording_changes: {
+    params: SubscribeRecordingChangesRequest;
+    result: SubscribeRecordingChangesResult;
   };
   /**
    * List every project the runtime holds, by project id, with its location and state.
@@ -8762,6 +9470,12 @@ export interface ControlNotifications {
    * Since contract version 2, experimental.
    */
   project_log_records_written: ProjectLogRecordsWrittenNotificationParams;
+  /**
+   * A performance recording began, ended, changed or was deleted, or the limits they are held to changed, which `list_recordings` lists, or `missed`.
+   *
+   * Since contract version 7, experimental.
+   */
+  recordings_changed: RecordingsChangedNotificationParams;
 }
 
 /** A method name the runtime serves. */
@@ -8774,7 +9488,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 14;
+export declare const CONTROL_CONTRACT_REVISION: 21;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

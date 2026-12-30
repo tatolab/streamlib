@@ -386,13 +386,23 @@ fn a_helper_that_died_on_its_own_is_noticed_with_its_exit_and_its_standard_error
     let helper_process_id = child.id();
     host.child = Some(child);
     host.give_up_on_the_helper_process();
+    let (board, _writer, _helper_node) =
+        crate::iceoryx2::a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let loss_counts = host.link_wiring.helper_placed_node_loss_counts();
+    loss_counts.hold_the_board_of_this_spawn(board);
+    let board = loss_counts.board_of_the_latest_spawn().unwrap();
     assert!(
         a_helper_process_becomes_collectable_within(helper_process_id, Duration::from_secs(5)),
         "the stand-in helper never exited"
     );
+    assert_eq!(board.its_helper_ended_at_ns(), None);
 
     host.detect_and_clean_up_after_an_out_of_process_helper_that_died();
 
+    assert!(
+        board.its_helper_ended_at_ns().is_some(),
+        "a recording is told the helper's last blocks are on its board"
+    );
     assert!(host.child.is_none(), "the dead helper was not reaped");
     assert!(host.has_failed_unrecoverably());
     let why = host

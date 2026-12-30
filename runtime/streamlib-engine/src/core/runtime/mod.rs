@@ -144,6 +144,9 @@ pub use projects_loaded_in_this_runtime::machine_state_directory::{
     ProjectFailureKind, ProjectRecord, ProjectRecordAsRead, ProjectRecordOfAnEarlierRuntime,
     ProjectRecordReadFailure, ProjectRecordsInTheStateDirectory,
 };
+pub use crate::core::performance_recording::{
+    ChangeOfTheSavedRecordings, SavedPerformanceRecordings,
+};
 pub use projects_loaded_in_this_runtime::operations_on_the_projects_loaded_in_this_runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 pub use projects_loaded_in_this_runtime::output_port_viewer::{
     OutputPortViewerChannelHandOff, OutputPortViewerHeldOpen,

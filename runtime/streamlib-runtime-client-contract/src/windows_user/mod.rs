@@ -51,7 +51,7 @@ pub(crate) fn create_a_directory_only_this_user_reaches(path: &Path) -> io::Resu
 
 /// Create the file `path` for writing, reachable by this user, SYSTEM and Administrators alone,
 /// refusing a path where something already stands.
-pub(crate) fn create_a_file_only_this_user_reaches(path: &Path) -> io::Result<std::fs::File> {
+pub fn create_a_file_only_this_user_reaches(path: &Path) -> io::Result<std::fs::File> {
     let security_descriptor = SecurityDescriptorOwnedByThisUser::of_a_file()?;
     let path = path_as_windows_reads_it_at_any_length(path)?;
     // SAFETY: the path is nul-terminated, and the attributes and the descriptor they point at

@@ -1,0 +1,169 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use streamlib_ipc_types::{
+    FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN, FINISHED_NODE_RUN_ON_NO_TICK,
+    FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT, FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS,
+    HelperProcessFinishedNodeRun,
+};
+
+use super::machine_clocks_a_recording_reads::processor_time_of_this_thread_ns;
+use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
+use crate::core::execution::continuous_schedule::{
+    TickOfARun, WhatTheTickCounts, tick_of_the_run_in_progress,
+};
+use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
+use crate::core::media_clock::MediaClock;
+
+/// What the index of a recorded run's tick counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WhatARecordedTickCounts {
+    /// Runs on an interval of the node's own.
+    AnIntervalOfItsOwn,
+    /// The project's beat.
+    TheProjectsBeat,
+    /// The project's steps, behind the step barrier.
+    TheProjectsSteps,
+}
+
+impl WhatARecordedTickCounts {
+    pub(super) fn as_a_helper_writes_it(self) -> u32 {
+        match self {
+            Self::AnIntervalOfItsOwn => FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN,
+            Self::TheProjectsBeat => FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT,
+            Self::TheProjectsSteps => FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS,
+        }
+    }
+
+    pub(super) fn as_a_helper_wrote_it(written: u32) -> Option<Self> {
+        match written {
+            FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN => Some(Self::AnIntervalOfItsOwn),
+            FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT => Some(Self::TheProjectsBeat),
+            FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS => Some(Self::TheProjectsSteps),
+            _ => None,
+        }
+    }
+}
+
+/// The tick a recorded run was for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct TickOfARecordedRun {
+    pub(super) index: i64,
+    pub(super) counts: WhatARecordedTickCounts,
+    /// Which of the ways the project's beat was driven as the run began.
+    pub(super) beat_epoch: u64,
+}
+
+impl TickOfARecordedRun {
+    /// The tick `index` of the beat `project_clock` drives.
+    pub(super) fn of_the_beat_of(
+        project_clock: &impl ClockANodeSchedulingLoopPacesOn,
+        index: i64,
+    ) -> Self {
+        Self {
+            index,
+            counts: if project_clock.runs_behind_the_step_barrier() {
+                WhatARecordedTickCounts::TheProjectsSteps
+            } else {
+                WhatARecordedTickCounts::TheProjectsBeat
+            },
+            beat_epoch: project_clock.beat_as_it_is_driven().epoch.0,
+        }
+    }
+
+    pub(super) fn of_a_run_on(
+        tick: TickOfARun,
+        project_clock: &impl ClockANodeSchedulingLoopPacesOn,
+    ) -> Self {
+        let on_the_beat = Self::of_the_beat_of(project_clock, tick.index);
+        match tick.counts {
+            WhatTheTickCounts::AnIntervalOfItsOwn => Self {
+                counts: WhatARecordedTickCounts::AnIntervalOfItsOwn,
+                ..on_the_beat
+            },
+            WhatTheTickCounts::TheProjectsBeat
+            | WhatTheTickCounts::TheProjectsBeatFollowedFromItsInputs
+            | WhatTheTickCounts::TheProjectsBeatDrivenByDeviceFrames
+            | WhatTheTickCounts::TheProjectsBeatOnItsTimerReadUpToTheTick => on_the_beat,
+        }
+    }
+}
+
+/// When one run of a node ran, for how long and for which tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MeasuredNodeRun {
+    /// When it began, on the machine's monotonic clock.
+    pub(super) began_at_ns: u64,
+    pub(super) elapsed_ns: u64,
+    /// The processor time its thread spent in it, where the platform measures one run.
+    pub(super) thread_processor_time_ns: Option<u64>,
+    /// The tick it was for, for a run that had one.
+    pub(super) tick: Option<TickOfARecordedRun>,
+}
+
+/// Run `run`, one run of a node pacing on `project_clock`, and answer what it answered beside how
+/// it ran.
+pub(crate) fn measure_a_node_run<R>(
+    project_clock: &impl ClockANodeSchedulingLoopPacesOn,
+    run: impl FnOnce() -> R,
+) -> (R, MeasuredNodeRun) {
+    let tick = tick_of_the_run_in_progress()
+        .map(|tick| TickOfARecordedRun::of_a_run_on(tick, project_clock));
+    let processor_time_before_ns = processor_time_of_this_thread_ns();
+    let began_at_ns = MediaClock::now().as_nanos() as u64;
+    let outcome = run();
+    let elapsed_ns = (MediaClock::now().as_nanos() as u64).saturating_sub(began_at_ns);
+    let thread_processor_time_ns = processor_time_of_this_thread_ns()
+        .zip(processor_time_before_ns)
+        .map(|(after_ns, before_ns)| after_ns.saturating_sub(before_ns));
+    let measured = MeasuredNodeRun {
+        began_at_ns,
+        elapsed_ns,
+        thread_processor_time_ns,
+        tick,
+    };
+    (outcome, measured)
+}
+
+impl MeasuredNodeRun {
+    /// The run as the helper that ran it writes it for its parent.
+    pub(crate) fn as_a_helper_writes_it(&self) -> HelperProcessFinishedNodeRun {
+        HelperProcessFinishedNodeRun {
+            began_at_monotonic_ns: self.began_at_ns,
+            elapsed_ns: self.elapsed_ns,
+            thread_processor_time_ns: self.thread_processor_time_ns.unwrap_or_default(),
+            tick_index: self.tick.map_or(0, |tick| tick.index),
+            beat_epoch: self.tick.map_or(0, |tick| tick.beat_epoch),
+            what_its_tick_counts: self.tick.map_or(FINISHED_NODE_RUN_ON_NO_TICK, |tick| {
+                tick.counts.as_a_helper_writes_it()
+            }),
+            its_thread_processor_time_was_measured: u32::from(
+                self.thread_processor_time_ns.is_some(),
+            ),
+        }
+    }
+
+    /// The run a helper wrote as `written`, on no tick when it names a kind of tick unknown here.
+    pub(super) fn as_a_helper_wrote_it(written: &HelperProcessFinishedNodeRun) -> Self {
+        Self {
+            began_at_ns: written.began_at_monotonic_ns,
+            elapsed_ns: written.elapsed_ns,
+            thread_processor_time_ns: (written.its_thread_processor_time_was_measured != 0)
+                .then_some(written.thread_processor_time_ns),
+            tick: WhatARecordedTickCounts::as_a_helper_wrote_it(written.what_its_tick_counts).map(
+                |counts| TickOfARecordedRun {
+                    index: written.tick_index,
+                    counts,
+                    beat_epoch: written.beat_epoch,
+                },
+            ),
+        }
+    }
+}
+
+/// One run of a node, recorded once it finished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct FinishedNodeRun {
+    pub(super) row: RowOfANodeInRecordings,
+    pub(super) measured: MeasuredNodeRun,
+}

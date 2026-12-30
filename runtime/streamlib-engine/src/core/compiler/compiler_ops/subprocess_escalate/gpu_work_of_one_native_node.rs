@@ -33,7 +33,10 @@ use crate::core::execution::continuous_schedule::beat_tick_of_the_run_in_progres
 use crate::core::rhi::{ComputeBindingDeclaration, TextureFormat, TextureUsages};
 use crate::iceoryx2::GpuPoolSlotFrameDescriptorBody;
 use crate::vulkan::rhi::VulkanComputeKernel;
-use crate::vulkan::rhi::device::whose_work_a_queue_submission_carries::naming_whose_work_this_thread_submits;
+use crate::vulkan::rhi::device::whose_work_a_queue_submission_carries::{
+    naming_whose_work_this_thread_submits, record_the_frames_in_flight_of_this_threads_node,
+    the_one_recorded_run_this_thread_submits_for,
+};
 
 /// How many frames a pool of the node's textures keeps in rotation before it
 /// reuses one.
@@ -145,6 +148,7 @@ impl GpuWorkOfOneNativeNode {
             None => Ok(()),
         };
         naming_whose_work_this_thread_submits(
+            self.gpu().recorder_of_its_project_while_recorded(),
             || vec![(self.node_run_id.clone(), beat_tick)],
             || {
                 let at_the_compile_point = self
@@ -448,6 +452,16 @@ impl FrameOfANativeNode<'_> {
                 .keep_until_it_completes(batch_number, in_flight, GpuTimesKeptFor::NoOne),
             PassListHandedOff::OnceItsSubmissionCompleted { .. } => {
                 registry.read_the_completion_of_each_pass_list_handed_off(gpu)?;
+            }
+        }
+        if the_one_recorded_run_this_thread_submits_for().is_some() {
+            match registry.pass_lists_of_the_helper().frames_in_flight(gpu) {
+                Ok(frames_in_flight) => record_the_frames_in_flight_of_this_threads_node(
+                    u32::try_from(frames_in_flight).unwrap_or(u32::MAX),
+                ),
+                Err(failure) => {
+                    tracing::warn!(%failure, "the frames in flight were not read");
+                }
             }
         }
         match write_the_frame {

@@ -1,0 +1,646 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    GraphicsDeviceOfARecording, ProjectBeat, WhyARecordingEndedOnTheWire,
+};
+use uuid::Uuid;
+
+use super::PerformanceRecordingsOfThisRuntime;
+use super::finished_events_awaiting_their_file::{
+    FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
+};
+use super::finished_node_run::{
+    FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
+};
+use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
+use super::saved_performance_recordings::WhatARecordingIsOf;
+use crate::core::Error;
+use crate::core::context::{ProjectClock, ProjectClockSpec};
+use crate::core::execution::continuous_schedule::{TickOfARun, WhatTheTickCounts, run_on_a_tick};
+use crate::iceoryx2::a_loss_count_board_and_its_helpers_writer_for_this_test_process;
+use crate::iceoryx2::{HelperProcessLossCountBoardWriter, Iceoryx2Node, ProjectClockBoardReader};
+
+/// One field of a protobuf message as its bytes hold it.
+#[derive(Debug, Clone)]
+enum ProtobufValue {
+    Varint(u64),
+    Double(f64),
+    Bytes(Vec<u8>),
+}
+
+/// A protobuf message read back field by field.
+struct DecodedMessage(Vec<(u64, ProtobufValue)>);
+
+impl DecodedMessage {
+    fn of(bytes: &[u8]) -> Self {
+        let mut unread = bytes;
+        let read_varint = |unread: &mut &[u8]| {
+            let mut value = 0u64;
+            for place in 0.. {
+                let byte = unread[0];
+                *unread = &unread[1..];
+                value |= u64::from(byte & 0x7f) << (7 * place);
+                if byte & 0x80 == 0 {
+                    break;
+                }
+            }
+            value
+        };
+        let mut fields = Vec::new();
+        while !unread.is_empty() {
+            let key = read_varint(&mut unread);
+            fields.push((
+                key >> 3,
+                match key & 7 {
+                    0 => ProtobufValue::Varint(read_varint(&mut unread)),
+                    1 => {
+                        let (bytes, rest) = unread.split_at(8);
+                        unread = rest;
+                        ProtobufValue::Double(f64::from_le_bytes(bytes.try_into().unwrap()))
+                    }
+                    2 => {
+                        let value = read_varint(&mut unread);
+                        let (bytes, rest) = unread.split_at(value as usize);
+                        unread = rest;
+                        ProtobufValue::Bytes(bytes.to_vec())
+                    }
+                    other => panic!("the encoder writes no wire type {other}"),
+                },
+            ));
+        }
+        Self(fields)
+    }
+
+    fn number(&self, field: u64) -> Option<u64> {
+        self.0.iter().find_map(|(number, value)| match value {
+            ProtobufValue::Varint(value) if *number == field => Some(*value),
+            _ => None,
+        })
+    }
+
+    fn double(&self, field: u64) -> Option<f64> {
+        self.0.iter().find_map(|(number, value)| match value {
+            ProtobufValue::Double(value) if *number == field => Some(*value),
+            _ => None,
+        })
+    }
+
+    fn text(&self, field: u64) -> Option<String> {
+        self.0.iter().find_map(|(number, value)| match value {
+            ProtobufValue::Bytes(bytes) if *number == field => {
+                Some(String::from_utf8(bytes.clone()).expect("a name is text"))
+            }
+            _ => None,
+        })
+    }
+
+    fn messages(&self, field: u64) -> Vec<DecodedMessage> {
+        self.0
+            .iter()
+            .filter_map(|(number, value)| match value {
+                ProtobufValue::Bytes(bytes) if *number == field => Some(Self::of(bytes)),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// A slice of a recording's file, an instant or a counter's value by its number, its names read out of the packets that state them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SliceOfAFile {
+    pub(crate) track_name: String,
+    /// The name of the track its own is under.
+    pub(crate) under_the_track: Option<String>,
+    pub(crate) name: String,
+    pub(crate) began_at_ns: u64,
+    pub(crate) lasts_ns: u64,
+    facts: Vec<(String, String)>,
+}
+
+impl SliceOfAFile {
+    pub(crate) fn fact(&self, name: &str) -> Option<&str> {
+        self.facts
+            .iter()
+            .find(|(fact, _)| fact == name)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+pub(crate) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile> {
+    let file = DecodedMessage::of(&std::fs::read(path).expect("the recording's file is there"));
+    let mut track_names: std::collections::HashMap<u64, (String, Option<String>)> =
+        std::collections::HashMap::new();
+    let mut names = std::collections::HashMap::new();
+    let mut slices: Vec<SliceOfAFile> = Vec::new();
+    let mut began_at_ns = 0;
+    for packet in file.messages(1) {
+        for track in packet.messages(60) {
+            let its_parents_name = track.number(5).map(|parent| track_names[&parent].0.clone());
+            track_names.insert(
+                track.number(1).unwrap(),
+                (track.text(2).unwrap(), its_parents_name),
+            );
+        }
+        for interned in packet.messages(12) {
+            for kind in [2, 3, 29] {
+                for name in interned.messages(kind) {
+                    names.insert((kind, name.number(1).unwrap()), name.text(2).unwrap());
+                }
+            }
+        }
+        for event in packet.messages(11) {
+            let at_ns = packet.number(8).expect("an event is timed");
+            match event.number(9) {
+                Some(4) => {
+                    let (track_name, under_the_track) =
+                        track_names[&event.number(11).unwrap()].clone();
+                    slices.push(SliceOfAFile {
+                        track_name,
+                        under_the_track,
+                        name: event
+                            .number(30)
+                            .map(|value| value.to_string())
+                            .or_else(|| event.double(44).map(|value| value.to_string()))
+                            .expect("a counter's value"),
+                        began_at_ns: at_ns,
+                        lasts_ns: 0,
+                        facts: Vec::new(),
+                    });
+                }
+                Some(1 | 3) => {
+                    began_at_ns = at_ns;
+                    let (track_name, under_the_track) =
+                        track_names[&event.number(11).unwrap()].clone();
+                    slices.push(SliceOfAFile {
+                        track_name,
+                        under_the_track,
+                        name: names[&(2, event.number(10).unwrap())].clone(),
+                        began_at_ns: at_ns,
+                        lasts_ns: 0,
+                        facts: event
+                            .messages(4)
+                            .iter()
+                            .map(|fact| {
+                                let value = match fact.number(17) {
+                                    Some(text) => names[&(29, text)].clone(),
+                                    None => fact
+                                        .number(3)
+                                        .map(|value| value.to_string())
+                                        .or_else(|| {
+                                            fact.number(4).map(|value| (value as i64).to_string())
+                                        })
+                                        .expect("a fact has a value"),
+                                };
+                                (names[&(3, fact.number(1).unwrap())].clone(), value)
+                            })
+                            .collect(),
+                    });
+                }
+                Some(2) => {
+                    slices.last_mut().expect("a slice began").lasts_ns = at_ns - began_at_ns;
+                }
+                other => panic!("an event of type {other:?}"),
+            }
+        }
+    }
+    slices
+}
+
+pub(crate) fn recordings_saved_in(
+    directory: &std::path::Path,
+) -> PerformanceRecordingsOfThisRuntime {
+    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    recordings
+        .save_each_in(
+            directory.to_path_buf(),
+            Err("this test was handed no program".to_owned()),
+        )
+        .unwrap();
+    recordings
+}
+
+/// The comp "The Show" of the project "Tour", open under `project_id`.
+pub(crate) fn the_show(project_id: &str) -> WhatARecordingIsOf {
+    WhatARecordingIsOf {
+        project_id: project_id.to_owned(),
+        project_name: "Tour".to_owned(),
+        comp_name: "The Show".to_owned(),
+        beat: ProjectBeat::new(60_000, 1_001),
+        graphics_device: Some(GraphicsDeviceOfARecording {
+            name: "A Graphics Card".to_owned(),
+            driver: "its driver 1.2".to_owned(),
+        }),
+    }
+}
+
+pub(super) fn beat_tick(index: i64) -> TickOfARun {
+    TickOfARun {
+        index,
+        pace_ns: index * 16_666_667,
+        dt_ns: 16_666_667,
+        ticks_skipped: 0,
+        counts: WhatTheTickCounts::TheProjectsBeat,
+    }
+}
+
+fn a_run_of_row(row: RowOfANodeInRecordings) -> FinishedNodeRun {
+    FinishedNodeRun {
+        row,
+        measured: MeasuredNodeRun {
+            began_at_ns: 0,
+            elapsed_ns: 1,
+            thread_processor_time_ns: None,
+            tick: None,
+        },
+    }
+}
+
+#[test]
+fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let camera = Uuid::new_v4();
+    let camera_row = recorder.row_of_the_node(&"camera-1".into(), Some(camera), "camera");
+    let blur_row =
+        recorder.row_of_the_node(&"blur-1".into(), Some(Uuid::new_v4()), "look/soft/blur");
+    recorder.record_a_run_of_the_node(camera_row, &project_clock, || ());
+
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .unwrap();
+    for index in [-1, 0, 1] {
+        run_on_a_tick(beat_tick(index), || {
+            recorder.record_a_run_of_the_node(camera_row, &project_clock, || {
+                std::thread::sleep(Duration::from_millis(2));
+            });
+        });
+    }
+    recorder.record_a_run_of_the_node(blur_row, &project_clock, || ());
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+    recorder.record_a_run_of_the_node(camera_row, &project_clock, || ());
+
+    assert_eq!(saved.path, started.path);
+    assert_eq!((saved.events_recorded, saved.events_lost), (4, 0));
+    assert_eq!(saved.ended_because, WhyARecordingEndedOnTheWire::Stopped);
+    let slices = slices_of_the_file_at(&saved.path);
+    let camera_runs: Vec<_> = slices
+        .iter()
+        .filter(|slice| slice.track_name == "camera")
+        .collect();
+    assert_eq!(
+        camera_runs
+            .iter()
+            .map(|run| run.fact("tick").unwrap())
+            .collect::<Vec<_>>(),
+        ["-1", "0", "1"],
+        "the runs before and after the recording are not in it"
+    );
+    for run in &camera_runs {
+        assert_eq!(run.name, "camera");
+        assert_eq!(run.fact("tick_counts"), Some("beat"));
+        assert_eq!(run.fact("node"), Some(camera.to_string().as_str()));
+        assert!(run.lasts_ns >= 2_000_000, "slept for 2 ms: {run:?}");
+        #[cfg(unix)]
+        assert!(
+            run.fact("thread_processor_time_ns")
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+                < run.lasts_ns,
+            "a sleeping run spends less processor time than it takes: {run:?}"
+        );
+    }
+    let blur_run = slices
+        .iter()
+        .find(|slice| slice.track_name == "look/soft/blur")
+        .unwrap();
+    assert_eq!(blur_run.fact("tick"), None);
+    let end = slices.last().unwrap();
+    assert_eq!(
+        (end.track_name.as_str(), end.name.as_str()),
+        ("The Show", "Recording")
+    );
+    for (fact, stated) in [
+        ("project_id", "show"),
+        ("project_name", "Tour"),
+        ("comp_name", "The Show"),
+        ("beat_frames", "60000"),
+        ("beat_per_seconds", "1001"),
+        ("graphics_device", "A Graphics Card"),
+        ("graphics_driver", "its driver 1.2"),
+        ("events_lost", "0"),
+    ] {
+        assert_eq!(end.fact(fact), Some(stated), "{fact}");
+    }
+    assert_eq!(end.fact("ended_because"), Some("stopped"));
+}
+
+#[test]
+fn a_run_past_a_full_queue_is_counted_lost_and_waits_for_nothing() {
+    let row = PerformanceRecordingsOfThisRuntime::default()
+        .recorder_of_the_project("show")
+        .row_of_the_node(&"camera-1".into(), None, "camera");
+    let finished_events = FinishedEventsAwaitingTheirFile::holding_at_most(2, 0);
+    for _ in 0..5 {
+        finished_events.hold(FinishedEventOfARecording::NodeRun(a_run_of_row(row)));
+    }
+    assert_eq!(finished_events.lost(), 3);
+    assert_eq!(
+        std::iter::from_fn(|| finished_events.take_the_oldest()).count(),
+        2
+    );
+}
+
+#[test]
+fn a_recording_nobody_stops_ends_at_its_limit_and_is_saved() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    let started = recordings
+        .start_a_recording_of_the_project(
+            the_show("show"),
+            Some(Duration::from_millis(250)),
+            |_| None,
+        )
+        .unwrap();
+    while recorder.a_recording_is_under_way() {
+        std::thread::yield_now();
+    }
+    for _ in 0..2 {
+        let saved = recordings
+            .stop_the_recording(&started.recording_id)
+            .unwrap();
+        assert_eq!(
+            saved.ended_because,
+            WhyARecordingEndedOnTheWire::ReachedItsLimit
+        );
+        assert!(saved.recorded_for_ms >= 250, "{saved:?}");
+    }
+    assert_eq!(slices_of_the_file_at(&started.path).len(), 1);
+}
+
+#[test]
+fn a_project_is_recorded_once_at_a_time_for_at_most_the_longest() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let start = |project_id: &str, at_most| {
+        recordings.start_a_recording_of_the_project(the_show(project_id), at_most, |_| None)
+    };
+    for out_of_range in [Duration::ZERO, Duration::from_secs(301)] {
+        assert!(matches!(
+            start("show", Some(out_of_range)),
+            Err(Error::Configuration(_))
+        ));
+    }
+    let first = start("show", None).unwrap();
+    let refusal = start("show", None).unwrap_err().to_string();
+    assert!(refusal.contains(&first.recording_id), "{refusal}");
+    start("another", None).unwrap();
+    recordings.stop_the_recording(&first.recording_id).unwrap();
+    let second = start("show", None).unwrap();
+    assert!(matches!(
+        recordings.stop_the_recording("absent"),
+        Err(Error::NotFound(_))
+    ));
+
+    recordings.end_every_recording_as_the_runtime_shuts_down();
+    assert_eq!(
+        recordings
+            .stop_the_recording(&second.recording_id)
+            .unwrap()
+            .ended_because,
+        WhyARecordingEndedOnTheWire::RuntimeShutDown
+    );
+}
+
+#[test]
+fn a_node_made_anew_keeps_its_row() {
+    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    let recorder = recordings.recorder_of_the_project("show");
+    assert!(Arc::ptr_eq(
+        &recorder,
+        &recordings.recorder_of_the_project("show")
+    ));
+    let node = Some(Uuid::new_v4());
+    let row = recorder.row_of_the_node(&"camera-1".into(), node, "camera");
+    assert_eq!(
+        recorder.row_of_the_node(&"camera-2".into(), node, "camera"),
+        row
+    );
+    assert_ne!(
+        recorder.row_of_the_node(&"camera-3".into(), node, "look/camera"),
+        row
+    );
+}
+
+#[test]
+fn a_node_renamed_since_it_was_made_is_recorded_under_its_name_now() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let renamed = recorder.row_of_the_node(&"camera-1".into(), Some(Uuid::new_v4()), "camera");
+    let gone = recorder.row_of_the_node(&"blur-1".into(), Some(Uuid::new_v4()), "blur");
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, |node_run_id| {
+            (node_run_id == "camera-1").then(|| "cam-left".to_owned())
+        })
+        .unwrap();
+    for row in [renamed, gone] {
+        recorder.record_a_run_of_the_node(row, &project_clock, || ());
+    }
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+    let tracks: Vec<_> = slices_of_the_file_at(&saved.path)
+        .into_iter()
+        .map(|slice| slice.track_name)
+        .collect();
+    assert_eq!(tracks, ["cam-left", "blur", "The Show"]);
+}
+
+#[test]
+fn a_run_begun_in_one_recording_is_not_in_the_next() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let row = recorder.row_of_the_node(&"camera-1".into(), None, "camera");
+    let start = || {
+        recordings
+            .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+            .unwrap()
+    };
+    let first = start();
+    let second = recorder.record_a_run_of_the_node(row, &project_clock, || {
+        recordings.stop_the_recording(&first.recording_id).unwrap();
+        start()
+    });
+    let saved = recordings.stop_the_recording(&second.recording_id).unwrap();
+    assert_eq!((saved.events_recorded, saved.events_lost), (0, 0));
+}
+
+#[test]
+fn a_recordings_file_states_why_it_ended_in_the_words_of_the_wire() {
+    for ended_because in [
+        WhyARecordingEndedOnTheWire::Stopped,
+        WhyARecordingEndedOnTheWire::ReachedItsLimit,
+        WhyARecordingEndedOnTheWire::DiskNearlyFull,
+        WhyARecordingEndedOnTheWire::RuntimeShutDown,
+        WhyARecordingEndedOnTheWire::Interrupted,
+        WhyARecordingEndedOnTheWire::Other,
+    ] {
+        assert_eq!(
+            serde_json::to_value(ended_because).unwrap(),
+            ended_because.as_str()
+        );
+    }
+}
+
+/// A project's clock on a board of its own, and that board as a helper reads it.
+pub(super) fn a_project_clock_on_a_board_its_helpers_read()
+-> (Arc<ProjectClock>, ProjectClockBoardReader) {
+    let clock_board_service_name = format!(
+        "streamlib-test/project-clock/{}",
+        crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix()
+    );
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let clock_board = Iceoryx2Node::for_this_test_process()
+        .create_project_clock_board(&clock_board_service_name, project_clock.published())
+        .unwrap();
+    let read_by_a_helper = Iceoryx2Node::for_this_test_process()
+        .open_project_clock_board_reader(&clock_board_service_name)
+        .unwrap();
+    (
+        Arc::new(project_clock.published_on(clock_board)),
+        read_by_a_helper,
+    )
+}
+
+/// A node in a process of its own is recorded under its row up to where its helper died, and on
+/// from where the helper after it took over.
+#[test]
+fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_again() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    let (project_clock, clock_read_by_a_helper) = a_project_clock_on_a_board_its_helpers_read();
+    recorder.tell_the_helpers_reading(&project_clock);
+    let its_helpers_are_told_it_is_recorded =
+        || clock_read_by_a_helper.read_whether_the_project_is_recorded();
+    let row = recorder.row_of_the_node(&"glow-1".into(), Some(Uuid::new_v4()), "glow");
+    let run_in_the_helper = |writer: &HelperProcessLossCountBoardWriter, index| {
+        run_on_a_tick(beat_tick(index), || {
+            writer.record_a_run_of_its_node(&*project_clock, || ());
+        });
+    };
+
+    let (first_board, first_writer, first_helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let first_board = Arc::new(first_board);
+    recorder.take_the_work_of_the_node_off(row, &first_board);
+    run_in_the_helper(&first_writer, 1);
+    assert!(!its_helpers_are_told_it_is_recorded());
+
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .unwrap();
+    assert!(its_helpers_are_told_it_is_recorded());
+    run_in_the_helper(&first_writer, 2);
+    run_in_the_helper(&first_writer, 3);
+    drop((first_writer, first_helper_node, first_board));
+
+    let (second_board, second_writer, _second_helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let second_board = Arc::new(second_board);
+    recorder.take_the_work_of_the_node_off(row, &second_board);
+    run_in_the_helper(&second_writer, 7);
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+
+    assert!(!its_helpers_are_told_it_is_recorded());
+    assert_eq!((saved.events_recorded, saved.events_lost), (3, 0));
+    let runs: Vec<_> = slices_of_the_file_at(&saved.path)
+        .into_iter()
+        .filter(|slice| slice.track_name == "glow")
+        .collect();
+    let mut ticks: Vec<_> = runs.iter().map(|run| run.fact("tick").unwrap()).collect();
+    ticks.sort_unstable();
+    assert_eq!(ticks, ["2", "3", "7"]);
+    assert!(
+        runs.iter()
+            .all(|run| run.fact("tick_counts") == Some("beat"))
+    );
+    #[cfg(unix)]
+    assert!(
+        runs.iter()
+            .all(|run| run.fact("thread_processor_time_ns").is_some())
+    );
+    assert_eq!(
+        Arc::strong_count(&second_board),
+        1,
+        "a recording that ended holds no helper's board"
+    );
+}
+
+#[test]
+fn a_runtime_shutting_down_saves_the_recording_under_way_and_starts_no_other() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let start = |project_id| {
+        recordings.start_a_recording_of_the_project(the_show(project_id), None, |_| None)
+    };
+    let under_way = start("show").unwrap();
+    recordings.end_every_recording_as_the_runtime_shuts_down();
+
+    let refusal = start("another-show").unwrap_err();
+    assert!(refusal.to_string().contains("shutting down"), "{refusal}");
+    assert_eq!(
+        recordings
+            .stop_the_recording(&under_way.recording_id)
+            .unwrap()
+            .ended_because,
+        WhyARecordingEndedOnTheWire::RuntimeShutDown
+    );
+}
+
+#[test]
+fn a_run_a_helper_writes_reads_back_as_it_was_measured() {
+    let counted = [
+        WhatARecordedTickCounts::AnIntervalOfItsOwn,
+        WhatARecordedTickCounts::TheProjectsBeat,
+        WhatARecordedTickCounts::TheProjectsSteps,
+    ];
+    for tick_counts in counted.map(Some).into_iter().chain([None]) {
+        let measured = MeasuredNodeRun {
+            began_at_ns: 5,
+            elapsed_ns: 7,
+            thread_processor_time_ns: tick_counts.map(|_| 0),
+            tick: tick_counts.map(|counts| TickOfARecordedRun {
+                index: -3,
+                counts,
+                beat_epoch: 2,
+            }),
+        };
+        assert_eq!(
+            MeasuredNodeRun::as_a_helper_wrote_it(&measured.as_a_helper_writes_it()),
+            measured
+        );
+    }
+}

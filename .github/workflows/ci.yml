@@ -486,6 +486,15 @@ jobs:
           # shellcheck disable=SC2086 # TEST_BUILD_SELECTION is a list of arguments.
           cargo nextest run --locked --profile ci $TEST_BUILD_SELECTION
 
+      - name: A recording opens in Perfetto's own reader with no error
+        if: ${{ !cancelled() }}
+        run: |
+          cargo xtask stage-runtime-unit-trace-processor
+          export TATOLAB_TRACE_PROCESSOR_SHELL="$PWD/target/runtime-unit-trace-processor/linux-amd64/trace_processor_shell"
+          # shellcheck disable=SC2086 # TEST_BUILD_SELECTION is a list of arguments.
+          cargo nextest run --locked $TEST_BUILD_SELECTION --run-ignored only \
+            -E 'binary(a_recording_opens_in_perfettos_trace_processor) or test(in_perfettos_reader)'
+
       # The engine's GPU tests again, the frame-ordering test among them, under the Khronos
       # validation layer with synchronization validation: the first validation error panics the
       # test it happens in, so any error fails the job.
@@ -811,7 +820,7 @@ jobs:
               TEMP="$TEMP" PATH=/c/Windows/System32 "$@"
           }
           cd target/tatolab-runtime/bin
-          for program in tatolabd.exe tatolab.exe uv.exe oxlint.exe typescript/tsc.exe; do
+          for program in tatolabd.exe tatolab.exe uv.exe oxlint.exe trace_processor_shell.exe typescript/tsc.exe; do
             start_alone "./$program" --version
           done
 
@@ -1045,6 +1054,11 @@ jobs:
           fi
           env -i target/tatolab-runtime/bin/oxlint --version
           du -sh target/tatolab-runtime/bin/typescript target/tatolab-runtime/bin/oxlint
+
+      - name: The runtime unit's trace processor runs
+        run: |
+          env -i target/tatolab-runtime/bin/trace_processor_shell --version
+          du -sh target/tatolab-runtime/bin/trace_processor_shell
 
       # The wheel's own suite on the unit's own wheel: the casts, a node
       # interpreter's bootstrap and helper process, and the
@@ -1639,6 +1653,11 @@ jobs:
           fi
           env -i target/tatolab-runtime/bin/oxlint --version
           du -sh target/tatolab-runtime/bin/typescript target/tatolab-runtime/bin/oxlint
+
+      - name: The runtime unit's trace processor runs
+        run: |
+          env -i target/tatolab-runtime/bin/trace_processor_shell --version
+          du -sh target/tatolab-runtime/bin/trace_processor_shell
 
       # The wheel's own suite on the unit's own wheel: the casts, a node
       # interpreter's bootstrap and helper process, and the

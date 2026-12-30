@@ -73,6 +73,27 @@ pub(crate) fn entry_command_in_the_projects_interpreter(
     command
 }
 
+/// The command that runs `program`, which the runtime unit carries, with `arguments` in
+/// `directory`, with none of our variables, every standard stream piped and its lifetime bound to
+/// ours.
+pub(crate) fn command_of_a_program_the_runtime_unit_carries(
+    program: &Path,
+    directory: &Path,
+    arguments: &[impl AsRef<std::ffi::OsStr>],
+) -> Command {
+    let mut command = Command::new(program);
+    command
+        .current_dir(directory)
+        .env_clear()
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    detach_child_from_the_terminal_and_bind_its_lifetime_to_ours(&mut command);
+    give_the_child_no_descriptor_beyond_stdio(&mut command);
+    command
+}
+
 /// Run `command`, writing `standard_input` to it and closing it, until it exits or `bounds`
 /// ends it. Errs only when the command could not be started.
 pub(crate) fn run_an_entry_in_the_projects_interpreter(

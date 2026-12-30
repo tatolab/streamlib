@@ -133,6 +133,41 @@ fn a_recorded_project_is_re_loaded_and_started_at_the_start_and_stopped_cleanly_
     );
 }
 
+#[test]
+fn a_running_project_is_recorded_into_the_runtimes_state_directory() {
+    let _one_at_a_time = ONE_PROJECT_ON_THE_GPU_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let runtime_unit = TemporaryRuntimeUnit::with_its_lend();
+    let machine_root = TatolabTestMachineRoot::new();
+    let (mut runtime, main_project_id) =
+        start_tatolabd_re_loading_the_recorded_native_only_project(&runtime_unit, &machine_root);
+    let call = |operation: &str, params| {
+        call_a_tool_over_the_local_api(&machine_root.local_api_socket_path(), operation, params)
+            .json()
+    };
+
+    let started = call(
+        "start_recording",
+        serde_json::json!({"project_id": main_project_id, "seconds": 1}),
+    );
+    std::thread::sleep(Duration::from_secs(1));
+    let saved = call(
+        "stop_recording",
+        serde_json::json!({"recording_id": started["recording_id"]}),
+    );
+    runtime.interrupt_and_expect_a_clean_exit();
+
+    let saved_file = Path::new(saved["path"].as_str().expect("the recording is saved"));
+    assert_eq!(
+        saved_file.parent(),
+        Some(machine_root.state_directory().join("recordings").as_path())
+    );
+    assert!(saved_file.metadata().unwrap().len() > 0);
+    assert!(saved["events_recorded"].as_u64().unwrap() > 0, "{saved}");
+    assert_eq!(saved["events_lost"], 0, "{saved}");
+}
+
 /// The engine's ladder, reused as-is: graceful, forced, then the process gone
 /// with status 130. The interrupts land within the run loop's own poll
 /// interval, so the third arrives while the engine still owns the signals.

@@ -119,8 +119,12 @@ fn a_stopped_projects_pool_entries_are_freed_and_their_ids_retired() {
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let check_out_leases = live_service.check_out_leases();
     let stopped_project = crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1);
-    let stopped_projects_view =
-        gpu.view_for_one_loaded_project(stopped_project, None, &std::env::temp_dir());
+    let stopped_projects_view = gpu.view_for_one_loaded_project(
+        stopped_project,
+        None,
+        &std::env::temp_dir(),
+        Arc::default(),
+    );
     let engines_shape = PixelBufferPoolKey {
         width: LEASE_TEST_SURFACE_WIDTH * 2,
         ..LEASE_TEST_SURFACE_SHAPE
@@ -241,8 +245,12 @@ fn a_stopped_projects_entry_leased_until_its_helpers_connection_closes_is_freed_
     let live_service = crate::core::test_support::LiveSurfaceShareServiceForATest::wired_into(&gpu);
     let check_out_leases = live_service.check_out_leases();
     let stopped_project = crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1);
-    let stopped_projects_view =
-        gpu.view_for_one_loaded_project(stopped_project, None, &std::env::temp_dir());
+    let stopped_projects_view = gpu.view_for_one_loaded_project(
+        stopped_project,
+        None,
+        &std::env::temp_dir(),
+        Arc::default(),
+    );
     let leased_frame = stopped_projects_view
         .acquire_pixel_buffer(
             LEASE_TEST_SURFACE_WIDTH,
@@ -293,8 +301,12 @@ fn a_freed_pixel_buffer_slot_whose_canvas_a_reader_holds_is_destroyed_only_once_
         return;
     };
     let stopped_project = crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1);
-    let stopped_projects_view =
-        gpu.view_for_one_loaded_project(stopped_project, None, &std::env::temp_dir());
+    let stopped_projects_view = gpu.view_for_one_loaded_project(
+        stopped_project,
+        None,
+        &std::env::temp_dir(),
+        Arc::default(),
+    );
     let (frame, buffer) = stopped_projects_view
         .acquire_pixel_buffer(
             LEASE_TEST_SURFACE_WIDTH,
@@ -364,8 +376,12 @@ fn a_freed_entry_is_destroyed_only_once_the_gpu_work_submitted_before_its_releas
         return;
     };
     let stopped_project = crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1);
-    let stopped_projects_view =
-        gpu.view_for_one_loaded_project(stopped_project, None, &std::env::temp_dir());
+    let stopped_projects_view = gpu.view_for_one_loaded_project(
+        stopped_project,
+        None,
+        &std::env::temp_dir(),
+        Arc::default(),
+    );
     let (frame, buffer) = stopped_projects_view
         .acquire_pixel_buffer(
             LEASE_TEST_SURFACE_WIDTH,

@@ -320,7 +320,9 @@ fn rendered_project_action_queued_lines(
 
 /// `{"project_id": project_id}`, the arguments of every tool that names one open project and
 /// nothing else.
-fn project_tool_arguments(project_id: &str) -> serde_json::Map<String, serde_json::Value> {
+pub(crate) fn project_tool_arguments(
+    project_id: &str,
+) -> serde_json::Map<String, serde_json::Value> {
     let mut project_arguments = serde_json::Map::new();
     project_arguments.insert("project_id".to_owned(), project_id.into());
     project_arguments

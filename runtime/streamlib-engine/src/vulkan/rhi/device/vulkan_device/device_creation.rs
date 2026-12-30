@@ -39,6 +39,7 @@ use super::drm_render_node_probe::drm_render_node_number_of_the_physical_device;
 use super::export_memory_pools::OpaqueHandleExportPools;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use super::external_handle_device_extensions::enable_the_external_handle_extensions_the_device_advertises;
+use super::gpu_clock_on_the_machines_clock::ExtensionReadingTheGpuClock;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use super::opaque_handle_semaphore_export_probe::physical_device_exports_an_opaque_handle_timeline_semaphore;
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
@@ -151,8 +152,15 @@ impl HostVulkanDevice {
             ),
             ray_queries: false,
         };
+        let driver_description = [
+            shader_capability_support.driver_name.as_str(),
+            &driver_props.driver_info.as_cstr().to_string_lossy(),
+        ]
+        .join(" ")
+        .trim_end()
+        .to_owned();
         tracing::info!(
-            driver = %shader_capability_support.driver_name,
+            driver = %driver_description,
             subgroup_operation_stages = ?shader_capability_support.subgroup_operation_stages,
             subgroup_operations = ?shader_capability_support.subgroup_operations,
             number_widths = ?shader_capability_support.number_widths,
@@ -312,6 +320,14 @@ impl HostVulkanDevice {
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         let has_ray_queries = false;
         shader_capability_support.ray_queries = has_ray_queries;
+
+        let extension_reading_the_gpu_clock =
+            ExtensionReadingTheGpuClock::enable_where_the_device_reads_its_gpus_clock(
+                instance,
+                physical_device,
+                &available_device_ext_names,
+                &mut device_extensions,
+            );
 
         // VK_KHR_dynamic_rendering is core since Vulkan 1.3 — no extension string needed.
         // Feature struct (PhysicalDeviceDynamicRenderingFeatures) is still enabled below.
@@ -745,6 +761,7 @@ impl HostVulkanDevice {
             transfer_queue_family_index,
             transfer_queue,
             device_name,
+            driver_description,
             supports_external_memory,
             device_is_software,
             supports_dma_buf_export,
@@ -753,6 +770,8 @@ impl HostVulkanDevice {
             supports_cross_device_dma_buf_probe,
             has_external_memory_host,
             min_imported_host_pointer_alignment,
+            extension_reading_the_gpu_clock,
+            latest_reading_of_both_clocks: Default::default(),
             has_ray_tracing_pipeline,
             ray_tracing_properties,
             shader_capability_support,

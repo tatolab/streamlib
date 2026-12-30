@@ -17,7 +17,9 @@ use axum::routing::{MethodRouter, get, post};
 use futures_util::stream::SplitStream;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
+use streamlib::sdk::runtime::{
+    ChangeOfTheSavedRecordings, OperationsOnTheProjectsLoadedInThisRuntime,
+};
 use streamlib_control_contract::{
     ControlNotification, ControlOperation as _, GraphChangeKindOnTheWire, GraphChanged,
     GraphChangedNotificationParams, InputValueChanged, InputValueChangedNotificationParams,
@@ -25,7 +27,8 @@ use streamlib_control_contract::{
     PROJECT_LOG_RECORDS_PER_NOTIFICATION, ProjectActionChangeKindOnTheWire, ProjectActionChanged,
     ProjectActionChangedNotificationParams, ProjectChangeKindOnTheWire, ProjectChanged,
     ProjectChangedNotificationParams, ProjectLogRecordsWritten,
-    ProjectLogRecordsWrittenNotificationParams, ReportPresentation,
+    ProjectLogRecordsWrittenNotificationParams, RecordingChangeKindOnTheWire, RecordingsChanged,
+    RecordingsChangedNotificationParams, ReportPresentation,
 };
 use streamlib_project_repository::{
     ProjectChangeFeedAnnouncement, ProjectChangeOnTheFeed, ProjectRepositoriesOpenInThisRuntime,
@@ -189,11 +192,19 @@ async fn serve_control_json_rpc_over_a_websocket(
         outgoing_message_sender.clone(),
         connection_ended.clone(),
     ));
+    // Listened to before a request can subscribe, so no change after its answer goes unheard. A
+    // runtime that saves no recording announces no change of one.
+    let recording_changes = dispatcher
+        .operations_on_the_loaded_projects
+        .saved_performance_recordings()
+        .ok()
+        .map(|saved| saved.listen_for_each_change());
     tokio::spawn(
         send_comp_graph_and_action_changes_until_the_connection_ends(
             Arc::clone(&dispatcher.operations_on_the_loaded_projects),
             subscriptions,
             project_changes_heard,
+            recording_changes,
             outgoing_message_sender.clone(),
             connection_ended.clone(),
         ),
@@ -541,13 +552,15 @@ async fn send_a_notification<Notification: ControlNotification>(
 /// follows as an `input_value_changed`, at most once each
 /// [`ONE_INPUT_VALUE_CHANGE_SENT_AT_MOST_EVERY`] for one input, and one of a comp whose graph
 /// alone it follows as `edited`, at most once each [`A_VALUE_CHANGE_TOLD_AS_EDITED_AT_MOST_EVERY`]
-/// for the comp, and each project action change as a `project_action_changed` once the connection subscribed to
-/// them, until the connection ends. Each project action change also moves each followed comp to
-/// the load it has now, sending `missed` for one whose load changed.
+/// for the comp, and each project action change as a `project_action_changed` and each change of a
+/// performance recording as a `recordings_changed` once the connection subscribed to them, until
+/// the connection ends. Each project action change also moves each followed comp to the load it
+/// has now, sending `missed` for one whose load changed.
 async fn send_comp_graph_and_action_changes_until_the_connection_ends(
     operations_on_the_loaded_projects: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
     subscriptions: Arc<ControlSubscriptionsOfOneConnection>,
     mut project_changes_heard: mpsc::Receiver<HeardOfAFollowedProject>,
+    mut recording_changes: Option<tokio::sync::broadcast::Receiver<ChangeOfTheSavedRecordings>>,
     outgoing_message_sender: mpsc::Sender<Value>,
     connection_ended: CancellationToken,
 ) {
@@ -667,6 +680,18 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                     return;
                 }
             }
+            recordings_changed = the_next_change_of_the_recordings(&mut recording_changes) => {
+                if subscriptions.is_subscribed_to_recordings()
+                    && send_a_notification::<RecordingsChanged>(
+                        &outgoing_message_sender,
+                        recordings_changed,
+                    )
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+            }
             project_action_change = project_action_changes.recv() => {
                 let project_action_notification = match project_action_change {
                     Ok(action) => ProjectActionChangedNotificationParams {
@@ -721,6 +746,32 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                     }
                 }
             }
+        }
+    }
+}
+
+/// Wait for the next change `recording_changes` hears of, or for ever when it hears no more.
+async fn the_next_change_of_the_recordings(
+    recording_changes: &mut Option<tokio::sync::broadcast::Receiver<ChangeOfTheSavedRecordings>>,
+) -> RecordingsChangedNotificationParams {
+    let Some(heard) = recording_changes else {
+        return std::future::pending().await;
+    };
+    match heard.recv().await {
+        Ok(change) => RecordingsChangedNotificationParams {
+            change: RecordingChangeKindOnTheWire::Changed,
+            recording_id: match change {
+                ChangeOfTheSavedRecordings::Recording(recording_id) => Some(recording_id),
+                ChangeOfTheSavedRecordings::Limits => None,
+            },
+        },
+        Err(RecvError::Lagged(_)) => RecordingsChangedNotificationParams {
+            change: RecordingChangeKindOnTheWire::Missed,
+            recording_id: None,
+        },
+        Err(RecvError::Closed) => {
+            *recording_changes = None;
+            std::future::pending().await
         }
     }
 }

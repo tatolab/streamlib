@@ -188,6 +188,22 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
              {history_refusal}"
         ));
     }
+    let trace_processor =
+        crate::runtime_unit_executable_beside_tatolabd::runtime_unit_executable_beside_this_one(
+            streamlib::sdk::node_interpreter::RUNTIME_UNIT_TRACE_PROCESSOR_EXECUTABLE_FILE_NAME,
+        );
+    if let Err(no_trace_processor) = &trace_processor {
+        tracing::warn!("{no_trace_processor}; no question of a performance recording is answered");
+    }
+    if let Err(recordings_refusal) = engine.set_performance_recordings_directory(
+        tatolab_state_directory.recordings_directory(),
+        trace_processor,
+    ) {
+        return write_refusal_to_standard_error(&format!(
+            "the engine could not be handed where performance recordings are saved: \
+             {recordings_refusal}"
+        ));
+    }
     let extension_code_checkers =
         crate::runtime_unit_executable_beside_tatolabd::extension_code_checkers_beside_this_one();
     for no_code_checker in [

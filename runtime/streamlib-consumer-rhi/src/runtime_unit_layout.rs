@@ -38,6 +38,14 @@ pub const RUNTIME_UNIT_LINTER_EXECUTABLE_FILE_NAME: &str = if cfg!(windows) {
     "oxlint"
 };
 
+/// Perfetto's trace processor, which answers questions of a performance recording, beside
+/// `tatolabd`.
+pub const RUNTIME_UNIT_TRACE_PROCESSOR_EXECUTABLE_FILE_NAME: &str = if cfg!(windows) {
+    "trace_processor_shell.exe"
+} else {
+    "trace_processor_shell"
+};
+
 /// The lend directory, relative to the runtime unit's root.
 pub const LEND_DIRECTORY_RELATIVE_TO_THE_RUNTIME_UNIT_ROOT: &str = "lib/tatolab/lend";
 

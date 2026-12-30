@@ -47,6 +47,7 @@ pub mod stage_first_party_modules;
 pub mod stage_runtime_client_package;
 pub mod stage_runtime_unit_carried_packages;
 pub mod stage_runtime_unit_code_checkers;
+pub mod stage_runtime_unit_trace_processor;
 pub mod stage_runtime_unit_uv;
 pub mod stage_sample_projects;
 pub mod stage_the_directshow_camera;
@@ -670,6 +671,12 @@ enum Commands {
     /// in the unit's `bin/`. See [`stage_runtime_unit_code_checkers`].
     StageRuntimeUnitCodeCheckers,
 
+    /// Download Perfetto's release archive for this host at its pinned version, check its pinned
+    /// sha256, and unpack its trace processor into `target/runtime-unit-trace-processor/`;
+    /// `build-runtime` places it in the unit's `bin/`. See
+    /// [`stage_runtime_unit_trace_processor`].
+    StageRuntimeUnitTraceProcessor,
+
     /// Resolve the core modules' third-party requirements and the scaffold's Python for every
     /// platform the runtime unit ships, download each to learn its sha256, and rewrite
     /// `xtask/runtime_unit_carried_packages.toml`, which `build-runtime` places in the unit. See
@@ -860,6 +867,11 @@ fn main() -> Result<()> {
         }
         Commands::StageRuntimeUnitCodeCheckers => {
             stage_runtime_unit_code_checkers::stage_the_runtime_unit_code_checkers(
+                &workspace_root()?,
+            )?;
+        }
+        Commands::StageRuntimeUnitTraceProcessor => {
+            stage_runtime_unit_trace_processor::stage_the_runtime_unit_trace_processor(
                 &workspace_root()?,
             )?;
         }

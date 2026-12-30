@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from . import clock as clock
 from . import log as log
+from . import performance as performance
 from . import stream_facts as stream_facts
 from ._exposed_name_cast import (
     ExposedNameCastsToNothingError as ExposedNameCastsToNothingError,
@@ -359,6 +360,7 @@ __all__ = [
     "monotonic_now_ns",
     "named_pin_type",
     "node",
+    "performance",
     "run_graph_generator",
     "start_monotonic_timer",
     "stream_facts",

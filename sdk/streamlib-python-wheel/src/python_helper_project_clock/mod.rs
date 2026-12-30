@@ -166,6 +166,13 @@ impl ClockANodeSchedulingLoopPacesOn for HelperProcessProjectClock {
     }
 }
 
+/// Whether this helper's project is recorded, as its board says now; `false` before it adopts one.
+pub(crate) fn this_helpers_project_is_recorded() -> bool {
+    PROJECT_CLOCK_BOARD_THIS_HELPER_READS
+        .get()
+        .is_some_and(ProjectClockBoardReader::read_whether_the_project_is_recorded)
+}
+
 /// Whether this helper's project clock names a node whose device frames drive its beat, as its
 /// board holds it now; `false` before it adopts a board.
 pub(crate) fn helper_project_clock_names_a_beat_source() -> bool {

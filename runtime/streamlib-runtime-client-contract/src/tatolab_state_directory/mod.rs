@@ -86,6 +86,11 @@ impl TatolabStateDirectory {
         self.path.join("logs")
     }
 
+    /// `<state>/recordings/`, each performance recording's file.
+    pub fn recordings_directory(&self) -> PathBuf {
+        self.path.join("recordings")
+    }
+
     /// `<state>/runtime-run-in-progress`, present while the runtime runs and
     /// left behind by a crash, naming each project the crash was pinned on.
     pub fn runtime_run_in_progress_record_path(&self) -> PathBuf {

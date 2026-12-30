@@ -5,6 +5,7 @@
 //! nothing reads left out, the rest answered for by their own places, and one
 //! compile shared by every tick whose surfaces enter in the same states.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::a_retained_program_s_batches_tests::read_until_no_list_runs;
@@ -14,17 +15,24 @@ use super::retained_frame_program_under_test::{
     a_registered_texture, a_registered_texture_of_levels, a_surface, enabled_by, paint_once,
     refusal_of,
 };
+use crate::core::compiler::compiler_ops::subprocess_escalate::gpu_sandbox_test_fixture::a_gpu_sandbox;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestFrameProgramResource, EscalateRequestTextureHeldByTheEngine,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
-use crate::core::context::{PooledTextureHandle, TextureAccessLeft};
+use crate::core::context::{
+    GpuContextLimitedAccess, PooledTextureHandle, ProjectClock, ProjectClockSpec, TextureAccessLeft,
+};
+use crate::core::performance_recording::tests::{
+    recordings_saved_in, slices_of_the_file_at, the_show,
+};
 use crate::core::rhi::VulkanLayout;
+use crate::core::runtime::LoadedProjectTag;
 use crate::iceoryx2::{
     FrameProgramPassEnableBits, FrameProgramTickAnswered, FrameProgramTickOutcome,
     FrameProgramTickRefusal,
 };
-use crate::vulkan::rhi::{VulkanAccess, VulkanStage};
+use crate::vulkan::rhi::{VulkanAccess, VulkanStage, naming_whose_work_this_thread_submits};
 
 const SIDE: u32 = 64;
 
@@ -432,4 +440,112 @@ fn a_tick_of_more_passes_than_an_answer_times_says_how_many_are_left_out() {
     let passes_timed = of_the_first.len() - 1;
     assert!(passes_timed >= 60, "{passes_timed} passes timed");
     assert_eq!(passes_timed as u32 + whole.passes_left_out, PASSES);
+}
+
+/// While the project is recorded, each pass of a tick is in the recording under the node and the
+/// tick that submitted it, by its place where its program left it unnamed.
+#[test]
+fn each_pass_of_a_tick_is_in_a_recording_of_its_project() {
+    const NODE: &str = "recorded_pass_node";
+    let directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().expect("a directory");
+    let recordings = recordings_saved_in(directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    recorder.row_of_the_node(&NODE.into(), None, "painter");
+    let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::real()));
+    recorder.tell_the_helpers_reading(&project_clock);
+    let gpu = a_gpu_sandbox().host_inner().view_for_one_loaded_project(
+        LoadedProjectTag::numbered_for_a_test(1),
+        None,
+        directory.path(),
+        recorder,
+    );
+    let helper = HelperDeclaringPrograms::of_the_node_over(NODE, GpuContextLimitedAccess::new(gpu));
+    let _seen = a_registered_texture(&helper.sandbox, "recorded-seen", SIDE);
+    let kept = helper.declare_ok(a_program(
+        "recorded pass",
+        vec![a_surface("recorded-seen")],
+        vec![a_draw_pass(a_draw(
+            &helper.paint,
+            0,
+            None,
+            Some(GREEN),
+            a_fixed_square(SIDE),
+        ))],
+        Vec::new(),
+    ));
+    let run_the_tick = |tick: u64| {
+        naming_whose_work_this_thread_submits(
+            helper
+                .sandbox
+                .host_inner()
+                .recorder_of_its_project_while_recorded(),
+            || vec![(NODE.to_owned(), Some(tick as i64))],
+            || helper.tick_ran(&a_delta_of(&kept, tick)),
+        )
+    };
+
+    run_the_tick(1);
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .expect("a recording starts");
+    let make_a_kernel = || {
+        naming_whose_work_this_thread_submits(
+            helper
+                .sandbox
+                .host_inner()
+                .recorder_of_its_project_while_recorded(),
+            || vec![(NODE.to_owned(), None)],
+            || helper.a_paint_kernel_whose_ring_holds(3),
+        )
+    };
+    assert_eq!(
+        make_a_kernel(),
+        make_a_kernel(),
+        "the second use makes none"
+    );
+    run_the_tick(2);
+    read_until_no_list_runs(&helper);
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .expect("the recording is saved");
+
+    let the_card_tells_when_a_pass_ran = super::the_card_tells_when_a_pass_ran(&helper.sandbox);
+    let slices = slices_of_the_file_at(&saved.path);
+    let on_the_track = |name: &str| {
+        slices
+            .iter()
+            .filter(|slice| slice.track_name == name)
+            .collect::<Vec<_>>()
+    };
+    let compiles = on_the_track("shader compiles");
+    let compiled: std::collections::BTreeSet<_> =
+        compiles.iter().map(|compile| &compile.name).collect();
+    assert!(!compiles.is_empty(), "the kernel's shader compile is in it");
+    assert_eq!(compiled.len(), compiles.len(), "each once: {compiles:?}");
+    assert_eq!(
+        on_the_track("submissions")
+            .iter()
+            .filter(|submission| submission.fact("tick") == Some("2"))
+            .count(),
+        1,
+        "the tick's one submission names it"
+    );
+    let frames_in_flight = on_the_track("frames in flight");
+    assert_eq!(frames_in_flight.len(), 1, "{frames_in_flight:?}");
+    assert!(["0", "1"].contains(&frames_in_flight[0].name.as_str()));
+    let passes: Vec<_> = slices
+        .iter()
+        .filter(|slice| slice.track_name == "graphics card")
+        .collect();
+    assert_eq!(
+        passes.len(),
+        usize::from(the_card_tells_when_a_pass_ran),
+        "the tick before the recording is not in it: {passes:?}"
+    );
+    for pass in passes {
+        assert_eq!(pass.under_the_track.as_deref(), Some("painter"));
+        assert_eq!(pass.fact("tick"), Some("2"));
+        assert_eq!(pass.name, "pass 1", "the program left its one pass unnamed");
+    }
 }

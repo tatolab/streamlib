@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The executables the runtime unit carries beside `tatolabd` — the local
-//! relay, uv, and the TypeScript compiler and linter a project's views and
-//! controls are checked with — as the unit lays them out in `bin/` and the
+//! relay, uv, the TypeScript compiler and linter a project's views and controls
+//! are checked with, and Perfetto's trace processor — as the unit lays them out in `bin/` and the
 //! macOS app bundle in `Contents/MacOS`.
 
 use std::path::{Path, PathBuf};

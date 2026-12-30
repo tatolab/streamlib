@@ -1,0 +1,56 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Recordings of what a project's nodes did and when, each a file Perfetto opens.
+//!
+//! While a project is recorded, each thread running one of its nodes hands every finished run to a
+//! bounded queue and never waits: a run that finds the queue full is counted as lost. The
+//! recording's own thread takes the runs out, encodes them and writes the file, and ends the
+//! recording at its limit, or as the disk is nearly full, when nothing stops it first. The runs of
+//! a node in a process of its own are written by that process on the board its parent made it,
+//! which outlives it, and the recording's thread takes them off there.
+//!
+//! A node's graphics passes are handed over by whichever thread finds their submission complete,
+//! each placed on the machine's clock from the card's own timestamps, under the run that made the
+//! submission. A recording that ends waits a little for those the card still has. The engine's own
+//! work for a run, such as a wait on the card, is handed over by the thread that did it.
+//!
+//! The blocks a node's own code times and the values it reports go the way its runs do.
+//!
+//! A run of a project that is not recorded pays one relaxed load, or in a process of its own one
+//! read of the project's clock board.
+
+mod blocks_and_values_of_a_node;
+mod finished_engine_work;
+mod finished_events_awaiting_their_file;
+mod finished_graphics_passes;
+mod finished_node_run;
+mod machine_clocks_a_recording_reads;
+mod perfetto_trace_encoding;
+mod performance_recorder_of_one_project;
+mod performance_recording_written_to_its_file;
+mod performance_recordings_of_this_runtime;
+mod protobuf_message;
+mod questions_of_a_saved_recording;
+mod saved_performance_recordings;
+mod work_read_off_helper_boards;
+
+pub use blocks_and_values_of_a_node::{BlockUnderWay, WhoseBlockItIs};
+pub(crate) use blocks_and_values_of_a_node::{
+    BlocksAndValuesOfANode, FinishedBlockOrValue, TakesTheBlocksAndValuesOfANode,
+};
+pub(crate) use finished_engine_work::EngineWork;
+pub(crate) use finished_graphics_passes::{
+    QueueARecordedPassRanOn, RecordedRunGraphicsWorkIsFor, SubmissionForARecordedRun,
+    WhenGraphicsPassesRan,
+};
+pub(crate) use finished_node_run::measure_a_node_run;
+pub(crate) use performance_recorder_of_one_project::{
+    PerformanceRecorderOfOneProject, RowOfANodeInRecordings, TakesTheBlocksAndValuesOfARow,
+};
+pub(crate) use performance_recordings_of_this_runtime::PerformanceRecordingsOfThisRuntime;
+pub(crate) use saved_performance_recordings::WhatARecordingIsOf;
+pub use saved_performance_recordings::{ChangeOfTheSavedRecordings, SavedPerformanceRecordings};
+
+#[cfg(test)]
+pub(crate) mod tests;
