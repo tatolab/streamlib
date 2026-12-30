@@ -305,6 +305,11 @@ bool light_the_picture_shows(float3 q, float3 n, out float3 light) {{
     if (dot(normal_there.xyz, n) < 0.5 || abs(dot(shown - q, n)) > 0.005 * depth || length(shown - q) > 0.05 * depth) return false;
     float most = brightest_sent(normal_there.w);
     if (most <= 0.0) return true;
+    // Beside a surface that sends none, the light seen is partly that surface's.
+    float4 beside = {BOUNCE_RAYS_NORMALS_BINDING}.GatherAlpha(at);
+    for (int corner = 0; corner < 4; corner++) {{
+        if (brightest_sent(beside[corner]) <= 0.0) return false;
+    }}
     float4 before = float4(dot(before_row[0], q1), dot(before_row[1], q1), dot(before_row[2], q1), dot(before_row[3], q1));
     if (before.w <= 1e-6) return false;
     float2 was_at = before.xy / before.w * 0.5 + 0.5;
@@ -366,28 +371,25 @@ Met main(float4 position : SV_Position) {{
     n = normalize(n);
     if (dot(n, along) > 0.0) n = -n;
 
+    // A thirty-second of an image across: its color around the triangle met, without its grain.
+    st_slopes = float4(1.0 / 32.0, 0.0, 0.0, 1.0 / 32.0);
+    int material = int(round(texel_of(records, mesh + 7u).x));
+    float3 glow = float3(0.0, 0.0, 0.0);
+    if (material >= 0) glow = max(material_input(input_texel(material_record(material), 4u), st).rgb, 0.0);
+    // One whose light is worked out from the object itself, which the bounce adds apart, sends none,
+    // nor does one a rect or disk light stands in for, which lights the scene for all its sides.
+    if (any(glow > 0.0) && (texel_of(records, mesh + 12u).y > 0.5 || a_light_stands_in_for(p, n))) return result;
     float3 light;
     if (light_the_picture_shows(p, n, light)) {{
         result.sent.rgb = light;
         return result;
     }}
-    // A thirty-second of an image across: its color around the triangle met, without its grain.
-    st_slopes = float4(1.0 / 32.0, 0.0, 0.0, 1.0 / 32.0);
-    float3 color = texel_of(records, mesh + 8u).xyz;
-    int material = int(round(texel_of(records, mesh + 7u).x));
-    float3 glow = float3(0.0, 0.0, 0.0);
-    if (material >= 0) {{
-        uint record = material_record(material);
-        color = material_input(input_texel(record, 0u), st).rgb;
-        glow = max(material_input(input_texel(record, 4u), st).rgb, 0.0);
-    }}
     if (any(glow > 0.0)) {{
-        // One whose light is worked out from the object itself, which the bounce adds apart, sends none,
-        // nor does one a rect or disk light stands on, which lights the scene for it.
-        bool sends = texel_of(records, mesh + 12u).y < 0.5 && !a_light_stands_on(p, n);
-        if (sends) result.sent.rgb = no_brighter_than(glow, most_sent * {BRIGHTEST_GLOW / BRIGHTEST_BOUNCED!r});
+        result.sent.rgb = no_brighter_than(glow, most_sent * {BRIGHTEST_GLOW / BRIGHTEST_BOUNCED!r});
         return result;
     }}
+    float3 color = texel_of(records, mesh + 8u).xyz;
+    if (material >= 0) color = material_input(input_texel(material_record(material), 0u), st).rgb;
     color = saturate(color * first_and_tint.yzw);
 
     area_lights_reach(p, n);
