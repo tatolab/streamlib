@@ -116,6 +116,7 @@ def test_once_built_it_hands_on_a_float_picture_naming_the_destination(running_n
 
     ((output, color), timestamp) = running_node.changed.writes[0]
     assert (output, timestamp, color.space) == ("output-64x36", 7, "ACEScg")
+    assert {arguments["name"] for _, arguments in running_node.gpu.draws} == {"color transform"}
 
 
 def test_a_source_set_reads_the_picture_as_that_space_whatever_it_names(running_node, monkeypatch: pytest.MonkeyPatch):

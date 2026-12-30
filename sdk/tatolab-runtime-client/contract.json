@@ -15891,7 +15891,7 @@
             "items": {
               "$ref": "#/components/schemas/NodeTimingOnTheWire"
             },
-            "description": "The timings the node reports, such as its frame and each pass of it, each averaged over\nthe last second, in the order the node first reported each; absent when it reports none."
+            "description": "The timings the node reports, such as its whole frame and each part of it, each averaged over\nthe last second, in the order the node first reported each; absent when it reports none."
           },
           "graphics_time": {
             "anyOf": [
@@ -15902,7 +15902,7 @@
                 "type": "null"
               }
             ],
-            "description": "How long the graphics card took over what the node submitted, as the engine measures it;\nabsent for a node with no work there in the last ten seconds."
+            "description": "How long the graphics card took over what the node submitted, as the engine measures it\nwhen the node next asks something of the card; absent where it measured none in the last ten\nseconds."
           }
         },
         "required": [
@@ -15962,14 +15962,14 @@
         "properties": {
           "each_frame": {
             "$ref": "#/components/schemas/ElapsedTimesOnTheWire",
-            "description": "Of everything one frame of the node submitted."
+            "description": "Of every list of passes one frame of the node submitted; rays a helper process traces\noutside one are not in it."
           },
           "passes": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NodeGraphicsPassOnTheWire"
             },
-            "description": "Of each pass, in the order the node first ran each; those of one name in a frame are added\ntogether, and those past 64 names go by `other passes`."
+            "description": "Of each pass, in the order the node first ran each; those of one name in a frame are added\ntogether, and those past 256 names go by `other passes`."
           }
         },
         "required": [

@@ -334,10 +334,10 @@ class FinishedLight:
 
 @dataclass(frozen=True)
 class FramePass:
-    """One pass of a frame: the timing it reports under, its kernel, and what it draws with,
-    as `PassList.draw` takes it after the kernel, with what changes from frame to frame marked
-    as `scene_render_frame_program` marks it; run while the flag `enabled_by` is on where it
-    names one."""
+    """One pass of a frame: the name the engine shows its time under, its kernel, and what it
+    draws with, as `PassList.draw` takes it after the kernel, with what changes from frame to frame
+    marked as `scene_render_frame_program` marks it; run while the flag `enabled_by` is on where
+    it names one."""
 
     name: str
     kernel: Any

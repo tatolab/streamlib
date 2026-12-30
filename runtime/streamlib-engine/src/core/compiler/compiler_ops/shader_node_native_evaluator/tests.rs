@@ -271,7 +271,7 @@ fn a_shader_nodes_graphics_time_is_measured_as_it_draws() {
         &gpu,
         &Arc::new(ProjectClock::starting_now(ProjectClockSpec::real())),
     );
-    for _ in 0..4 {
+    for _ in 0..6 {
         let picture = a_picture_taken_at_an_input_port(
             &mut source_pool,
             TextureFormat::Rgba8Unorm,

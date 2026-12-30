@@ -11,8 +11,8 @@ moving a control changes a value in the next frame's draw and builds no shader:
 3. a look-up table file as the look, mixed with the picture by its strength.
 
 The passes are one frame program, declared once for the look chosen: a frame names its picture,
-the passes it draws and their live values. The node reports the GPU's time on a frame's draws as
-its `grade` timing. A pass whose controls are all neutral is not drawn, so a grade left at neutral
+the passes it draws and their live values. The engine shows the GPU's time on them as the pass
+`grade`. A pass whose controls are all neutral is not drawn, so a grade left at neutral
 hands the picture on unchanged, pixel for pixel. Between passes the picture is held in 16-bit
 float, so one pass's rounding does not band the next.
 

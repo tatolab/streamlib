@@ -2526,13 +2526,14 @@ export interface NodeMetricsOnTheWire {
    */
   promoted_out_of_its_readers_islands?: FunctionNodePromotionOnTheWire | null;
   /**
-   * The timings the node reports, such as its frame and each pass of it, each averaged over
+   * The timings the node reports, such as its whole frame and each part of it, each averaged over
    * the last second, in the order the node first reported each; absent when it reports none.
    */
   timings?: Array<NodeTimingOnTheWire>;
   /**
-   * How long the graphics card took over what the node submitted, as the engine measures it;
-   * absent for a node with no work there in the last ten seconds.
+   * How long the graphics card took over what the node submitted, as the engine measures it
+   * when the node next asks something of the card; absent where it measured none in the last ten
+   * seconds.
    */
   graphics_time?: NodeGraphicsTimeOnTheWire | null;
 }
@@ -2576,12 +2577,13 @@ export interface NodeTimingOnTheWire {
  */
 export interface NodeGraphicsTimeOnTheWire {
   /**
-   * Of everything one frame of the node submitted.
+   * Of every list of passes one frame of the node submitted; rays a helper process traces
+   * outside one are not in it.
    */
   each_frame: ElapsedTimesOnTheWire;
   /**
    * Of each pass, in the order the node first ran each; those of one name in a frame are added
-   * together, and those past 64 names go by `other passes`.
+   * together, and those past 256 names go by `other passes`.
    */
   passes: Array<NodeGraphicsPassOnTheWire>;
 }

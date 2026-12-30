@@ -21,14 +21,18 @@ use crate::core::context::{GpuTimeOfAPass, PassListGpuTimes};
 use crate::core::media_clock::MediaClock;
 
 /// How many names a node's passes are told apart by at once.
-const PASS_NAMES_TOLD_APART: usize = 64;
+const PASS_NAMES_TOLD_APART: usize = 256;
 
 /// What the passes go by whose names are past [`PASS_NAMES_TOLD_APART`].
 const OTHER_PASSES: &str = "other passes";
 
 /// How many frames of a node are added up at once: the graphics card may finish the last work of
-/// one after the first of the next, on another queue.
-const FRAMES_ADDED_UP_AT_ONCE: usize = 2;
+/// one after others of the next, on another queue.
+const FRAMES_ADDED_UP_AT_ONCE: usize = 4;
+
+/// How long after the last of its work completed a frame is taken as whole, whether or not the
+/// node drew others since.
+const A_FRAME_IS_WHOLE_AFTER_NS: u64 = 500_000_000;
 
 /// What `graph` shows of a node's time on the graphics card.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,12 +49,15 @@ pub struct GraphicsTimeOfANode {
 struct FrameBeingAddedUp {
     /// Its number among the node's frames; `None` for work submitted for none, which stands alone.
     number: Option<u64>,
+    /// When the last of its work so far completed, on the machine's monotonic clock.
+    last_completed_ns: u64,
     whole: Duration,
     passes: Vec<(String, Duration)>,
 }
 
 impl FrameBeingAddedUp {
-    fn add(&mut self, whole: Duration, passes: &[GpuTimeOfAPass]) {
+    fn add(&mut self, whole: Duration, passes: &[GpuTimeOfAPass], now_ns: u64) {
+        self.last_completed_ns = now_ns;
         self.whole += whole;
         for pass in passes {
             let name = pass.name_shown();
@@ -77,17 +84,42 @@ struct HistogramOfAPass {
 }
 
 impl Measured {
-    fn note_a_whole_frame(&mut self, frame: FrameBeingAddedUp, now_ns: u64) {
+    /// Note each frame taken as whole at `now_ns`: those with nothing completed for a while, and
+    /// the first of those past [`FRAMES_ADDED_UP_AT_ONCE`].
+    fn note_the_frames_that_are_whole(&mut self, now_ns: u64) {
+        self.being_added_up
+            .sort_unstable_by_key(|frame| frame.number);
+        let mut past_those_added_up_at_once = self
+            .being_added_up
+            .len()
+            .saturating_sub(FRAMES_ADDED_UP_AT_ONCE);
+        let whole: Vec<_> = self
+            .being_added_up
+            .extract_if(.., |frame| {
+                let is_past = past_those_added_up_at_once > 0;
+                past_those_added_up_at_once = past_those_added_up_at_once.saturating_sub(1);
+                is_past
+                    || now_ns.saturating_sub(frame.last_completed_ns) >= A_FRAME_IS_WHOLE_AFTER_NS
+            })
+            .collect();
+        for frame in whole {
+            self.note_a_whole_frame(frame);
+        }
+    }
+
+    fn note_a_whole_frame(&mut self, frame: FrameBeingAddedUp) {
+        let now_ns = frame.last_completed_ns;
         self.each_frame.add(frame.whole, now_ns);
         let mut past_the_names_told_apart: Option<Duration> = None;
+        let mut has_let_go_of_names = false;
         for (name, time) in frame.passes {
             if let Some(pass) = self.passes.get_mut(&name) {
                 pass.times.add(time, now_ns);
                 continue;
             }
-            if self.passes.len() >= PASS_NAMES_TOLD_APART {
-                self.passes
-                    .retain(|_, pass| pass.times.told_at(now_ns).is_some());
+            if self.passes.len() >= PASS_NAMES_TOLD_APART && !has_let_go_of_names {
+                has_let_go_of_names = true;
+                self.passes.retain(|_, pass| pass.times.ran_lately(now_ns));
             }
             if self.passes.len() < PASS_NAMES_TOLD_APART {
                 self.add_a_name(name).add(time, now_ns);
@@ -149,35 +181,26 @@ impl GraphicsTimeMeasuredOfANode {
         };
         let passes = gpu_times.gpu_time_of_each_pass.as_deref().unwrap_or(&[]);
         let mut measured = self.measured.lock();
+        measured.note_the_frames_that_are_whole(now_ns);
         if let Some(frame) = measured
             .being_added_up
             .iter_mut()
             .find(|frame| frame.number.is_some() && frame.number == frame_number)
         {
-            frame.add(whole, passes);
+            frame.add(whole, passes, now_ns);
             return;
         }
         let mut frame = FrameBeingAddedUp {
             number: frame_number,
             ..Default::default()
         };
-        frame.add(whole, passes);
+        frame.add(whole, passes, now_ns);
         if frame_number.is_none() {
-            measured.note_a_whole_frame(frame, now_ns);
+            measured.note_a_whole_frame(frame);
             return;
         }
         measured.being_added_up.push(frame);
-        if measured.being_added_up.len() > FRAMES_ADDED_UP_AT_ONCE {
-            let oldest = measured
-                .being_added_up
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, frame)| frame.number);
-            if let Some((place, _)) = oldest {
-                let oldest = measured.being_added_up.swap_remove(place);
-                measured.note_a_whole_frame(oldest, now_ns);
-            }
-        }
+        measured.note_the_frames_that_are_whole(now_ns);
     }
 
     /// Let go of the frames still being added up: the node starts over, and numbers its frames
@@ -194,7 +217,8 @@ impl GraphicsTimeMeasuredOfANode {
 
     /// [`Self::graphics_time`] at `now_ns` on the machine's monotonic clock.
     pub(crate) fn graphics_time_at(&self, now_ns: u64) -> Option<GraphicsTimeOfANode> {
-        let measured = self.measured.lock();
+        let mut measured = self.measured.lock();
+        measured.note_the_frames_that_are_whole(now_ns);
         let each_frame = measured.each_frame.told_at(now_ns)?;
         let mut passes: Vec<_> = measured
             .passes

@@ -57,7 +57,7 @@ fn the_lists_of_one_frame_are_added_up_though_the_next_frames_first_finished_bet
 
     assert_eq!(passes[..2], [("blur".into(), 4), ("pass 3".into(), 5)]);
     assert_eq!(passes[2], ("draw".into(), 2));
-    assert_eq!(each_frame, (9 + 11 + 11) / 3);
+    assert_eq!(each_frame, (9 + 3 * 11 + 2) / 5);
 }
 
 /// Fail-without-fix: keep the last frames of a helper that went away, and each frame of the one
@@ -132,4 +132,34 @@ fn a_queue_that_tells_no_times_and_a_node_idle_for_ten_seconds_show_none() {
     measured.note_a_completed_list_at(None, &a_list_of(&[("draw", 2)]), 0);
     assert!(measured.graphics_time_at(0).is_some());
     assert_eq!(measured.graphics_time_at(10 * A_SECOND_NS), None);
+}
+
+/// Fail-without-fix: wait for later frames before showing one, and a node drawing now and then
+/// shows nothing, or its last picture as if it had just drawn it.
+#[test]
+fn a_node_that_draws_seldom_shows_each_frame_when_it_was_drawn() {
+    let measured = GraphicsTimeMeasuredOfANode::default();
+    measured.note_a_completed_list_at(Some(1), &a_list_of(&[("draw", 4)]), 0);
+
+    assert_eq!(averages_ms(&measured, A_SECOND_NS).0, 4);
+
+    measured.note_a_completed_list_at(Some(2), &a_list_of(&[("draw", 6)]), 15 * A_SECOND_NS);
+    assert_eq!(averages_ms(&measured, 16 * A_SECOND_NS).0, 6);
+    assert_eq!(measured.graphics_time_at(25 * A_SECOND_NS), None);
+}
+
+/// Fail-without-fix: hold two frames alone, and work finishing two frames late counts as a frame
+/// of its own, which halves the node's time.
+#[test]
+fn work_that_finishes_after_the_next_two_frames_still_counts_to_its_own() {
+    let measured = GraphicsTimeMeasuredOfANode::default();
+    for frame in 1..=6 {
+        measured.note_a_completed_list_at(Some(frame + 2), &a_list_of(&[("draw", 2)]), 0);
+        measured.note_a_completed_list_at(Some(frame), &a_list_of(&[("simulate", 8)]), 0);
+    }
+
+    assert_eq!(
+        averages_ms(&measured, A_SECOND_NS).0,
+        (2 * 8 + 4 * 10 + 2 * 2) / 8
+    );
 }

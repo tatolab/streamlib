@@ -243,12 +243,13 @@ pub struct NodeMetricsOnTheWire {
     /// absent on a node never moved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promoted_out_of_its_readers_islands: Option<FunctionNodePromotionOnTheWire>,
-    /// The timings the node reports, such as its frame and each pass of it, each averaged over
+    /// The timings the node reports, such as its whole frame and each part of it, each averaged over
     /// the last second, in the order the node first reported each; absent when it reports none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub timings: Vec<NodeTimingOnTheWire>,
-    /// How long the graphics card took over what the node submitted, as the engine measures it;
-    /// absent for a node with no work there in the last ten seconds.
+    /// How long the graphics card took over what the node submitted, as the engine measures it
+    /// when the node next asks something of the card; absent where it measured none in the last ten
+    /// seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graphics_time: Option<NodeGraphicsTimeOnTheWire>,
 }
@@ -259,10 +260,11 @@ pub struct NodeMetricsOnTheWire {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct NodeGraphicsTimeOnTheWire {
-    /// Of everything one frame of the node submitted.
+    /// Of every list of passes one frame of the node submitted; rays a helper process traces
+    /// outside one are not in it.
     pub each_frame: ElapsedTimesOnTheWire,
     /// Of each pass, in the order the node first ran each; those of one name in a frame are added
-    /// together, and those past 64 names go by `other passes`.
+    /// together, and those past 256 names go by `other passes`.
     pub passes: Vec<NodeGraphicsPassOnTheWire>,
 }
 

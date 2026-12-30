@@ -589,6 +589,8 @@ def test_every_pass_draws_in_turn_through_the_textures_between_passes(running_no
         "the passes draw in turn into the two textures the engine holds between them"
     )
     assert running_node.gpu.batches == 0, "the frame's passes are all the program's"
+    (declaration,) = running_node.program.declarations
+    assert {name for _, name, _, _ in declaration.draws} == {"grade", "hand on"}, "what the engine shows their times as"
     _, look_draw = frame_draws(running_node)[2]
     assert struct.unpack_from("<f", look_draw["push_constants"], len(look_draw["push_constants"]) - 4)[0] == pytest.approx(0.4)
 

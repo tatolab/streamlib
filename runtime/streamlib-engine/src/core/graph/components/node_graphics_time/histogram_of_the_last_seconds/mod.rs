@@ -64,11 +64,15 @@ pub(super) struct HistogramOfTheLastSeconds {
 }
 
 impl HistogramOfTheLastSeconds {
-    /// Add that it took `time`, `now_ns` on the machine's monotonic clock.
+    /// Add that it took `time`, `now_ns` on the machine's monotonic clock. One older than the
+    /// seconds held is left out.
     pub(super) fn add(&mut self, time: Duration, now_ns: u64) {
         let second = now_ns / NANOSECONDS_A_SECOND;
         let held = self.seconds[second as usize % SECONDS_TOLD_OF]
             .get_or_insert_with(|| Box::new(TimesOfOneSecond::beginning(second)));
+        if held.second > second {
+            return;
+        }
         if held.second != second {
             **held = TimesOfOneSecond::beginning(second);
         }
@@ -78,14 +82,27 @@ impl HistogramOfTheLastSeconds {
         *of_its_length = of_its_length.saturating_add(1);
     }
 
+    /// Whether it ran in the last ten seconds, as of `now_ns`.
+    pub(super) fn ran_lately(&self, now_ns: u64) -> bool {
+        self.seconds_told_of(now_ns / NANOSECONDS_A_SECOND)
+            .next()
+            .is_some()
+    }
+
+    fn seconds_told_of(&self, now: u64) -> impl Iterator<Item = &TimesOfOneSecond> {
+        self.seconds
+            .iter()
+            .flatten()
+            .map(|held| &**held)
+            .filter(move |held| {
+                held.count > 0 && now.saturating_sub(held.second) < SECONDS_TOLD_OF as u64
+            })
+    }
+
     /// What it took over the last ten seconds, as of `now_ns`; `None` where it did not run in them.
     pub(super) fn told_at(&self, now_ns: u64) -> Option<TimesOverTheLastSeconds> {
         let now = now_ns / NANOSECONDS_A_SECOND;
-        let told_of = || {
-            self.seconds.iter().flatten().filter(|held| {
-                held.count > 0 && now.saturating_sub(held.second) < SECONDS_TOLD_OF as u64
-            })
-        };
+        let told_of = || self.seconds_told_of(now);
         let averaged = told_of()
             .filter(|held| held.second < now)
             .max_by_key(|held| held.second)
