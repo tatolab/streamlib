@@ -224,9 +224,17 @@ struct Rays {
     float4 mirrored_color : SV_Target3;
 };
 
-// The color `picked`'s light adds to the average, over what all of them send.
+// The least the lights send in all for their colors to be told apart, and the least of it a channel has.
+static const float TOLD_APART = 1e-6;
+static const float LEAST_OF_A_CHANNEL = 1e-3;
+
+// The color `picked`'s light adds to the average, over what all of them send. A channel the lights
+// send next to nothing of takes the light as it arrives, never none of it: a surface's other layers
+// may mirror far more of that channel than the one the rays are picked for.
 float3 color_over_all(PickedLight picked) {
-    return picked.color * picked.weight / max(picked.sent, 1e-12) * float3(picked.sent > 1e-12);
+    if (picked.weight < TOLD_APART) return float3(1.0, 1.0, 1.0);
+    float3 color = picked.color * picked.weight / max(picked.sent, 1e-12);
+    return lerp(float3(1.0, 1.0, 1.0), color, float3(picked.sent > LEAST_OF_A_CHANNEL * picked.weight));
 }
 
 Rays main(float4 position : SV_Position) {
