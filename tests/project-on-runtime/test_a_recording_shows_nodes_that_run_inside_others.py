@@ -107,7 +107,7 @@ def test_a_function_nodes_calls_are_inside_the_run_of_the_node_that_reads_it(
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE)
     local_api = tatolabd.local_api_client()
     nodes = local_api.await_every_node_running(project=project_id)["nodes"]
-    [first] = [node for node in nodes if node["name"] == "main-first"]
+    [first] = [node for node in nodes if node["name"].endswith("first")]
     local_api.call_tool(
         "transact",
         {
@@ -160,9 +160,13 @@ def test_shader_nodes_joined_into_one_have_one_row_named_for_all_of_them(
     tatolabd.await_marker("PROBE_RESULT")
     ask = ask_the_recording_made_of(tatolabd, project_id)
 
-    rows_and_runs = {name: runs for name, runs in ask(
-        "select track.name, count(*) from slice join track on track_id = track.id "
-        "where slice.name = track.name group by 1"
-    )}
-    assert rows_and_runs["tint + invert"] > 20, rows_and_runs
-    assert not {"tint", "invert"} & set(rows_and_runs), rows_and_runs
+    runs_of_each_row = dict(
+        ask(
+            "select track.name, count(*) from slice join track on track_id = track.id "
+            "where slice.name = track.name group by 1"
+        )
+    )
+    comp = shader_node_projects.tint_into_invert_fused_publishing_until_stopped.__name__
+    joined = f"{comp}-tint + {comp}-invert"
+    assert set(runs_of_each_row) == {f"{comp}-source", joined, f"{comp}-sink"}
+    assert runs_of_each_row[joined] > 20, runs_of_each_row
