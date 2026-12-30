@@ -7,15 +7,16 @@ keeps what it is handed, and the rooms they open."""
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Callable
 
 import numpy
 from scene_render_frame_program_stand_in import FrameDroppedStandIn, FrameProgramStandIn
 from tatolab.scene import SceneRender
 from tatolab.scene.scene_state import AddedObject
-from tatolab.sdk import Transform
+from tatolab.sdk import Transform, performance
 
 #: The most textures of one shape a frame program copies into that one node may hold, as the
 #: engine counts them.
@@ -558,6 +559,10 @@ class ContextStandIn:
         self.tick: Any = None
         self.contents_reports: "list[Any]" = []
         self.timings: "list[tuple[str, float]]" = []
+        # The blocks timed by name, those under way when each finished, and each value's latest.
+        self.blocks: "list[tuple[str, tuple[str, ...]]]" = []
+        self.under_way: "list[str]" = []
+        self.values: "dict[str, float]" = {}
         # A Scene Render's `scene_linear` picture, as each frame writes it.
         self.scene_linear = RecordingOutputPin()
         # Its `video_mask` picture, likewise.
@@ -579,6 +584,34 @@ class ContextStandIn:
 
     def report_timing(self, name: str, milliseconds: float) -> None:
         self.timings.append((name, milliseconds))
+
+    def begin_a_timed_block(self, name: object, *, async_task: "int | None") -> "tuple[str, float]":
+        del async_task
+        self.under_way.append(str(name))
+        return str(name), time.perf_counter()
+
+    def finish_a_timed_block(self, block: "tuple[str, float]", *, raised: bool) -> None:
+        """Keep the block, and its time as a timing too, as the graph shows it."""
+        del raised
+        name, began = block
+        assert self.under_way.pop() == name
+        self.blocks.append((name, tuple(self.under_way)))
+        self.timings.append((name, (time.perf_counter() - began) * 1000.0))
+
+    def report_a_value(self, name: object, value: float) -> None:
+        self.values[str(name)] = value
+
+    def keeping_its_blocks(self, function: "Callable[..., Any]") -> "Callable[..., Any]":
+        """`function`, its blocks and values kept here while it runs, as the helper process does."""
+
+        def kept(*arguments: Any) -> Any:
+            performance.install_helper_process_sink(self)
+            try:
+                return function(*arguments)
+            finally:
+                performance.install_helper_process_sink(None)
+
+        return kept
 
 
 class EditorViewInputs:
@@ -660,7 +693,7 @@ def a_scene_render(
         editor_view=editor.editor_view,
         ctx=ctx,
     )
-    return each_frame, ctx, states, render, depth
+    return ctx.keeping_its_blocks(each_frame), ctx, states, render, depth
 
 
 def driving(part: str, *drives: "tuple[str, float | tuple[float, ...]]", placement: Any = None) -> "tuple[AddedObject, ...]":
