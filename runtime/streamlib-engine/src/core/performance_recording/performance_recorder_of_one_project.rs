@@ -24,7 +24,7 @@ use super::messages_of_a_node::{
 use super::work_read_off_helper_boards::{WhatAHelperWrote, WorkReadOffHelperBoards};
 use crate::core::context::ProjectClock;
 use crate::core::graph::NodeRunId;
-use crate::iceoryx2::HelperProcessLossCountBoard;
+use crate::iceoryx2::{CHANNEL_CHUNK_SEPARATOR, HelperProcessLossCountBoard};
 
 /// The row a node's runs are shown on in every recording of its project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -142,6 +142,23 @@ impl PerformanceRecorderOfOneProject {
 
     pub(super) fn node_of_the_row(&self, row: RowOfANodeInRecordings) -> Option<NodeOfARow> {
         self.node_of_each_row.lock().get(row.0 as usize).cloned()
+    }
+
+    /// Name the channel of `marked` by its sender's path of names, in place of the run id a channel
+    /// goes by, where the project has that node.
+    pub(super) fn name_the_sender_of(&self, marked: &mut MarkedMessage) {
+        let Some((sender, output)) = marked.channel.rsplit_once(CHANNEL_CHUNK_SEPARATOR) else {
+            return;
+        };
+        let named = self
+            .node_of_each_row
+            .lock()
+            .iter()
+            .find(|node| node.node_run_id.as_str().eq_ignore_ascii_case(sender))
+            .map(|node| format!("{}{CHANNEL_CHUNK_SEPARATOR}{output}", node.node_name));
+        if let Some(named) = named {
+            marked.channel = named.into();
+        }
     }
 
     /// Run `run`, one run of the node of `row`, recording it when the project is recorded as it

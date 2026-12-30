@@ -19,7 +19,7 @@ use crate::iceoryx2::{
 
 const MOST_MESSAGES_OF_A_RUN: usize = 256;
 
-/// What a node sends on `camera/out`, and nodes that each read it over a link of their own, in a
+/// What the node `camera` sends on `out`, and nodes that each read it over a link of their own, in a
 /// project that is recorded.
 struct RecordedMessages {
     _state_directory: tempfile::TempDir,
@@ -60,7 +60,7 @@ impl RecordedMessages {
             &channel,
             channel.create_publisher(64).unwrap(),
             crate::iceoryx2::ChannelEgressConfig {
-                service_name: "camera/out".to_owned(),
+                service_name: "camera-1/out".to_owned(),
                 trust_tier: crate::iceoryx2::ChannelTrustTier::Trusted,
                 expected_payload_bytes: 64,
                 chunk_ceiling_bytes: crate::iceoryx2::TRUSTED_CHANNEL_CHUNK_CEILING_BYTES,
@@ -107,7 +107,7 @@ impl RecordedMessages {
         mailboxes.add_channel_subscriber(
             "in",
             link_id,
-            &InboundLinkName::from("camera/out"),
+            &InboundLinkName::from("camera-1/out"),
             self.channel.create_subscriber(16).unwrap(),
             crate::iceoryx2::BundleMembersAtTheRead::default(),
         );
