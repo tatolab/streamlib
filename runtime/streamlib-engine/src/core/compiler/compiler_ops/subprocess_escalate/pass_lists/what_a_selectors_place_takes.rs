@@ -31,6 +31,7 @@ pub(in super::super) enum WhatASelectorsPlaceTakes {
     SampledTexture,
     StorageImage,
     StorageBuffer,
+    AccelerationStructure,
     ColorTarget(TextureFormat),
     DepthTarget(Option<TextureFormat>),
 }
@@ -40,13 +41,25 @@ impl WhatASelectorsPlaceTakes {
     /// the place named from the resource as `how_named` names it; `None`
     /// where it takes it. A storage buffer binds only a tensor storage
     /// buffer the graph holds, which neither a texture nor a pixel buffer
-    /// is, and every other place takes a texture.
+    /// is, an acceleration structure binding none of the three, and every
+    /// other place takes a texture.
     pub(super) fn why_it_does_not_take(
         self,
         known: &ResourceKnownAtDeclaration,
         how_named: HowThePlaceNamesIt,
     ) -> Option<String> {
         let relative_clause = how_named.relative_clause();
+        if matches!(self, Self::AccelerationStructure) {
+            let what_it_is = match known {
+                ResourceKnownAtDeclaration::Texture { .. } => "a texture",
+                ResourceKnownAtDeclaration::PixelBuffer { .. } => "a pixel buffer",
+                ResourceKnownAtDeclaration::StorageBuffer(_) => "a storage buffer",
+            };
+            return Some(format!(
+                "is {what_it_is}, and the acceleration structure {relative_clause} takes only a \
+                 top-level acceleration structure"
+            ));
+        }
         let takes_a_storage_buffer = matches!(self, Self::StorageBuffer);
         let (format, usage) = match known {
             ResourceKnownAtDeclaration::Texture { format, usage } => (*format, *usage),
@@ -109,6 +122,7 @@ impl WhatASelectorsPlaceTakes {
             }
             Self::SampledTexture
             | Self::StorageImage
+            | Self::AccelerationStructure
             | Self::ColorTarget(_)
             | Self::DepthTarget(_) => None,
         }
@@ -129,6 +143,7 @@ impl WhatASelectorsPlaceTakes {
             Self::SampledTexture => "sampled binding",
             Self::StorageImage => "storage image",
             Self::StorageBuffer => "storage buffer",
+            Self::AccelerationStructure => "acceleration structure",
             Self::ColorTarget(_) => "color target",
             Self::DepthTarget(_) => "depth target",
         }

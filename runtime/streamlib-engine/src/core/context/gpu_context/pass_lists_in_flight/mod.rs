@@ -169,7 +169,8 @@ impl SurfacesAPassListWrites {
                                 written_textures.push(registration);
                             }
                             SurfaceBoundKernelBindingResource::StorageImage(_)
-                            | SurfaceBoundKernelBindingResource::SampledTexture(_) => {}
+                            | SurfaceBoundKernelBindingResource::SampledTexture(_)
+                            | SurfaceBoundKernelBindingResource::AccelerationStructure(_) => {}
                             // A written storage buffer carrying no completion
                             // timeline is read by the CPU or a tensor's
                             // `__dlpack__` as soon as the batch returns.

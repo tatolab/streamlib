@@ -214,6 +214,7 @@ fn escalate_enum_variants_keep_their_wire_spelling() {
             GroupCount => "group_count",
         }
         EscalateComputeBindingKind {
+            AccelerationStructure => "acceleration_structure",
             SampledImage => "sampled_image",
             SampledTexture => "sampled_texture",
             StorageBuffer => "storage_buffer",
@@ -426,6 +427,7 @@ fn escalate_enum_variants_keep_their_wire_spelling() {
 fn every_binding_kinds_wire_name_is_its_serde_spelling() {
     assert_wire_name_is_the_serde_spelling! {
         EscalateComputeBindingKind {
+            AccelerationStructure,
             SampledImage,
             SampledTexture,
             StorageBuffer,

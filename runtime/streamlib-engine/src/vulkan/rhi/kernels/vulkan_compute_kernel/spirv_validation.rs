@@ -139,5 +139,6 @@ fn expected_spirv_type(kind: ComputeBindingKind) -> RDescriptorType {
         ComputeBindingKind::SampledTexture => RDescriptorType::COMBINED_IMAGE_SAMPLER,
         ComputeBindingKind::SampledImage => RDescriptorType::SAMPLED_IMAGE,
         ComputeBindingKind::StorageImage => RDescriptorType::STORAGE_IMAGE,
+        ComputeBindingKind::AccelerationStructure => RDescriptorType::ACCELERATION_STRUCTURE_KHR,
     }
 }

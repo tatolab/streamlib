@@ -523,6 +523,19 @@ impl VulkanAccelerationStructureInner {
                     infos.as_ptr(),
                     range_ptrs.as_ptr(),
                 );
+                // Every later submission sees the structure as it was built: a
+                // top-level build instancing it, a trace, and a shader's
+                // inline ray query.
+                let built_before_it_is_read = [vk::MemoryBarrier2::builder()
+                    .src_stage_mask(vk::PipelineStageFlags2::ACCELERATION_STRUCTURE_BUILD_KHR)
+                    .src_access_mask(vk::AccessFlags2::ACCELERATION_STRUCTURE_WRITE_KHR)
+                    .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                    .dst_access_mask(vk::AccessFlags2::ACCELERATION_STRUCTURE_READ_KHR)
+                    .build()];
+                let dependency = vk::DependencyInfo::builder()
+                    .memory_barriers(&built_before_it_is_read)
+                    .build();
+                device.cmd_pipeline_barrier2(cmd, &dependency);
             }
 
             if let Err(e) = unsafe { device.end_command_buffer(cmd) } {

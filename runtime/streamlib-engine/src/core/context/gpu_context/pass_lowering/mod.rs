@@ -7,10 +7,10 @@
 use super::*;
 
 use super::pass_declaration::{
-    AccessUsage, ClearValue, ComputePass, DeclaredResource, DeclaredResourceKind,
-    DeclaredTextureDescriptor, ExportedTexture, HistoryView, LoadOp, NamedResource,
-    PassDeclaration, PassIndex, PassKind, PassList, RasterDraw, RasterPass, ResourceAccess,
-    ResourceIndex,
+    AccelerationStructureTraced, AccessUsage, ClearValue, ComputePass, DeclaredResource,
+    DeclaredResourceKind, DeclaredTextureDescriptor, ExportedTexture, HistoryView, LoadOp,
+    NamedResource, PassDeclaration, PassIndex, PassKind, PassList, RasterDraw, RasterPass,
+    ResourceAccess, ResourceIndex,
 };
 use crate::core::context::surfaces_and_their_stores::surface_backing_resolution::ResolvedSurfaceBacking;
 use crate::core::context::surfaces_and_their_stores::surface_to_surface_copy::ResolvedSurfaceCopy;
@@ -156,6 +156,9 @@ pub(crate) struct PassListBoundForOneSubmission {
     index_of_each_surface_allocation: HashMap<(String, BoundAllocation), NamedResource>,
     /// The kernel each kernel id a pass names runs, for this submission.
     kernels: HashMap<String, BoundKernel>,
+    /// The acceleration structure each name a pass traces through is, for
+    /// this submission, kept alive until it completes.
+    acceleration_structures: HashMap<String, crate::vulkan::rhi::VulkanAccelerationStructure>,
     /// How the engine holds each surface it holds for the list, by the
     /// surface id it resolves under; a surface not here is imported.
     held_by_the_engine: HashMap<String, SurfaceHeldByTheEngine>,
@@ -359,6 +362,23 @@ impl PassListBoundForOneSubmission {
             .entry(bound_kernel_id.clone())
             .or_insert(kernel);
         bound_kernel_id
+    }
+
+    /// What a pass tracing rays through `top_level` at `binding` declares of
+    /// it, the structure bound for this submission.
+    pub(crate) fn trace_through_the_acceleration_structure(
+        &mut self,
+        binding: u32,
+        top_level: crate::vulkan::rhi::VulkanAccelerationStructure,
+    ) -> AccelerationStructureTraced {
+        let acceleration_structure = format!("acceleration structure {:p}", top_level.handle);
+        self.acceleration_structures
+            .entry(acceleration_structure.clone())
+            .or_insert(top_level);
+        AccelerationStructureTraced {
+            binding,
+            acceleration_structure,
+        }
     }
 
     /// The kernel `kernel_id` is bound to; refused by name for one bound to
@@ -589,6 +609,26 @@ fn lower_a_compute_pass(
                 surface_bound_resource,
             },
             written: access.usage.writes(),
+        });
+    }
+    for traced in &compute.acceleration_structures {
+        let top_level = bound
+            .acceleration_structures
+            .get(&traced.acceleration_structure)
+            .ok_or_else(|| {
+                Error::GpuError(format!(
+                    "{} is bound to nothing for this submission",
+                    traced.acceleration_structure
+                ))
+            })?;
+        bindings.push(LoweredComputeBinding {
+            dispatch_binding: BatchedComputeKernelDispatchBinding {
+                binding: traced.binding,
+                surface_bound_resource: SurfaceBoundKernelBindingResource::AccelerationStructure(
+                    top_level.clone(),
+                ),
+            },
+            written: false,
         });
     }
     Ok(LoweredComputePass {

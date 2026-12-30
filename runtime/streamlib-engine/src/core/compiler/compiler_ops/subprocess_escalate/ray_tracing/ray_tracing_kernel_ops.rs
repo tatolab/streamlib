@@ -11,7 +11,7 @@ use super::super::surface_bound_kernel_binding::{
     bound_surface_layout_publish_pairs, completion_timelines_of_a_run,
     plan_supplied_surface_bound_kernel_bindings, publish_bound_surface_layouts_to_surface_share,
     reflected_kernel_binding_response, refuse_a_kernel_binding_name_supplied_twice,
-    resolve_planned_surface_bound_kernel_bindings,
+    resolve_planned_surface_bound_kernel_bindings, resolve_top_level_acceleration_structure,
     transition_bound_kernel_inputs_into_descriptor_layouts,
 };
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
@@ -610,7 +610,7 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
 ) -> crate::core::error::Result<Vec<crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseTextureLayoutAfterTheRun>>{
     use crate::core::error::Error;
     use crate::core::rhi::RayTracingBindingKind;
-    use crate::vulkan::rhi::{AccelerationStructureKind, VulkanStage};
+    use crate::vulkan::rhi::VulkanStage;
 
     let (kernel, input_transition_recorder_slot) =
         held_kernel.kernel_and_input_transition_recorder_slot();
@@ -658,21 +658,11 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
             )));
         }
         let slot = declaration.binding;
-        let tlas = host_gpu_context
-            .acceleration_structure_by_id(&wire.target_id)
-            .ok_or_else(|| {
-                Error::GpuError(format!(
-                    "binding `{}` names no acceleration structure registered under id {:?}",
-                    wire.name, wire.target_id
-                ))
-            })?;
-        if tlas.kind() != AccelerationStructureKind::TopLevel {
-            return Err(Error::GpuError(format!(
-                "binding `{}` names {:?}, which is a bottom-level structure; a trace binds the \
-                 top-level one a `register_acceleration_structure_tlas` returned",
-                wire.name, wire.target_id
-            )));
-        }
+        let tlas = resolve_top_level_acceleration_structure(
+            host_gpu_context,
+            &wire.name,
+            &wire.target_id,
+        )?;
         acceleration_structure_bindings.push((slot, tlas));
     }
 
@@ -742,6 +732,9 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
             SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
                 kernel.set_storage_buffer(binding.binding_slot, buffer)?
             }
+            SurfaceBoundKernelBindingResource::AccelerationStructure(top_level) => {
+                kernel.set_acceleration_structure(binding.binding_slot, top_level)?
+            }
         }
     }
 
@@ -761,7 +754,8 @@ pub(super) fn bind_and_trace_ray_tracing_kernel(
         .filter_map(|binding| match &binding.surface_bound_resource {
             SurfaceBoundKernelBindingResource::StorageImage(registration) => Some(registration),
             SurfaceBoundKernelBindingResource::SampledTexture(_)
-            | SurfaceBoundKernelBindingResource::StorageBuffer(_) => None,
+            | SurfaceBoundKernelBindingResource::StorageBuffer(_)
+            | SurfaceBoundKernelBindingResource::AccelerationStructure(_) => None,
         })
         .collect();
     // The kernel's previous trace is waited for before the lock every write

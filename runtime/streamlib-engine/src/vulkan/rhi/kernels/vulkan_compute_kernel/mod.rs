@@ -11,8 +11,8 @@
 //! waits.
 //!
 //! Binding kinds supported today: storage buffer, uniform buffer, sampled
-//! texture (with a default linear-clamp sampler), storage image. All bindings
-//! live on descriptor set 0.
+//! texture (with a default linear-clamp sampler), storage image, top-level
+//! acceleration structure. All bindings live on descriptor set 0.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -30,8 +30,8 @@ use crate::core::rhi::{
 use crate::core::{Error, Result};
 
 use crate::vulkan::rhi::{
-    HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, SampledImageReadLayout,
-    VulkanBufferLike,
+    AccelerationStructureKind, HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource,
+    SampledImageReadLayout, VulkanAccelerationStructure, VulkanBufferLike,
 };
 
 /// Rich data backing a [`VulkanComputeKernel`], reached through the
@@ -129,6 +129,12 @@ enum BindingResource {
     },
     StorageImage {
         view: vk::ImageView,
+    },
+    /// `ACCELERATION_STRUCTURE_KHR` write. Whoever records the dispatch keeps
+    /// the structure alive until its submission completes, as it does every
+    /// buffer and image here.
+    AccelerationStructure {
+        handle: vk::AccelerationStructureKHR,
     },
 }
 
@@ -310,6 +316,32 @@ impl VulkanComputeKernelInner {
         staged
             .bindings
             .insert(binding, BindingResource::StorageImage { view });
+        Ok(())
+    }
+
+    /// Bind a top-level acceleration structure at `binding`, for the shader's
+    /// inline ray queries to trace through.
+    fn stage_acceleration_structure(
+        &self,
+        staged: &mut PendingState,
+        binding: u32,
+        top_level: &VulkanAccelerationStructure,
+    ) -> Result<()> {
+        self.expect_kind(binding, ComputeBindingKind::AccelerationStructure)?;
+        if top_level.kind() != AccelerationStructureKind::TopLevel {
+            return Err(Error::GpuError(format!(
+                "Compute kernel '{}': binding {binding} expects a top-level acceleration \
+                 structure, got {:?}",
+                self.label,
+                top_level.kind()
+            )));
+        }
+        staged.bindings.insert(
+            binding,
+            BindingResource::AccelerationStructure {
+                handle: top_level.vk_handle(),
+            },
+        );
         Ok(())
     }
 

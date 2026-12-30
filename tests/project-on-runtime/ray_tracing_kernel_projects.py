@@ -13,6 +13,7 @@ from tatolab.sdk import CompBuilder, graph_generator
 from ray_tracing_kernel_probes import (
     AccelerationStructureHandleRefusalProbe,
     RayTracingBindingRefusalProbe,
+    RaysTracedFromADispatchProbe,
     RayTracingBufferBindingRefusalProbe,
     RayTracingStageMismatchProbe,
     RayTracingTierAbsentRefusalProbe,
@@ -43,6 +44,11 @@ def ray_tracing_buffer_binding_refusal_probe_alone(comp_builder: CompBuilder) ->
 @graph_generator
 def acceleration_structure_handle_refusal_probe_alone(comp_builder: CompBuilder) -> None:
     comp_builder.add(AccelerationStructureHandleRefusalProbe)
+
+
+@graph_generator
+def rays_traced_from_a_dispatch_probe_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(RaysTracedFromADispatchProbe)
 
 
 @graph_generator

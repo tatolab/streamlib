@@ -69,6 +69,7 @@ fn parse_wire_vocabulary_word(
 
 /// The binding kinds a compute kernel's wire spells.
 const COMPUTE_BINDING_KIND_WIRE_NAMES: &[&str] = &[
+    ACCELERATION_STRUCTURE_BINDING_KIND_WIRE_NAME,
     "sampled_image",
     "sampled_texture",
     "storage_buffer",
@@ -776,8 +777,8 @@ fn bound_acceleration_structure_id(name: &str, bound_to: &Bound<'_, PyAny>) -> P
         })?;
     if !structure.is_top_level {
         return Err(PyValueError::new_err(format!(
-            "binding {name:?} was given a bottom-level structure; a trace binds the top-level one \
-             `build_tlas` returned, which is what holds the instances"
+            "binding {name:?} was given a bottom-level structure; rays are traced through the top-level \
+             one `build_tlas` returned, which is what holds the instances"
         )));
     }
     Ok(structure.acceleration_structure_id.clone())

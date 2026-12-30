@@ -520,3 +520,89 @@ def RayTracingTierAbsentRefusalProbe(
         return {"refusals": refusals}
 
     _report(observe)
+
+
+# One ray per element of the tensor, side by side across a square that covers
+# the left half of them: 1 where the ray hit, 0 where it missed.
+RAYS_FROM_A_DISPATCH_SHAPE = [64]
+RAYS_FROM_A_DISPATCH_BINDINGS = {
+    SCENE_BINDING: "acceleration_structure",
+    "rays_that_hit": "storage_buffer",
+}
+RAYS_FROM_A_DISPATCH_SLANG = """\
+[[vk::binding(0, 0)]] RaytracingAccelerationStructure scene_structure;
+[[vk::binding(1, 0)]] RWStructuredBuffer<float> rays_that_hit;
+[numthreads(64, 1, 1)]
+void main(uint3 invocation : SV_DispatchThreadID) {
+    RayDesc ray;
+    ray.Origin = float3((float(invocation.x) + 0.5) / 32.0 - 1.0, 0.0, 1.0);
+    ray.TMin = 0.001;
+    ray.Direction = float3(0.0, 0.0, -1.0);
+    ray.TMax = 10.0;
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+    query.TraceRayInline(scene_structure, RAY_FLAG_NONE, 0xff, ray);
+    query.Proceed();
+    rays_that_hit[invocation.x] = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 1.0 : 0.0;
+}
+"""
+LEFT_HALF_VERTICES = [-1.0, -1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, -1.0, 1.0, 0.0]
+LEFT_HALF_INDICES = [0, 1, 2, 0, 2, 3]
+
+# What a device without ray queries says of a shader tracing rays inline.
+RAY_QUERIES_UNAVAILABLE = "RayQueryKHR"
+
+
+@node.meta(description="A dispatch, alone, in a pass list and in a frame program, traces rays inline")
+@node(execution="manual")
+def RaysTracedFromADispatchProbe(*, ctx: RuntimeContextFullAccess) -> None:
+    """Traces one row of rays through a scene from an ordinary compute kernel,
+    each of the three ways a node runs one, and reports which rays hit."""
+
+    def observe() -> dict:
+        gpu = ctx.gpu_full_access
+        try:
+            left_half = gpu.build_triangles_blas(
+                vertices=LEFT_HALF_VERTICES, indices=LEFT_HALF_INDICES
+            )
+            scene = gpu.build_tlas(instances=[{"blas": left_half}])
+            kernel = gpu.create_compute_kernel(
+                source=RAYS_FROM_A_DISPATCH_SLANG, bindings=RAYS_FROM_A_DISPATCH_BINDINGS
+            )
+        except Exception as refusal:  # noqa: BLE001 — reported, then skipped on
+            if RAY_TRACING_UNAVAILABLE in str(refusal) or RAY_QUERIES_UNAVAILABLE in str(refusal):
+                return {"ray_tracing_unavailable": str(refusal)}
+            raise
+
+        def rays_that_hit(run_the_dispatch) -> list[float]:
+            with gpu.acquire_storage_buffer(RAYS_FROM_A_DISPATCH_SHAPE, "float32") as hits:
+                run_the_dispatch({SCENE_BINDING: scene, "rays_that_hit": hits})
+                return hits.as_numpy().tolist()
+
+        def in_a_pass_list(bindings) -> None:
+            with gpu.pass_list() as frame:
+                frame.dispatch(kernel, bindings, group_count=(1, 1, 1))
+
+        def in_a_frame_program(bindings) -> None:
+            program = gpu.frame_program("rays-from-a-dispatch")
+            with program.declare() as declaration:
+                declaration.dispatch(kernel, bindings, group_count=(1, 1, 1))
+            for _ in range(3):
+                with program.frame():
+                    pass
+
+        return {
+            "alone": rays_that_hit(
+                lambda bindings: kernel.dispatch(bindings, group_count=(1, 1, 1))
+            ),
+            "in_a_pass_list": rays_that_hit(in_a_pass_list),
+            "in_a_frame_program": rays_that_hit(in_a_frame_program),
+            "a_bottom_level_structure": _refusal_of(
+                lambda: rays_that_hit(
+                    lambda bindings: kernel.dispatch(
+                        {**bindings, SCENE_BINDING: left_half}, group_count=(1, 1, 1)
+                    )
+                )
+            ),
+        }
+
+    _report(observe)
