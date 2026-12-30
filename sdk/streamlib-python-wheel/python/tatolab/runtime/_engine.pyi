@@ -592,7 +592,7 @@ def drain_the_engine_log_records_this_helper_captured(
 
     Each record carries `level`, `target`, `message`, `pipeline_id`,
     `node_run_id`, `rhi_op`, `attrs` and
-    `emitted_at_wall_clock_nanoseconds`. The wait releases the GIL.
+    `emitted_at_wall_clock_nanoseconds`, `emitted_at_monotonic_nanoseconds`. The wait releases the GIL.
     """
 
 if sys.platform == "darwin":

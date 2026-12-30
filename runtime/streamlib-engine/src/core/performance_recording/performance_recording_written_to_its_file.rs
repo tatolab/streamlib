@@ -39,6 +39,7 @@ pub(super) struct PerformanceRecordingWrittenToItsFile {
     pub(super) recording_id: String,
     pub(super) project_id: String,
     pub(super) path: PathBuf,
+    pub(super) began_at_monotonic_ns: u64,
     ask_it_to_end: Sender<WhyARecordingEndedOnTheWire>,
     how_it_ended: Arc<HowARecordingEnded>,
 }
@@ -141,6 +142,7 @@ impl PerformanceRecordingWrittenToItsFile {
             recording_id,
             project_id,
             path,
+            began_at_monotonic_ns: monotonic_ns,
             ask_it_to_end,
             how_it_ended,
         }))

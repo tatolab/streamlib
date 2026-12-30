@@ -136,6 +136,18 @@ impl PerformanceRecorderOfOneProject {
         }
     }
 
+    /// The row of the node whose latest run id is `node_run_id`.
+    pub(super) fn row_of_the_node_running_as(
+        &self,
+        node_run_id: &str,
+    ) -> Option<RowOfANodeInRecordings> {
+        self.node_of_each_row
+            .lock()
+            .iter()
+            .position(|node| node.node_run_id == node_run_id)
+            .map(|its_place| RowOfANodeInRecordings(its_place as u32))
+    }
+
     pub(super) fn node_of_the_row(&self, row: RowOfANodeInRecordings) -> Option<NodeOfARow> {
         self.node_of_each_row.lock().get(row.0 as usize).cloned()
     }
@@ -153,7 +165,7 @@ impl PerformanceRecorderOfOneProject {
     }
 
     /// Hold `event` for the recording under way, if one is.
-    fn hold_for_the_recording(&self, event: impl FnOnce() -> FinishedEventOfARecording) {
+    pub(super) fn hold_for_the_recording(&self, event: impl FnOnce() -> FinishedEventOfARecording) {
         if let Some(finished_events) = self.finished_events_of_the_recording.read().as_ref() {
             finished_events.hold(event());
         }
@@ -192,11 +204,7 @@ impl PerformanceRecorderOfOneProject {
             return None;
         }
         let finished_events = Arc::clone(self.finished_events_of_the_recording.read().as_ref()?);
-        let its_place = self
-            .node_of_each_row
-            .lock()
-            .iter()
-            .position(|node| node.node_run_id == node_run_id)?;
+        let row = self.row_of_the_node_running_as(node_run_id)?;
         let tick = beat_tick
             .zip(self.project_clock_its_helpers_read.lock().upgrade())
             .map(|(index, project_clock)| {
@@ -204,7 +212,7 @@ impl PerformanceRecorderOfOneProject {
             });
         Some(RecordedRunGraphicsWorkIsFor {
             finished_events,
-            row: RowOfANodeInRecordings(its_place as u32),
+            row,
             tick,
         })
     }

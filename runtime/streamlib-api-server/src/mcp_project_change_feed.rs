@@ -183,7 +183,7 @@ pub(crate) fn the_wall_clock_in_unix_seconds() -> i64 {
         })
 }
 
-fn author_kind_on_the_wire(author_kind: &ProjectTransactionAuthorKind) -> &'static str {
+pub(crate) fn author_kind_on_the_wire(author_kind: &ProjectTransactionAuthorKind) -> &'static str {
     match author_kind {
         ProjectTransactionAuthorKind::Person => "person",
         ProjectTransactionAuthorKind::Agent => "agent",

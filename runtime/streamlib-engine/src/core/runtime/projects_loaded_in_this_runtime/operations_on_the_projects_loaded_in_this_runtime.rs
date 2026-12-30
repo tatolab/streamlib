@@ -3,14 +3,15 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use uuid::Uuid;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire, BeatAsAPresenterFindsIt,
-    DescribeRuntimeToolResult, ListAudioCaptureDevicesToolResult, ListSamplesToolResult,
-    ListVideoCaptureDevicesToolResult, StartRecordingToolResult, StopRecordingToolResult,
-    VideoCaptureDeviceOnTheWire,
+    AddRecordingMarkerToolResult, AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire,
+    BeatAsAPresenterFindsIt, DescribeRuntimeToolResult, ListAudioCaptureDevicesToolResult,
+    ListSamplesToolResult, ListVideoCaptureDevicesToolResult, StartRecordingToolResult,
+    StopRecordingToolResult, VideoCaptureDeviceOnTheWire,
 };
 
 use crate::core::NodeDescriptor;
@@ -25,7 +26,7 @@ use crate::core::context::{
 use crate::core::descriptors::PinConversion;
 use crate::core::error::Result;
 use crate::core::nodes::InstalledModuleOfANodeType;
-use crate::core::performance_recording::SavedPerformanceRecordings;
+use crate::core::performance_recording::{AuthorNamedInARecording, SavedPerformanceRecordings};
 use crate::core::pubsub::LoadedProjectIdentity;
 use crate::core::runtime::operations::RuntimeOperations;
 use crate::core::runtime::{
@@ -230,6 +231,23 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
 
     /// [`Runner::stop_recording`].
     fn stop_recording(&self, recording_id: &str) -> Result<StopRecordingToolResult>;
+
+    /// [`Runner::add_a_marker_to_the_recording`].
+    fn add_a_marker_to_the_recording(
+        &self,
+        recording_id: &str,
+        name: &str,
+        author: AuthorNamedInARecording,
+    ) -> Result<AddRecordingMarkerToolResult>;
+
+    /// [`Runner::record_an_edit_of_the_project_in`].
+    fn record_an_edit_of_the_project_in(
+        &self,
+        project_directory: &Path,
+        words: &str,
+        author: &AuthorNamedInARecording,
+        took_effect_at: Instant,
+    );
 
     /// [`Runner::saved_performance_recordings`].
     fn saved_performance_recordings(&self) -> Result<Arc<SavedPerformanceRecordings>>;
@@ -488,6 +506,31 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         presentation: PresentationReported,
     ) -> Result<BeatAsAPresenterFindsIt> {
         Runner::report_presentation(self, project_id, presenter, presentation)
+    }
+
+    fn add_a_marker_to_the_recording(
+        &self,
+        recording_id: &str,
+        name: &str,
+        author: AuthorNamedInARecording,
+    ) -> Result<AddRecordingMarkerToolResult> {
+        Runner::add_a_marker_to_the_recording(self, recording_id, name, author)
+    }
+
+    fn record_an_edit_of_the_project_in(
+        &self,
+        project_directory: &Path,
+        words: &str,
+        author: &AuthorNamedInARecording,
+        took_effect_at: Instant,
+    ) {
+        Runner::record_an_edit_of_the_project_in(
+            self,
+            project_directory,
+            words,
+            author,
+            took_effect_at,
+        );
     }
 
     fn start_recording(

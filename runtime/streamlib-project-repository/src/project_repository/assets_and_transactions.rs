@@ -343,6 +343,11 @@ impl ProjectRepository {
         )
     }
 
+    /// When the latest edit this has applied took effect; `None` before the first.
+    pub(crate) fn its_latest_edit_took_effect_at(&self) -> Option<Instant> {
+        self.its_latest_edit_took_effect_at
+    }
+
     /// Apply `operations` as [`Self::apply_project_operations`] does, recording beside them what
     /// their caller sent and what its answer named, which an action sent again under the same
     /// key is answered with.
@@ -404,6 +409,8 @@ impl ProjectRepository {
         operations: Vec<ProjectOperation>,
         lineage: ProjectTransactionLineage,
     ) -> Result<AppliedProjectTransaction, ProjectRepositoryRefusal> {
+        // What runs already runs the edit by now: its comps are changed before it is saved.
+        let took_effect_at = Instant::now();
         refuse_an_author_without_a_name(author)?;
         if operations.is_empty() && !matches!(lineage, ProjectTransactionLineage::AcceptanceOf(_)) {
             return Err(ProjectRepositoryRefusal::EmptyTransaction);
@@ -670,6 +677,7 @@ impl ProjectRepository {
         remove_what_asset_effects_set_aside(performed_effects);
         staged_assets.retain(|_, asset| asset.kind != ProjectAssetKind::Comp);
         self.assets_by_uuid = staged_assets;
+        self.its_latest_edit_took_effect_at = Some(took_effect_at);
         tracing::info!(
             project = %self.project_directory.display(),
             transaction = %transaction.transaction,

@@ -889,6 +889,20 @@ pub struct ProjectTransactionAsSentAndAnswered {
 }
 
 impl ProjectTransaction {
+    /// What it changed, in a line, as the project's history words it.
+    #[cfg(feature = "history")]
+    pub fn summary(&self) -> String {
+        match &self.accepts_change {
+            Some(change) => format!("accept_change {change:?}"),
+            None => self
+                .operations
+                .iter()
+                .map(ProjectOperation::summary)
+                .collect::<Vec<_>>()
+                .join("; "),
+        }
+    }
+
     /// What this transaction is to the ones before it.
     pub fn lineage(&self) -> ProjectTransactionLineage {
         match (self.undoes, self.redoes, &self.accepts_change) {

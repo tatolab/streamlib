@@ -25,6 +25,7 @@ use crate::core::graph::input_values::{
 use crate::core::json_schema::ConfigNodeReferenceEdgeOnTheWire;
 use crate::core::logging::{ProjectLogRouteEntry, the_project_log_route_entry_of_this_thread};
 use crate::core::nodes::NodeTypesOneProjectResolves;
+use crate::core::performance_recording::PerformanceRecorderOfOneProject;
 use crate::core::pubsub::{EventListener, LoadedProjectIdentity, PUBSUB, RuntimeEvent, topics};
 use crate::core::runtime::node_interpreters::node_interpreter_launch_record::NodeInterpreterLaunchRecordOfOneProject;
 use crate::core::runtime::projects_loaded_in_this_runtime::graph_change_listener::GraphChangeListener;
@@ -284,6 +285,10 @@ impl LoadedProjectInThisRuntime {
                 .as_ref()
                 .and_then(|entry| entry.action_id()),
         );
+        let performance_recorder = engine_resources_shared_by_every_project
+            .performance_recordings
+            .recorder_of_the_project(&project_id);
+        log_route.record_its_lines_with(Arc::clone(&performance_recorder));
         let _entered_this_projects_log_route = log_route.enter_on_this_thread();
         let loaded_project_identity = LoadedProjectIdentity {
             runtime_id: engine_resources_shared_by_every_project
@@ -341,9 +346,7 @@ impl LoadedProjectInThisRuntime {
                 project_stores: Arc::clone(
                     &engine_resources_shared_by_every_project.project_stores_open_in_this_runtime,
                 ),
-                performance_recorder: engine_resources_shared_by_every_project
-                    .performance_recordings
-                    .recorder_of_the_project(&project_id),
+                performance_recorder,
             }),
             node_interpreter_launch_record: Arc::new(NodeInterpreterLaunchRecordOfOneProject::new(
                 loaded_project_identity.clone(),
@@ -434,6 +437,11 @@ impl LoadedProjectInThisRuntime {
 
     pub fn project_directory(&self) -> &Path {
         &self.this_projects_identity_and_handles.project_directory
+    }
+
+    /// What records this project while a recording of it is under way.
+    pub(super) fn performance_recorder(&self) -> &PerformanceRecorderOfOneProject {
+        &self.this_projects_identity_and_handles.performance_recorder
     }
 
     pub fn project_environment(&self) -> Option<&ProjectEnvironment> {

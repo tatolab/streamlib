@@ -178,8 +178,9 @@ pub use project_pyproject_import_sources::{
 };
 #[cfg(feature = "history")]
 pub use project_repositories_open_in_this_runtime::{
-    ProjectChangeFeedAnnouncement, ProjectChangeOnTheFeed, ProjectFilesWatchedWhileHeld,
-    ProjectRepositoriesOpenInThisRuntime, ProjectRepositoryOneWriterAtATime,
+    EditJustAppliedToAProject, ProjectChangeFeedAnnouncement, ProjectChangeOnTheFeed,
+    ProjectFilesWatchedWhileHeld, ProjectRepositoriesOpenInThisRuntime,
+    ProjectRepositoryOneWriterAtATime, ToldOfEachEditApplied,
 };
 #[cfg(feature = "history")]
 pub use project_repository::{

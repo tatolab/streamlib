@@ -5,6 +5,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 use streamlib_runtime_client_contract::once_no_program_holds_it::{
     move_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
 };
@@ -124,6 +125,7 @@ pub struct ProjectRepository {
     module_archives_the_runtime_fetches: Option<ModuleArchivesTheRuntimeFetches>,
     asset_files_waiting_for_their_import: BTreeMap<Uuid, AssetFileWaitingForItsImport>,
     commit_of_each_idempotency_key: HashMap<ProjectActionIdempotencyKey, String>,
+    its_latest_edit_took_effect_at: Option<Instant>,
 }
 
 /// The bytes an import of an asset moves to its path once the transaction applies.
@@ -266,17 +268,9 @@ fn applied_transaction_read_from_its_trailer(
 fn transaction_commit_message(
     transaction: &ProjectTransaction,
 ) -> Result<String, ProjectRepositoryRefusal> {
-    let summary = match &transaction.accepts_change {
-        Some(change) => format!("accept_change {change:?}"),
-        None => transaction
-            .operations
-            .iter()
-            .map(ProjectOperation::summary)
-            .collect::<Vec<_>>()
-            .join("; "),
-    };
     Ok(format!(
-        "{summary}\n\n{PROJECT_TRANSACTION_COMMIT_TRAILER}: {}\n",
+        "{}\n\n{PROJECT_TRANSACTION_COMMIT_TRAILER}: {}\n",
+        transaction.summary(),
         serde_json::to_string(transaction)?
     ))
 }

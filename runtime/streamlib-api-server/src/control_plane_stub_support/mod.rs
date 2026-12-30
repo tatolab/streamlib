@@ -793,6 +793,26 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
                     "stop_recording",
                 ))
             }
+            fn add_a_marker_to_the_recording(
+                &self,
+                _recording_id: &str,
+                _name: &str,
+                _author: ::streamlib::sdk::runtime::AuthorNamedInARecording,
+            ) -> ::streamlib::sdk::error::Result<
+                ::streamlib_runtime_client_contract::local_api_wire_contract::AddRecordingMarkerToolResult,
+            > {
+                Err($crate::control_plane_stub_support::the_stub_runtime_takes_no_project_action(
+                    "add_a_marker_to_the_recording",
+                ))
+            }
+            fn record_an_edit_of_the_project_in(
+                &self,
+                _project_directory: &::std::path::Path,
+                _words: &str,
+                _author: &::streamlib::sdk::runtime::AuthorNamedInARecording,
+                _took_effect_at: ::std::time::Instant,
+            ) {
+            }
             fn saved_performance_recordings(
                 &self,
             ) -> ::streamlib::sdk::error::Result<

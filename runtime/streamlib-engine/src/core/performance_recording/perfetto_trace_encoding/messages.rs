@@ -105,7 +105,7 @@ impl PerfettoTraceEncoder {
             EventOfARecording {
                 event_type: INSTANT,
                 track,
-                name,
+                name: NameOfAnEvent::SharedWithOthers(name),
                 at_ns: at_ns.saturating_sub(self.began_at_monotonic_ns),
                 facts: &facts,
                 arrows,

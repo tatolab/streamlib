@@ -18,6 +18,9 @@
 //! The blocks a node's own code times and the values it reports go the way its runs do. The messages
 //! a run sent and read go with the run, and what became of any other goes the same way by itself.
 //!
+//! A line logged for the project, an edit made to it and a marker added are each handed over by the
+//! thread that logged, made or added it.
+//!
 //! A run of a project that is not recorded pays one relaxed load, or in a process of its own one
 //! read of the project's clock board.
 
@@ -28,6 +31,7 @@ mod finished_graphics_passes;
 mod finished_node_run;
 mod machine_clocks_a_recording_reads;
 mod messages_of_a_node;
+mod moments_of_a_recording;
 mod perfetto_trace_encoding;
 mod performance_recorder_of_one_project;
 mod performance_recording_written_to_its_file;
@@ -54,6 +58,8 @@ pub(crate) use messages_of_a_node::{
     WhatBecameOfAMessage, hold_the_messages_read_ahead_of_a_run, mark_messages_never_read,
     record_a_message_sent, when_a_recorded_send_begins_ns,
 };
+pub use moments_of_a_recording::AuthorNamedInARecording;
+pub(crate) use moments_of_a_recording::{LineLogged, this_thread_runs_the_node_of};
 pub(crate) use performance_recorder_of_one_project::{
     PerformanceRecorderOfOneProject, RowOfANodeInRecordings, TakesTheBlocksAndValuesOfARow,
     TakesTheMarkedMessagesOfARow,

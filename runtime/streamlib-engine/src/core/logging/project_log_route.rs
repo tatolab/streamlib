@@ -29,8 +29,10 @@ use streamlib_runtime_client_contract::runtime_log_file_paths::{
 };
 
 use crate::core::logging::layer::JsonlSinkLayer;
+use crate::core::logging::record::LogRecord;
 use crate::core::logging::worker::DrainWorkerRecordQueue;
 use crate::core::logging::writer::JsonlBatchedWriter;
+use crate::core::performance_recording::{LineLogged, PerformanceRecorderOfOneProject};
 use crate::core::runtime::{ProjectThisThreadWorksFor, mark_this_thread_as_working_for};
 
 /// How long a flush of a project's log for one emitter waits for the drain
@@ -348,6 +350,7 @@ pub struct ProjectLogRouteEntry {
     records_dropped_from_a_full_queue: AtomicU64,
     helper_pipe_readers_still_reading: Mutex<usize>,
     a_helper_pipe_reader_finished: Condvar,
+    records_the_lines_of_its_project: OnceLock<Arc<PerformanceRecorderOfOneProject>>,
 }
 
 impl std::fmt::Debug for ProjectLogRouteEntry {
@@ -421,7 +424,26 @@ impl ProjectLogRouteEntry {
             records_dropped_from_a_full_queue: AtomicU64::new(0),
             helper_pipe_readers_still_reading: Mutex::new(0),
             a_helper_pipe_reader_finished: Condvar::new(),
+            records_the_lines_of_its_project: OnceLock::new(),
         })
+    }
+
+    /// Have `recorder`, its project's, record each line emitted through this entry.
+    pub(crate) fn record_its_lines_with(&self, recorder: Arc<PerformanceRecorderOfOneProject>) {
+        let _ = self.records_the_lines_of_its_project.set(recorder);
+    }
+
+    /// Record `record`, emitted through this entry, while its project is recorded.
+    pub(super) fn record_a_line_of_its_project(&self, record: &LogRecord) {
+        if let Some(recorder) = self.records_the_lines_of_its_project.get() {
+            recorder.record_a_line_logged(LineLogged {
+                at_ns: record.emitted_at_monotonic_ns,
+                node_run_id: record.node_run_id.as_deref(),
+                level: record.level,
+                target: &record.target,
+                words: &record.message,
+            });
+        }
     }
 
     /// The route this entry leads into.

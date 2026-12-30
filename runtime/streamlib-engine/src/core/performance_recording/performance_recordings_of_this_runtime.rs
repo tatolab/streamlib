@@ -9,14 +9,17 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use streamlib_node_schema::cast_exposed_name_to_url_safe;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    StartRecordingToolResult, StopRecordingToolResult, WhyARecordingEndedOnTheWire,
+    AddRecordingMarkerToolResult, StartRecordingToolResult, StopRecordingToolResult,
+    WhyARecordingEndedOnTheWire,
 };
 
+use super::moments_of_a_recording::AuthorNamedInARecording;
 use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
 use super::performance_recording_written_to_its_file::PerformanceRecordingWrittenToItsFile;
 use super::questions_of_a_saved_recording::TraceProcessorFound;
 use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
 use crate::core::graph::NodeRunId;
+use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
 
 /// Every project's recorder and every recording this runtime made.
@@ -142,8 +145,15 @@ impl PerformanceRecordingsOfThisRuntime {
     /// Stop the recording `recording_id` when it is still under way, and answer it saved: the
     /// same answer for one that ended by itself.
     pub(crate) fn stop_the_recording(&self, recording_id: &str) -> Result<StopRecordingToolResult> {
-        let recording = self
-            .recordings_made
+        self.recording_made(recording_id)?
+            .end_and_wait_until_it_is_saved(WhyARecordingEndedOnTheWire::Stopped)
+    }
+
+    fn recording_made(
+        &self,
+        recording_id: &str,
+    ) -> Result<Arc<PerformanceRecordingWrittenToItsFile>> {
+        self.recordings_made
             .lock()
             .by_id
             .get(recording_id)
@@ -152,8 +162,37 @@ impl PerformanceRecordingsOfThisRuntime {
                 Error::NotFound(format!(
                     "this runtime made no recording `{recording_id}` since it started"
                 ))
-            })?;
-        recording.end_and_wait_until_it_is_saved(WhyARecordingEndedOnTheWire::Stopped)
+            })
+    }
+
+    /// Add the marker `name`, by `author`, to the recording `recording_id` as of now; refused for a
+    /// blank name and for one that ended.
+    pub(crate) fn add_a_marker_to(
+        &self,
+        recording_id: &str,
+        name: &str,
+        author: AuthorNamedInARecording,
+    ) -> Result<AddRecordingMarkerToolResult> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(Error::Configuration(
+                "a marker of a recording needs a name that is not blank".to_owned(),
+            ));
+        }
+        let recording = self.recording_made(recording_id)?;
+        if !recording.is_under_way() {
+            return Err(Error::Configuration(format!(
+                "the recording `{recording_id}` ended already, so nothing marks it"
+            )));
+        }
+        let at_ns = MediaClock::now().as_nanos() as u64;
+        self.recorder_of_the_project(&recording.project_id)
+            .record_a_marker(name, author, at_ns);
+        Ok(AddRecordingMarkerToolResult {
+            recording_id: recording_id.to_owned(),
+            name: name.to_owned(),
+            after_ns: at_ns.saturating_sub(recording.began_at_monotonic_ns),
+        })
     }
 
     /// End every recording still under way as the runtime shuts down, each saved, and start no more.

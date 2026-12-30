@@ -139,3 +139,72 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
         assert_eq!(&told["params"]["recording_id"], changed_recording, "{told}");
     }
 }
+
+/// Fail-without-fix: a recording says nothing of the edit that made its runs slow.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_edit_and_a_marker_are_in_the_recording_with_who_made_them() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_one_source();
+    let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
+    let comp_asset = project.comp_asset_of("main");
+    let call = |name: &'static str, arguments: Value| {
+        let operations = engine.operations_on_the_loaded_projects();
+        async move { tool_answer(&tool_call_result(operations, name, arguments).await) }
+    };
+    let rename = |to: &'static str, mode: &'static str| {
+        json!({ "comp": comp_asset, "node": SOURCE_NODE_UUID, "name": to, "mode": mode,
+                "author": an_agent_named("alice") })
+    };
+
+    let started = call("start_recording", json!({ "project_id": project_id }))
+        .await
+        .expect("a loaded project is recorded");
+    let recording_id = started["recording_id"].clone();
+    call(
+        "rename_node",
+        rename("renamed-as-it-was-recorded", "commit"),
+    )
+    .await
+    .expect("the edit applies");
+    let marked = call(
+        "add_recording_marker",
+        json!({ "recording_id": recording_id, "name": "  the frame that froze  " }),
+    )
+    .await
+    .expect("a recording under way is marked");
+    assert_eq!(marked["name"], "the frame that froze");
+    assert!(marked["after_ns"].as_u64().expect("a time") > 0);
+    let blank = call(
+        "add_recording_marker",
+        json!({ "recording_id": recording_id, "name": " " }),
+    )
+    .await
+    .expect_err("a marker has a name");
+    assert!(blank.contains("not blank"), "{blank}");
+    let saved = call("stop_recording", json!({ "recording_id": recording_id }))
+        .await
+        .expect("a recording under way stops");
+    let ended = call(
+        "add_recording_marker",
+        json!({ "recording_id": recording_id, "name": "late" }),
+    )
+    .await
+    .expect_err("a recording that ended is not marked");
+    assert!(ended.contains("ended already"), "{ended}");
+    call("rename_node", rename("renamed-after-it", "commit"))
+        .await
+        .expect("the edit applies");
+
+    let file = std::fs::read(saved["path"].as_str().expect("a path")).expect("the file is there");
+    let file = String::from_utf8_lossy(&file);
+    for held in [
+        "renamed-as-it-was-recorded",
+        "the frame that froze",
+        "alice",
+        "edits",
+        "markers",
+    ] {
+        assert!(file.contains(held), "{held}");
+    }
+    assert!(!file.contains("renamed-after-it"));
+}

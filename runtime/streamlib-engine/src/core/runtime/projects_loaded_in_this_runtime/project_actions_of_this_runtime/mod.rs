@@ -765,6 +765,14 @@ fn the_absolute_project_directory_resolved(project_directory: &Path) -> Result<P
 
 /// Whether `first` and `second` name one directory, symlinks resolved; spelled
 /// alike when either cannot be resolved.
+/// Whether `inner` is the directory `outer` or one inside it, each through its links.
+fn is_in_the_directory(inner: &Path, outer: &Path) -> bool {
+    match (resolve_every_link_in(inner), resolve_every_link_in(outer)) {
+        (Ok(inner), Ok(outer)) => inner.starts_with(outer),
+        _ => inner.starts_with(outer),
+    }
+}
+
 fn the_same_directory(first: &Path, second: &Path) -> bool {
     match (resolve_every_link_in(first), resolve_every_link_in(second)) {
         (Ok(first), Ok(second)) => first == second,

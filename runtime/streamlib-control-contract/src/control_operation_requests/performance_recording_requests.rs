@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use super::{AUTHOR_ARGUMENT_DESCRIPTION, ProjectTransactionAuthorArgument};
+
 /// `start_recording`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -32,6 +34,24 @@ pub struct StopRecordingRequest {
         description = "The recording, by the `recording_id` `start_recording` answered; one that ended by itself answers the same."
     )]
     pub recording_id: String,
+}
+
+/// `add_recording_marker`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AddRecordingMarkerRequest {
+    /// The recording, by the id `start_recording` answered.
+    #[schemars(
+        description = "The recording, by the `recording_id` `start_recording` answered; it is under way."
+    )]
+    pub recording_id: String,
+    /// What the marker is called.
+    #[schemars(description = "What the marker is called, not blank.")]
+    pub name: String,
+    /// Who the marker is by.
+    #[serde(default)]
+    #[schemars(description = AUTHOR_ARGUMENT_DESCRIPTION)]
+    pub author: Option<ProjectTransactionAuthorArgument>,
 }
 
 const RECORDING_ARGUMENT_DESCRIPTION: &str =
