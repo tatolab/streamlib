@@ -666,7 +666,7 @@ def SceneOfMeshesMovedProbe(*, ctx: RuntimeContextFullAccess) -> None:
                 scene.place(_the_left_half_moved(across))
                 with program.frame():
                     pass
-                hit = [place for place, value in enumerate(hits.as_numpy().tolist()) if value == 1.0]
+                hit = [place for place, value in enumerate(_read_back(hits)) if value == 1.0]
                 hit_in_each_frame.append([hit[0], hit[-1], len(hit)] if hit else [])
         return {
             "hit_in_each_frame": hit_in_each_frame,
