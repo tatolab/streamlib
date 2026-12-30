@@ -97,7 +97,7 @@ fn a_function_node_state_entry_holds_what_was_written_and_nothing_before_its_fir
 #[test]
 fn an_inbound_link_slot_is_five_u64s_then_its_messages_at_their_documented_offsets_under_its_pinned_name()
  {
-    assert_eq!(std::mem::size_of::<InboundLinkLossCountBoardSlot>(), 120);
+    assert_eq!(std::mem::size_of::<InboundLinkLossCountBoardSlot>(), 168);
     assert_eq!(std::mem::align_of::<InboundLinkLossCountBoardSlot>(), 8);
     assert_eq!(
         std::mem::offset_of!(InboundLinkLossCountBoardSlot, wiring_generation),
