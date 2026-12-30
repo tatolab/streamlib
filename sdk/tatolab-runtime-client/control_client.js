@@ -82,6 +82,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("total_recorded_blocks", params, callOptions);
   }
 
+  find_recorded_block(params, callOptions) {
+    return this.call("find_recorded_block", params, callOptions);
+  }
+
   list_recorded_log_lines(params, callOptions) {
     return this.call("list_recorded_log_lines", params, callOptions);
   }

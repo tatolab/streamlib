@@ -140,6 +140,33 @@ fn steps_that_ran_at_the_same_time_take_what_they_share_from_their_run_once() {
     assert_eq!(totals.len(), 2, "one step on two threads is one total");
 }
 
+/// Fail-without-fix: what is inside of two steps running side by side is taken off once for both,
+/// so their own time is overstated.
+#[test]
+fn what_is_inside_of_two_steps_at_the_same_time_is_taken_off_each() {
+    let recording = a_recording_of(
+        &[
+            a_run(0, beat(3), 0, 10_000),
+            on_a_lane(0, "decode", 1_000, 8_000),
+            on_a_lane(0, "sub", 2_000, 6_000),
+            on_a_lane(1, "decode", 1_000, 8_000),
+            on_a_lane(1, "sub", 2_000, 6_000),
+        ],
+        20_000,
+    );
+    let totals = totals(&recording, 0, 20_000);
+    let decode = named(&totals, "decode");
+    assert_eq!(
+        (
+            decode.lasted_ns_in_all,
+            decode.lasted_ns_outside_of_those_inside
+        ),
+        (16_000, 4_000)
+    );
+    let run = named(&totals, "stage/node 0");
+    assert_eq!(run.lasted_ns_outside_of_those_inside, 2_000);
+}
+
 #[test]
 fn steps_that_take_longer_in_all_than_their_run_are_answered_after_it() {
     let recording = a_recording_of(

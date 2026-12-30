@@ -407,6 +407,7 @@ impl OutputWriterInner {
                 publisher,
                 channel: channel.clone(),
                 subscribers_connected_at_the_last_send: Vec::new(),
+                readers_noted_on_its_numbering: Vec::new(),
                 next_sequence_number: 0,
                 messages_lost_upstream_before_the_next_send: 0,
                 links: Vec::new(),
@@ -450,6 +451,23 @@ impl OutputWriterInner {
                      counts of it to mirror"
                 ))
             })?;
+        let already_mirrored = || {
+            Error::Link(format!(
+                "output port '{output_port}' already mirrors its bag counts onto a board entry"
+            ))
+        };
+        let next_number_board_entry_mirror = bag_count_board_entry_mirror.clone();
+        let readers_board_entry_mirror = bag_count_board_entry_mirror.clone();
+        bag_counters
+            .mirror_its_numbering_into(
+                Box::new(move |next_number| {
+                    next_number_board_entry_mirror.mirror_next_number(next_number)
+                }),
+                Box::new(move |publisher, readers| {
+                    readers_board_entry_mirror.mirror_readers(publisher, readers)
+                }),
+            )
+            .map_err(|_| already_mirrored())?;
         let refused_bag_board_entry_mirror = bag_count_board_entry_mirror.clone();
         bag_counters
             .mirror_every_new_total_into(
@@ -460,11 +478,7 @@ impl OutputWriterInner {
                     bag_count_board_entry_mirror.mirror_written_bags(written_bags)
                 }),
             )
-            .map_err(|_| {
-                Error::Link(format!(
-                    "output port '{output_port}' already mirrors its bag counts onto a board entry"
-                ))
-            })
+            .map_err(|_| already_mirrored())
     }
 
     pub fn bag_counts_by_output_port(&self) -> Arc<BagCountsByOutputPort> {

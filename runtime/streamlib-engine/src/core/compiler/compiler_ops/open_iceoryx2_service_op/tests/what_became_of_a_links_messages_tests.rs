@@ -1,0 +1,120 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use super::*;
+use crate::core::graph::MessagesOfEachLinkOfAGraph;
+
+fn a_link_read(tag: &str, delivery: DeliveryProfile) -> NativeLinkWiredForLossCounting {
+    NativeLinkWiredForLossCounting::wire(
+        tag,
+        delivery.resolve(),
+        crate::iceoryx2::TRUSTED_CHANNEL_CHUNK_CEILING_BYTES,
+    )
+}
+
+impl NativeLinkWiredForLossCounting {
+    /// `[sent, read, passed over, dropped, waiting]`, and how long ago the first drop was noticed.
+    fn what_became_of_its_messages(&self) -> ([u64; 5], Option<u64>) {
+        let mut link = Link::between(
+            crate::core::graph::OutputLinkPortRef::new(self.source_id.clone(), "out1"),
+            crate::core::graph::InputLinkPortRef::new(self.dest_id.clone(), "in1"),
+        );
+        link.id = self.link_id.clone();
+        let messages = MessagesOfEachLinkOfAGraph::read_off(&self.graph)
+            .of(&link)
+            .expect("a link read from a channel says what became of its messages");
+        (
+            [
+                messages.sent,
+                messages.read,
+                messages.passed_over,
+                messages.dropped,
+                messages.waiting,
+            ],
+            messages.first_drop_noticed_ms_ago,
+        )
+    }
+
+    fn read_one(&self) {
+        self.dest_input
+            .read_raw("in1")
+            .unwrap()
+            .expect("a message waits");
+    }
+}
+
+/// Fail-without-fix: count what a `newest` read drains as read, and a node reading 2 of 6
+/// messages looks as if it read all 6.
+#[test]
+fn a_newest_read_reads_one_and_passes_over_the_rest() {
+    let link = a_link_read("messages/newest", DeliveryProfile::Newest);
+    assert_eq!(link.what_became_of_its_messages(), ([0; 5], None));
+    link.write_bags(3);
+    assert_eq!(link.what_became_of_its_messages().0, [3, 0, 0, 0, 3]);
+    link.read_one();
+    link.write_bags(3);
+    link.read_one();
+    link.write_bags(1);
+    assert_eq!(link.what_became_of_its_messages(), ([7, 2, 4, 0, 1], None));
+}
+
+/// Fail-without-fix: leave what the ring overwrote on a `newest` link uncounted and the messages a
+/// stalled reader missed are nowhere.
+#[test]
+fn what_a_stalled_newest_reader_never_received_is_passed_over() {
+    let link = a_link_read("messages/newest-stalled", DeliveryProfile::Newest);
+    link.write_bags(1);
+    link.read_one();
+    link.write_bags(100);
+    link.read_one();
+    assert_eq!(
+        link.what_became_of_its_messages(),
+        ([101, 2, 99, 0, 0], None)
+    );
+}
+
+#[test]
+fn an_ordered_reader_drops_what_its_ring_overwrote_before_its_first_read_and_after() {
+    const BAGS_PAST_THE_RING: u64 = 6;
+    let ring = DeliveryProfile::ORDERED_DEPTH as u64;
+    let link = a_link_read("messages/ordered", DeliveryProfile::Ordered);
+
+    link.write_bags((ring + BAGS_PAST_THE_RING) as usize);
+    link.read_one();
+    let (counts, first_drop_noticed_ms_ago) = link.what_became_of_its_messages();
+    assert_eq!(
+        counts,
+        [
+            ring + BAGS_PAST_THE_RING,
+            1,
+            0,
+            BAGS_PAST_THE_RING,
+            ring - 1
+        ]
+    );
+    assert!(first_drop_noticed_ms_ago.is_some());
+
+    link.write_bags((ring + BAGS_PAST_THE_RING) as usize);
+    let (before_it_reads, _) = link.what_became_of_its_messages();
+    assert_eq!(
+        before_it_reads.iter().skip(1).sum::<u64>(),
+        before_it_reads[0]
+    );
+    while link.dest_input.read_raw("in1").unwrap().is_some() {}
+    let ([sent, read, passed_over, dropped, waiting], _) = link.what_became_of_its_messages();
+    assert_eq!(sent, 2 * (ring + BAGS_PAST_THE_RING));
+    assert_eq!((passed_over, waiting), (0, 0));
+    assert_eq!(read + dropped, sent);
+}
+
+#[test]
+fn a_message_its_reader_counted_lost_after_reading_it_is_dropped_and_not_read() {
+    let link = a_link_read("messages/lost-after-reading", DeliveryProfile::Ordered);
+    link.write_bags(2);
+    link.read_one();
+    link.read_one();
+    link.dest_input
+        .count_the_message_last_read_as_lost("in1")
+        .unwrap();
+    assert_eq!(link.what_became_of_its_messages().0, [2, 1, 0, 1, 0]);
+}

@@ -27,6 +27,7 @@
 //! read of the project's clock board.
 
 mod blocks_and_values_of_a_node;
+mod blocks_named_in_a_saved_recording;
 mod finished_engine_work;
 mod finished_events_awaiting_their_file;
 mod finished_graphics_passes;
@@ -56,6 +57,7 @@ pub use blocks_and_values_of_a_node::{BlockUnderWay, WhoseBlockItIs};
 pub(crate) use blocks_and_values_of_a_node::{
     BlocksAndValuesOfANode, FinishedBlockOrValue, TakesTheBlocksAndValuesOfANode,
 };
+pub use blocks_named_in_a_saved_recording::WhichBlockFound;
 pub(crate) use finished_engine_work::EngineWork;
 pub(crate) use finished_graphics_passes::{
     QueueARecordedPassRanOn, ReadsTheGraphicsWorkItTimedForARecording,

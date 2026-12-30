@@ -82,6 +82,12 @@ impl NodeLossCounts {
                 given_up_groups_by_output_port: counted_here
                     .bag_counts_by_output_port
                     .given_up_group_count_snapshot_by_output_port(),
+                messages_by_inbound_link: counted_here
+                    .dropped_bag_counts_by_inbound_link
+                    .messages_by_inbound_link(),
+                numbering_by_output_port: counted_here
+                    .bag_counts_by_output_port
+                    .numbering_by_output_port(),
             },
             Self::CountedInItsHelperProcess(helper_placed) => helper_placed.loss_count_snapshot(),
         }
@@ -144,6 +150,8 @@ impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeMetrics {
             refused_bags_by_output_port,
             written_bags_by_output_port,
             given_up_groups_by_output_port,
+            messages_by_inbound_link: _,
+            numbering_by_output_port: _,
         } = self.loss_counts.loss_count_snapshot();
         components.metrics = Some(NodeMetricsOnTheWire {
             frames_dropped: dropped_bags_by_inbound_link.values().sum(),

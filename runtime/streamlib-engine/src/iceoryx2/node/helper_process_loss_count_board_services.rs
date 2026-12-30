@@ -8,7 +8,7 @@ use streamlib_ipc_types::{
     HelperProcessFunctionNodeOverrunBoardEntry, HelperProcessFunctionNodeStateBoardEntry,
     HelperProcessLossCountBoardKey, HelperProcessMessagesPageBoardEntry,
     HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry,
+    InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry, ReadersOfAnOutputPortBoardEntry,
 };
 
 use super::{
@@ -19,6 +19,7 @@ use crate::core::error::{Error, Result};
 use crate::iceoryx2::helper_process_loss_count_board::{
     HelperProcessLossCountBoard, HelperProcessLossCountBoardWriter, PageAHelperFillsInTurn,
     add_the_entries_of_blocks_and_values, inbound_link_slot_keys, output_port_keys,
+    readers_of_an_output_port_keys,
 };
 
 impl Iceoryx2Node {
@@ -45,6 +46,9 @@ impl Iceoryx2Node {
             }
             for key in output_port_keys(output_port_names.len()) {
                 creator = creator.add_with_default::<OutputPortBagCountBoardEntry>(key);
+            }
+            for key in readers_of_an_output_port_keys(output_port_names.len()) {
+                creator = creator.add_with_default::<ReadersOfAnOutputPortBoardEntry>(key);
             }
             creator = creator.add_with_default::<HelperProcessStepProgressBoardEntry>(
                 HelperProcessLossCountBoardKey::STEP_PROGRESS,

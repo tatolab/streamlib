@@ -38,9 +38,9 @@ pub use audio_capture_device_wire_types::{
 pub use control_operation_refusal_code::ControlOperationRefusalCode;
 pub use graph_answer_link_wire_types::{
     GraphInterfacePortDirectionOnTheWire, GraphInterfacePortOnTheWire,
-    GraphLinkComponentsOnTheWire, GraphLinkOnTheWire, GraphLinkPortRefOnTheWire,
-    GraphLinkStateComponentOnTheWire, GraphLinkStateOnTheWire, GraphVariableOnTheWire,
-    LinkCarriedThroughTheFunctionNodePoolOnTheWire,
+    GraphLinkComponentsOnTheWire, GraphLinkMessagesOnTheWire, GraphLinkOnTheWire,
+    GraphLinkPortRefOnTheWire, GraphLinkStateComponentOnTheWire, GraphLinkStateOnTheWire,
+    GraphVariableOnTheWire, LinkCarriedThroughTheFunctionNodePoolOnTheWire,
 };
 pub use graph_answer_node_component_wire_types::{
     FunctionNodeHostOnTheWire, FunctionNodePromotionOnTheWire, GraphNodeComponentsOnTheWire,
@@ -158,6 +158,7 @@ pub use project_wire_types::{
     SuggestedOperationCall, UpdateDependencyToolResult,
 };
 pub use recording_stretch_wire_types::{
+    BlockAtTheOtherEndOfMessages, BlockFoundInARecording, FindRecordedBlockToolResult,
     KindOfARecordedRow, ListRecordedLogLinesToolResult, MARK_OF_A_BLOCK_THAT_RAISED,
     MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED, MARK_OF_A_POINT, RanAtTheSameTime,
     ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,

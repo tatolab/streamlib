@@ -43,6 +43,7 @@ mod link_state_and_channel_depth_tests;
 mod native_link_loss_count_tests;
 mod node_metrics_noted_once_tests;
 mod out_of_process_link_tests;
+mod what_became_of_a_links_messages_tests;
 mod windowed_audio_channel_depth_tests;
 mod windowed_audio_contract_tests;
 

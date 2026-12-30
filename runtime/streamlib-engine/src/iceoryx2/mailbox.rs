@@ -73,8 +73,23 @@ impl PortMailboxQueuedFrame {
     }
 
     /// Hand this frame to a reader, noting on its link's count what was lost
-    /// ahead of it.
+    /// ahead of it, and count it read.
     fn taken_by_a_reader(self) -> PortMailboxDeliveredBag {
+        if let Some(counter) = &self.dropped_bag_counter {
+            counter.count_one_read();
+        }
+        self.taken_off_the_mailbox()
+    }
+
+    /// Count this frame as passed over by a read that took a newer one.
+    fn passed_over_for_a_newer_one(self) {
+        if let Some(counter) = &self.dropped_bag_counter {
+            counter.count_one_passed_over();
+        }
+        self.taken_off_the_mailbox();
+    }
+
+    fn taken_off_the_mailbox(self) -> PortMailboxDeliveredBag {
         if let Some(counter) = &self.dropped_bag_counter {
             counter.note_a_bag_taken_off_the_mailbox(
                 self.lost_before_reaching_the_mailbox_when_queued,
@@ -281,15 +296,17 @@ impl PortMailbox {
     /// Drain buffer and return only the newest entry.
     ///
     /// The bags passed over are the `newest` read policy working, not loss at
-    /// the port, and are not counted.
+    /// the port, and are counted as passed over.
     ///
     /// Thread-safe: can be called from any thread.
     pub fn pop_latest(&self) -> Option<PortMailboxDeliveredBag> {
-        let mut latest = None;
+        let mut latest: Option<PortMailboxQueuedFrame> = None;
         while let Some(frame) = self.pop_frame() {
-            latest = Some(frame.taken_by_a_reader());
+            if let Some(passed_over) = latest.replace(frame) {
+                passed_over.passed_over_for_a_newer_one();
+            }
         }
-        latest
+        latest.map(PortMailboxQueuedFrame::taken_by_a_reader)
     }
 
     /// Drain the buffer and return the newest entry written on tick
@@ -297,14 +314,14 @@ impl PortMailbox {
     /// entries written on a later tick stay queued, in their order, for a later
     /// read.
     ///
-    /// As with [`Self::pop_latest`], the entries passed over are not counted.
+    /// As with [`Self::pop_latest`], the entries passed over are counted as that.
     /// It takes the mailbox exclusively, so no push lands between its pops and
     /// its pushes back and reorders what stays.
     pub(crate) fn pop_latest_written_on_a_beat_tick_at_most(
         &mut self,
         newest_beat_tick: i64,
     ) -> Option<PortMailboxDeliveredBag> {
-        let mut latest = None;
+        let mut latest: Option<PortMailboxQueuedFrame> = None;
         let mut written_on_a_later_tick = Vec::new();
         while let Some(frame) = self.pop_frame() {
             if frame
@@ -313,14 +330,14 @@ impl PortMailbox {
                 .is_some_and(|beat_tick| beat_tick > newest_beat_tick)
             {
                 written_on_a_later_tick.push(frame);
-            } else {
-                latest = Some(frame.taken_by_a_reader());
+            } else if let Some(passed_over) = latest.replace(frame) {
+                passed_over.passed_over_for_a_newer_one();
             }
         }
         for frame in written_on_a_later_tick {
             self.push_frame(frame);
         }
-        latest
+        latest.map(PortMailboxQueuedFrame::taken_by_a_reader)
     }
 
     /// Whether [`Self::pop_latest_written_on_a_beat_tick_at_most`] would take a frame off it: one

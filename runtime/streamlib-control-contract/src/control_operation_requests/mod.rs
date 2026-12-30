@@ -56,11 +56,11 @@ pub use pending_change_requests::{
 };
 pub use performance_recording_requests::{
     AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
-    DeleteRecordingRequest, ExportRecordingRequest, ListRecordedLogLinesRequest,
-    ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
-    ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
-    StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
-    TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
+    DeleteRecordingRequest, ExportRecordingRequest, FindRecordedBlockRequest,
+    ListRecordedLogLinesRequest, ListRecordedRunsRequest, ListRecordingsRequest,
+    QueryRecordingRequest, ReadRecordedBlockRequest, ReadRecordingPicturesRequest,
+    ReadRecordingStretchRequest, StartRecordingRequest, StopRecordingRequest,
+    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
 };
 pub use project_action_requests::{
     OneProjectActionRequest, PROJECT_ACTION_ARGUMENT_DESCRIPTION,
