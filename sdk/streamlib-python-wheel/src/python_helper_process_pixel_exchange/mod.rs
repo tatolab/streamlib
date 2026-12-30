@@ -25,6 +25,7 @@ mod pooled_gpu_frame_claims;
 mod raw_handle_export;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod release_once_the_interpreter_is_gone_tests;
+mod scenes_of_triangle_meshes;
 mod storage_buffer;
 #[cfg(test)]
 mod storage_buffer_rewrite_order_tests;

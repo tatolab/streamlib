@@ -492,6 +492,16 @@ pub(crate) struct ComputePass {
     pub(crate) group_count: [u32; 3],
     pub(crate) push_constants: Vec<u8>,
     pub(crate) uniform_buffers: Vec<UniformBufferFill>,
+    /// Each acceleration structure the shader traces rays through.
+    pub(crate) acceleration_structures: Vec<AccelerationStructureTraced>,
+}
+
+/// The top-level acceleration structure a pass's shader traces rays through at
+/// one binding, by the name the list's submission binds it under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AccelerationStructureTraced {
+    pub(crate) binding: u32,
+    pub(crate) acceleration_structure: String,
 }
 
 /// What a pass runs. A copy's source and destination, and a mip-chain fill's

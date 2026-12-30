@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 /// Resource kind for a compute binding slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum EscalateComputeBindingKind {
+    #[serde(rename = "acceleration_structure")]
+    AccelerationStructure,
+
     #[serde(rename = "sampled_image")]
     SampledImage,
 
@@ -27,6 +30,7 @@ impl EscalateComputeBindingKind {
     /// and the next dispatch echoes.
     pub(crate) const fn wire_name(self) -> &'static str {
         match self {
+            Self::AccelerationStructure => "acceleration_structure",
             Self::SampledImage => "sampled_image",
             Self::SampledTexture => "sampled_texture",
             Self::StorageBuffer => "storage_buffer",

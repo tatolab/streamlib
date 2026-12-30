@@ -435,6 +435,14 @@ impl PythonAccelerationStructureHandle {
     fn label(&self) -> String {
         self.structure_label.clone()
     }
+
+    /// Have this scene, which `build_scene_of_triangle_meshes` returned, hold
+    /// `placed`, as that call takes it, in place of what it held: no more
+    /// meshes than it was built with. Allowed while a frame runs, and waits
+    /// for none: what ran before it traces the meshes where they were.
+    fn place(&self, python: Python<'_>, placed: &[u8]) -> PyResult<()> {
+        self.place_the_meshes(python, placed)
+    }
 }
 
 /// The surface handles a binding dict binds, each element of an array of them

@@ -643,6 +643,7 @@ fn a_compute_pass_names_its_bindings_in_its_compute_shader() {
             group_count: [8, 8, 1],
             push_constants: Vec::new(),
             uniform_buffers: Vec::new(),
+            acceleration_structures: Vec::new(),
         }),
         accesses: vec![ResourceAccess::of(
             declared.picture,
@@ -730,6 +731,7 @@ fn compute_pass(
             group_count: [8, 8, 1],
             push_constants: Vec::new(),
             uniform_buffers: Vec::new(),
+            acceleration_structures: Vec::new(),
         }),
         accesses,
     }

@@ -261,6 +261,7 @@ impl VulkanComputeKernelInner {
             Vec::with_capacity(self.bindings.len());
         let mut image_infos: Vec<vk::DescriptorImageInfo> = Vec::with_capacity(self.bindings.len());
         let mut writes: Vec<vk::WriteDescriptorSet> = Vec::with_capacity(self.bindings.len());
+        let mut acceleration_structures: Vec<vk::AccelerationStructureKHR> = Vec::new();
 
         // Build the *_info vectors first so all slot pointers are stable, then
         // build writes that reference them by index.
@@ -269,6 +270,7 @@ impl VulkanComputeKernelInner {
             ty: vk::DescriptorType,
             buffer_idx: Option<usize>,
             image_idx: Option<usize>,
+            acceleration_structure_idx: Option<usize>,
         }
         let mut slots: Vec<Slot> = Vec::with_capacity(self.bindings.len());
 
@@ -296,6 +298,7 @@ impl VulkanComputeKernelInner {
                         ty: vk::DescriptorType::STORAGE_BUFFER,
                         buffer_idx: Some(idx),
                         image_idx: None,
+                        acceleration_structure_idx: None,
                     });
                 }
                 (
@@ -319,6 +322,7 @@ impl VulkanComputeKernelInner {
                         ty: vk::DescriptorType::UNIFORM_BUFFER,
                         buffer_idx: Some(idx),
                         image_idx: None,
+                        acceleration_structure_idx: None,
                     });
                 }
                 (
@@ -338,6 +342,7 @@ impl VulkanComputeKernelInner {
                         ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
                         buffer_idx: None,
                         image_idx: Some(idx),
+                        acceleration_structure_idx: None,
                     });
                 }
                 (
@@ -356,6 +361,7 @@ impl VulkanComputeKernelInner {
                         ty: vk::DescriptorType::SAMPLED_IMAGE,
                         buffer_idx: None,
                         image_idx: Some(idx),
+                        acceleration_structure_idx: None,
                     });
                 }
                 (ComputeBindingKind::StorageImage, BindingResource::StorageImage { view }) => {
@@ -371,6 +377,21 @@ impl VulkanComputeKernelInner {
                         ty: vk::DescriptorType::STORAGE_IMAGE,
                         buffer_idx: None,
                         image_idx: Some(idx),
+                        acceleration_structure_idx: None,
+                    });
+                }
+                (
+                    ComputeBindingKind::AccelerationStructure,
+                    BindingResource::AccelerationStructure { handle },
+                ) => {
+                    let idx = acceleration_structures.len();
+                    acceleration_structures.push(*handle);
+                    slots.push(Slot {
+                        binding: spec.binding,
+                        ty: vk::DescriptorType::ACCELERATION_STRUCTURE_KHR,
+                        buffer_idx: None,
+                        image_idx: None,
+                        acceleration_structure_idx: Some(idx),
                     });
                 }
                 _ => {
@@ -381,6 +402,18 @@ impl VulkanComputeKernelInner {
                 }
             }
         }
+
+        // The structure a write names travels in a struct chained to it, which
+        // is kept in place here until the writes are made.
+        let mut acceleration_structure_writes: Vec<vk::WriteDescriptorSetAccelerationStructureKHR> =
+            acceleration_structures
+                .iter()
+                .map(|handle| {
+                    vk::WriteDescriptorSetAccelerationStructureKHR::builder()
+                        .acceleration_structures(std::slice::from_ref(handle))
+                        .build()
+                })
+                .collect();
 
         for slot in &slots {
             let mut write = vk::WriteDescriptorSet::builder()
@@ -393,7 +426,14 @@ impl VulkanComputeKernelInner {
             if let Some(i) = slot.image_idx {
                 write = write.image_info(std::slice::from_ref(&image_infos[i]));
             }
-            writes.push(write.build());
+            let mut write = write.build();
+            if let Some(i) = slot.acceleration_structure_idx {
+                // `descriptor_count` comes from the buffer or image slice, and
+                // this write has neither.
+                write.descriptor_count = 1;
+                write.next = std::ptr::from_mut(&mut acceleration_structure_writes[i]).cast();
+            }
+            writes.push(write);
         }
 
         unsafe {

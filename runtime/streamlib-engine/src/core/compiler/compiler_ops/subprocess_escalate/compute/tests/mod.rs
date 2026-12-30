@@ -45,6 +45,7 @@ mod concurrent_project_dispatch_tests;
 mod dispatch_under_test;
 #[cfg(target_os = "linux")]
 mod helpers_sharing_a_kernel_in_one_batch_tests;
+mod rays_traced_from_a_dispatch_tests;
 mod single_compute_dispatch_tests;
 mod tensor_storage_buffer_dispatch_tests;
 

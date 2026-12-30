@@ -62,11 +62,14 @@ impl BatchedComputeKernelDispatchBinding {
             SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
                 dispatch.set_storage_buffer(self.binding, buffer)
             }
+            SurfaceBoundKernelBindingResource::AccelerationStructure(top_level) => {
+                dispatch.set_acceleration_structure(self.binding, top_level)
+            }
         }
     }
 }
 
-/// The resource a surface id resolved to for one kernel binding, carried as
+/// The resource a surface or acceleration structure id resolved to for one kernel binding, carried as
 /// the kind the shader declares it.
 #[derive(Clone)]
 pub enum SurfaceBoundKernelBindingResource {
@@ -76,6 +79,8 @@ pub enum SurfaceBoundKernelBindingResource {
     SampledTexture(TextureRegistration),
     /// A tensor storage buffer, read and written as an SSBO.
     StorageBuffer(crate::core::rhi::Buffer),
+    /// A top-level acceleration structure the shader traces rays through.
+    AccelerationStructure(crate::vulkan::rhi::VulkanAccelerationStructure),
 }
 
 impl SurfaceBoundKernelBindingResource {
@@ -92,6 +97,7 @@ impl SurfaceBoundKernelBindingResource {
             Self::StorageImage(_) => SurfaceBoundKernelBindingKind::StorageImage,
             Self::SampledTexture(_) => SurfaceBoundKernelBindingKind::SampledTexture,
             Self::StorageBuffer(_) => SurfaceBoundKernelBindingKind::StorageBuffer,
+            Self::AccelerationStructure(_) => SurfaceBoundKernelBindingKind::AccelerationStructure,
         }
     }
 
@@ -102,11 +108,13 @@ impl SurfaceBoundKernelBindingResource {
                 registration.completion_timeline()
             }
             Self::StorageBuffer(buffer) => buffer.completion_timeline(),
+            Self::AccelerationStructure(_) => None,
         }
     }
 
     /// The bound texture and the image layout its descriptor requires, or
-    /// `None` for a storage buffer, which has no layout.
+    /// `None` for a storage buffer or an acceleration structure, which have no
+    /// layout.
     pub fn texture_and_required_layout(&self) -> Option<(&TextureRegistration, VulkanLayout)> {
         match self {
             Self::StorageImage(registration) => {
@@ -115,22 +123,24 @@ impl SurfaceBoundKernelBindingResource {
             Self::SampledTexture(registration) => {
                 Some((registration, Self::SAMPLED_TEXTURE_REQUIRED_LAYOUT))
             }
-            Self::StorageBuffer(_) => None,
+            Self::StorageBuffer(_) | Self::AccelerationStructure(_) => None,
         }
     }
 
-    /// The image a texture binding names; `None` for a storage buffer, or a
+    /// The image a texture binding names; `None` for any other resource, or a
     /// texture that carries no image.
     pub(crate) fn bound_image(&self) -> Option<vulkanalia::vk::Image> {
         self.texture_and_required_layout()
             .and_then(|(registration, _)| registration.texture().vulkan_inner().image())
     }
 
-    /// The bound storage buffer, or `None` for a texture.
+    /// The bound storage buffer, or `None` for any other resource.
     pub fn storage_buffer(&self) -> Option<&crate::core::rhi::Buffer> {
         match self {
             Self::StorageBuffer(buffer) => Some(buffer),
-            Self::StorageImage(_) | Self::SampledTexture(_) => None,
+            Self::StorageImage(_) | Self::SampledTexture(_) | Self::AccelerationStructure(_) => {
+                None
+            }
         }
     }
 }
@@ -140,12 +150,13 @@ impl BatchedComputeKernelDispatchBinding {
     /// the registration or buffer it names: a texture sampled at every level
     /// of every layer, or level 0 of a storage image, read and written by the
     /// compute shader, or a storage buffer, written too unless one of
-    /// `bindings_of_the_kernel` says the shader only reads it.
+    /// `bindings_of_the_kernel` says the shader only reads it. An acceleration
+    /// structure is traced through rather than accessed.
     fn declared_in(
         &self,
         bound: &mut super::pass_lowering::PassListBoundForOneSubmission,
         bindings_of_the_kernel: &[crate::core::rhi::ComputeBindingSpec],
-    ) -> super::pass_declaration::ResourceAccess {
+    ) -> DeclaredBindingOfADispatch {
         use super::pass_declaration::{
             AccessUsage, PassStages, ResourceAccess, StorageAccess, SubresourceRange,
         };
@@ -199,10 +210,23 @@ impl BatchedComputeKernelDispatchBinding {
                 },
                 SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER,
             ),
+            SurfaceBoundKernelBindingResource::AccelerationStructure(top_level) => {
+                return DeclaredBindingOfADispatch::Traced(
+                    bound.trace_through_the_acceleration_structure(self.binding, top_level.clone()),
+                );
+            }
         };
-        ResourceAccess::of(resource, usage, PassStages::COMPUTE_SHADER)
-            .of_subresources(subresources)
+        DeclaredBindingOfADispatch::Accessed(
+            ResourceAccess::of(resource, usage, PassStages::COMPUTE_SHADER)
+                .of_subresources(subresources),
+        )
     }
+}
+
+/// How a compute pass declares one binding of a dispatch.
+enum DeclaredBindingOfADispatch {
+    Accessed(super::pass_declaration::ResourceAccess),
+    Traced(super::pass_declaration::AccelerationStructureTraced),
 }
 
 /// The key a pass list's table binds `registration` under: the registration
@@ -238,11 +262,16 @@ impl super::pass_lowering::PassListBoundForOneSubmission {
                 "a batched compute kernel",
                 BoundKernel::Compute(Arc::clone(&dispatch.kernel)),
             );
-            let accesses = dispatch
-                .bindings
-                .iter()
-                .map(|binding| binding.declared_in(&mut bound, bindings_of_the_kernel))
-                .collect();
+            let mut accesses = Vec::with_capacity(dispatch.bindings.len());
+            let mut acceleration_structures = Vec::new();
+            for binding in &dispatch.bindings {
+                match binding.declared_in(&mut bound, bindings_of_the_kernel) {
+                    DeclaredBindingOfADispatch::Accessed(access) => accesses.push(access),
+                    DeclaredBindingOfADispatch::Traced(traced) => {
+                        acceleration_structures.push(traced)
+                    }
+                }
+            }
             bound.push(PassDeclaration {
                 name,
                 kind: PassKind::Compute(ComputePass {
@@ -259,6 +288,7 @@ impl super::pass_lowering::PassListBoundForOneSubmission {
                     ],
                     push_constants: dispatch.push_constants.clone(),
                     uniform_buffers: Vec::new(),
+                    acceleration_structures,
                 }),
                 accesses,
             })?;

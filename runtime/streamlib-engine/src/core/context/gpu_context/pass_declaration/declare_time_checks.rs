@@ -430,16 +430,30 @@ impl PassSlot {
 }
 
 /// Refuse two accesses of `pass` filling one slot: a kernel binding's element
-/// given two resources, or two history views of one, and any target or
-/// geometry input named twice. One resource read through one binding element
+/// given two resources, or two history views of one, or two structures to trace
+/// rays through, and any target or geometry input named twice. One resource read through one binding element
 /// by two accesses is one read.
 fn refuse_one_slot_named_twice(
     named: &PassNamed,
     pass: &PassDeclaration,
 ) -> Result<(), PassDeclarationRefused> {
-    let mut filled_by_access = HashMap::with_capacity(pass.accesses.len());
-    for (second_index, second) in pass.accesses.iter().enumerate() {
-        let Some(slot) = PassSlot::filled_by(second.usage) else {
+    let traced = match &pass.kind {
+        PassKind::Compute(compute) => compute.acceleration_structures.as_slice(),
+        _ => &[],
+    };
+    let slots = pass
+        .accesses
+        .iter()
+        .map(|access| PassSlot::filled_by(access.usage))
+        .chain(traced.iter().map(|traced| {
+            Some(PassSlot::KernelBindingElement {
+                binding: traced.binding,
+                element: 0,
+            })
+        }));
+    let mut filled_by_access = HashMap::with_capacity(pass.accesses.len() + traced.len());
+    for (second_index, slot) in slots.enumerate() {
+        let Some(slot) = slot else {
             continue;
         };
         if let Some(first_index) = filled_by_access.insert(slot, second_index) {

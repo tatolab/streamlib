@@ -51,6 +51,10 @@ PROBE_PROJECTS = {
     "AccelerationStructureHandleRefusalProbe": (
         ray_tracing_kernel_projects.acceleration_structure_handle_refusal_probe_alone
     ),
+    "RaysTracedFromADispatchProbe": (
+        ray_tracing_kernel_projects.rays_traced_from_a_dispatch_probe_alone
+    ),
+    "SceneOfMeshesMovedProbe": ray_tracing_kernel_projects.scene_of_meshes_moved_probe_alone,
 }
 
 
@@ -294,3 +298,28 @@ def test_an_index_past_the_last_vertex_is_refused(start_tatolabd_running_project
 
     refusal = observed["an_index_past_the_last_vertex"]
     assert "index 3" in refusal and "outside the 3 supplied" in refusal, refusal
+
+
+def test_a_compute_kernel_traces_rays_inline_however_a_node_runs_it(start_tatolabd_running_project):
+    """A shader's own ray query, over the handle `build_tlas` returned: the
+    rays over the square hit it and the rest miss, whether the kernel is
+    dispatched alone, in a pass list or by a retained frame program."""
+    observed = run_probe(start_tatolabd_running_project, "RaysTracedFromADispatchProbe")
+
+    the_left_half_hits = [1.0] * 32 + [0.0] * 32
+    assert observed["alone"] == the_left_half_hits
+    assert observed["in_a_pass_list"] == the_left_half_hits
+    assert observed["in_a_frame_program"] == the_left_half_hits
+    assert "top-level" in observed["a_bottom_level_structure"], observed
+
+
+def test_a_scene_of_meshes_moves_between_frames_without_being_named_again(
+    start_tatolabd_running_project,
+):
+    """The program is declared once over the scene's handle, and each frame's
+    rays hit the mesh where it was last placed."""
+    observed = run_probe(start_tatolabd_running_project, "SceneOfMeshesMovedProbe")
+
+    assert observed["hit_in_each_frame"] == [[0, 31, 32], [16, 47, 32], [32, 63, 32]]
+    assert "holds from 1 to 1" in observed["more_than_it_holds"], observed
+    assert "56" in observed["half_a_record"], observed

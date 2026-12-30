@@ -639,9 +639,12 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernel {
     pub(crate) vertex_spv_hex: String,
 }
 
-/// What a draw may bind a geometry buffer as.
+/// What a draw may bind a geometry buffer as, or a scene's build read it as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum EscalateGeometryBufferUsage {
+    #[serde(rename = "acceleration_structure_input")]
+    AccelerationStructureInput,
+
     #[serde(rename = "index")]
     Index,
 
@@ -662,8 +665,8 @@ pub(crate) struct EscalateRequestCreateGeometryBuffer {
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,
 
-    /// What a draw may bind the buffer as: a non-empty array drawn from
-    /// `vertex` and `index`.
+    /// What the buffer is used as: a non-empty array drawn from `vertex`,
+    /// `index` and `acceleration_structure_input`.
     pub(crate) usage: Vec<EscalateGeometryBufferUsage>,
 }
 

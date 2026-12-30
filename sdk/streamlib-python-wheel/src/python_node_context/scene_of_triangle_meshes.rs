@@ -1,0 +1,100 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The top-level acceleration structure a node builds over the meshes of a
+//! geometry buffer, on either access level, and places again as they move.
+
+use std::sync::Arc;
+
+use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::prelude::*;
+
+use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
+use crate::python_node_context::PythonGeometryBuffer;
+use crate::python_node_context::gpu_unreachable_from_a_helper_process_error;
+use crate::python_node_context::kernel_wire_encoding::{
+    encode_little_endian_u32_hex, encode_lowercase_hex,
+};
+use crate::python_node_context::kernels::PythonAccelerationStructureHandle;
+
+/// The bytes one placed mesh takes: its row-major 3×4 transform as twelve
+/// `float32`s, then its mesh and its mask, each a `uint32`.
+const PLACED_MESH_BYTES: usize = 56;
+
+/// `placed` as the wire carries it, refused unless it is a whole number of
+/// placed meshes, and at least one.
+fn placed_meshes_to_wire(placed: &[u8]) -> PyResult<String> {
+    if placed.is_empty() || !placed.len().is_multiple_of(PLACED_MESH_BYTES) {
+        return Err(PyValueError::new_err(format!(
+            "`placed` holds {} byte(s); it is at least one record of {PLACED_MESH_BYTES}: a \
+             row-major 3×4 transform as twelve float32s, then the mesh and its mask, each a uint32",
+            placed.len()
+        )));
+    }
+    Ok(encode_lowercase_hex(placed))
+}
+
+/// Build what `build_scene_of_triangle_meshes` does on either access level.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the Python signature, one argument each"
+)]
+pub(crate) fn build_scene_of_triangle_meshes_through_the_helper_process_exchange(
+    helper_process_exchange_client: Option<&Arc<HelperProcessGpuExchangeClient>>,
+    python: Python<'_>,
+    vertices: &PythonGeometryBuffer,
+    stride: u32,
+    meshes: &[(u32, u32)],
+    placed: &[u8],
+    position_offset: u32,
+    label: &str,
+) -> PyResult<PythonAccelerationStructureHandle> {
+    if !vertices.usage.contains(&"acceleration_structure_input") {
+        return Err(PyValueError::new_err(format!(
+            "this geometry buffer was created for {:?}; create it with \
+             \"acceleration_structure_input\" among its usages",
+            vertices.usage
+        )));
+    }
+    let placed_hex = placed_meshes_to_wire(placed)?;
+    let corners: Vec<u32> = meshes
+        .iter()
+        .flat_map(|(first_vertex, vertex_count)| [*first_vertex, *vertex_count])
+        .collect();
+    let Some(exchange_client) = helper_process_exchange_client else {
+        return Err(gpu_unreachable_from_a_helper_process_error());
+    };
+    Ok(PythonAccelerationStructureHandle {
+        acceleration_structure_id: exchange_client.build_scene_of_triangle_meshes(
+            python,
+            label,
+            &vertices.surface_id,
+            (stride, position_offset),
+            &encode_little_endian_u32_hex(&corners),
+            &placed_hex,
+        )?,
+        is_top_level: true,
+        structure_label: label.to_string(),
+        helper_process_exchange_client: Some(Arc::clone(exchange_client)),
+    })
+}
+
+impl PythonAccelerationStructureHandle {
+    pub(super) fn place_the_meshes(&self, python: Python<'_>, placed: &[u8]) -> PyResult<()> {
+        if !self.is_top_level {
+            return Err(PyTypeError::new_err(
+                "a bottom-level structure places nothing; `place` moves the meshes of a scene \
+                 `build_scene_of_triangle_meshes` returned",
+            ));
+        }
+        let placed_hex = placed_meshes_to_wire(placed)?;
+        let Some(exchange_client) = &self.helper_process_exchange_client else {
+            return Err(gpu_unreachable_from_a_helper_process_error());
+        };
+        exchange_client.place_the_meshes_of_a_scene(
+            python,
+            &self.acceleration_structure_id,
+            &placed_hex,
+        )
+    }
+}

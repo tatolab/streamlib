@@ -26,6 +26,9 @@ pub(super) struct TickToAnswerAtItsCollection {
     /// The one-off surfaces its helper named, which it may read or write
     /// through another request as soon as the tick is answered.
     one_offs_named: Vec<String>,
+    /// Whether it traces rays through a scene its helper may place anew as
+    /// soon as the tick is answered.
+    traces_rays: bool,
 }
 
 impl TickToAnswerAtItsCollection {
@@ -46,6 +49,7 @@ impl TickToAnswerAtItsCollection {
             return None;
         }
         Some(Self {
+            traces_rays: passes.iter().any(|named| named.pass.traces_rays()),
             one_offs_named: resources
                 .iter()
                 .filter_map(|resource| match resource {
@@ -70,8 +74,9 @@ impl TickToAnswerAtItsCollection {
     /// engine, or one no value is reserved on, or a one-off with no reserved
     /// value that another process may import. A rewrite begun after this look
     /// waits for the value reserved on the buffer. A one-off no other process
-    /// may import is touched by requests of its helper alone, which
-    /// `registry` holds back until the tick is submitted.
+    /// may import, or a scene rays are traced through, is touched by requests
+    /// of its helper alone, which `registry` holds back until the tick is
+    /// submitted.
     pub(super) fn answered_once_reserved<'registry>(
         &self,
         registry: &'registry EscalateHandleRegistry,
@@ -132,7 +137,7 @@ impl TickToAnswerAtItsCollection {
                 &layouts_left,
                 value_reserved_for,
             ),
-            one_offs_held: touches_one_with_no_value.then(|| {
+            one_offs_held: (touches_one_with_no_value || self.traces_rays).then(|| {
                 registry
                     .frame_programs_of_the_helper()
                     .hold_the_one_offs_until_the_tick_is_submitted()
