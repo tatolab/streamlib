@@ -1,7 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The records a stress project's nodes write to the project's log, as the benchmark reads them:
+//! What the benchmark reads of a run: each frame and each inference, from the window's recording or
+//! from the records a stress project's nodes write to the project's log. Of those it reads there
 //! each frame Scene Render draws, each frame's inference a model runs and the form a model runs in,
 //! and those the engine writes of each frame program tick and each queue submission.
 
@@ -49,8 +50,8 @@ impl Span {
     }
 }
 
-/// The measured window: the records the runtime took from its start up to its end, by their
-/// `host_ts`.
+/// The measured window: the records taken from its start up to its end, on the clock they are
+/// stamped with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MeasuredWindow(Range<u64>);
 
@@ -78,7 +79,7 @@ impl MeasuredWindow {
         (self.0.end - self.0.start) as f64 / 1e6
     }
 
-    /// The records of `records` the runtime took in the window.
+    /// The records of `records` taken in the window.
     pub fn select<'a, Record: LogRecord>(&self, records: &'a [Record]) -> Vec<&'a Record> {
         records
             .iter()
@@ -238,11 +239,13 @@ pub const SCENE_RENDER_FRAME_RECORD_MESSAGE: &str = "Scene Render drew a frame";
 /// The message of the record a model node writes of each frame's inference.
 pub const INFERENCE_RECORD_MESSAGE: &str = "A model ran on a frame";
 
-/// One frame Scene Render recorded to the project's log.
+/// One frame Scene Render drew.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrameRecord {
-    /// The Scene Render node's run, which tells two Scene Render nodes of a project apart.
+    /// The Scene Render node, which tells two of a project apart: by its path of names in a
+    /// recording, by its run in a log.
     pub node_run_id: String,
+    /// When the frame ended in a recording, or when its record was taken in a log.
     pub host_ns: u64,
     /// How long after the frame before it this one began; absent from a node's first frame.
     pub frame_period_ms: Option<f64>,
@@ -327,11 +330,11 @@ impl LogRecord for FrameRecord {
     }
 }
 
-/// One frame's inference a model node recorded to the project's log.
+/// One frame's inference of a model node.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InferenceRecord {
     pub model: String,
-    /// The model node's run, which tells two nodes of one model apart.
+    /// The model node, named as a frame's Scene Render is.
     pub node_run_id: String,
     pub host_ns: u64,
     /// When the inference began and ended.
