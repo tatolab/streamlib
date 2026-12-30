@@ -177,6 +177,30 @@ pub struct ReadRecordedBlockToolResult {
     /// runs, every node's passes on the graphics card and the shaders compiled. A wait is not
     /// running, so none is here. Empty for a point.
     pub running_at_the_same_time: Vec<RanAtTheSameTime>,
+    /// What sent the messages it read, by when each began: runs of nodes, or points at which a node
+    /// sent one outside its runs. A message sent before the recording began has none. Only a run,
+    /// or a point on a row of messages, has any.
+    pub read_messages_of: Vec<BlockAtTheOtherEndOfMessages>,
+    /// What read the messages it sent, so.
+    pub sent_messages_to: Vec<BlockAtTheOtherEndOfMessages>,
+}
+
+/// A block at the other end of messages another block sent or read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct BlockAtTheOtherEndOfMessages {
+    /// The index of its row in `read_recording_stretch`'s `rows`.
+    pub row: u32,
+    /// How many blocks of its row it is inside of.
+    pub depth: u32,
+    /// Its name.
+    pub name: String,
+    /// When it began, after the recording did.
+    pub began_after_ns: u64,
+    /// How long it took; 0 for a point.
+    pub lasted_ns: u64,
+    /// How many of the messages it is at the other end of.
+    pub message_count: u32,
 }
 
 /// The blocks of one row of a recording that ran while another block did.
@@ -263,4 +287,38 @@ pub struct ListRecordedLogLinesToolResult {
     pub log_lines: Vec<RecordedLogLine>,
     /// Whether there are more than were asked for.
     pub more: bool,
+}
+
+/// One block of a recording that was searched for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct BlockFoundInARecording {
+    /// Which of those found it is by when it began, the first being 1.
+    pub number: u32,
+    /// The index of its row in `read_recording_stretch`'s `rows`.
+    pub row: u32,
+    /// What the events on its row are.
+    pub kind: KindOfARecordedRow,
+    /// How many blocks of its row it is inside of.
+    pub depth: u32,
+    /// Its name.
+    pub name: String,
+    /// The path of names of the node it is of; absent for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// When it began, after the recording did.
+    pub began_after_ns: u64,
+    /// How long it took; 0 for a point.
+    pub lasted_ns: u64,
+}
+
+/// The `find_recorded_block` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct FindRecordedBlockToolResult {
+    /// How many blocks have the words in their name.
+    pub block_count: u32,
+    /// The one asked for; absent when there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<BlockFoundInARecording>,
 }

@@ -7,11 +7,15 @@ use std::cmp::Reverse;
 use std::ops::RangeInclusive;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    KindOfARecordedRow, RanAtTheSameTime, WhatARecordedTickCountsOnTheWire,
+    BlockAtTheOtherEndOfMessages, KindOfARecordedRow, RanAtTheSameTime,
+    WhatARecordedTickCountsOnTheWire,
 };
 
 use super::SavedPerformanceRecordings;
 use super::pictures_of_a_saved_recording::{TickOfAnEpoch, when_a_tick_began};
+use super::recording_read_into_memory::messages_between_blocks::{
+    BlockByItsPlace, EndOfAMessageABlockIsAt,
+};
 use super::recording_read_into_memory::{
     BlockInMemory, RecordingInMemory, RowInMemory, WHAT_TICKS_COUNT,
 };
@@ -56,6 +60,10 @@ pub struct BlockOfARecording {
     pub of_its_name: Vec<u8>,
     /// What ran while it did.
     pub running_at_the_same_time: Vec<RanAtTheSameTime>,
+    /// What sent the messages it read.
+    pub read_messages_of: Vec<BlockAtTheOtherEndOfMessages>,
+    /// What read the messages it sent.
+    pub sent_messages_to: Vec<BlockAtTheOtherEndOfMessages>,
 }
 
 impl SavedPerformanceRecordings {
@@ -91,11 +99,11 @@ fn block_in(
         .map_or(&[][..], Vec::as_slice);
     let first =
         of_its_depth.partition_point(|block| block.began_after_ns < *began_after_ns.start());
-    let block = of_its_depth[first..]
-        .iter()
-        .take_while(|block| block.began_after_ns <= *began_after_ns.end())
+    let (index, block) = (first..)
+        .zip(&of_its_depth[first..])
+        .take_while(|(_, block)| block.began_after_ns <= *began_after_ns.end())
         // The first of those that lasted the longest.
-        .min_by_key(|block| Reverse(block.lasted_ns))
+        .min_by_key(|(_, block)| Reverse(block.lasted_ns))
         .ok_or_else(|| {
             Error::Configuration(format!(
                 "no block of row {row} inside of {depth} others began from {} to {} ns after the \
@@ -111,6 +119,7 @@ fn block_in(
              `read_recording_stretch` for a stretch of them"
         )));
     }
+    let its_place = recording.place_of(row, depth as usize, index);
     Ok(BlockOfARecording {
         name: recording.names[block.name as usize].clone(),
         began_after_ns: block.began_after_ns,
@@ -133,7 +142,44 @@ fn block_in(
         of_its_name_count: of_its_name.len() as u32,
         of_its_name: bytes_of_the_blocks_of_a_name(&of_its_name),
         running_at_the_same_time: what_ran_during(block, row, recording),
+        read_messages_of: at_the_other_end_of_its_messages(
+            its_place,
+            EndOfAMessageABlockIsAt::Read,
+            recording,
+        ),
+        sent_messages_to: at_the_other_end_of_its_messages(
+            its_place,
+            EndOfAMessageABlockIsAt::Sent,
+            recording,
+        ),
     })
+}
+
+/// The blocks at the other end of the messages the one at `place` is at the end `at` of, by when
+/// they began.
+fn at_the_other_end_of_its_messages(
+    place: BlockByItsPlace,
+    at: EndOfAMessageABlockIsAt,
+    recording: &RecordingInMemory,
+) -> Vec<BlockAtTheOtherEndOfMessages> {
+    let mut others: Vec<_> = recording
+        .messages
+        .at_the_other_end(place, at)
+        .chunk_by(|one, next| one == next)
+        .filter_map(|of_one_block| {
+            let (block, depth) = recording.block_at(of_one_block[0])?;
+            Some(BlockAtTheOtherEndOfMessages {
+                row: of_one_block[0].row,
+                depth,
+                name: recording.names[block.name as usize].clone(),
+                began_after_ns: block.began_after_ns,
+                lasted_ns: block.lasted_ns,
+                message_count: of_one_block.len() as u32,
+            })
+        })
+        .collect();
+    others.sort_by_key(|other| (other.began_after_ns, other.row));
+    others
 }
 
 /// A block, and how many blocks of its row it is inside of.

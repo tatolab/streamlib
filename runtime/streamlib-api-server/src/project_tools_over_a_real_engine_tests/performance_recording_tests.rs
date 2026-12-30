@@ -148,6 +148,14 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
         .await,
         json!({ "log_lines": [], "more": false })
     );
+    assert_eq!(
+        call(
+            "find_recorded_block",
+            json!({ "recording_id": recording, "words": "render" })
+        )
+        .await,
+        json!({ "block_count": 0 })
+    );
     let no_block = served
         .control_call(
             "read_recorded_block",

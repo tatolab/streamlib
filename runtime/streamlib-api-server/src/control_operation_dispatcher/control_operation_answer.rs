@@ -15,21 +15,22 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     DeleteProjectToolResult, DeleteRecordingToolResult, DependencyTransactionToolResult,
     DescribeAssetToolResult, DescribeNodeTypesToolResult, DescribeProjectActionToolResult,
     DescribeRuntimeToolResult, DuplicateProjectToolResult, ExportRecordingToolResult,
-    GraphTransactionToolResult, ImportProjectToolResult, LinkCandidatesCheckResult,
-    LinkCheckResult, ListAssetsToolResult, ListAudioCaptureDevicesToolResult,
-    ListColorSpacesToolResult, ListCompsToolResult, ListDependenciesToolResult,
-    ListNodeTypesToolResult, ListOpenProjectsToolResult, ListPendingChangesToolResult,
-    ListPinTypesToolResult, ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult,
-    ListProjectViewsToolResult, ListRecordedLogLinesToolResult, ListRecordedRunsToolResult,
-    ListRecordingsToolResult, ListSamplesToolResult, ListVideoCaptureDevicesToolResult,
-    LogsToolResult, OpenViewerToolResult, ProjectActionQueuedToolResult, ProjectCodeCheckResult,
-    ProjectFileTransactionToolResult, ProjectSettingsTransactionToolResult,
-    ProjectTransactionOnTheWire, ProjectTransactionsResourceContents, QueryRecordingToolResult,
-    ReadAssetPreviewToolResult, ReadProjectFileToolResult, ReadRecordedBlockToolResult,
-    ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult, RemoveProjectToolResult,
-    ReportPresentationToolResult, SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult,
-    SetProjectTimeHeldToolResult, StartRecordingToolResult, StopRecordingToolResult,
-    TotalRecordedBlocksToolResult, TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
+    FindRecordedBlockToolResult, GraphTransactionToolResult, ImportProjectToolResult,
+    LinkCandidatesCheckResult, LinkCheckResult, ListAssetsToolResult,
+    ListAudioCaptureDevicesToolResult, ListColorSpacesToolResult, ListCompsToolResult,
+    ListDependenciesToolResult, ListNodeTypesToolResult, ListOpenProjectsToolResult,
+    ListPendingChangesToolResult, ListPinTypesToolResult, ListProjectFilesToolResult,
+    ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
+    ListRecordedLogLinesToolResult, ListRecordedRunsToolResult, ListRecordingsToolResult,
+    ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
+    ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
+    ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
+    ProjectTransactionsResourceContents, QueryRecordingToolResult, ReadAssetPreviewToolResult,
+    ReadProjectFileToolResult, ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult,
+    ReadRecordingStretchToolResult, RemoveProjectToolResult, ReportPresentationToolResult,
+    SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
+    StartRecordingToolResult, StopRecordingToolResult, TotalRecordedBlocksToolResult,
+    TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
 };
 
 /// What a registered operation answers when it is not refused; it serializes as the result it
@@ -75,6 +76,8 @@ pub(crate) enum ControlOperationAnswer {
     TotalRecordedRunsByNode(TotalRecordedRunsByNodeToolResult),
     /// `total_recorded_blocks`'s.
     TotalRecordedBlocks(TotalRecordedBlocksToolResult),
+    /// `find_recorded_block`'s.
+    FindRecordedBlock(FindRecordedBlockToolResult),
     /// `list_recorded_log_lines`'s.
     ListRecordedLogLines(ListRecordedLogLinesToolResult),
     /// `query_recording`'s.
