@@ -577,11 +577,11 @@ export interface AddRecordingMarkerRequest {
    */
   recording_id: string;
   /**
-   * What the marker is called, not blank.
+   * What the marker is called, not blank; the file holds its first 4,096 bytes.
    */
   name: string;
   /**
-   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
+   * Who the marker is by, as the file holds it. Omit it to be the agent the MCP client named in its `clientInfo`.
    */
   author?: ProjectTransactionAuthorArgument | null;
 }
@@ -8519,7 +8519,7 @@ export interface ControlOperations {
   /**
    * List every performance recording and the limits they are held to.
    *
-   * List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `so_far`, only while it is under way, says `recorded_for_ms` and `events` `recorded` and `lost` as of its latest write, ten a second. `ended`, once it ended, says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.
+   * List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `so_far`, only while it is under way, says `recorded_for_ms` and `events` `recorded` and `lost` as of its latest write, each 0 before the first. `ended`, once it ended, says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.
    *
    * Since contract version 7, experimental.
    */
@@ -8530,7 +8530,7 @@ export interface ControlOperations {
   /**
    * Rename a recording, or keep it from being deleted to make room.
    *
-   * Give the recording `recording_id` the name `name`, keep it with `is_kept` `true` so it is never deleted to make room for another, or let it go with `false`. Answers the `recording` as it stands now. One under way may be changed. Refused when neither `name` nor `is_kept` is given, for a blank name or one holding a control character, and for an id `list_recordings` does not list.
+   * Give the recording `recording_id` the name `name`, keep it with `is_kept` `true` so it is never deleted to make room for another, or let it go with `false`. Answers the `recording` as `list_recordings` lists it from now on. One under way may be changed. Refused when neither `name` nor `is_kept` is given, for a blank name or one holding a control character, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */

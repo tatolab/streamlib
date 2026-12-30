@@ -100,6 +100,12 @@ fn a_recording_under_way_is_listed_with_what_it_holds_so_far() {
     let started = recordings
         .start_a_recording_of_the_project(the_show("show"), None, |_| None)
         .unwrap();
+    let recorder = recordings.recorder_of_the_project("show");
+    recorder.row_of_the_node(&"render-1".into(), None, "render");
+    let its_run = recorder
+        .recorded_run_graphics_work_is_for("render-1", None)
+        .expect("the project is recorded");
+    drop(its_run.about_to_submit().unwrap().submitted(true));
     recordings
         .add_a_marker_to(&started.recording_id, "Turned the bloom up", &an_agent())
         .unwrap();
@@ -120,12 +126,13 @@ fn a_recording_under_way_is_listed_with_what_it_holds_so_far() {
         so_far.events,
         EventsOfASavedRecording {
             recorded: 1,
-            lost: 0
+            lost: 1
         }
     );
     let stopped = recordings
         .stop_the_recording(&started.recording_id)
         .unwrap();
+    assert!(so_far.recorded_for_ms > 0);
     assert!(so_far.recorded_for_ms <= stopped.recorded_for_ms);
 }
 
@@ -368,7 +375,7 @@ fn a_recording_ends_saved_as_the_disk_is_nearly_full_and_none_starts_then() {
         .start_a_recording_of_the_project(the_show("show"), None, |_| None)
         .unwrap_err()
         .to_string();
-    assert!(refusal.contains("bytes free"), "{refusal}");
+    assert!(refusal.contains("MB free"), "{refusal}");
     assert_eq!(the_recordings_listed(&recordings).len(), 1);
 }
 

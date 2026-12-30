@@ -327,10 +327,10 @@ impl SavedPerformanceRecordings {
         self.make_the_directory()?;
         if self.the_disk_is_nearly_full() {
             return Err(Error::Runtime(format!(
-                "nothing is recorded: the disk holding {} has less than {} bytes free, which \
-                 recordings leave free; delete some recordings or change the limit",
+                "nothing is recorded: the disk holding {} has less than the {} MB free that \
+                 recordings leave free; make room on it or change the limit",
                 self.directory.display(),
-                self.limits().least_free_bytes
+                self.limits().least_free_bytes.div_ceil(1_000_000)
             )));
         }
         let path = self.path_of(recording_id);
@@ -523,7 +523,7 @@ impl SavedPerformanceRecordings {
             began_at_unix_ms: facts.began_at_unix_ms,
             path,
             bytes: file.len(),
-            so_far: so_far.filter(|_| ended.is_none()),
+            so_far,
             ended,
         })
     }

@@ -80,12 +80,27 @@ fn the_recording(name: &str, is_kept: bool) -> Value {
     })
 }
 
+/// A second recording of the same project, as `list_recordings` lists it while it is under way.
+fn the_recording_under_way() -> Value {
+    let mut recording = the_recording("main again", false);
+    recording["recording_id"] = json!("main-r7d2k9x4c1v8b5n3m6q0w2e5");
+    recording["path"] = json!(RECORDING_FILE.replace(RECORDING, "main-r7d2k9x4c1v8b5n3m6q0w2e5"));
+    recording["so_far"] = json!({
+        "recorded_for_ms": 2_310,
+        "events": { "recorded": 278, "lost": 0 },
+    });
+    if let Some(fields) = recording.as_object_mut() {
+        fields.remove("ended");
+    }
+    recording
+}
+
 pub(in crate::control_operations) const LIST_RECORDINGS: ControlOperationExample =
     ControlOperationExample {
         params: || json!({}),
         answer: Some(|| {
             json!({
-                "recordings": [the_recording("main", false)],
+                "recordings": [the_recording_under_way(), the_recording("main", false)],
                 "limits": {
                     "most_bytes_in_all": 10_000_000_000_u64,
                     "longest_seconds": 300,

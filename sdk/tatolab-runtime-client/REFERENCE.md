@@ -2053,7 +2053,7 @@ Example answer:
 
 List every performance recording and the limits they are held to.
 
-List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `so_far`, only while it is under way, says `recorded_for_ms` and `events` `recorded` and `lost` as of its latest write, ten a second. `ended`, once it ended, says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.
+List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `so_far`, only while it is under way, says `recorded_for_ms` and `events` `recorded` and `lost` as of its latest write, each 0 before the first. `ended`, once it ended, says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.
 
 - Since contract version 7, experimental.
 - Params: `ListRecordingsRequest`
@@ -2071,6 +2071,33 @@ Example answer:
 ```json
 {
   "recordings": [
+    {
+      "recording_id": "main-r7d2k9x4c1v8b5n3m6q0w2e5",
+      "name": "main again",
+      "is_kept": false,
+      "project_id": "night-show-project-3fa2b1",
+      "project_name": "night-show",
+      "comp_name": "main",
+      "beat": {
+        "frames": 60,
+        "per_seconds": 1
+      },
+      "runtime_version": "0.68.82",
+      "graphics_device": {
+        "name": "NVIDIA GeForce RTX 3090",
+        "driver": "NVIDIA 595.112.07"
+      },
+      "began_at_unix_ms": 1798600000000,
+      "path": "/home/ada/.local/state/tatolab/recordings/main-r7d2k9x4c1v8b5n3m6q0w2e5.pftrace",
+      "bytes": 48213,
+      "so_far": {
+        "recorded_for_ms": 2310,
+        "events": {
+          "recorded": 278,
+          "lost": 0
+        }
+      }
+    },
     {
       "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j",
       "name": "main",
@@ -2112,7 +2139,7 @@ Example answer:
 
 Rename a recording, or keep it from being deleted to make room.
 
-Give the recording `recording_id` the name `name`, keep it with `is_kept` `true` so it is never deleted to make room for another, or let it go with `false`. Answers the `recording` as it stands now. One under way may be changed. Refused when neither `name` nor `is_kept` is given, for a blank name or one holding a control character, and for an id `list_recordings` does not list.
+Give the recording `recording_id` the name `name`, keep it with `is_kept` `true` so it is never deleted to make room for another, or let it go with `false`. Answers the `recording` as `list_recordings` lists it from now on. One under way may be changed. Refused when neither `name` nor `is_kept` is given, for a blank name or one holding a control character, and for an id `list_recordings` does not list.
 
 - Since contract version 7, experimental.
 - Params: `ChangeRecordingRequest`

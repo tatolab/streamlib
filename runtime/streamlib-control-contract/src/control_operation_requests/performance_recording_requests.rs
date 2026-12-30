@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::{AUTHOR_ARGUMENT_DESCRIPTION, ProjectTransactionAuthorArgument};
+use super::ProjectTransactionAuthorArgument;
 
 /// `start_recording`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -46,11 +46,15 @@ pub struct AddRecordingMarkerRequest {
     )]
     pub recording_id: String,
     /// What the marker is called.
-    #[schemars(description = "What the marker is called, not blank.")]
+    #[schemars(
+        description = "What the marker is called, not blank; the file holds its first 4,096 bytes."
+    )]
     pub name: String,
     /// Who the marker is by.
     #[serde(default)]
-    #[schemars(description = AUTHOR_ARGUMENT_DESCRIPTION)]
+    #[schemars(
+        description = "Who the marker is by, as the file holds it. Omit it to be the agent the MCP client named in its `clientInfo`."
+    )]
     pub author: Option<ProjectTransactionAuthorArgument>,
 }
 
