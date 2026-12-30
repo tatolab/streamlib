@@ -69,6 +69,30 @@ fn what_was_sent_before_the_reader_connected_is_taken_off() {
     );
 }
 
+/// Fail-without-fix: what a crashed reader held unread is shown waiting until it is restarted.
+#[test]
+fn what_a_reader_that_ended_had_not_read_waits_no_more_and_its_counts_stay() {
+    let counted = MessagesOfOneLinkAtItsReader {
+        publisher: SOURCE,
+        last_number_received: 104,
+        first_numbers_received: 100,
+        arrived: 5,
+        read: 2,
+        passed_over: 1,
+        ..a_reader_that_received_nothing()
+    };
+    let its_reader_ended =
+        MessagesOfALinkAtItsReaders::of_its_only_reader(counted, 0).with_its_reader_ended();
+    let source = numbered_up_to(108, 100);
+    let messages = messages_of_a_link(&its_reader_ended, Some(&source), 0);
+    assert_eq!(counts(&messages), [3, 2, 1, 0, 0]);
+    let mut restarted =
+        MessagesOfALinkAtItsReaders::of_its_only_reader(MessagesOfOneLinkAtItsReader::default(), 0);
+    restarted.add_earlier_readers(&its_reader_ended);
+    let messages = messages_of_a_link(&restarted, Some(&source), 0);
+    assert_eq!(counts(&messages), [3, 2, 1, 0, 0]);
+}
+
 /// Mental-revert: without the number of the first message sent to the reader, 1,200 messages a
 /// node missed while it loaded its model vanish from the link when it first reads.
 #[test]

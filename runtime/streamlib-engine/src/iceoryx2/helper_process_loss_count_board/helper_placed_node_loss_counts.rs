@@ -350,12 +350,19 @@ impl HelperPlacedNodeLossCounts {
             snapshot
                 .dropped_bags_by_inbound_link
                 .insert(assignment.link_id.clone(), this_wirings_counts.dropped_bags);
+            let messages = MessagesOfALinkAtItsReaders::of_its_only_reader(
+                this_wirings_counts.messages,
+                this_wirings_counts.dropped_bags,
+            );
+            let its_helper_ended =
+                board.is_some_and(|board| board.its_helper_ended_at_ns().is_some());
             snapshot.messages_by_inbound_link.insert(
                 assignment.link_id.clone(),
-                MessagesOfALinkAtItsReaders::of_its_only_reader(
-                    this_wirings_counts.messages,
-                    this_wirings_counts.dropped_bags,
-                ),
+                if its_helper_ended {
+                    messages.with_its_reader_ended()
+                } else {
+                    messages
+                },
             );
             snapshot.taken_bags_by_inbound_link.insert(
                 assignment.link_id.clone(),
