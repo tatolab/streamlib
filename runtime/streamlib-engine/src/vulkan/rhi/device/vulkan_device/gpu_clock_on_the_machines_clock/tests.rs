@@ -47,3 +47,14 @@ fn a_moment_further_from_the_reading_may_be_further_off() {
     assert_eq!(read.off_by_at_most_ns_at(900_000_000), 100 + 101 * 500);
     assert_eq!(read.off_by_at_most_ns_at(1_100_000_000), 100 + 101 * 500);
 }
+
+#[test]
+fn a_timestamp_older_than_half_a_wrap_of_its_bits_is_not_placed() {
+    assert!(WRAPPING_TICKS.place_a_timestamp_written_within(Duration::from_secs(2)));
+    assert!(!WRAPPING_TICKS.place_a_timestamp_written_within(Duration::from_millis(2_100)));
+    let whole = TicksOfAQueuesTimestamps {
+        nanoseconds_per_tick: 1.0,
+        valid_bits_mask: u64::MAX,
+    };
+    assert!(whole.place_a_timestamp_written_within(Duration::from_secs(86_400)));
+}

@@ -123,6 +123,13 @@ impl TicksOfAQueuesTimestamps {
             -((backwards as f64 * self.nanoseconds_per_tick) as i64)
         }
     }
+
+    /// Whether a timestamp written at most `ago` is nearer to now one way around than the other,
+    /// so that there is no doubt which it is.
+    fn place_a_timestamp_written_within(self, ago: Duration) -> bool {
+        let half_way_around_ns = (self.valid_bits_mask / 2) as f64 * self.nanoseconds_per_tick;
+        ((ago + LONGEST_A_READING_IS_USED_FOR).as_nanos() as f64) < half_way_around_ns
+    }
 }
 
 impl BothClocksRead {
@@ -140,14 +147,24 @@ impl BothClocksRead {
 }
 
 impl HostVulkanDevice {
+    /// Whether the device reads its GPU's clock.
+    pub(crate) fn reads_its_gpus_clock(&self) -> bool {
+        self.extension_reading_the_gpu_clock.is_some()
+    }
+
     /// When the GPU wrote each of `timestamps`, `ticks` of one of the device's queues, on the
-    /// machine's monotonic clock. `None` on a device that does not read its GPU's clock.
+    /// machine's monotonic clock, all of them `written_within` that long. `None` on a device that
+    /// does not read its GPU's clock, and where the ticks may have wrapped past telling since.
     pub(crate) fn gpu_timestamps_on_the_machines_clock(
         &self,
         timestamps: &[u64],
         ticks: TicksOfAQueuesTimestamps,
+        written_within: Duration,
     ) -> Option<GpuMomentsOnTheMachinesClock> {
         let extension = self.extension_reading_the_gpu_clock?;
+        if !ticks.place_a_timestamp_written_within(written_within) {
+            return None;
+        }
         let mut latest = self.latest_reading_of_both_clocks.0.lock();
         let now_ns = MediaClock::now().as_nanos() as u64;
         let read = match *latest {

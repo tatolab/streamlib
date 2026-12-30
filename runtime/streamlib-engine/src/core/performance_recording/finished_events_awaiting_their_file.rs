@@ -37,14 +37,22 @@ impl FinishedEventOfARecording {
     }
 }
 
+/// The submissions to the graphics card made for the runs of a recording.
+#[derive(Debug, Default)]
+struct SubmissionsToTheCard {
+    /// How many are being made, or are with the card, or were not read since.
+    not_read: u64,
+    /// Whether the recording ended without those, each counted lost.
+    the_rest_are_counted_lost: bool,
+}
+
 /// What finished in a recording under way that its thread has not written yet.
 #[derive(Debug)]
 pub(super) struct FinishedEventsAwaitingTheirFile {
     /// When the recording began, on the machine's monotonic clock.
     recording_began_at_ns: u64,
     finished: ArrayQueue<FinishedEventOfARecording>,
-    /// How many submissions made for its runs the graphics card has, or were not read since.
-    submissions_on_the_card: Mutex<u64>,
+    submissions_to_the_card: Mutex<SubmissionsToTheCard>,
     no_submission_is_on_the_card: Condvar,
     lost: AtomicU64,
     /// Whether the recording ended, and waits for the last graphics passes alone.
@@ -64,7 +72,7 @@ impl FinishedEventsAwaitingTheirFile {
         Self {
             recording_began_at_ns,
             finished: ArrayQueue::new(most_held),
-            submissions_on_the_card: Mutex::new(0),
+            submissions_to_the_card: Mutex::default(),
             no_submission_is_on_the_card: Condvar::new(),
             lost: AtomicU64::new(0),
             holds_graphics_passes_alone: AtomicBool::new(false),
@@ -90,14 +98,26 @@ impl FinishedEventsAwaitingTheirFile {
         self.lost.fetch_add(bars, Ordering::Relaxed);
     }
 
-    pub(super) fn await_a_submission_on_the_card(&self) {
-        *self.submissions_on_the_card.lock() += 1;
+    /// Have the recording wait, as it ends, for a submission about to be made. `false` once it
+    /// ended: the submission is none of it.
+    pub(super) fn await_a_submission_to_the_card(&self) -> bool {
+        let mut submissions = self.submissions_to_the_card.lock();
+        if submissions.the_rest_are_counted_lost {
+            return false;
+        }
+        submissions.not_read += 1;
+        true
     }
 
-    pub(super) fn await_no_longer_a_submission_on_the_card(&self) {
-        let mut submissions_on_the_card = self.submissions_on_the_card.lock();
-        *submissions_on_the_card -= 1;
-        if *submissions_on_the_card == 0 {
+    /// Wait for one of the submissions no longer, and count it lost where `it_was_lost` and it was
+    /// not already.
+    pub(super) fn await_no_longer_a_submission_to_the_card(&self, it_was_lost: bool) {
+        let mut submissions = self.submissions_to_the_card.lock();
+        submissions.not_read -= 1;
+        if it_was_lost && !submissions.the_rest_are_counted_lost {
+            self.count_lost(1);
+        }
+        if submissions.not_read == 0 {
             self.no_submission_is_on_the_card.notify_all();
         }
     }
@@ -107,13 +127,14 @@ impl FinishedEventsAwaitingTheirFile {
     pub(super) fn end_once_the_submissions_on_the_card_are_read(&self, at_most: Duration) {
         self.holds_graphics_passes_alone
             .store(true, Ordering::Relaxed);
-        let mut submissions_on_the_card = self.submissions_on_the_card.lock();
+        let mut submissions = self.submissions_to_the_card.lock();
         self.no_submission_is_on_the_card.wait_while_for(
-            &mut submissions_on_the_card,
-            |on_the_card| *on_the_card > 0,
+            &mut submissions,
+            |submissions| submissions.not_read > 0,
             at_most,
         );
-        self.count_lost(*submissions_on_the_card);
+        submissions.the_rest_are_counted_lost = true;
+        self.count_lost(submissions.not_read);
     }
 
     pub(super) fn take_the_oldest(&self) -> Option<FinishedEventOfARecording> {

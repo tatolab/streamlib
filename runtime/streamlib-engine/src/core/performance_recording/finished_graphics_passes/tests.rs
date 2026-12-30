@@ -64,7 +64,12 @@ fn a_recording_of_a_node_submitting(
         .recorded_run_graphics_work_is_for("render-1", Some(7))
         .expect("the project is recorded");
     for ran in submissions(now_ns) {
-        its_run.clone().submitted().record_its_passes(&ran);
+        its_run
+            .clone()
+            .about_to_submit()
+            .expect("the recording is under way")
+            .submitted(true)
+            .record_its_passes(&ran);
     }
     recordings
         .stop_the_recording(&started.recording_id)
@@ -148,11 +153,18 @@ fn a_pass_begins_no_earlier_than_the_one_before_it_on_the_track_finished() {
             })
             .to_vec()
     });
-    let lasted: Vec<_> = on_the_track(&slices_of_the_file_at(&saved.path), "graphics card")
+    let slices = slices_of_the_file_at(&saved.path);
+    let passes: Vec<_> = on_the_track(&slices, "graphics card")
         .iter()
-        .map(|pass| pass.lasts_ns)
+        .map(|pass| (pass.lasts_ns, pass.fact("moved_by_at_most_ns")))
         .collect();
-    assert_eq!(lasted, [4 * A_MILLISECOND_NS, 2 * A_MILLISECOND_NS]);
+    assert_eq!(
+        passes,
+        [
+            (4 * A_MILLISECOND_NS, None),
+            (2 * A_MILLISECOND_NS, Some("2000000"))
+        ]
+    );
 }
 
 #[test]
@@ -201,8 +213,12 @@ fn a_recording_that_ends_waits_for_the_last_passes_and_counts_lost_those_that_ne
     let its_run = recorder
         .recorded_run_graphics_work_is_for("render-1", None)
         .expect("the project is recorded");
-    let read_late = its_run.clone().submitted();
-    let never_read = its_run.submitted();
+    let submission = || its_run.clone().about_to_submit().unwrap();
+    let read_late = submission().submitted(true);
+    let read_after_the_end = submission().submitted(true);
+    drop(submission().submitted(true));
+    drop(submission().submitted(false));
+    drop(submission());
     let saved = std::thread::scope(|scope| {
         scope.spawn(|| {
             while recorder.a_recording_is_under_way() {
@@ -214,14 +230,21 @@ fn a_recording_that_ends_waits_for_the_last_passes_and_counts_lost_those_that_ne
                 1,
                 &[("lighting", 2)],
             ));
-            drop(read_late);
         });
         recordings
             .stop_the_recording(&started.recording_id)
             .unwrap()
     });
-    drop(never_read);
-    assert_eq!((saved.events_recorded, saved.events_lost), (1, 1));
+    drop(read_after_the_end);
+    assert_eq!(
+        (saved.events_recorded, saved.events_lost),
+        (1, 2),
+        "lost: the one that failed and the one still running, not those with nothing to read"
+    );
+    assert!(
+        its_run.about_to_submit().is_none(),
+        "one made after the end is none of the recording"
+    );
 }
 
 #[test]

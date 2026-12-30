@@ -113,30 +113,47 @@ impl RecordedRunGraphicsWorkIsFor {
             )));
     }
 
-    /// The same run, its work now with the graphics card.
-    pub(crate) fn submitted(self) -> PassesOfARecordedRunOnTheCard {
-        self.finished_events.await_a_submission_on_the_card();
-        PassesOfARecordedRunOnTheCard(self)
+    /// The same run, about to submit its work to the graphics card: its recording waits for that
+    /// as it ends. `None` once it ended.
+    pub(crate) fn about_to_submit(self) -> Option<SubmissionForARecordedRun> {
+        self.finished_events
+            .await_a_submission_to_the_card()
+            .then(|| SubmissionForARecordedRun {
+                made_for: self,
+                is_lost: false,
+            })
     }
 }
 
-/// The run a submission the graphics card has was made for. The recording, as it ends, waits a
-/// little for each of these to be dropped, and counts lost each that is not.
+/// A submission to the graphics card made for a run that is recorded. The recording, as it ends,
+/// waits a little for each of these to be dropped, and counts lost each that is not.
 #[derive(Debug)]
-pub(crate) struct PassesOfARecordedRunOnTheCard(RecordedRunGraphicsWorkIsFor);
+pub(crate) struct SubmissionForARecordedRun {
+    made_for: RecordedRunGraphicsWorkIsFor,
+    /// Whether it ran passes the recording lacks, were it dropped now.
+    is_lost: bool,
+}
 
-impl PassesOfARecordedRunOnTheCard {
+impl SubmissionForARecordedRun {
+    /// The submission, now with the graphics card, where its passes are `timed_by_the_card`: one
+    /// dropped before they are recorded is lost.
+    pub(crate) fn submitted(mut self, timed_by_the_card: bool) -> Self {
+        self.is_lost = timed_by_the_card;
+        self
+    }
+
     /// Record the passes of the submission, once it completed.
-    pub(crate) fn record_its_passes(&self, ran: &WhenGraphicsPassesRan<'_>) {
+    pub(crate) fn record_its_passes(mut self, ran: &WhenGraphicsPassesRan<'_>) {
+        self.is_lost = false;
         let passes = ran.as_bars();
         if !passes.is_empty() {
-            self.0
+            self.made_for
                 .finished_events
                 .hold(FinishedEventOfARecording::GraphicsPasses(Box::new(
                     FinishedGraphicsPasses {
-                        row: self.0.row,
+                        row: self.made_for.row,
                         queue: ran.queue,
-                        tick: self.0.tick,
+                        tick: self.made_for.tick,
                         passes,
                         clocks_off_by_at_most_ns: ran.clocks_off_by_at_most_ns,
                     },
@@ -145,11 +162,11 @@ impl PassesOfARecordedRunOnTheCard {
     }
 }
 
-impl Drop for PassesOfARecordedRunOnTheCard {
+impl Drop for SubmissionForARecordedRun {
     fn drop(&mut self) {
-        self.0
+        self.made_for
             .finished_events
-            .await_no_longer_a_submission_on_the_card();
+            .await_no_longer_a_submission_to_the_card(self.is_lost);
     }
 }
 

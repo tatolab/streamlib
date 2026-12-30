@@ -76,6 +76,7 @@ enum FactName {
     EndedBecause,
     GraphicsClockOffByAtMostNs,
     Submission,
+    MovedByAtMostNs,
 }
 
 impl FactName {
@@ -99,6 +100,7 @@ impl FactName {
             Self::EndedBecause => "ended_because",
             Self::GraphicsClockOffByAtMostNs => "graphics_clock_off_by_at_most_ns",
             Self::Submission => "submission",
+            Self::MovedByAtMostNs => "moved_by_at_most_ns",
         }
     }
 }
@@ -346,7 +348,11 @@ impl PerfettoTraceEncoder {
         self.graphics_clock_off_by_at_most_ns = self
             .graphics_clock_off_by_at_most_ns
             .max(Some(passes.clocks_off_by_at_most_ns));
-        let facts = passes.tick.map(facts_of_the_tick);
+        let facts_of_its_tick: Vec<_> = passes
+            .tick
+            .into_iter()
+            .flat_map(facts_of_the_tick)
+            .collect();
         let since_the_recording_began =
             |at_ns: u64| at_ns.saturating_sub(self.began_at_monotonic_ns);
         let part = submissions.part_left_to(
@@ -354,8 +360,20 @@ impl PerfettoTraceEncoder {
             since_the_recording_began(passes.finished_at_ns()),
         );
         for pass in &passes.passes {
-            let [begins_at_ns, finished_at_ns] = [pass.began_at_ns, pass.finished_at_ns()]
-                .map(|at_ns| since_the_recording_began(at_ns).clamp(*part.start(), *part.end()));
+            let ran_from_to =
+                [pass.began_at_ns, pass.finished_at_ns()].map(since_the_recording_began);
+            let [begins_at_ns, finished_at_ns] =
+                ran_from_to.map(|at_ns| at_ns.clamp(*part.start(), *part.end()));
+            let moved_by_at_most_ns = ran_from_to[0]
+                .abs_diff(begins_at_ns)
+                .max(ran_from_to[1].abs_diff(finished_at_ns));
+            let mut facts = facts_of_its_tick.clone();
+            if moved_by_at_most_ns > 0 {
+                facts.push((
+                    FactName::MovedByAtMostNs,
+                    FactValue::Unsigned(moved_by_at_most_ns),
+                ));
+            }
             self.names.append_a_slice(
                 file_bytes,
                 SliceOfARecording {
@@ -363,7 +381,7 @@ impl PerfettoTraceEncoder {
                     name: &pass.name,
                     begins_at_ns,
                     lasts_ns: finished_at_ns - begins_at_ns,
-                    facts: facts.as_ref().map_or(&[], |facts| facts.as_slice()),
+                    facts: &facts,
                 },
             );
         }

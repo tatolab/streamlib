@@ -604,7 +604,7 @@ fn lists_submitted_together_are_each_recorded_under_the_node_that_prepared_it() 
         .map(|pass| (pass.under_the_track.as_deref().unwrap(), pass.name.as_str()))
         .collect();
     passes.sort_unstable();
-    if !passes.is_empty() {
+    if the_card_tells_when_a_pass_ran(&sandbox) {
         assert_eq!(passes, [("left", "left in 40"), ("right", "right in 40")]);
     }
 }

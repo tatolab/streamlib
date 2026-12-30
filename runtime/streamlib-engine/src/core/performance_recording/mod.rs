@@ -34,7 +34,7 @@ mod saved_performance_recordings;
 
 pub(crate) use finished_engine_work::EngineWork;
 pub(crate) use finished_graphics_passes::{
-    PassesOfARecordedRunOnTheCard, QueueARecordedPassRanOn, RecordedRunGraphicsWorkIsFor,
+    QueueARecordedPassRanOn, RecordedRunGraphicsWorkIsFor, SubmissionForARecordedRun,
     WhenGraphicsPassesRan,
 };
 pub(crate) use finished_node_run::measure_a_node_run;

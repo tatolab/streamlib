@@ -7,7 +7,7 @@
 
 use super::*;
 
-use crate::core::performance_recording::RecordedRunGraphicsWorkIsFor;
+use crate::core::performance_recording::SubmissionForARecordedRun;
 
 use super::super::batch_descriptor_sets::writes_reserved_besides_on_one_of;
 use super::super::pass_list_planned::PassListRefusedAsItsImagesStood;
@@ -28,8 +28,8 @@ pub(crate) struct PassListPrepared {
     /// The compiles the list's program keeps; `None` for a list run once.
     pub(super) compiles_kept: Option<RenderGraphCompilesKept>,
     pub(super) started: Instant,
-    /// The run the list is submitted for, in a project that is recorded.
-    pub(super) recorded_for: Option<RecordedRunGraphicsWorkIsFor>,
+    /// The submission the list is to be, for its run, in a project that is recorded.
+    pub(super) recorded_for: Option<SubmissionForARecordedRun>,
     pub(super) prepared: HowAPassListWasPrepared,
     /// The values its submission signals, together with the rest or on its
     /// own; one it never makes gives them up.

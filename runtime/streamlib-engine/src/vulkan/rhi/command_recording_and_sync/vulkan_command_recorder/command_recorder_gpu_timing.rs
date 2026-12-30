@@ -226,17 +226,26 @@ impl RhiCommandRecorderInner {
     }
 
     /// When, on the machine's monotonic clock, the latest submission started and then wrote each
-    /// of its marks. `None` when [`Self::gpu_time_of_the_latest_submission`] is, and on a device
-    /// that does not read its GPU's clock.
+    /// of its marks, submitted `submitted_ago`. `None` when
+    /// [`Self::gpu_time_of_the_latest_submission`] is, on a device that does not read its GPU's
+    /// clock, and for one so long ago that its queue's timestamps may have wrapped since.
     pub(crate) fn start_and_marks_of_the_latest_submission_on_the_machines_clock(
         &self,
+        submitted_ago: Duration,
     ) -> Option<GpuMomentsOnTheMachinesClock> {
         let written = self.timestamps_of_the_latest_submission()?;
         // The last timestamp is the closing one, which no mark wrote.
         self.vulkan_device.gpu_timestamps_on_the_machines_clock(
             &written[..written.len() - 1],
             self.gpu_timestamps.as_ref()?.ticks,
+            submitted_ago,
         )
+    }
+
+    /// Whether [`Self::start_and_marks_of_the_latest_submission_on_the_machines_clock`] can ever
+    /// answer: its recordings are timed, on a device that reads its GPU's clock.
+    pub(crate) fn tells_when_its_submissions_ran_on_the_machines_clock(&self) -> bool {
+        self.gpu_timestamps.is_some() && self.vulkan_device.reads_its_gpus_clock()
     }
 
     /// Every timestamp the latest submission wrote, in order and masked to

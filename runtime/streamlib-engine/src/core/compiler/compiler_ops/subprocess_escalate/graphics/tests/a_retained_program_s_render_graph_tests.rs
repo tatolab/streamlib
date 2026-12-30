@@ -510,21 +510,7 @@ fn each_pass_of_a_tick_is_in_a_recording_of_its_project() {
         .stop_the_recording(&started.recording_id)
         .expect("the recording is saved");
 
-    let the_card_tells_when_a_pass_ran = {
-        let mut recorder = helper
-            .sandbox
-            .host_inner()
-            .create_command_recorder("clock support")
-            .expect("a recorder");
-        recorder.time_each_recording_on_the_gpu(1).expect("timing");
-        recorder.begin().expect("begin");
-        recorder.submit().expect("submit");
-        recorder.wait_for_completion().expect("wait");
-        recorder
-            .host_inner()
-            .start_and_marks_of_the_latest_submission_on_the_machines_clock()
-            .is_some()
-    };
+    let the_card_tells_when_a_pass_ran = super::the_card_tells_when_a_pass_ran(&helper.sandbox);
     let slices = slices_of_the_file_at(&saved.path);
     let on_the_track = |name: &str| {
         slices
