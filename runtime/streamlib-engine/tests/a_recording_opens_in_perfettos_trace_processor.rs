@@ -13,9 +13,9 @@ use std::time::Duration;
 use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::iceoryx2::{InputMailboxes, OutputWriter};
 use streamlib::sdk::nodes::NODE_REGISTRY;
-use streamlib::sdk::runtime::Runner;
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib::sdk::runtime::{AuthorNamedInARecording, Runner};
 use streamlib_engine::core::{Result, RuntimeContextLimitedAccess};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     StopRecordingToolResult, WhatARecordedTickCountsOnTheWire,
@@ -59,6 +59,7 @@ pub fn recorded_sink(
         }));
         assert!(panicked.is_err());
         ctx.report_value("rested ms", 1.5);
+        tracing::info!("the sink rested");
         Ok(())
     }
 }
@@ -128,6 +129,14 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
     let runs_before = RUNS_OF_THE_SOURCE.load(Ordering::Relaxed);
     std::thread::sleep(Duration::from_secs(2));
     let runs_while_recorded = RUNS_OF_THE_SOURCE.load(Ordering::Relaxed) - runs_before;
+    runner.add_a_marker_to_the_recording(
+        &started.recording_id,
+        "about to stop",
+        AuthorNamedInARecording {
+            kind: "agent",
+            name: "claude".to_owned(),
+        },
+    )?;
     let saved = runner.stop_recording(&started.recording_id)?;
     runner.unload_project(project.project_id())?;
     let rows = |query: &str| rows_trace_processor_answers(&saved.path, query);
@@ -162,9 +171,33 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         "select count(*) from slice join track on slice.track_id = track.id \
          where track.name = 'messages'",
     );
+    let moments = answered_a_count(
+        "select count(*) from slice join track on slice.track_id = track.id \
+         where track.name in ('log lines', 'edits', 'markers')",
+    );
     assert_eq!(
         saved.events_recorded,
-        runs_of("source") + runs_of("sink") + blocks_and_values + marked_messages
+        runs_of("source") + runs_of("sink") + blocks_and_values + marked_messages + moments
+    );
+    assert!(
+        answered_a_count(
+            "select count(distinct run.id) from slice line \
+             join track on line.track_id = track.id join track node on track.parent_id = node.id \
+             join slice run on run.track_id = node.id \
+             and line.ts between run.ts and run.ts + run.dur \
+             where track.name = 'log lines' and line.name = 'the sink rested' \
+             and node.name = 'sink' and extract_arg(line.arg_set_id, 'debug.level') = 'info'"
+        )
+        .abs_diff(runs_of("sink"))
+            <= 1,
+        "the line each run logged is on its node, inside the run"
+    );
+    assert_eq!(
+        rows(
+            "select slice.name, extract_arg(arg_set_id, 'debug.author') from slice \
+             join track on slice.track_id = track.id where track.name = 'markers'"
+        ),
+        ["\"about to stop\",\"claude\""]
     );
     assert!(
         answered_a_count(
