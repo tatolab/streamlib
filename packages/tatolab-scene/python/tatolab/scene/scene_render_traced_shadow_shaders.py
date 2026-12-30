@@ -46,9 +46,10 @@ FOUND_BEFORE_BINDINGS = ("scattered_found_before", "mirrored_found_before")
 
 #: `float4 origin, origin_x, origin_y, direction, direction_x, direction_y; float2 picture_size;
 #: float pixels_each_way; float frame; float near_reciprocal; float far_reciprocal; float
-#: goes_on; float stays; float every_light; float3 unused;`: where each pixel's ray from the eye
-#: starts and runs to as the occlusion's passes read them; the picture's size and how many of its
-#: pixels each way one of those traced stands for; the frame's number; the reciprocals of the near
+#: goes_on; float stays; float every_light;` and three floats unused, each its own field since a
+#: `float3` would start a register of its own: where each pixel's ray from the eye starts and runs
+#: to as the occlusion's passes read them; the picture's size and how many of its pixels each way
+#: one of those traced stands for; the frame's number; the reciprocals of the near
 #: and far depths; whether there is a frame before; whether nothing that shadows or shines moved
 #: since; and whether every rect and disk light is traced.
 TRACED_VIEW_FORMAT = "<36f"
@@ -76,7 +77,9 @@ _VIEW_FIELDS = """
     float goes_on;
     float stays;
     float every_light;
-    float3 unused;
+    float unused_1;
+    float unused_2;
+    float unused_3;
 """
 
 _SURFACES_SLANG = f"""

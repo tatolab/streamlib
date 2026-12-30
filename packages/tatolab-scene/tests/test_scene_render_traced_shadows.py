@@ -8,6 +8,7 @@ shadows, the lights keep the shadow atlas's."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import struct
 import subprocess
@@ -295,3 +296,26 @@ def test_the_shaders_compile(tmp_path: Path, stage: str, source: str):
         cwd=tmp_path, capture_output=True, text=True,
     )
     assert compiled.returncode == 0, compiled.stderr
+
+
+def fields_end_at(block: str) -> int:
+    """Where the last field of `block` ends as a constant buffer lays it out: no field crosses a
+    register of 16 bytes, and one of three or four floats starts one."""
+    end = 0
+    for floats in re.findall(r"^\s*float([234]?) \w+;$", block, re.MULTILINE):
+        bytes_wide = 4 * int(floats or 1)
+        if floats in ("3", "4") or end // 16 != (end + bytes_wide - 1) // 16:
+            end = -(-end // 16) * 16
+        end += bytes_wide
+    return end
+
+
+@pytest.mark.parametrize(
+    ("source", "opens", "packed"),
+    [
+        (PICKS_FRAGMENT_SLANG, f"cbuffer {TRACED_VIEW_BINDING} {{", TRACED_VIEW_FORMAT),
+        (RAYS_SLANG, "struct TracedView {", RAYS_PUSH_CONSTANT_FORMAT),
+    ],
+)
+def test_the_bytes_filled_are_those_the_shaders_lay_out(source: str, opens: str, packed: str):
+    assert fields_end_at(source.split(opens)[1].split("}")[0]) == struct.calcsize(packed)
