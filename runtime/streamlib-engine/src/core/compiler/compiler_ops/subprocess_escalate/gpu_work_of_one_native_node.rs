@@ -455,10 +455,14 @@ impl FrameOfANativeNode<'_> {
             }
         }
         if the_one_recorded_run_this_thread_submits_for().is_some() {
-            let frames_in_flight = registry.pass_lists_of_the_helper().frames_in_flight(gpu)?;
-            record_the_frames_in_flight_of_this_threads_node(
-                u32::try_from(frames_in_flight).unwrap_or(u32::MAX),
-            );
+            match registry.pass_lists_of_the_helper().frames_in_flight(gpu) {
+                Ok(frames_in_flight) => record_the_frames_in_flight_of_this_threads_node(
+                    u32::try_from(frames_in_flight).unwrap_or(u32::MAX),
+                ),
+                Err(failure) => {
+                    tracing::warn!(%failure, "the frames in flight were not read");
+                }
+            }
         }
         match write_the_frame {
             Some(write_the_frame) => write_the_frame(frame_left),
