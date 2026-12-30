@@ -553,6 +553,15 @@ LEFT_HALF_INDICES = [0, 1, 2, 0, 2, 3]
 RAY_QUERIES_UNAVAILABLE = "RayQueryKHR"
 
 
+def _read_back(hits) -> list[float]:
+    """What the shader wrote into the storage buffer `hits`."""
+    hits.lock(read_only=True)
+    try:
+        return hits.as_numpy().tolist()
+    finally:
+        hits.unlock()
+
+
 @node.meta(description="A dispatch, alone, in a pass list and in a frame program, traces rays inline")
 @node(execution="manual")
 def RaysTracedFromADispatchProbe(*, ctx: RuntimeContextFullAccess) -> None:
@@ -577,7 +586,7 @@ def RaysTracedFromADispatchProbe(*, ctx: RuntimeContextFullAccess) -> None:
         def rays_that_hit(run_the_dispatch) -> list[float]:
             with gpu.acquire_storage_buffer(RAYS_FROM_A_DISPATCH_SHAPE, "float32") as hits:
                 run_the_dispatch({SCENE_BINDING: scene, "rays_that_hit": hits})
-                return hits.as_numpy().tolist()
+                return _read_back(hits)
 
         def in_a_pass_list(bindings) -> None:
             with gpu.pass_list() as frame:
@@ -657,7 +666,7 @@ def SceneOfMeshesMovedProbe(*, ctx: RuntimeContextFullAccess) -> None:
                 scene.place(_the_left_half_moved(across))
                 with program.frame():
                     pass
-                hit = [place for place, value in enumerate(hits.as_numpy().tolist()) if value == 1.0]
+                hit = [place for place, value in enumerate(_read_back(hits)) if value == 1.0]
                 hit_in_each_frame.append([hit[0], hit[-1], len(hit)] if hit else [])
         return {
             "hit_in_each_frame": hit_in_each_frame,
