@@ -34,7 +34,7 @@ fn a_recording_of_engine_work(
     }
     let render = || vec![("render".to_owned(), Some(7))];
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     std::thread::sleep(3 * A_MILLISECOND);
     std::thread::scope(|scope| {
@@ -115,7 +115,7 @@ fn a_thread_that_names_no_node_records_nothing() {
     let recordings =
         crate::core::performance_recording::tests::recordings_saved_in(state_directory.path());
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     recorded_as_a_shader_compile(|| "paint".to_owned(), || ());
     assert_eq!(
@@ -137,7 +137,7 @@ fn a_wait_on_the_graphics_card_is_inside_the_run_it_was_made_in_and_none_is_take
     let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::real()));
     let row = recorder.row_of_the_node(&"render".into(), None, "render");
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     let wait = || timed_as_a_host_wait(|| std::thread::sleep(A_MILLISECOND));
     let slices = naming_whose_work_this_thread_submits(

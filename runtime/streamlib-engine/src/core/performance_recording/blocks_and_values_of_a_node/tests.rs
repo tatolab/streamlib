@@ -73,7 +73,7 @@ fn a_recording_of(marked: impl FnOnce(&MarksOfARow<'_>)) -> Vec<SliceOfAFile> {
     let recordings = recordings_saved_in(state_directory.path());
     let recorder = recordings.recorder_of_the_project("show");
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     marked(&MarksOfARow::of(&recorder, "find"));
     let saved = recordings
@@ -265,7 +265,7 @@ fn a_helpers_blocks_and_values_are_recorded_and_the_one_it_died_in_is_marked() {
     let board = Arc::new(board);
     recorder.take_the_work_of_the_node_off(row, &board);
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     let begin = |name: &'static str| {
         let whose = WhoseBlockItIs::TheNodesOwnCode;
@@ -307,7 +307,7 @@ fn a_helpers_blocks_and_values_are_recorded_and_the_one_it_died_in_is_marked() {
     assert_eq!(the_slice(&slices, "2.5").track_name, "people");
 
     let next = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     let next = recordings.stop_the_recording(&next.recording_id).unwrap();
     assert_eq!(
@@ -327,7 +327,7 @@ fn a_block_under_way_as_a_recording_starts_or_stops_is_left_out_of_it() {
     let marks = MarksOfARow::of(&recorder, "find");
     let start = || {
         recordings
-            .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+            .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
             .unwrap()
             .recording_id
     };

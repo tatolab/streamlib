@@ -23,6 +23,8 @@
 //! A line logged for the project, an edit made to it and a marker added are each handed over by the
 //! thread that logged, made or added it.
 //!
+//! A thread of the recording's own reads the graphics card's figures once a second.
+//!
 //! A run of a project that is not recorded pays one relaxed load, or in a process of its own one
 //! read of the project's clock board.
 
@@ -46,6 +48,7 @@ mod performance_recordings_of_this_runtime;
 mod pictures_of_a_saved_recording;
 mod protobuf_message;
 mod questions_of_a_saved_recording;
+mod readings_of_the_graphics_card;
 mod recording_read_into_memory;
 mod recordings_held_in_memory;
 mod saved_performance_recordings;
@@ -84,6 +87,7 @@ pub(crate) use performance_recorder_of_one_project::{
 };
 pub(crate) use performance_recordings_of_this_runtime::PerformanceRecordingsOfThisRuntime;
 pub use pictures_of_a_saved_recording::PicturesOfARecording;
+pub(crate) use readings_of_the_graphics_card::{FigureOfTheGraphicsCard, ReadsTheGraphicsCard};
 pub(crate) use saved_performance_recordings::WhatARecordingIsOf;
 pub use saved_performance_recordings::{ChangeOfTheSavedRecordings, SavedPerformanceRecordings};
 pub use stretch_of_a_saved_recording::{StretchAskedFor, StretchOfARecording};

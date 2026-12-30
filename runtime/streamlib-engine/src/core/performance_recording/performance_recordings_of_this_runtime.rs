@@ -19,6 +19,7 @@ use super::performance_recorder_of_one_project::{
 };
 use super::performance_recording_written_to_its_file::PerformanceRecordingWrittenToItsFile;
 use super::questions_of_a_saved_recording::TraceProcessorFound;
+use super::readings_of_the_graphics_card::ReadsTheGraphicsCard;
 use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
 use crate::core::graph::NodeRunId;
 use crate::core::{Error, Result};
@@ -83,11 +84,13 @@ impl PerformanceRecordingsOfThisRuntime {
 
     /// Record the project `what_it_is_of` names into a new file for `at_most`, or the longest
     /// the limits allow when `None`, each node named as `name_of_the_node` answers as it starts.
+    /// `reads_the_graphics_card` is asked for the card's figures once a second, where there is one.
     /// Refused while the project is recorded already, for no time or longer than the longest, and
     /// while the disk is nearly full.
     pub(crate) fn start_a_recording_of_the_project(
         &self,
         what_it_is_of: WhatARecordingIsOf,
+        reads_the_graphics_card: Option<Box<dyn ReadsTheGraphicsCard>>,
         at_most: Option<Duration>,
         name_of_the_node: impl Fn(&NodeRunId) -> Option<NodeAsItsProjectNamesIt>,
     ) -> Result<StartRecordingToolResult> {
@@ -129,6 +132,7 @@ impl PerformanceRecordingsOfThisRuntime {
         let recording = PerformanceRecordingWrittenToItsFile::start(
             recording_id.clone(),
             what_it_is_of,
+            reads_the_graphics_card,
             recorder,
             saved,
             at_most,

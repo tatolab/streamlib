@@ -16,6 +16,7 @@ use super::finished_graphics_passes::{
 use super::finished_node_run::FinishedNodeRun;
 use super::messages_of_a_node::MarkedMessageOfANode;
 use super::moments_of_a_recording::MomentOfARecording;
+use super::readings_of_the_graphics_card::ReadingsOfTheGraphicsCard;
 
 /// Something a recording holds, handed to it once it finished.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,6 +27,7 @@ pub(super) enum FinishedEventOfARecording {
     BlockOrValue(Box<FinishedBlockOrValueOfANode>),
     MarkedMessage(Box<MarkedMessageOfANode>),
     Moment(Box<MomentOfARecording>),
+    GraphicsCard(Box<ReadingsOfTheGraphicsCard>),
 }
 
 impl FinishedEventOfARecording {
@@ -37,6 +39,7 @@ impl FinishedEventOfARecording {
             Self::BlockOrValue(block_or_value) => block_or_value.finished.at_ns,
             Self::MarkedMessage(message) => message.marked.at_ns,
             Self::Moment(moment) => moment.at_ns,
+            Self::GraphicsCard(readings) => readings.at_ns,
         }
     }
 
@@ -47,7 +50,8 @@ impl FinishedEventOfARecording {
             | Self::EngineWork(_)
             | Self::BlockOrValue(_)
             | Self::MarkedMessage(_)
-            | Self::Moment(_) => 1,
+            | Self::Moment(_)
+            | Self::GraphicsCard(_) => 1,
             Self::GraphicsPasses(passes) => passes.passes.len() as u64,
         }
     }

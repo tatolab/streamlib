@@ -487,7 +487,7 @@ fn each_pass_of_a_tick_is_in_a_recording_of_its_project() {
 
     run_the_tick(1);
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .expect("a recording starts");
     let make_a_kernel = || {
         naming_whose_work_this_thread_submits(

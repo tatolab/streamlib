@@ -307,7 +307,7 @@ fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
     recorder.record_a_run_of_the_node(camera_row, &project_clock, || ());
 
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     for index in [-1, 0, 1] {
         run_on_a_tick(beat_tick(index), || {
@@ -403,6 +403,7 @@ fn a_recording_nobody_stops_ends_at_its_limit_and_is_saved() {
     let started = recordings
         .start_a_recording_of_the_project(
             the_show("show"),
+            None,
             Some(Duration::from_millis(250)),
             |_| None,
         )
@@ -429,7 +430,7 @@ fn a_project_is_recorded_once_at_a_time_for_at_most_the_longest() {
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let recordings = recordings_saved_in(state_directory.path());
     let start = |project_id: &str, at_most| {
-        recordings.start_a_recording_of_the_project(the_show(project_id), at_most, |_| None)
+        recordings.start_a_recording_of_the_project(the_show(project_id), None, at_most, |_| None)
     };
     for out_of_range in [Duration::ZERO, Duration::from_secs(301)] {
         assert!(matches!(
@@ -488,7 +489,7 @@ fn a_node_renamed_since_it_was_made_is_recorded_under_its_name_now() {
     let renamed = recorder.row_of_the_node(&"camera-1".into(), Some(Uuid::new_v4()), "camera");
     let gone = recorder.row_of_the_node(&"blur-1".into(), Some(Uuid::new_v4()), "blur");
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |node_run_id| {
+        .start_a_recording_of_the_project(the_show("show"), None, None, |node_run_id| {
             (node_run_id == "camera-1").then(|| NodeAsItsProjectNamesIt {
                 node_name: "cam-left".to_owned(),
                 shader_nodes_joined_on_it: None,
@@ -525,7 +526,7 @@ fn a_function_nodes_calls_are_in_its_readers_run_under_its_name_now() {
     recorder.name_a_function_node("wave-1".into(), "wave");
     recorder.name_a_function_node("unknown-1".into(), "kept as it was");
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |node_run_id| {
+        .start_a_recording_of_the_project(the_show("show"), None, None, |node_run_id| {
             (node_run_id == "wave-1").then(|| NodeAsItsProjectNamesIt {
                 node_name: "slow wave".to_owned(),
                 shader_nodes_joined_on_it: None,
@@ -595,7 +596,7 @@ fn a_run_begun_in_one_recording_is_not_in_the_next() {
     let row = recorder.row_of_the_node(&"camera-1".into(), None, "camera");
     let start = || {
         recordings
-            .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+            .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
             .unwrap()
     };
     let first = start();
@@ -671,7 +672,7 @@ fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_a
     assert!(!its_helpers_are_told_it_is_recorded());
 
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     assert!(its_helpers_are_told_it_is_recorded());
     run_in_the_helper(&first_writer, 2);
@@ -718,7 +719,7 @@ fn a_runtime_shutting_down_saves_the_recording_under_way_and_starts_no_other() {
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let recordings = recordings_saved_in(state_directory.path());
     let start = |project_id| {
-        recordings.start_a_recording_of_the_project(the_show(project_id), None, |_| None)
+        recordings.start_a_recording_of_the_project(the_show(project_id), None, None, |_| None)
     };
     let under_way = start("show").unwrap();
     recordings.end_every_recording_as_the_runtime_shuts_down();

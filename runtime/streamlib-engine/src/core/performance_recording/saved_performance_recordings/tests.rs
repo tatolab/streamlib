@@ -17,7 +17,7 @@ use crate::core::performance_recording::tests::{
 /// A recording of [`the_show`] made and stopped at once.
 fn a_recording_made(recordings: &PerformanceRecordingsOfThisRuntime) -> String {
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     recordings
         .stop_the_recording(&started.recording_id)
@@ -39,7 +39,7 @@ fn a_recording_is_listed_from_its_start_to_after_the_runtime_that_made_it() {
     assert_eq!(the_recordings_listed(&recordings), []);
     let mut changes = recordings.saved().unwrap().listen_for_each_change();
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     let [under_way] = &the_recordings_listed(&recordings)[..] else {
         panic!("one recording is listed");
@@ -98,7 +98,7 @@ fn a_recording_under_way_is_listed_with_what_it_holds_so_far() {
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let recordings = recordings_saved_in(state_directory.path());
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     let recorder = recordings.recorder_of_the_project("show");
     recorder.row_of_the_node(&"render-1".into(), None, "render");
@@ -142,7 +142,7 @@ fn a_recording_its_runtime_left_unended_is_listed_interrupted() {
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let recordings = recordings_saved_in(state_directory.path());
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
 
     let [listed] = &the_recordings_listed(&recordings_saved_in(state_directory.path()))[..] else {
@@ -324,13 +324,14 @@ fn the_limits_outlive_the_runtime_and_hold_the_next_recording() {
     let next = recordings_saved_in(state_directory.path());
     assert_eq!(next.saved().unwrap().list().unwrap().limits, limits);
     let started = next
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     assert_eq!(started.ends_by_itself_after_seconds, 7);
     next.end_every_recording_as_the_runtime_shuts_down();
     assert!(matches!(
         next.start_a_recording_of_the_project(
             the_show("show"),
+            None,
             Some(Duration::from_secs(8)),
             |_| None
         ),
@@ -345,7 +346,7 @@ fn a_recording_ends_saved_as_the_disk_is_nearly_full_and_none_starts_then() {
     let recordings = recordings_saved_in(state_directory.path());
     let recorder = recordings.recorder_of_the_project("show");
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     // More than any disk has free, so this one is nearly full from now on.
     recordings
@@ -372,7 +373,7 @@ fn a_recording_ends_saved_as_the_disk_is_nearly_full_and_none_starts_then() {
         Some("disk_nearly_full")
     );
     let refusal = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap_err()
         .to_string();
     assert!(refusal.contains("MB free"), "{refusal}");

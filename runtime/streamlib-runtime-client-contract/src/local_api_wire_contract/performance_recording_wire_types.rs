@@ -184,6 +184,32 @@ pub struct EndOfASavedRecording {
     pub events: Option<EventsOfASavedRecording>,
     /// Why it ended.
     pub because: WhyARecordingEndedOnTheWire,
+    /// What the graphics card said of itself in it, read about once a second; absent for a card
+    /// that says nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphics_card: Option<GraphicsCardDuringARecording>,
+}
+
+/// What a graphics card said of itself in a recording, every program's work on it together.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct GraphicsCardDuringARecording {
+    /// The clock of its graphics cores, in MHz; absent for a card that does not give it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock_mhz: Option<LowestAndHighestReading>,
+    /// Its temperature, in degrees Celsius; absent for a card that does not give it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature_celsius: Option<LowestAndHighestReading>,
+}
+
+/// The lowest and the highest something was read as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct LowestAndHighestReading {
+    /// The lowest.
+    pub lowest: u32,
+    /// The highest.
+    pub highest: u32,
 }
 
 /// The events of a recording, a node's run being one.

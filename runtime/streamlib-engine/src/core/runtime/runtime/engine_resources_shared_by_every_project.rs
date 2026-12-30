@@ -19,6 +19,7 @@ use crate::core::compiler::node_thread_shutdown::{
     NodeThreadsAProjectAbandoned, the_abandoned_node_threads_still_running,
 };
 use crate::core::context::GpuContext;
+use crate::core::performance_recording::ReadsTheGraphicsCard;
 use crate::core::runtime::MachineName;
 use crate::core::runtime::RuntimeUniqueId;
 use crate::core::runtime::node_interpreters::node_interpreter_launch_record::RuntimeUnitPathTheHostHandsTheEngineOnce;
@@ -28,6 +29,7 @@ use crate::core::runtime::projects_loaded_in_this_runtime::loaded_project::{
 use crate::core::{Error, Result};
 use crate::iceoryx2::Iceoryx2Node;
 
+use super::graphics_card_the_engine_runs_on::GraphicsCardTheEngineRunsOn;
 use super::{CreatedProjectFirstCommit, SetupHooksOfTheEngine, TokioRuntimeVariant};
 
 /// What every project loaded in one [`Runner`](super::Runner) shares: the engine's tokio
@@ -241,6 +243,20 @@ impl EngineResourcesSharedByEveryProject {
                     name: device.name(),
                     driver: device.driver_description().to_owned(),
                 }
+            })
+    }
+
+    /// What reads the graphics card for a recording, once a project has started on it.
+    pub(crate) fn reads_the_graphics_card_for_a_recording(
+        &self,
+    ) -> Option<Box<dyn ReadsTheGraphicsCard>> {
+        self.gpu_context_created_by_the_first_project_start
+            .lock()
+            .as_ref()
+            .map(|engine_gpu_context| {
+                Box::new(GraphicsCardTheEngineRunsOn::of(Arc::clone(
+                    &engine_gpu_context.device().inner,
+                ))) as Box<dyn ReadsTheGraphicsCard>
             })
     }
 
