@@ -158,9 +158,13 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         "select count(*) from slice join track on slice.track_id = track.id \
          where track.name = 'blocks'",
     ) + answered_a_count("select count(*) from counter where value = 1.5");
+    let marked_messages = answered_a_count(
+        "select count(*) from slice join track on slice.track_id = track.id \
+         where track.name = 'messages'",
+    );
     assert_eq!(
         saved.events_recorded,
-        runs_of("source") + runs_of("sink") + blocks_and_values
+        runs_of("source") + runs_of("sink") + blocks_and_values + marked_messages
     );
     assert!(
         answered_a_count(
@@ -189,6 +193,23 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         )
         .abs_diff(runs_of("sink"))
             <= 1
+    );
+    assert!(
+        answered_a_count(
+            "select count(*) from flow join slice sent on flow.slice_out = sent.id \
+             join slice read on flow.slice_in = read.id \
+             join track on read.track_id = track.id join track node on track.parent_id = node.id \
+             where sent.name = 'source' and sent.ts <= read.ts \
+             and (read.name = 'sink' or (read.name = 'message read' and node.name = 'sink'))"
+        )
+        .abs_diff(runs_of("source"))
+            <= 1,
+        "each message is one arrow from the run that sent it to where it was read"
+    );
+    assert_eq!(
+        rows("select count(*) from flow").first(),
+        rows("select count(*) from (select distinct slice_out from flow)").first(),
+        "one reader makes one arrow of each message"
     );
     assert_eq!(
         rows(

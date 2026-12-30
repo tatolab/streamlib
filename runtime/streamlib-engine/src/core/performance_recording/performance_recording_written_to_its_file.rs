@@ -14,7 +14,9 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     WhyARecordingEndedOnTheWire,
 };
 
-use super::finished_events_awaiting_their_file::FinishedEventsAwaitingTheirFile;
+use super::finished_events_awaiting_their_file::{
+    FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
+};
 use super::machine_clocks_a_recording_reads::time_since_boot_ns;
 use super::perfetto_trace_encoding::{
     ClocksAsARecordingBegan, EndOfARecording, PerfettoTraceEncoder,
@@ -284,7 +286,10 @@ impl RecordingThread {
     fn encode_what_waits(&self, encoder: &mut PerfettoTraceEncoder, encoded: &mut Vec<u8>) -> u64 {
         std::iter::from_fn(|| self.finished_events.take_the_oldest())
             .take(FinishedEventsAwaitingTheirFile::MOST_HELD)
-            .map(|event| {
+            .map(|mut event| {
+                if let FinishedEventOfARecording::MarkedMessage(marked) = &mut event {
+                    self.recorder.name_the_sender_of(&mut marked.marked);
+                }
                 encoder.append_an_event(&event, |row| self.recorder.node_of_the_row(row), encoded);
                 event.bars()
             })

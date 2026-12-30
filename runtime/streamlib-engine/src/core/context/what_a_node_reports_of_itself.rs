@@ -7,13 +7,15 @@
 
 use std::borrow::Cow;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowOnTheWire;
 
 use super::{RuntimeContext, RuntimeContextFullAccess, RuntimeContextLimitedAccess};
 use crate::core::error::Result;
 use crate::core::performance_recording::{
-    BlockUnderWay, TakesTheBlocksAndValuesOfARow, WhoseBlockItIs,
+    BlockUnderWay, RecordsTheMessagesOfANode, TakesTheBlocksAndValuesOfARow,
+    TakesTheMarkedMessagesOfARow, WhoseBlockItIs,
 };
 
 /// A block of a node's being timed on this thread, over as it is dropped. See
@@ -48,6 +50,20 @@ impl Drop for TimedBlock<'_> {
 }
 
 impl RuntimeContext {
+    /// Have `records_messages`, one end of the node's links, record what becomes of their messages
+    /// while its project is recorded.
+    pub(crate) fn record_the_messages_of_its_node_with(
+        &self,
+        records_messages: &RecordsTheMessagesOfANode,
+    ) {
+        if let Some(row) = self.row_of_the_node_in_recordings {
+            records_messages.hand_the_marked_ones_to(Arc::new(TakesTheMarkedMessagesOfARow {
+                recorder: Arc::clone(&self.loaded_project.performance_recorder),
+                row,
+            }));
+        }
+    }
+
     /// What records the node's blocks and values, while its project is recorded.
     fn takes_the_blocks_and_values_of_the_node(&self) -> Option<TakesTheBlocksAndValuesOfARow<'_>> {
         let recorder = self.loaded_project.performance_recorder.as_ref();

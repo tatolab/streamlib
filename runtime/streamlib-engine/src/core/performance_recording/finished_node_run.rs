@@ -8,6 +8,7 @@ use streamlib_ipc_types::{
 };
 
 use super::machine_clocks_a_recording_reads::processor_time_of_this_thread_ns;
+use super::messages_of_a_node::{MessagesOfARun, gather_the_messages_of_a_run};
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use crate::core::execution::continuous_schedule::{
     TickOfARun, WhatTheTickCounts, tick_of_the_run_in_progress,
@@ -102,16 +103,16 @@ pub(crate) struct MeasuredNodeRun {
 }
 
 /// Run `run`, one run of a node pacing on `project_clock`, and answer what it answered beside how
-/// it ran.
+/// it ran and the messages it sent and read.
 pub(crate) fn measure_a_node_run<R>(
     project_clock: &impl ClockANodeSchedulingLoopPacesOn,
     run: impl FnOnce() -> R,
-) -> (R, MeasuredNodeRun) {
+) -> (R, MeasuredNodeRun, MessagesOfARun) {
     let tick = tick_of_the_run_in_progress()
         .map(|tick| TickOfARecordedRun::of_a_run_on(tick, project_clock));
     let processor_time_before_ns = processor_time_of_this_thread_ns();
     let began_at_ns = MediaClock::now().as_nanos() as u64;
-    let outcome = run();
+    let (outcome, messages) = gather_the_messages_of_a_run(began_at_ns, run);
     let elapsed_ns = (MediaClock::now().as_nanos() as u64).saturating_sub(began_at_ns);
     let thread_processor_time_ns = processor_time_of_this_thread_ns()
         .zip(processor_time_before_ns)
@@ -122,10 +123,14 @@ pub(crate) fn measure_a_node_run<R>(
         thread_processor_time_ns,
         tick,
     };
-    (outcome, measured)
+    (outcome, measured, messages)
 }
 
 impl MeasuredNodeRun {
+    pub(crate) fn began_at_ns(&self) -> u64 {
+        self.began_at_ns
+    }
+
     /// The run as the helper that ran it writes it for its parent.
     pub(crate) fn as_a_helper_writes_it(&self) -> HelperProcessFinishedNodeRun {
         HelperProcessFinishedNodeRun {
@@ -162,8 +167,9 @@ impl MeasuredNodeRun {
 }
 
 /// One run of a node, recorded once it finished.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct FinishedNodeRun {
     pub(super) row: RowOfANodeInRecordings,
     pub(super) measured: MeasuredNodeRun,
+    pub(super) messages: MessagesOfARun,
 }

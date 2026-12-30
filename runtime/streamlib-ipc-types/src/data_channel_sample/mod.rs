@@ -84,7 +84,7 @@ pub const DATA_CHANNEL_PAYLOAD_DESCRIPTOR_BODY_BYTES: usize = 60;
 /// and an engine that disagree about the header's bytes are refused the
 /// channel rather than share it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
-#[type_name("DataChannelSampleUserHeaderWithItsBeatTickAndTheTicksTime")]
+#[type_name("DataChannelSampleUserHeaderWithWhenARecordedSendBegan")]
 #[repr(C)]
 pub struct DataChannelSampleUserHeader {
     /// Counted from zero per publisher; consumed by every send that may have
@@ -110,6 +110,9 @@ pub struct DataChannelSampleUserHeader {
     /// the capture time of the frame a camera drives the beat with. Read as
     /// `beat_tick_index` is; zero otherwise.
     pub beat_tick_pace_ns: i64,
+    /// When the send began, on the machine's monotonic clock, while the writer's project was
+    /// recorded; zero otherwise.
+    pub sent_while_recorded_at_monotonic_ns: u64,
 }
 
 /// The tick of a project's beat a message was written on.
@@ -143,6 +146,7 @@ impl DataChannelSampleUserHeader {
             payload_descriptor,
             beat_tick_index: 0,
             beat_tick_pace_ns: 0,
+            sent_while_recorded_at_monotonic_ns: 0,
         }
     }
 

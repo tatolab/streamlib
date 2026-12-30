@@ -122,6 +122,20 @@ pub fn source_channel_name(source_node: &str, source_output: &str) -> Result<Cha
     Ok(ChannelName(name))
 }
 
+/// The output of `source_node` that the channel `channel_name` is of; `None` for a channel of
+/// another node.
+pub(crate) fn output_a_channel_of_the_node_is_of<'name>(
+    channel_name: &'name str,
+    source_node: &str,
+) -> Option<&'name str> {
+    let (node, output) = channel_name.rsplit_once(CHANNEL_CHUNK_SEPARATOR)?;
+    let is_of_the_node = node.eq_ignore_ascii_case(source_node)
+        || (channel_name.len() == MAX_CHANNEL_NAME_BYTES
+            && source_channel_name(source_node, output)
+                .is_ok_and(|name| name.as_str() == channel_name));
+    is_of_the_node.then_some(output)
+}
+
 /// The name a destination knows one of its inbound links by: the source
 /// channel name it subscribed to, as [`source_channel_name`] derives it.
 ///
@@ -130,6 +144,11 @@ pub fn source_channel_name(source_node: &str, source_output: &str) -> Result<Cha
 pub struct InboundLinkName(Arc<str>);
 
 impl InboundLinkName {
+    /// The name, shared.
+    pub(crate) fn shared(&self) -> Arc<str> {
+        Arc::clone(&self.0)
+    }
+
     /// Borrow the name as a string slice.
     pub fn as_str(&self) -> &str {
         &self.0
@@ -190,6 +209,25 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_channel_is_known_for_its_nodes_output_even_where_its_name_was_shortened() {
+        let long_output = "o".repeat(MAX_CHANNEL_NAME_BYTES - 20);
+        for (node, output) in [
+            ("Camera-1", "out"),
+            ("a-node-with-quite-a-long-id", &long_output),
+        ] {
+            let channel = source_channel_name(node, output).unwrap();
+            assert_eq!(
+                output_a_channel_of_the_node_is_of(channel.as_str(), node),
+                Some(output)
+            );
+            assert_eq!(
+                output_a_channel_of_the_node_is_of(channel.as_str(), "another"),
+                None
+            );
+        }
+    }
 
     #[test]
     fn accepts_canonical_names() {

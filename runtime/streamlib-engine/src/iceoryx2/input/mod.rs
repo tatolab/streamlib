@@ -38,6 +38,7 @@ use crate::core::execution::readable_wake_descriptor::{
 };
 use crate::core::graph::cast_exposed_name_to_url_safe;
 use crate::core::output_port_stream_facts::UpstreamStreamFactsByInboundLink;
+use crate::core::performance_recording::{RecordedMessageAtAnInput, RecordsTheMessagesOfANode};
 use crate::iceoryx2::read_mode::ReadMode;
 use streamlib_ipc_types::BagsAGapInTheNumberingSaysWereLost;
 
@@ -155,7 +156,7 @@ struct PortBoundSubscriber {
     /// N links holds N subscribers on one local port, and only the disconnected
     /// one must go.
     link_id: String,
-    local_port: String,
+    local_port: Arc<str>,
     /// The name a read hands back for every frame this subscriber delivers:
     /// the channel it subscribed to, which is what `graph` shows for the same
     /// link.
@@ -228,7 +229,7 @@ impl InboundLinkSubscribersAndListener {
     ) -> impl Iterator<Item = &'a PortBoundSubscriber> {
         self.subscribers
             .iter()
-            .filter(move |bound| bound.local_port == local_port)
+            .filter(move |bound| &*bound.local_port == local_port)
     }
 }
 
@@ -308,6 +309,14 @@ impl PortReadiness {
     }
 }
 
+/// What the bag last handed to a port's reader counts on when the reader finds it lost.
+struct BagLastHandedToTheReader {
+    /// The counter of the link that delivered it.
+    dropped_bag_counter: InboundLinkDroppedBagCounter,
+    /// The messages it carried that no earlier read took.
+    recorded: Vec<Arc<RecordedMessageAtAnInput>>,
+}
+
 /// Per-port configuration: the mailbox, which carries the port's read mode.
 ///
 /// Interior mutability: the host-side wiring path discovers
@@ -322,10 +331,9 @@ struct PortConfig {
     borrow_quota: usize,
     /// How this port windows what arrives on it.
     audio_windowing: InstalledInputPortAudioWindowing,
-    /// The dropped-bag counter of the link that delivered the bag last handed
-    /// to the reader, until the reader counts that bag lost. `None` before any
-    /// read, after the count, and for a bag no link delivered or a window.
-    dropped_bag_counter_of_the_bag_last_handed_to_the_reader: Option<InboundLinkDroppedBagCounter>,
+    /// The bag last handed to the reader, until the reader counts it lost. `None` before any read,
+    /// after the count, and for a bag no link delivered or a window.
+    bag_last_handed_to_the_reader: Option<BagLastHandedToTheReader>,
     /// The newest of each member the links ending at members of the bundle this port reads have
     /// carried; empty for a port no such link feeds.
     newest_of_each_member_put_at_the_read: NewestOfEachMemberPutAtTheRead,
@@ -353,6 +361,8 @@ pub struct InputMailboxesInner {
     /// The clock of its project, which stamps each read of an unlinked input's value; media time
     /// until it is reached.
     project_clock: Arc<std::sync::OnceLock<Arc<crate::core::context::ProjectClock>>>,
+    /// Records what becomes of the messages that arrive while the node's project is recorded.
+    records_messages: RecordsTheMessagesOfANode,
     /// Claims, in the process reading these mailboxes, the frame each Texture member of a bundle
     /// they hold names; unset until that process reaches it.
     claim_of_the_pooled_gpu_frames_its_bundles_hold:
@@ -382,6 +392,7 @@ impl InputMailboxesInner {
             input_ports_read_as_their_pin_value_while_unlinked: parking_lot::RwLock::default(),
             bundle_values_set_on_its_inputs: parking_lot::RwLock::default(),
             project_clock: Arc::default(),
+            records_messages: RecordsTheMessagesOfANode::default(),
             claim_of_the_pooled_gpu_frames_its_bundles_hold: std::sync::OnceLock::new(),
             queued_trigger_fires: parking_lot::Mutex::default(),
             reactive_loop_wake: ReadableWakeDescriptor::create()
