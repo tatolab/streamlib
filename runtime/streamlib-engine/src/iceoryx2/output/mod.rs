@@ -754,8 +754,9 @@ impl OutputWriterInner {
     /// `ordered` reader as one lost message each, ahead of the next message
     /// this port sends.
     ///
-    /// A declaration after the port's last write reaches no reader; this port's count still has it. A declared
-    /// port no link has reached counts nothing, as a write to it sends nothing.
+    /// A declaration after the port's last write reaches no reader; this
+    /// port's count still has it. A declared port no link has reached counts
+    /// nothing, as a write to it sends nothing.
     #[doc(hidden)]
     pub fn declare_groups_given_up_upstream_before_the_next_write(
         &self,
