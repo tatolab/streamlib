@@ -18,7 +18,8 @@ from typing import Any
 import compiler_under_test
 import pytest
 import torch
-from tatolab.sdk import CompiledModel, _compiled_model, compiled_model, performance
+from blocks_kept import BlocksKept
+from tatolab.sdk import CompiledModel, _compiled_model, compiled_model
 
 #: A cold interpreter that imports torch, on a loaded machine.
 BUILT_TIMEOUT_SECONDS = 120.0
@@ -161,34 +162,6 @@ def test_it_answers_in_pytorch_at_once_then_compiled_and_builds_once(machine: Ma
     assert [path.name for path in machine.kept.iterdir() if path.is_dir()] == []
 
 
-class BlocksKept:
-    """The names of the blocks this process timed, in the order they finished."""
-
-    def __init__(self) -> None:
-        self.finished: list[tuple[str, bool]] = []
-
-    def begin_a_timed_block(self, name: object, *, async_task: int | None) -> object:
-        return name
-
-    def finish_a_timed_block(self, block: Any, *, raised: bool) -> None:
-        self.finished.append((block, raised))
-
-    def report_a_value(self, name: object, value: float) -> None: ...
-
-    def take_each_once(self) -> list[tuple[str, bool]]:
-        each_once = list(dict.fromkeys(self.finished))
-        self.finished.clear()
-        return each_once
-
-
-@pytest.fixture
-def blocks():
-    kept = BlocksKept()
-    performance.install_helper_process_sink(kept)
-    yield kept
-    performance.install_helper_process_sink(None)
-
-
 def test_its_calls_its_build_and_where_its_compiled_form_came_from_are_timed(
     machine: Machine, blocks: BlocksKept
 ) -> None:
@@ -200,6 +173,7 @@ def test_its_calls_its_build_and_where_its_compiled_form_came_from_are_timed(
         ("run in PyTorch: Times its weight", False),
         ("compile: Times its weight", False),
         ("load compiled, just built: Times its weight", False),
+        ("check compiled: Times its weight", False),
         ("run compiled: Times its weight", False),
     }
     assert timed[-1] == ("run compiled: Times its weight", False)
@@ -209,7 +183,36 @@ def test_its_calls_its_build_and_where_its_compiled_form_came_from_are_timed(
     assert set(blocks.take_each_once()) == {
         ("run in PyTorch: Times its weight", False),
         ("load compiled, kept: Times its weight", False),
+        ("check compiled: Times its weight", False),
     }
+
+
+def test_a_build_stopped_as_its_model_is_closed_did_not_raise(
+    machine: Machine, blocks: BlocksKept
+) -> None:
+    machine.each_build("hang")
+    model = machine.compiled(TimesItsWeight(1.0).eval())
+    called_until(model, lambda: machine.build_process_ids != [])
+    blocks.finished.clear()
+    model.close()
+    deadline = time.monotonic() + BUILT_TIMEOUT_SECONDS
+    while not blocks.finished:
+        assert time.monotonic() < deadline, "its build went on"
+        time.sleep(0.01)
+    assert blocks.finished == [("compile: Times its weight", False)]
+
+
+def test_a_recording_calls_it_what_it_was_told_to(blocks: BlocksKept) -> None:
+    model = compiled_model(
+        ReportsKept(),
+        TimesItsWeight(1.0).train(),
+        (torch.ones(3),),
+        name="Times its weight at 3",
+        name_in_recordings="Times its weight",
+    )
+    model(torch.ones(3))
+    model.close()
+    assert blocks.finished == [("run in PyTorch: Times its weight", False)]
 
 
 def test_a_build_that_fails_is_timed_as_one_that_raised(

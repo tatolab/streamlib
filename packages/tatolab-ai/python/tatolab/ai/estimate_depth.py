@@ -182,6 +182,7 @@ def EstimateDepth(
             network,
             (torch.zeros((1, 3, side, side), dtype=weight.dtype, device=weight.device),),
             name=f"Depth Anything {size.get()} at {side} x {side}",
+            name_in_recordings=f"Depth Anything {size.get()}",
             made_by=partial(loaded_depth_model, size.get()),
         )
 
