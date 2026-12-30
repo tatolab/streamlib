@@ -177,6 +177,60 @@ pub(in crate::control_operations) const LIST_RECORDED_RUNS: ControlOperationExam
         refusal: None,
     };
 
+pub(in crate::control_operations) const TOTAL_RECORDED_BLOCKS: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "recording_id": RECORDING, "from_ns": 2_000_000_000_u64, "at_most": 2 }),
+        answer: Some(|| {
+            json!({
+                "totals": [
+                    {
+                        "name": "scene_render",
+                        "kind": "node",
+                        "row": 4,
+                        "node": "scene_render",
+                        "block_count": 180,
+                        "lasted_ns_in_all": 720_198_440,
+                        "lasted_ns_outside_of_those_inside": 97_310_020,
+                        "median_lasted_ns": 3_998_310,
+                        "longest_lasted_ns": 21_480_113,
+                    },
+                    {
+                        "name": "sort splats",
+                        "kind": "blocks",
+                        "row": 5,
+                        "node": "scene_render",
+                        "inside_of": 0,
+                        "block_count": 180,
+                        "lasted_ns_in_all": 622_888_420,
+                        "lasted_ns_outside_of_those_inside": 622_888_420,
+                        "median_lasted_ns": 3_450_070,
+                        "longest_lasted_ns": 20_015_602,
+                    },
+                ],
+                "more": true,
+            })
+        }),
+        refusal: None,
+    };
+
+pub(in crate::control_operations) const LIST_RECORDED_LOG_LINES: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "recording_id": RECORDING }),
+        answer: Some(|| {
+            json!({
+                "log_lines": [{
+                    "written_after_ns": 1_204_331_870,
+                    "level": "warn",
+                    "words": "the camera sent no frame for 40 ms",
+                    "node": "camera",
+                    "row": 9,
+                }],
+                "more": false,
+            })
+        }),
+        refusal: None,
+    };
+
 pub(in crate::control_operations) const TOTAL_RECORDED_RUNS_BY_NODE: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "recording_id": RECORDING }),

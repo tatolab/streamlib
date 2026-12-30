@@ -155,6 +155,19 @@ pub(in crate::core::performance_recording) fn engine_work(
     }))
 }
 
+/// Something that happened to the project `at_ns` after the recording began.
+pub(in crate::core::performance_recording) fn a_moment(
+    at_ns: u64,
+    what_happened: WhatHappenedAtAMoment,
+    words: &str,
+) -> FinishedEventOfARecording {
+    FinishedEventOfARecording::Moment(Box::new(MomentOfARecording {
+        at_ns: BEGAN_AT_NS + at_ns,
+        what_happened,
+        words: words.to_owned(),
+    }))
+}
+
 /// The bytes of a recording of `events`, ended after `lasted_ns`, or never when `None`.
 pub(in crate::core::performance_recording) fn a_file_of(
     events: &[FinishedEventOfARecording],
@@ -235,13 +248,7 @@ fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
         kind: ProjectTransactionAuthorKind::Agent,
         name: "claude".to_owned(),
     };
-    let moment = |what_happened| {
-        FinishedEventOfARecording::Moment(Box::new(MomentOfARecording {
-            at_ns: BEGAN_AT_NS + 70,
-            what_happened,
-            words: its_words.to_owned(),
-        }))
-    };
+    let moment = |what_happened| a_moment(70, what_happened, its_words);
     let a_pass = |queue| {
         FinishedEventOfARecording::GraphicsPasses(Box::new(FinishedGraphicsPasses {
             row: RENDER,
@@ -331,6 +338,7 @@ fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
             processor_time: ProcessorTimeInMemory::NOT_MEASURED,
             tick_counts: 1,
             marks: 0,
+            level: None,
         }
     );
     let (sort, its_name) = only_block_of(KindOfARecordedRow::Blocks);

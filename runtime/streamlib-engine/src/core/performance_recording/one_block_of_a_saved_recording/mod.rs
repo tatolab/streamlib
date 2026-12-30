@@ -15,7 +15,7 @@ use super::pictures_of_a_saved_recording::{TickOfAnEpoch, when_a_tick_began};
 use super::recording_read_into_memory::{
     BlockInMemory, RecordingInMemory, RowInMemory, WHAT_TICKS_COUNT,
 };
-use super::stretch_of_a_saved_recording::{AppendsOneFactOfEach, MOST_ANSWERED};
+use super::stretch_of_a_saved_recording::{AppendsOneFactOfEach, MOST_ANSWERED, PartOfARecording};
 use crate::core::{Error, Result};
 
 /// Which block of a recording is asked for: the longest that began within a time.
@@ -124,7 +124,12 @@ fn block_in(
             .and_then(|tick| when_a_tick_began(recording, tick))
             .and_then(|tick_began| block.began_after_ns.checked_sub(tick_began)),
         processor_time_ns: block.processor_time.ns(),
-        median_lasted_ns: median_time_of(&of_its_name),
+        median_lasted_ns: median_of(
+            &mut of_its_name
+                .iter()
+                .map(|(block, _)| block.lasted_ns)
+                .collect::<Vec<_>>(),
+        ),
         of_its_name_count: of_its_name.len() as u32,
         of_its_name: bytes_of_the_blocks_of_a_name(&of_its_name),
         running_at_the_same_time: what_ran_during(block, row, recording),
@@ -155,10 +160,13 @@ fn blocks_named_as<'a>(
     named
 }
 
-fn median_time_of(blocks: &[BlockAndItsDepth<'_>]) -> u64 {
-    let mut times: Vec<_> = blocks.iter().map(|(block, _)| block.lasted_ns).collect();
-    let middle = times.len().saturating_sub(1) / 2;
-    times.select_nth_unstable(middle).1.to_owned()
+/// The time half of `times` are no longer than, which are put in another order; 0 for none.
+pub(super) fn median_of(times: &mut [u64]) -> u64 {
+    if times.is_empty() {
+        return 0;
+    }
+    let middle = (times.len() - 1) / 2;
+    *times.select_nth_unstable(middle).1
 }
 
 /// The rows of `recording` with blocks that ran while `block`, of `its_row`, did: every node's
@@ -168,7 +176,7 @@ fn what_ran_during(
     its_row: u32,
     recording: &RecordingInMemory,
 ) -> Vec<RanAtTheSameTime> {
-    let its_node = node_of(its_row, recording);
+    let its_node = recording.row_of_the_node_of(its_row);
     let mut ran: Vec<_> = (0..)
         .zip(&recording.rows)
         .filter(|(row, on_row)| match on_row.kind {
@@ -185,12 +193,6 @@ fn what_ran_during(
     ran
 }
 
-/// The node `row` is of, itself when it is a node's.
-fn node_of(row: u32, recording: &RecordingInMemory) -> Option<u32> {
-    std::iter::successors(Some(row), |row| recording.rows[*row as usize].under)
-        .find(|row| recording.rows[*row as usize].kind == KindOfARecordedRow::Node)
-}
-
 fn what_ran_of_a_row_during(
     block: &BlockInMemory,
     row: u32,
@@ -198,12 +200,8 @@ fn what_ran_of_a_row_during(
     recording: &RecordingInMemory,
 ) -> Option<RanAtTheSameTime> {
     let outermost = on_row.blocks_by_depth.first()?;
-    let overlap_with = |other: &BlockInMemory| {
-        other
-            .ended_after_ns()
-            .min(block.ended_after_ns())
-            .saturating_sub(other.began_after_ns.max(block.began_after_ns))
-    };
+    let its_time = PartOfARecording::during(block);
+    let overlap_with = |other: &BlockInMemory| its_time.how_much_it_holds_of(other);
     let first = outermost.partition_point(|other| other.ended_after_ns() <= block.began_after_ns);
     let during = || {
         outermost[first..]

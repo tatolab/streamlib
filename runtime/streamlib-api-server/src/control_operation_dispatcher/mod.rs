@@ -367,6 +367,14 @@ impl ControlOperationDispatcher {
                 .total_recorded_runs_by_node(request)
                 .await
                 .map(ControlOperationAnswer::TotalRecordedRunsByNode),
+            ControlOperationCall::TotalRecordedBlocks(request) => self
+                .total_recorded_blocks(request)
+                .await
+                .map(ControlOperationAnswer::TotalRecordedBlocks),
+            ControlOperationCall::ListRecordedLogLines(request) => self
+                .list_recorded_log_lines(request)
+                .await
+                .map(ControlOperationAnswer::ListRecordedLogLines),
             ControlOperationCall::QueryRecording(request) => self
                 .query_recording(request)
                 .await

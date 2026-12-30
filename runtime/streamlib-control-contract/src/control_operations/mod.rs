@@ -22,11 +22,11 @@ use crate::control_operation_requests::{
     ImportGraphGeneratorRequest, ImportProjectRequest, ListAssetsRequest,
     ListAudioCaptureDevicesRequest, ListCompsRequest, ListDependenciesRequest,
     ListNodeTypesRequest, ListOpenProjectsRequest, ListPinTypesRequest, ListProjectFilesRequest,
-    ListProjectNodeUiElementsRequest, ListProjectViewsRequest, ListRecordedRunsRequest,
-    ListRecordingsRequest, ListSamplesRequest, ListVideoCaptureDevicesRequest, LogsRequest,
-    OneLinkGraphEditRequest, OneNodeGraphEditRequest, OneProjectActionRequest,
-    OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest, OpenViewerRequest,
-    PutBackChangeValuesRequest, QueryRecordingRequest, ReadAssetPreviewRequest,
+    ListProjectNodeUiElementsRequest, ListProjectViewsRequest, ListRecordedLogLinesRequest,
+    ListRecordedRunsRequest, ListRecordingsRequest, ListSamplesRequest,
+    ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest, OneNodeGraphEditRequest,
+    OneProjectActionRequest, OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest,
+    OpenViewerRequest, PutBackChangeValuesRequest, QueryRecordingRequest, ReadAssetPreviewRequest,
     ReadProjectFileRequest, ReadRecordedBlockRequest, ReadRecordingPicturesRequest,
     ReadRecordingStretchRequest, RefreshFragmentsRequest, RelocateAssetRequest,
     RemoveDependencyRequest, RemoveGroupRequest, RemoveNoteRequest, RenameNodeRequest,
@@ -38,8 +38,9 @@ use crate::control_operation_requests::{
     SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
     SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
     SubscribeProjectLogRecordsRequest, SubscribeRecordingChangesRequest,
-    TotalRecordedRunsByNodeRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
-    UpdateDependencyRequest, UseDependencyCompRequest, WriteProjectFileRequest,
+    TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest, TransactRequest, UndoOrRedoRequest,
+    UnlockSubgraphRequest, UpdateDependencyRequest, UseDependencyCompRequest,
+    WriteProjectFileRequest,
 };
 
 mod assets_and_comps;
@@ -80,9 +81,9 @@ pub use pending_changes::{
 };
 pub use performance_recordings::{
     AddRecordingMarker, ChangeRecording, ChangeRecordingLimits, DeleteRecording, ExportRecording,
-    ListRecordedRuns, ListRecordings, QueryRecording, ReadRecordedBlock, ReadRecordingPictures,
-    ReadRecordingStretch, StartRecording, StopRecording, SubscribeRecordingChanges,
-    TotalRecordedRunsByNode,
+    ListRecordedLogLines, ListRecordedRuns, ListRecordings, QueryRecording, ReadRecordedBlock,
+    ReadRecordingPictures, ReadRecordingStretch, StartRecording, StopRecording,
+    SubscribeRecordingChanges, TotalRecordedBlocks, TotalRecordedRunsByNode,
 };
 pub use project_actions::{
     CancelProjectAction, DescribeProjectAction, ReportPresentation, SetProjectClockScale,
@@ -103,7 +104,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 29;
+pub const CONTROL_CONTRACT_REVISION: u32 = 30;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -136,6 +137,8 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<DeleteRecording>(),
     ControlOperationDeclaration::of::<ListRecordedRuns>(),
     ControlOperationDeclaration::of::<TotalRecordedRunsByNode>(),
+    ControlOperationDeclaration::of::<TotalRecordedBlocks>(),
+    ControlOperationDeclaration::of::<ListRecordedLogLines>(),
     ControlOperationDeclaration::of::<QueryRecording>(),
     ControlOperationDeclaration::of::<ReadRecordingStretch>(),
     ControlOperationDeclaration::of::<ReadRecordingPictures>(),
@@ -265,6 +268,10 @@ pub enum ControlOperationCall {
     ListRecordedRuns(ListRecordedRunsRequest),
     /// A `total_recorded_runs_by_node` call.
     TotalRecordedRunsByNode(TotalRecordedRunsByNodeRequest),
+    /// A `total_recorded_blocks` call.
+    TotalRecordedBlocks(TotalRecordedBlocksRequest),
+    /// A `list_recorded_log_lines` call.
+    ListRecordedLogLines(ListRecordedLogLinesRequest),
     /// A `query_recording` call.
     QueryRecording(QueryRecordingRequest),
     /// A `read_recording_stretch` call.
@@ -544,6 +551,12 @@ impl ControlOperationCall {
             TotalRecordedRunsByNode::METHOD_NAME => {
                 the_request_of::<TotalRecordedRunsByNode>(params).map(Self::TotalRecordedRunsByNode)
             }
+            TotalRecordedBlocks::METHOD_NAME => {
+                the_request_of::<TotalRecordedBlocks>(params).map(Self::TotalRecordedBlocks)
+            }
+            ListRecordedLogLines::METHOD_NAME => {
+                the_request_of::<ListRecordedLogLines>(params).map(Self::ListRecordedLogLines)
+            }
             QueryRecording::METHOD_NAME => {
                 the_request_of::<QueryRecording>(params).map(Self::QueryRecording)
             }
@@ -796,6 +809,8 @@ impl ControlOperationCall {
             Self::DeleteRecording(_) => DeleteRecording::METHOD_NAME,
             Self::ListRecordedRuns(_) => ListRecordedRuns::METHOD_NAME,
             Self::TotalRecordedRunsByNode(_) => TotalRecordedRunsByNode::METHOD_NAME,
+            Self::TotalRecordedBlocks(_) => TotalRecordedBlocks::METHOD_NAME,
+            Self::ListRecordedLogLines(_) => ListRecordedLogLines::METHOD_NAME,
             Self::QueryRecording(_) => QueryRecording::METHOD_NAME,
             Self::ReadRecordingStretch(_) => ReadRecordingStretch::METHOD_NAME,
             Self::ReadRecordingPictures(_) => ReadRecordingPictures::METHOD_NAME,

@@ -132,6 +132,22 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
         .await,
         json!({ "picture_count": 0, "pictures_base64": "", "tick_count": 0, "ticks_base64": "" })
     );
+    assert_eq!(
+        call(
+            "total_recorded_blocks",
+            json!({ "recording_id": recording })
+        )
+        .await,
+        json!({ "totals": [], "more": false })
+    );
+    assert_eq!(
+        call(
+            "list_recorded_log_lines",
+            json!({ "recording_id": recording })
+        )
+        .await,
+        json!({ "log_lines": [], "more": false })
+    );
     let no_block = served
         .control_call(
             "read_recorded_block",
