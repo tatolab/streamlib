@@ -159,7 +159,9 @@ struct PickedLight {
 };
 
 void meet(inout PickedLight picked, uint light, float3 sent) {
-    float weight = dot(sent, float3(0.2126, 0.7152, 0.0722));
+    // Every channel alike: by brightness, a red or blue light is picked seldom and then counts for
+    // many times its share, a bright dot of its color.
+    float weight = dot(sent, 1.0 / 3.0);
     if (!(weight > 0.0)) return;
     picked.sent += sent;
     picked.weight += weight;
@@ -547,6 +549,10 @@ SPREAD_FRAGMENT_SLANG = (
 [[vk::binding(3, 0)]] Sampler2D {FOUND_BINDINGS[0]};
 [[vk::binding(4, 0)]] Sampler2D {FOUND_BINDINGS[1]};
 
+// No more than all of the light arrives, but for what chance adds around that: the few rays of a
+// pixel at a thing's edge, whose surface changes from frame to frame, can come to many times it.
+static const float MOST_OF_A_SHARE = 1.25;
+
 Found main(float4 position : SV_Position) {{
     int2 pixel = int2(position.xy);
     Found found;
@@ -586,8 +592,8 @@ Found main(float4 position : SV_Position) {{
         }}
     }}
     if (weights <= 0.0) return found;
-    found.scattered = float4(max(scattered / weights, 0.0), every_light > 0.5 ? depth : -depth);
-    found.mirrored = float4(max(mirrored / weights, 0.0), 1.0);
+    found.scattered = float4(clamp(scattered / weights, 0.0, MOST_OF_A_SHARE), every_light > 0.5 ? depth : -depth);
+    found.mirrored = float4(clamp(mirrored / weights, 0.0, MOST_OF_A_SHARE), 1.0);
     return found;
 }}
 """
