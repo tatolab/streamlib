@@ -95,8 +95,8 @@ fn a_comparison() -> CompareRecordingsToolResult {
 #[test]
 fn a_comparison_states_each_side_and_the_difference_between_them() {
     assert_eq!(
-        rendered_comparison(&a_comparison()),
-        "\
+        format!("\n{}", rendered_comparison(&a_comparison())),
+        "
                    A               B                 DIFFERENCE
 Recording          Before the fix  After
 Pictures of        render          render
@@ -109,8 +109,8 @@ Driver                             its driver 2
 Clock                              1695 to 1905 MHz
 Temperature
 
-NAME        KIND  NODE    MEDIAN A  MEDIAN B  DIFFERENCE  99TH A    99TH B    DIFFERENCE  COUNT A  COUNT B
-render      node  render  4.000 ms  3.500 ms  -0.500 ms   6.000 ms  6.000 ms  +0.000 ms   150      150
+NAME       KIND  NODE    MEDIAN A  MEDIAN B  DIFFERENCE  99TH A    99TH B    DIFFERENCE  COUNT A  COUNT B
+render     node  render  4.000 ms  3.500 ms  -0.500 ms   6.000 ms  6.000 ms  +0.000 ms   150      150
   sort[2J  step  render            1.000 ms                        6.000 ms                       150
 
 NODE    INPUT       A    B

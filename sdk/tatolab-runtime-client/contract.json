@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 34
+    "x-contract-revision": 35
   },
   "methods": [
     {
@@ -1594,6 +1594,233 @@
                 }
               ],
               "more": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "compare_recordings",
+      "summary": "Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs whose value differed.",
+      "description": "Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares the pictures of the node that finished last in A with the same node's in B: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/CompareRecordingsRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "compare_recordings_result",
+        "schema": {
+          "$ref": "#/components/schemas/CompareRecordingsToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "compare_recordings_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "recording_id_a": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j",
+                "recording_id_b": "night-show-ck3f9b2c3d4e5f6g7h8i9j0k",
+                "at_most": 2
+              }
+            }
+          ],
+          "result": {
+            "name": "compare_recordings_result",
+            "value": {
+              "a": {
+                "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j",
+                "name": "main",
+                "is_kept": false,
+                "project_id": "night-show-project-3fa2b1",
+                "project_name": "night-show",
+                "comp_name": "main",
+                "beat": {
+                  "frames": 60,
+                  "per_seconds": 1
+                },
+                "runtime_version": "0.68.82",
+                "graphics_device": {
+                  "name": "NVIDIA GeForce RTX 3090",
+                  "driver": "NVIDIA 595.112.07"
+                },
+                "began_at_unix_ms": 1798600000000,
+                "path": "/home/ada/.local/state/tatolab/recordings/night-show-ck3f8a1b2c4d5e6f7g8h9i0j.pftrace",
+                "bytes": 48213,
+                "ended": {
+                  "recorded_for_ms": 5012,
+                  "events": {
+                    "recorded": 602,
+                    "lost": 0
+                  },
+                  "because": "stopped",
+                  "graphics_card": {
+                    "clock_mhz": {
+                      "lowest": 1695,
+                      "highest": 1905
+                    },
+                    "temperature_celsius": {
+                      "lowest": 64,
+                      "highest": 71
+                    }
+                  }
+                }
+              },
+              "b": {
+                "recording_id": "night-show-ck3f9b2c3d4e5f6g7h8i9j0k",
+                "name": "Draw scale 0.67",
+                "is_kept": false,
+                "project_id": "night-show-project-3fa2b1",
+                "project_name": "night-show",
+                "comp_name": "main",
+                "beat": {
+                  "frames": 60,
+                  "per_seconds": 1
+                },
+                "runtime_version": "0.68.82",
+                "graphics_device": {
+                  "name": "NVIDIA GeForce RTX 3090",
+                  "driver": "NVIDIA 595.112.07"
+                },
+                "began_at_unix_ms": 1798600000000,
+                "path": "/home/ada/.local/state/tatolab/recordings/night-show-ck3f9b2c3d4e5f6g7h8i9j0k.pftrace",
+                "bytes": 48213,
+                "ended": {
+                  "recorded_for_ms": 5012,
+                  "events": {
+                    "recorded": 602,
+                    "lost": 0
+                  },
+                  "because": "stopped",
+                  "graphics_card": {
+                    "clock_mhz": {
+                      "lowest": 1695,
+                      "highest": 1905
+                    },
+                    "temperature_celsius": {
+                      "lowest": 64,
+                      "highest": 71
+                    }
+                  }
+                }
+              },
+              "pictures": {
+                "a": {
+                  "node": "scene_render",
+                  "picture_count": 151,
+                  "per_second": 30.0,
+                  "median_gap_ns": 33335120,
+                  "ninety_ninth_gap_ns": 50012004,
+                  "longest_gap_ns": 66700310
+                },
+                "b": {
+                  "node": "scene_render",
+                  "picture_count": 301,
+                  "per_second": 60.0,
+                  "median_gap_ns": 16667020,
+                  "ninety_ninth_gap_ns": 17104880,
+                  "longest_gap_ns": 33340016
+                },
+                "per_second_difference": 30.0,
+                "median_gap_ns_difference": -16668100,
+                "ninety_ninth_gap_ns_difference": -32907124
+              },
+              "times": [
+                {
+                  "name": "scene_render",
+                  "kind": "node",
+                  "node": "scene_render",
+                  "a": {
+                    "block_count": 151,
+                    "lasted_ns_in_all": 604002310,
+                    "median_lasted_ns": 3998310,
+                    "ninety_ninth_lasted_ns": 6120400,
+                    "longest_lasted_ns": 21480113
+                  },
+                  "b": {
+                    "block_count": 301,
+                    "lasted_ns_in_all": 1201880002,
+                    "median_lasted_ns": 3991204,
+                    "ninety_ninth_lasted_ns": 5980117,
+                    "longest_lasted_ns": 9402118
+                  },
+                  "median_lasted_ns_difference": -7106,
+                  "ninety_ninth_lasted_ns_difference": -140283
+                },
+                {
+                  "name": "upscale",
+                  "kind": "graphics_passes",
+                  "node": "scene_render",
+                  "b": {
+                    "block_count": 301,
+                    "lasted_ns_in_all": 270900000,
+                    "median_lasted_ns": 899840,
+                    "ninety_ninth_lasted_ns": 911020,
+                    "longest_lasted_ns": 940118
+                  }
+                }
+              ],
+              "more_times": true,
+              "input_values": {
+                "that_differ": [
+                  {
+                    "node": "scene_render",
+                    "input": "draw_scale",
+                    "a": "1.0",
+                    "b": "0.67"
+                  }
+                ],
+                "nodes_only_in_a": [],
+                "nodes_only_in_b": [],
+                "more": false
+              }
             }
           }
         }
@@ -11838,6 +12065,365 @@
         ],
         "description": "What the events on a row of a recording are.",
         "x-may-grow": true
+      },
+      "CompareRecordingsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recording_id_a": {
+            "type": "string",
+            "description": "The recording that is A, by the `recording_id` `list_recordings` lists."
+          },
+          "recording_id_b": {
+            "type": "string",
+            "description": "The recording that is B, by the `recording_id` `list_recordings` lists."
+          },
+          "at_most": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "The most `times`, and the most of each list of `input_values`, to answer, from 1 to 1000; 20 when absent. `more_times` and `more` say whether there are others.",
+            "default": null
+          }
+        },
+        "required": [
+          "recording_id_a",
+          "recording_id_b"
+        ],
+        "description": "`compare_recordings`' params."
+      },
+      "CompareRecordingsToolResult": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/SavedRecordingOnTheWire",
+            "description": "The first recording: its runtime's version, its graphics device and driver, and what the\ngraphics card said of itself in it."
+          },
+          "b": {
+            "$ref": "#/components/schemas/SavedRecordingOnTheWire",
+            "description": "The second."
+          },
+          "pictures": {
+            "$ref": "#/components/schemas/ComparedPictures",
+            "description": "The pictures of the node that finished last in A, and of the same node in B."
+          },
+          "times": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComparedTimesOfRecordedBlocks"
+            },
+            "description": "Those that took the longest in all in either, each after those it is inside of."
+          },
+          "more_times": {
+            "type": "boolean",
+            "description": "Whether `times` has more than were asked for."
+          },
+          "input_values": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparedInputValues"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the input values were as each began; absent when either recording kept none, as those\nan earlier version made did not."
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "pictures",
+          "times",
+          "more_times"
+        ],
+        "description": "The `compare_recordings` operation's result: two recordings side by side. Each difference is\nB's less A's."
+      },
+      "ComparedPictures": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicturesOfANodeTogether"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Those in A; absent when it holds fewer than two."
+          },
+          "b": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicturesOfANodeTogether"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Those in B; absent when it holds fewer than two."
+          },
+          "per_second_difference": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How many more a second B finished; absent, with the two after it, when either side is."
+          },
+          "median_gap_ns_difference": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How much longer B's median gap is."
+          },
+          "ninety_ninth_gap_ns_difference": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How much longer the gap 99 in 100 of B's are within is."
+          }
+        },
+        "description": "The pictures of one node in two recordings."
+      },
+      "PicturesOfANodeTogether": {
+        "type": "object",
+        "properties": {
+          "node": {
+            "type": "string",
+            "description": "The node's path of names."
+          },
+          "picture_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many it finished."
+          },
+          "per_second": {
+            "type": "number",
+            "format": "double",
+            "description": "How many it finished a second, from the first to the last."
+          },
+          "median_gap_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The gap half of them are no longer than."
+          },
+          "ninety_ninth_gap_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The gap 99 in 100 of them are no longer than."
+          },
+          "longest_gap_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The longest gap."
+          }
+        },
+        "required": [
+          "node",
+          "picture_count",
+          "per_second",
+          "median_gap_ns",
+          "ninety_ninth_gap_ns",
+          "longest_gap_ns"
+        ],
+        "description": "The pictures one node finished in a recording, and the gaps from each to the next."
+      },
+      "ComparedTimesOfRecordedBlocks": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Their name: the node's path of names for its runs, A's where the two differ."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/KindOfARecordedRow",
+            "description": "What they are."
+          },
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path of names of the node they are of, A's where the two differ; absent for none."
+          },
+          "inside_of": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The index in `times` of those they are inside of, which is before them; absent for none."
+          },
+          "a": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimesOfRecordedBlocks"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Those in A; absent when it holds none."
+          },
+          "b": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimesOfRecordedBlocks"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Those in B; absent when it holds none."
+          },
+          "median_lasted_ns_difference": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How much longer B's median is; absent, with the one after it, when either side is."
+          },
+          "ninety_ninth_lasted_ns_difference": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How much longer the time 99 in 100 of B's are within is."
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "description": "The blocks of one name, node and kind, inside of the same others, in two recordings."
+      },
+      "TimesOfRecordedBlocks": {
+        "type": "object",
+        "properties": {
+          "block_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many they are."
+          },
+          "lasted_ns_in_all": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long they took in all."
+          },
+          "median_lasted_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The time half of them took no longer than."
+          },
+          "ninety_ninth_lasted_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The time 99 in 100 of them took no longer than."
+          },
+          "longest_lasted_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long the longest took."
+          }
+        },
+        "required": [
+          "block_count",
+          "lasted_ns_in_all",
+          "median_lasted_ns",
+          "ninety_ninth_lasted_ns",
+          "longest_lasted_ns"
+        ],
+        "description": "How long some blocks of one recording took."
+      },
+      "ComparedInputValues": {
+        "type": "object",
+        "properties": {
+          "that_differ": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InputValueThatDiffers"
+            },
+            "description": "Each input of a node in both whose value differed as they began."
+          },
+          "nodes_only_in_a": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The path of names of each node of A's comp that B's did not have."
+          },
+          "nodes_only_in_b": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The path of names of each node of B's comp that A's did not have."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Whether any of the three has more than were asked for."
+          }
+        },
+        "required": [
+          "that_differ",
+          "nodes_only_in_a",
+          "nodes_only_in_b",
+          "more"
+        ],
+        "description": "The input values two recordings began with."
+      },
+      "InputValueThatDiffers": {
+        "type": "object",
+        "properties": {
+          "node": {
+            "type": "string",
+            "description": "The path of names of the input's node, A's where the two differ."
+          },
+          "input": {
+            "type": "string",
+            "description": "The input."
+          },
+          "a": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its value in A as JSON text, its start alone and `…` for a long one; absent when it had\nnone or a wire fed it."
+          },
+          "b": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its value in B, stated as A's is."
+          }
+        },
+        "required": [
+          "node",
+          "input"
+        ],
+        "description": "An input whose value was one thing as a recording began and another as a second did."
       },
       "FindRecordedBlockRequest": {
         "type": "object",

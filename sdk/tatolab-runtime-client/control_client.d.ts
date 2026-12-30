@@ -92,6 +92,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   total_recorded_blocks(params: ControlOperations["total_recorded_blocks"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_blocks"]["result"]>;
   /**
+   * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs whose value differed.
+   */
+  compare_recordings(params: ControlOperations["compare_recordings"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["compare_recordings"]["result"]>;
+  /**
    * Count the blocks of a recording whose name holds some words, and answer one of them.
    */
   find_recorded_block(params: ControlOperations["find_recorded_block"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["find_recorded_block"]["result"]>;

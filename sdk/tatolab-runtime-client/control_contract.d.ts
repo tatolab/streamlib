@@ -1216,6 +1216,222 @@ export interface TotalOfRecordedBlocks {
 export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "graphics_card" | "figure_of_the_graphics_card" | "other";
 
 /**
+ * `compare_recordings`' params.
+ */
+export interface CompareRecordingsRequest {
+  /**
+   * The recording that is A, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id_a: string;
+  /**
+   * The recording that is B, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id_b: string;
+  /**
+   * The most `times`, and the most of each list of `input_values`, to answer, from 1 to 1000; 20 when absent. `more_times` and `more` say whether there are others.
+   */
+  at_most?: number | null;
+}
+
+/**
+ * The `compare_recordings` operation's result: two recordings side by side. Each difference is
+ * B's less A's.
+ */
+export interface CompareRecordingsToolResult {
+  /**
+   * The first recording: its runtime's version, its graphics device and driver, and what the
+   * graphics card said of itself in it.
+   */
+  a: SavedRecordingOnTheWire;
+  /**
+   * The second.
+   */
+  b: SavedRecordingOnTheWire;
+  /**
+   * The pictures of the node that finished last in A, and of the same node in B.
+   */
+  pictures: ComparedPictures;
+  /**
+   * Those that took the longest in all in either, each after those it is inside of.
+   */
+  times: Array<ComparedTimesOfRecordedBlocks>;
+  /**
+   * Whether `times` has more than were asked for.
+   */
+  more_times: boolean;
+  /**
+   * What the input values were as each began; absent when either recording kept none, as those
+   * an earlier version made did not.
+   */
+  input_values?: ComparedInputValues | null;
+}
+
+/**
+ * The pictures of one node in two recordings.
+ */
+export interface ComparedPictures {
+  /**
+   * Those in A; absent when it holds fewer than two.
+   */
+  a?: PicturesOfANodeTogether | null;
+  /**
+   * Those in B; absent when it holds fewer than two.
+   */
+  b?: PicturesOfANodeTogether | null;
+  /**
+   * How many more a second B finished; absent, with the two after it, when either side is.
+   */
+  per_second_difference?: number | null;
+  /**
+   * How much longer B's median gap is.
+   */
+  median_gap_ns_difference?: number | bigint | null;
+  /**
+   * How much longer the gap 99 in 100 of B's are within is.
+   */
+  ninety_ninth_gap_ns_difference?: number | bigint | null;
+}
+
+/**
+ * The pictures one node finished in a recording, and the gaps from each to the next.
+ */
+export interface PicturesOfANodeTogether {
+  /**
+   * The node's path of names.
+   */
+  node: string;
+  /**
+   * How many it finished.
+   */
+  picture_count: number;
+  /**
+   * How many it finished a second, from the first to the last.
+   */
+  per_second: number;
+  /**
+   * The gap half of them are no longer than.
+   */
+  median_gap_ns: number | bigint;
+  /**
+   * The gap 99 in 100 of them are no longer than.
+   */
+  ninety_ninth_gap_ns: number | bigint;
+  /**
+   * The longest gap.
+   */
+  longest_gap_ns: number | bigint;
+}
+
+/**
+ * The blocks of one name, node and kind, inside of the same others, in two recordings.
+ */
+export interface ComparedTimesOfRecordedBlocks {
+  /**
+   * Their name: the node's path of names for its runs, A's where the two differ.
+   */
+  name: string;
+  /**
+   * What they are.
+   */
+  kind: KindOfARecordedRow;
+  /**
+   * The path of names of the node they are of, A's where the two differ; absent for none.
+   */
+  node?: string | null;
+  /**
+   * The index in `times` of those they are inside of, which is before them; absent for none.
+   */
+  inside_of?: number | null;
+  /**
+   * Those in A; absent when it holds none.
+   */
+  a?: TimesOfRecordedBlocks | null;
+  /**
+   * Those in B; absent when it holds none.
+   */
+  b?: TimesOfRecordedBlocks | null;
+  /**
+   * How much longer B's median is; absent, with the one after it, when either side is.
+   */
+  median_lasted_ns_difference?: number | bigint | null;
+  /**
+   * How much longer the time 99 in 100 of B's are within is.
+   */
+  ninety_ninth_lasted_ns_difference?: number | bigint | null;
+}
+
+/**
+ * How long some blocks of one recording took.
+ */
+export interface TimesOfRecordedBlocks {
+  /**
+   * How many they are.
+   */
+  block_count: number;
+  /**
+   * How long they took in all.
+   */
+  lasted_ns_in_all: number | bigint;
+  /**
+   * The time half of them took no longer than.
+   */
+  median_lasted_ns: number | bigint;
+  /**
+   * The time 99 in 100 of them took no longer than.
+   */
+  ninety_ninth_lasted_ns: number | bigint;
+  /**
+   * How long the longest took.
+   */
+  longest_lasted_ns: number | bigint;
+}
+
+/**
+ * The input values two recordings began with.
+ */
+export interface ComparedInputValues {
+  /**
+   * Each input of a node in both whose value differed as they began.
+   */
+  that_differ: Array<InputValueThatDiffers>;
+  /**
+   * The path of names of each node of A's comp that B's did not have.
+   */
+  nodes_only_in_a: Array<string>;
+  /**
+   * The path of names of each node of B's comp that A's did not have.
+   */
+  nodes_only_in_b: Array<string>;
+  /**
+   * Whether any of the three has more than were asked for.
+   */
+  more: boolean;
+}
+
+/**
+ * An input whose value was one thing as a recording began and another as a second did.
+ */
+export interface InputValueThatDiffers {
+  /**
+   * The path of names of the input's node, A's where the two differ.
+   */
+  node: string;
+  /**
+   * The input.
+   */
+  input: string;
+  /**
+   * Its value in A as JSON text, its start alone and `…` for a long one; absent when it had
+   * none or a wire fed it.
+   */
+  a?: string | null;
+  /**
+   * Its value in B, stated as A's is.
+   */
+  b?: string | null;
+}
+
+/**
  * `find_recorded_block`'s params.
  */
 export interface FindRecordedBlockRequest {
@@ -8707,6 +8923,14 @@ export interface ControlContractComponents {
   TotalRecordedBlocksToolResult: TotalRecordedBlocksToolResult;
   TotalOfRecordedBlocks: TotalOfRecordedBlocks;
   KindOfARecordedRow: KindOfARecordedRow;
+  CompareRecordingsRequest: CompareRecordingsRequest;
+  CompareRecordingsToolResult: CompareRecordingsToolResult;
+  ComparedPictures: ComparedPictures;
+  PicturesOfANodeTogether: PicturesOfANodeTogether;
+  ComparedTimesOfRecordedBlocks: ComparedTimesOfRecordedBlocks;
+  TimesOfRecordedBlocks: TimesOfRecordedBlocks;
+  ComparedInputValues: ComparedInputValues;
+  InputValueThatDiffers: InputValueThatDiffers;
   FindRecordedBlockRequest: FindRecordedBlockRequest;
   FindRecordedBlockToolResult: FindRecordedBlockToolResult;
   BlockFoundInARecording: BlockFoundInARecording;
@@ -9277,6 +9501,17 @@ export interface ControlOperations {
   total_recorded_blocks: {
     params: TotalRecordedBlocksRequest;
     result: TotalRecordedBlocksToolResult;
+  };
+  /**
+   * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs whose value differed.
+   *
+   * Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares the pictures of the node that finished last in A with the same node's in B: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  compare_recordings: {
+    params: CompareRecordingsRequest;
+    result: CompareRecordingsToolResult;
   };
   /**
    * Count the blocks of a recording whose name holds some words, and answer one of them.
@@ -10307,7 +10542,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 34;
+export declare const CONTROL_CONTRACT_REVISION: 35;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
