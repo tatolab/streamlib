@@ -409,8 +409,6 @@ Found main(float4 position : SV_Position) {{
     if (nearness <= 0.0) return found;
     float depth = depth_of(nearness);
     float2 arrives = {ARRIVES_BINDING}.Load(int3(traced, 0)).rg;
-    float3 scattered = {COLOR_BINDINGS[0]}.Load(int3(traced, 0)).rgb * arrives.x;
-    float3 mirrored = {COLOR_BINDINGS[1]}.Load(int3(traced, 0)).rgb * arrives.y;
     float4 scattered_before = float4(0.0, 0.0, 0.0, 0.0);
     float4 mirrored_before = float4(0.0, 0.0, 0.0, 0.0);
     float weights = 0.0;
@@ -461,9 +459,15 @@ Found main(float4 position : SV_Position) {{
             mirrored_before.rgb = near_the_rays(mirrored_before.rgb, middle.y, apart.y);
         }}
         frames = min(scattered_before.a, stays > 0.5 ? {MOST_FRAMES_STILL - 1}.0 : {MOST_FRAMES_MOVING - 1}.0) + 1.0;
-        scattered = lerp(scattered_before.rgb, scattered, 1.0 / frames);
-        mirrored = lerp(mirrored_before.rgb, mirrored, 1.0 / frames);
     }}
+    // A ray's color makes up for how seldom its light is picked, many times over for a channel the
+    // light sends most of: right on average, and a bright dot of that channel alone where one ray is
+    // all there is. So the first frames' rays count by brightness, the same in every channel.
+    float colored = saturate(0.25 * frames - 0.25);
+    float3 scattered = lerp(1.0, {COLOR_BINDINGS[0]}.Load(int3(traced, 0)).rgb, colored) * arrives.x;
+    float3 mirrored = lerp(1.0, {COLOR_BINDINGS[1]}.Load(int3(traced, 0)).rgb, colored) * arrives.y;
+    scattered = lerp(scattered_before.rgb, scattered, 1.0 / frames);
+    mirrored = lerp(mirrored_before.rgb, mirrored, 1.0 / frames);
     found.scattered = float4(scattered, frames);
     found.mirrored = float4(mirrored, depth);
     return found;
