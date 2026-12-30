@@ -124,6 +124,14 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
     assert_eq!(stretch["to_ns"], 1_000);
     assert_eq!(stretch["block_count"], 0);
     assert_eq!(stretch["blocks_base64"], "");
+    assert_eq!(
+        call(
+            "read_recording_pictures",
+            json!({ "recording_id": recording })
+        )
+        .await,
+        json!({ "picture_count": 0, "pictures_base64": "", "tick_count": 0, "ticks_base64": "" })
+    );
     let copy = project.path().join("copy.pftrace");
     let exported = call(
         "export_recording",

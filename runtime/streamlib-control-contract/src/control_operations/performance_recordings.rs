@@ -4,8 +4,9 @@
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
     DeleteRecordingToolResult, ExportRecordingToolResult, ListRecordedRunsToolResult,
-    ListRecordingsToolResult, QueryRecordingToolResult, ReadRecordingStretchToolResult,
-    StartRecordingToolResult, StopRecordingToolResult, TotalRecordedRunsByNodeToolResult,
+    ListRecordingsToolResult, QueryRecordingToolResult, ReadRecordingPicturesToolResult,
+    ReadRecordingStretchToolResult, StartRecordingToolResult, StopRecordingToolResult,
+    TotalRecordedRunsByNodeToolResult,
 };
 
 use super::worked_examples;
@@ -18,8 +19,9 @@ use crate::control_operation::{
 use crate::control_operation_requests::{
     AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
     DeleteRecordingRequest, ExportRecordingRequest, ListRecordedRunsRequest, ListRecordingsRequest,
-    QueryRecordingRequest, ReadRecordingStretchRequest, StartRecordingRequest,
-    StopRecordingRequest, SubscribeRecordingChangesRequest, TotalRecordedRunsByNodeRequest,
+    QueryRecordingRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
+    StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
+    TotalRecordedRunsByNodeRequest,
 };
 use crate::control_operation_results::SubscribeRecordingChangesResult;
 
@@ -229,6 +231,26 @@ impl ControlOperation for ReadRecordingStretch {
     const ONE_LINE_DOC: &'static str =
         "Read what is on a stretch of a recording, at the detail a window draws it.";
     const AGENT_USAGE_NOTE: &'static str = "Read the rows, blocks, points and lines on a stretch of the saved recording `recording_id`, to draw: from `from_ns` to `to_ns` after it began, all of it when absent. `pixels` says how wide it is drawn, and blocks thinner than a pixel that begin in the same one are answered as one, which stands for them with the name and tick of the longest. `tick` keeps one tick's blocks alone. `blocks_base64` and `lines_base64` are arrays of numbers for a program to read, laid out as their descriptions say. The recording is held in memory while it is read, so the first reading takes longer than those after it. Refused for a recording under way, one that is damaged, one from a newer version of Tatolab in a form this one does not read, and a stretch of more than 500,000 blocks.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE_BUT_THE_AGENT_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+}
+
+/// `read_recording_pictures`: read when a node of a recording finished each picture, and when each
+/// tick began.
+pub struct ReadRecordingPictures;
+
+impl ControlOperation for ReadRecordingPictures {
+    type Request = ReadRecordingPicturesRequest;
+    type Result = ReadRecordingPicturesToolResult;
+    const METHOD_NAME: &'static str = "read_recording_pictures";
+    const ONE_LINE_DOC: &'static str =
+        "Read when a node of a recording finished each picture, and when each tick began.";
+    const AGENT_USAGE_NOTE: &'static str = "Read when the node of `row` in the saved recording `recording_id` finished each picture, to draw the time between them, and when each tick of the project's beat began. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is; for a node with none on a tick, each of its runs is one, finished as it ends. With no `row`, the node is the one whose passes finished last on the most ticks, or whose runs did when no node had passes, and `row` in the answer says which. `pictures_base64` and `ticks_base64` are arrays of numbers for a program to read, laid out as their descriptions say. Refused for a `row` that is no node's, and as `read_recording_stretch` is.";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;

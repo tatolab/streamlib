@@ -203,6 +203,21 @@ pub struct ReadRecordingStretchRequest {
     pub pixels: Option<u32>,
 }
 
+/// `read_recording_pictures`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadRecordingPicturesRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// The row of the node whose pictures to answer.
+    #[serde(default)]
+    #[schemars(
+        description = "The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one that finished its graphics passes last on the most ticks when absent."
+    )]
+    pub row: Option<u32>,
+}
+
 /// `change_recording_limits`' params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

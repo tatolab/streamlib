@@ -159,7 +159,8 @@ pub use project_wire_types::{
 };
 pub use recording_stretch_wire_types::{
     KindOfARecordedRow, MARK_OF_A_BLOCK_THAT_RAISED, MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED,
-    MARK_OF_A_POINT, ReadRecordingStretchToolResult, RowOfARecording,
+    MARK_OF_A_POINT, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
+    RowOfARecording,
 };
 pub use runtime_health_wire_types::{
     DescribeRuntimeToolResult, LOOPBACK_HTTP_LISTENER_DEFAULT_PORT,

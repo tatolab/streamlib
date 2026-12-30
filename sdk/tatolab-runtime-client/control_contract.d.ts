@@ -1244,6 +1244,49 @@ export interface RowOfARecording {
 export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "other";
 
 /**
+ * `read_recording_pictures`' params.
+ */
+export interface ReadRecordingPicturesRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one that finished its graphics passes last on the most ticks when absent.
+   */
+  row?: number | null;
+}
+
+/**
+ * The `read_recording_pictures` operation's result.
+ */
+export interface ReadRecordingPicturesToolResult {
+  /**
+   * The index in `read_recording_stretch`'s `rows` of the node whose pictures these are; absent
+   * when no node ran.
+   */
+  row?: number | null;
+  /**
+   * How many pictures `pictures_base64` holds.
+   */
+  picture_count: number;
+  /**
+   * Each picture the node finished, in that order, laid out as a stretch's blocks are: as
+   * float64 `finished_after_ns` and `tick` (not a number for one on no tick).
+   */
+  pictures_base64: string;
+  /**
+   * How many ticks `ticks_base64` holds.
+   */
+  tick_count: number;
+  /**
+   * Each tick of the project's beat a node ran on, in that order, laid out so too: as float64
+   * `began_after_ns` (when the first run on it began) and `tick`; as uint32 `beat_epoch`.
+   */
+  ticks_base64: string;
+}
+
+/**
  * `change_recording_limits`' params.
  */
 export interface ChangeRecordingLimitsRequest {
@@ -8158,6 +8201,8 @@ export interface ControlContractComponents {
   ReadRecordingStretchToolResult: ReadRecordingStretchToolResult;
   RowOfARecording: RowOfARecording;
   KindOfARecordedRow: KindOfARecordedRow;
+  ReadRecordingPicturesRequest: ReadRecordingPicturesRequest;
+  ReadRecordingPicturesToolResult: ReadRecordingPicturesToolResult;
   ChangeRecordingLimitsRequest: ChangeRecordingLimitsRequest;
   ChangeRecordingLimitsToolResult: ChangeRecordingLimitsToolResult;
   SubscribeRecordingChangesRequest: SubscribeRecordingChangesRequest;
@@ -8716,6 +8761,17 @@ export interface ControlOperations {
   read_recording_stretch: {
     params: ReadRecordingStretchRequest;
     result: ReadRecordingStretchToolResult;
+  };
+  /**
+   * Read when a node of a recording finished each picture, and when each tick began.
+   *
+   * Read when the node of `row` in the saved recording `recording_id` finished each picture, to draw the time between them, and when each tick of the project's beat began. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is; for a node with none on a tick, each of its runs is one, finished as it ends. With no `row`, the node is the one whose passes finished last on the most ticks, or whose runs did when no node had passes, and `row` in the answer says which. `pictures_base64` and `ticks_base64` are arrays of numbers for a program to read, laid out as their descriptions say. Refused for a `row` that is no node's, and as `read_recording_stretch` is.
+   *
+   * Since contract version 7, experimental.
+   */
+  read_recording_pictures: {
+    params: ReadRecordingPicturesRequest;
+    result: ReadRecordingPicturesToolResult;
   };
   /**
    * Change what every recording is held to.

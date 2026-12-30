@@ -71,6 +71,28 @@ pub(in crate::core::performance_recording) fn a_run(
     })
 }
 
+/// Passes of the node of `row` on the graphics queue, each when it began and how long it took.
+pub(in crate::core::performance_recording) fn passes_of(
+    row: u32,
+    tick: Option<TickOfARecordedRun>,
+    began_and_took: &[(u64, u64)],
+) -> FinishedEventOfARecording {
+    FinishedEventOfARecording::GraphicsPasses(Box::new(FinishedGraphicsPasses {
+        row: RowOfANodeInRecordings(row),
+        queue: QueueARecordedPassRanOn::Graphics,
+        tick,
+        passes: began_and_took
+            .iter()
+            .map(|(began_at_ns, elapsed_ns)| FinishedGraphicsPass {
+                name: "pass".to_owned(),
+                began_at_ns: BEGAN_AT_NS + began_at_ns,
+                elapsed_ns: *elapsed_ns,
+            })
+            .collect(),
+        clocks_off_by_at_most_ns: 0,
+    }))
+}
+
 /// A block of the render node's own code, or a value it reported.
 pub(in crate::core::performance_recording) fn a_block_or_value(
     name: &str,

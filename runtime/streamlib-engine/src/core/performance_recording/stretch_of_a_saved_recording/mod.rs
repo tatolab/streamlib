@@ -5,6 +5,7 @@
 //! are drawn as one, which keeps the longest one's name so a spike does not vanish.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::RowOfARecording;
 
@@ -65,8 +66,13 @@ impl SavedPerformanceRecordings {
         recording_id: &str,
         asked_for: StretchAskedFor,
     ) -> Result<StretchOfARecording> {
+        stretch_in(&*self.recording_in_memory(recording_id)?, asked_for)
+    }
+
+    /// The recording `recording_id`, read into memory unless it is held there.
+    pub(super) fn recording_in_memory(&self, recording_id: &str) -> Result<Arc<RecordingInMemory>> {
         let path = self.path_of_one_that_ended(recording_id)?;
-        let recording = self.held_in_memory().held_or_read(recording_id, || {
+        self.held_in_memory().held_or_read(recording_id, || {
             let it_may_stop = self.where_the_file_may_stop_of_one_in_a_form_read(recording_id)?;
             read_a_recording_into_memory(&path, it_may_stop).map_err(|why| match why {
                 WhyARecordingDoesNotRead::TheFile(failure) => {
@@ -84,8 +90,7 @@ impl SavedPerformanceRecordings {
                      {what_is_wrong}"
                 )),
             })
-        })?;
-        stretch_in(&recording, asked_for)
+        })
     }
 }
 
@@ -340,13 +345,13 @@ fn bytes_of_the_lines(lines: &[LineDrawn]) -> Vec<u8> {
 }
 
 /// Lays one fact of each of `of` after another in `to`.
-struct AppendsOneFactOfEach<'a, Drawn> {
-    of: &'a [Drawn],
-    to: &'a mut Vec<u8>,
+pub(super) struct AppendsOneFactOfEach<'a, Drawn> {
+    pub(super) of: &'a [Drawn],
+    pub(super) to: &'a mut Vec<u8>,
 }
 
 impl<Drawn> AppendsOneFactOfEach<'_, Drawn> {
-    fn fact<const BYTES: usize>(&mut self, its_bytes: impl Fn(&Drawn) -> [u8; BYTES]) {
+    pub(super) fn fact<const BYTES: usize>(&mut self, its_bytes: impl Fn(&Drawn) -> [u8; BYTES]) {
         self.to.extend(self.of.iter().flat_map(its_bytes));
     }
 }

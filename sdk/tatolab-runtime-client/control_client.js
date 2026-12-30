@@ -86,6 +86,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("read_recording_stretch", params, callOptions);
   }
 
+  read_recording_pictures(params, callOptions) {
+    return this.call("read_recording_pictures", params, callOptions);
+  }
+
   change_recording_limits(params = {}, callOptions) {
     return this.call("change_recording_limits", params, callOptions);
   }

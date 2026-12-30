@@ -6,20 +6,22 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as STANDARD_BASE64;
-use streamlib::sdk::runtime::{SavedPerformanceRecordings, StretchAskedFor, StretchOfARecording};
+use streamlib::sdk::runtime::{
+    PicturesOfARecording, SavedPerformanceRecordings, StretchAskedFor, StretchOfARecording,
+};
 use streamlib_control_contract::{
     AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
     DeleteRecordingRequest, ExportRecordingRequest, ListRecordedRunsRequest, ListRecordingsRequest,
-    QueryRecordingRequest, ReadRecordingStretchRequest, StartRecordingRequest,
-    StopRecordingRequest, SubscribeRecordingChangesRequest, SubscribeRecordingChangesResult,
-    TotalRecordedRunsByNodeRequest,
+    QueryRecordingRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
+    StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
+    SubscribeRecordingChangesResult, TotalRecordedRunsByNodeRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
     DeleteRecordingToolResult, ExportRecordingToolResult, ListRecordedRunsToolResult,
-    ListRecordingsToolResult, QueryRecordingToolResult, ReadRecordingStretchToolResult,
-    RecordingLimits, StartRecordingToolResult, StopRecordingToolResult,
-    TotalRecordedRunsByNodeToolResult,
+    ListRecordingsToolResult, QueryRecordingToolResult, ReadRecordingPicturesToolResult,
+    ReadRecordingStretchToolResult, RecordingLimits, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedRunsByNodeToolResult,
 };
 
 use crate::control_operation_dispatcher::{
@@ -188,6 +190,29 @@ impl ControlOperationDispatcher {
                 blocks_base64: STANDARD_BASE64.encode(blocks),
                 line_count,
                 lines_base64: STANDARD_BASE64.encode(lines),
+            })
+        })
+        .await
+    }
+
+    pub(crate) async fn read_recording_pictures(
+        &self,
+        ReadRecordingPicturesRequest { recording_id, row }: ReadRecordingPicturesRequest,
+    ) -> Result<ReadRecordingPicturesToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| {
+            let PicturesOfARecording {
+                row,
+                picture_count,
+                pictures,
+                tick_count,
+                ticks,
+            } = saved.pictures_of(&recording_id, row)?;
+            Ok(ReadRecordingPicturesToolResult {
+                row,
+                picture_count,
+                pictures_base64: STANDARD_BASE64.encode(pictures),
+                tick_count,
+                ticks_base64: STANDARD_BASE64.encode(ticks),
             })
         })
         .await

@@ -2376,6 +2376,17 @@ Read the rows, blocks, points and lines on a stretch of the saved recording `rec
 - Result: `ReadRecordingStretchToolResult`
 - Errors: `1` refused, `2` failed, `-32602` params do not match, `3` contract mismatch
 
+### `read_recording_pictures`
+
+Read when a node of a recording finished each picture, and when each tick began.
+
+Read when the node of `row` in the saved recording `recording_id` finished each picture, to draw the time between them, and when each tick of the project's beat began. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is; for a node with none on a tick, each of its runs is one, finished as it ends. With no `row`, the node is the one whose passes finished last on the most ticks, or whose runs did when no node had passes, and `row` in the answer says which. `pictures_base64` and `ticks_base64` are arrays of numbers for a program to read, laid out as their descriptions say. Refused for a `row` that is no node's, and as `read_recording_stretch` is.
+
+- Since contract version 7, experimental.
+- Params: `ReadRecordingPicturesRequest`
+- Result: `ReadRecordingPicturesToolResult`
+- Errors: `1` refused, `2` failed, `-32602` params do not match, `3` contract mismatch
+
 ### `change_recording_limits`
 
 Change what every recording is held to.

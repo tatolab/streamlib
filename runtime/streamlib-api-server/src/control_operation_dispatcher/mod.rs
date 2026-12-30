@@ -371,6 +371,10 @@ impl ControlOperationDispatcher {
                 .query_recording(request)
                 .await
                 .map(ControlOperationAnswer::QueryRecording),
+            ControlOperationCall::ReadRecordingPictures(request) => self
+                .read_recording_pictures(request)
+                .await
+                .map(ControlOperationAnswer::ReadRecordingPictures),
             ControlOperationCall::ReadRecordingStretch(request) => self
                 .read_recording_stretch(request)
                 .await

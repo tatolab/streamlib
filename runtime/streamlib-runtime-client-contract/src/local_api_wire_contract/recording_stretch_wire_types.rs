@@ -114,3 +114,23 @@ pub struct ReadRecordingStretchToolResult {
     /// the stretch.
     pub lines_base64: String,
 }
+
+/// The `read_recording_pictures` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ReadRecordingPicturesToolResult {
+    /// The index in `read_recording_stretch`'s `rows` of the node whose pictures these are; absent
+    /// when no node ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<u32>,
+    /// How many pictures `pictures_base64` holds.
+    pub picture_count: u32,
+    /// Each picture the node finished, in that order, laid out as a stretch's blocks are: as
+    /// float64 `finished_after_ns` and `tick` (not a number for one on no tick).
+    pub pictures_base64: String,
+    /// How many ticks `ticks_base64` holds.
+    pub tick_count: u32,
+    /// Each tick of the project's beat a node ran on, in that order, laid out so too: as float64
+    /// `began_after_ns` (when the first run on it began) and `tick`; as uint32 `beat_epoch`.
+    pub ticks_base64: String,
+}

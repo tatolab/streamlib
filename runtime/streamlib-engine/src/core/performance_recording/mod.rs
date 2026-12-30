@@ -40,6 +40,7 @@ mod perfetto_trace_encoding;
 mod performance_recorder_of_one_project;
 mod performance_recording_written_to_its_file;
 mod performance_recordings_of_this_runtime;
+mod pictures_of_a_saved_recording;
 mod protobuf_message;
 mod questions_of_a_saved_recording;
 mod recording_read_into_memory;
@@ -76,6 +77,7 @@ pub(crate) use performance_recorder_of_one_project::{
     TakesTheBlocksAndValuesOfARow, TakesTheMarkedMessagesOfARow,
 };
 pub(crate) use performance_recordings_of_this_runtime::PerformanceRecordingsOfThisRuntime;
+pub use pictures_of_a_saved_recording::PicturesOfARecording;
 pub(crate) use saved_performance_recordings::WhatARecordingIsOf;
 pub use saved_performance_recordings::{ChangeOfTheSavedRecordings, SavedPerformanceRecordings};
 pub use stretch_of_a_saved_recording::{StretchAskedFor, StretchOfARecording};

@@ -1624,6 +1624,66 @@
       "x-agent-tool-listing": "reached_through_call_operation"
     },
     {
+      "name": "read_recording_pictures",
+      "summary": "Read when a node of a recording finished each picture, and when each tick began.",
+      "description": "Read when the node of `row` in the saved recording `recording_id` finished each picture, to draw the time between them, and when each tick of the project's beat began. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is; for a node with none on a tick, each of its runs is one, finished as it ends. With no `row`, the node is the one whose passes finished last on the most ticks, or whose runs did when no node had passes, and `row` in the answer says which. `pictures_base64` and `ticks_base64` are arrays of numbers for a program to read, laid out as their descriptions say. Refused for a `row` that is no node's, and as `read_recording_stretch` is.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReadRecordingPicturesRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "read_recording_pictures_result",
+        "schema": {
+          "$ref": "#/components/schemas/ReadRecordingPicturesToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
       "name": "change_recording_limits",
       "summary": "Change what every recording is held to.",
       "description": "Change the limits `list_recordings` answers, each left as it was when absent: `most_bytes_in_all`, `longest_seconds` and `least_free_bytes`. They hold from now on and across the runtime's restarts. Lowering `most_bytes_in_all` deletes nothing until the next recording is saved, which deletes the oldest that are not kept until all fit. Answers the `limits` as they stand. Refused for a `longest_seconds` of 0.",
@@ -11441,6 +11501,71 @@
         ],
         "description": "What the events on a row of a recording are.",
         "x-may-grow": true
+      },
+      "ReadRecordingPicturesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording, by the `recording_id` `list_recordings` lists."
+          },
+          "row": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one that finished its graphics passes last on the most ticks when absent.",
+            "default": null
+          }
+        },
+        "required": [
+          "recording_id"
+        ],
+        "description": "`read_recording_pictures`' params."
+      },
+      "ReadRecordingPicturesToolResult": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The index in `read_recording_stretch`'s `rows` of the node whose pictures these are; absent\nwhen no node ran."
+          },
+          "picture_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many pictures `pictures_base64` holds."
+          },
+          "pictures_base64": {
+            "type": "string",
+            "description": "Each picture the node finished, in that order, laid out as a stretch's blocks are: as\nfloat64 `finished_after_ns` and `tick` (not a number for one on no tick)."
+          },
+          "tick_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many ticks `ticks_base64` holds."
+          },
+          "ticks_base64": {
+            "type": "string",
+            "description": "Each tick of the project's beat a node ran on, in that order, laid out so too: as float64\n`began_after_ns` (when the first run on it began) and `tick`; as uint32 `beat_epoch`."
+          }
+        },
+        "required": [
+          "picture_count",
+          "pictures_base64",
+          "tick_count",
+          "ticks_base64"
+        ],
+        "description": "The `read_recording_pictures` operation's result."
       },
       "ChangeRecordingLimitsRequest": {
         "type": "object",
