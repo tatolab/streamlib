@@ -378,7 +378,7 @@ Met main(float4 position : SV_Position) {{
     if (material >= 0) glow = max(material_input(input_texel(material_record(material), 4u), st).rgb, 0.0);
     // One whose light is worked out from the object itself, which the bounce adds apart, sends none,
     // nor does one a rect or disk light stands in for, which lights the scene for all its sides.
-    if (any(glow > 0.0) && (texel_of(records, mesh + 12u).y > 0.5 || a_light_stands_in_for(p, n))) return result;
+    if (any(glow > 0.0) && (texel_of(records, mesh + 12u).y > 0.5 || a_light_stands_in_for(p))) return result;
     float3 light;
     if (light_the_picture_shows(p, n, light)) {{
         result.sent.rgb = light;

@@ -736,7 +736,8 @@ Drawn main(VertexToFragment fragment) {
 
 #: Whether a rect or disk light stands on the glowing surface at `p` facing `n`: near its plane,
 #: within its sides and facing the same way, as a set's lamps and screens are lit. And whether one
-#: stands in for it: the same, but also at the sides of a strip or a lamp the light is in front of.
+#: stands in for it: the same whichever way it faces, as at the sides of a strip the light is in front of
+#: or the back of a sheet.
 A_LIGHT_STANDS_ON_IT_SLANG = """
 bool a_light_is_near(float3 p, float3 n, float least_facing, float deepest) {
     for (uint light = 0u; light < view.light_count; light++) {
@@ -761,8 +762,8 @@ bool a_light_stands_on(float3 p, float3 n) {
     return a_light_is_near(p, n, 0.5, 0.1);
 }
 
-bool a_light_stands_in_for(float3 p, float3 n) {
-    return a_light_is_near(p, n, -0.5, 0.15);
+bool a_light_stands_in_for(float3 p) {
+    return a_light_is_near(p, float3(0.0, 0.0, 0.0), -1.0, 0.15);
 }
 """
 

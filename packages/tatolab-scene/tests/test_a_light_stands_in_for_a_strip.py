@@ -56,14 +56,14 @@ int main() {
 """
 
 
-def test_a_light_in_front_of_a_strip_stands_in_for_its_sides_too(tmp_path: Path):
+def test_a_light_in_front_of_a_strip_stands_in_for_all_its_sides(tmp_path: Path):
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate it on the processor")
     calls = "\n".join(
         f"    results[{index}] = float4(a_light_stands_on(float3{p}, float3{n}) ? 1.0 : 0.0,"
-        f" a_light_stands_in_for(float3{p}, float3{n}) ? 1.0 : 0.0, 0.0, 0.0);"
+        f" a_light_stands_in_for(float3{p}) ? 1.0 : 0.0, 0.0, 0.0);"
         for index, (p, n) in enumerate(POINTS.values())
     )
     (tmp_path / "strip.slang").write_text(HARNESS.replace("THE_CODE", A_LIGHT_STANDS_ON_IT_SLANG).replace("THE_CALLS", calls))
@@ -79,7 +79,7 @@ def test_a_light_in_front_of_a_strip_stands_in_for_its_sides_too(tmp_path: Path)
     assert told == {
         "front": ("1", "1"),
         "side": ("0", "1"),
-        "back": ("0", "0"),
+        "back": ("0", "1"),
         "beyond its end": ("0", "0"),
         "behind the wall": ("0", "0"),
     }
