@@ -60,6 +60,7 @@ fn a_count_written_on_a_claimed_slot_is_what_the_parent_reads() {
     video_mirror.mirror_refused_bags(2);
     video_mirror.mirror_written_bags(60);
     video_mirror.mirror_written_bags(59);
+    video_mirror.mirror_given_up_groups(4);
     assert_eq!(
         board.output_port_entry("video"),
         Some(OutputPortBagCountBoardEntry {
@@ -67,6 +68,7 @@ fn a_count_written_on_a_claimed_slot_is_what_the_parent_reads() {
             refused_bags: 2,
             written_bags: 60,
             next_number: 0,
+            given_up_groups: 4,
         }),
         "a written total that arrives late never lowers the count either"
     );
