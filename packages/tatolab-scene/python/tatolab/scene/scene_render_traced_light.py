@@ -1,0 +1,62 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""What a Scene Render finds with rays, through the one scene they are traced through: the shadows of
+its rect and disk lights, and the light its surfaces bounce onto each other."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from tatolab.sdk import log
+
+from .scene_render_traced_bounce import TracedBounce
+from .scene_render_traced_scene import TRACED_USAGE, TracedScene
+from .scene_render_traced_shadows import TracedShadows
+
+
+class TracedLight:
+    """The scene the rays are traced through, and what they find."""
+
+    def __init__(self, gpu: Any, frame_gpu: Any) -> None:
+        """The graphics kernels come from the full access `gpu`, and the compute kernels from the
+        limited access `frame_gpu`, which alone creates them."""
+        self._scene = TracedScene()
+        self.shadows = TracedShadows(gpu, frame_gpu, self._scene)
+        self.bounce = TracedBounce(gpu, frame_gpu)
+        self._warned = False
+
+    @property
+    def vertex_usage(self) -> "list[str]":
+        """What the drawing's vertex buffer is used as."""
+        return ["vertex", TRACED_USAGE] if self.shadows.served else ["vertex"]
+
+    def follow(self, gpu: Any, textures: Any, vertices: Any, copies: Any, casting: bool, bouncing: bool) -> "set[str]":
+        """Have this frame's rays meet what `textures` draws, from the geometry buffer `vertices`,
+        and its `copies`, for the lights' shadows while they are `casting` them and for the bounced
+        light while the picture is `bouncing` it; the part of the frame tracing the shadows draws, where
+        there are any to trace. A GPU
+        without room for the scene leaves the lights the shadows of the atlas and the bounced light to
+        the scan of the picture, warning once."""
+        self.bounce.let_go()
+        if not self.shadows.served:
+            return set()
+        casting = self.shadows.has_lights_to_trace(textures) and casting
+        bouncing = bouncing and self.bounce.served and self._scene.casters_of(textures).are_every_caster
+        if not casting and not bouncing:
+            self._scene.let_go()
+            return set()
+        try:
+            moved = self._scene.follow(gpu, textures, vertices, copies)
+            if bouncing:
+                self.bounce.follow(gpu, textures, self._scene)
+        except RuntimeError as refusal:
+            self._scene.let_go()
+            if not self._warned:
+                self._warned = True
+                log.warning(f"Scene Render traces no shadows or bounced light: {refusal}")
+            return set()
+        if not casting or self._scene.structure is None:
+            return set()
+        self.shadows.follow(moved)
+        return {TracedShadows.PART}

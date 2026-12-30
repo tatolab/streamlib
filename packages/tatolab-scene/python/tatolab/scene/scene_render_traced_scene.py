@@ -72,12 +72,15 @@ def _opaque(textures: Any, records: "numpy.ndarray", materials: "numpy.ndarray")
     return solid, cut_out
 
 
-def placed_where_they_are(casters: Casters, copies: CopiesDrawn) -> "tuple[numpy.ndarray, bool]":
+def placed_where_they_are(casters: Casters, copies: CopiesDrawn) -> "tuple[numpy.ndarray, numpy.ndarray, bool]":
     """Each mesh of `casters` placed as its record says, and those of each instanced object once for
-    each of `copies`, scaled by the copy's size and moved to where it is; and whether all of them
-    are placed, `MOST_PLACED` at most."""
+    each of `copies`, scaled by the copy's size and moved to where it is; what is told of each beside
+    that, as `TracedScene.placed_told` holds it; and whether all of them are placed, `MOST_PLACED` at
+    most."""
     alone = numpy.flatnonzero(~casters.of_copies)
     parts = [_placed(casters.rows[alone], alone)]
+    whole = numpy.ones((1, 3))
+    told = [_told(casters, alone, whole, whole)]
     count = len(alone)
     for each in copies.each_object:
         of_it = numpy.flatnonzero(
@@ -87,19 +90,32 @@ def placed_where_they_are(casters: Casters, copies: CopiesDrawn) -> "tuple[numpy
         )
         count += len(of_it) * each.copies.copies
         if count > MOST_PLACED:
-            return numpy.concatenate(parts), False
+            return numpy.concatenate(parts), numpy.concatenate(told), False
         first = each.copies.first_instance - MOST_SHADOW_TILES
         placed = copies.rows_as_drawn[first : first + each.copies.copies]
         rows = casters.rows[of_it][None] * placed[:, None, 4:7, None]
         rows[..., 3] += placed[:, None, 0:3]
-        parts.append(_placed(rows.reshape(-1, 3, 4), numpy.tile(of_it, len(placed))))
-    return numpy.concatenate(parts), True
+        meshes = numpy.tile(of_it, len(placed))
+        parts.append(_placed(rows.reshape(-1, 3, 4), meshes))
+        told.append(_told(casters, meshes, *(numpy.repeat(placed[:, at], len(of_it), axis=0) for at in (slice(4, 7), slice(8, 11)))))
+    return numpy.concatenate(parts), numpy.concatenate(told), True
 
 
 def _placed(rows: "numpy.ndarray", meshes: "numpy.ndarray") -> "numpy.ndarray":
     placed = numpy.zeros(len(meshes), dtype=_PLACED)
     placed["rows"], placed["mesh"], placed["mask"] = rows, meshes, _SEEN
     return placed
+
+
+def _told(casters: Casters, meshes: "numpy.ndarray", sizes: "numpy.ndarray", colors: "numpy.ndarray") -> "numpy.ndarray":
+    """Which of the drawing's meshes each of `meshes` is and what its normals take for its size,
+    then its first triangle and its color."""
+    told = numpy.zeros((len(meshes), 2, 4), dtype="<f4")
+    told[:, 0, 0] = casters.places[meshes]
+    # A copy as flat as a sheet along an axis has a normal along it alone.
+    told[:, 0, 1:] = 1.0 / numpy.where(numpy.abs(sizes) > 1e-6, sizes, 1e-6)
+    told[:, 1, 0], told[:, 1, 1:] = casters.first_corners[meshes] // 3, colors
+    return told
 
 
 class TracedScene:
@@ -111,6 +127,9 @@ class TracedScene:
         self.structure: Any = None
         #: Whether every thing that casts a shadow is in it.
         self.holds_every_caster = False
+        #: Of each mesh placed, in the order a ray names them: its number in the drawing, 1 over the
+        #: size of the copy it is of each way, its first triangle in the vertices and its copy's color.
+        self.placed_told = numpy.zeros((0, 2, 4), dtype="<f4")
         self._built_of: "tuple[Any, ...] | None" = None
         self._room = 0
         self._placed: "bytes | None" = None
@@ -128,7 +147,7 @@ class TracedScene:
         holds, and `copies`; whether anything of it moved. Raises `RuntimeError` where the GPU has
         no room for it, holding nothing."""
         casters = self.casters_of(textures)
-        placed, all_of_them = placed_where_they_are(casters, copies)
+        placed, self.placed_told, all_of_them = placed_where_they_are(casters, copies)
         self.holds_every_caster = casters.are_every_caster and all_of_them
         if not len(placed):
             moved = self.structure is not None

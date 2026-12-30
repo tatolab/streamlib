@@ -30,7 +30,7 @@ from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_occlusion import rays_of
 from .scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_SIZE
 from .scene_render_shadows import DISK, RECT, lights_of
-from .scene_render_traced_scene import TRACED_USAGE, TracedScene
+from .scene_render_traced_scene import TracedScene
 from .scene_render_traced_shadow_shaders import (
     ARRIVES_BINDING,
     AVERAGE_FRAGMENT_SLANG,
@@ -104,13 +104,12 @@ class TracedShadows:
     #: The part of the frame the shadows' targets belong to, which a refusal of them names.
     PART = "traced shadows"
 
-    def __init__(self, gpu: Any, frame_gpu: Any) -> None:
-        """The graphics kernels come from the full access `gpu`, and the compute kernel from the
-        limited access `frame_gpu`, which alone creates one."""
-        self._scene = TracedScene()
+    def __init__(self, gpu: Any, frame_gpu: Any, scene: TracedScene) -> None:
+        """The rays are traced through `scene`. The graphics kernels come from the full access `gpu`,
+        and the compute kernel from the limited access `frame_gpu`, which alone creates one."""
+        self._scene = scene
         self._nothing_traced: "dict[str, Any] | None" = None
         self._refused_at: "tuple[int, int] | None" = None
-        self._warned = False
         self._lights_to_trace = False
         self._extent_before: "tuple[int, int] | None" = None
         self._extent_planned: "tuple[int, int] | None" = None
@@ -144,41 +143,24 @@ class TracedShadows:
         self._smoothing = [kernel(f"smoothing-{step}", smoothing_fragment_slang(step)) for step in SMOOTHING_STEPS]
         self._spread = kernel("spread", SPREAD_FRAGMENT_SLANG)
 
-    @property
-    def vertex_usage(self) -> "list[str]":
-        """What the drawing's vertex buffer is used as."""
-        return ["vertex", TRACED_USAGE] if self.served else ["vertex"]
-
     def names(self) -> "list[str]":
         """The name the program holds each of the shadows' textures under."""
         return [*_names_of_those_held(), *self._targets.names()]
 
-    def follow(self, gpu: Any, textures: Any, vertices: Any, copies: Any, casting: bool) -> bool:
-        """Have this frame's rays meet what `textures` draws, from the geometry buffer `vertices`,
-        and its `copies`, while the lights are `casting` shadows; whether there are any to trace. A
-        GPU without room for the scene leaves the lights the shadows of the atlas, warning once."""
-        if not self.served:
-            return False
-        moved = textures is not self._drawing
-        if moved:
+    def has_lights_to_trace(self, textures: Any) -> bool:
+        """Whether a light of `textures`, which is drawn this frame, casts a shadow rays find."""
+        if textures is not self._drawing:
+            self._drawing = textures
+            self._frames_since_it_moved = -1
             self._lights_to_trace = any(
                 light.kind in (RECT, DISK) and light.casts_shadow and light.intensity > 0.0 for light in lights_of(textures)
             )
-        self._drawing = textures
-        if not casting or not self._lights_to_trace:
-            self._scene.let_go()
-            self._extent_before = None
-            return False
-        try:
-            moved |= self._scene.follow(gpu, textures, vertices, copies)
-        except RuntimeError as refusal:
-            self._scene.let_go()
-            if not self._warned:
-                self._warned = True
-                log.warning(f"Scene Render traces no shadows: {refusal}")
-            return False
+        return self._lights_to_trace
+
+    def follow(self, moved: bool) -> None:
+        """This frame's rays are traced, through a scene of which something `moved` since the frame
+        before."""
         self._frames_since_it_moved = 0 if moved else self._frames_since_it_moved + 1
-        return self._scene.structure is not None
 
     def passes(
         self,

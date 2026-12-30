@@ -111,27 +111,9 @@ def _view_slang(binding: int) -> str:
     return f"[[vk::binding({binding}, 0)]] cbuffer {TRACED_VIEW_BINDING} {{{_VIEW_FIELDS}}};\n" + _SURFACES_SLANG
 
 
-# Past every binding the surfaces' own Slang declares.
-_FIRST_BINDING = TRACED_SHADOWS_BINDING_NUMBER + 2
-
-#: Picks each pixel's two rays.
-PICKS_FRAGMENT_SLANG = (
-    SCENE_RENDER_SHARED_SLANG
-    + _view_slang(_FIRST_BINDING)
-    + f"""
-[[vk::binding({_FIRST_BINDING + 1}, 0)]] Sampler2D {TRACED_NEARNESS_BINDING};
-[[vk::binding({_FIRST_BINDING + 2}, 0)]] Sampler2D {TRACED_NORMALS_BINDING};
-[[vk::binding({SHADOW_VIEWS_BINDING_NUMBER}, 0)]] Sampler2D {SHADOW_VIEWS_BINDING};
-{LIGHT_RECORDS_SLANG}
-{SURFACE_ALPHA_SLANG}
-// The shares are of the light before its shadow.
-float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_light, float3 light_position) {{
-    return 1.0;
-}}
-"""
-    + AREA_LIGHT_FACES_SLANG.replace("THE_AREA_LIGHT_TABLE_NUMBER", str(AREA_LIGHT_TABLE_BINDING_NUMBER))
-    + AREA_LIGHTS_REACHING_SLANG.replace(TRACED_SHADOWS_READ_SLANG, "")
-    + """
+#: Picks one light by what each sends a surface, and a point of a rect or disk light's face, for a
+#: stage that declares `frame`, the frame's number, and reads the lights as the surfaces do.
+PICKING_A_LIGHT_SLANG = """
 // Four numbers from 0 to 1 for the pixel this frame: each a sequence of the frames that fills the
 // range evenly however many of them are averaged, started elsewhere for each pixel.
 float4 numbers_of_this_frame(uint2 pixel) {
@@ -174,18 +156,6 @@ void meet(inout PickedLight picked, uint light, float3 sent) {
     }
 }
 
-void meet_both<Records : LightRecords>(uint light, float3 n, float3 t1, float3 t2, float4 mirrors,
-                                       inout PickedLight scattered, inout PickedLight mirrored) {
-    float4 kind_intensity_cone_size = Records::texel(light, 0u);
-    if (!is_traced<Records>(light)) return;
-    float3 radiance = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
-    if (all(radiance <= 0.0)) return;
-    FaceSeen face = face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position, t1, t2, n);
-    meet(scattered, light, radiance * face_form_factor(face.center, face.across, face.up, face.disk));
-    meet(mirrored, light, radiance * face_form_factor(taken(face.center, mirrors), taken(face.across, mirrors),
-                                                      taken(face.up, mirrors), face.disk));
-}
-
 // The way from the surface to the point (x, y) of the face of `light`, from -1 to 1 along its half
 // sides or, for a disk, laid out over it as evenly.
 float3 way_to(uint light, float2 at) {
@@ -199,6 +169,41 @@ float3 way_to(uint light, float2 at) {
     at *= max(LightsInTheTexture::texel(light, 3u).w, 0.0);
     return LightsInTheTexture::texel(light, 2u).xyz + at.x * LightsInTheTexture::texel(light, 4u).xyz
          + at.y * LightsInTheTexture::texel(light, 5u).xyz - lit_position;
+}
+"""
+
+# Past every binding the surfaces' own Slang declares.
+FIRST_BINDING_PAST_THE_SURFACES = TRACED_SHADOWS_BINDING_NUMBER + 2
+
+#: Picks each pixel's two rays.
+PICKS_FRAGMENT_SLANG = (
+    SCENE_RENDER_SHARED_SLANG
+    + _view_slang(FIRST_BINDING_PAST_THE_SURFACES)
+    + f"""
+[[vk::binding({FIRST_BINDING_PAST_THE_SURFACES + 1}, 0)]] Sampler2D {TRACED_NEARNESS_BINDING};
+[[vk::binding({FIRST_BINDING_PAST_THE_SURFACES + 2}, 0)]] Sampler2D {TRACED_NORMALS_BINDING};
+[[vk::binding({SHADOW_VIEWS_BINDING_NUMBER}, 0)]] Sampler2D {SHADOW_VIEWS_BINDING};
+{LIGHT_RECORDS_SLANG}
+{SURFACE_ALPHA_SLANG}
+// The shares are of the light before its shadow.
+float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_light, float3 light_position) {{
+    return 1.0;
+}}
+"""
+    + AREA_LIGHT_FACES_SLANG.replace("THE_AREA_LIGHT_TABLE_NUMBER", str(AREA_LIGHT_TABLE_BINDING_NUMBER))
+    + AREA_LIGHTS_REACHING_SLANG.replace(TRACED_SHADOWS_READ_SLANG, "")
+    + PICKING_A_LIGHT_SLANG
+    + """
+void meet_both<Records : LightRecords>(uint light, float3 n, float3 t1, float3 t2, float4 mirrors,
+                                       inout PickedLight scattered, inout PickedLight mirrored) {
+    float4 kind_intensity_cone_size = Records::texel(light, 0u);
+    if (!is_traced<Records>(light)) return;
+    float3 radiance = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
+    if (all(radiance <= 0.0)) return;
+    FaceSeen face = face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position, t1, t2, n);
+    meet(scattered, light, radiance * face_form_factor(face.center, face.across, face.up, face.disk));
+    meet(mirrored, light, radiance * face_form_factor(taken(face.center, mirrors), taken(face.across, mirrors),
+                                                      taken(face.up, mirrors), face.disk));
 }
 
 // Where on the face of `light`, along its half sides, the way `d` from the surface comes nearest,
