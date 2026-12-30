@@ -14,7 +14,7 @@ use super::{
     GpuContext, GpuContextFullAccess, GpuContextLimitedAccess,
     OneOffAcquisitionsCountedForOneNativeNode, ProjectClock, SharedAudioClock,
 };
-use crate::core::graph::{BuildsOfItsComputedValues, NodeRunId};
+use crate::core::graph::{BuildsOfItsComputedValues, GraphicsTimeMeasuredOfANode, NodeRunId};
 use crate::core::logging::ProjectLogRouteEntry;
 use crate::core::performance_recording::{
     BlocksAndValuesOfANode, PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
@@ -97,7 +97,7 @@ pub struct RuntimeContext {
     /// The timings the node reports onto, which its metrics show; `None` for
     /// the shared/global context.
     pub(super) node_timings: Option<Arc<crate::core::graph::NodeTimingsReportedInThisProcess>>,
-    graphics_time_of_the_node: Arc<crate::core::graph::GraphicsTimeMeasuredOfANode>,
+    graphics_time_of_the_node: Arc<GraphicsTimeMeasuredOfANode>,
     /// The names and lanes of the blocks and values the node marks in this process.
     pub(super) blocks_and_values_of_the_node: Arc<BlocksAndValuesOfANode>,
     /// The row the node's runs are recorded on; `None` for the shared/global context.
@@ -470,7 +470,7 @@ impl RuntimeContext {
 
     pub(crate) fn with_the_graphics_time_of_its_node(
         &self,
-        graphics_time_of_the_node: Arc<crate::core::graph::GraphicsTimeMeasuredOfANode>,
+        graphics_time_of_the_node: Arc<GraphicsTimeMeasuredOfANode>,
     ) -> Self {
         Self {
             graphics_time_of_the_node,
@@ -479,9 +479,7 @@ impl RuntimeContext {
     }
 
     /// How long the GPU took over what this context's node submits, noted as it completes.
-    pub(crate) fn graphics_time_of_the_node(
-        &self,
-    ) -> Arc<crate::core::graph::GraphicsTimeMeasuredOfANode> {
+    pub(crate) fn graphics_time_of_the_node(&self) -> Arc<GraphicsTimeMeasuredOfANode> {
         Arc::clone(&self.graphics_time_of_the_node)
     }
 
