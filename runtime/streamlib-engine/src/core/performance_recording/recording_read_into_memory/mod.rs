@@ -36,10 +36,11 @@ const BYTE_BEFORE_EACH_PACKET: u8 = tag_of_a_length_delimited_field(trace_field:
 const MOST_BYTES_READ: u64 = 1_000_000_000;
 
 /// The facts a block keeps, of all its packet states.
-const FACTS_READ: [FactName; 8] = [
+const FACTS_READ: [FactName; 9] = [
     FactName::Tick,
     FactName::TickCounts,
     FactName::BeatEpoch,
+    FactName::ThreadProcessorTimeNs,
     FactName::Raised,
     FactName::ItsProcessDied,
     FactName::Messages,
@@ -48,7 +49,7 @@ const FACTS_READ: [FactName; 8] = [
 ];
 
 /// What a tick may count.
-const WHAT_TICKS_COUNT: [WhatARecordedTickCountsOnTheWire; 3] = [
+pub(super) const WHAT_TICKS_COUNT: [WhatARecordedTickCountsOnTheWire; 3] = [
     WhatARecordedTickCountsOnTheWire::Beat,
     WhatARecordedTickCountsOnTheWire::Step,
     WhatARecordedTickCountsOnTheWire::Interval,
@@ -82,11 +83,15 @@ pub(super) struct RowInMemory {
 pub(super) struct BlockInMemory {
     pub(super) began_after_ns: u64,
     pub(super) lasted_ns: u64,
-    pub(super) tick: Option<i64>,
+    /// Its tick's index, where `tick_counts` says it was on one.
+    pub(super) tick_index: i64,
     pub(super) name: u32,
     pub(super) beat_epoch: u32,
     /// How many messages were passed over or lost at it, or how many events were lost in it.
     pub(super) messages: u32,
+    /// The processor time its thread spent in it; 0 where that was not measured, and the largest
+    /// number for more than that.
+    pub(super) processor_time_ns: u32,
     /// The number a client reads what its tick counts as; 0 for a block on none.
     pub(super) tick_counts: u8,
     /// The `MARK_OF_A_…` numbers of what holds of it, together.
@@ -94,6 +99,11 @@ pub(super) struct BlockInMemory {
 }
 
 impl BlockInMemory {
+    /// The index of the tick it was on.
+    pub(super) fn tick(&self) -> Option<i64> {
+        (self.tick_counts != 0).then_some(self.tick_index)
+    }
+
     pub(super) fn ended_after_ns(&self) -> u64 {
         self.began_after_ns.saturating_add(self.lasted_ns)
     }
@@ -399,13 +409,14 @@ impl RecordingBeingRead {
         let block = &mut event.block;
         let at_most_32_bits = u32::try_from(number).unwrap_or(u32::MAX);
         match fact {
-            Some(FactName::Tick) => block.tick = Some(number as i64),
+            Some(FactName::Tick) => block.tick_index = number as i64,
             Some(FactName::TickCounts) => {
                 block.tick_counts = WHAT_TICKS_COUNT
                     .iter()
                     .find(|counts| text.is_some_and(|text| text == counts.as_str()))
                     .map_or(0, |counts| counts.number_in_a_stretch());
             }
+            Some(FactName::ThreadProcessorTimeNs) => block.processor_time_ns = at_most_32_bits,
             Some(FactName::BeatEpoch) => block.beat_epoch = at_most_32_bits,
             Some(FactName::Raised) => block.marks |= MARK_OF_A_BLOCK_THAT_RAISED,
             Some(FactName::ItsProcessDied) => block.marks |= MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED,

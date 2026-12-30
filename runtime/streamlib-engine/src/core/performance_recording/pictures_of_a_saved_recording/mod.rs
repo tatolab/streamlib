@@ -46,7 +46,7 @@ impl SavedPerformanceRecordings {
 
 /// One tick of what drives a run, which counts anew from each change of the project's beat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct TickOfAnEpoch {
+pub(super) struct TickOfAnEpoch {
     beat_epoch: u32,
     /// What it counts, as a stretch's blocks number it.
     counts: u8,
@@ -55,11 +55,11 @@ struct TickOfAnEpoch {
 
 impl TickOfAnEpoch {
     /// The tick `block` was on.
-    fn of(block: &BlockInMemory) -> Option<Self> {
+    pub(super) fn of(block: &BlockInMemory) -> Option<Self> {
         Some(Self {
             beat_epoch: block.beat_epoch,
             counts: block.tick_counts,
-            index: block.tick?,
+            index: block.tick()?,
         })
     }
 
@@ -211,7 +211,7 @@ fn last_on_the_most_ticks(finished: &BTreeMap<u32, WhenEachTickFinished>) -> Opt
 }
 
 /// When the first run on each of the project's ticks began.
-fn when_each_tick_began(recording: &RecordingInMemory) -> BTreeMap<TickOfAnEpoch, u64> {
+pub(super) fn when_each_tick_began(recording: &RecordingInMemory) -> BTreeMap<TickOfAnEpoch, u64> {
     let mut began = BTreeMap::new();
     for run in recording
         .rows

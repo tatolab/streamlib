@@ -36,6 +36,7 @@ mod marks_made_without_waiting;
 mod messages_of_a_node;
 mod moments_of_a_recording;
 mod node_this_thread_runs;
+mod one_block_of_a_saved_recording;
 mod perfetto_trace_encoding;
 mod performance_recorder_of_one_project;
 mod performance_recording_written_to_its_file;
@@ -72,6 +73,7 @@ pub(crate) use node_this_thread_runs::{
     for_the_node_this_thread_runs, the_recorded_run_of_the_node_this_thread_runs,
     this_thread_runs_the_node_of,
 };
+pub use one_block_of_a_saved_recording::{BlockOfARecording, BlockOfARecordingAskedFor};
 pub(crate) use performance_recorder_of_one_project::{
     NodeAsItsProjectNamesIt, PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
     TakesTheBlocksAndValuesOfARow, TakesTheMarkedMessagesOfARow,

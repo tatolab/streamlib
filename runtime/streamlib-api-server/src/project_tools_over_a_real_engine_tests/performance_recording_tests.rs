@@ -132,6 +132,14 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
         .await,
         json!({ "picture_count": 0, "pictures_base64": "", "tick_count": 0, "ticks_base64": "" })
     );
+    let no_block = served
+        .control_call(
+            "read_recorded_block",
+            json!({ "recording_id": recording, "row": 0, "from_ns": 0, "to_ns": 1_000 }),
+        )
+        .await
+        .to_string();
+    assert!(no_block.contains("no block of row 0"), "{no_block}");
     let copy = project.path().join("copy.pftrace");
     let exported = call(
         "export_recording",

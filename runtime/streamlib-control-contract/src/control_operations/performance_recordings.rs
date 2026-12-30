@@ -4,9 +4,9 @@
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
     DeleteRecordingToolResult, ExportRecordingToolResult, ListRecordedRunsToolResult,
-    ListRecordingsToolResult, QueryRecordingToolResult, ReadRecordingPicturesToolResult,
-    ReadRecordingStretchToolResult, StartRecordingToolResult, StopRecordingToolResult,
-    TotalRecordedRunsByNodeToolResult,
+    ListRecordingsToolResult, QueryRecordingToolResult, ReadRecordedBlockToolResult,
+    ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedRunsByNodeToolResult,
 };
 
 use super::worked_examples;
@@ -19,9 +19,9 @@ use crate::control_operation::{
 use crate::control_operation_requests::{
     AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
     DeleteRecordingRequest, ExportRecordingRequest, ListRecordedRunsRequest, ListRecordingsRequest,
-    QueryRecordingRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
-    StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
-    TotalRecordedRunsByNodeRequest,
+    QueryRecordingRequest, ReadRecordedBlockRequest, ReadRecordingPicturesRequest,
+    ReadRecordingStretchRequest, StartRecordingRequest, StopRecordingRequest,
+    SubscribeRecordingChangesRequest, TotalRecordedRunsByNodeRequest,
 };
 use crate::control_operation_results::SubscribeRecordingChangesResult;
 
@@ -251,6 +251,25 @@ impl ControlOperation for ReadRecordingPictures {
     const ONE_LINE_DOC: &'static str =
         "Read when a node of a recording finished each picture, and when each tick began.";
     const AGENT_USAGE_NOTE: &'static str = "Read when the node of `row` in the saved recording `recording_id` finished each picture, to draw the time between them, and when each tick of the project's beat, or step of it, began. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is; a run on a tick with none is one too, finished as it ends. With no `row`, the node is the one whose passes finished last on the most of the project's ticks, or whose runs did when no node had passes on one, and `row` in the answer says which. `pictures_base64` and `ticks_base64` are arrays of numbers for a program to read, laid out as their descriptions say. Refused for a `row` that is no node's, and as `read_recording_stretch` is.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE_BUT_THE_AGENT_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+}
+
+/// `read_recorded_block`: read one block of a recording, its time beside its usual time, and what
+/// ran at the same time.
+pub struct ReadRecordedBlock;
+
+impl ControlOperation for ReadRecordedBlock {
+    type Request = ReadRecordedBlockRequest;
+    type Result = ReadRecordedBlockToolResult;
+    const METHOD_NAME: &'static str = "read_recorded_block";
+    const ONE_LINE_DOC: &'static str = "Read one block of a recording, its time beside its usual time, and what ran at the same time.";
+    const AGENT_USAGE_NOTE: &'static str = "Read one block of the saved recording `recording_id`: the longest on `row` at `depth` that began from `from_ns` to `to_ns`, which are the same for a block whose beginning `read_recording_stretch` or `query_recording` answered. Answers its tick, how long after its tick it began, its time and the processor time its thread spent in it, `median_lasted_ns` over every block of its name on its row, and `running_at_the_same_time`: for each row with blocks that ran while it did, how long they did together and the one that did for the longest. `of_its_name_base64` is arrays of numbers for a program to read, laid out as its description says. Refused when no block began then, for a row or depth the recording has not, and as `read_recording_stretch` is.";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;

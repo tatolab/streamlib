@@ -25,10 +25,11 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
     ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
     ProjectTransactionsResourceContents, QueryRecordingToolResult, ReadAssetPreviewToolResult,
-    ReadProjectFileToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
-    RemoveProjectToolResult, ReportPresentationToolResult, SetNodeTypeGroupToolResult,
-    SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult, StartRecordingToolResult,
-    StopRecordingToolResult, TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
+    ReadProjectFileToolResult, ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult,
+    ReadRecordingStretchToolResult, RemoveProjectToolResult, ReportPresentationToolResult,
+    SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
+    StartRecordingToolResult, StopRecordingToolResult, TotalRecordedRunsByNodeToolResult,
+    UpdateDependencyToolResult,
 };
 
 /// What a registered operation answers when it is not refused; it serializes as the result it
@@ -78,6 +79,8 @@ pub(crate) enum ControlOperationAnswer {
     ReadRecordingStretch(ReadRecordingStretchToolResult),
     /// `read_recording_pictures`'.
     ReadRecordingPictures(ReadRecordingPicturesToolResult),
+    /// `read_recorded_block`'s.
+    ReadRecordedBlock(ReadRecordedBlockToolResult),
     /// `change_recording_limits`'.
     ChangeRecordingLimits(ChangeRecordingLimitsToolResult),
     /// `subscribe_recording_changes`'.

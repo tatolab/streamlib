@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::performance_recording_wire_types::WhatARecordedTickCountsOnTheWire;
+
 /// What the events on a row of a recording are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -135,4 +137,59 @@ pub struct ReadRecordingPicturesToolResult {
     /// too: as float64 `began_after_ns` (when the first run on it began) and `tick`; as uint32
     /// `beat_epoch`.
     pub ticks_base64: String,
+}
+
+/// The `read_recorded_block` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ReadRecordedBlockToolResult {
+    /// The block's name.
+    pub name: String,
+    /// When it began, after the recording did.
+    pub began_after_ns: u64,
+    /// How long it took; 0 for a point.
+    pub lasted_ns: u64,
+    /// The tick it was on; absent for one on none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick: Option<i64>,
+    /// What `tick` counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick_counts: Option<WhatARecordedTickCountsOnTheWire>,
+    /// How long after the first run on its tick it began; absent for one on no tick of the
+    /// project's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub began_after_its_tick_ns: Option<u64>,
+    /// The processor time its thread spent in it, where that was measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processor_time_ns: Option<u64>,
+    /// The time half of the blocks in `of_its_name_base64` took no longer than.
+    pub median_lasted_ns: u64,
+    /// How many blocks `of_its_name_base64` holds.
+    pub of_its_name_count: u32,
+    /// Every block of its name on its row, itself too, by when it began, laid out as a stretch's
+    /// blocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no
+    /// tick).
+    pub of_its_name_base64: String,
+    /// What ran while it did, by row, the row that did for the longest first: each other node's
+    /// runs, every node's passes on the graphics card and the shaders compiled. A wait is not
+    /// running, so none is here.
+    pub running_at_the_same_time: Vec<RanAtTheSameTime>,
+}
+
+/// The blocks of one row of a recording that ran while another block did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct RanAtTheSameTime {
+    /// The index of the row in `read_recording_stretch`'s `rows`.
+    pub row: u32,
+    /// How long they ran while it did, together.
+    pub overlap_ns: u64,
+    /// How many they are.
+    pub block_count: u32,
+    /// The name of the one that did for the longest.
+    pub name: String,
+    /// When that one began, after the recording did.
+    pub began_after_ns: u64,
+    /// How long that one took.
+    pub lasted_ns: u64,
 }

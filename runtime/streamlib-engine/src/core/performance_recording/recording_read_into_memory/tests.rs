@@ -308,10 +308,11 @@ fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
         BlockInMemory {
             began_after_ns: 10,
             lasted_ns: 50,
-            tick: Some(3),
+            tick_index: 3,
             name: run.name,
             beat_epoch: 2,
             messages: 0,
+            processor_time_ns: run.processor_time_ns,
             tick_counts: 1,
             marks: 0,
         }

@@ -218,6 +218,36 @@ pub struct ReadRecordingPicturesRequest {
     pub row: Option<u32>,
 }
 
+/// `read_recorded_block`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadRecordedBlockRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// The row the block is on.
+    #[schemars(
+        description = "The block's row, by its index in `read_recording_stretch`'s `rows`."
+    )]
+    pub row: u32,
+    /// How many blocks of its row it is inside of.
+    #[serde(default)]
+    #[schemars(
+        description = "How many blocks of its row the block is inside of, as `read_recording_stretch` answers it; none when absent."
+    )]
+    pub depth: u16,
+    /// The first moment it may have begun at.
+    #[schemars(
+        description = "The earliest the block began, in nanoseconds after the recording did."
+    )]
+    pub from_ns: u64,
+    /// The last moment it may have begun at.
+    #[schemars(
+        description = "The latest it began, so; the longest block that began from `from_ns` to then is answered."
+    )]
+    pub to_ns: u64,
+}
+
 /// `change_recording_limits`' params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

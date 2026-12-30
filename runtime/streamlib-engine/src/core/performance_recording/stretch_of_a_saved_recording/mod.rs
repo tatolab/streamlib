@@ -124,7 +124,7 @@ fn stretch_in(
             let on_the_stretch = of_one_depth[first..]
                 .iter()
                 .take_while(|block| block.began_after_ns <= to_ns)
-                .filter(|block| asked_for.tick.is_none() || block.tick == asked_for.tick);
+                .filter(|block| asked_for.tick.is_none() || block.tick() == asked_for.tick);
             append_the_blocks(on_the_stretch, pixel_ns, row, depth, &mut blocks)?;
         }
         if asked_for.tick.is_none() {
@@ -314,7 +314,7 @@ fn bytes_of_the_blocks(blocks: &[BlockDrawn]) -> Vec<u8> {
     append.fact(|block| {
         block
             .is
-            .tick
+            .tick()
             .map_or(f64::NAN, |tick| tick as f64)
             .to_le_bytes()
     });
