@@ -606,12 +606,10 @@ bool is_traced<Records : LightRecords>(uint light) {
     return traced_faces == EVERY_FACE_TRACED || texel_of(THE_SHADOW_VIEWS, light).x < 0.0;
 }
 
-// How much of the rect or disk light `light` its shadow leaves, all of it where rays found that.
+// How much of the rect or disk light `light` its shadow leaves.
 float left_by_the_shadow_of_a_face<Records : LightRecords>(uint light) {
     float3 l = way_to_the_face<Records>(light);
-    float left = is_traced<Records>(light) ? 1.0
-               : shadow_reaching(light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);
-    return left;
+    return shadow_reaching(light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);
 }
 
 void area_lights_reach(float3 position, float3 surface_normal) {
@@ -656,14 +654,18 @@ void find_the_faces_landing_on(float3 n) {
 
 // Adds to `reaching` what the rect or disk light `light`, read from `Records`, sends a closure as
 // `area_lights_reaching` says, `kept_at` the rect and disk lights before it and `without_shadows`
-// what those not worth their shadow add up to; to `traced` as well where rays found its shadow.
+// what those not worth their shadow add up to; to `traced` instead where rays found its shadow.
 void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, float3 t1, float3 t2, float4 to_the_cosine,
                                             inout float3 without_shadows, inout float3 reaching, inout float3 traced) {
     float4 kind_intensity_cone_size = Records::texel(light, 0u);
     float3 light_sent = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
     if (all(light_sent <= 0.0)) return;
     light_sent *= light_off(face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position, t1, t2, n), to_the_cosine);
-    if (all(without_shadows + light_sent <= WORTH_ITS_SHADOW * reaching)) {
+    if (is_traced<Records>(light)) {
+        traced += light_sent;
+        return;
+    }
+    if (all(without_shadows + light_sent <= WORTH_ITS_SHADOW * (reaching + traced))) {
         without_shadows += light_sent;
         return;
     }
@@ -677,7 +679,6 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, 
         area_light_shadows_read |= its_bit;
     }
     reaching += light_sent * left;
-    if (is_traced<Records>(light)) traced += light_sent * left;
 }
 
 // What every rect and disk light lands on the fragment facing `n`, over pi, where `roughness` is
@@ -715,7 +716,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
             add_area_light<LightsInTheTexture>(light, kept_at, n, t1, t2, to_the_cosine, without_shadows, reaching, traced);
         }
     }
-    reaching += without_shadows - traced * (1.0 - traced_shares[roughness < 0.0 ? 0 : 1]);
+    reaching += without_shadows + traced * traced_shares[roughness < 0.0 ? 0 : 1];
     if (roughness >= 0.0) {
         last_mirrored = reaching;
         last_mirrored_by = mirrored_by_now;
