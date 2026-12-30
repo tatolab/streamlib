@@ -189,6 +189,15 @@ impl MarkedMessage {
 struct RecordedRunInProgress {
     began_at_ns: u64,
     messages: MessagesOfARun,
+    read_though_sent_later: Vec<ReadThoughSentLater>,
+}
+
+/// A message a run read though it was sent after the run began: a mark, handed over once the run
+/// ends, unless the run finds what it names gone.
+struct ReadThoughSentLater {
+    message: MessageOnItsLink,
+    takes: Arc<dyn TakesTheMarkedMessagesOfANode>,
+    marked: MarkedMessage,
 }
 
 thread_local! {
@@ -213,14 +222,17 @@ pub(super) fn gather_the_messages_of_a_run<R>(
         THE_RECORDED_RUN_IN_PROGRESS.replace(Some(RecordedRunInProgress {
             began_at_ns,
             messages: MessagesOfARun::default(),
+            read_though_sent_later: Vec::new(),
         })),
     );
     let outcome = run();
-    let messages = THE_RECORDED_RUN_IN_PROGRESS
-        .take()
-        .map(|in_progress| in_progress.messages)
-        .unwrap_or_default();
-    (outcome, messages)
+    let Some(finished) = THE_RECORDED_RUN_IN_PROGRESS.take() else {
+        return (outcome, MessagesOfARun::default());
+    };
+    for read in finished.read_though_sent_later {
+        read.takes.take(read.marked);
+    }
+    (outcome, finished.messages)
 }
 
 /// Takes the marked messages of one node while its project is recorded.
@@ -382,14 +394,25 @@ impl RecordedMessageAtAnInput {
         if is_read_ahead || self.what_became_of_it_was_recorded_before() {
             return;
         }
-        let is_part_of_the_run = THE_RECORDED_RUN_IN_PROGRESS.with_borrow_mut(|in_progress| {
-            in_progress
-                .as_mut()
-                .filter(|run| run.began_at_ns >= self.sent_at_ns)
-                .map(|run| run.messages.note_read(self.message))
-                .is_some()
+        let is_kept_by_the_run = THE_RECORDED_RUN_IN_PROGRESS.with_borrow_mut(|in_progress| {
+            let Some(run) = in_progress else {
+                return false;
+            };
+            if run.began_at_ns >= self.sent_at_ns {
+                run.messages.note_read(self.message);
+                return true;
+            }
+            let has_room = run.read_though_sent_later.len() < MOST_MESSAGES_RECORDED_OF_A_RUN;
+            if has_room {
+                run.read_though_sent_later.push(ReadThoughSentLater {
+                    message: self.message,
+                    takes: Arc::clone(&self.takes),
+                    marked: self.marked_now(WhatBecameOfAMessage::Read(self.message)),
+                });
+            }
+            has_room
         });
-        if !is_part_of_the_run {
+        if !is_kept_by_the_run {
             self.mark(WhatBecameOfAMessage::Read(self.message));
         }
     }
@@ -407,10 +430,16 @@ impl RecordedMessageAtAnInput {
         THE_RECORDED_RUN_IN_PROGRESS.with_borrow_mut(|in_progress| {
             if let Some(run) = in_progress {
                 run.messages.read.retain(|read| *read != self.message);
+                run.read_though_sent_later
+                    .retain(|read| read.message != self.message);
             }
         });
         self.what_became_of_it_was_recorded_before();
         self.mark(WhatBecameOfAMessage::Lost(1));
+    }
+
+    pub(crate) fn what_became_of_it_is_recorded(&self) -> bool {
+        self.what_became_of_it_is_recorded.load(Ordering::Relaxed)
     }
 
     fn what_became_of_it_was_recorded_before(&self) -> bool {
@@ -419,12 +448,16 @@ impl RecordedMessageAtAnInput {
     }
 
     fn mark(&self, what_became_of_it: WhatBecameOfAMessage) {
-        self.takes.take(MarkedMessage {
+        self.takes.take(self.marked_now(what_became_of_it));
+    }
+
+    fn marked_now(&self, what_became_of_it: WhatBecameOfAMessage) -> MarkedMessage {
+        MarkedMessage {
             at_ns: MediaClock::now().as_nanos() as u64,
             what_became_of_it,
             channel: self.channel.shared(),
             input: Some(Arc::clone(&self.input)),
-        });
+        }
     }
 }
 

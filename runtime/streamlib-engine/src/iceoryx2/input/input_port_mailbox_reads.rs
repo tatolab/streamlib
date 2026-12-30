@@ -375,7 +375,12 @@ impl InputMailboxesInner {
                         .clone()
                         .map(|dropped_bag_counter| BagLastHandedToTheReader {
                             dropped_bag_counter,
-                            recorded: delivered.recorded.clone(),
+                            recorded: delivered
+                                .recorded
+                                .iter()
+                                .filter(|recorded| !recorded.what_became_of_it_is_recorded())
+                                .cloned()
+                                .collect(),
                         });
                     delivered.dropped_bag_counter.as_ref().map_or(
                         0,

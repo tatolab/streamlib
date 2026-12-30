@@ -313,6 +313,7 @@ impl PortReadiness {
 struct BagLastHandedToTheReader {
     /// The counter of the link that delivered it.
     dropped_bag_counter: InboundLinkDroppedBagCounter,
+    /// The messages it carried that no earlier read took.
     recorded: Vec<Arc<RecordedMessageAtAnInput>>,
 }
 

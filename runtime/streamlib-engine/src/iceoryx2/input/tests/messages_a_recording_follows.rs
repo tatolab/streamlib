@@ -337,10 +337,18 @@ fn a_message_its_reader_found_gone_is_lost_and_no_arrow_ends_at_its_run() {
         assert!(mailboxes.read_raw("in").unwrap().is_some());
         mailboxes.count_the_message_last_read_as_lost("in").unwrap();
     });
+    recorded.run(screen, || {
+        recorded.send(1);
+        assert!(mailboxes.read_raw("in").unwrap().is_some());
+        mailboxes.count_the_message_last_read_as_lost("in").unwrap();
+    });
 
     let recorded = recorded.stopped();
-    assert!(recorded.runs_of("screen")[0].arrows_in.is_empty());
-    assert_eq!(recorded.marks_of("screen", "messages lost").len(), 1);
+    for run in recorded.runs_of("screen") {
+        assert!(run.arrows_in.is_empty());
+    }
+    assert!(recorded.marks_of("screen", "message read").is_empty());
+    assert_eq!(recorded.marks_of("screen", "messages lost").len(), 2);
 }
 
 /// Fail-without-fix: the first message of one member is marked as passed over for the bundle the

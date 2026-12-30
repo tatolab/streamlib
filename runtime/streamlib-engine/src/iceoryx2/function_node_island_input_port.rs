@@ -227,9 +227,15 @@ impl InputPortFedByAFunctionNodeIsland {
                 let (output, messages_read) = hold_the_messages_read_ahead_of_a_run(|| {
                     self.island.evaluate_the_island_output_for_this_read()
                 });
-                OutputEvaluatedByAReadinessJudgment {
-                    output: output?,
-                    messages_read,
+                match output {
+                    Ok(output) => OutputEvaluatedByAReadinessJudgment {
+                        output,
+                        messages_read,
+                    },
+                    Err(refusal) => {
+                        messages_read.record_as_read();
+                        return Err(refusal);
+                    }
                 }
             }
         };
