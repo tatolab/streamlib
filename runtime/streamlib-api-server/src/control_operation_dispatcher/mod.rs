@@ -335,6 +335,10 @@ impl ControlOperationDispatcher {
                 .start_recording(request)
                 .await
                 .map(ControlOperationAnswer::StartRecording),
+            ControlOperationCall::AddRecordingMarker(request) => self
+                .add_recording_marker(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::AddRecordingMarker),
             ControlOperationCall::StopRecording(request) => self
                 .stop_recording(request)
                 .await

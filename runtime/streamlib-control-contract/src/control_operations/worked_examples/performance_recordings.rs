@@ -24,6 +24,19 @@ pub(in crate::control_operations) const START_RECORDING: ControlOperationExample
         refusal: None,
     };
 
+pub(in crate::control_operations) const ADD_RECORDING_MARKER: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "recording_id": RECORDING, "name": "Turned the bloom up" }),
+        answer: Some(|| {
+            json!({
+                "recording_id": RECORDING,
+                "name": "Turned the bloom up",
+                "after_ns": 2_140_033_512_u64,
+            })
+        }),
+        refusal: None,
+    };
+
 pub(in crate::control_operations) const STOP_RECORDING: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "recording_id": RECORDING }),

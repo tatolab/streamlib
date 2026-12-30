@@ -41,6 +41,18 @@ pub struct StopRecordingToolResult {
     pub ended_because: WhyARecordingEndedOnTheWire,
 }
 
+/// The `add_recording_marker` operation's result: a marker added to a recording under way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct AddRecordingMarkerToolResult {
+    /// The recording's id.
+    pub recording_id: String,
+    /// The marker's name.
+    pub name: String,
+    /// How many nanoseconds after the recording began it is at.
+    pub after_ns: u64,
+}
+
 /// Why a recording ended. The set grows: a value a client does not know reads as `other`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

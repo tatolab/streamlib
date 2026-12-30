@@ -7,6 +7,7 @@
 
 mod blocks_and_values;
 mod messages;
+mod moments;
 mod perfetto_field_numbers;
 
 use std::collections::{BTreeMap, HashMap};
@@ -16,6 +17,7 @@ use std::ops::{Bound, RangeInclusive};
 use super::protobuf_message::ProtobufMessage;
 use blocks_and_values::TrackOfBlocksOrValues;
 use messages::ArrowsOfAnEvent;
+use moments::TrackOfMoments;
 use perfetto_field_numbers::{
     clock_field, clock_snapshot_field, debug_annotation_field, interned_data_field,
     interned_name_field, trace_field, trace_packet_defaults_field, trace_packet_field,
@@ -62,6 +64,7 @@ const FIRST_TRACK_OF_A_NODES_COMPUTE_PASSES: u64 = 0x2_0000_0000;
 const FIRST_TRACK_OF_ENGINE_WORK: u64 = 0x3_0000_0000;
 const FIRST_TRACK_OF_BLOCKS_AND_VALUES: u64 = 0x4_0000_0000;
 const FIRST_TRACK_OF_MESSAGES: u64 = 0x5_0000_0000;
+const FIRST_TRACK_OF_MOMENTS: u64 = 0x6_0000_0000;
 
 /// The names of a run's facts, in Perfetto's query language read as `debug.<name>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -90,6 +93,10 @@ enum FactName {
     Channel,
     Input,
     Messages,
+    Level,
+    Target,
+    Author,
+    AuthorKind,
 }
 
 impl FactName {
@@ -119,6 +126,10 @@ impl FactName {
             Self::Channel => "channel",
             Self::Input => "input",
             Self::Messages => "messages",
+            Self::Level => "level",
+            Self::Target => "target",
+            Self::Author => "author",
+            Self::AuthorKind => "author_kind",
         }
     }
 }
@@ -149,6 +160,7 @@ pub(super) struct PerfettoTraceEncoder {
     tracks_of_engine_work_written: HashMap<TrackOfEngineWork, u64>,
     tracks_of_blocks_and_values_written: HashMap<TrackOfBlocksOrValues, u64>,
     tracks_of_messages_written: HashMap<RowOfANodeInRecordings, u64>,
+    tracks_of_moments_written: HashMap<TrackOfMoments, u64>,
     /// The furthest the card's clock may have been from the machine's; `None` with no pass.
     graphics_clock_off_by_at_most_ns: Option<u64>,
 }
@@ -323,6 +335,7 @@ impl PerfettoTraceEncoder {
             tracks_of_engine_work_written: HashMap::new(),
             tracks_of_blocks_and_values_written: HashMap::new(),
             tracks_of_messages_written: HashMap::new(),
+            tracks_of_moments_written: HashMap::new(),
             graphics_clock_off_by_at_most_ns: None,
         }
     }
@@ -350,6 +363,9 @@ impl PerfettoTraceEncoder {
             }
             FinishedEventOfARecording::MarkedMessage(marked) => {
                 self.append_a_marked_message(marked, node_of_the_row, file_bytes);
+            }
+            FinishedEventOfARecording::Moment(moment) => {
+                self.append_a_moment(moment, node_of_the_row, file_bytes);
             }
         }
     }
@@ -629,11 +645,20 @@ struct SliceOfARecording<'a> {
     facts: &'a [(FactName, FactValue<'a>)],
 }
 
+/// The name of an event, as its packet states it.
+#[derive(Debug, Clone, Copy)]
+enum NameOfAnEvent<'a> {
+    /// One others have too, stated once in the file and referred to by its number.
+    SharedWithOthers(&'a str),
+    /// One no other is expected to have.
+    SaidOnce(&'a str),
+}
+
 /// One packet that begins a bar or marks a point.
 struct EventOfARecording<'a> {
     event_type: u64,
     track: u64,
-    name: &'a str,
+    name: NameOfAnEvent<'a>,
     at_ns: u64,
     facts: &'a [(FactName, FactValue<'a>)],
     arrows: ArrowsOfAnEvent<'a>,
@@ -643,7 +668,10 @@ struct EventOfARecording<'a> {
 enum FactValue<'a> {
     Unsigned(u64),
     Signed(i64),
+    /// One of a few the file states once.
     Text(&'a str),
+    /// One of any number, which nothing keeps.
+    TextSaidOnce(&'a str),
 }
 
 /// The names a recording's packets refer to by number.
@@ -670,7 +698,7 @@ impl NamesOfARecording {
             EventOfARecording {
                 event_type: SLICE_BEGIN,
                 track: slice.track,
-                name: slice.name,
+                name: NameOfAnEvent::SharedWithOthers(slice.name),
                 at_ns: slice.begins_at_ns,
                 facts: slice.facts,
                 arrows,
@@ -698,7 +726,7 @@ impl NamesOfARecording {
             EventOfARecording {
                 event_type: INSTANT,
                 track,
-                name,
+                name: NameOfAnEvent::SharedWithOthers(name),
                 at_ns,
                 facts,
                 arrows: ArrowsOfAnEvent::default(),
@@ -717,11 +745,14 @@ impl NamesOfARecording {
         } = event;
         let mut event = ProtobufMessage::new()
             .with_unsigned(track_event_field::TYPE, event_type)
-            .with_unsigned(
+            .with_unsigned(track_event_field::TRACK_UUID, track);
+        event = match name {
+            NameOfAnEvent::SharedWithOthers(name) => event.with_unsigned(
                 track_event_field::NAME_IID,
                 self.event_names.number_of(name),
-            )
-            .with_unsigned(track_event_field::TRACK_UUID, track);
+            ),
+            NameOfAnEvent::SaidOnce(name) => event.with_text(track_event_field::NAME, name),
+        };
         for (name, value) in facts {
             event = event.with_message(
                 track_event_field::DEBUG_ANNOTATIONS,
@@ -746,6 +777,9 @@ impl NamesOfARecording {
                 debug_annotation_field::STRING_VALUE_IID,
                 self.fact_texts.number_of(text),
             ),
+            FactValue::TextSaidOnce(text) => {
+                fact.with_text(debug_annotation_field::STRING_VALUE, text)
+            }
         }
     }
 

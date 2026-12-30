@@ -12,20 +12,21 @@ use crate::control_operation::{
 use crate::control_operation_refusals::{ParamsThatDoNotMatchTheirSchema, the_params_read_as};
 use crate::control_operation_requests::{
     AcceptOrUndoChangeRequest, AddDependencyRequest, AddGroupRequest, AddNodeRequest,
-    AddNoteRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
-    CheckLinkCandidatesRequest, CheckLinkRequest, CheckProjectCodeRequest, CloseViewerRequest,
-    CollapseSelectionIntoSubgraphRequest, CreateCompRequest, CreateNodeFileRequest,
-    CreateNodeUiElementRequest, CreateProjectRequest, DeleteAssetRequest, DeleteCompRequest,
-    DeleteRecordingRequest, DescribeAssetRequest, DescribeNodeTypesRequest, DescribeRuntimeRequest,
-    DiscoverRequest, DuplicateProjectBeforeChangeRequest, DuplicateProjectRequest,
-    ExportRecordingRequest, GraphRequest, ImportAssetRequest, ImportGraphGeneratorRequest,
-    ImportProjectRequest, ListAssetsRequest, ListAudioCaptureDevicesRequest, ListCompsRequest,
-    ListDependenciesRequest, ListNodeTypesRequest, ListOpenProjectsRequest, ListPinTypesRequest,
-    ListProjectFilesRequest, ListProjectNodeUiElementsRequest, ListProjectViewsRequest,
-    ListRecordedRunsRequest, ListRecordingsRequest, ListSamplesRequest,
-    ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest, OneNodeGraphEditRequest,
-    OneProjectActionRequest, OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest,
-    OpenViewerRequest, PutBackChangeValuesRequest, QueryRecordingRequest, ReadAssetPreviewRequest,
+    AddNoteRequest, AddRecordingMarkerRequest, ChangeRecordingLimitsRequest,
+    ChangeRecordingRequest, CheckLinkCandidatesRequest, CheckLinkRequest, CheckProjectCodeRequest,
+    CloseViewerRequest, CollapseSelectionIntoSubgraphRequest, CreateCompRequest,
+    CreateNodeFileRequest, CreateNodeUiElementRequest, CreateProjectRequest, DeleteAssetRequest,
+    DeleteCompRequest, DeleteRecordingRequest, DescribeAssetRequest, DescribeNodeTypesRequest,
+    DescribeRuntimeRequest, DiscoverRequest, DuplicateProjectBeforeChangeRequest,
+    DuplicateProjectRequest, ExportRecordingRequest, GraphRequest, ImportAssetRequest,
+    ImportGraphGeneratorRequest, ImportProjectRequest, ListAssetsRequest,
+    ListAudioCaptureDevicesRequest, ListCompsRequest, ListDependenciesRequest,
+    ListNodeTypesRequest, ListOpenProjectsRequest, ListPinTypesRequest, ListProjectFilesRequest,
+    ListProjectNodeUiElementsRequest, ListProjectViewsRequest, ListRecordedRunsRequest,
+    ListRecordingsRequest, ListSamplesRequest, ListVideoCaptureDevicesRequest, LogsRequest,
+    OneLinkGraphEditRequest, OneNodeGraphEditRequest, OneProjectActionRequest,
+    OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest, OpenViewerRequest,
+    PutBackChangeValuesRequest, QueryRecordingRequest, ReadAssetPreviewRequest,
     ReadProjectFileRequest, RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest,
     RemoveGroupRequest, RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest,
     ReplaceAssetRequest, ReportPresentationRequest, SetAssetSettingsRequest,
@@ -77,9 +78,9 @@ pub use pending_changes::{
     AcceptChange, DuplicateProjectBeforeChange, ListPendingChanges, PutBackChangeValues, UndoChange,
 };
 pub use performance_recordings::{
-    ChangeRecording, ChangeRecordingLimits, DeleteRecording, ExportRecording, ListRecordedRuns,
-    ListRecordings, QueryRecording, StartRecording, StopRecording, SubscribeRecordingChanges,
-    TotalRecordedRunsByNode,
+    AddRecordingMarker, ChangeRecording, ChangeRecordingLimits, DeleteRecording, ExportRecording,
+    ListRecordedRuns, ListRecordings, QueryRecording, StartRecording, StopRecording,
+    SubscribeRecordingChanges, TotalRecordedRunsByNode,
 };
 pub use project_actions::{
     CancelProjectAction, DescribeProjectAction, ReportPresentation, SetProjectClockScale,
@@ -100,7 +101,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 22;
+pub const CONTROL_CONTRACT_REVISION: u32 = 23;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -125,6 +126,7 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<ListAudioCaptureDevices>(),
     ControlOperationDeclaration::of::<ListVideoCaptureDevices>(),
     ControlOperationDeclaration::of::<StartRecording>(),
+    ControlOperationDeclaration::of::<AddRecordingMarker>(),
     ControlOperationDeclaration::of::<StopRecording>(),
     ControlOperationDeclaration::of::<ListRecordings>(),
     ControlOperationDeclaration::of::<ChangeRecording>(),
@@ -242,6 +244,8 @@ pub enum ControlOperationCall {
     ListVideoCaptureDevices(ListVideoCaptureDevicesRequest),
     /// A `start_recording` call.
     StartRecording(StartRecordingRequest),
+    /// An `add_recording_marker` call.
+    AddRecordingMarker(AddRecordingMarkerRequest),
     /// A `stop_recording` call.
     StopRecording(StopRecordingRequest),
     /// A `list_recordings` call.
@@ -505,6 +509,9 @@ impl ControlOperationCall {
             StartRecording::METHOD_NAME => {
                 the_request_of::<StartRecording>(params).map(Self::StartRecording)
             }
+            AddRecordingMarker::METHOD_NAME => {
+                the_request_of::<AddRecordingMarker>(params).map(Self::AddRecordingMarker)
+            }
             StopRecording::METHOD_NAME => {
                 the_request_of::<StopRecording>(params).map(Self::StopRecording)
             }
@@ -761,6 +768,7 @@ impl ControlOperationCall {
             Self::ListAudioCaptureDevices(_) => ListAudioCaptureDevices::METHOD_NAME,
             Self::ListVideoCaptureDevices(_) => ListVideoCaptureDevices::METHOD_NAME,
             Self::StartRecording(_) => StartRecording::METHOD_NAME,
+            Self::AddRecordingMarker(_) => AddRecordingMarker::METHOD_NAME,
             Self::StopRecording(_) => StopRecording::METHOD_NAME,
             Self::ListRecordings(_) => ListRecordings::METHOD_NAME,
             Self::ChangeRecording(_) => ChangeRecording::METHOD_NAME,

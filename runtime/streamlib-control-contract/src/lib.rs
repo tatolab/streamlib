@@ -57,7 +57,7 @@ pub use control_operation_refusals::{
 pub use control_operation_requests::{
     ASSET_ARGUMENT_DESCRIPTION, ASSET_PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION,
     AUTHOR_ARGUMENT_DESCRIPTION, AcceptOrUndoChangeRequest, AddDependencyRequest, AddGroupRequest,
-    AddNodeRequest, AddNoteRequest, COMP_ASSET_ARGUMENT_DESCRIPTION,
+    AddNodeRequest, AddNoteRequest, AddRecordingMarkerRequest, COMP_ASSET_ARGUMENT_DESCRIPTION,
     COMP_DISPLAY_NAME_ARGUMENT_DESCRIPTION, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
     ChangeValueArgument, CheckLinkCandidatesRequest, CheckLinkRequest, CheckProjectCodeRequest,
     CloseViewerRequest, CollapseSelectionIntoSubgraphRequest, CreateCompRequest,
@@ -101,10 +101,10 @@ pub use control_operation_results::{
     SubscribeRecordingChangesResult,
 };
 pub use control_operations::{
-    AcceptChange, AddDependency, AddGroup, AddNode, AddNote, CONTROL_CONTRACT_REVISION,
-    CONTROL_CONTRACT_VERSION, CONTROL_OPERATIONS, CancelProjectAction, ChangeRecording,
-    ChangeRecordingLimits, CheckLink, CheckLinkCandidates, CheckProjectCode, CloseProject,
-    CloseViewer, CollapseSelectionIntoSubgraph, Connect, ControlOperationCall,
+    AcceptChange, AddDependency, AddGroup, AddNode, AddNote, AddRecordingMarker,
+    CONTROL_CONTRACT_REVISION, CONTROL_CONTRACT_VERSION, CONTROL_OPERATIONS, CancelProjectAction,
+    ChangeRecording, ChangeRecordingLimits, CheckLink, CheckLinkCandidates, CheckProjectCode,
+    CloseProject, CloseViewer, CollapseSelectionIntoSubgraph, Connect, ControlOperationCall,
     ControlOperationCallParseRefusal, CreateComp, CreateNodeFile, CreateNodeUiElement,
     CreateProject, DeleteAsset, DeleteComp, DeleteProject, DeleteRecording, DescribeAsset,
     DescribeNodeTypes, DescribeProjectAction, DescribeRuntime, Disconnect, Discover,

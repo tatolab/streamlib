@@ -352,6 +352,7 @@ fn spawn_dedicated_thread(
                         )
                         .with_a_row_for_its_node_in_recordings();
                     record_the_messages_of_the_node(&node_context, &node_arc_clone.lock());
+                    node_context.show_the_lines_this_thread_logs_on_its_node();
                     let input_mailboxes = {
                         let tokio_handle = runtime_ctx_clone.tokio_handle();
                         let Some(full_access_grant) =

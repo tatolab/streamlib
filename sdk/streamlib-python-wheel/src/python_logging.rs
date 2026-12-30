@@ -83,6 +83,10 @@ fn engine_log_record_as_python_mapping<'py>(
         "emitted_at_wall_clock_nanoseconds",
         record.emitted_at_wall_clock_nanoseconds,
     )?;
+    mapping.set_item(
+        "emitted_at_monotonic_nanoseconds",
+        record.emitted_at_monotonic_nanoseconds,
+    )?;
     Ok(mapping)
 }
 

@@ -312,6 +312,36 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
             recording_id,
         )
     }
+    fn add_a_marker_to_the_recording(
+        &self,
+        recording_id: &str,
+        name: &str,
+        author: &streamlib_project_repository::ProjectTransactionAuthor,
+    ) -> Result<
+        streamlib_runtime_client_contract::local_api_wire_contract::AddRecordingMarkerToolResult,
+    > {
+        OperationsOnTheProjectsLoadedInThisRuntime::add_a_marker_to_the_recording(
+            &*self.engine,
+            recording_id,
+            name,
+            author,
+        )
+    }
+    fn record_an_edit_of_the_project_in(
+        &self,
+        project_directory: &std::path::Path,
+        words: &str,
+        author: &streamlib_project_repository::ProjectTransactionAuthor,
+        took_effect_at: std::time::Instant,
+    ) {
+        OperationsOnTheProjectsLoadedInThisRuntime::record_an_edit_of_the_project_in(
+            &*self.engine,
+            project_directory,
+            words,
+            author,
+            took_effect_at,
+        );
+    }
     fn saved_performance_recordings(
         &self,
     ) -> Result<Arc<streamlib::sdk::runtime::SavedPerformanceRecordings>> {
