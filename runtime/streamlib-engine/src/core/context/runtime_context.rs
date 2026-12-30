@@ -97,6 +97,7 @@ pub struct RuntimeContext {
     /// The timings the node reports onto, which its metrics show; `None` for
     /// the shared/global context.
     pub(super) node_timings: Option<Arc<crate::core::graph::NodeTimingsReportedInThisProcess>>,
+    graphics_time_of_the_node: Arc<crate::core::graph::GraphicsTimeMeasuredOfANode>,
     /// The names and lanes of the blocks and values the node marks in this process.
     pub(super) blocks_and_values_of_the_node: Arc<BlocksAndValuesOfANode>,
     /// The row the node's runs are recorded on; `None` for the shared/global context.
@@ -159,6 +160,7 @@ impl RuntimeContext {
             node_uuid: None,
             node_state: None,
             node_timings: None,
+            graphics_time_of_the_node: Arc::default(),
             blocks_and_values_of_the_node: Arc::default(),
             row_of_the_node_in_recordings: None,
             runtime_ops,
@@ -355,6 +357,7 @@ impl RuntimeContext {
             node_uuid: self.node_uuid,
             node_state: self.node_state.clone(),
             node_timings: self.node_timings.clone(),
+            graphics_time_of_the_node: Arc::clone(&self.graphics_time_of_the_node),
             blocks_and_values_of_the_node: Arc::clone(&self.blocks_and_values_of_the_node),
             row_of_the_node_in_recordings: self.row_of_the_node_in_recordings,
             runtime_ops: Arc::clone(&self.runtime_ops),
@@ -463,6 +466,23 @@ impl RuntimeContext {
             node_timings,
             ..self.clone()
         }
+    }
+
+    pub(crate) fn with_the_graphics_time_of_its_node(
+        &self,
+        graphics_time_of_the_node: Arc<crate::core::graph::GraphicsTimeMeasuredOfANode>,
+    ) -> Self {
+        Self {
+            graphics_time_of_the_node,
+            ..self.clone()
+        }
+    }
+
+    /// How long the GPU took over what this context's node submits, noted as it completes.
+    pub(crate) fn graphics_time_of_the_node(
+        &self,
+    ) -> Arc<crate::core::graph::GraphicsTimeMeasuredOfANode> {
+        Arc::clone(&self.graphics_time_of_the_node)
     }
 
     pub(crate) fn report_a_timing_of_the_node(

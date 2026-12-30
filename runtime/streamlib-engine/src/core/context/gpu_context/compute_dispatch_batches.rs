@@ -16,6 +16,9 @@ use crate::core::context::texture_pools_and_rings::surface_completion_timeline::
 /// shares the very state `note_the_access_a_write_left` writes — so owning them costs a
 /// few increments and spares the caller a second set of vectors to borrow from.
 pub struct BatchedComputeKernelDispatch {
+    /// What its time on the GPU is shown by, and what a refusal calls it; where `None`, its place
+    /// in the batch.
+    pub name: Option<String>,
     /// The kernel to bind and dispatch. A kernel appears in one batch at
     /// most as many times as it holds batch descriptor sets — see
     /// [`GpuContext::dispatch_compute_kernel_batch`].
@@ -252,10 +255,10 @@ impl super::pass_lowering::PassListBoundForOneSubmission {
         for (index, dispatch) in batch.iter().enumerate() {
             // A batch's only dispatch is named by nothing, so its refusals
             // name no dispatch of a batch its caller never wrote.
-            let name = if batch.len() == 1 {
-                String::new()
-            } else {
-                format!("dispatch {index} of this batch")
+            let name = match &dispatch.name {
+                Some(name) => name.clone(),
+                None if batch.len() == 1 => String::new(),
+                None => format!("dispatch {index} of this batch"),
             };
             let bindings_of_the_kernel = dispatch.kernel.host_inner().bindings();
             let kernel_id = bound.bind_the_kernel(

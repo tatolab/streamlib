@@ -14,7 +14,8 @@ use crate::windows::thread_priority::apply_thread_priority;
 
 use crate::core::compiler::NodeThreadKind;
 use crate::core::compiler::compiler_ops::open_iceoryx2_service_op::{
-    insert_loss_counts_on_graph_node_once, node_timings_reported_in_this_process_on_graph_node,
+    graphics_time_on_graph_node, insert_loss_counts_on_graph_node_once,
+    node_timings_reported_in_this_process_on_graph_node,
 };
 use crate::core::compiler::compiler_ops::shader_node_island::the_names_of_the_shader_nodes_joined_on;
 use crate::core::compiler::scheduling::{SchedulingStrategy, scheduling_strategy_for_node};
@@ -231,7 +232,7 @@ fn spawn_dedicated_thread(
                 let node = node_arc_clone.lock();
                 (node.out_of_process_link_wiring(), node.execution_config())
             };
-            let node_timings_reported_in_this_process = {
+            let (node_timings_reported_in_this_process, graphics_time) = {
                 let mut graph = graph_arc_clone.write();
                 let node_timings_reported_in_this_process = match out_of_process_link_wiring {
                     Some(out_of_process_link_wiring) => {
@@ -252,7 +253,10 @@ fn spawn_dedicated_thread(
                 if let Some(node) = graph.traversal_mut().v(&proc_id_clone).first_mut() {
                     node_to_attach.attach_to(node);
                 }
-                node_timings_reported_in_this_process
+                (
+                    node_timings_reported_in_this_process,
+                    graphics_time_on_graph_node(&mut graph, &proc_id_clone).unwrap_or_default(),
+                )
             };
             tracing::trace!("[{}] NodeInstanceComponent attached", proc_id_clone);
 
@@ -361,6 +365,7 @@ fn spawn_dedicated_thread(
                         .with_node_timings_reported_in_this_process(
                             node_timings_reported_in_this_process.clone(),
                         )
+                        .with_the_graphics_time_of_its_node(Arc::clone(&graphics_time))
                         .with_a_row_for_its_node_in_recordings(shader_nodes_joined_on_it);
                     record_the_messages_of_the_node(&node_context, &node_arc_clone.lock());
                     node_context.show_what_this_thread_does_on_its_node();

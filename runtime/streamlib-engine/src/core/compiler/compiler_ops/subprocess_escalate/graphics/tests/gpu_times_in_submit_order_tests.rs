@@ -85,4 +85,10 @@ fn a_waited_batchs_reply_carries_the_times_of_a_batch_handed_off_before_it_first
         ],
         "the waited batch's reply carries the batch handed off before it, then its own"
     );
+    let measured = registry
+        .pass_lists_of_the_helper()
+        .graphics_time_of_the_node()
+        .expect("both batches are measured, though the node reports nothing");
+    assert!(!measured.each_frame.average.is_zero());
+    assert!(!measured.passes.is_empty());
 }

@@ -106,6 +106,7 @@ fn a_later_pass_in_a_batch_reads_the_tensor_an_earlier_pass_wrote() {
             let group_count_x = (TENSOR_ELEMENT_COUNT / 64) as u32;
             let recording = [
                 BatchedComputeKernelDispatch {
+                    name: None,
                     kernel: kernel(&write_index_pattern),
                     bindings: vec![BatchedComputeKernelDispatchBinding {
                         binding: 0,
@@ -119,6 +120,7 @@ fn a_later_pass_in_a_batch_reads_the_tensor_an_earlier_pass_wrote() {
                     group_count_z: 1,
                 },
                 BatchedComputeKernelDispatch {
+                    name: None,
                     kernel: kernel(&double_tensor),
                     bindings: vec![
                         BatchedComputeKernelDispatchBinding {
@@ -354,6 +356,7 @@ fn a_dispatch_reads_one_tensor_through_two_bindings() {
                 }
             };
             full.dispatch_compute_kernel_batch(&[BatchedComputeKernelDispatch {
+                name: None,
                 kernel: full
                     .compute_kernel_by_id(&sum_of_two_reads)
                     .expect("the kernel just registered"),

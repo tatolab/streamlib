@@ -498,6 +498,7 @@ impl NodeInterpreterSpawnHost {
                 ),
                 project_clock_of_the_node: Some(Arc::clone(&ctx.host_base().project_clock)),
                 works_on_the_gpu: ctx.host_base().whether_its_node_works_on_the_gpu(),
+                graphics_time_of_the_node: ctx.host_base().graphics_time_of_the_node(),
                 ..self.what_the_node_reaches.clone()
             },
             Some(ctx.host_base().iceoryx2_node().clone()),

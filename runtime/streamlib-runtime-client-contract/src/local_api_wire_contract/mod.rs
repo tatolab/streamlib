@@ -43,8 +43,9 @@ pub use graph_answer_link_wire_types::{
     GraphVariableOnTheWire, LinkCarriedThroughTheFunctionNodePoolOnTheWire,
 };
 pub use graph_answer_node_component_wire_types::{
-    FunctionNodeHostOnTheWire, FunctionNodePromotionOnTheWire, GraphNodeComponentsOnTheWire,
-    HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire, NodeInstanceOnTheWire,
+    ElapsedTimesOnTheWire, FunctionNodeHostOnTheWire, FunctionNodePromotionOnTheWire,
+    GraphNodeComponentsOnTheWire, HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire,
+    NodeGraphicsPassOnTheWire, NodeGraphicsTimeOnTheWire, NodeInstanceOnTheWire,
     NodeMetricsOnTheWire, NodeReadyBarrierOnTheWire, NodeShutdownChannelOnTheWire,
     NodeStateOnTheWire, NodeThreadHandleOnTheWire, NodeTimingOnTheWire,
     PropertyDescriptionOnTheWire, PropertyKindOnTheWire, ShaderNodeFusedGroupOnTheWire,

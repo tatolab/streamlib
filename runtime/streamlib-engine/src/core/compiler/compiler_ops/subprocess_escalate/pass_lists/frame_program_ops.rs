@@ -904,7 +904,7 @@ pub(super) fn run_one_tick(
     let times = match handed_off {
         PassListHandedOff::AtItsSubmit { times, in_flight } => {
             registry.pass_lists_of_the_helper().keep_until_it_completes(
-                numbered.batch_number,
+                numbered,
                 in_flight,
                 gpu_times_kept_for,
             );
@@ -916,7 +916,7 @@ pub(super) fn run_one_tick(
             // GPU times are carried with this list's rather than after them.
             registry.read_the_completion_of_each_pass_list_handed_off(host_gpu_context)?;
             registry.pass_lists_of_the_helper().keep_the_gpu_times(
-                numbered.batch_number,
+                numbered,
                 gpu_times,
                 gpu_times_kept_for,
             );

@@ -5,11 +5,13 @@ use std::sync::Arc;
 
 use streamlib_ipc_types::HelperProcessStepProgressBoardEntry;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
+    ElapsedTimesOnTheWire, NodeGraphicsPassOnTheWire, NodeGraphicsTimeOnTheWire,
     NodeMetricsOnTheWire, NodeTimingOnTheWire,
 };
 
 use super::{
-    FunctionNodePromotionOutOfItsReadersIslands, GraphRenders, NodeTimingsReportedInThisProcess,
+    FunctionNodePromotionOutOfItsReadersIslands, GraphRenders, GraphicsTimeMeasuredOfANode,
+    GraphicsTimeOfANode, NodeTimingsReportedInThisProcess, TimesOverTheLastSeconds,
 };
 use crate::core::json_schema::GraphNodeComponentsOnTheWire;
 use crate::iceoryx2::{
@@ -34,6 +36,8 @@ pub struct NodeMetrics {
     /// The timings a node in this process reports onto; `None` for a node its
     /// helper process hosts, whose timings are read off its helper's board.
     pub timings_reported_in_this_process: Option<Arc<NodeTimingsReportedInThisProcess>>,
+    /// How long the graphics card took over what the node submits.
+    pub graphics_time: Arc<GraphicsTimeMeasuredOfANode>,
     /// What moved this function node out of its readers' islands into a
     /// process of its own; `None` for every node never moved.
     pub promotion_out_of_its_readers_islands: Option<FunctionNodePromotionOutOfItsReadersIslands>,
@@ -169,13 +173,37 @@ impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeMetrics {
                 .into_iter()
                 .map(|(name, average_ms)| NodeTimingOnTheWire { name, average_ms })
                 .collect(),
+            graphics_time: self.graphics_time.graphics_time().map(on_the_wire),
         });
+    }
+}
+
+fn on_the_wire(graphics_time: GraphicsTimeOfANode) -> NodeGraphicsTimeOnTheWire {
+    NodeGraphicsTimeOnTheWire {
+        each_frame: elapsed_times_on_the_wire(graphics_time.each_frame),
+        passes: graphics_time
+            .passes
+            .into_iter()
+            .map(|(name, times)| NodeGraphicsPassOnTheWire {
+                name,
+                times: elapsed_times_on_the_wire(times),
+            })
+            .collect(),
+    }
+}
+
+fn elapsed_times_on_the_wire(times: TimesOverTheLastSeconds) -> ElapsedTimesOnTheWire {
+    ElapsedTimesOnTheWire {
+        average_ms: times.average.as_secs_f64() * 1000.0,
+        median_ms: times.median.as_secs_f64() * 1000.0,
+        ninety_ninth_percentile_ms: times.ninety_ninth_percentile.as_secs_f64() * 1000.0,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::context::{GpuTimeOfAPass, PassListGpuTimes};
 
     trait RenderedAsGraphAnswersIt {
         /// The node's `metrics`, as `graph` answers it.
@@ -393,6 +421,31 @@ mod tests {
                 { "name": "color", "average_ms": 4.25 }
             ]),
         );
+    }
+
+    /// Fail-without-fix: leave the graphics time off the rendering, and a node that reports nothing
+    /// shows none.
+    #[test]
+    fn a_nodes_metrics_render_the_graphics_time_the_engine_measured() {
+        let metrics = NodeMetrics::default();
+        let two_milliseconds = std::time::Duration::from_millis(2);
+        metrics.graphics_time.note_a_completed_list(
+            None,
+            &PassListGpuTimes {
+                gpu_time_of_each_pass: Some(vec![GpuTimeOfAPass {
+                    place: 0,
+                    name: "layers 0 to 3".to_owned(),
+                    time: two_milliseconds,
+                }]),
+                gpu_execution: Some(two_milliseconds * 2),
+            },
+        );
+
+        let graphics_time = &metrics.rendered_as_graph_answers_it()["graphics_time"];
+
+        assert_eq!(graphics_time["each_frame"]["average_ms"], 4.0);
+        assert_eq!(graphics_time["passes"][0]["name"], "layers 0 to 3");
+        assert_eq!(graphics_time["passes"][0]["times"]["average_ms"], 2.0);
     }
 
     /// Fail-without-fix: render only a helper's timings, and a node in this

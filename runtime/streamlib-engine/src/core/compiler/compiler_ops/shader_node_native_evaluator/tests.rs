@@ -82,6 +82,7 @@ fn a_shader_node_evaluating(
             GpuContextLimitedAccess::new(gpu.clone()),
             Arc::clone(project_clock),
             Arc::default(),
+            Arc::default(),
         ))),
         kernels_by_slang_source: HashMap::new(),
         newest_image_frame_by_input_port: HashMap::new(),
@@ -250,6 +251,48 @@ fn an_island_handed_over_lets_go_of_the_pictures_the_one_before_it_stored() {
         draw_a_picture_over(&mut evaluator),
         [POOL_OF_THE_IMAGE_THE_ISLAND_WRITES]
     );
+    tear_down_the_gpu_work_of(evaluator);
+}
+
+/// A shader node's graphics time is measured as it draws, by the name of each shader fused into it.
+///
+/// Fail-without-fix: let go of the times of a node running in this process, and none is shown.
+#[test]
+fn a_shader_nodes_graphics_time_is_measured_as_it_draws() {
+    let Ok(gpu) = GpuContext::init_for_platform_sync() else {
+        println!("the graphics time of a shader node: no GPU — skipping");
+        return;
+    };
+    let _live_service = LiveSurfaceShareServiceForATest::wired_into(&gpu);
+    let mut source_pool = gpu.create_node_output_pixel_buffer_pool_for_a_native_node("source");
+    let mut evaluator = a_shader_node_evaluating(
+        "blur",
+        chain_of(vec![("tint", tint()), ("blur", blur())]),
+        &gpu,
+        &Arc::new(ProjectClock::starting_now(ProjectClockSpec::real())),
+    );
+    for _ in 0..4 {
+        let picture = a_picture_taken_at_an_input_port(
+            &mut source_pool,
+            TextureFormat::Rgba8Unorm,
+            &[200, 100, 0, 255],
+        );
+        draw_over(&mut evaluator, picture, |drawn| {
+            bytes_of_a_picture_drawn(&gpu, &drawn);
+        });
+    }
+
+    let measured = evaluator
+        .gpu_work
+        .as_ref()
+        .and_then(|gpu_work| gpu_work.graphics_time())
+        .expect("its first frames are measured");
+    let names: Vec<&str> = measured
+        .passes
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(names, ["tint", "blur"]);
     tear_down_the_gpu_work_of(evaluator);
 }
 

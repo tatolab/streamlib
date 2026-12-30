@@ -14,6 +14,7 @@ mod link_pin_types_differ_component;
 mod link_read_through_the_reader_of_its_function_node_island_component;
 mod link_state_component;
 mod node_failure;
+mod node_graphics_time;
 mod node_instance_component;
 mod node_metrics;
 mod node_ready_barrier_component;
@@ -57,6 +58,9 @@ pub use link_read_through_the_reader_of_its_function_node_island_component::{
 pub use link_state_component::LinkStateComponent;
 pub(crate) use node_failure::the_kind_of_a_device_refusal;
 pub use node_failure::{NodeFailure, NodeFailureCause};
+pub use node_graphics_time::{
+    GraphicsTimeMeasuredOfANode, GraphicsTimeOfANode, TimesOverTheLastSeconds,
+};
 pub use node_instance_component::NodeInstanceComponent;
 pub use node_metrics::{LossCountsOfPortsInThisProcess, NodeLossCounts, NodeMetrics};
 pub use node_ready_barrier_component::{NodeReadyBarrierComponent, NodeReadyBarrierHandle};

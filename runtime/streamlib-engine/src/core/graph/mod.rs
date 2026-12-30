@@ -80,10 +80,10 @@ pub use components::{
     ComponentMap, ComponentRenderer, DeviceMatchedAudioWindowContractsComponent,
     FunctionNodeHostComponent, FunctionNodePromotedToItsOwnProcessComponent,
     FunctionNodePromotionOutOfItsReadersIslands, FunctionNodeRanCompiledComponent, GraphRenders,
-    HelperProcessRestartRecord, HelperProcessRestartsComponent, HowItRunsOnTheBeat,
-    HowItsHelpersRanAFunctionNode, Iceoryx2ServicesHeldOpenForLinkComponent,
-    LinkCarriedThroughTheFunctionNodePoolComponent, LinkComponent,
-    LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, LinkStateComponent,
+    GraphicsTimeMeasuredOfANode, GraphicsTimeOfANode, HelperProcessRestartRecord,
+    HelperProcessRestartsComponent, HowItRunsOnTheBeat, HowItsHelpersRanAFunctionNode,
+    Iceoryx2ServicesHeldOpenForLinkComponent, LinkCarriedThroughTheFunctionNodePoolComponent,
+    LinkComponent, LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, LinkStateComponent,
     LossCountsOfPortsInThisProcess, NODE_TIMINGS_AVERAGED_OVER_NS, NODE_TIMINGS_SHOWN_FOR_NS,
     NodeComponent, NodeContents, NodeContentsComponent, NodeFailure, NodeFailureCause,
     NodeFailureReasonComponent, NodeInstanceComponent, NodeLossCounts, NodeMetrics,
@@ -95,7 +95,8 @@ pub use components::{
     ShaderNodeFusedGroupOfAnIsland, ShutdownChannelComponent, StateComponent,
     StepProgressCallbackInFlight, StepProgressOfOneNode, StepProgressOfOneNodeComponent,
     StepProgressReadingOfOneNode, StorableComponent, ThreadHandleComponent,
-    default_component_renderers, default_components, node_timings_taken_at_are_still_shown,
+    TimesOverTheLastSeconds, default_component_renderers, default_components,
+    node_timings_taken_at_are_still_shown,
 };
 pub(crate) use components::{HowOneReadersHelperRanEachFunctionNode, LinkPinTypesDifferComponent};
 pub(crate) use components::{

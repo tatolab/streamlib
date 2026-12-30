@@ -57,8 +57,8 @@ pub(crate) use gpu_context::{
     TellTheNodeItFailed,
 };
 pub(crate) use gpu_context::{
-    AnswersOnceItsValuesAreReserved, PassListCompletionRead, PassListGpuTimes, PassListHandedOff,
-    PassListInFlight, PassListSubmittedWithOthers, PassListToBeSubmitted,
+    AnswersOnceItsValuesAreReserved, GpuTimeOfAPass, PassListCompletionRead, PassListGpuTimes,
+    PassListHandedOff, PassListInFlight, PassListSubmittedWithOthers, PassListToBeSubmitted,
 };
 pub use gpu_context::{
     BatchedComputeKernelDispatch, BatchedComputeKernelDispatchBinding, PassListTimes,

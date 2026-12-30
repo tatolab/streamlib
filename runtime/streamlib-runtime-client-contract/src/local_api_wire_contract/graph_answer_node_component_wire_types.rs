@@ -247,6 +247,44 @@ pub struct NodeMetricsOnTheWire {
     /// the last second, in the order the node first reported each; absent when it reports none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub timings: Vec<NodeTimingOnTheWire>,
+    /// How long the graphics card took over what the node submitted, as the engine measures it;
+    /// absent for a node with no work there in the last ten seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphics_time: Option<NodeGraphicsTimeOnTheWire>,
+}
+
+/// How long the graphics card took over what a node submitted: the time that went by there, with
+/// its waits and the work it ran beside it, so nodes sharing the card may add up to more than all
+/// of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct NodeGraphicsTimeOnTheWire {
+    /// Of everything one frame of the node submitted.
+    pub each_frame: ElapsedTimesOnTheWire,
+    /// Of each pass, in the order the node first ran each; those of one name in a frame are added
+    /// together, and those past 64 names go by `other passes`.
+    pub passes: Vec<NodeGraphicsPassOnTheWire>,
+}
+
+/// How long the graphics card took over one pass of a node.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct NodeGraphicsPassOnTheWire {
+    /// The name the node gave it, or `pass 2` for the second of those it left unnamed.
+    pub name: String,
+    pub times: ElapsedTimesOnTheWire,
+}
+
+/// How long something took over the last seconds, in milliseconds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ElapsedTimesOnTheWire {
+    /// The average over the last whole second it ran in.
+    pub average_ms: f64,
+    /// The time half of those of the last ten seconds were within, to a sixteenth of it.
+    pub median_ms: f64,
+    /// The time 99 in 100 of those of the last ten seconds were within, to a sixteenth of it.
+    pub ninety_ninth_percentile_ms: f64,
 }
 
 /// One timing a node reports, averaged over the last second.

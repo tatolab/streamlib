@@ -5,6 +5,7 @@
 
 use std::borrow::Cow;
 
+use super::gpu_times_of_a_pass_list::name_a_pass_is_shown_by;
 use super::*;
 use crate::core::performance_recording::{QueueARecordedPassRanOn, WhenGraphicsPassesRan};
 
@@ -47,17 +48,12 @@ pub(super) fn record_the_passes_of_a_list(
     ) else {
         return;
     };
-    // A node may leave a pass unnamed: it goes by its place among the list's, from 1.
     let names: Vec<Cow<'_, str>> = submitted
         .timed_passes_in_the_order_marked
         .iter()
         .filter_map(|place| {
             let name = names_of_the_timed_passes.get(*place)?;
-            Some(if name.is_empty() {
-                format!("pass {}", place + 1).into()
-            } else {
-                name.into()
-            })
+            Some(name_a_pass_is_shown_by(name, *place))
         })
         .collect();
     if ran.at_ns.len() == names.len() + 1 {

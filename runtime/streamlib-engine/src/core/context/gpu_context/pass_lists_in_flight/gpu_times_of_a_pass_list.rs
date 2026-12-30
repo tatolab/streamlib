@@ -4,6 +4,7 @@
 //! How long the GPU spent on a pass list and on each of its passes, read from
 //! the timestamps its recording wrote.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 use crate::vulkan::rhi::RhiCommandRecorder;
@@ -33,6 +34,23 @@ pub(crate) struct GpuTimeOfAPass {
     /// The name its declaration gave it.
     pub(crate) name: String,
     pub(crate) time: Duration,
+}
+
+impl GpuTimeOfAPass {
+    /// The name the pass is shown by.
+    pub(crate) fn name_shown(&self) -> Cow<'_, str> {
+        name_a_pass_is_shown_by(&self.name, self.place)
+    }
+}
+
+/// What the pass at `place` in its list is shown by, `name` being what its declaration gave it: a
+/// node may leave a pass unnamed, and it goes by its place, from 1.
+pub(super) fn name_a_pass_is_shown_by(name: &str, place: usize) -> Cow<'_, str> {
+    if name.is_empty() {
+        format!("pass {}", place + 1).into()
+    } else {
+        name.into()
+    }
 }
 
 impl PassListGpuTimes {
