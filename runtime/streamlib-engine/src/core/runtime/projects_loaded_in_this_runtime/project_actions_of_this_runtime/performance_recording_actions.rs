@@ -5,14 +5,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, StartRecordingToolResult, StopRecordingToolResult,
 };
 
 use super::*;
-use crate::core::performance_recording::{
-    AuthorNamedInARecording, SavedPerformanceRecordings, WhatARecordingIsOf,
-};
+use crate::core::performance_recording::{SavedPerformanceRecordings, WhatARecordingIsOf};
 
 impl Runner {
     /// Record the loaded project `project_id` from now on into a new file in the directory
@@ -74,7 +73,7 @@ impl Runner {
         &self,
         recording_id: &str,
         name: &str,
-        author: AuthorNamedInARecording,
+        author: &ProjectTransactionAuthor,
     ) -> Result<AddRecordingMarkerToolResult> {
         self.engine_resources_shared_by_every_project
             .performance_recordings
@@ -88,7 +87,7 @@ impl Runner {
         &self,
         project_directory: &Path,
         words: &str,
-        author: &AuthorNamedInARecording,
+        author: &ProjectTransactionAuthor,
         took_effect_at: Instant,
     ) {
         for loaded in self.every_loaded_project() {

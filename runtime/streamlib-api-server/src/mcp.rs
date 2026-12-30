@@ -55,7 +55,6 @@ use crate::control_operation_dispatcher::{
     ControlRequestOrigin, listed_project_state_on_the_wire, project_action_step_on_the_wire,
 };
 use crate::control_operations_on_loaded_projects::ViewersOneConnectionHoldsOpen;
-use crate::control_operations_on_performance_recordings::the_author_a_recording_names;
 
 /// The protocol revisions `POST /mcp` serves: the latest `rmcp` implements
 /// alone, since the endpoint demands the per-request metadata no earlier
@@ -133,7 +132,7 @@ impl LocalApiMcpServerHandler {
                 runtime_recording_the_projects.record_an_edit_of_the_project_in(
                     edit.project_directory,
                     &edit.transaction.summary(),
-                    &the_author_a_recording_names(&edit.transaction.author),
+                    &edit.transaction.author,
                     edit.took_effect_at,
                 );
             }))

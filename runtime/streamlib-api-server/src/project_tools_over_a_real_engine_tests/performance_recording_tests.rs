@@ -166,6 +166,29 @@ async fn a_saved_edit_and_a_marker_are_in_the_recording_with_who_made_them() {
     )
     .await
     .expect("the edit applies");
+    call("rename_node", rename("renamed-live-alone", "live"))
+        .await
+        .expect("the live edit applies");
+    let recorded_directory = project.resolved_project_directory.clone();
+    for (project_directory, words) in [
+        (
+            recorded_directory.join("imports/look"),
+            "an-edit-of-its-import",
+        ),
+        (
+            recorded_directory.with_extension("other"),
+            "an-edit-of-another",
+        ),
+    ] {
+        engine
+            .operations_on_the_loaded_projects()
+            .record_an_edit_of_the_project_in(
+                &project_directory,
+                words,
+                &streamlib_project_repository::ProjectTransactionAuthor::the_runtime(),
+                std::time::Instant::now(),
+            );
+    }
     let marked = call(
         "add_recording_marker",
         json!({ "recording_id": recording_id, "name": "  the frame that froze  " }),
@@ -200,11 +223,18 @@ async fn a_saved_edit_and_a_marker_are_in_the_recording_with_who_made_them() {
     for held in [
         "renamed-as-it-was-recorded",
         "the frame that froze",
-        "alice",
+        "an-edit-of-its-import",
         "edits",
         "markers",
     ] {
         assert!(file.contains(held), "{held}");
     }
-    assert!(!file.contains("renamed-after-it"));
+    for not_held in ["an-edit-of-another", "renamed-after-it"] {
+        assert!(!file.contains(not_held), "{not_held}");
+    }
+    assert_eq!(
+        file.matches("alice").count(),
+        1,
+        "the saved edit is marked once, and the live one is not"
+    );
 }

@@ -3,12 +3,13 @@
 
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use parking_lot::{Condvar, Mutex};
 
+use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     EndOfASavedRecording, EventsOfASavedRecording, StopRecordingToolResult,
     WhyARecordingEndedOnTheWire,
@@ -40,6 +41,9 @@ pub(super) struct PerformanceRecordingWrittenToItsFile {
     pub(super) project_id: String,
     pub(super) path: PathBuf,
     pub(super) began_at_monotonic_ns: u64,
+    recorder: Arc<PerformanceRecorderOfOneProject>,
+    /// Its thread's own, let go of with it.
+    finished_events: Weak<FinishedEventsAwaitingTheirFile>,
     ask_it_to_end: Sender<WhyARecordingEndedOnTheWire>,
     how_it_ended: Arc<HowARecordingEnded>,
 }
@@ -75,6 +79,8 @@ impl PerformanceRecordingWrittenToItsFile {
             monotonic_ns,
         ));
         recorder.hand_each_finished_run_to(Arc::clone(&finished_events));
+        let recorder_a_marker_is_added_through = Arc::clone(&recorder);
+        let finished_events_a_marker_joins = Arc::downgrade(&finished_events);
         let answered_as_its_thread_ends = AnsweredAsTheRecordingsThreadEnds {
             recording_id: recording_id.clone(),
             recorder: Arc::clone(&recorder),
@@ -143,9 +149,25 @@ impl PerformanceRecordingWrittenToItsFile {
             project_id,
             path,
             began_at_monotonic_ns: monotonic_ns,
+            recorder: recorder_a_marker_is_added_through,
+            finished_events: finished_events_a_marker_joins,
             ask_it_to_end,
             how_it_ended,
         }))
+    }
+
+    /// Add the marker `name`, by `author`, as of now, and answer how many nanoseconds after it
+    /// began that is; `None` once it ended, or while its thread is too far behind to take one.
+    pub(super) fn add_a_marker(
+        &self,
+        name: &str,
+        author: &ProjectTransactionAuthor,
+    ) -> Option<u64> {
+        let finished_events = self.finished_events.upgrade()?;
+        let at_ns = MediaClock::now().as_nanos() as u64;
+        self.recorder
+            .record_a_marker(&finished_events, name, author, at_ns)
+            .then(|| at_ns.saturating_sub(self.began_at_monotonic_ns))
     }
 
     /// Whether its thread is still recording.

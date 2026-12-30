@@ -8,18 +8,17 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use streamlib_node_schema::cast_exposed_name_to_url_safe;
+use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, StartRecordingToolResult, StopRecordingToolResult,
     WhyARecordingEndedOnTheWire,
 };
 
-use super::moments_of_a_recording::AuthorNamedInARecording;
 use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
 use super::performance_recording_written_to_its_file::PerformanceRecordingWrittenToItsFile;
 use super::questions_of_a_saved_recording::TraceProcessorFound;
 use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
 use crate::core::graph::NodeRunId;
-use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
 
 /// Every project's recorder and every recording this runtime made.
@@ -171,27 +170,28 @@ impl PerformanceRecordingsOfThisRuntime {
         &self,
         recording_id: &str,
         name: &str,
-        author: AuthorNamedInARecording,
+        author: &ProjectTransactionAuthor,
     ) -> Result<AddRecordingMarkerToolResult> {
         let name = name.trim();
-        if name.is_empty() {
+        if name.is_empty() || author.name.trim().is_empty() {
             return Err(Error::Configuration(
-                "a marker of a recording needs a name that is not blank".to_owned(),
+                "a marker of a recording, and its author, each need a name that is not blank"
+                    .to_owned(),
             ));
         }
-        let recording = self.recording_made(recording_id)?;
-        if !recording.is_under_way() {
+        let Some(after_ns) = self
+            .recording_made(recording_id)?
+            .add_a_marker(name, author)
+        else {
             return Err(Error::Configuration(format!(
-                "the recording `{recording_id}` ended already, so nothing marks it"
+                "the recording `{recording_id}` ended already, or is too far behind to take a \
+                 marker, so nothing marks it"
             )));
-        }
-        let at_ns = MediaClock::now().as_nanos() as u64;
-        self.recorder_of_the_project(&recording.project_id)
-            .record_a_marker(name, author, at_ns);
+        };
         Ok(AddRecordingMarkerToolResult {
             recording_id: recording_id.to_owned(),
             name: name.to_owned(),
-            after_ns: at_ns.saturating_sub(recording.began_at_monotonic_ns),
+            after_ns,
         })
     }
 

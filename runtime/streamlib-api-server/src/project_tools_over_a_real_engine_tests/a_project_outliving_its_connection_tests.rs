@@ -316,7 +316,7 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
         &self,
         recording_id: &str,
         name: &str,
-        author: streamlib::sdk::runtime::AuthorNamedInARecording,
+        author: &streamlib_project_repository::ProjectTransactionAuthor,
     ) -> Result<
         streamlib_runtime_client_contract::local_api_wire_contract::AddRecordingMarkerToolResult,
     > {
@@ -331,7 +331,7 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
         &self,
         project_directory: &std::path::Path,
         words: &str,
-        author: &streamlib::sdk::runtime::AuthorNamedInARecording,
+        author: &streamlib_project_repository::ProjectTransactionAuthor,
         took_effect_at: std::time::Instant,
     ) {
         OperationsOnTheProjectsLoadedInThisRuntime::record_an_edit_of_the_project_in(

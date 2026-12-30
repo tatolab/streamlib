@@ -145,7 +145,7 @@ pub use projects_loaded_in_this_runtime::machine_state_directory::{
     ProjectRecordReadFailure, ProjectRecordsInTheStateDirectory,
 };
 pub use crate::core::performance_recording::{
-    AuthorNamedInARecording, ChangeOfTheSavedRecordings, SavedPerformanceRecordings,
+    ChangeOfTheSavedRecordings, SavedPerformanceRecordings,
 };
 pub use projects_loaded_in_this_runtime::operations_on_the_projects_loaded_in_this_runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 pub use projects_loaded_in_this_runtime::output_port_viewer::{

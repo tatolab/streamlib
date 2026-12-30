@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -28,6 +29,17 @@ pub enum ProjectTransactionAuthorKind {
     Agent,
     /// The runtime itself.
     Runtime,
+}
+
+impl ProjectTransactionAuthorKind {
+    /// The kind as the wire, a commit and a recording word it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Person => "person",
+            Self::Agent => "agent",
+            Self::Runtime => "runtime",
+        }
+    }
 }
 
 /// What a person asked an author for, which every edit made for it names, so those edits are
@@ -70,12 +82,7 @@ impl ProjectTransactionAuthor {
     /// The e-mail a commit carries, which Git requires and which names the author's kind.
     #[cfg(feature = "history")]
     pub(crate) fn commit_email(&self) -> String {
-        let kind = match self.kind {
-            ProjectTransactionAuthorKind::Person => "person",
-            ProjectTransactionAuthorKind::Agent => "agent",
-            ProjectTransactionAuthorKind::Runtime => "runtime",
-        };
-        format!("{kind}@tatolab.invalid")
+        format!("{}@tatolab.invalid", self.kind.as_str())
     }
 }
 
@@ -948,7 +955,7 @@ impl ProjectActionApplyOutcome {
 }
 
 /// A transaction the runtime applied and the commit that records it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AppliedProjectTransaction {
     /// The transaction.
     pub transaction: ProjectTransaction,
@@ -956,4 +963,16 @@ pub struct AppliedProjectTransaction {
     pub commit: String,
     /// When the commit was made, in whole seconds since the Unix epoch, for display only.
     pub applied_at_unix_seconds: i64,
+    /// When what it changed took effect; `None` for one read back from history.
+    #[serde(skip)]
+    pub took_effect_at: Option<Instant>,
+}
+
+/// The same transaction in the same commit, whether just applied or read back from history.
+impl PartialEq for AppliedProjectTransaction {
+    fn eq(&self, other: &Self) -> bool {
+        self.transaction == other.transaction
+            && self.commit == other.commit
+            && self.applied_at_unix_seconds == other.applied_at_unix_seconds
+    }
 }

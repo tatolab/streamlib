@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use uuid::Uuid;
 
+use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire,
     BeatAsAPresenterFindsIt, DescribeRuntimeToolResult, ListAudioCaptureDevicesToolResult,
@@ -26,7 +27,7 @@ use crate::core::context::{
 use crate::core::descriptors::PinConversion;
 use crate::core::error::Result;
 use crate::core::nodes::InstalledModuleOfANodeType;
-use crate::core::performance_recording::{AuthorNamedInARecording, SavedPerformanceRecordings};
+use crate::core::performance_recording::SavedPerformanceRecordings;
 use crate::core::pubsub::LoadedProjectIdentity;
 use crate::core::runtime::operations::RuntimeOperations;
 use crate::core::runtime::{
@@ -237,7 +238,7 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         &self,
         recording_id: &str,
         name: &str,
-        author: AuthorNamedInARecording,
+        author: &ProjectTransactionAuthor,
     ) -> Result<AddRecordingMarkerToolResult>;
 
     /// [`Runner::record_an_edit_of_the_project_in`].
@@ -245,7 +246,7 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         &self,
         project_directory: &Path,
         words: &str,
-        author: &AuthorNamedInARecording,
+        author: &ProjectTransactionAuthor,
         took_effect_at: Instant,
     );
 
@@ -512,7 +513,7 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         &self,
         recording_id: &str,
         name: &str,
-        author: AuthorNamedInARecording,
+        author: &ProjectTransactionAuthor,
     ) -> Result<AddRecordingMarkerToolResult> {
         Runner::add_a_marker_to_the_recording(self, recording_id, name, author)
     }
@@ -521,7 +522,7 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         &self,
         project_directory: &Path,
         words: &str,
-        author: &AuthorNamedInARecording,
+        author: &ProjectTransactionAuthor,
         took_effect_at: Instant,
     ) {
         Runner::record_an_edit_of_the_project_in(

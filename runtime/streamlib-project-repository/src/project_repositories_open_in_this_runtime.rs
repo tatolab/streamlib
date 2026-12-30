@@ -225,7 +225,7 @@ impl ProjectRepositoriesOpenInThisRuntime {
         if let Some((told, took_effect_at)) = self
             .told_of_each_edit_applied
             .as_ref()
-            .zip(project_repository.its_latest_edit_took_effect_at())
+            .zip(applied.took_effect_at)
         {
             told(EditJustAppliedToAProject {
                 project_directory: project_repository.project_directory(),

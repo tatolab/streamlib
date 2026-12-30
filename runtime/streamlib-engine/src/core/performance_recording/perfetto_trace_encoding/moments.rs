@@ -4,7 +4,9 @@
 //! The moments of a recording: lines logged, on their node's rows where one is known, and the
 //! project's edits and markers.
 
-use super::super::moments_of_a_recording::{MomentOfARecording, WhatHappenedAtAMoment};
+use super::super::moments_of_a_recording::{
+    AuthorOfAMoment, MomentOfARecording, WhatHappenedAtAMoment,
+};
 use super::*;
 
 /// A track of one kind of moment.
@@ -42,7 +44,7 @@ impl PerfettoTraceEncoder {
                 row.map_or(TrackOfMoments::LinesOfNoNode, TrackOfMoments::LinesOfANode),
                 [
                     (FactName::Level, FactValue::Text(level.as_str())),
-                    (FactName::Target, FactValue::Text(target)),
+                    (FactName::Target, FactValue::TextSaidOnce(target)),
                 ],
             ),
             WhatHappenedAtAMoment::Edit(author) => {
@@ -98,9 +100,9 @@ impl PerfettoTraceEncoder {
     }
 }
 
-fn facts_of_the_author(author: &AuthorNamedInARecording) -> [(FactName, FactValue<'_>); 2] {
+fn facts_of_the_author(author: &AuthorOfAMoment) -> [(FactName, FactValue<'_>); 2] {
     [
-        (FactName::Author, FactValue::Text(&author.name)),
-        (FactName::AuthorKind, FactValue::Text(author.kind)),
+        (FactName::Author, FactValue::TextSaidOnce(&author.name)),
+        (FactName::AuthorKind, FactValue::Text(author.kind.as_str())),
     ]
 }

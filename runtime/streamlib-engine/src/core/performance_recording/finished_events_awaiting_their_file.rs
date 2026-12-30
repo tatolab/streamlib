@@ -93,19 +93,24 @@ impl FinishedEventsAwaitingTheirFile {
     }
 
     /// Hold `event` for the recording's thread, or count it lost when that is behind. One that
-    /// began before the recording, or engine work done once it ended, is none of it.
-    pub(super) fn hold(&self, event: FinishedEventOfARecording) {
+    /// began before the recording, or engine work done once it ended, is none of it. Answers
+    /// whether it is held.
+    pub(super) fn hold(&self, event: FinishedEventOfARecording) -> bool {
         if event.began_at_ns() < self.recording_began_at_ns
             || (matches!(event, FinishedEventOfARecording::EngineWork(_))
                 && self.holds_graphics_passes_alone.load(Ordering::Relaxed))
         {
-            return;
+            return false;
         }
         if let FinishedEventOfARecording::NodeRun(run) = &event {
             self.count_lost(run.messages.past_the_most);
         }
-        if let Err(not_held) = self.finished.push(event) {
-            self.count_lost(not_held.bars());
+        match self.finished.push(event) {
+            Ok(()) => true,
+            Err(not_held) => {
+                self.count_lost(not_held.bars());
+                false
+            }
         }
     }
 

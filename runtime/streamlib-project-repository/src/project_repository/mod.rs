@@ -125,7 +125,6 @@ pub struct ProjectRepository {
     module_archives_the_runtime_fetches: Option<ModuleArchivesTheRuntimeFetches>,
     asset_files_waiting_for_their_import: BTreeMap<Uuid, AssetFileWaitingForItsImport>,
     commit_of_each_idempotency_key: HashMap<ProjectActionIdempotencyKey, String>,
-    its_latest_edit_took_effect_at: Option<Instant>,
 }
 
 /// The bytes an import of an asset moves to its path once the transaction applies.
@@ -262,6 +261,7 @@ fn applied_transaction_read_from_its_trailer(
         transaction,
         commit: history_commit.commit,
         applied_at_unix_seconds: history_commit.committed_at_unix_seconds,
+        took_effect_at: None,
     })
 }
 

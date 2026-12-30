@@ -4,7 +4,7 @@
 //! The operations that record what an open project's nodes did and when, and those on the
 //! recordings saved.
 
-use streamlib::sdk::runtime::{AuthorNamedInARecording, SavedPerformanceRecordings};
+use streamlib::sdk::runtime::SavedPerformanceRecordings;
 use streamlib_control_contract::{
     AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
     DeleteRecordingRequest, ExportRecordingRequest, ListRecordedRunsRequest, ListRecordingsRequest,
@@ -12,7 +12,6 @@ use streamlib_control_contract::{
     SubscribeRecordingChangesRequest, SubscribeRecordingChangesResult,
     TotalRecordedRunsByNodeRequest,
 };
-use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
     DeleteRecordingToolResult, ExportRecordingToolResult, ListRecordedRunsToolResult,
@@ -24,17 +23,6 @@ use crate::control_operation_dispatcher::{
     ControlOperationDispatcher, ControlOperationRefusal, ControlRequestOrigin,
     the_author_of_a_change, the_subscriptions_of_the_connection_a_subscription_arrived_on,
 };
-use crate::mcp_project_change_feed::author_kind_on_the_wire;
-
-/// `author` as a recording names who made an edit or added a marker.
-pub(crate) fn the_author_a_recording_names(
-    author: &ProjectTransactionAuthor,
-) -> AuthorNamedInARecording {
-    AuthorNamedInARecording {
-        kind: author_kind_on_the_wire(&author.kind),
-        name: author.name.clone(),
-    }
-}
 
 impl ControlOperationDispatcher {
     pub(crate) async fn start_recording(
@@ -59,12 +47,12 @@ impl ControlOperationDispatcher {
         }: AddRecordingMarkerRequest,
         request_origin: &ControlRequestOrigin,
     ) -> Result<AddRecordingMarkerToolResult, ControlOperationRefusal> {
-        let author = the_author_a_recording_names(&the_author_of_a_change(author, request_origin));
+        let author = the_author_of_a_change(author, request_origin);
         self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
             operations_on_the_loaded_projects.add_a_marker_to_the_recording(
                 &recording_id,
                 &name,
-                author,
+                &author,
             )
         })
         .await

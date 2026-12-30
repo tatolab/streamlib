@@ -171,6 +171,21 @@ impl PerformanceRecorderOfOneProject {
         }
     }
 
+    /// Hold `event` for the recording `finished_events` await the file of, answering whether they
+    /// do: not once it ended, nor while its thread is behind.
+    pub(super) fn hold_for_the_recording_of(
+        &self,
+        finished_events: &Arc<FinishedEventsAwaitingTheirFile>,
+        event: FinishedEventOfARecording,
+    ) -> bool {
+        // Held locked, so the recording does not end between the two.
+        let under_way = self.finished_events_of_the_recording.read();
+        under_way
+            .as_ref()
+            .is_some_and(|under_way| Arc::ptr_eq(under_way, finished_events))
+            && finished_events.hold(event)
+    }
+
     /// Run `run`, one run of the node of `row`, recording it when the project is recorded as it
     /// begins and still is as it finishes.
     pub(crate) fn record_a_run_of_the_node<R>(

@@ -208,8 +208,8 @@ pub(crate) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile>
                                 let value = match fact.number(17) {
                                     Some(text) => names[&(29, text)].clone(),
                                     None => fact
-                                        .number(3)
-                                        .map(|value| value.to_string())
+                                        .text(6)
+                                        .or_else(|| fact.number(3).map(|value| value.to_string()))
                                         .or_else(|| {
                                             fact.number(4).map(|value| (value as i64).to_string())
                                         })

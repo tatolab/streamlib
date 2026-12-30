@@ -244,8 +244,9 @@ pub enum ControlOperationCall {
     ListVideoCaptureDevices(ListVideoCaptureDevicesRequest),
     /// A `start_recording` call.
     StartRecording(StartRecordingRequest),
-    /// A `stop_recording` call.
+    /// An `add_recording_marker` call.
     AddRecordingMarker(AddRecordingMarkerRequest),
+    /// A `stop_recording` call.
     StopRecording(StopRecordingRequest),
     /// A `list_recordings` call.
     ListRecordings(ListRecordingsRequest),

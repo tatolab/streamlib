@@ -13,10 +13,11 @@ use std::time::Duration;
 use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::iceoryx2::{InputMailboxes, OutputWriter};
 use streamlib::sdk::nodes::NODE_REGISTRY;
+use streamlib::sdk::runtime::Runner;
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
-use streamlib::sdk::runtime::{AuthorNamedInARecording, Runner};
 use streamlib_engine::core::{Result, RuntimeContextLimitedAccess};
+use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     StopRecordingToolResult, WhatARecordedTickCountsOnTheWire,
 };
@@ -132,10 +133,7 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
     runner.add_a_marker_to_the_recording(
         &started.recording_id,
         "about to stop",
-        AuthorNamedInARecording {
-            kind: "agent",
-            name: "claude".to_owned(),
-        },
+        &ProjectTransactionAuthor::the_runtime(),
     )?;
     let saved = runner.stop_recording(&started.recording_id)?;
     runner.unload_project(project.project_id())?;
@@ -197,7 +195,7 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
             "select slice.name, extract_arg(arg_set_id, 'debug.author') from slice \
              join track on slice.track_id = track.id where track.name = 'markers'"
         ),
-        ["\"about to stop\",\"claude\""]
+        ["\"about to stop\",\"tatolab runtime\""]
     );
     assert!(
         answered_a_count(

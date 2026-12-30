@@ -58,8 +58,9 @@ pub(crate) use messages_of_a_node::{
     WhatBecameOfAMessage, hold_the_messages_read_ahead_of_a_run, mark_messages_never_read,
     record_a_message_sent, when_a_recorded_send_begins_ns,
 };
-pub use moments_of_a_recording::AuthorNamedInARecording;
-pub(crate) use moments_of_a_recording::{LineLogged, this_thread_runs_the_node_of};
+pub(crate) use moments_of_a_recording::{
+    LineLogged, for_the_node_this_thread_runs, this_thread_runs_the_node_of,
+};
 pub(crate) use performance_recorder_of_one_project::{
     PerformanceRecorderOfOneProject, RowOfANodeInRecordings, TakesTheBlocksAndValuesOfARow,
     TakesTheMarkedMessagesOfARow,

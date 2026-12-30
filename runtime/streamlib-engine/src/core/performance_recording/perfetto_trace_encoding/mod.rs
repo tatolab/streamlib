@@ -34,7 +34,6 @@ use super::finished_graphics_passes::{FinishedGraphicsPasses, QueueARecordedPass
 use super::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
 };
-use super::moments_of_a_recording::AuthorNamedInARecording;
 use super::performance_recorder_of_one_project::{NodeOfARow, RowOfANodeInRecordings};
 use super::saved_performance_recordings::WhatARecordingIsOf;
 
@@ -669,7 +668,10 @@ struct EventOfARecording<'a> {
 enum FactValue<'a> {
     Unsigned(u64),
     Signed(i64),
+    /// One of a few the file states once.
     Text(&'a str),
+    /// One of any number, which nothing keeps.
+    TextSaidOnce(&'a str),
 }
 
 /// The names a recording's packets refer to by number.
@@ -775,6 +777,9 @@ impl NamesOfARecording {
                 debug_annotation_field::STRING_VALUE_IID,
                 self.fact_texts.number_of(text),
             ),
+            FactValue::TextSaidOnce(text) => {
+                fact.with_text(debug_annotation_field::STRING_VALUE, text)
+            }
         }
     }
 

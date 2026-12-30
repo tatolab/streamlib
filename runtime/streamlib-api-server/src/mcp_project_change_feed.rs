@@ -21,8 +21,7 @@ use serde_json::json;
 use streamlib_project_repository::{
     AppliedProjectTransaction, ProjectActionIdempotencyKey, ProjectChangeFeedAnnouncement,
     ProjectChangeOnTheFeed, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
-    ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
-    ProjectTransactionUndoState,
+    ProjectRepositoryRefusal, ProjectTransactionAuthor, ProjectTransactionUndoState,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AssetMediaFactsReadOnTheWire, ControlOperationRefusalOnTheWire,
@@ -76,7 +75,7 @@ impl ProjectActionsRefusedSinceTheRuntimeStarted {
     ) {
         let refused_at_unix_seconds = the_wall_clock_in_unix_seconds();
         let refused_action = RefusedProjectActionOnTheWire {
-            author_kind: author_kind_on_the_wire(&refused.author.kind).to_owned(),
+            author_kind: refused.author.kind.as_str().to_owned(),
             author_name: refused.author.name.clone(),
             mode: refused.mode.to_owned(),
             operations: refused.operations_as_requested,
@@ -181,14 +180,6 @@ pub(crate) fn the_wall_clock_in_unix_seconds() -> i64 {
         .map_or(0, |since_the_epoch| {
             i64::try_from(since_the_epoch.as_secs()).unwrap_or(i64::MAX)
         })
-}
-
-pub(crate) fn author_kind_on_the_wire(author_kind: &ProjectTransactionAuthorKind) -> &'static str {
-    match author_kind {
-        ProjectTransactionAuthorKind::Person => "person",
-        ProjectTransactionAuthorKind::Agent => "agent",
-        ProjectTransactionAuthorKind::Runtime => "runtime",
-    }
 }
 
 /// The change feed of the project whose UUID is `project`.
@@ -352,13 +343,14 @@ pub(crate) fn project_transaction_on_the_wire(
         transaction,
         commit,
         applied_at_unix_seconds,
+        ..
     } = applied;
     ProjectTransactionOnTheWire {
         format_version: transaction.format_version,
         transaction: transaction.transaction.to_string(),
         commit,
         parent_commit: transaction.parent_commit,
-        author_kind: author_kind_on_the_wire(&transaction.author.kind).to_owned(),
+        author_kind: transaction.author.kind.as_str().to_owned(),
         author_name: transaction.author.name,
         request: transaction
             .author

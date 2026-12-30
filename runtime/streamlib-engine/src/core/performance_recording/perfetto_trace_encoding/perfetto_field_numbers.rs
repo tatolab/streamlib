@@ -63,6 +63,7 @@ pub(super) mod debug_annotation_field {
     pub(in super::super) const NAME_IID: u64 = 1;
     pub(in super::super) const UINT_VALUE: u64 = 3;
     pub(in super::super) const INT_VALUE: u64 = 4;
+    pub(in super::super) const STRING_VALUE: u64 = 6;
     pub(in super::super) const STRING_VALUE_IID: u64 = 17;
 }
 
