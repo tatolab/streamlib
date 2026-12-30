@@ -21,6 +21,7 @@ fn times(median_lasted_ns: u64) -> TimesOfRecordedBlocks {
 fn pictures(per_second: f64, median_gap_ns: u64) -> PicturesOfANodeTogether {
     PicturesOfANodeTogether {
         node: "render".to_owned(),
+        row: 2,
         picture_count: 150,
         per_second,
         median_gap_ns,

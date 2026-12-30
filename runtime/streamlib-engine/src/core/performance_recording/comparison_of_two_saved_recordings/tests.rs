@@ -186,6 +186,7 @@ fn the_pictures_a_second_and_the_gaps_between_them_are_compared() {
     let (pictures, _) = compared(&a, &b);
     let (of_a, of_b) = (pictures.a.unwrap(), pictures.b.unwrap());
     assert_eq!((of_a.picture_count, of_a.per_second), (4, 100.0));
+    assert_eq!((of_a.row, of_b.row), (1, 1), "the row of the node in each");
     assert_eq!((of_b.picture_count, of_b.per_second), (4, 30.0));
     assert_eq!(pictures.per_second_difference, Some(-70.0));
     assert_eq!(

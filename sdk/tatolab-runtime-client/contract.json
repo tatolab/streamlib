@@ -1754,6 +1754,7 @@
               "pictures": {
                 "a": {
                   "node": "scene_render",
+                  "row": 2,
                   "picture_count": 151,
                   "per_second": 30.0,
                   "median_gap_ns": 33335120,
@@ -1762,6 +1763,7 @@
                 },
                 "b": {
                   "node": "scene_render",
+                  "row": 2,
                   "picture_count": 301,
                   "per_second": 60.0,
                   "median_gap_ns": 16667020,
@@ -12201,6 +12203,12 @@
             "type": "string",
             "description": "The node's path of names."
           },
+          "row": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The index of the node's row in `read_recording_stretch`'s `rows`, which\n`read_recording_pictures` takes too."
+          },
           "picture_count": {
             "type": "integer",
             "format": "uint32",
@@ -12233,6 +12241,7 @@
         },
         "required": [
           "node",
+          "row",
           "picture_count",
           "per_second",
           "median_gap_ns",

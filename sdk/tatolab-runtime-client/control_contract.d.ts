@@ -1302,6 +1302,11 @@ export interface PicturesOfANodeTogether {
    */
   node: string;
   /**
+   * The index of the node's row in `read_recording_stretch`'s `rows`, which
+   * `read_recording_pictures` takes too.
+   */
+  row: number;
+  /**
    * How many it finished.
    */
   picture_count: number;

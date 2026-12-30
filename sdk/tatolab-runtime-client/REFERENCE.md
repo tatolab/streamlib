@@ -2505,6 +2505,7 @@ Example answer:
   "pictures": {
     "a": {
       "node": "scene_render",
+      "row": 2,
       "picture_count": 151,
       "per_second": 30.0,
       "median_gap_ns": 33335120,
@@ -2513,6 +2514,7 @@ Example answer:
     },
     "b": {
       "node": "scene_render",
+      "row": 2,
       "picture_count": 301,
       "per_second": 60.0,
       "median_gap_ns": 16667020,

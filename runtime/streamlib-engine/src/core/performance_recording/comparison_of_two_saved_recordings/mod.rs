@@ -233,6 +233,7 @@ fn pictures_together(
         .collect();
     Some(PicturesOfANodeTogether {
         node: recording.rows[row as usize].name.clone(),
+        row,
         picture_count: finished_after_ns.len() as u32,
         per_second: gaps.len() as f64 * 1e9 / from_first_to_last_ns as f64,
         longest_gap_ns: gaps.iter().copied().max().unwrap_or(0),

@@ -55,6 +55,9 @@ pub struct ComparedPictures {
 pub struct PicturesOfANodeTogether {
     /// The node's path of names.
     pub node: String,
+    /// The index of the node's row in `read_recording_stretch`'s `rows`, which
+    /// `read_recording_pictures` takes too.
+    pub row: u32,
     /// How many it finished.
     pub picture_count: u32,
     /// How many it finished a second, from the first to the last.
