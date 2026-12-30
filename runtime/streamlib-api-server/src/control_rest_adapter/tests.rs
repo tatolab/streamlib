@@ -242,6 +242,7 @@ async fn an_operation_that_needs_a_connection_is_refused_over_rest_as_over_contr
             json!({ "projects": [project_id] }),
         ),
         ("subscribe_project_action_changes", json!({})),
+        ("subscribe_recording_changes", json!({})),
         (
             "open_viewer",
             json!({ "project_id": project_id, "node_id": "nobody", "port": "video" }),

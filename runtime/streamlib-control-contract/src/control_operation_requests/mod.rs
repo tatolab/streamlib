@@ -54,7 +54,11 @@ pub use pending_change_requests::{
     AcceptOrUndoChangeRequest, ChangeValueArgument, DuplicateProjectBeforeChangeRequest,
     PutBackChangeValuesRequest,
 };
-pub use performance_recording_requests::{StartRecordingRequest, StopRecordingRequest};
+pub use performance_recording_requests::{
+    ChangeRecordingLimitsRequest, ChangeRecordingRequest, DeleteRecordingRequest,
+    ExportRecordingRequest, ListRecordingsRequest, StartRecordingRequest, StopRecordingRequest,
+    SubscribeRecordingChangesRequest,
+};
 pub use project_action_requests::{
     OneProjectActionRequest, PROJECT_ACTION_ARGUMENT_DESCRIPTION,
     PROJECT_ACTION_PROJECT_ARGUMENT_DESCRIPTION, ReportPresentationRequest,

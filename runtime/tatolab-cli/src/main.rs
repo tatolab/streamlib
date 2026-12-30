@@ -3,9 +3,11 @@
 
 //! `tatolab`: `new` writes a project; `open`, `close`, `reload`, `dev`, `rm`,
 //! `projects` and `clock` open and manage the projects the machine's runtime holds; `graph`, `logs`,
-//! `record` and `mcp` observe them; `call` runs any operation by name — each through the runtime's local API socket, at its fixed path; `logs` also reads a project's JSONL log files; `enable-virtual-camera` grants this
-//! machine's users the virtual camera's loopback device, once; `--version` adds the runtime's
-//! description to the CLI's own version. No verb starts a runtime.
+//! `record` and `mcp` observe them; `recordings` manages what `record` saved; `call` runs any
+//! operation by name — each through the runtime's local API socket, at its fixed path; `logs` also
+//! reads a project's JSONL log files; `enable-virtual-camera` grants this machine's users the
+//! virtual camera's loopback device, once; `--version` adds the runtime's description to the CLI's
+//! own version. No verb starts a runtime.
 
 #![allow(
     clippy::disallowed_macros,
@@ -34,6 +36,7 @@ mod runtime_gone_while_following_a_project;
 mod runtime_log_record_decoding_and_filters;
 mod runtime_logs_verb;
 mod runtime_observation_verbs;
+mod saved_recordings_verb;
 mod verb_output_table;
 mod verb_standard_output;
 
@@ -49,7 +52,6 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand};
-use streamlib_runtime_client_contract::local_api_wire_contract::LONGEST_RECORDING_SECONDS;
 
 use crate::enable_virtual_camera_verb::{
     EnableVirtualCameraRequest, run_the_enable_virtual_camera_verb,
@@ -288,13 +290,24 @@ enum TatolabVerb {
     Record {
         #[arg(help = PROJECT_ARGUMENT_HELP, long_help = PROJECT_ARGUMENT_LONG_HELP)]
         project: Option<String>,
-        /// How many seconds to record, 1 to 300.
+        /// How many seconds to record, at least 1; `tatolab recordings limits` prints the most.
         #[arg(
             long = "seconds",
             default_value_t = 5,
-            value_parser = clap::value_parser!(u32).range(1..=i64::from(LONGEST_RECORDING_SECONDS))
+            value_parser = clap::value_parser!(u32).range(1..)
         )]
         seconds: u32,
+    },
+    /// List the performance recordings the runtime saved, or rename, keep, export or delete one.
+    #[command(
+        long_about = "Without a subcommand, lists every recording `tatolab record`, Studio or an \
+                      agent made, the latest first: its name, project, when it began, how long it \
+                      records, its size, and the id each subcommand takes. When all of them pass \
+                      the limit, a new one deletes the oldest that are not kept."
+    )]
+    Recordings {
+        #[command(subcommand)]
+        subcommand: Option<saved_recordings_verb::SavedRecordingsSubcommand>,
     },
     /// Run any operation the runtime serves to agents, by name, and print its JSON answer.
     #[command(
@@ -491,6 +504,9 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
         }
         TatolabVerb::Record { project, seconds } => {
             performance_recording_verb::record_an_open_project(project.as_deref(), seconds)
+        }
+        TatolabVerb::Recordings { subcommand } => {
+            saved_recordings_verb::list_or_change_the_saved_recordings(subcommand)
         }
         TatolabVerb::Graph { requested_project } => {
             runtime_observation_verbs::print_local_api_tool_result_of_the_running_runtime(

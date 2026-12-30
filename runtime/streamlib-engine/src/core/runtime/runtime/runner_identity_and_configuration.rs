@@ -147,8 +147,8 @@ impl Runner {
         performance_recordings_directory: PathBuf,
     ) -> Result<()> {
         self.engine_resources_shared_by_every_project
-            .performance_recordings_directory
-            .set(performance_recordings_directory)
+            .performance_recordings
+            .save_each_in(performance_recordings_directory)
     }
 
     /// Hand this runtime the programs and the kit it checks a project's views and controls

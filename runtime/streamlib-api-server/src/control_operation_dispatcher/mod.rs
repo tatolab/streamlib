@@ -7,19 +7,16 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
-use serde::Serialize;
 use serde_json::Value;
 use streamlib::sdk::runtime::{OperationsOnTheProjectsLoadedInThisRuntime, ProjectActionQueued};
 use streamlib_control_contract::{
     ControlContractVersionMismatch, ControlOperationCall, DescribeRuntimeRequest, DiscoverRequest,
-    DiscoverResult, GraphEditMode, GraphRequest, ListAudioCaptureDevicesRequest,
-    ListOpenProjectsRequest, ListVideoCaptureDevicesRequest, OneProjectByItsDirectoryRequest,
+    GraphEditMode, GraphRequest, ListAudioCaptureDevicesRequest, ListOpenProjectsRequest,
+    ListVideoCaptureDevicesRequest, OneProjectByItsDirectoryRequest,
     ProjectTransactionAuthorArgument, ProjectTransactionAuthorKindArgument,
-    ProjectTransactionRequestArgument, SubscribeGraphChangesRequest, SubscribeGraphChangesResult,
-    SubscribeInputValueChangesRequest, SubscribeInputValueChangesResult,
-    SubscribeProjectActionChangesRequest, SubscribeProjectActionChangesResult,
-    SubscribeProjectChangesRequest, SubscribeProjectChangesResult,
-    SubscribeProjectLogRecordsRequest, SubscribeProjectLogRecordsResult,
+    ProjectTransactionRequestArgument, SubscribeGraphChangesRequest,
+    SubscribeInputValueChangesRequest, SubscribeProjectActionChangesRequest,
+    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
 };
 use streamlib_project_repository::{
     CompGraphAction, GraphEditComp, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
@@ -27,23 +24,7 @@ use streamlib_project_repository::{
     ProjectTransactionRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    AssetTransactionToolResult, CancelProjectActionToolResult, CloseViewerToolResult,
-    ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, CreateNodeFileToolResult,
-    CreateNodeUiElementToolResult, CreateProjectToolResult, DeleteProjectToolResult,
-    DependencyTransactionToolResult, DescribeAssetToolResult, DescribeNodeTypesToolResult,
-    DescribeProjectActionToolResult, DescribeRuntimeToolResult, DuplicateProjectToolResult,
-    GraphTransactionToolResult, ImportProjectToolResult, LinkCandidatesCheckResult,
-    LinkCheckResult, ListAssetsToolResult, ListAudioCaptureDevicesToolResult,
-    ListColorSpacesToolResult, ListCompsToolResult, ListDependenciesToolResult,
-    ListNodeTypesToolResult, ListOpenProjectsToolResult, ListPendingChangesToolResult,
-    ListPinTypesToolResult, ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult,
-    ListProjectViewsToolResult, ListSamplesToolResult, ListVideoCaptureDevicesToolResult,
-    LogsToolResult, OpenViewerToolResult, ProjectActionQueuedToolResult, ProjectCodeCheckResult,
-    ProjectFileTransactionToolResult, ProjectSettingsTransactionToolResult,
-    ProjectTransactionOnTheWire, ProjectTransactionsResourceContents, ReadAssetPreviewToolResult,
-    ReadProjectFileToolResult, RemoveProjectToolResult, ReportPresentationToolResult,
-    SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
-    StartRecordingToolResult, StopRecordingToolResult, UpdateDependencyToolResult,
+    ControlOperationRefusalCode, ControlOperationRefusalOnTheWire, GraphTransactionToolResult,
 };
 
 use crate::asset_media_facts_reads::AssetMediaFactsReadsInThisRuntime;
@@ -60,6 +41,7 @@ use crate::project_node_types_followed_for_changes::ProjectNodeTypesLastListed;
 use crate::refusal_code_and_place::RefusalCodeAndPlace;
 
 mod contract_a_client_names;
+mod control_operation_answer;
 mod discovery_and_subscription_operation_answers;
 mod graph_edit_operation_answers;
 mod project_action_operation_answers;
@@ -72,8 +54,10 @@ pub(crate) use project_listing_on_the_wire::{
 };
 
 pub(crate) use contract_a_client_names::ContractAClientNames;
+pub(crate) use control_operation_answer::ControlOperationAnswer;
 
 use discovery_and_subscription_operation_answers::subscribe_to_project_log_records;
+pub(crate) use discovery_and_subscription_operation_answers::the_subscriptions_of_the_connection_a_subscription_arrived_on;
 
 /// The author a change by an unnamed client is recorded under.
 const AUTHOR_NAME_OF_AN_UNNAMED_CLIENT: &str = "an MCP client";
@@ -88,125 +72,6 @@ pub(crate) struct ControlRequestOrigin {
     pub(crate) subscriptions: Option<Arc<ControlSubscriptionsOfOneConnection>>,
     /// The viewers the connection it arrived on holds open, when that connection stays open.
     pub(crate) viewers_held_open: Option<Arc<ViewersOneConnectionHoldsOpen>>,
-}
-
-/// What a registered operation answers when it is not refused; it serializes as the result it
-/// holds.
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
-pub(crate) enum ControlOperationAnswer {
-    /// `discover`'s.
-    Discover(DiscoverResult),
-    /// `subscribe_project_changes`'.
-    SubscribeProjectChanges(SubscribeProjectChangesResult),
-    /// `subscribe_project_log_records`'.
-    SubscribeProjectLogRecords(SubscribeProjectLogRecordsResult),
-    /// `subscribe_graph_changes`'.
-    SubscribeGraphChanges(SubscribeGraphChangesResult),
-    /// `subscribe_input_value_changes`'.
-    SubscribeInputValueChanges(SubscribeInputValueChangesResult),
-    /// `subscribe_project_action_changes`'.
-    SubscribeProjectActionChanges(SubscribeProjectActionChangesResult),
-    /// `describe_runtime`'s.
-    DescribeRuntime(DescribeRuntimeToolResult),
-    /// `list_audio_capture_devices`'.
-    ListAudioCaptureDevices(ListAudioCaptureDevicesToolResult),
-    /// `list_video_capture_devices`'.
-    ListVideoCaptureDevices(ListVideoCaptureDevicesToolResult),
-    /// `start_recording`'s.
-    StartRecording(StartRecordingToolResult),
-    /// `stop_recording`'s.
-    StopRecording(StopRecordingToolResult),
-    /// `list_open_projects`'s.
-    ListOpenProjects(ListOpenProjectsToolResult),
-    /// `graph`'s: one comp's graph, or every loaded comp's.
-    Graph(Value),
-    /// A graph edit's: the transaction it applied.
-    GraphTransaction(GraphTransactionToolResult),
-    /// `check_link`'s: what `connect` would answer.
-    CheckLink(LinkCheckResult),
-    /// `check_link_candidates`': what `check_link` would answer for each candidate.
-    CheckLinkCandidates(LinkCandidatesCheckResult),
-    /// A queued project project action's: its id and its project.
-    ProjectProjectActionQueued(ProjectActionQueuedToolResult),
-    /// `remove_project`'s.
-    RemoveProject(RemoveProjectToolResult),
-    /// `describe_project_action`'s.
-    DescribeProjectAction(DescribeProjectActionToolResult),
-    /// `cancel_project_action`'s.
-    CancelProjectAction(CancelProjectActionToolResult),
-    /// A project settings change's: the transaction it applied and how people see the project.
-    ProjectSettingsTransaction(ProjectSettingsTransactionToolResult),
-    /// `list_pending_changes`'s.
-    ListPendingChanges(ListPendingChangesToolResult),
-    /// `duplicate_project`'s, and `duplicate_project_before_change`'s.
-    DuplicateProject(DuplicateProjectToolResult),
-    /// `delete_project`'s.
-    DeleteProject(DeleteProjectToolResult),
-    /// `list_assets`'s.
-    ListAssets(ListAssetsToolResult),
-    /// `list_comps`'.
-    ListComps(ListCompsToolResult),
-    /// `read_project_changes`'.
-    ReadProjectChanges(ProjectTransactionsResourceContents),
-    /// `describe_asset`'s.
-    DescribeAsset(DescribeAssetToolResult),
-    /// `read_asset_preview`'s.
-    ReadAssetPreview(ReadAssetPreviewToolResult),
-    /// `import_asset`'s.
-    AssetTransaction(AssetTransactionToolResult),
-    /// `add_dependency`'s.
-    DependencyTransaction(DependencyTransactionToolResult),
-    /// `update_dependency`'s.
-    UpdateDependency(UpdateDependencyToolResult),
-    /// `list_dependencies`'s.
-    ListDependencies(ListDependenciesToolResult),
-    /// `list_project_files`'s.
-    ListProjectFiles(ListProjectFilesToolResult),
-    /// `read_project_file`'s.
-    ReadProjectFile(ReadProjectFileToolResult),
-    /// `create_node_file`'s.
-    CreateNodeFile(CreateNodeFileToolResult),
-    /// `create_node_ui_element`'s.
-    CreateNodeUiElement(CreateNodeUiElementToolResult),
-    /// `write_project_file`'s.
-    ProjectFileTransaction(ProjectFileTransactionToolResult),
-    /// `check_project_code`'s.
-    CheckProjectCode(ProjectCodeCheckResult),
-    /// `list_pin_types`'.
-    ListPinTypes(ListPinTypesToolResult),
-    /// `list_node_types`'.
-    ListNodeTypes(ListNodeTypesToolResult),
-    /// `describe_node_types`'.
-    DescribeNodeTypes(DescribeNodeTypesToolResult),
-    /// `set_node_type_group`'s.
-    SetNodeTypeGroup(SetNodeTypeGroupToolResult),
-    /// `list_project_views`'s.
-    ListProjectViews(ListProjectViewsToolResult),
-    /// `list_project_node_ui_elements`'.
-    ListProjectNodeUiElements(ListProjectNodeUiElementsToolResult),
-    /// `import_project`'s.
-    ImportProject(ImportProjectToolResult),
-    /// `logs`'s.
-    Logs(LogsToolResult),
-    /// `open_viewer`'s.
-    OpenViewer(OpenViewerToolResult),
-    /// `close_viewer`'s.
-    CloseViewer(CloseViewerToolResult),
-    /// `set_project_clock_scale`'s.
-    SetProjectClockScale(SetProjectClockScaleToolResult),
-    /// `set_project_time_held`'s.
-    SetProjectTimeHeld(SetProjectTimeHeldToolResult),
-    /// `report_presentation`'s.
-    ReportPresentation(ReportPresentationToolResult),
-    /// `list_color_spaces`'s.
-    ListColorSpaces(ListColorSpacesToolResult),
-    /// `create_project`'s.
-    CreateProject(CreateProjectToolResult),
-    /// `list_samples`'s.
-    ListSamples(ListSamplesToolResult),
-    /// `undo`'s.
-    ProjectTransaction(ProjectTransactionOnTheWire),
 }
 
 /// Why a registered operation answered no result.
@@ -474,6 +339,29 @@ impl ControlOperationDispatcher {
                 .stop_recording(request)
                 .await
                 .map(ControlOperationAnswer::StopRecording),
+            ControlOperationCall::ListRecordings(request) => self
+                .list_recordings(request)
+                .await
+                .map(ControlOperationAnswer::ListRecordings),
+            ControlOperationCall::ChangeRecording(request) => self
+                .change_recording(request)
+                .await
+                .map(ControlOperationAnswer::ChangeRecording),
+            ControlOperationCall::ExportRecording(request) => self
+                .export_recording(request)
+                .await
+                .map(ControlOperationAnswer::ExportRecording),
+            ControlOperationCall::DeleteRecording(request) => self
+                .delete_recording(request)
+                .await
+                .map(ControlOperationAnswer::DeleteRecording),
+            ControlOperationCall::ChangeRecordingLimits(request) => self
+                .change_recording_limits(request)
+                .await
+                .map(ControlOperationAnswer::ChangeRecordingLimits),
+            ControlOperationCall::SubscribeRecordingChanges(request) => self
+                .subscribe_to_recording_changes(request, request_origin)
+                .map(ControlOperationAnswer::SubscribeRecordingChanges),
             ControlOperationCall::ListOpenProjects(ListOpenProjectsRequest {}) => self
                 .list_open_projects()
                 .await

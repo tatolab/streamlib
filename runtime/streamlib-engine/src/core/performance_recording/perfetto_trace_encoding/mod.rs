@@ -20,6 +20,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::WhyARecordingEnd
 
 use super::finished_node_run::{FinishedNodeRun, MeasuredNodeRun, WhatARecordedTickCounts};
 use super::performance_recorder_of_one_project::{NodeOfARow, RowOfANodeInRecordings};
+use super::saved_performance_recordings::WhatARecordingIsOf;
 
 /// Perfetto's `BuiltinClock` numbers.
 const PERFETTO_CLOCK_MONOTONIC: u64 = 3;
@@ -51,6 +52,12 @@ enum FactName {
     ThreadProcessorTimeNs,
     Node,
     ProjectId,
+    ProjectName,
+    CompName,
+    BeatFrames,
+    BeatPerSeconds,
+    GraphicsDevice,
+    GraphicsDriver,
     RuntimeVersion,
     EventsRecorded,
     EventsLost,
@@ -66,6 +73,12 @@ impl FactName {
             Self::ThreadProcessorTimeNs => "thread_processor_time_ns",
             Self::Node => "node",
             Self::ProjectId => "project_id",
+            Self::ProjectName => "project_name",
+            Self::CompName => "comp_name",
+            Self::BeatFrames => "beat_frames",
+            Self::BeatPerSeconds => "beat_per_seconds",
+            Self::GraphicsDevice => "graphics_device",
+            Self::GraphicsDriver => "graphics_driver",
             Self::RuntimeVersion => "runtime_version",
             Self::EventsRecorded => "events_recorded",
             Self::EventsLost => "events_lost",
@@ -81,13 +94,6 @@ pub(super) struct ClocksAsARecordingBegan {
     pub(super) since_boot_ns: u64,
 }
 
-/// The project a recording is of, as its file names it.
-#[derive(Debug, Clone)]
-pub(super) struct ProjectNamedInItsRecording {
-    pub(super) project_id: String,
-    pub(super) display_name: String,
-}
-
 /// How a recording ended, as its file states it.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct EndOfARecording {
@@ -100,7 +106,7 @@ pub(super) struct EndOfARecording {
 /// A recording's packets, each name written once and referred to by its number after.
 pub(super) struct PerfettoTraceEncoder {
     began_at_monotonic_ns: u64,
-    project: ProjectNamedInItsRecording,
+    what_it_is_of: WhatARecordingIsOf,
     names: NamesOfARecording,
     node_of_each_track_written: HashMap<RowOfANodeInRecordings, NodeAsItsTrackNamesIt>,
 }
@@ -111,10 +117,10 @@ struct NodeAsItsTrackNamesIt {
 }
 
 impl PerfettoTraceEncoder {
-    /// An encoder of the recording of `project` that began at `clocks`, with the packets that
+    /// An encoder of the recording of `what_it_is_of` that began at `clocks`, with the packets that
     /// open its file appended to `file_bytes`.
     pub(super) fn opening_the_file(
-        project: ProjectNamedInItsRecording,
+        what_it_is_of: WhatARecordingIsOf,
         clocks: ClocksAsARecordingBegan,
         file_bytes: &mut Vec<u8>,
     ) -> Self {
@@ -149,12 +155,12 @@ impl PerfettoTraceEncoder {
         append_a_track(
             file_bytes,
             TRACK_OF_THE_PROJECT,
-            &project.display_name,
+            &what_it_is_of.comp_name,
             None,
         );
         Self {
             began_at_monotonic_ns: clocks.monotonic_ns,
-            project,
+            what_it_is_of,
             names: NamesOfARecording::default(),
             node_of_each_track_written: HashMap::new(),
         }
@@ -232,9 +238,60 @@ impl PerfettoTraceEncoder {
         );
     }
 
-    /// Append how the recording ended to `file_bytes`, as one slice as long as the recording on
-    /// the project's own track.
+    /// Append what the recording is of and how it ended to `file_bytes`, as one slice as long as
+    /// the recording on the project's own track.
     pub(super) fn append_the_end(&mut self, end: EndOfARecording, file_bytes: &mut Vec<u8>) {
+        let WhatARecordingIsOf {
+            project_id,
+            project_name,
+            comp_name,
+            beat,
+            graphics_device,
+        } = &self.what_it_is_of;
+        let mut facts = vec![
+            (FactName::ProjectId, FactValue::Text(project_id)),
+            (FactName::ProjectName, FactValue::Text(project_name)),
+            (FactName::CompName, FactValue::Text(comp_name)),
+        ];
+        if let Some(beat) = beat {
+            facts.extend([
+                (
+                    FactName::BeatFrames,
+                    FactValue::Unsigned(beat.frames().into()),
+                ),
+                (
+                    FactName::BeatPerSeconds,
+                    FactValue::Unsigned(beat.per_seconds().into()),
+                ),
+            ]);
+        }
+        if let Some(graphics_device) = graphics_device {
+            facts.extend([
+                (
+                    FactName::GraphicsDevice,
+                    FactValue::Text(&graphics_device.name),
+                ),
+                (
+                    FactName::GraphicsDriver,
+                    FactValue::Text(&graphics_device.driver),
+                ),
+            ]);
+        }
+        facts.extend([
+            (
+                FactName::RuntimeVersion,
+                FactValue::Text(env!("CARGO_PKG_VERSION")),
+            ),
+            (
+                FactName::EventsRecorded,
+                FactValue::Unsigned(end.events_recorded),
+            ),
+            (FactName::EventsLost, FactValue::Unsigned(end.events_lost)),
+            (
+                FactName::EndedBecause,
+                FactValue::Text(end.ended_because.as_str()),
+            ),
+        ]);
         self.names.append_a_slice(
             file_bytes,
             SliceOfARecording {
@@ -242,25 +299,7 @@ impl PerfettoTraceEncoder {
                 name: "Recording",
                 begins_at_ns: 0,
                 lasts_ns: end.recorded_for_ns,
-                facts: &[
-                    (
-                        FactName::ProjectId,
-                        FactValue::Text(&self.project.project_id),
-                    ),
-                    (
-                        FactName::RuntimeVersion,
-                        FactValue::Text(env!("CARGO_PKG_VERSION")),
-                    ),
-                    (
-                        FactName::EventsRecorded,
-                        FactValue::Unsigned(end.events_recorded),
-                    ),
-                    (FactName::EventsLost, FactValue::Unsigned(end.events_lost)),
-                    (
-                        FactName::EndedBecause,
-                        FactValue::Text(end.ended_because.as_str()),
-                    ),
-                ],
+                facts: &facts,
             },
         );
     }

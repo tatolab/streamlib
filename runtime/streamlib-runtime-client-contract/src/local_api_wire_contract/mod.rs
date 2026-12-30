@@ -109,8 +109,10 @@ pub use pending_change_wire_types::{
     PendingChangeOnTheWire, PendingChangeValueOnTheWire,
 };
 pub use performance_recording_wire_types::{
-    LONGEST_RECORDING_SECONDS, StartRecordingToolResult, StopRecordingToolResult,
-    WhyARecordingEndedOnTheWire,
+    ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
+    EndOfASavedRecording, EventsOfASavedRecording, ExportRecordingToolResult,
+    GraphicsDeviceOfARecording, ListRecordingsToolResult, RecordingLimits, SavedRecordingOnTheWire,
+    StartRecordingToolResult, StopRecordingToolResult, WhyARecordingEndedOnTheWire,
 };
 pub use project_beat::{
     AnchoredProjectBeat, ProjectBeat, ProjectBeatAnchor, ProjectBeatTick, ticks_passed_over_between,

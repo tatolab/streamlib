@@ -2,36 +2,29 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use parking_lot::Mutex;
 use streamlib_node_schema::cast_exposed_name_to_url_safe;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    LONGEST_RECORDING_SECONDS, StartRecordingToolResult, StopRecordingToolResult,
-    WhyARecordingEndedOnTheWire,
+    StartRecordingToolResult, StopRecordingToolResult, WhyARecordingEndedOnTheWire,
 };
-use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
-use super::perfetto_trace_encoding::ProjectNamedInItsRecording;
 use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
 use super::performance_recording_written_to_its_file::PerformanceRecordingWrittenToItsFile;
+use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
 use crate::core::graph::NodeRunId;
 use crate::core::{Error, Result};
-
-/// The longest one recording records for.
-const LONGEST_PERFORMANCE_RECORDING: Duration =
-    Duration::from_secs(LONGEST_RECORDING_SECONDS as u64);
-
-/// The extension of a recording's file, which Perfetto opens.
-const RECORDING_FILE_EXTENSION: &str = "pftrace";
 
 /// Every project's recorder and every recording this runtime made.
 #[derive(Debug, Default)]
 pub(crate) struct PerformanceRecordingsOfThisRuntime {
     recorder_of_each_project: Mutex<BTreeMap<String, Arc<PerformanceRecorderOfOneProject>>>,
     recordings_made: Mutex<RecordingsMadeByThisRuntime>,
+    /// The recordings in the directory the host handed this runtime.
+    saved: OnceLock<Arc<SavedPerformanceRecordings>>,
 }
 
 #[derive(Debug, Default)]
@@ -42,6 +35,28 @@ struct RecordingsMadeByThisRuntime {
 }
 
 impl PerformanceRecordingsOfThisRuntime {
+    /// Save each recording in `directory`; a second call is refused.
+    pub(crate) fn save_each_in(&self, directory: PathBuf) -> Result<()> {
+        self.saved
+            .set(Arc::new(SavedPerformanceRecordings::in_the_directory(
+                directory,
+            )))
+            .map_err(|_| {
+                Error::Configuration(
+                    "this runtime was handed a directory to save recordings in already".to_owned(),
+                )
+            })
+    }
+
+    /// The recordings in the directory the host handed this runtime; refused before it does.
+    pub(crate) fn saved(&self) -> Result<Arc<SavedPerformanceRecordings>> {
+        self.saved.get().cloned().ok_or_else(|| {
+            Error::Configuration(
+                "this runtime was handed no directory to save recordings in".to_owned(),
+            )
+        })
+    }
+
     /// The recorder of the project `project_id`, the same across the project's loads.
     pub(crate) fn recorder_of_the_project(
         &self,
@@ -55,23 +70,24 @@ impl PerformanceRecordingsOfThisRuntime {
         )
     }
 
-    /// Record the project `project_id`, shown as `display_name`, into a new file in
-    /// `recordings_directory` for `at_most`, or [`LONGEST_PERFORMANCE_RECORDING`] when `None`,
-    /// each node named as `name_of_the_node` answers as it starts.
-    /// Refused while the project is recorded already, and for no time or longer than the longest.
+    /// Record the project `what_it_is_of` names into a new file for `at_most`, or the longest
+    /// the limits allow when `None`, each node named as `name_of_the_node` answers as it starts.
+    /// Refused while the project is recorded already, for no time or longer than the longest, and
+    /// while the disk is nearly full.
     pub(crate) fn start_a_recording_of_the_project(
         &self,
-        project_id: &str,
-        display_name: &str,
-        recordings_directory: &Path,
+        what_it_is_of: WhatARecordingIsOf,
         at_most: Option<Duration>,
         name_of_the_node: impl Fn(&NodeRunId) -> Option<String>,
     ) -> Result<StartRecordingToolResult> {
-        let at_most = at_most.unwrap_or(LONGEST_PERFORMANCE_RECORDING);
-        if at_most.is_zero() || at_most > LONGEST_PERFORMANCE_RECORDING {
+        let saved = self.saved()?;
+        let longest = Duration::from_secs(saved.limits().longest_seconds.into());
+        let project_id = what_it_is_of.project_id.clone();
+        let at_most = at_most.unwrap_or(longest);
+        if at_most.is_zero() || at_most > longest {
             return Err(Error::Configuration(format!(
                 "a recording records for 1 to {} seconds, not {}",
-                LONGEST_PERFORMANCE_RECORDING.as_secs(),
+                longest.as_secs(),
                 at_most.as_secs()
             )));
         }
@@ -91,34 +107,24 @@ impl PerformanceRecordingsOfThisRuntime {
                 under_way.recording_id
             )));
         }
-        create_an_owner_only_directory_and_its_missing_parents(recordings_directory).map_err(
-            |failure| {
-                Error::Runtime(format!(
-                    "the recordings directory {} could not be made: {failure}",
-                    recordings_directory.display()
-                ))
-            },
-        )?;
         let recording_id = format!(
             "{}-{}",
-            cast_exposed_name_to_url_safe(display_name).unwrap_or_else(|_| "project".into()),
+            cast_exposed_name_to_url_safe(&what_it_is_of.comp_name)
+                .unwrap_or_else(|_| "project".into()),
             cuid2::create_id()
         );
-        let recorder = self.recorder_of_the_project(project_id);
+        let recorder = self.recorder_of_the_project(&project_id);
         recorder.name_each_node_anew(name_of_the_node);
         let recording = PerformanceRecordingWrittenToItsFile::start(
             recording_id.clone(),
-            ProjectNamedInItsRecording {
-                project_id: project_id.to_owned(),
-                display_name: display_name.to_owned(),
-            },
+            what_it_is_of,
             recorder,
-            recordings_directory.join(format!("{recording_id}.{RECORDING_FILE_EXTENSION}")),
+            saved,
             at_most,
         )?;
         let started = StartRecordingToolResult {
             recording_id: recording_id.clone(),
-            project_id: project_id.to_owned(),
+            project_id,
             path: recording.path.clone(),
             ends_by_itself_after_seconds: at_most.as_secs() as u32,
         };

@@ -1,0 +1,308 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! `tatolab recordings`: the performance recordings the machine's runtime saved, listed, and one
+//! of them renamed, kept, exported or deleted.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use clap::Subcommand;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
+    ExportRecordingToolResult, ListRecordingsToolResult, RecordingLimits, SavedRecordingOnTheWire,
+    WhyARecordingEndedOnTheWire,
+};
+
+use crate::TatolabCommandFailure;
+use crate::local_api_mcp_tool_client::ONE_SHOT_VERB_TOOL_CALL_TIMEOUT;
+use crate::project_actions_on_the_runtime::call_one_tool_reading_its_result;
+use crate::verb_output_table::rendered_padded_table;
+use crate::verb_standard_output::write_verb_standard_output;
+
+const BYTES_PER_GIGABYTE: f64 = 1e9;
+
+/// The runtime answers an export once the whole copy is on its disk.
+const LONGEST_EXPORT: Duration = Duration::from_secs(600);
+
+/// What `tatolab recordings` does but list them.
+#[derive(Subcommand)]
+pub(crate) enum SavedRecordingsSubcommand {
+    /// Give a recording another name.
+    Rename {
+        /// The recording's id, as `tatolab recordings` lists it.
+        recording: String,
+        /// The name it takes.
+        name: String,
+    },
+    /// Keep a recording: it is never deleted to make room for another.
+    Keep {
+        /// The recording's id, as `tatolab recordings` lists it.
+        recording: String,
+    },
+    /// Keep a recording no longer: it may be deleted to make room for another.
+    Unkeep {
+        /// The recording's id, as `tatolab recordings` lists it.
+        recording: String,
+    },
+    /// Copy a recording into a new file, which holds the names of the project and its nodes.
+    Export {
+        /// The recording's id, as `tatolab recordings` lists it.
+        recording: String,
+        /// The new file.
+        file: PathBuf,
+    },
+    /// Delete a recording for good, a kept one too.
+    Delete {
+        /// The recording's id, as `tatolab recordings` lists it.
+        recording: String,
+    },
+    /// Print what every recording is held to, once changed to the limits given.
+    Limits {
+        /// The most gigabytes all of them take: past it, a new one deletes the oldest not kept.
+        #[arg(long = "most-gigabytes", value_name = "GB", value_parser = bytes_of_a_gigabytes_argument)]
+        most_bytes_in_all: Option<u64>,
+        /// The most seconds one records for.
+        #[arg(long = "longest-seconds", value_name = "SECONDS", value_parser = clap::value_parser!(u32).range(1..))]
+        longest_seconds: Option<u32>,
+        /// The gigabytes left free on the disk: with less, none starts and one under way ends.
+        #[arg(long = "least-free-gigabytes", value_name = "GB", value_parser = bytes_of_a_gigabytes_argument)]
+        least_free_bytes: Option<u64>,
+    },
+}
+
+fn bytes_of_a_gigabytes_argument(gigabytes: &str) -> Result<u64, String> {
+    gigabytes
+        .parse()
+        .ok()
+        .filter(|gigabytes: &f64| gigabytes.is_finite() && *gigabytes >= 0.0)
+        .map(|gigabytes| (gigabytes * BYTES_PER_GIGABYTE) as u64)
+        .ok_or_else(|| format!("`{gigabytes}` is not a number of gigabytes"))
+}
+
+/// `tatolab recordings`, listing them, or doing `subcommand` to them.
+pub(crate) fn list_or_change_the_saved_recordings(
+    subcommand: Option<SavedRecordingsSubcommand>,
+) -> Result<u8, TatolabCommandFailure> {
+    let printed = match subcommand {
+        None => rendered_recordings(&every_recording()?, &TimeZone::system()),
+        Some(SavedRecordingsSubcommand::Rename { recording, name }) => {
+            let ChangeRecordingToolResult { recording } = call(
+                "change_recording",
+                [("recording_id", recording.into()), ("name", name.into())],
+            )?;
+            format!(
+                "{} is named {}\n",
+                recording.recording_id,
+                printable(&recording.name)
+            )
+        }
+        Some(SavedRecordingsSubcommand::Keep { recording }) => {
+            set_whether_it_is_kept(recording, true)?
+        }
+        Some(SavedRecordingsSubcommand::Unkeep { recording }) => {
+            set_whether_it_is_kept(recording, false)?
+        }
+        Some(SavedRecordingsSubcommand::Export { recording, file }) => {
+            let file = std::path::absolute(&file).map_err(|failure| {
+                TatolabCommandFailure::refused(format!(
+                    "{} names no file: {failure}",
+                    file.display()
+                ))
+            })?;
+            let file = file.into_os_string().into_string().map_err(|file| {
+                TatolabCommandFailure::refused(format!("{} is not UTF-8", file.display()))
+            })?;
+            let exported: ExportRecordingToolResult = call_answered_within(
+                LONGEST_EXPORT,
+                "export_recording",
+                [("recording_id", recording.into()), ("to", file.into())],
+            )?;
+            format!(
+                "Exported {} into {}. {}\n",
+                rendered_bytes(exported.bytes),
+                exported.path.display(),
+                exported.notice
+            )
+        }
+        Some(SavedRecordingsSubcommand::Delete { recording }) => {
+            let deleted: DeleteRecordingToolResult =
+                call("delete_recording", [("recording_id", recording.into())])?;
+            format!("Deleted {}\n", deleted.recording_id)
+        }
+        Some(SavedRecordingsSubcommand::Limits {
+            most_bytes_in_all: None,
+            longest_seconds: None,
+            least_free_bytes: None,
+        }) => rendered_limits(&every_recording()?.limits),
+        Some(SavedRecordingsSubcommand::Limits {
+            most_bytes_in_all,
+            longest_seconds,
+            least_free_bytes,
+        }) => {
+            let ChangeRecordingLimitsToolResult { limits } = call(
+                "change_recording_limits",
+                [
+                    ("most_bytes_in_all", most_bytes_in_all.into()),
+                    ("longest_seconds", longest_seconds.into()),
+                    ("least_free_bytes", least_free_bytes.into()),
+                ],
+            )?;
+            rendered_limits(&limits)
+        }
+    };
+    write_verb_standard_output(&printed)
+}
+
+fn every_recording() -> Result<ListRecordingsToolResult, TatolabCommandFailure> {
+    call("list_recordings", [])
+}
+
+fn set_whether_it_is_kept(
+    recording_id: String,
+    is_kept: bool,
+) -> Result<String, TatolabCommandFailure> {
+    let ChangeRecordingToolResult { recording } = call(
+        "change_recording",
+        [
+            ("recording_id", recording_id.into()),
+            ("is_kept", is_kept.into()),
+        ],
+    )?;
+    Ok(format!(
+        "{} is {}\n",
+        recording.recording_id,
+        if recording.is_kept {
+            "kept"
+        } else {
+            "kept no longer"
+        }
+    ))
+}
+
+fn call<ToolResult: DeserializeOwned, const PARAMS: usize>(
+    operation: &str,
+    params: [(&str, Value); PARAMS],
+) -> Result<ToolResult, TatolabCommandFailure> {
+    call_answered_within(ONE_SHOT_VERB_TOOL_CALL_TIMEOUT, operation, params)
+}
+
+fn call_answered_within<ToolResult: DeserializeOwned, const PARAMS: usize>(
+    longest_wait: Duration,
+    operation: &str,
+    params: [(&str, Value); PARAMS],
+) -> Result<ToolResult, TatolabCommandFailure> {
+    let params = Map::from_iter(params.map(|(name, value)| (name.to_owned(), value)));
+    call_one_tool_reading_its_result(operation, params, longest_wait)
+}
+
+/// The table of `listed`, each time in `time_zone`, and a line saying how much of the limit they
+/// take.
+fn rendered_recordings(listed: &ListRecordingsToolResult, time_zone: &TimeZone) -> String {
+    if listed.recordings.is_empty() {
+        return "No recordings. `tatolab record` makes one.\n".to_owned();
+    }
+    let header = [
+        "NAME",
+        "PROJECT",
+        "BEGAN",
+        "LENGTH",
+        "SIZE",
+        "STATE",
+        "RECORDING",
+    ]
+    .map(str::to_owned);
+    let rows: Vec<_> = std::iter::once(header)
+        .chain(
+            listed
+                .recordings
+                .iter()
+                .map(|recording| row_of_a_recording(recording, time_zone)),
+        )
+        .collect();
+    let bytes_in_all = listed
+        .recordings
+        .iter()
+        .map(|recording| recording.bytes)
+        .sum();
+    format!(
+        "{}{} of the {} all may take\n",
+        rendered_padded_table(&rows),
+        rendered_bytes(bytes_in_all),
+        rendered_bytes(listed.limits.most_bytes_in_all)
+    )
+}
+
+fn row_of_a_recording(recording: &SavedRecordingOnTheWire, time_zone: &TimeZone) -> [String; 7] {
+    let began = i64::try_from(recording.began_at_unix_ms)
+        .ok()
+        .and_then(|began_at_unix_ms| Timestamp::from_millisecond(began_at_unix_ms).ok())
+        .map_or_else(
+            || "unknown".to_owned(),
+            |began| {
+                began
+                    .to_zoned(time_zone.clone())
+                    .strftime("%Y-%m-%d %H:%M:%S")
+                    .to_string()
+            },
+        );
+    let length = recording.ended.as_ref().map_or_else(String::new, |ended| {
+        format!("{:.1} s", ended.recorded_for_ms as f64 / 1000.0)
+    });
+    let state = [
+        recording.is_kept.then_some("kept"),
+        match recording.ended.as_ref().map(|ended| ended.because) {
+            None => Some("recording"),
+            Some(WhyARecordingEndedOnTheWire::DiskNearlyFull) => Some("ended as the disk filled"),
+            Some(WhyARecordingEndedOnTheWire::Interrupted) => Some("interrupted"),
+            Some(_) => None,
+        },
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(", ");
+    [
+        printable(&recording.name),
+        printable(&recording.project_name),
+        began,
+        length,
+        rendered_bytes(recording.bytes),
+        state,
+        recording.recording_id.clone(),
+    ]
+}
+
+fn rendered_limits(limits: &RecordingLimits) -> String {
+    format!(
+        "All recordings take at most {}, one records for at most {} seconds, and {} stay free on \
+         the disk\n",
+        rendered_bytes(limits.most_bytes_in_all),
+        limits.longest_seconds,
+        rendered_bytes(limits.least_free_bytes)
+    )
+}
+
+fn rendered_bytes(bytes: u64) -> String {
+    let (unit_bytes, unit) = match bytes {
+        0..1_000 => return format!("{bytes} B"),
+        1_000..1_000_000 => (1e3, "kB"),
+        1_000_000..1_000_000_000 => (1e6, "MB"),
+        _ => (BYTES_PER_GIGABYTE, "GB"),
+    };
+    format!("{:.1} {unit}", bytes as f64 / unit_bytes)
+}
+
+/// `name`, which whoever wrote the project chose, with no control character a terminal would obey.
+fn printable(name: &str) -> String {
+    name.chars()
+        .filter(|character| !character.is_control())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

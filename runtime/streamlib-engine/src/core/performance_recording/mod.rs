@@ -6,9 +6,9 @@
 //! While a project is recorded, each thread running one of its nodes hands every finished run to a
 //! bounded queue and never waits: a run that finds the queue full is counted as lost. The
 //! recording's own thread takes the runs out, encodes them and writes the file, and ends the
-//! recording at its limit when nothing stops it first. The runs of a node in a process of its own
-//! are written by that process on the board its parent made it, which outlives it, and the
-//! recording's thread takes them off there.
+//! recording at its limit, or as the disk is nearly full, when nothing stops it first. The runs of
+//! a node in a process of its own are written by that process on the board its parent made it,
+//! which outlives it, and the recording's thread takes them off there.
 //!
 //! A run of a project that is not recorded pays one relaxed load, or in a process of its own one
 //! read of the project's clock board.
@@ -20,12 +20,15 @@ mod perfetto_trace_encoding;
 mod performance_recorder_of_one_project;
 mod performance_recording_written_to_its_file;
 mod performance_recordings_of_this_runtime;
+mod saved_performance_recordings;
 
 pub(crate) use finished_node_run::measure_a_node_run;
 pub(crate) use performance_recorder_of_one_project::{
     PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
 };
 pub(crate) use performance_recordings_of_this_runtime::PerformanceRecordingsOfThisRuntime;
+pub(crate) use saved_performance_recordings::WhatARecordingIsOf;
+pub use saved_performance_recordings::{ChangeOfTheSavedRecordings, SavedPerformanceRecordings};
 
 #[cfg(test)]
 mod tests;

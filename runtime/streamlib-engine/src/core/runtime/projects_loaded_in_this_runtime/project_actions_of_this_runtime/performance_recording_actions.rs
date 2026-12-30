@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -9,6 +10,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 
 use super::*;
+use crate::core::performance_recording::{SavedPerformanceRecordings, WhatARecordingIsOf};
 
 impl Runner {
     /// Record the loaded project `project_id` from now on into a new file in the directory
@@ -22,15 +24,21 @@ impl Runner {
     ) -> Result<StartRecordingToolResult> {
         let loaded = self.loaded_project_of_the_id(project_id)?;
         let engine = &self.engine_resources_shared_by_every_project;
-        let recordings_directory =
-            engine
-                .performance_recordings_directory
-                .get()
-                .ok_or_else(|| {
-                    Error::Configuration(
-                        "this runtime was handed no directory to save recordings in".to_owned(),
-                    )
-                })?;
+        let comp_name = loaded.display_name();
+        let what_it_is_of = WhatARecordingIsOf {
+            project_id: project_id.to_owned(),
+            project_name: TatolabProjectFile::read_from_project_directory(
+                loaded.project_directory(),
+            )
+            .map_or_else(|_| comp_name.clone(), |project_file| project_file.name),
+            comp_name,
+            beat: loaded
+                .runtime_context
+                .lock()
+                .as_ref()
+                .map(|started| started.project_clock.beat()),
+            graphics_device: engine.graphics_device_a_recording_names(),
+        };
         let name_of_each_node: HashMap<_, _> = loaded.compiler.scope(|graph, _tx| {
             graph
                 .traversal()
@@ -43,9 +51,7 @@ impl Runner {
             engine
                 .performance_recordings
                 .start_a_recording_of_the_project(
-                    project_id,
-                    &loaded.display_name(),
-                    recordings_directory,
+                    what_it_is_of,
                     seconds.map(|seconds| Duration::from_secs(seconds.into())),
                     |node_run_id| name_of_each_node.get(node_run_id).cloned(),
                 )
@@ -58,5 +64,13 @@ impl Runner {
         self.engine_resources_shared_by_every_project
             .performance_recordings
             .stop_the_recording(recording_id)
+    }
+
+    /// Every recording in the directory [`Runner::set_performance_recordings_directory`] was
+    /// handed; refused for a runtime never handed one.
+    pub fn saved_performance_recordings(&self) -> Result<Arc<SavedPerformanceRecordings>> {
+        self.engine_resources_shared_by_every_project
+            .performance_recordings
+            .saved()
     }
 }

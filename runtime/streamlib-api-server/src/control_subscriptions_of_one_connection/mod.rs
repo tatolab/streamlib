@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What one open control connection subscribed to: projects' change feeds, loaded comps' live
-//! graphs and input values, read from `PUBSUB` on each comp's topic, and the project actions.
+//! graphs and input values, read from `PUBSUB` on each comp's topic, the project actions and the
+//! performance recordings.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -32,6 +33,7 @@ pub(crate) struct ControlSubscriptionsOfOneConnection {
     followed_projects: Mutex<BTreeMap<String, ProjectFollowed>>,
     heard_of_the_followed_projects: mpsc::Sender<HeardOfAFollowedProject>,
     subscribed_to_project_actions: AtomicBool,
+    subscribed_to_recordings: AtomicBool,
 }
 
 impl std::fmt::Debug for ControlSubscriptionsOfOneConnection {
@@ -55,6 +57,10 @@ impl std::fmt::Debug for ControlSubscriptionsOfOneConnection {
             .field(
                 "subscribed_to_project_actions",
                 &self.subscribed_to_project_actions.load(Ordering::Relaxed),
+            )
+            .field(
+                "subscribed_to_recordings",
+                &self.subscribed_to_recordings.load(Ordering::Relaxed),
             )
             .finish()
     }
@@ -154,6 +160,7 @@ impl ControlSubscriptionsOfOneConnection {
             followed_projects: Mutex::new(BTreeMap::new()),
             heard_of_the_followed_projects,
             subscribed_to_project_actions: AtomicBool::new(false),
+            subscribed_to_recordings: AtomicBool::new(false),
         }
     }
 
@@ -374,6 +381,16 @@ impl ControlSubscriptionsOfOneConnection {
     /// Whether the connection subscribed to the project actions' changes.
     pub(crate) fn is_subscribed_to_project_actions(&self) -> bool {
         self.subscribed_to_project_actions.load(Ordering::Relaxed)
+    }
+
+    /// Subscribe to the performance recordings' changes.
+    pub(crate) fn subscribe_to_recordings(&self) {
+        self.subscribed_to_recordings.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether the connection subscribed to the performance recordings' changes.
+    pub(crate) fn is_subscribed_to_recordings(&self) -> bool {
+        self.subscribed_to_recordings.load(Ordering::Relaxed)
     }
 
     fn follow_one_load(
