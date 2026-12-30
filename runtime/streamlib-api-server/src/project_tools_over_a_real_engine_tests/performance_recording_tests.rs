@@ -118,7 +118,7 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
     .await;
     assert_eq!(
         stretch["rows"],
-        json!([{ "name": "live", "kind": "project" }]),
+        json!([{ "name": "rig", "kind": "project" }]),
         "{stretch}"
     );
     assert_eq!(stretch["to_ns"], 1_000);
