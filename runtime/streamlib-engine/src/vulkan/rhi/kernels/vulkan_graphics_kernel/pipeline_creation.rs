@@ -19,6 +19,7 @@ use crate::vulkan::rhi::kernels::vulkan_pipeline_cache_on_disk::{
     PipelineCacheKernelKind, create_pipeline_cache_handle, persist_pipeline_cache,
     pipeline_cache_file_path_keyed_by, read_cache_blob,
 };
+use crate::vulkan::rhi::recorded_as_a_shader_compile;
 
 use super::pipeline_state_conversions::{
     blend_factor_to_vk, blend_op_to_vk, color_write_mask_to_vk, cull_mode_to_vk,
@@ -348,8 +349,10 @@ pub(super) fn create_graphics_pipeline_with_cache(
     }
     let pipeline_info = pipeline_info_builder.build();
 
-    let pipelines_result =
-        unsafe { device.create_graphics_pipelines(cache_handle, &[pipeline_info], None) };
+    let pipelines_result = recorded_as_a_shader_compile(
+        || format!("pipeline of {label}"),
+        || unsafe { device.create_graphics_pipelines(cache_handle, &[pipeline_info], None) },
+    );
 
     if pipeline_cache.is_some() {
         persist_pipeline_cache(

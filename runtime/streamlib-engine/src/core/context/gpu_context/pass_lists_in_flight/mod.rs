@@ -31,11 +31,12 @@ use crate::core::context::held_until_queue_submissions_complete::{
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, SurfaceCompletionTimeline, a_value_signaled_is_reached,
 };
-use crate::core::performance_recording::{
-    PassesOfARecordedRunOnTheCard, RecordedRunGraphicsWorkIsFor,
-};
+use crate::core::performance_recording::{RecordedRunGraphicsWorkIsFor, SubmissionForARecordedRun};
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
-use crate::vulkan::rhi::{RhiCommandRecorder, timing_this_threads_host_waits_on_gpu_work};
+use crate::vulkan::rhi::{
+    RhiCommandRecorder, the_one_recorded_run_this_thread_submits_for,
+    timing_this_threads_host_waits_on_gpu_work,
+};
 
 /// What one pass list holds, and the submission it waits on.
 pub(super) struct PassListHold {
@@ -395,7 +396,7 @@ pub(crate) struct PassListInFlight {
     /// order.
     names_of_the_timed_passes: Vec<String>,
     /// The run the list was submitted for, in a project that is recorded.
-    recorded_for: Option<PassesOfARecordedRunOnTheCard>,
+    recorded_for: Option<SubmissionForARecordedRun>,
     holds: Arc<PassListHolds>,
 }
 
@@ -562,7 +563,8 @@ impl GpuContext {
         self.submit_the_lowered_passes_past_what_is_reserved(
             passes,
             compiles_kept,
-            self.recorded_run_this_thread_submits_for(),
+            the_one_recorded_run_this_thread_submits_for()
+                .and_then(RecordedRunGraphicsWorkIsFor::about_to_submit),
             ReservedAheadOfALoneSubmission::default(),
         )
     }
@@ -574,7 +576,7 @@ impl GpuContext {
         &self,
         passes: &[LoweredPassNamed],
         compiles_kept: Option<&RenderGraphCompilesKept>,
-        recorded_for: Option<RecordedRunGraphicsWorkIsFor>,
+        recorded_for: Option<SubmissionForARecordedRun>,
         reserved: ReservedAheadOfALoneSubmission<'_>,
     ) -> Result<PassListInFlight> {
         self.let_go_of_pass_list_holds_whose_submission_completed();
@@ -607,9 +609,18 @@ impl GpuContext {
         &self,
         passes: &[LoweredPassNamed],
         started: Instant,
-        recorded_for: Option<RecordedRunGraphicsWorkIsFor>,
+        recorded_for: Option<SubmissionForARecordedRun>,
         submitted_through: Option<(RhiCommandRecorder, PassListSubmitted)>,
     ) -> PassListInFlight {
+        let its_passes_are_timed =
+            submitted_through
+                .as_ref()
+                .is_some_and(|(recorder, submitted)| {
+                    !submitted.timed_passes_in_the_order_marked.is_empty()
+                        && recorder
+                            .host_inner()
+                            .tells_when_its_submissions_ran_on_the_machines_clock()
+                });
         PassListInFlight {
             submitted_through: submitted_through.map(|(mut recorder, submitted)| {
                 let submission = GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(
@@ -627,7 +638,7 @@ impl GpuContext {
                 .filter(|named| named.pass.is_timed_on_its_own())
                 .map(|named| named.name.clone())
                 .collect(),
-            recorded_for: recorded_for.map(RecordedRunGraphicsWorkIsFor::submitted),
+            recorded_for: recorded_for.map(|run| run.submitted(its_passes_are_timed)),
             holds: Arc::clone(&self.pass_list_holds),
         }
     }
@@ -886,15 +897,23 @@ impl GpuContext {
             return;
         }
         let mut still_running = Vec::with_capacity(read_now.len());
-        for whose_reader_went_away in read_now {
+        for mut whose_reader_went_away in read_now {
             let Some(submitted_through) = &whose_reader_went_away.in_flight.submitted_through
             else {
                 continue;
             };
             match self.whether_a_pass_list_completed(submitted_through) {
-                Ok(true) => whose_reader_went_away
-                    .in_flight
-                    .record_its_passes(&submitted_through.recorder, &submitted_through.submitted),
+                Ok(true) => {
+                    if let Some(recorded_for) = whose_reader_went_away.in_flight.recorded_for.take()
+                    {
+                        passes_of_a_recorded_run::record_the_passes_of_a_list(
+                            recorded_for,
+                            &whose_reader_went_away.in_flight.names_of_the_timed_passes,
+                            &submitted_through.recorder,
+                            &submitted_through.submitted,
+                        );
+                    }
+                }
                 Ok(false) => still_running.push(whose_reader_went_away),
                 Err(failed_on_the_gpu) => {
                     (whose_reader_went_away.tell_its_node_it_failed)(format!(

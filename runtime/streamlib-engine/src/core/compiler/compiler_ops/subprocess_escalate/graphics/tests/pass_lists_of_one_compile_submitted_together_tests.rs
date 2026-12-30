@@ -583,7 +583,7 @@ fn lists_submitted_together_are_each_recorded_under_the_node_that_prepared_it() 
             for (node, bound) in nodes.iter().zip(&lists) {
                 let lowered = host.lower_the_pass_list(bound)?;
                 prepared.push(naming_whose_work_this_thread_submits(
-                    host.who_reads_the_nodes_named(),
+                    host.recorder_of_its_project_while_recorded(),
                     || vec![((*node).to_owned(), None)],
                     || host.prepare_the_lowered_passes_to_submit_with_others(lowered, None),
                 ));
@@ -604,7 +604,7 @@ fn lists_submitted_together_are_each_recorded_under_the_node_that_prepared_it() 
         .map(|pass| (pass.under_the_track.as_deref().unwrap(), pass.name.as_str()))
         .collect();
     passes.sort_unstable();
-    if !passes.is_empty() {
+    if the_card_tells_when_a_pass_ran(&sandbox) {
         assert_eq!(passes, [("left", "left in 40"), ("right", "right in 40")]);
     }
 }

@@ -386,12 +386,13 @@ fn a_timed_recorder_reads_one_gpu_time_per_mark() {
             timed.record_a_gpu_timestamp_mark();
         }
         let submitted_at_ns = MediaClock::now().as_nanos() as u64;
+        let submitting = std::time::Instant::now();
         timed.submit().expect("submit");
         timed.wait_for_completion().expect("wait");
         let completed_at_ns = MediaClock::now().as_nanos() as u64;
         if let Some(ran) = timed
             .host_inner()
-            .start_and_marks_of_the_latest_submission_on_the_machines_clock()
+            .start_and_marks_of_the_latest_submission_on_the_machines_clock(submitting.elapsed())
         {
             assert_eq!(ran.at_ns.len(), marks + 1, "its start, then one per mark");
             assert!(ran.at_ns.is_sorted(), "{ran:?}");

@@ -96,13 +96,14 @@ impl DecodedMessage {
     }
 }
 
-/// A slice of a recording's file, its names read out of the packets that state them.
+/// A slice of a recording's file, an instant or a counter's value by its number, its names read out of the packets that state them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SliceOfAFile {
     pub(crate) track_name: String,
     /// The name of the track its own is under.
     pub(crate) under_the_track: Option<String>,
     pub(crate) name: String,
+    pub(crate) began_at_ns: u64,
     pub(crate) lasts_ns: u64,
     facts: Vec<(String, String)>,
 }
@@ -141,7 +142,19 @@ pub(crate) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile>
         for event in packet.messages(11) {
             let at_ns = packet.number(8).expect("an event is timed");
             match event.number(9) {
-                Some(1) => {
+                Some(4) => {
+                    let (track_name, under_the_track) =
+                        track_names[&event.number(11).unwrap()].clone();
+                    slices.push(SliceOfAFile {
+                        track_name,
+                        under_the_track,
+                        name: event.number(30).expect("a counter's value").to_string(),
+                        began_at_ns: at_ns,
+                        lasts_ns: 0,
+                        facts: Vec::new(),
+                    });
+                }
+                Some(1 | 3) => {
                     began_at_ns = at_ns;
                     let (track_name, under_the_track) =
                         track_names[&event.number(11).unwrap()].clone();
@@ -149,6 +162,7 @@ pub(crate) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile>
                         track_name,
                         under_the_track,
                         name: names[&(2, event.number(10).unwrap())].clone(),
+                        began_at_ns: at_ns,
                         lasts_ns: 0,
                         facts: event
                             .messages(4)
