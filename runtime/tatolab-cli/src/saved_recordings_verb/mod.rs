@@ -20,11 +20,15 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     WhyARecordingEndedOnTheWire,
 };
 
+use two_recordings_compared::rendered_comparison;
+
 use crate::TatolabCommandFailure;
 use crate::local_api_mcp_tool_client::ONE_SHOT_VERB_TOOL_CALL_TIMEOUT;
 use crate::project_actions_on_the_runtime::call_one_tool_reading_its_result;
 use crate::verb_output_table::rendered_padded_table;
 use crate::verb_standard_output::write_verb_standard_output;
+
+mod two_recordings_compared;
 
 const BYTES_PER_GIGABYTE: f64 = 1e9;
 
@@ -85,6 +89,19 @@ pub(crate) enum SavedRecordingsSubcommand {
         /// The recording's id, as `tatolab recordings` lists it.
         recording: String,
         /// The most nodes to print.
+        #[arg(long, value_name = "ROWS", default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..=i64::from(MOST_ROWS_A_RECORDING_ANSWERS)))]
+        at_most: u32,
+    },
+    /// Compare two recordings: pictures a second, each node, step and pass, and the inputs whose
+    /// value differed. Each difference is B's less A's.
+    Compare {
+        /// The first recording's id, as `tatolab recordings` lists it.
+        #[arg(value_name = "A")]
+        recording_a: String,
+        /// The second recording's id.
+        #[arg(value_name = "B")]
+        recording_b: String,
+        /// The most nodes, steps and passes to print, and the most inputs.
         #[arg(long, value_name = "ROWS", default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..=i64::from(MOST_ROWS_A_RECORDING_ANSWERS)))]
         at_most: u32,
     },
@@ -197,6 +214,19 @@ pub(crate) fn list_or_change_the_saved_recordings(
                 ],
             )?)
         }
+        Some(SavedRecordingsSubcommand::Compare {
+            recording_a,
+            recording_b,
+            at_most,
+        }) => rendered_comparison(&call_answered_within(
+            LONGEST_QUESTION,
+            "compare_recordings",
+            [
+                ("recording_id_a", recording_a.into()),
+                ("recording_id_b", recording_b.into()),
+                ("at_most", at_most.into()),
+            ],
+        )?),
         Some(SavedRecordingsSubcommand::Query {
             recording,
             sql,

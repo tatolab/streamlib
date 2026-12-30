@@ -11,12 +11,12 @@ use streamlib_control_contract::{
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, AssetTransactionToolResult, CancelProjectActionToolResult,
     ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, CloseViewerToolResult,
-    CreateNodeFileToolResult, CreateNodeUiElementToolResult, CreateProjectToolResult,
-    DeleteProjectToolResult, DeleteRecordingToolResult, DependencyTransactionToolResult,
-    DescribeAssetToolResult, DescribeNodeTypesToolResult, DescribeProjectActionToolResult,
-    DescribeRuntimeToolResult, DuplicateProjectToolResult, ExportRecordingToolResult,
-    FindRecordedBlockToolResult, GraphTransactionToolResult, ImportProjectToolResult,
-    LinkCandidatesCheckResult, LinkCheckResult, ListAssetsToolResult,
+    CompareRecordingsToolResult, CreateNodeFileToolResult, CreateNodeUiElementToolResult,
+    CreateProjectToolResult, DeleteProjectToolResult, DeleteRecordingToolResult,
+    DependencyTransactionToolResult, DescribeAssetToolResult, DescribeNodeTypesToolResult,
+    DescribeProjectActionToolResult, DescribeRuntimeToolResult, DuplicateProjectToolResult,
+    ExportRecordingToolResult, FindRecordedBlockToolResult, GraphTransactionToolResult,
+    ImportProjectToolResult, LinkCandidatesCheckResult, LinkCheckResult, ListAssetsToolResult,
     ListAudioCaptureDevicesToolResult, ListColorSpacesToolResult, ListCompsToolResult,
     ListDependenciesToolResult, ListNodeTypesToolResult, ListOpenProjectsToolResult,
     ListPendingChangesToolResult, ListPinTypesToolResult, ListProjectFilesToolResult,
@@ -76,6 +76,8 @@ pub(crate) enum ControlOperationAnswer {
     TotalRecordedRunsByNode(TotalRecordedRunsByNodeToolResult),
     /// `total_recorded_blocks`'s.
     TotalRecordedBlocks(TotalRecordedBlocksToolResult),
+    /// `compare_recordings`'.
+    CompareRecordings(CompareRecordingsToolResult),
     /// `find_recorded_block`'s.
     FindRecordedBlock(FindRecordedBlockToolResult),
     /// `list_recorded_log_lines`'s.

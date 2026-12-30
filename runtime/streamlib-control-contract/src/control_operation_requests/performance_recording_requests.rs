@@ -176,6 +176,29 @@ pub struct TotalRecordedBlocksRequest {
     pub at_most: Option<u32>,
 }
 
+/// `compare_recordings`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompareRecordingsRequest {
+    /// The recording that is A, by id.
+    #[schemars(
+        description = "The recording that is A, by the `recording_id` `list_recordings` lists."
+    )]
+    pub recording_id_a: String,
+    /// The recording that is B, by id.
+    #[schemars(
+        description = "The recording that is B, by the `recording_id` `list_recordings` lists."
+    )]
+    pub recording_id_b: String,
+    /// The most of each list to answer.
+    #[serde(default)]
+    #[schemars(
+        range(min = 1),
+        description = "The most `times`, and the most of each list of `input_values`, to answer, from 1 to 1000; 20 when absent. `more_times` and `more` say whether there are others."
+    )]
+    pub at_most: Option<u32>,
+}
+
 /// `list_recorded_log_lines`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

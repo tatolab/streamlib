@@ -27,6 +27,7 @@ mod project_clock_spec;
 mod project_code_check_wire_types;
 mod project_condition_wire_types;
 mod project_wire_types;
+mod recording_comparison_wire_types;
 mod recording_stretch_wire_types;
 mod runtime_health_wire_types;
 mod video_capture_device_wire_types;
@@ -157,6 +158,11 @@ pub use project_wire_types::{
     ProjectViewDeclaredPort, ProjectViewListed, ReadAssetPreviewToolResult,
     ReadProjectFileToolResult, RefusedProjectActionOnTheWire, RemoveProjectToolResult,
     SuggestedOperationCall, UpdateDependencyToolResult,
+};
+pub use recording_comparison_wire_types::{
+    CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
+    ComparedTimesOfRecordedBlocks, InputValueThatDiffers, PicturesOfANodeTogether,
+    TimesOfRecordedBlocks,
 };
 pub use recording_stretch_wire_types::{
     BlockAtTheOtherEndOfMessages, BlockFoundInARecording, FindRecordedBlockToolResult,

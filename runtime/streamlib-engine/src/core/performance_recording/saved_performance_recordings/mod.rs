@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
     EndOfASavedRecording, ExportRecordingToolResult, GraphicsDeviceOfARecording,
@@ -34,6 +35,9 @@ use crate::core::{Error, Result};
 const RECORDING_FILE_EXTENSION: &str = "pftrace";
 /// What follows a recording's id in the name of the file its facts are kept in.
 const RECORDING_FACTS_FILE_SUFFIX: &str = ".recording.json";
+/// What follows a recording's id in the name of the file the input values it began with are kept
+/// in: apart from its facts, which every listing reads.
+const INPUT_VALUES_FILE_SUFFIX: &str = ".input_values.json";
 const LIMITS_FILE_NAME: &str = "limits.json";
 
 /// The form recordings are written in: raised with each change a reader of the form before it would
@@ -56,6 +60,19 @@ pub(crate) struct WhatARecordingIsOf {
     pub(crate) beat: Option<ProjectBeat>,
     /// The device the engine runs on, once a project has started on one.
     pub(crate) graphics_device: Option<GraphicsDeviceOfARecording>,
+    /// Every node of its comp, kept in a file of their own.
+    #[serde(skip)]
+    pub(crate) nodes: Vec<InputValuesOfANodeAsARecordingBegan>,
+}
+
+/// A node of a recorded comp, and the value of each of its inputs no wire fed as the recording
+/// began.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct InputValuesOfANodeAsARecordingBegan {
+    pub(crate) node_id: String,
+    /// Its path of names.
+    pub(crate) node: String,
+    pub(crate) input_values: Map<String, Value>,
 }
 
 /// What is kept beside a recording's file, in a file named for its id.
@@ -287,6 +304,33 @@ impl SavedPerformanceRecordings {
         })
     }
 
+    /// The recording `recording_id` as it is listed.
+    pub(super) fn one_as_it_stands(&self, recording_id: &str) -> Result<SavedRecordingOnTheWire> {
+        let _no_change_meanwhile = self.one_change_at_a_time.lock();
+        self.as_it_stands(recording_id, self.facts_of(recording_id)?)
+    }
+
+    /// Every node of the recording `recording_id`'s comp with the input values it began with;
+    /// `None` for a recording that kept none, as those an earlier version made did not.
+    pub(super) fn input_values_it_began_with(
+        &self,
+        recording_id: &str,
+    ) -> Result<Option<Vec<InputValuesOfANodeAsARecordingBegan>>> {
+        refuse_an_id_that_is_not_one_file_name(recording_id)?;
+        let does_not_read = |failure: std::io::Error| {
+            Error::Runtime(format!(
+                "the input values the recording `{recording_id}` began with do not read: {failure}"
+            ))
+        };
+        match std::fs::read(self.path_of_the_input_values_of(recording_id)) {
+            Ok(kept) => serde_json::from_slice(&kept)
+                .map(Some)
+                .map_err(|failure| does_not_read(failure.into())),
+            Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(failure) => Err(does_not_read(failure)),
+        }
+    }
+
     /// Hold every recording to `limits` from now on, deleting nothing until the next one is
     /// saved. Refused for a longest recording of no time.
     pub fn change_the_limits(
@@ -412,6 +456,10 @@ impl SavedPerformanceRecordings {
                     began_at_unix_ms: unix_ms(made_at),
                     ended: None,
                 };
+                write_as_json(
+                    &self.path_of_the_input_values_of(recording_id),
+                    &what_it_is_of.nodes,
+                )?;
                 self.write_the_facts(recording_id, &facts)
             });
         if let Err(refusal) = began {
@@ -565,6 +613,7 @@ impl SavedPerformanceRecordings {
             comp_name,
             beat,
             graphics_device,
+            nodes: _,
         } = facts.what_it_is_of;
         Ok(SavedRecordingOnTheWire {
             recording_id: recording_id.to_owned(),
@@ -604,14 +653,19 @@ impl SavedPerformanceRecordings {
         write_as_json(&self.path_of_the_facts_of(recording_id), facts)
     }
 
-    /// Delete the recording's file, then the facts of it. Facts that could not be deleted are
-    /// logged and left: the recording is gone, and they take next to no space.
+    /// Delete the recording's file, then what is kept beside it. What could not be deleted of that
+    /// is logged and left: the recording is gone, and it takes next to no space.
     fn delete_its_files(&self, recording_id: &str) -> Result<()> {
         remove_a_file_that_may_be_gone(&self.path_of(recording_id))?;
-        if let Err(failure) =
-            remove_a_file_that_may_be_gone(&self.path_of_the_facts_of(recording_id))
-        {
-            tracing::warn!("The facts of the deleted recording {recording_id} are left: {failure}");
+        for beside_it in [
+            self.path_of_the_facts_of(recording_id),
+            self.path_of_the_input_values_of(recording_id),
+        ] {
+            if let Err(failure) = remove_a_file_that_may_be_gone(&beside_it) {
+                tracing::warn!(
+                    "What was kept beside the deleted recording {recording_id} is left: {failure}"
+                );
+            }
         }
         Ok(())
     }
@@ -642,6 +696,11 @@ impl SavedPerformanceRecordings {
     fn path_of_the_facts_of(&self, recording_id: &str) -> PathBuf {
         self.directory
             .join(format!("{recording_id}{RECORDING_FACTS_FILE_SUFFIX}"))
+    }
+
+    fn path_of_the_input_values_of(&self, recording_id: &str) -> PathBuf {
+        self.directory
+            .join(format!("{recording_id}{INPUT_VALUES_FILE_SUFFIX}"))
     }
 
     fn announce_a_change_of(&self, recording_id: &str) {
@@ -707,4 +766,4 @@ fn unix_ms(at: SystemTime) -> u64 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

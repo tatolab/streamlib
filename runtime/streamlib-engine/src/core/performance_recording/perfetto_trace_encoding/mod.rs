@@ -583,6 +583,7 @@ impl PerfettoTraceEncoder {
             comp_name,
             beat,
             graphics_device,
+            nodes: _,
         } = &self.what_it_is_of;
         let mut facts = vec![
             (FactName::ProjectId, FactValue::Text(project_id)),

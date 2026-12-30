@@ -371,6 +371,10 @@ impl ControlOperationDispatcher {
                 .total_recorded_blocks(request)
                 .await
                 .map(ControlOperationAnswer::TotalRecordedBlocks),
+            ControlOperationCall::CompareRecordings(request) => self
+                .compare_recordings(request)
+                .await
+                .map(ControlOperationAnswer::CompareRecordings),
             ControlOperationCall::FindRecordedBlock(request) => self
                 .find_recorded_block(request)
                 .await

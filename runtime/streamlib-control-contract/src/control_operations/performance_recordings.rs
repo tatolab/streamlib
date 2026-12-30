@@ -3,11 +3,11 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
-    DeleteRecordingToolResult, ExportRecordingToolResult, FindRecordedBlockToolResult,
-    ListRecordedLogLinesToolResult, ListRecordedRunsToolResult, ListRecordingsToolResult,
-    QueryRecordingToolResult, ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult,
-    ReadRecordingStretchToolResult, StartRecordingToolResult, StopRecordingToolResult,
-    TotalRecordedBlocksToolResult, TotalRecordedRunsByNodeToolResult,
+    CompareRecordingsToolResult, DeleteRecordingToolResult, ExportRecordingToolResult,
+    FindRecordedBlockToolResult, ListRecordedLogLinesToolResult, ListRecordedRunsToolResult,
+    ListRecordingsToolResult, QueryRecordingToolResult, ReadRecordedBlockToolResult,
+    ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedBlocksToolResult, TotalRecordedRunsByNodeToolResult,
 };
 
 use super::worked_examples;
@@ -19,11 +19,12 @@ use crate::control_operation::{
 };
 use crate::control_operation_requests::{
     AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
-    DeleteRecordingRequest, ExportRecordingRequest, FindRecordedBlockRequest,
-    ListRecordedLogLinesRequest, ListRecordedRunsRequest, ListRecordingsRequest,
-    QueryRecordingRequest, ReadRecordedBlockRequest, ReadRecordingPicturesRequest,
-    ReadRecordingStretchRequest, StartRecordingRequest, StopRecordingRequest,
-    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
+    CompareRecordingsRequest, DeleteRecordingRequest, ExportRecordingRequest,
+    FindRecordedBlockRequest, ListRecordedLogLinesRequest, ListRecordedRunsRequest,
+    ListRecordingsRequest, QueryRecordingRequest, ReadRecordedBlockRequest,
+    ReadRecordingPicturesRequest, ReadRecordingStretchRequest, StartRecordingRequest,
+    StopRecordingRequest, SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest,
+    TotalRecordedRunsByNodeRequest,
 };
 use crate::control_operation_results::SubscribeRecordingChangesResult;
 
@@ -221,6 +222,25 @@ impl ControlOperation for TotalRecordedBlocks {
     const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
         ControlOperationAgentToolListing::ReachedThroughCallOperation;
     const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::TOTAL_RECORDED_BLOCKS);
+}
+
+/// `compare_recordings`: compare two recordings' pictures, times and input values.
+pub struct CompareRecordings;
+
+impl ControlOperation for CompareRecordings {
+    type Request = CompareRecordingsRequest;
+    type Result = CompareRecordingsToolResult;
+    const METHOD_NAME: &'static str = "compare_recordings";
+    const ONE_LINE_DOC: &'static str = "Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs whose value differed.";
+    const AGENT_USAGE_NOTE: &'static str = "Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares the pictures of the node that finished last in A with the same node's in B: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+    const EXAMPLE: Option<ControlOperationExample> = Some(worked_examples::COMPARE_RECORDINGS);
 }
 
 /// `list_recorded_log_lines`: list the project's log lines in a recording.

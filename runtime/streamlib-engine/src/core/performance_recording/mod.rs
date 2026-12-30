@@ -30,6 +30,7 @@
 
 mod blocks_and_values_of_a_node;
 mod blocks_named_in_a_saved_recording;
+mod comparison_of_two_saved_recordings;
 mod finished_engine_work;
 mod finished_events_awaiting_their_file;
 mod finished_graphics_passes;
@@ -88,8 +89,10 @@ pub(crate) use performance_recorder_of_one_project::{
 pub(crate) use performance_recordings_of_this_runtime::PerformanceRecordingsOfThisRuntime;
 pub use pictures_of_a_saved_recording::PicturesOfARecording;
 pub(crate) use readings_of_the_graphics_card::{FigureOfTheGraphicsCard, ReadsTheGraphicsCard};
-pub(crate) use saved_performance_recordings::WhatARecordingIsOf;
 pub use saved_performance_recordings::{ChangeOfTheSavedRecordings, SavedPerformanceRecordings};
+pub(crate) use saved_performance_recordings::{
+    InputValuesOfANodeAsARecordingBegan, WhatARecordingIsOf,
+};
 pub use stretch_of_a_saved_recording::{StretchAskedFor, StretchOfARecording};
 
 #[cfg(test)]

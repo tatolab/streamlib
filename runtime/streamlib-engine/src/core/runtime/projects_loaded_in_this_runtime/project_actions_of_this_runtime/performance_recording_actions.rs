@@ -12,8 +12,10 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 
 use super::*;
 use crate::core::compiler::compiler_ops::shader_node_island::the_names_of_the_shader_nodes_joined_on;
+use crate::core::graph::input_values::the_values_of_the_inputs_no_link_feeds;
 use crate::core::performance_recording::{
-    NodeAsItsProjectNamesIt, SavedPerformanceRecordings, WhatARecordingIsOf,
+    InputValuesOfANodeAsARecordingBegan, NodeAsItsProjectNamesIt, SavedPerformanceRecordings,
+    WhatARecordingIsOf,
 };
 
 impl Runner {
@@ -42,6 +44,18 @@ impl Runner {
                 .as_ref()
                 .map(|started| started.project_clock.beat()),
             graphics_device: engine.graphics_device_a_recording_names(),
+            nodes: loaded.compiler.scope(|graph, _tx| {
+                graph
+                    .traversal()
+                    .v(())
+                    .iter()
+                    .map(|node| InputValuesOfANodeAsARecordingBegan {
+                        node_id: node.node_uuid.to_string(),
+                        node: node.display_name.clone(),
+                        input_values: the_values_of_the_inputs_no_link_feeds(graph, node),
+                    })
+                    .collect()
+            }),
         };
         let name_of_each_node: HashMap<_, _> = loaded.compiler.scope(|graph, _tx| {
             graph

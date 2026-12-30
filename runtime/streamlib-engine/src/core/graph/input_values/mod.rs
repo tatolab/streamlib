@@ -29,7 +29,7 @@ pub(crate) use live_input_values::{
     the_lifetime_of_the_input, the_node_reads_a_value_set_on_the_input_whole,
     the_pin_values_with_the_live_ones_over_them, the_read_of_an_input_a_link_feeds,
     the_read_of_an_unfed_input, the_settings_rendered_reading_the_values_held,
-    the_unlinked_input_values, the_value_an_input_reads,
+    the_unlinked_input_values, the_value_an_input_reads, the_values_of_the_inputs_no_link_feeds,
 };
 pub(crate) use live_input_values_kept_in_the_project_store::LiveInputValuesKeptInTheProjectStore;
 pub(crate) use values_wires_carry_into_settings::{

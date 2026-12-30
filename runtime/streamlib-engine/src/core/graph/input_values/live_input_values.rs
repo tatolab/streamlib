@@ -452,6 +452,25 @@ pub(crate) fn the_unlinked_input_values(graph: &Graph, node: &GraphNode) -> Map<
         .collect()
 }
 
+/// The value each input of `node` in `graph` that no link feeds whole reads, by input. An input
+/// that takes no stored value, and one with none, are left out.
+pub(crate) fn the_values_of_the_inputs_no_link_feeds(
+    graph: &Graph,
+    node: &GraphNode,
+) -> Map<String, Value> {
+    node.ports
+        .inputs
+        .iter()
+        .filter(|port| {
+            !WhatTheLinksIntoAnInputFeed::of(graph, &node.id, &port.name).the_whole_input()
+        })
+        .filter_map(|port| {
+            let value = the_value_an_unlinked_input_is_handed(graph, node, port)?;
+            Some((port.name.clone(), value))
+        })
+        .collect()
+}
+
 /// The node reference a wire into connection input `port` of `node` was lowered to, which the
 /// node reads as the node its wire brings; `None` for any other input, and while no wire
 /// reaches it. A connection holds no stored value of its own,

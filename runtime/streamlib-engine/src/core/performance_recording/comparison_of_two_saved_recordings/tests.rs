@@ -1,0 +1,289 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::core::performance_recording::WhatARecordingIsOf;
+use crate::core::performance_recording::blocks_and_values_of_a_node::HowABlockEnded;
+use crate::core::performance_recording::finished_events_awaiting_their_file::FinishedEventOfARecording;
+use crate::core::performance_recording::recording_read_into_memory::tests::{
+    a_block_or_value, a_recording_of, a_run, beat, lasting, passes_of,
+};
+use crate::core::performance_recording::saved_performance_recordings::tests::a_recording_made_of;
+use crate::core::performance_recording::tests::{recordings_saved_in, the_show};
+use crate::core::test_support::a_temporary_directory_at_owner_only_mode;
+
+/// Four ticks of a node, `run_ns` of each its run and the step `sort` in it, 20 its passes after.
+fn four_ticks(run_ns: u64) -> Vec<FinishedEventOfARecording> {
+    (0..4)
+        .flat_map(|tick| {
+            let began_ns = tick * 1_000;
+            let on = || beat(tick as i64);
+            [
+                a_run(0, on(), began_ns, began_ns + run_ns),
+                a_block_or_value(
+                    "sort",
+                    on(),
+                    began_ns + 10,
+                    lasting(run_ns - 20, HowABlockEnded::Finished),
+                ),
+                passes_of(0, on(), &[(began_ns + run_ns, 20)]),
+            ]
+        })
+        .collect()
+}
+
+/// The recording of `events` whose first node has the id and name `named`.
+fn a_recording_naming_its_node(
+    events: &[FinishedEventOfARecording],
+    (id, name): (&str, &str),
+) -> RecordingInMemory {
+    let mut recording = a_recording_of(events, 5_000);
+    let node = recording
+        .rows
+        .iter_mut()
+        .find(|row| row.kind == KindOfARecordedRow::Node)
+        .unwrap();
+    let name_before = std::mem::replace(&mut node.name, name.to_owned());
+    node.node_id = Some(id.to_owned());
+    for its_runs in &mut recording.names {
+        if *its_runs == name_before {
+            *its_runs = name.to_owned();
+        }
+    }
+    recording
+}
+
+fn compared(
+    a: &RecordingInMemory,
+    b: &RecordingInMemory,
+) -> (ComparedPictures, Vec<ComparedTimesOfRecordedBlocks>) {
+    let nodes = NodesOfTwoRecordings::of(a, b);
+    let (times, more) = times_compared(a, b, &nodes, 100).unwrap();
+    assert!(!more);
+    (pictures_compared(a, b, &nodes), times)
+}
+
+#[test]
+fn a_recording_compared_with_itself_has_no_difference_in_any_row() {
+    let recording = a_recording_of(&four_ticks(100), 5_000);
+    let (pictures, times) = compared(&recording, &recording);
+    assert_eq!(
+        (
+            pictures.per_second_difference,
+            pictures.median_gap_ns_difference,
+            pictures.ninety_ninth_gap_ns_difference
+        ),
+        (Some(0.0), Some(0), Some(0))
+    );
+    assert_eq!(pictures.a, pictures.b);
+    assert_eq!(times.len(), 3, "{times:?}");
+    for row in times {
+        assert!(row.a.is_some() && row.a == row.b, "{row:?}");
+        assert_eq!(row.median_lasted_ns_difference, Some(0), "{row:?}");
+        assert_eq!(row.ninety_ninth_lasted_ns_difference, Some(0), "{row:?}");
+    }
+}
+
+#[test]
+fn a_renamed_node_is_the_same_by_its_id_and_a_replaced_one_by_its_name() {
+    let a = a_recording_naming_its_node(&four_ticks(100), ("one", "stage/render"));
+    for (id, name) in [("one", "stage/renamed"), ("another", "stage/render")] {
+        let b = a_recording_naming_its_node(&four_ticks(160), (id, name));
+        let (pictures, times) = compared(&a, &b);
+        let rows: Vec<_> = times
+            .iter()
+            .map(|row| {
+                (
+                    &*row.name,
+                    row.node.as_deref(),
+                    row.inside_of,
+                    row.median_lasted_ns_difference,
+                )
+            })
+            .collect();
+        let node = Some("stage/render");
+        assert_eq!(rows[0], ("stage/render", node, None, Some(60)));
+        assert_eq!(rows[1], ("sort", node, Some(0), Some(60)));
+        assert_eq!(rows[2].3, Some(0), "its passes took as long");
+        assert_eq!(rows.len(), 3);
+        assert_eq!(pictures.b.unwrap().node, name);
+    }
+}
+
+#[test]
+fn a_node_a_step_and_a_pass_in_only_one_are_answered_with_the_other_side_empty() {
+    let a = a_recording_naming_its_node(&four_ticks(100), ("one", "stage/render"));
+    let b = a_recording_naming_its_node(
+        &[a_run(0, beat(0), 0, 100), a_run(0, beat(1), 1_000, 1_300)],
+        ("another", "stage/titles"),
+    );
+    let (pictures, times) = compared(&a, &b);
+    let rows: Vec<_> = times
+        .iter()
+        .map(|row| {
+            assert_eq!(row.median_lasted_ns_difference, None);
+            assert_eq!(row.ninety_ninth_lasted_ns_difference, None);
+            (&*row.name, row.a.is_some(), row.b.is_some())
+        })
+        .collect();
+    assert_eq!(
+        rows[..3],
+        [
+            ("stage/render", true, false),
+            ("stage/titles", false, true),
+            ("sort", true, false),
+        ]
+    );
+    assert_eq!(rows.len(), 4, "and the passes of the first: {rows:?}");
+    let titles = times[1].b.unwrap();
+    assert_eq!(
+        (
+            titles.block_count,
+            titles.lasted_ns_in_all,
+            titles.median_lasted_ns,
+            titles.ninety_ninth_lasted_ns,
+            titles.longest_lasted_ns
+        ),
+        (2, 400, 100, 300, 300)
+    );
+    assert_eq!(
+        pictures.b.unwrap().node,
+        "stage/titles",
+        "the first's node is not in the second, so its own last node stands for it"
+    );
+}
+
+#[test]
+fn the_pictures_a_second_and_the_gaps_between_them_are_compared() {
+    let at = |finished: &[u64]| {
+        let runs: Vec<_> = (0..)
+            .zip(finished)
+            .map(|(tick, at_ns)| a_run(0, beat(tick), at_ns - 10, *at_ns))
+            .collect();
+        a_recording_of(&runs, 200_000_000)
+    };
+    let a = at(&[10_000_000, 20_000_000, 30_000_000, 40_000_000]);
+    let b = at(&[10_000_000, 20_000_000, 60_000_000, 110_000_000]);
+    let (pictures, _) = compared(&a, &b);
+    let (of_a, of_b) = (pictures.a.unwrap(), pictures.b.unwrap());
+    assert_eq!((of_a.picture_count, of_a.per_second), (4, 100.0));
+    assert_eq!((of_b.picture_count, of_b.per_second), (4, 30.0));
+    assert_eq!(pictures.per_second_difference, Some(-70.0));
+    assert_eq!(
+        (of_b.median_gap_ns, of_b.longest_gap_ns),
+        (40_000_000, 50_000_000)
+    );
+    assert_eq!(pictures.median_gap_ns_difference, Some(30_000_000));
+    assert_eq!(pictures.ninety_ninth_gap_ns_difference, Some(40_000_000));
+}
+
+#[test]
+fn a_recording_with_fewer_than_two_pictures_has_none_to_compare() {
+    let one = a_recording_of(&[a_run(0, beat(0), 0, 100)], 5_000);
+    let (pictures, _) = compared(&a_recording_of(&four_ticks(100), 5_000), &one);
+    assert!(pictures.a.is_some());
+    assert_eq!(pictures.b, None);
+    assert_eq!(pictures.per_second_difference, None);
+}
+
+fn a_node(id: &str, name: &str, input_values: Value) -> InputValuesOfANodeAsARecordingBegan {
+    let Value::Object(input_values) = input_values else {
+        panic!("{input_values} is not values by input");
+    };
+    InputValuesOfANodeAsARecordingBegan {
+        node_id: id.to_owned(),
+        node: name.to_owned(),
+        input_values,
+    }
+}
+
+#[test]
+fn an_input_whose_value_differed_is_listed_with_both_values() {
+    let long = "é".repeat(400);
+    let a = [
+        a_node(
+            "one",
+            "stage/render",
+            json!({ "draw_scale": 1.0, "lights": 3, "bloom": true }),
+        ),
+        a_node("two", "camera", json!({ "device": "front" })),
+    ];
+    let b = [
+        a_node("three", "titles", json!({ "text": "Hello" })),
+        a_node(
+            "one",
+            "render",
+            json!({ "draw_scale": 0.67, "lights": 3, "look": long }),
+        ),
+    ];
+    let compared = input_values_compared(&a, &b, 100);
+    let differ = |input: &str, a: Option<&str>, b: Option<&str>| InputValueThatDiffers {
+        node: "stage/render".to_owned(),
+        input: input.to_owned(),
+        a: a.map(str::to_owned),
+        b: b.map(str::to_owned),
+    };
+    let long = format!("\"{}…", "é".repeat(199));
+    assert_eq!(
+        compared.that_differ,
+        [
+            differ("draw_scale", Some("1.0"), Some("0.67")),
+            differ("bloom", Some("true"), None),
+            differ("look", None, Some(&long)),
+        ]
+    );
+    assert_eq!(compared.nodes_only_in_a, ["camera"]);
+    assert_eq!(compared.nodes_only_in_b, ["titles"]);
+    assert!(!compared.more);
+    let cut_short = input_values_compared(&a, &b, 2);
+    assert_eq!((cut_short.that_differ.len(), cut_short.more), (2, true));
+}
+
+#[test]
+fn saved_recordings_are_compared_by_the_input_values_they_began_with() {
+    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(directory.path());
+    let recorded_at = |draw_scale: f64| {
+        let what_it_is_of = WhatARecordingIsOf {
+            nodes: vec![a_node("one", "render", json!({ "draw_scale": draw_scale }))],
+            ..the_show("show")
+        };
+        a_recording_made_of(&recordings, what_it_is_of)
+    };
+    let (a, b) = (recorded_at(1.0), recorded_at(0.67));
+    let saved = recordings.saved().unwrap();
+    let compared = saved.comparison_of(&a, &b, None).unwrap();
+    assert_eq!(
+        (&compared.a.recording_id, &compared.b.recording_id),
+        (&a, &b)
+    );
+    let differ = compared.input_values.unwrap().that_differ;
+    assert_eq!(differ.len(), 1);
+    assert_eq!(differ[0].a.as_deref(), Some("1.0"));
+    assert_eq!(differ[0].b.as_deref(), Some("0.67"));
+    assert_eq!(
+        saved.comparison_of(&a, &a, None).unwrap().input_values,
+        Some(ComparedInputValues {
+            that_differ: vec![],
+            nodes_only_in_a: vec![],
+            nodes_only_in_b: vec![],
+            more: false
+        })
+    );
+
+    let kept_beside_b = directory.path().join(format!("{b}.input_values.json"));
+    std::fs::remove_file(&kept_beside_b).unwrap();
+    assert_eq!(
+        saved.comparison_of(&a, &b, None).unwrap().input_values,
+        None,
+        "one recording kept none"
+    );
+    let kept_beside_a = directory.path().join(format!("{a}.input_values.json"));
+    assert!(kept_beside_a.exists());
+    saved.delete(&a).unwrap();
+    assert!(!kept_beside_a.exists());
+    let refusal = saved.comparison_of(&a, &b, None).unwrap_err().to_string();
+    assert!(refusal.contains(&a), "{refusal}");
+}
