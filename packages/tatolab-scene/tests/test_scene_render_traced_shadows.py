@@ -369,10 +369,14 @@ COLOR_HARNESS = """
 RWStructuredBuffer<float4> results;
 THE_PICKED_LIGHT
 THE_COLOR
+float brightness(float3 share) { return dot(share, float3(0.2126, 0.7152, 0.0722)); }
+THE_CLAMP
 [numthreads(1, 1, 1)]
 void evaluate(uint3 id : SV_DispatchThreadID) {
     float3 sent[2] = { float3(THE_FIRST), float3(THE_SECOND) };
     float3 average = float3(0.0, 0.0, 0.0);
+    float3 found[2];
+    float sum = 0.0, squares = 0.0;
     float weights[2];
     float all = 0.0;
     for (int at = 0; at < 2; at++) all += weights[at] = dot(sent[at], float3(0.2126, 0.7152, 0.0722));
@@ -383,24 +387,39 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         picked.number = 0.0;
         picked.light = 0u;
         picked.color = sent[at] / max(weights[at], 1e-12);
-        average += color_over_all(picked) * weights[at] / all;
+        found[at] = color_over_all(picked);
+        sum += brightness(found[at]) * weights[at] / all;
+        squares += brightness(found[at]) * brightness(found[at]) * weights[at] / all;
     }
+    // The frame before found one of the two at the pixel, as often as it is picked.
+    for (int at = 0; at < 2; at++) average += near_the_rays(found[at], sum, squares, 1.0) * weights[at] / all;
     results[0] = float4(average, 0.0);
 }
 """
 
 
-@pytest.mark.parametrize("lights", [((3.0, 0.0, 0.0), (0.0, 0.0, 0.0)), ((3.0, 0.0, 0.0), (0.0, 0.0, 0.5)), ((1.0, 0.6, 0.3), (0.1, 0.4, 1.0))])
+@pytest.mark.parametrize(
+    "lights",
+    [
+        ((3.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+        ((3.364, 0.0, 0.0), (0.0, 1.0, 0.0)),
+        ((3.0, 0.0, 0.0), (0.0, 0.0, 0.5)),
+        ((1.0, 0.6, 0.3), (0.1, 0.4, 1.0)),
+    ],
+)
 def test_the_whole_light_arrives_where_every_ray_does_whatever_the_lights_colors(lights: "tuple[tuple[float, ...], ...]", tmp_path: Path):
     slangc, compiler = shutil.which("slangc"), shutil.which("c++") or shutil.which("clang++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate the colors on the CPU")
-    held, of_all = (
-        re.search(pattern, PICKS_FRAGMENT_SLANG, re.S)
-        for pattern in (r"struct PickedLight \{.*?\n\};", r"float3 color_over_all\(.*?\n\}")
-    )
-    assert held is not None and of_all is not None
-    source = COLOR_HARNESS.replace("THE_PICKED_LIGHT", held[0]).replace("THE_COLOR", of_all[0])
+    source = COLOR_HARNESS
+    for name, shader, pattern in (
+        ("THE_PICKED_LIGHT", PICKS_FRAGMENT_SLANG, r"struct PickedLight \{.*?\n\};"),
+        ("THE_COLOR", PICKS_FRAGMENT_SLANG, r"float3 color_over_all\(.*?\n\}"),
+        ("THE_CLAMP", AVERAGE_FRAGMENT_SLANG, r"float3 near_the_rays\(.*?\n\}"),
+    ):
+        held = re.search(pattern, shader, re.S)
+        assert held is not None
+        source = source.replace(name, held[0])
     for name, sent in zip(("THE_FIRST", "THE_SECOND"), lights):
         source = source.replace(name, ", ".join(map(repr, sent)))
     (tmp_path / "color.slang").write_text(source)
@@ -420,4 +439,5 @@ int main() {
 """)
     subprocess.run([compiler, "-std=c++17", "-w", "-o", "color", "color.cpp"], cwd=tmp_path, check=True, capture_output=True)
     run = subprocess.run([str(tmp_path / "color")], capture_output=True, text=True, check=True)
-    assert [float(number) for number in run.stdout.split()] == pytest.approx([1.0, 1.0, 1.0], rel=1e-5)
+    # A light seldom picked is a little farther off than chance takes the others.
+    assert [float(number) for number in run.stdout.split()] == pytest.approx([1.0, 1.0, 1.0], rel=0.05)

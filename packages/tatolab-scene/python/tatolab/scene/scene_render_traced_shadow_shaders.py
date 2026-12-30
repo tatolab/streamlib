@@ -392,8 +392,12 @@ AVERAGE_FRAGMENT_SLANG = (
 [[vk::binding(6, 0)]] Sampler2D {FOUND_BEFORE_BINDINGS[0]};
 [[vk::binding(7, 0)]] Sampler2D {FOUND_BEFORE_BINDINGS[1]};
 
-// `share` no farther from what the rays around the pixel find than they may by chance.
-float3 near_the_rays(float3 share, float middle, float apart) {{
+// `share` no farther from what the `count` rays around the pixel find than they may by chance: the
+// brightnesses of what each finds, in its light's color as the share is, add up to `sum`, and their
+// squares to `squares`.
+float3 near_the_rays(float3 share, float sum, float squares, float count) {{
+    float middle = sum / count;
+    float apart = sqrt(max(squares / count - middle * middle, 0.0));
     float now = brightness(share);
     float held = clamp(now, middle - 1.5 * apart - 0.1, middle + 1.5 * apart + 0.1);
     return max(share + (held - now), 0.0);
@@ -444,20 +448,22 @@ Found main(float4 position : SV_Position) {{
         if (stays < 0.5) {{
             // What moves takes its shadow with it: the rays of the pixels around say which of what
             // was found still holds.
-            float2 sum = float2(0.0, 0.0);
+            float2 sum = float2(0.0, 0.0), squares = sum;
             float count = 0.0;
             for (int y = -2; y <= 2; y++) {{
                 for (int x = -2; x <= 2; x++) {{
                     int2 at = traced + int2(x, y);
                     if (any(at < 0) || any(at >= traced_size())) continue;
-                    sum += {ARRIVES_BINDING}.Load(int3(at, 0)).rg;
+                    float2 found_there = {ARRIVES_BINDING}.Load(int3(at, 0)).rg
+                                       * float2(brightness({COLOR_BINDINGS[0]}.Load(int3(at, 0)).rgb),
+                                                brightness({COLOR_BINDINGS[1]}.Load(int3(at, 0)).rgb));
+                    sum += found_there;
+                    squares += found_there * found_there;
                     count += 1.0;
                 }}
             }}
-            float2 middle = sum / count;
-            float2 apart = sqrt(middle * (1.0 - middle));
-            scattered_before.rgb = near_the_rays(scattered_before.rgb, middle.x, apart.x);
-            mirrored_before.rgb = near_the_rays(mirrored_before.rgb, middle.y, apart.y);
+            scattered_before.rgb = near_the_rays(scattered_before.rgb, sum.x, squares.x, count);
+            mirrored_before.rgb = near_the_rays(mirrored_before.rgb, sum.y, squares.y, count);
         }}
         frames = min(scattered_before.a, stays > 0.5 ? {MOST_FRAMES_STILL - 1}.0 : {MOST_FRAMES_MOVING - 1}.0) + 1.0;
         scattered = lerp(scattered_before.rgb, scattered, 1.0 / frames);
