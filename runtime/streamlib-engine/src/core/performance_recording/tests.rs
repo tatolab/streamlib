@@ -534,7 +534,7 @@ fn a_function_nodes_calls_are_in_its_readers_run_under_its_name_now() {
                     &*project_clock,
                     true,
                 );
-                writer.finish_a_block_of_its_node(call, false);
+                writer.finish_a_block_of_its_node(call, false, &*project_clock);
             }
         });
     });

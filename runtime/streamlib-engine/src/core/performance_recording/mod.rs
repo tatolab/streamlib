@@ -32,6 +32,7 @@ mod finished_events_awaiting_their_file;
 mod finished_graphics_passes;
 mod finished_node_run;
 mod machine_clocks_a_recording_reads;
+mod marks_made_without_waiting;
 mod messages_of_a_node;
 mod moments_of_a_recording;
 mod node_this_thread_runs;
@@ -54,6 +55,7 @@ pub(crate) use finished_graphics_passes::{
     RecordedRunGraphicsWorkIsFor, SubmissionForARecordedRun, WhenGraphicsPassesRan,
 };
 pub(crate) use finished_node_run::measure_a_node_run;
+pub(crate) use marks_made_without_waiting::MarksMadeWithoutWaiting;
 #[cfg(test)]
 pub(crate) use messages_of_a_node::MOST_MESSAGES_RECORDED_OF_A_RUN;
 pub(crate) use messages_of_a_node::{

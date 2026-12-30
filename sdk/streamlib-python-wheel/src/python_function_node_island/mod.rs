@@ -638,7 +638,7 @@ impl FunctionNodeIslandEvaluation {
                 let raised = called.as_ref().is_err_and(|call_failure| {
                     !call_failure.is_a_frame_dropped_at_the_frames_in_flight_budget()
                 });
-                board_writer.finish_a_block_of_its_node(block, raised);
+                board_writer.finish_a_block_of_its_node(block, raised, &HelperProcessProjectClock);
             }
             if let Err(call_failure) = called {
                 let notes = &self.where_it_notes_the_raises_of_its_function_nodes;

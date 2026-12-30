@@ -57,6 +57,29 @@ fn name_as_recorded(name: Cow<'_, str>) -> Cow<'_, str> {
     }
 }
 
+/// A moment one thread was at.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct MomentOfAThread {
+    /// On the machine's monotonic clock.
+    at_ns: u64,
+    thread: ThreadOfThisProcess,
+    /// The processor time the thread had spent by then, where it was measured.
+    processor_time_ns: Option<u64>,
+}
+
+impl MomentOfAThread {
+    /// Now on this thread, with the processor time it spent when `measures_processor_time`.
+    pub(super) fn now(measures_processor_time: bool) -> Self {
+        Self {
+            at_ns: MediaClock::now().as_nanos() as u64,
+            thread: ThreadOfThisProcess::this_one(),
+            processor_time_ns: measures_processor_time
+                .then(processor_time_of_this_thread_ns)
+                .flatten(),
+        }
+    }
+}
+
 /// What runs a block, one thing at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum WhatRunsABlock {
@@ -399,25 +422,60 @@ impl BlocksAndValuesOfANode {
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
         goes_to: Option<&impl TakesTheBlocksAndValuesOfANode>,
     ) -> BlockUnderWay<'name> {
+        // One task gives its thread to others while it waits.
+        let measures_processor_time = goes_to.is_some() && async_task.is_none();
+        self.begin_a_block_run_by(
+            async_task,
+            || MomentOfAThread::now(measures_processor_time),
+            name,
+            whose,
+            goes_to.and_then(|_| tick_of_this_threads_run(project_clock)),
+            goes_to,
+        )
+    }
+
+    /// [`Self::begin_a_block`] of a block that began `at` a moment on a thread, of a run on `tick`.
+    pub(super) fn begin_a_block_marked_at<'name>(
+        &self,
+        at: MomentOfAThread,
+        name: Cow<'name, str>,
+        whose: WhoseBlockItIs,
+        tick: Option<TickOfARecordedRun>,
+        goes_to: Option<&impl TakesTheBlocksAndValuesOfANode>,
+    ) -> BlockUnderWay<'name> {
+        self.begin_a_block_run_by(None, || at, name, whose, tick, goes_to)
+    }
+
+    /// `began` answers the moment the block began, asked once the lanes of other threads' blocks
+    /// stay as they are.
+    fn begin_a_block_run_by<'name>(
+        &self,
+        async_task: Option<u64>,
+        began: impl FnOnce() -> MomentOfAThread,
+        name: Cow<'name, str>,
+        whose: WhoseBlockItIs,
+        tick: Option<TickOfARecordedRun>,
+        goes_to: Option<&impl TakesTheBlocksAndValuesOfANode>,
+    ) -> BlockUnderWay<'name> {
         let name = name_as_recorded(name);
         let Some(goes_to) = goes_to else {
             return BlockUnderWay {
                 name,
                 whose,
-                began_at_ns: MediaClock::now().as_nanos() as u64,
+                began_at_ns: began().at_ns,
                 recorded: None,
             };
         };
-        let tick = tick_of_this_threads_run(project_clock);
-        let began_on = ThreadOfThisProcess::this_one();
-        let runs_on =
-            async_task.map_or(WhatRunsABlock::Thread(began_on), WhatRunsABlock::AsyncTask);
         let mut state = self.0.lock();
         let name_number = state.number_of(&name, goes_to);
         let number = state.blocks_begun;
         state.blocks_begun += 1;
-        let now_ns = MediaClock::now().as_nanos() as u64;
-        let (lane, began_at_ns) = state.lane_of_a_block_begun(number, runs_on, now_ns);
+        let began = began();
+        let runs_on = async_task.map_or(
+            WhatRunsABlock::Thread(began.thread),
+            WhatRunsABlock::AsyncTask,
+        );
+        let (lane, began_at_ns) = state.lane_of_a_block_begun(number, runs_on, began.at_ns);
         let place = state.take_a_place();
         drop(state);
         if let Some(place) = place {
@@ -443,12 +501,8 @@ impl BlocksAndValuesOfANode {
             recorded: Some(RecordedBlockUnderWay {
                 number,
                 runs_on,
-                began_on,
-                // One task gives its thread to others while it waits.
-                processor_time_before_ns: match runs_on {
-                    WhatRunsABlock::Thread(_) => processor_time_of_this_thread_ns(),
-                    WhatRunsABlock::AsyncTask(_) => None,
-                },
+                began_on: began.thread,
+                processor_time_before_ns: began.processor_time_ns,
                 name_number,
                 tick,
                 place,
@@ -465,12 +519,27 @@ impl BlocksAndValuesOfANode {
         raised: bool,
         goes_to: &impl TakesTheBlocksAndValuesOfANode,
     ) -> Option<(Cow<'name, str>, f64)> {
-        let now_ns = MediaClock::now().as_nanos() as u64;
+        let measures_processor_time = block
+            .recorded
+            .as_ref()
+            .is_some_and(|recorded| recorded.processor_time_before_ns.is_some());
+        let at = MomentOfAThread::now(measures_processor_time);
+        self.finish_a_block_marked_at(at, block, raised, goes_to)
+    }
+
+    /// [`Self::finish_a_block`] of a block that finished `at` a moment on a thread.
+    pub(super) fn finish_a_block_marked_at<'name>(
+        &self,
+        at: MomentOfAThread,
+        block: BlockUnderWay<'name>,
+        raised: bool,
+        goes_to: &impl TakesTheBlocksAndValuesOfANode,
+    ) -> Option<(Cow<'name, str>, f64)> {
         if let Some(recorded) = block.recorded {
-            self.finish_a_recorded_block(recorded, block.began_at_ns, now_ns, raised, goes_to);
+            self.finish_a_recorded_block(recorded, block.began_at_ns, at, raised, goes_to);
         }
         (block.whose == WhoseBlockItIs::TheNodesOwnCode && !raised).then(|| {
-            let elapsed_ns = now_ns.saturating_sub(block.began_at_ns);
+            let elapsed_ns = at.at_ns.saturating_sub(block.began_at_ns);
             (block.name, elapsed_ns as f64 / 1_000_000.0)
         })
     }
@@ -479,21 +548,21 @@ impl BlocksAndValuesOfANode {
         &self,
         recorded: RecordedBlockUnderWay,
         began_at_ns: u64,
-        now_ns: u64,
+        finished: MomentOfAThread,
         raised: bool,
         goes_to: &impl TakesTheBlocksAndValuesOfANode,
     ) {
         let thread_processor_time_ns = recorded
             .processor_time_before_ns
-            .filter(|_| recorded.began_on == ThreadOfThisProcess::this_one())
-            .zip(processor_time_of_this_thread_ns())
+            .filter(|_| recorded.began_on == finished.thread)
+            .zip(finished.processor_time_ns)
             .map(|(before_ns, after_ns)| after_ns.saturating_sub(before_ns));
         let mut state = self.0.lock();
         let (lane, finished_at_ns) = state.lane_of_the_block_finished(
             recorded.number,
             recorded.runs_on,
             began_at_ns,
-            now_ns,
+            finished.at_ns,
         );
         let name = state.name_of(recorded.name_number);
         if let Some(place) = recorded.place {
@@ -529,10 +598,22 @@ impl BlocksAndValuesOfANode {
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
         goes_to: &impl TakesTheBlocksAndValuesOfANode,
     ) {
+        let tick = tick_of_this_threads_run(project_clock);
+        self.report_a_value_marked_at(MomentOfAThread::now(false), name, value, tick, goes_to);
+    }
+
+    /// [`Self::report_a_value`] of a value reported `at` a moment on a thread, of a run on `tick`.
+    pub(super) fn report_a_value_marked_at(
+        &self,
+        at: MomentOfAThread,
+        name: &str,
+        value: f64,
+        tick: Option<TickOfARecordedRun>,
+        goes_to: &impl TakesTheBlocksAndValuesOfANode,
+    ) {
         if !value.is_finite() {
             return;
         }
-        let tick = tick_of_this_threads_run(project_clock);
         let mut state = self.0.lock();
         let number = state.number_of(&name_as_recorded(Cow::Borrowed(name)), goes_to);
         let value = if number == NUMBER_OF_OTHER_NAMES {
@@ -546,7 +627,7 @@ impl BlocksAndValuesOfANode {
             number,
             &name,
             FinishedBlockOrValue {
-                at_ns: MediaClock::now().as_nanos() as u64,
+                at_ns: at.at_ns,
                 tick,
                 what: BlockOrValue::Value(value),
             },

@@ -141,6 +141,7 @@ impl HelperProcessLossCountBoardWriter {
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
         its_project_is_recorded: bool,
     ) -> BlockUnderWay<'name> {
+        self.take_the_marks_waiting(project_clock);
         self.blocks_and_values_of_its_node().begin_a_block(
             name,
             whose,
@@ -152,7 +153,13 @@ impl HelperProcessLossCountBoardWriter {
 
     /// Finish `block`, which `raised` or not, writing it for the recording its project is under
     /// and, where it is a timing of the node's too, for `graph`.
-    pub fn finish_a_block_of_its_node(&self, block: BlockUnderWay<'_>, raised: bool) {
+    pub fn finish_a_block_of_its_node(
+        &self,
+        block: BlockUnderWay<'_>,
+        raised: bool,
+        project_clock: &impl ClockANodeSchedulingLoopPacesOn,
+    ) {
+        self.take_the_marks_waiting(project_clock);
         if let Some((name, elapsed_ms)) = self.blocks_and_values_of_its_node().finish_a_block(
             block,
             raised,

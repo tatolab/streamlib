@@ -442,7 +442,18 @@ fn the_v1_20_table_appends_the_d3d11_texture_import_after_every_v1_19_field() {
         offset_of!(ModuleHostTable, surface_import_d3d11_texture),
         16 + 54 * POINTER
     );
-    assert_eq!(size_of::<ModuleHostTable>(), 16 + 55 * POINTER);
+}
+
+/// Minor 21 appends the marks of a recording after the minor 20 import of a shared Direct3D 11
+/// texture.
+#[test]
+fn the_v1_21_table_appends_the_blocks_and_values_after_every_v1_20_field() {
+    assert_eq!(offset_of!(ModuleHostTable, block_begin), 16 + 55 * POINTER);
+    assert_eq!(offset_of!(ModuleHostTable, block_end), 16 + 56 * POINTER);
+    assert_eq!(offset_of!(ModuleHostTable, report_value), 16 + 57 * POINTER);
+    assert_eq!(size_of::<ModuleHostTable>(), 16 + 58 * POINTER);
+    assert_eq!(size_of::<ModuleHostTableTimedBlockHandle>(), 8);
+    assert_eq!(align_of::<ModuleHostTableTimedBlockHandle>(), 8);
 }
 
 /// A payload descriptor lays out as the engine's 64-byte channel-sample

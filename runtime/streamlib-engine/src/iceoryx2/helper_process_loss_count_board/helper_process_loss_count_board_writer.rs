@@ -23,7 +23,9 @@ use crate::core::error::{Error, Result};
 use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
 use crate::core::graph::NodeTimingsAveragedOverASecond;
 use crate::core::media_clock::MediaClock;
-use crate::core::performance_recording::{BlocksAndValuesOfANode, measure_a_node_run};
+use crate::core::performance_recording::{
+    BlocksAndValuesOfANode, MarksMadeWithoutWaiting, measure_a_node_run,
+};
 use crate::iceoryx2::ProjectStepProgressNotifier;
 
 use super::blocks_and_values_a_helper_writes::BlocksAndValuesWriteHandles;
@@ -47,6 +49,8 @@ pub struct HelperProcessLossCountBoardWriter {
     /// the helper adopted a clock that may step.
     step_progress_notifier: OnceLock<ProjectStepProgressNotifier>,
     blocks_and_values_of_its_node: BlocksAndValuesOfANode,
+    /// Unset until the node has native code that may mark.
+    pub(super) marks_made_without_waiting: OnceLock<Arc<MarksMadeWithoutWaiting>>,
 }
 
 /// One inbound-link slot, and what was last written on it.
@@ -242,6 +246,7 @@ impl HelperProcessLossCountBoardWriter {
             },
             step_progress_notifier: OnceLock::new(),
             blocks_and_values_of_its_node: BlocksAndValuesOfANode::default(),
+            marks_made_without_waiting: OnceLock::new(),
         })
     }
 

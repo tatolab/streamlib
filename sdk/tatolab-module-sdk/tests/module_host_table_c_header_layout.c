@@ -121,7 +121,11 @@ _Static_assert(offsetof(ModuleHostTable, computed_value_end_release) == POINTER_
 _Static_assert(offsetof(ModuleHostTable, device_frame_write_on_the_projects_beat) == POINTER_SLOT(52), "ModuleHostTable.device_frame_write_on_the_projects_beat");
 _Static_assert(offsetof(ModuleHostTable, surface_import_opaque_win32_handle) == POINTER_SLOT(53), "ModuleHostTable.surface_import_opaque_win32_handle");
 _Static_assert(offsetof(ModuleHostTable, surface_import_d3d11_texture) == POINTER_SLOT(54), "ModuleHostTable.surface_import_d3d11_texture");
-_Static_assert(sizeof(ModuleHostTable) == POINTER_SLOT(55), "ModuleHostTable size");
+_Static_assert(offsetof(ModuleHostTable, block_begin) == POINTER_SLOT(55), "ModuleHostTable.block_begin");
+_Static_assert(offsetof(ModuleHostTable, block_end) == POINTER_SLOT(56), "ModuleHostTable.block_end");
+_Static_assert(offsetof(ModuleHostTable, report_value) == POINTER_SLOT(57), "ModuleHostTable.report_value");
+_Static_assert(sizeof(ModuleHostTable) == POINTER_SLOT(58), "ModuleHostTable size");
+_Static_assert(sizeof(ModuleHostTableTimedBlockHandle) == 8, "ModuleHostTableTimedBlockHandle size");
 _Static_assert(sizeof(ModuleHostTableComputedValueEndHandle) == 8, "ModuleHostTableComputedValueEndHandle size");
 _Static_assert(alignof(ModuleHostTable) == 8, "ModuleHostTable align");
 
@@ -161,7 +165,7 @@ _Static_assert(offsetof(ModuleHostTablePayloadDescriptor, body) == 4, "ModuleHos
 _Static_assert(sizeof(ModuleHostTablePayloadDescriptor) == 64, "ModuleHostTablePayloadDescriptor size");
 
 _Static_assert(MODULE_HOST_TABLE_ABI_MAJOR == 1, "MODULE_HOST_TABLE_ABI_MAJOR");
-_Static_assert(MODULE_HOST_TABLE_ABI_MINOR == 20, "MODULE_HOST_TABLE_ABI_MINOR");
+_Static_assert(MODULE_HOST_TABLE_ABI_MINOR == 21, "MODULE_HOST_TABLE_ABI_MINOR");
 _Static_assert(MODULE_HOST_TABLE_STATUS_REFUSED < 0, "MODULE_HOST_TABLE_STATUS_REFUSED");
 _Static_assert(MODULE_HOST_TABLE_STATUS_DEVICE_MISSING < 0, "MODULE_HOST_TABLE_STATUS_DEVICE_MISSING");
 _Static_assert(MODULE_HOST_TABLE_STATUS_DEVICE_BUSY < 0, "MODULE_HOST_TABLE_STATUS_DEVICE_BUSY");
