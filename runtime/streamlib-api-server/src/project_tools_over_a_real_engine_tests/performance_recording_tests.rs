@@ -111,6 +111,19 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
             "{question}: {answer}"
         );
     }
+    let stretch = call(
+        "read_recording_stretch",
+        json!({ "recording_id": recording, "to_ns": 1_000, "pixels": 100 }),
+    )
+    .await;
+    assert_eq!(
+        stretch["rows"],
+        json!([{ "name": "live", "kind": "project" }]),
+        "{stretch}"
+    );
+    assert_eq!(stretch["to_ns"], 1_000);
+    assert_eq!(stretch["block_count"], 0);
+    assert_eq!(stretch["blocks_base64"], "");
     let copy = project.path().join("copy.pftrace");
     let exported = call(
         "export_recording",

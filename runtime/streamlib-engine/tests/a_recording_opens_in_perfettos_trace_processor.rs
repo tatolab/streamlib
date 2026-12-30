@@ -14,6 +14,7 @@ use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::iceoryx2::{InputMailboxes, OutputWriter};
 use streamlib::sdk::nodes::NODE_REGISTRY;
 use streamlib::sdk::runtime::Runner;
+use streamlib::sdk::runtime::StretchAskedFor;
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use streamlib_engine::core::{Result, RuntimeContextLimitedAccess};
@@ -275,6 +276,22 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
              extract_arg(arg_set_id, 'debug.ended_because') from slice where name = 'Recording'"
         ),
         [format!("\"{}\",0,\"stopped\"", project.project_id())]
+    );
+    let everything = runner
+        .saved_performance_recordings()?
+        .stretch_of(&saved.recording_id, StretchAskedFor::default())?;
+    assert_eq!(
+        u64::from(everything.block_count),
+        answered_a_count("select count(*) from slice where name != 'Recording'"),
+        "the runtime reads each block and point Perfetto does"
+    );
+    assert_eq!(
+        u64::from(everything.line_count),
+        answered_a_count("select count(*) from counter")
+    );
+    assert_eq!(
+        everything.rows.len() as u64,
+        answered_a_count("select count(*) from track")
     );
     the_runtime_answers_questions_of_the_recording(
         &runner,
