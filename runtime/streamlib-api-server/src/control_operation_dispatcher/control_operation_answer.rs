@@ -77,7 +77,7 @@ pub(crate) enum ControlOperationAnswer {
     /// `total_recorded_blocks`'s.
     TotalRecordedBlocks(TotalRecordedBlocksToolResult),
     /// `compare_recordings`'.
-    CompareRecordings(CompareRecordingsToolResult),
+    CompareRecordings(Box<CompareRecordingsToolResult>),
     /// `find_recorded_block`'s.
     FindRecordedBlock(FindRecordedBlockToolResult),
     /// `list_recorded_log_lines`'s.
