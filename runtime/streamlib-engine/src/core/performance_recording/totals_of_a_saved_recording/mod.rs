@@ -48,36 +48,48 @@ struct BlocksTogether {
     /// How long each took, whole.
     times: Vec<u64>,
     lasted_ns_in_the_part: u64,
-    /// When each of those inside of them was on the part, from when to when.
-    those_inside: Vec<(u64, u64)>,
+    /// Which of them each of those inside was in, and from when to when it was on the part.
+    those_inside: Vec<(u32, u64, u64)>,
 }
 
 impl BlocksTogether {
-    /// How long some block inside of them was running, once where several were.
+    /// How long some block inside of each was running, once where several of the same one's were.
     fn time_of_those_inside(&mut self) -> u64 {
         self.those_inside.sort_unstable();
-        let mut counted_to = 0;
-        let mut time = 0;
-        for (from_ns, to_ns) in &self.those_inside {
-            time += to_ns.saturating_sub(counted_to.max(*from_ns));
-            counted_to = counted_to.max(*to_ns);
-        }
-        time
+        self.those_inside
+            .chunk_by(|(one, ..), (other, ..)| one == other)
+            .map(|inside_of_one| {
+                let mut counted_to = 0;
+                let mut time = 0;
+                for (_, from_ns, to_ns) in inside_of_one {
+                    time += to_ns.saturating_sub(counted_to.max(*from_ns));
+                    counted_to = counted_to.max(*to_ns);
+                }
+                time
+            })
+            .sum()
     }
+}
+
+/// Where a block taken is: those it is among, and how many of them were taken before it.
+#[derive(Clone, Copy)]
+struct PlaceOfATakenBlock {
+    its: u32,
+    taken_before_it: u32,
 }
 
 /// The blocks of one depth of a row around the part, in the order they began, and among which each
 /// is, absent for one that only touches the part.
 struct BlocksOfOneDepth<'a> {
     blocks: &'a [BlockInMemory],
-    among: Vec<Option<u32>>,
+    among: Vec<Option<PlaceOfATakenBlock>>,
 }
 
 /// The innermost block of a recording another began and ended in.
 enum WhatIsAroundABlock {
     Nothing,
     Blocks {
-        its: u32,
+        place: PlaceOfATakenBlock,
         that_ended_after_ns: u64,
     },
     /// One that only touches the part, as the block itself then does.
@@ -108,8 +120,8 @@ impl FindsWhatIsAround<'_> {
                 continue;
             }
             return match depth.among[place] {
-                Some(its) => WhatIsAroundABlock::Blocks {
-                    its,
+                Some(place) => WhatIsAroundABlock::Blocks {
+                    place,
                     that_ended_after_ns,
                 },
                 None => WhatIsAroundABlock::OneLeftOut,
@@ -161,13 +173,13 @@ impl<'a> TakenTogether<'a> {
         row: u32,
         around_it: WhatIsAroundABlock,
         block: &BlockInMemory,
-    ) -> Option<u32> {
+    ) -> Option<PlaceOfATakenBlock> {
         if !self.part.holds_some_of(block) {
             return None;
         }
         let inside_of = match around_it {
             WhatIsAroundABlock::Nothing => None,
-            WhatIsAroundABlock::Blocks { its, .. } => Some(its),
+            WhatIsAroundABlock::Blocks { place, .. } => Some(place.its),
             WhatIsAroundABlock::OneLeftOut => return None,
         };
         let shared = WhatBlocksShare {
@@ -189,18 +201,24 @@ impl<'a> TakenTogether<'a> {
         });
         let (from_ns, to_ns) = self.part.what_it_holds_of(block);
         let blocks = &mut self.together[its as usize];
+        let taken_before_it = blocks.times.len() as u32;
         blocks.times.push(block.lasted_ns);
         blocks.lasted_ns_in_the_part += to_ns - from_ns;
         if let WhatIsAroundABlock::Blocks {
-            its: around,
+            place: around,
             that_ended_after_ns,
         } = around_it
         {
-            self.together[around as usize]
-                .those_inside
-                .push((from_ns, to_ns.min(that_ended_after_ns)));
+            self.together[around.its as usize].those_inside.push((
+                around.taken_before_it,
+                from_ns,
+                to_ns.min(that_ended_after_ns),
+            ));
         }
-        Some(its)
+        Some(PlaceOfATakenBlock {
+            its,
+            taken_before_it,
+        })
     }
 
     /// Take every block of `row`, all of them inside of `runs` or of none; answers the outermost.
