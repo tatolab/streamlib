@@ -36,6 +36,7 @@ from tatolab.sdk import (
     computed,
     log,
     node,
+    performance,
 )
 
 from .each_inference_recorded import RECORD_EACH_INFERENCE_DESCRIPTION, each_inference_recorded
@@ -61,6 +62,7 @@ VIDEO_TEXTURE_FORMAT = "rgba8_unorm"
 MASK_TEXTURE_FORMAT = "r8_unorm"
 
 
+@performance.timed_block("load: Body parts segmenter")
 def loaded_body_parts_segmenter() -> TfliteGraphInTorch:
     """The segmenter's graph, its weights on the accelerator a frame's DLPack capsule imports
     onto."""
@@ -242,6 +244,7 @@ def SegmentBodyParts(
         with each_inference_recorded("segment body parts", record_each_inference.get()):
             segment_and_hand_on_the_masks(frame_ctx, frame)
 
+    @performance.timed_block("segment body parts")
     def segment_and_hand_on_the_masks(frame_ctx: RuntimeContextLimitedAccess, frame: Any) -> None:
         import torch
 

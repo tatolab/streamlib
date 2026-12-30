@@ -14,6 +14,11 @@ gave to the same input, within a stated tolerance.
 
 A model no compiler here takes, or whose build fails, stays on PyTorch, and says why in the log
 and in `stays_on_pytorch_because`. A build shows on the node as background work.
+
+A recording of the node's project shows each call as a block that says whether it ran compiled or
+in PyTorch, the build as another, the compiled form loading, which says whether it was kept from an
+earlier build, and the one run it is checked in. A call's block is the time it took of its thread:
+a GPU may go on with the work after it.
 """
 
 from __future__ import annotations
@@ -34,7 +39,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import log
+from . import log, performance
 
 __all__ = ["COMPILED_MODEL_CACHE_DIRECTORY", "CompiledModel", "compiled_model"]
 
@@ -71,6 +76,7 @@ def compiled_model(
     name: str,
     made_by: Callable[[], Any] | None = None,
     tolerance: float = 0.02,
+    name_in_recordings: str | None = None,
 ) -> CompiledModel:
     """`model`, a `torch.nn.Module` on the GPU, as a `CompiledModel` that answers from the first
     call and runs compiled as soon as it can.
@@ -86,10 +92,20 @@ def compiled_model(
     `functools.partial` of one. Without it the model itself is pickled, which a model with hooks
     refuses, as many from `transformers` do.
 
+    `name_in_recordings` is what a recording and the node's timings call it, `name` where it is
+    left out: one without what an input changes, such as a size, as both hold only so many names.
+    It is cut after 37 bytes of UTF-8 at the least.
+
     The model takes tensors in order and answers one tensor or a tuple of them.
     """
     return CompiledModel(
-        ctx, model, example_inputs, name=name, made_by=made_by, tolerance=tolerance
+        ctx,
+        model,
+        example_inputs,
+        name=name,
+        made_by=made_by,
+        tolerance=tolerance,
+        name_in_recordings=name_in_recordings,
     )
 
 
@@ -106,11 +122,13 @@ class CompiledModel:
         name: str,
         made_by: Callable[[], Any] | None,
         tolerance: float,
+        name_in_recordings: str | None = None,
         cache_directory: Path = COMPILED_MODEL_CACHE_DIRECTORY,
     ) -> None:
         self._ctx = ctx
         self._model = model
         self._name = name
+        self._name_in_recordings = name if name_in_recordings is None else name_in_recordings
         self._made_by = made_by
         self._tolerance = tolerance
         self._cache_directory = cache_directory
@@ -160,13 +178,15 @@ class CompiledModel:
                 self._stay_on_pytorch("its weights changed after it was compiled")
             elif as_the_example:
                 try:
-                    answers = compiled_form(inputs)
+                    with performance.timed_block(f"run compiled: {self._name_in_recordings}"):
+                        answers = compiled_form(inputs)
                 except Exception as error:
                     self._stay_on_pytorch(f"its compiled form stopped running: {error}")
                 else:
                     return answers if self._answers_a_tuple else answers[0]
         with torch.no_grad():
-            answer = self._model(*inputs)
+            with performance.timed_block(f"run in PyTorch: {self._name_in_recordings}"):
+                answer = self._model(*inputs)
             if self._a_call_is_wanted and as_the_example:
                 self._a_call_is_wanted = False
                 answers = _tensors_of(answer)
@@ -218,9 +238,14 @@ class CompiledModel:
         try:
             compiler, compiler_module = self._compiler()
             kept_form = self._cache_directory / f"{self._cache_key(compiler)}{compiler.SUFFIX}"
-            if not kept_form.is_file():
-                self._build(compiler_module, kept_form)
-            compiled_form = compiler.loaded(kept_form, self._input_forms)
+            was_kept = kept_form.is_file()
+            if not was_kept:
+                with performance.timed_block(f"compile: {self._name_in_recordings}"):
+                    if not self._was_built(compiler_module, kept_form):
+                        return
+            loading = "load compiled, kept" if was_kept else "load compiled, just built"
+            with performance.timed_block(f"{loading}: {self._name_in_recordings}"):
+                compiled_form = compiler.loaded(kept_form, self._input_forms)
             self._compare_with_pytorch(compiled_form)
         except _Closed:
             return
@@ -293,9 +318,10 @@ class CompiledModel:
         plain_name = "".join(c if c.isalnum() else "-" for c in self._name.lower()).strip("-")
         return f"{plain_name}-{digest.hexdigest()[:24]}"
 
-    def _build(self, compiler_module: str, kept_form: Path) -> None:
+    def _was_built(self, compiler_module: str, kept_form: Path) -> bool:
         """Build the compiled form into `kept_form` in a process of its own, so no frame of the
-        node waits for it, reported on the node as it goes."""
+        node waits for it, reported on the node as it goes; False where the model was closed
+        first."""
         import torch
 
         work = f"Compiling {self._name}"
@@ -325,11 +351,12 @@ class CompiledModel:
         except _Closed:
             # The node may go on with another model, so this build no longer shows on it.
             self._ctx.report_background_work_done(work)
-            raise
+            return False
         except Exception as error:
             self._ctx.report_background_work_failed(work, str(error) or type(error).__name__)
             raise
         self._ctx.report_background_work_done(work)
+        return True
 
     def _clear_away_builds_a_killed_node_left(self, just_made: Path) -> None:
         a_day_ago = just_made.stat().st_mtime - 24 * 60 * 60
@@ -397,7 +424,8 @@ class CompiledModel:
             raise _StaysOnPyTorch("it answers something other than a tensor or a tuple of them")
         inputs, expected_answers = self._call_to_compare_with
         self._call_to_compare_with = None
-        answers = compiled_form(inputs)
+        with performance.timed_block(f"check compiled: {self._name_in_recordings}"):
+            answers = compiled_form(inputs)
         if [_form_of(answer) for answer in answers] != [_form_of(e) for e in expected_answers]:
             raise _StaysOnPyTorch("its compiled form answers other shapes or types than PyTorch")
         for answer, expected in zip(answers, expected_answers, strict=True):
