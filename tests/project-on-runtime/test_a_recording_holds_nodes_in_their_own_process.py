@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from conftest import TatolabdUnderTest
+from performance_recording_file import runs_on_a_tick_on_each_track
 from project_runs_on_tatolabd import TatolabRunOfAProject
 from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
 
@@ -76,52 +77,12 @@ def main(comp_builder: CompBuilder) -> None:
 '''
 
 
-def protobuf_fields_of(message: bytes) -> "dict[int, list[Any]]":
-    """The varint and length-delimited fields of a protobuf message, each number's in order."""
-
-    def varint_at(place: int) -> "tuple[int, int]":
-        value = shift = 0
-        while True:
-            byte = message[place]
-            value |= (byte & 0x7F) << shift
-            place, shift = place + 1, shift + 7
-            if not byte & 0x80:
-                return value, place
-
-    fields: "dict[int, list[Any]]" = {}
-    place = 0
-    while place < len(message):
-        key, place = varint_at(place)
-        value, place = varint_at(place)
-        if key & 7 == 2:
-            fields.setdefault(key >> 3, []).append(message[place : place + value])
-            place += value
-        else:
-            assert key & 7 == 0, f"the recording holds a field of wire type {key & 7}"
-            fields.setdefault(key >> 3, []).append(value)
-    return fields
-
-
-def slices_begun_on_each_track(recording: bytes) -> "dict[str, int]":
-    """How many slices begin on each track of a Perfetto trace file, by the track's name."""
-    track_names: "dict[int, str]" = {}
-    slices_begun: "dict[str, int]" = {}
-    for packet in map(protobuf_fields_of, protobuf_fields_of(recording)[1]):
-        for track in map(protobuf_fields_of, packet.get(60, [])):
-            track_names[track[1][0]] = track[2][0].decode()
-        for event in map(protobuf_fields_of, packet.get(11, [])):
-            if event[9] == [1]:
-                name = track_names[event[11][0]]
-                slices_begun[name] = slices_begun.get(name, 0) + 1
-    return slices_begun
-
-
 def test_a_recording_holds_each_nodes_runs_and_those_of_one_killed_partway(
     make_tatolab_project: "Callable[..., Any]",
     start_tatolabd: "Callable[..., TatolabdUnderTest]",
     tmp_path: Path,
 ):
-    """Both nodes have a track with a slice for each run, and the runs of the node whose process
+    """Both nodes have a track with a slice for each run in its tick, and the runs of the node whose process
     is killed partway through are in the file, which is whole.
 
     Fail-without-fix: only nodes in the runtime's own process are recorded, so neither has a track.
@@ -151,7 +112,7 @@ def test_a_recording_holds_each_nodes_runs_and_those_of_one_killed_partway(
     time.sleep(RECORDED_FOR_SECONDS)
     saved = local_api.call_tool("stop_recording", {"recording_id": started["recording_id"]})
 
-    runs_of = slices_begun_on_each_track(Path(saved["path"]).read_bytes())
+    runs_of = runs_on_a_tick_on_each_track(Path(saved["path"]).read_bytes())
     killed_partway = runs_of["main-killed-while-recorded"]
     assert killed_partway > TICKS_A_SECOND * RECORDED_FOR_SECONDS / 2, runs_of
     assert runs_of["main-runs-throughout"] > killed_partway, runs_of

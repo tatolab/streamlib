@@ -47,11 +47,13 @@ from audio_under_test import (
 from camera_under_test import reason_this_rig_has_no_camera, the_camera_under_test
 from conftest import PrivateMachineDirectories, TatolabdUnderTest
 from local_api_client import (
+    LocalApiClient,
     GRAPH_INTERFACE_COMPONENT_KEY,
     GRAPH_VARIABLE_COMPONENT_KEY,
     call_operation_tool_call,
     each_comp_lifted_into_one_level,
 )
+from performance_recording_file import runs_on_a_tick_on_each_track
 from runtime_unit_under_test import RuntimeUnitUnderTest
 
 EXAMPLES_DIRECTORY = Path(__file__).resolve().parents[2] / "examples"
@@ -97,6 +99,13 @@ ENVIRONMENT_VARIABLE_AN_EXAMPLE_NEEDS: dict[str, tuple[str, str]] = {
         "the WHIP endpoint it publishes to",
     ),
 }
+
+#: The nodes of an example that a recording of it must hold runs of, by the end of each one's path
+#: of names: the scene's render, a model's node and a node written in Python.
+NODES_A_RECORDING_OF_AN_EXAMPLE_HOLDS: dict[str, tuple[str, ...]] = {
+    "virtual-set": ("scene_render", "estimate_depth", "color_grade"),
+}
+RECORDED_FOR_SECONDS = 3.0
 
 #: Each node type that opens a device of the machine, and what kind of device it opens.
 CAMERA_SOURCE_NODE_TYPE = "tatolab.camera.camera_source:CameraSource"
@@ -444,6 +453,22 @@ def virtual_device_of_each_node_type(
     return device_ids
 
 
+def a_recording_holds_runs_of_each_node(
+    local_api: LocalApiClient, project_id: str, node_names: tuple[str, ...]
+) -> None:
+    """Record the running project and find each of `node_names` running in its ticks."""
+    started = local_api.call_tool("start_recording", {"project_id": project_id, "seconds": 60})
+    time.sleep(RECORDED_FOR_SECONDS)
+    saved = local_api.call_tool("stop_recording", {"recording_id": started["recording_id"]})
+    runs = runs_on_a_tick_on_each_track(Path(saved["path"]).read_bytes())
+    print(f"{project_id} recorded: {dict(runs)}, {saved['events_lost']} lost")
+    for node_name in node_names:
+        assert any(track.endswith(node_name) for track in runs), (
+            f"the recording of {project_id} holds no run of {node_name} on a tick: {dict(runs)}"
+        )
+    assert saved["events_lost"] == 0, saved
+
+
 @pytest.mark.requires_gpu
 @pytest.mark.parametrize("example", each_example_with_what_it_needs())
 def test_the_example_opens_plays_shows_in_each_view_and_stops(
@@ -507,6 +532,10 @@ def test_the_example_opens_plays_shows_in_each_view_and_stops(
         each_view_shows_frames(
             runtime_unit, private_machine_directories, example, project_id
         )
+        if example in NODES_A_RECORDING_OF_AN_EXAMPLE_HOLDS:
+            a_recording_holds_runs_of_each_node(
+                local_api, project_id, NODES_A_RECORDING_OF_AN_EXAMPLE_HOLDS[example]
+            )
         wrong = what_is_wrong_with(local_api.graph(project=project_id))
         assert not wrong, (
             f"{example}/{project_id} stopped running cleanly while watched: {wrong}\n"
