@@ -16,6 +16,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use streamlib_runtime_client_contract::runtime_log_file_paths::LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE;
 
+use super::recorded_window::PASSES_BLOCK;
 use super::staging::SCENE_RENDER_NODE_TYPE_ENDS;
 
 /// The lines `tatolab projects` heads its listing with.
@@ -266,12 +267,10 @@ pub(super) struct NodesOfAProject {
     pub(super) scene_renders_drawing: usize,
 }
 
-/// The timing Scene Render reports of each frame it drew.
-const WHOLE_FRAME_TIMING: &str = "whole frame";
-
 impl NodesOfAProject {
     /// What `graph`, as `tatolab graph` answers it, says of its nodes.
     pub(super) fn of(graph: &serde_json::Value) -> Result<Self> {
+        // Scene Render times its whole frame with no scene to draw too, and its passes only with one.
         let has_drawn = |node: &&serde_json::Value| {
             node["type"]
                 .as_str()
@@ -279,9 +278,7 @@ impl NodesOfAProject {
                 && node["components"]["metrics"]["timings"]
                     .as_array()
                     .is_some_and(|timings| {
-                        timings
-                            .iter()
-                            .any(|timing| timing["name"] == WHOLE_FRAME_TIMING)
+                        timings.iter().any(|timing| timing["name"] == PASSES_BLOCK)
                     })
         };
         Ok(Self {

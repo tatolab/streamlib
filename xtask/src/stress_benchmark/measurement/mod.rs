@@ -333,20 +333,7 @@ fn scene_render_over(
                 })
         })
         .collect::<Result<Vec<_>>>()?;
-    anyhow::ensure!(
-        frames.iter().any(|frame| frame.cpu_wait_ms.is_some())
-            || frames
-                .iter()
-                .all(|frame| frame.submit_to_answer_ms.is_none()),
-        "the version measured is too old for this benchmark: {node_path}'s records time each \
-         frame's submission (gpu_wait_ms) and not every wait on the GPU \
-         (host_waits_on_gpu_work_ms), which is what the CPU wait counts; measure it with its own \
-         checkout's benchmark"
-    );
-    let cpu_wait = spread(
-        &values(|frame| frame.cpu_wait_ms),
-        "CPU wait on the GPU, host_waits_on_gpu_work_ms in the records",
-    )?;
+    let cpu_wait = spread(&values(|frame| frame.cpu_wait_ms), "CPU wait on the GPU")?;
     let gpu_times: Vec<f64> = frames
         .iter()
         .flat_map(|frame| frame.gpu_ms_of_each_frame_arrived())
@@ -405,8 +392,8 @@ fn ticks_not_run_between(frames: &[&FrameRecord]) -> Option<u64> {
     )
 }
 
-/// The frame program's epochs over `frames`, in the order the log holds them, which is the order
-/// they were drawn in, from those whose record names one; `None` when none does.
+/// The frame program's epochs over `frames`, in the order they were drawn, from those
+/// that name one; `None` when none does.
 fn frame_program_epochs_of(frames: &[&FrameRecord]) -> Option<FrameProgramEpochs> {
     let mut epochs = frames.iter().filter_map(|frame| frame.frame_program_epoch);
     let first_epoch = epochs.next()?;

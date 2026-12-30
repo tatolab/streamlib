@@ -149,6 +149,22 @@ fn a_frame_that_raised_or_was_refused_is_no_frame_and_its_waits_are_the_next_one
 }
 
 #[test]
+fn a_version_whose_frames_are_drawn_and_not_counted_is_refused_as_too_old() {
+    let mut rows = RowsOfARecording {
+        blocks: a_frame("render", 0, 0).to_vec(),
+        ..RowsOfARecording::default()
+    };
+    let refused = rows.refuse_frames_it_does_not_count().unwrap_err();
+    assert!(refused.to_string().contains("too old"), "{refused}");
+
+    rows.values = vec![value("render", TICKS_VALUE, 7, 1.0)];
+    rows.refuse_frames_it_does_not_count().unwrap();
+    RowsOfARecording::default()
+        .refuse_frames_it_does_not_count()
+        .expect("a project drawing nothing is not told its version is too old");
+}
+
+#[test]
 fn two_scene_renders_frames_are_told_apart_in_the_order_they_ended() {
     let drawn = [("left", 0), ("right", 3), ("left", 16), ("right", 19)];
     let rows = RowsOfARecording {

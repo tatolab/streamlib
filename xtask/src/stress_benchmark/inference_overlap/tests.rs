@@ -15,7 +15,6 @@ fn submission_of(scene_render: &str, began_ms: u64, ended_ms: u64) -> FrameRecor
         cpu_ms_through_the_submit: Some(0.5),
         cpu_wait_ms: Some(6.0),
         blocked_in_its_submission_ms: Some(6.0),
-        submit_to_answer_ms: Some(6.0),
         frames_in_flight: None,
         frame_program_tick: None,
         gpu_ms: Some(6.0),

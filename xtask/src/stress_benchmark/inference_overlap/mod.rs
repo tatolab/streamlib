@@ -70,7 +70,7 @@ impl NodePlaces {
         }
     }
 
-    /// The place of the Scene Render `node_path`; `None` for one that wrote no record.
+    /// The place of the Scene Render `node_path`; `None` for one that drew no frame.
     pub fn scene_render(&self, node_path: &str) -> Option<usize> {
         self.scene_renders.get(node_path).copied()
     }

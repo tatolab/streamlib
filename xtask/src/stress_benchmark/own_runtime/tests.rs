@@ -26,15 +26,15 @@ fn a_node(node_type: &str, timings: &[&str]) -> serde_json::Value {
 }
 
 /// Mental-revert: count each Scene Render that runs, and the warm-up begins while it still builds
-/// its shaders; look at the root's nodes alone, and one in a placed comp is never seen to draw.
+/// its shaders; count its `whole frame`, and it draws while its scene is still opening; look at the root's nodes alone, and one in a placed comp is never seen to draw.
 #[test]
-fn a_scene_render_draws_once_it_times_a_whole_frame_a_placed_comps_too() {
+fn a_scene_render_draws_once_it_times_a_frames_passes_a_placed_comps_too() {
     let scene_render = "tatolab.scene.scene_render:SceneRender";
     let graph = serde_json::json!({ "nodes": [
-        a_node(scene_render, &["cards", "whole frame"]),
-        a_node(scene_render, &["cards"]),
-        a_node("core_nodes.bloom:Bloom", &["whole frame"]),
-        { "name": "set", "fragment": { "nodes": [a_node(scene_render, &["whole frame"])] } },
+        a_node(scene_render, &["cards", "frame passes", "whole frame"]),
+        a_node(scene_render, &["whole frame"]),
+        a_node("core_nodes.bloom:Bloom", &["frame passes"]),
+        { "name": "set", "fragment": { "nodes": [a_node(scene_render, &["frame passes"])] } },
     ]});
 
     let nodes = NodesOfAProject::of(&graph).unwrap();

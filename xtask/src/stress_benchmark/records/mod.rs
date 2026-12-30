@@ -209,16 +209,13 @@ pub struct FrameRecord {
     /// How long the engine blocked on the GPU's work for the node since the frame before: in the
     /// frame's submission, and in everything else the node asked of it.
     pub cpu_wait_ms: Option<f64>,
-    /// Of `cpu_wait_ms`, how long the frame's own submission blocked the engine; absent from the
-    /// records of a version that did not time it apart.
+    /// Of `cpu_wait_ms`, how long the frame's own submission blocked the engine; absent where
+    /// the recording does not time it apart.
     pub blocked_in_its_submission_ms: Option<f64>,
-    /// From just before the frame's submit until the engine answered it: a wait on the GPU where
-    /// the answer waited for the submission to complete, the CPU's own time where it did not.
-    pub submit_to_answer_ms: Option<f64>,
     /// How many of the node's frames were on the GPU when this one was answered.
     pub frames_in_flight: Option<u64>,
     /// The frame program's count of this frame. A tick dropped or refused takes a number and
-    /// writes no record, so the numbers missing between two records are the ticks not run.
+    /// is no frame, so the numbers missing between two frames are the ticks not run.
     pub frame_program_tick: Option<u64>,
     /// The GPU's time on the passes of the latest earlier frame whose times arrived with this one.
     pub gpu_ms: Option<f64>,
@@ -229,7 +226,7 @@ pub struct FrameRecord {
     /// When the frame's batch was sent and came back.
     pub submission: Option<Span>,
     /// The epoch of the frame program Scene Render ran the frame with, which rises each time it
-    /// declares the program again; absent from a record of a Scene Render that names none.
+    /// declares the program again; absent where Scene Render names none.
     pub frame_program_epoch: Option<u64>,
 }
 

@@ -33,7 +33,7 @@ pub(super) const RECORDING_FILE_NAME: &str = "recording.pftrace";
 /// The block Scene Render times each frame as, and the one inside it that hands the frame's passes
 /// over.
 const FRAME_BLOCK: &str = "whole frame";
-const PASSES_BLOCK: &str = "frame passes";
+pub(super) const PASSES_BLOCK: &str = "frame passes";
 
 /// The block each model node of the stress projects times an inference as, which names the model.
 const INFERENCE_BLOCKS: [&str; 2] = ["estimate depth", "segment body parts"];
@@ -266,6 +266,7 @@ impl SavedRecordingOfTheWindow {
             frames_in_flight: reader.every_row(FRAMES_IN_FLIGHT_SQL)?,
         };
         let began_at_unix_ns = self.began_at_unix_ms * 1_000_000;
+        rows.refuse_frames_it_does_not_count()?;
         Ok(RecordedWindow {
             window_on_the_logs_clock: MeasuredWindow::new(
                 began_at_unix_ns + self.window.start_ns(),
@@ -331,6 +332,21 @@ impl RecordingReader<'_> {
 }
 
 impl RowsOfARecording {
+    /// Refuse the recording of a version whose Scene Render draws frames and counts none of them,
+    /// which no frame could be read of.
+    pub(super) fn refuse_frames_it_does_not_count(&self) -> Result<()> {
+        anyhow::ensure!(
+            self.values.iter().any(|value| value.name == TICKS_VALUE)
+                || !self
+                    .blocks
+                    .iter()
+                    .any(|block| block.name == PASSES_BLOCK && block.raised == 0),
+            "the version measured is too old for this benchmark: its Scene Render draws frames and \
+             its recording holds no `{TICKS_VALUE}`; measure it with its own checkout's benchmark"
+        );
+        Ok(())
+    }
+
     /// Each frame every Scene Render drew, in the order they ended.
     pub(super) fn frames(&self) -> Vec<FrameRecord> {
         let mut blocks_of_each_node: BTreeMap<&str, BlocksOfASceneRender<'_>> = BTreeMap::new();
@@ -381,7 +397,6 @@ impl RowsOfARecording {
                 cpu_ms_through_the_submit: None,
                 cpu_wait_ms: None,
                 blocked_in_its_submission_ms: None,
-                submit_to_answer_ms: None,
                 frames_in_flight: None,
                 frame_program_tick: None,
                 gpu_ms: None,
