@@ -171,6 +171,10 @@ class UploadedDrawing:
         ranges.take_up(gpu, meshes, runs, view, whole)
         return ranges.drawn_from(0, corners)
 
+    def ranges_in_view(self, name: str) -> RangesInView:
+        """The ranges `in_view` draws the index buffer `name` by."""
+        return self._in_view[name]
+
     def records_before(self, gpu: Any) -> "tuple[Any, bool]":
         """A texture as large as the records' for a draw to bind beside them, and whether it holds
         the records the last frame drawn read: it does where they are of the same meshes and hold

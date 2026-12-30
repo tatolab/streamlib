@@ -103,7 +103,8 @@ class RangesInView:
     is written."""
 
     def __init__(self) -> None:
-        self._buffer: Any = None
+        #: The buffer holding the ranges, `None` until any are written.
+        self.buffer: Any = None
         # Which meshes the ranges the buffer holds draw, and how many indices, or `None` for a
         # buffer that holds none of these ranges.
         self._written: "tuple[numpy.ndarray, int] | None" = None
@@ -144,10 +145,10 @@ class RangesInView:
         written = ranges.tobytes()
         # Not known until the write lands, so one that fails is written again.
         self._written = None
-        if self._buffer is None or self._buffer.byte_size < len(written):
-            self._buffer = gpu.create_geometry_buffer(written.ljust(2 * len(written), b"\0"), ["index"])
+        if self.buffer is None or self.buffer.byte_size < len(written):
+            self.buffer = gpu.create_geometry_buffer(written.ljust(2 * len(written), b"\0"), ["index"])
         else:
-            self._buffer.write(written)
+            self.buffer.write(written)
         self._written = (beside, drawn)
 
     def which_ranges(self, first_index: int, index_count: int) -> "dict[str, int]":
@@ -162,7 +163,14 @@ class RangesInView:
     def drawn_from(self, first_index: int, index_count: int) -> "dict[str, Any]":
         """What a draw of the `index_count` indices from `first_index` takes to draw only those in
         view."""
-        return {"index_ranges": self._buffer, **self.which_ranges(first_index, index_count)}
+        return {"index_ranges": self.buffer, **self.which_ranges(first_index, index_count)}
+
+    def indices_drawn(self, first_range: int, range_count: int) -> int:
+        """How many indices `range_count` of the ranges from `first_range` draw as last written."""
+        if self._written is None:
+            return 0
+        which = slice(first_range, first_range + range_count)
+        return int(self._counts[which] @ self._written[0][which])
 
     def _lay_out(
         self, first_corners: "numpy.ndarray", runs: "list[tuple[int, int]]", whole: "tuple[int, int] | None"
