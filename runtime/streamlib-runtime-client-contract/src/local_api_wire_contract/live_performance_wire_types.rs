@@ -1,0 +1,104 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What an open project did in each second, as a client watching it is sent it.
+
+use serde::{Deserialize, Serialize};
+
+/// `live_performance_measured`'s params: seconds of an open project not sent to this connection
+/// before, oldest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct LivePerformanceMeasuredOnTheWire {
+    /// The open project, by project id.
+    pub project_id: String,
+    /// Whether these are the first seconds of the project as it is loaded now, so every second
+    /// and list of wires sent before is let go of: on the first sent, and after the project was
+    /// loaded again.
+    pub starts_over: bool,
+    /// Each list of wires `seconds` names that was not sent before.
+    pub wire_lists: Vec<MeasuredWiresOnTheWire>,
+    /// The seconds.
+    pub seconds: Vec<LivePerformanceOfOneSecondOnTheWire>,
+}
+
+/// The wires of a project between one change of them and the next.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct MeasuredWiresOnTheWire {
+    /// What a second names the list by.
+    pub wire_list: u64,
+    /// Each wire whose messages are counted, in the order a second gives their counts. A wire
+    /// carried in or out of a comp is given once, between the nodes it runs between.
+    pub counted: Vec<MeasuredWireOnTheWire>,
+    /// Each wire no message is sent on, as its value is worked out again at each read.
+    pub worked_out_at_each_read: Vec<MeasuredWireOnTheWire>,
+}
+
+/// One wire between two running nodes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct MeasuredWireOnTheWire {
+    /// The link's id, as `graph` gives it.
+    pub link: String,
+    /// How many times the wire was made again; counts on either side of a change of it are not to
+    /// be subtracted.
+    pub made_again: u64,
+    /// The output it carries from.
+    pub source: EndOfAMeasuredWireOnTheWire,
+    /// The input it carries into.
+    pub target: EndOfAMeasuredWireOnTheWire,
+}
+
+/// One end of a wire.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct EndOfAMeasuredWireOnTheWire {
+    /// The node, by its graph `id`.
+    pub node_id: String,
+    /// The node's name in the comp it runs in.
+    pub node: String,
+    /// The comp it runs in, by the name the project places it under; absent for a node of none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comp: Option<String>,
+    /// The port.
+    pub port: String,
+}
+
+/// What a project did up to the end of one second.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct LivePerformanceOfOneSecondOnTheWire {
+    /// When it was measured, on the machine's monotonic clock in microseconds. A rate is a
+    /// difference of two seconds' counts over the difference of their `measured_at_us`.
+    pub measured_at_us: u64,
+    /// The counts of each wire.
+    pub wires: WireCountsOfOneSecondOnTheWire,
+}
+
+/// The counts of each wire of a list at the end of one second, one column for each figure, each in
+/// the order of the list's `counted`. Every count is a total since the wire was first made, one
+/// lower than before starting again.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct WireCountsOfOneSecondOnTheWire {
+    /// The list the columns are in the order of.
+    pub wire_list: u64,
+    /// The messages sent while its reader was connected.
+    pub sent: Vec<u64>,
+    /// The messages its reader read, each reader's added up on a wire into a function node several
+    /// readers evaluate.
+    pub read: Vec<u64>,
+    /// The messages passed over for a newer one.
+    pub passed_over: Vec<u64>,
+    /// The messages lost on their way to a reader that reads each in turn.
+    pub dropped: Vec<u64>,
+    /// How old, in milliseconds of project time, the content read last in the second was as it was
+    /// read; null where nothing was read in it. Absent, with the one after it, while the project's
+    /// time is held or it is stepped, which ages no content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub age_of_the_last_read_ms: Option<Vec<Option<f64>>>,
+    /// How old the oldest content read in the second was as it was read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub age_of_the_oldest_read_ms: Option<Vec<Option<f64>>>,
+}

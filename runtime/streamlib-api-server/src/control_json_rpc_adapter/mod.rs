@@ -18,12 +18,12 @@ use futures_util::stream::SplitStream;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use streamlib::sdk::runtime::{
-    ChangeOfTheSavedRecordings, OperationsOnTheProjectsLoadedInThisRuntime,
+    ChangeOfTheSavedRecordings, LivePerformanceLastSent, OperationsOnTheProjectsLoadedInThisRuntime,
 };
 use streamlib_control_contract::{
     ControlNotification, ControlOperation as _, GraphChangeKindOnTheWire, GraphChanged,
     GraphChangedNotificationParams, InputValueChanged, InputValueChangedNotificationParams,
-    JSON_RPC_INVALID_REQUEST_ERROR_CODE, JSON_RPC_PARSE_ERROR_CODE,
+    JSON_RPC_INVALID_REQUEST_ERROR_CODE, JSON_RPC_PARSE_ERROR_CODE, LivePerformanceMeasured,
     PROJECT_LOG_RECORDS_PER_NOTIFICATION, ProjectActionChangeKindOnTheWire, ProjectActionChanged,
     ProjectActionChangedNotificationParams, ProjectChangeKindOnTheWire, ProjectChanged,
     ProjectChangedNotificationParams, ProjectLogRecordsWritten,
@@ -580,6 +580,7 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
         String,
         GraphChangedNotificationParams,
     >::new(A_VALUE_CHANGE_TOLD_AS_EDITED_AT_MOST_EVERY);
+    let mut live_performance_last_sent = BTreeMap::new();
     loop {
         let next_held_change_due_at = [
             input_value_changes.next_due_at(),
@@ -675,6 +676,20 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                             Ok(())
                         }
                     }
+                    Some(HeardOfAFollowedProject::LivePerformanceMeasured(project)) => {
+                        if !subscriptions
+                            .follows(&project, WhatAConnectionFollowsOfAProject::LivePerformance)
+                        {
+                            continue;
+                        }
+                        send_the_live_performance_not_sent_yet(
+                            &operations_on_the_loaded_projects,
+                            project,
+                            &mut live_performance_last_sent,
+                            &outgoing_message_sender,
+                        )
+                        .await
+                    }
                 };
                 if sent.is_err() {
                     return;
@@ -746,6 +761,39 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                     }
                 }
             }
+        }
+    }
+}
+
+/// Send every second measured of the loaded project `project_id` that `last_sent` says the
+/// connection was not sent, and note it sent; nothing for a project no longer loaded.
+async fn send_the_live_performance_not_sent_yet(
+    operations_on_the_loaded_projects: &Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
+    project_id: String,
+    last_sent: &mut BTreeMap<String, LivePerformanceLastSent>,
+    outgoing_message_sender: &mpsc::Sender<Value>,
+) -> Result<(), ()> {
+    let operations_on_the_loaded_projects = Arc::clone(operations_on_the_loaded_projects);
+    let project_last_sent = last_sent.get(&project_id).copied();
+    let asked_for = project_id.clone();
+    let measured = tokio::task::spawn_blocking(move || {
+        operations_on_the_loaded_projects
+            .live_performance_of_the_project_since(&asked_for, project_last_sent)
+    })
+    .await;
+    match measured {
+        Ok(Ok(Some((measured, now_last_sent)))) => {
+            last_sent.insert(project_id, now_last_sent);
+            send_a_notification::<LivePerformanceMeasured>(outgoing_message_sender, measured).await
+        }
+        Ok(Ok(None)) => Ok(()),
+        Ok(Err(not_loaded)) => {
+            tracing::debug!(%not_loaded, project_id, "a followed project's live performance");
+            Ok(())
+        }
+        Err(not_read) => {
+            tracing::warn!(%not_read, project_id, "a followed project's live performance");
+            Ok(())
         }
     }
 }

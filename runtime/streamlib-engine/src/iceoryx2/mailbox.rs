@@ -76,7 +76,7 @@ impl PortMailboxQueuedFrame {
     /// ahead of it, and count it read.
     fn taken_by_a_reader(self) -> PortMailboxDeliveredBag {
         if let Some(counter) = &self.dropped_bag_counter {
-            counter.count_one_read();
+            counter.count_one_read(self.channel_user_header.timestamp_ns);
         }
         self.taken_off_the_mailbox()
     }

@@ -38,11 +38,12 @@ pub use control_contract_document::{
 pub use control_notification::{
     CONTROL_NOTIFICATIONS, ControlNotification, ControlNotificationDeclaration,
     GraphChangeKindOnTheWire, GraphChanged, GraphChangedNotificationParams, InputValueChanged,
-    InputValueChangedNotificationParams, NodeStateOnTheWire, PROJECT_LOG_RECORDS_PER_NOTIFICATION,
-    ProjectActionChangeKindOnTheWire, ProjectActionChanged, ProjectActionChangedNotificationParams,
-    ProjectChangeKindOnTheWire, ProjectChanged, ProjectChangedNotificationParams,
-    ProjectLogRecordsWritten, ProjectLogRecordsWrittenNotificationParams,
-    RecordingChangeKindOnTheWire, RecordingsChanged, RecordingsChangedNotificationParams,
+    InputValueChangedNotificationParams, LivePerformanceMeasured, NodeStateOnTheWire,
+    PROJECT_LOG_RECORDS_PER_NOTIFICATION, ProjectActionChangeKindOnTheWire, ProjectActionChanged,
+    ProjectActionChangedNotificationParams, ProjectChangeKindOnTheWire, ProjectChanged,
+    ProjectChangedNotificationParams, ProjectLogRecordsWritten,
+    ProjectLogRecordsWrittenNotificationParams, RecordingChangeKindOnTheWire, RecordingsChanged,
+    RecordingsChangedNotificationParams,
 };
 pub use control_operation::{
     ControlOperation, ControlOperationAgentToolListing, ControlOperationDeclaration,
@@ -91,17 +92,17 @@ pub use control_operation_requests::{
     SetProjectCoverRequest, SetProjectDescriptionRequest, SetProjectOcioRequest,
     SetProjectTimeHeldRequest, SetStudioFieldsRequest, StartRecordingRequest, StopRecordingRequest,
     SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
-    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
-    SubscribeProjectLogRecordsRequest, SubscribeRecordingChangesRequest,
-    TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest, TransactRequest, UndoOrRedoRequest,
-    UnlockSubgraphRequest, UpdateDependencyRequest, UseDependencyCompRequest,
-    WriteProjectFileRequest,
+    SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
+    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
+    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
+    TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest,
+    UseDependencyCompRequest, WriteProjectFileRequest,
 };
 pub use control_operation_results::{
     ControlContractVersionMismatch, DiscoverResult, OlderSide, SubscribeGraphChangesResult,
-    SubscribeInputValueChangesResult, SubscribeProjectActionChangesResult,
-    SubscribeProjectChangesResult, SubscribeProjectLogRecordsResult,
-    SubscribeRecordingChangesResult,
+    SubscribeInputValueChangesResult, SubscribeLivePerformanceResult,
+    SubscribeProjectActionChangesResult, SubscribeProjectChangesResult,
+    SubscribeProjectLogRecordsResult, SubscribeRecordingChangesResult,
 };
 pub use control_operations::{
     AcceptChange, AddDependency, AddGroup, AddNode, AddNote, AddRecordingMarker,
@@ -124,10 +125,10 @@ pub use control_operations::{
     SetCompDisplayName, SetGroupFields, SetNodeInputValue, SetNodeTypeGroup, SetNoteFields,
     SetProjectClockScale, SetProjectCover, SetProjectDescription, SetProjectOcio,
     SetProjectTimeHeld, SetStudioFields, StartRecording, StopRecording, SubscribeGraphChanges,
-    SubscribeInputValueChanges, SubscribeProjectActionChanges, SubscribeProjectChanges,
-    SubscribeProjectLogRecords, SubscribeRecordingChanges, TotalRecordedBlocks,
-    TotalRecordedRunsByNode, Transact, Undo, UndoChange, UnlockSubgraph, UpdateDependency,
-    UseDependencyComp, WriteProjectFile,
+    SubscribeInputValueChanges, SubscribeLivePerformance, SubscribeProjectActionChanges,
+    SubscribeProjectChanges, SubscribeProjectLogRecords, SubscribeRecordingChanges,
+    TotalRecordedBlocks, TotalRecordedRunsByNode, Transact, Undo, UndoChange, UnlockSubgraph,
+    UpdateDependency, UseDependencyComp, WriteProjectFile,
 };
 pub use control_rest_openapi_document::{
     OPENAPI_DOCUMENT_VERSION, control_rest_openapi_document, the_http_status_of_a_control_error,

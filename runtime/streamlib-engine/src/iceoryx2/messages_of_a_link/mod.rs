@@ -11,7 +11,8 @@ use std::sync::OnceLock;
 use iceoryx2::identifiers::{UniquePublisherId, UniqueSubscriberId};
 use parking_lot::Mutex;
 use streamlib_ipc_types::{
-    MessagesOfOneLinkAtItsReader, READERS_ONE_OUTPUT_PORT_HAS_AT_MOST, ReaderOfAnOutputPort,
+    ContentReadAtOneMoment, MessagesOfOneLinkAtItsReader, READERS_ONE_OUTPUT_PORT_HAS_AT_MOST,
+    ReaderOfAnOutputPort,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::GraphLinkMessagesOnTheWire;
 
@@ -84,8 +85,14 @@ impl MessagesOfALinkCountedAtItsReader {
         });
     }
 
-    pub(super) fn count_one_read(&self) {
-        self.count(|counted| counted.read += 1);
+    pub(super) fn count_one_read(&self, content_time_ns: i64) {
+        self.count(|counted| {
+            counted.read += 1;
+            counted.content_read.note(ContentReadAtOneMoment {
+                read_at_monotonic_ns: now_monotonic_ns(),
+                content_time_ns,
+            });
+        });
     }
 
     pub(super) fn count_one_passed_over(&self) {

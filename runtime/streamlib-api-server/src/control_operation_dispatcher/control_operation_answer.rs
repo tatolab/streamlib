@@ -5,8 +5,9 @@ use serde::Serialize;
 use serde_json::Value;
 use streamlib_control_contract::{
     DiscoverResult, SubscribeGraphChangesResult, SubscribeInputValueChangesResult,
-    SubscribeProjectActionChangesResult, SubscribeProjectChangesResult,
-    SubscribeProjectLogRecordsResult, SubscribeRecordingChangesResult,
+    SubscribeLivePerformanceResult, SubscribeProjectActionChangesResult,
+    SubscribeProjectChangesResult, SubscribeProjectLogRecordsResult,
+    SubscribeRecordingChangesResult,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, AssetTransactionToolResult, CancelProjectActionToolResult,
@@ -48,6 +49,8 @@ pub(crate) enum ControlOperationAnswer {
     SubscribeGraphChanges(SubscribeGraphChangesResult),
     /// `subscribe_input_value_changes`'.
     SubscribeInputValueChanges(SubscribeInputValueChangesResult),
+    /// `subscribe_live_performance`'s.
+    SubscribeLivePerformance(SubscribeLivePerformanceResult),
     /// `subscribe_project_action_changes`'.
     SubscribeProjectActionChanges(SubscribeProjectActionChangesResult),
     /// `describe_runtime`'s.

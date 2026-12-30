@@ -8,8 +8,9 @@ use serde_json::Value;
 use streamlib_control_contract::{
     CONTROL_CONTRACT_REVISION, CONTROL_CONTRACT_VERSION, CONTROL_OPERATIONS, ControlOperation,
     DiscoverResult, ListAudioCaptureDevices, ListVideoCaptureDevices, SubscribeGraphChangesResult,
-    SubscribeInputValueChangesResult, SubscribeProjectActionChangesResult,
-    SubscribeProjectChangesResult, SubscribeProjectLogRecordsResult,
+    SubscribeInputValueChangesResult, SubscribeLivePerformanceResult,
+    SubscribeProjectActionChangesResult, SubscribeProjectChangesResult,
+    SubscribeProjectLogRecordsResult,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CONTROL_JSON_RPC_WEBSOCKET_REQUEST_TARGET, ListAudioCaptureDevicesToolResult,
@@ -327,6 +328,26 @@ impl ControlOperationDispatcher {
         .map(|loaded_projects| SubscribeInputValueChangesResult {
             projects: loaded_projects,
         })
+    }
+
+    pub(super) async fn subscribe_to_live_performance(
+        &self,
+        loaded_projects: Vec<String>,
+        request_origin: &ControlRequestOrigin,
+    ) -> Result<SubscribeLivePerformanceResult, ControlOperationRefusal> {
+        let method_name = "subscribe_live_performance";
+        let projects = self
+            .follow_the_projects(
+                method_name,
+                loaded_projects,
+                WhatAConnectionFollowsOfAProject::LivePerformance,
+                request_origin,
+            )
+            .await?;
+        the_subscriptions_of_the_connection_a_subscription_arrived_on(method_name, request_origin)?
+            .send_the_live_performance_measured_so_far_of(&projects)
+            .await;
+        Ok(SubscribeLivePerformanceResult { projects })
     }
 
     /// Follow `what` of each of `projects`, by project id, on the connection `request_origin`

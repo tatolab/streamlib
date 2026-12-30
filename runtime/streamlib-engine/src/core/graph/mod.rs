@@ -50,7 +50,7 @@ pub(crate) use data_structure::{
 };
 pub use graph_readiness::ObservableGraphReadiness;
 pub(crate) use links_an_end_refused::an_end_refused_the_link;
-pub(crate) use messages_of_each_link::MessagesOfEachLinkOfAGraph;
+pub(crate) use messages_of_each_link::{LinkAsGiven, MessagesOfEachLinkOfAGraph};
 pub use node_state_ecs_component::{NodeState, NodeStateComponent};
 pub(crate) use pin_type_link_checks::{
     ALinkConnected, LinksATypeChoiceJudgedAgain, TheEndsALinkIsJudgedBy,

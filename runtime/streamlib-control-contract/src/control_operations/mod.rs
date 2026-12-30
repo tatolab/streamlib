@@ -36,11 +36,12 @@ use crate::control_operation_requests::{
     SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
     SetProjectOcioRequest, SetProjectTimeHeldRequest, SetStudioFieldsRequest,
     StartRecordingRequest, StopRecordingRequest, SubscribeGraphChangesRequest,
-    SubscribeInputValueChangesRequest, SubscribeProjectActionChangesRequest,
-    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
-    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
-    TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest,
-    UseDependencyCompRequest, WriteProjectFileRequest,
+    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
+    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest, SubscribeRecordingChangesRequest,
+    TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest, TransactRequest, UndoOrRedoRequest,
+    UnlockSubgraphRequest, UpdateDependencyRequest, UseDependencyCompRequest,
+    WriteProjectFileRequest,
 };
 
 mod assets_and_comps;
@@ -66,8 +67,8 @@ pub use dependencies::{
 pub use discovery_and_subscriptions::{
     DescribeRuntime, Discover, Graph, ListAudioCaptureDevices, ListOpenProjects,
     ListVideoCaptureDevices, Logs, ReadProjectChanges, SubscribeGraphChanges,
-    SubscribeInputValueChanges, SubscribeProjectActionChanges, SubscribeProjectChanges,
-    SubscribeProjectLogRecords,
+    SubscribeInputValueChanges, SubscribeLivePerformance, SubscribeProjectActionChanges,
+    SubscribeProjectChanges, SubscribeProjectLogRecords,
 };
 pub use graph_edits::{
     AddGroup, AddNode, AddNote, CheckLink, CheckLinkCandidates, CollapseSelectionIntoSubgraph,
@@ -104,7 +105,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 35;
+pub const CONTROL_CONTRACT_REVISION: u32 = 36;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -123,6 +124,7 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<SubscribeProjectChanges>(),
     ControlOperationDeclaration::of::<SubscribeGraphChanges>(),
     ControlOperationDeclaration::of::<SubscribeInputValueChanges>(),
+    ControlOperationDeclaration::of::<SubscribeLivePerformance>(),
     ControlOperationDeclaration::of::<SubscribeProjectActionChanges>(),
     ControlOperationDeclaration::of::<SubscribeProjectLogRecords>(),
     ControlOperationDeclaration::of::<DescribeRuntime>(),
@@ -242,6 +244,8 @@ pub enum ControlOperationCall {
     SubscribeGraphChanges(SubscribeGraphChangesRequest),
     /// A `subscribe_input_value_changes` call.
     SubscribeInputValueChanges(SubscribeInputValueChangesRequest),
+    /// A `subscribe_live_performance` call.
+    SubscribeLivePerformance(SubscribeLivePerformanceRequest),
     /// A `subscribe_project_action_changes` call.
     SubscribeProjectActionChanges(SubscribeProjectActionChangesRequest),
     /// A `subscribe_project_log_records` call.
@@ -508,6 +512,10 @@ impl ControlOperationCall {
             }
             SubscribeGraphChanges::METHOD_NAME => {
                 the_request_of::<SubscribeGraphChanges>(params).map(Self::SubscribeGraphChanges)
+            }
+            SubscribeLivePerformance::METHOD_NAME => {
+                the_request_of::<SubscribeLivePerformance>(params)
+                    .map(Self::SubscribeLivePerformance)
             }
             SubscribeInputValueChanges::METHOD_NAME => {
                 the_request_of::<SubscribeInputValueChanges>(params)
@@ -807,6 +815,7 @@ impl ControlOperationCall {
             Self::SubscribeProjectChanges(_) => SubscribeProjectChanges::METHOD_NAME,
             Self::SubscribeProjectLogRecords(_) => SubscribeProjectLogRecords::METHOD_NAME,
             Self::SubscribeGraphChanges(_) => SubscribeGraphChanges::METHOD_NAME,
+            Self::SubscribeLivePerformance(_) => SubscribeLivePerformance::METHOD_NAME,
             Self::SubscribeInputValueChanges(_) => SubscribeInputValueChanges::METHOD_NAME,
             Self::SubscribeProjectActionChanges(_) => SubscribeProjectActionChanges::METHOD_NAME,
             Self::DescribeRuntime(_) => DescribeRuntime::METHOD_NAME,

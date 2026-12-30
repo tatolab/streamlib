@@ -352,6 +352,29 @@ export interface SubscribeInputValueChangesResult {
 }
 
 /**
+ * `subscribe_live_performance`' params.
+ */
+export interface SubscribeLivePerformanceRequest {
+  /**
+   * The open projects, by project id, whose live performance the connection is sent; refused
+   * when empty or when one is not loaded.
+   */
+  projects: Array<string>;
+}
+
+/**
+ * What `subscribe_live_performance` answers: the open projects the connection is now sent what
+ * they do in each second of.
+ */
+export interface SubscribeLivePerformanceResult {
+  /**
+   * Every open project the connection is subscribed to the live performance of, by project id,
+   * this call's among them.
+   */
+  projects: Array<string>;
+}
+
+/**
  * `subscribe_project_action_changes`' params, which name nothing.
  */
 export type SubscribeProjectActionChangesRequest = Record<string, never>;
@@ -8615,6 +8638,149 @@ export interface InputValueChangedNotificationParams {
 }
 
 /**
+ * `live_performance_measured`'s params: seconds of an open project not sent to this connection
+ * before, oldest first.
+ */
+export interface LivePerformanceMeasuredOnTheWire {
+  /**
+   * The open project, by project id.
+   */
+  project_id: string;
+  /**
+   * Whether these are the first seconds of the project as it is loaded now, so every second
+   * and list of wires sent before is let go of: on the first sent, and after the project was
+   * loaded again.
+   */
+  starts_over: boolean;
+  /**
+   * Each list of wires `seconds` names that was not sent before.
+   */
+  wire_lists: Array<MeasuredWiresOnTheWire>;
+  /**
+   * The seconds.
+   */
+  seconds: Array<LivePerformanceOfOneSecondOnTheWire>;
+}
+
+/**
+ * The wires of a project between one change of them and the next.
+ */
+export interface MeasuredWiresOnTheWire {
+  /**
+   * What a second names the list by.
+   */
+  wire_list: number | bigint;
+  /**
+   * Each wire whose messages are counted, in the order a second gives their counts. A wire
+   * carried in or out of a comp is given once, between the nodes it runs between.
+   */
+  counted: Array<MeasuredWireOnTheWire>;
+  /**
+   * Each wire no message is sent on, as its value is worked out again at each read.
+   */
+  worked_out_at_each_read: Array<MeasuredWireOnTheWire>;
+}
+
+/**
+ * One wire between two running nodes.
+ */
+export interface MeasuredWireOnTheWire {
+  /**
+   * The link's id, as `graph` gives it.
+   */
+  link: string;
+  /**
+   * How many times the wire was made again; counts on either side of a change of it are not to
+   * be subtracted.
+   */
+  made_again: number | bigint;
+  /**
+   * The output it carries from.
+   */
+  source: EndOfAMeasuredWireOnTheWire;
+  /**
+   * The input it carries into.
+   */
+  target: EndOfAMeasuredWireOnTheWire;
+}
+
+/**
+ * One end of a wire.
+ */
+export interface EndOfAMeasuredWireOnTheWire {
+  /**
+   * The node, by its graph `id`.
+   */
+  node_id: string;
+  /**
+   * The node's name in the comp it runs in.
+   */
+  node: string;
+  /**
+   * The comp it runs in, by the name the project places it under; absent for a node of none.
+   */
+  comp?: string | null;
+  /**
+   * The port.
+   */
+  port: string;
+}
+
+/**
+ * What a project did up to the end of one second.
+ */
+export interface LivePerformanceOfOneSecondOnTheWire {
+  /**
+   * When it was measured, on the machine's monotonic clock in microseconds. A rate is a
+   * difference of two seconds' counts over the difference of their `measured_at_us`.
+   */
+  measured_at_us: number | bigint;
+  /**
+   * The counts of each wire.
+   */
+  wires: WireCountsOfOneSecondOnTheWire;
+}
+
+/**
+ * The counts of each wire of a list at the end of one second, one column for each figure, each in
+ * the order of the list's `counted`. Every count is a total since the wire was first made, one
+ * lower than before starting again.
+ */
+export interface WireCountsOfOneSecondOnTheWire {
+  /**
+   * The list the columns are in the order of.
+   */
+  wire_list: number | bigint;
+  /**
+   * The messages sent while its reader was connected.
+   */
+  sent: Array<number | bigint>;
+  /**
+   * The messages its reader read, each reader's added up on a wire into a function node several
+   * readers evaluate.
+   */
+  read: Array<number | bigint>;
+  /**
+   * The messages passed over for a newer one.
+   */
+  passed_over: Array<number | bigint>;
+  /**
+   * The messages lost on their way to a reader that reads each in turn.
+   */
+  dropped: Array<number | bigint>;
+  /**
+   * How old, in milliseconds of project time, the content read last in the second was as it was
+   * read; null where nothing was read in it. Absent, with the one after it, while the project's
+   * time is held or it is stepped, which ages no content.
+   */
+  age_of_the_last_read_ms?: Array<number | null> | null;
+  /**
+   * How old the oldest content read in the second was as it was read.
+   */
+  age_of_the_oldest_read_ms?: Array<number | null> | null;
+}
+
+/**
  * `project_action_changed`'s params.
  */
 export interface ProjectActionChangedNotificationParams {
@@ -8877,6 +9043,8 @@ export interface ControlContractComponents {
   SubscribeGraphChangesResult: SubscribeGraphChangesResult;
   SubscribeInputValueChangesRequest: SubscribeInputValueChangesRequest;
   SubscribeInputValueChangesResult: SubscribeInputValueChangesResult;
+  SubscribeLivePerformanceRequest: SubscribeLivePerformanceRequest;
+  SubscribeLivePerformanceResult: SubscribeLivePerformanceResult;
   SubscribeProjectActionChangesRequest: SubscribeProjectActionChangesRequest;
   SubscribeProjectActionChangesResult: SubscribeProjectActionChangesResult;
   SubscribeProjectLogRecordsRequest: SubscribeProjectLogRecordsRequest;
@@ -9260,6 +9428,12 @@ export interface ControlContractComponents {
   GraphChangedNotificationParams: GraphChangedNotificationParams;
   GraphChangeKindOnTheWire: GraphChangeKindOnTheWire;
   InputValueChangedNotificationParams: InputValueChangedNotificationParams;
+  LivePerformanceMeasuredOnTheWire: LivePerformanceMeasuredOnTheWire;
+  MeasuredWiresOnTheWire: MeasuredWiresOnTheWire;
+  MeasuredWireOnTheWire: MeasuredWireOnTheWire;
+  EndOfAMeasuredWireOnTheWire: EndOfAMeasuredWireOnTheWire;
+  LivePerformanceOfOneSecondOnTheWire: LivePerformanceOfOneSecondOnTheWire;
+  WireCountsOfOneSecondOnTheWire: WireCountsOfOneSecondOnTheWire;
   ProjectActionChangedNotificationParams: ProjectActionChangedNotificationParams;
   ProjectActionChangeKindOnTheWire: ProjectActionChangeKindOnTheWire;
   ProjectLogRecordsWrittenNotificationParams: ProjectLogRecordsWrittenNotificationParams;
@@ -9342,6 +9516,17 @@ export interface ControlOperations {
   subscribe_input_value_changes: {
     params: SubscribeInputValueChangesRequest;
     result: SubscribeInputValueChangesResult;
+  };
+  /**
+   * Send this connection what the named open projects do in each second, the last minute at once and then as each second ends.
+   *
+   * Subscribe the connection to the live performance of `projects`, by project id, each open: a `live_performance_measured` notification with the seconds of the last minute follows at once, then one with each second as it ends, until the connection closes. The runtime measures once a second while the project runs, however many connections are subscribed. A second gives the counts of each wire in columns, in the order of the list of wires its `wire_list` names, which is sent in `wire_lists` once, before the first second that names it: `sent`, `read`, `passed_over` for a newer one, and `dropped`. Each is a total, so a rate is the difference of two seconds' totals over the difference of their `measured_at_us`, and a second never sent loses nothing; where a wire's `made_again` changed or a total went down, the two are not subtracted. Beside them is how old the content read was as it was read, absent while the project's time is held or it is stepped. A wire carried in or out of a comp is given once, between the nodes it runs between, and one no message is sent on, as its value is worked out again at each read, is listed apart with no counts. `starts_over` says to let go of all that was sent before, as after a reload, which the subscription follows. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.
+   *
+   * Since contract version 7, experimental.
+   */
+  subscribe_live_performance: {
+    params: SubscribeLivePerformanceRequest;
+    result: SubscribeLivePerformanceResult;
   };
   /**
    * Send this connection a `project_action_changed` notification each time a project action changes.
@@ -10519,6 +10704,12 @@ export interface ControlNotifications {
    */
   input_value_changed: InputValueChangedNotificationParams;
   /**
+   * What an open project the connection subscribed to did in each second not sent before: the last minute at once, then one second as each ends.
+   *
+   * Since contract version 7, experimental.
+   */
+  live_performance_measured: LivePerformanceMeasuredOnTheWire;
+  /**
    * A project action changed, which `describe_project_action` describes, or `missed`.
    *
    * Since contract version 7, experimental.
@@ -10548,7 +10739,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 35;
+export declare const CONTROL_CONTRACT_REVISION: 36;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

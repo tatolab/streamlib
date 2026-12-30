@@ -13,6 +13,7 @@ mod graph_answer_wire_types;
 mod graph_wire_types;
 mod graphics_frames_in_flight;
 mod link_check_wire_types;
+mod live_performance_wire_types;
 mod log_wire_types;
 mod node_background_work;
 mod node_type_wire_types;
@@ -71,6 +72,11 @@ pub use link_check_wire_types::{
     ConvertNodeToInsertOnTheWire, LinkCandidateChecked, LinkCandidateEnd, LinkCandidateNotChecked,
     LinkCandidatesCheckResult, LinkCheckResult, PinLinkMarksOnTheWire, PinLinkOutcomeOnTheWire,
     PinLinkWarningOnTheWire,
+};
+pub use live_performance_wire_types::{
+    EndOfAMeasuredWireOnTheWire, LivePerformanceMeasuredOnTheWire,
+    LivePerformanceOfOneSecondOnTheWire, MeasuredWireOnTheWire, MeasuredWiresOnTheWire,
+    WireCountsOfOneSecondOnTheWire,
 };
 pub use log_wire_types::LogsToolResult;
 pub use node_background_work::{

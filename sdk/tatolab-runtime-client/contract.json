@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 35
+    "x-contract-revision": 36
   },
   "methods": [
     {
@@ -240,6 +240,66 @@
       ],
       "x-since": 3,
       "x-stability": "stable",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "subscribe_live_performance",
+      "summary": "Send this connection what the named open projects do in each second, the last minute at once and then as each second ends.",
+      "description": "Subscribe the connection to the live performance of `projects`, by project id, each open: a `live_performance_measured` notification with the seconds of the last minute follows at once, then one with each second as it ends, until the connection closes. The runtime measures once a second while the project runs, however many connections are subscribed. A second gives the counts of each wire in columns, in the order of the list of wires its `wire_list` names, which is sent in `wire_lists` once, before the first second that names it: `sent`, `read`, `passed_over` for a newer one, and `dropped`. Each is a total, so a rate is the difference of two seconds' totals over the difference of their `measured_at_us`, and a second never sent loses nothing; where a wire's `made_again` changed or a total went down, the two are not subtracted. Beside them is how old the content read was as it was read, absent while the project's time is held or it is stepped. A wire carried in or out of a comp is given once, between the nodes it runs between, and one no message is sent on, as its value is worked out again at each read, is listed apart with no counts. `starts_over` says to let go of all that was sent before, as after a reload, which the subscription follows. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SubscribeLivePerformanceRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "subscribe_live_performance_result",
+        "schema": {
+          "$ref": "#/components/schemas/SubscribeLivePerformanceResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
       "x-group": "observe",
       "x-exposures": [
         "studio",
@@ -9387,6 +9447,27 @@
       ]
     },
     {
+      "name": "live_performance_measured",
+      "summary": "What an open project the connection subscribed to did in each second not sent before: the last minute at once, then one second as each ends.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/LivePerformanceMeasuredOnTheWire"
+          }
+        }
+      ],
+      "x-subscribed-by": "subscribe_live_performance",
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-exposures": [
+        "studio",
+        "public"
+      ]
+    },
+    {
       "name": "project_action_changed",
       "summary": "A project action changed, which `describe_project_action` describes, or `missed`.",
       "paramStructure": "by-name",
@@ -10507,6 +10588,39 @@
           "projects"
         ],
         "description": "What `subscribe_input_value_changes` answers: the open projects the connection is now sent input\nvalue changes of."
+      },
+      "SubscribeLivePerformanceRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The open projects, by project id, whose live performance the connection is sent; refused\nwhen empty or when one is not loaded."
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "description": "`subscribe_live_performance`' params."
+      },
+      "SubscribeLivePerformanceResult": {
+        "type": "object",
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every open project the connection is subscribed to the live performance of, by project id,\nthis call's among them."
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "description": "What `subscribe_live_performance` answers: the open projects the connection is now sent what\nthey do in each second of."
       },
       "SubscribeProjectActionChangesRequest": {
         "type": "object",
@@ -26777,6 +26891,234 @@
           "input"
         ],
         "description": "`input_value_changed`'s params."
+      },
+      "LivePerformanceMeasuredOnTheWire": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The open project, by project id."
+          },
+          "starts_over": {
+            "type": "boolean",
+            "description": "Whether these are the first seconds of the project as it is loaded now, so every second\nand list of wires sent before is let go of: on the first sent, and after the project was\nloaded again."
+          },
+          "wire_lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeasuredWiresOnTheWire"
+            },
+            "description": "Each list of wires `seconds` names that was not sent before."
+          },
+          "seconds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LivePerformanceOfOneSecondOnTheWire"
+            },
+            "description": "The seconds."
+          }
+        },
+        "required": [
+          "project_id",
+          "starts_over",
+          "wire_lists",
+          "seconds"
+        ],
+        "description": "`live_performance_measured`'s params: seconds of an open project not sent to this connection\nbefore, oldest first."
+      },
+      "MeasuredWiresOnTheWire": {
+        "type": "object",
+        "properties": {
+          "wire_list": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "What a second names the list by."
+          },
+          "counted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeasuredWireOnTheWire"
+            },
+            "description": "Each wire whose messages are counted, in the order a second gives their counts. A wire\ncarried in or out of a comp is given once, between the nodes it runs between."
+          },
+          "worked_out_at_each_read": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeasuredWireOnTheWire"
+            },
+            "description": "Each wire no message is sent on, as its value is worked out again at each read."
+          }
+        },
+        "required": [
+          "wire_list",
+          "counted",
+          "worked_out_at_each_read"
+        ],
+        "description": "The wires of a project between one change of them and the next."
+      },
+      "MeasuredWireOnTheWire": {
+        "type": "object",
+        "properties": {
+          "link": {
+            "type": "string",
+            "description": "The link's id, as `graph` gives it."
+          },
+          "made_again": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many times the wire was made again; counts on either side of a change of it are not to\nbe subtracted."
+          },
+          "source": {
+            "$ref": "#/components/schemas/EndOfAMeasuredWireOnTheWire",
+            "description": "The output it carries from."
+          },
+          "target": {
+            "$ref": "#/components/schemas/EndOfAMeasuredWireOnTheWire",
+            "description": "The input it carries into."
+          }
+        },
+        "required": [
+          "link",
+          "made_again",
+          "source",
+          "target"
+        ],
+        "description": "One wire between two running nodes."
+      },
+      "EndOfAMeasuredWireOnTheWire": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "description": "The node, by its graph `id`."
+          },
+          "node": {
+            "type": "string",
+            "description": "The node's name in the comp it runs in."
+          },
+          "comp": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The comp it runs in, by the name the project places it under; absent for a node of none."
+          },
+          "port": {
+            "type": "string",
+            "description": "The port."
+          }
+        },
+        "required": [
+          "node_id",
+          "node",
+          "port"
+        ],
+        "description": "One end of a wire."
+      },
+      "LivePerformanceOfOneSecondOnTheWire": {
+        "type": "object",
+        "properties": {
+          "measured_at_us": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "When it was measured, on the machine's monotonic clock in microseconds. A rate is a\ndifference of two seconds' counts over the difference of their `measured_at_us`."
+          },
+          "wires": {
+            "$ref": "#/components/schemas/WireCountsOfOneSecondOnTheWire",
+            "description": "The counts of each wire."
+          }
+        },
+        "required": [
+          "measured_at_us",
+          "wires"
+        ],
+        "description": "What a project did up to the end of one second."
+      },
+      "WireCountsOfOneSecondOnTheWire": {
+        "type": "object",
+        "properties": {
+          "wire_list": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The list the columns are in the order of."
+          },
+          "sent": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "description": "The messages sent while its reader was connected."
+          },
+          "read": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "description": "The messages its reader read, each reader's added up on a wire into a function node several\nreaders evaluate."
+          },
+          "passed_over": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "description": "The messages passed over for a newer one."
+          },
+          "dropped": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "description": "The messages lost on their way to a reader that reads each in turn."
+          },
+          "age_of_the_last_read_ms": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "How old, in milliseconds of project time, the content read last in the second was as it was\nread; null where nothing was read in it. Absent, with the one after it, while the project's\ntime is held or it is stepped, which ages no content."
+          },
+          "age_of_the_oldest_read_ms": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "How old the oldest content read in the second was as it was read."
+          }
+        },
+        "required": [
+          "wire_list",
+          "sent",
+          "read",
+          "passed_over",
+          "dropped"
+        ],
+        "description": "The counts of each wire of a list at the end of one second, one column for each figure, each in\nthe order of the list's `counted`. Every count is a total since the wire was first made, one\nlower than before starting again."
       },
       "ProjectActionChangedNotificationParams": {
         "type": "object",
