@@ -237,6 +237,19 @@ def test_a_thread_of_a_nodes_compiled_module_marks_under_the_node(
     ) == [[480.5]]
 
 
+def test_a_thread_of_a_compiled_module_is_allocated_nothing_as_it_first_marks(
+    record_a_project_of: "Callable[..., Any]",
+):
+    """Fail-without-fix: the thread locals of the engine's library, loaded as the helper runs, are
+    allocated on each thread as it first touches one, in a sound device's callback too."""
+    _, ask = record_a_project_of("MarksFromItsNativeCode")
+    values = ask(
+        "select distinct counter.value from counter join track on counter.track_id = track.id "
+        "where track.name = 'has the engine''s thread locals'"
+    )
+    assert values == [[0.0]]
+
+
 def test_a_node_marking_in_a_tight_loop_keeps_running_and_what_is_lost_is_counted(
     record_a_project_of: "Callable[..., Any]",
 ):

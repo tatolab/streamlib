@@ -54,7 +54,11 @@ pub(super) unsafe extern "C" fn block_end(
         .as_ref()
         .zip(NonZeroU64::new(block.value))
     {
-        board.finish_a_block_without_waiting(block, failed != 0);
+        board.finish_a_block_without_waiting(
+            block,
+            failed != 0,
+            this_helpers_project_is_recorded(),
+        );
     }
 }
 

@@ -1051,7 +1051,8 @@ typedef struct ModuleHostTable {
      */
     ModuleHostTableTimedBlockHandle (*block_begin)(void *node_host, ModuleHostTableUtf8 name);
     /**
-     * Minor 21: end the block, on the thread it began on; `failed` is non-zero for one that did.
+     * Minor 21: end the block, once and on the thread it began on; `failed` is non-zero for one
+     * that did. Ending it again may cost another block its end.
      */
     void (*block_end)(void *node_host, ModuleHostTableTimedBlockHandle block, uint32_t failed);
     /**

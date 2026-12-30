@@ -54,9 +54,45 @@ fn rust_gate(value: UnreadMessage, #[pin_default(true)] open: bool) -> Option<Un
     open.then_some(value)
 }
 
+/// Whether the C library gave this thread the thread locals of the library the running engine is
+/// in, which it allocates as a thread first touches one; always false off Linux.
+fn this_thread_has_the_engines_thread_locals() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        unsafe extern "C" fn look_at_a_library(
+            library: *mut libc::dl_phdr_info,
+            _size: libc::size_t,
+            has_them: *mut std::ffi::c_void,
+        ) -> std::ffi::c_int {
+            // SAFETY: the C library hands a live description, whose name ends with a zero byte or
+            // is null, and `has_them` is the caller's.
+            unsafe {
+                let name = (*library).dlpi_name;
+                let is_the_engine = !name.is_null()
+                    && std::ffi::CStr::from_ptr(name)
+                        .to_bytes()
+                        .windows(b"/_engine.".len())
+                        .any(|part| part == b"/_engine.");
+                if is_the_engine && !(*library).dlpi_tls_data.is_null() {
+                    *has_them.cast::<bool>() = true;
+                }
+            }
+            0
+        }
+        let mut has_them = false;
+        // SAFETY: the callback writes the `bool` it is handed, live for the call.
+        unsafe {
+            libc::dl_iterate_phdr(Some(look_at_a_library), (&raw mut has_them).cast());
+        }
+        has_them
+    }
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
 /// Mark, on a thread of its own as a sound device's callback has, a block inside another and a
 /// value every few milliseconds, until the node whose module host table `module_host_table` is
-/// stops.
+/// stops. Another value says whether marking had the thread allocated the engine's thread locals.
 #[pyfunction]
 fn mark_until_its_node_stops(module_host_table: &Bound<'_, PyAny>) -> PyResult<()> {
     let module_host = ModuleHost::from_python_module_host_table_capsule(module_host_table)?;
@@ -65,6 +101,10 @@ fn mark_until_its_node_stops(module_host_table: &Bound<'_, PyAny>) -> PyResult<(
             let _outer = module_host.timed_block("fill the device");
             let _inner = module_host.timed_block("convert");
             module_host.report_value("samples waiting", 480.5);
+            module_host.report_value(
+                "has the engine's thread locals",
+                f64::from(u8::from(this_thread_has_the_engines_thread_locals())),
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
     });

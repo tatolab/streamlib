@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::core::context::{ProjectClock, ProjectClockSpec};
+use crate::core::execution::continuous_schedule::{WhatTheTickCounts, run_on_a_tick};
 use crate::core::performance_recording::FinishedBlockOrValue;
 use crate::core::performance_recording::tests::{
     SliceOfAFile, a_project_clock_on_a_board_its_helpers_read, recordings_saved_in,
@@ -17,6 +18,7 @@ use crate::iceoryx2::{
     a_loss_count_board_and_its_helpers_writer_for_this_test_process,
 };
 
+const RECORDED: bool = true;
 const A_MILLISECOND: Duration = Duration::from_millis(1);
 
 struct KeepsNothing;
@@ -25,11 +27,17 @@ impl TakesTheBlocksAndValuesOfANode for KeepsNothing {
     fn take(&self, _name_number: u32, _name: &Arc<str>, _finished: FinishedBlockOrValue) {}
 }
 
-/// The slices of a recording of the node "speaker", which has a process of its own, during which
-/// `marked` marked on its board.
-fn a_recording_of(
+/// A recording of the node "speaker", which has a process of its own, during which `marked` marked
+/// on its board, and where it is kept.
+struct SavedRecordingOfTheSpeaker {
+    _state_directory: tempfile::TempDir,
+    path: std::path::PathBuf,
+    events_lost: u64,
+}
+
+fn a_saved_recording_of(
     marked: impl FnOnce(&HelperProcessLossCountBoardWriter, &ProjectClock),
-) -> Vec<SliceOfAFile> {
+) -> SavedRecordingOfTheSpeaker {
     let state_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let recordings = recordings_saved_in(state_directory.path());
@@ -41,9 +49,9 @@ fn a_recording_of(
         a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
     let board = Arc::new(board);
     recorder.take_the_work_of_the_node_off(row, &board);
-    writer
-        .take_marks_made_without_waiting(ProjectClock::starting_now(ProjectClockSpec::real()))
-        .unwrap();
+    writer.start_taking_the_marks_made_without_waiting(ProjectClock::starting_now(
+        ProjectClockSpec::real(),
+    ));
     let started = recordings
         .start_a_recording_of_the_project(the_show("show"), None, |_| None)
         .unwrap();
@@ -53,6 +61,18 @@ fn a_recording_of(
     let saved = recordings
         .stop_the_recording(&started.recording_id)
         .unwrap();
+    SavedRecordingOfTheSpeaker {
+        path: saved.path,
+        events_lost: saved.events_lost,
+        _state_directory: state_directory,
+    }
+}
+
+/// The slices of [`a_saved_recording_of`] what `marked` marked, none of them lost.
+fn a_recording_of(
+    marked: impl FnOnce(&HelperProcessLossCountBoardWriter, &ProjectClock),
+) -> Vec<SliceOfAFile> {
+    let saved = a_saved_recording_of(marked);
     assert_eq!(saved.events_lost, 0);
     slices_of_the_file_at(&saved.path)
 }
@@ -80,8 +100,8 @@ fn blocks_and_a_value_marked_on_a_thread_of_its_own_are_drawn_under_the_node_as_
                 writer.write_a_value_without_waiting(b"samples waiting", 480.5);
                 writer.write_a_value_without_waiting(b"samples waiting", f64::NAN);
                 std::thread::sleep(2 * A_MILLISECOND);
-                writer.finish_a_block_without_waiting(inner.unwrap(), true);
-                writer.finish_a_block_without_waiting(outer.unwrap(), false);
+                writer.finish_a_block_without_waiting(inner.unwrap(), true, RECORDED);
+                writer.finish_a_block_without_waiting(outer.unwrap(), false, RECORDED);
             });
         });
     });
@@ -126,7 +146,7 @@ fn a_block_marked_inside_one_begun_any_other_way_on_its_thread_is_drawn_inside_i
             );
             std::thread::sleep(A_MILLISECOND);
             let inner = writer.begin_a_block_without_waiting(b"in the module", true);
-            writer.finish_a_block_without_waiting(inner.unwrap(), false);
+            writer.finish_a_block_without_waiting(inner.unwrap(), false, RECORDED);
             writer.finish_a_block_of_its_node(outer, false, project_clock);
         }
     });
@@ -144,21 +164,94 @@ fn a_block_marked_inside_one_begun_any_other_way_on_its_thread_is_drawn_inside_i
 fn a_block_of_a_project_that_is_not_recorded_is_a_timing_of_the_node_alone() {
     let (board, writer, _helper_node) =
         a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
-    writer
-        .take_marks_made_without_waiting(ProjectClock::starting_now(ProjectClockSpec::real()))
-        .unwrap();
+    writer.start_taking_the_marks_made_without_waiting(ProjectClock::starting_now(
+        ProjectClockSpec::real(),
+    ));
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     while board.node_timings_entry().timings_written().is_empty() {
         assert!(std::time::Instant::now() < deadline, "no timing was noted");
         let block = writer.begin_a_block_without_waiting(b"fill the device", false);
         std::thread::sleep(A_MILLISECOND);
-        writer.finish_a_block_without_waiting(block.unwrap(), false);
+        writer.finish_a_block_without_waiting(block.unwrap(), false, RECORDED);
     }
 
     let (name, average_ms) = board.node_timings_entry().timings_written().remove(0);
     assert_eq!(name, "fill the device");
     assert!(average_ms >= 1.0, "{average_ms}");
     assert_eq!(board.blocks_and_values_written(), 0);
+}
+
+#[test]
+fn a_thread_marking_without_pause_keeps_no_other_from_beginning_and_finishing_a_block() {
+    let (_board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    writer.start_taking_the_marks_made_without_waiting(ProjectClock::starting_now(
+        ProjectClockSpec::real(),
+    ));
+    let finished = AtomicBool::new(false);
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while !finished.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
+                    writer.write_a_value_without_waiting(b"samples waiting", 480.0);
+                }
+            });
+        }
+        for _ in 0..50 {
+            let whose = WhoseBlockItIs::TheNodesOwnCode;
+            let block = writer.begin_a_block_of_its_node(
+                "beside it".into(),
+                whose,
+                None,
+                &project_clock,
+                RECORDED,
+            );
+            writer.finish_a_block_of_its_node(block, false, &project_clock);
+        }
+        finished.store(true, Ordering::Relaxed);
+    });
+    assert!(std::time::Instant::now() < deadline);
+}
+
+#[test]
+fn those_left_out_for_want_of_room_are_counted_lost_in_the_recording() {
+    let left_out = Cell::new(0);
+    let saved = a_saved_recording_of(|writer, _| {
+        for _ in 0..3 * MARKS_THERE_IS_ROOM_FOR {
+            let never_finished = writer.begin_a_block_without_waiting(b"step", RECORDED);
+            left_out.set(left_out.get() + u64::from(never_finished.is_none()));
+        }
+    });
+    assert!(left_out.get() >= 2 * MARKS_THERE_IS_ROOM_FOR as u64);
+    assert_eq!(saved.events_lost, left_out.get());
+}
+
+/// The tick is read where a thread local holds it, which another thread's first touch allocates.
+#[test]
+fn a_mark_has_the_tick_of_the_run_on_the_thread_that_runs_the_node_alone() {
+    let marks = MarksMadeWithoutWaiting::default();
+    let tick = TickOfARun {
+        index: 7,
+        pace_ns: 0,
+        dt_ns: 0,
+        ticks_skipped: 0,
+        counts: WhatTheTickCounts::TheProjectsBeat,
+    };
+    let tick_of_a_value_reported = || {
+        marks.report_a_value(b"samples waiting", 480.0);
+        match marks.waiting.pop() {
+            Some(Mark::Value { tick, .. }) => tick,
+            other => panic!("a value is waiting, not {other:?}"),
+        }
+    };
+    run_on_a_tick(tick, || {
+        assert_eq!(tick_of_a_value_reported(), None);
+        marks.note_this_thread_runs_the_node();
+        assert_eq!(tick_of_a_value_reported(), Some(tick));
+    });
+    assert_eq!(tick_of_a_value_reported(), None);
 }
 
 /// Held here is what the thread taking marks holds, which this same thread could not take again.
@@ -169,7 +262,7 @@ fn a_mark_is_made_while_others_are_being_taken() {
 
     let block = marks.begin_a_block(b"fill the device", true).unwrap();
     marks.report_a_value(b"samples waiting", 480.0);
-    marks.finish_a_block(block, false);
+    marks.finish_a_block(block, false, RECORDED);
 
     assert_eq!(marks.waiting.len(), 3);
 }
@@ -184,9 +277,9 @@ fn marks_past_the_room_there_is_are_left_out_and_every_block_begun_still_finishe
         let begun: Vec<_> = std::iter::from_fn(|| marks.begin_a_block(b"step", true)).collect();
         marks.report_a_value(b"left out", 1.0);
         for block in begun.iter().rev() {
-            marks.finish_a_block(*block, false);
+            marks.finish_a_block(*block, false, RECORDED);
         }
-        marks.finish_a_block(begun[0], false);
+        marks.finish_a_block(begun[0], false, RECORDED);
 
         assert_eq!(begun.len(), blocks_there_is_room_for);
         assert_eq!(marks.take_how_many_were_left_out(), 2);

@@ -80,6 +80,14 @@ impl BlocksAndValuesWriteHandles {
         })
     }
 
+    /// Count `left_out` blocks and values more that were left out for want of room.
+    pub(super) fn count_those_left_out(&self, left_out: u64) {
+        let left_out = u32::try_from(left_out).unwrap_or(u32::MAX);
+        self.finished.lock().update_the_page_being_filled(|page| {
+            page.left_out_so_far = page.left_out_so_far.saturating_add(left_out);
+        });
+    }
+
     fn write_the_block_under_way(&self, place: u32, block: HelperProcessBlockOrValueOfItsNode) {
         if let Some(entry) = self.blocks_under_way.get(place as usize) {
             entry.lock().update_with_copy(block);
@@ -159,12 +167,18 @@ impl HelperProcessLossCountBoardWriter {
         raised: bool,
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
     ) {
+        // Before the marks are taken, which is no part of the block.
+        let finished = block.now_as_it_finishes();
         self.take_the_marks_waiting(project_clock);
-        if let Some((name, elapsed_ms)) = self.blocks_and_values_of_its_node().finish_a_block(
-            block,
-            raised,
-            self.blocks_and_values_write_handles(),
-        ) {
+        if let Some((name, elapsed_ms)) = self
+            .blocks_and_values_of_its_node()
+            .finish_a_block_marked_at(
+                finished,
+                block,
+                raised,
+                self.blocks_and_values_write_handles(),
+            )
+        {
             self.note_the_time_of_a_block(&name, elapsed_ms);
         }
     }
@@ -190,6 +204,16 @@ impl HelperProcessLossCountBoard {
     /// How many blocks and values of its node the helper has written so far.
     pub(crate) fn blocks_and_values_written(&self) -> u64 {
         self.blocks_and_values_read_handles().finished.written()
+    }
+
+    /// How many blocks and values of its node the helper left out so far for want of room.
+    pub(crate) fn blocks_and_values_left_out(&self) -> u32 {
+        self.blocks_and_values_read_handles()
+            .finished
+            .pages()
+            .map(|page| page.left_out_so_far)
+            .max()
+            .unwrap_or_default()
     }
 
     /// Hand `take` every block and value of its node the helper wrote after the first `taken`, as

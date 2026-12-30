@@ -21,9 +21,10 @@ pub struct ModuleHostTimedBlock<'host> {
 }
 
 impl ModuleHost {
-    /// Time what this thread does until the answer is dropped, as the block `name`: a recording of
-    /// the node's project draws it under the node, inside the block around it on the same thread,
-    /// and the graph shows the name's average among the node's timings while there is room. One
+    /// Time what this thread does until the answer is dropped, as the block `name`.
+    ///
+    /// A recording of the node's project draws it under the node, inside the block around it on
+    /// the same thread, and the graph shows the name's average among the node's timings while there is room. One
     /// dropped as its thread panics is marked. Never refused: a name is cut to 64 bytes of UTF-8,
     /// and past 256 names a node's others go by `other names`.
     pub fn timed_block(&self, name: &str) -> ModuleHostTimedBlock<'_> {
@@ -42,8 +43,9 @@ impl ModuleHost {
         }
     }
 
-    /// Report that what `name` names is `value` now, such as how full a buffer is: a recording of
-    /// the node's project draws the values of each name as a stepped line. Never refused, its names
+    /// Report that what `name` names is `value` now, such as how full a buffer is.
+    ///
+    /// A recording of the node's project draws the values of each name as a stepped line. Never refused, its names
     /// as [`Self::timed_block`]'s are; a value that is not a number is left out.
     pub fn report_value(&self, name: &str, value: f64) {
         // SAFETY: the node host is retained by `self`; the view is live for the call.

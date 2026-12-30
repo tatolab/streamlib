@@ -3,7 +3,8 @@
 
 //! The blocks and values a node's native code marks from a thread that may not wait, such as a
 //! sound device's callback: marking notes the moment in room made beforehand, taking no lock and no
-//! memory, and another thread takes the marks from there to the node's others.
+//! memory, and another thread takes the marks from there to the node's others. So nothing on the way
+//! to a mark touches a thread local, which a thread's first touch may allocate.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -20,6 +21,7 @@ use super::blocks_and_values_of_a_node::{
     BlockUnderWay, BlocksAndValuesOfANode, MomentOfAThread, TakesTheBlocksAndValuesOfANode,
     WhoseBlockItIs,
 };
+use super::finished_engine_work::ThreadOfThisProcess;
 use super::finished_node_run::TickOfARecordedRun;
 use crate::core::execution::continuous_schedule::{TickOfARun, tick_of_the_run_in_progress};
 use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
@@ -84,6 +86,8 @@ pub(crate) struct MarksMadeWithoutWaiting {
     places_spoken_for: AtomicUsize,
     blocks_begun: AtomicU64,
     left_out: AtomicU64,
+    /// The number of the thread that ran the node last; zero until one did.
+    thread_that_runs_the_node: AtomicU64,
     /// The thread that takes the marks, once it does.
     taker: OnceLock<Thread>,
     taker_is_parked: AtomicBool,
@@ -99,6 +103,7 @@ impl Default for MarksMadeWithoutWaiting {
             places_spoken_for: AtomicUsize::new(0),
             blocks_begun: AtomicU64::new(0),
             left_out: AtomicU64::new(0),
+            thread_that_runs_the_node: AtomicU64::new(0),
             taker: OnceLock::new(),
             taker_is_parked: AtomicBool::new(false),
             under_way: Mutex::default(),
@@ -118,21 +123,28 @@ impl MarksMadeWithoutWaiting {
         }
         let block =
             NonZeroU64::MIN.saturating_add(self.blocks_begun.fetch_add(1, Ordering::Relaxed));
+        let at = MomentOfAThread::now(its_project_is_recorded);
         self.leave_for_the_taker(Mark::BlockBegan {
             block,
             name: NameOfAMark::of(name),
-            tick: tick_of_the_run_in_progress(),
-            at: MomentOfAThread::now(its_project_is_recorded),
+            tick: self.tick_of_the_run_on(at.thread()),
+            at,
             its_project_is_recorded,
         });
         Some(block)
     }
 
-    /// Finish `block`, begun once by [`Self::begin_a_block`], which `raised` or not.
-    pub(crate) fn finish_a_block(&self, block: NonZeroU64, raised: bool) {
+    /// Finish `block`, which [`Self::begin_a_block`] began and which `raised` or not. A block is
+    /// finished once: finishing it again may cost another block its end.
+    pub(crate) fn finish_a_block(
+        &self,
+        block: NonZeroU64,
+        raised: bool,
+        its_project_is_recorded: bool,
+    ) {
         self.leave_for_the_taker(Mark::BlockFinished {
             block,
-            at: MomentOfAThread::now(true),
+            at: MomentOfAThread::now(its_project_is_recorded),
             raised,
         });
     }
@@ -140,13 +152,29 @@ impl MarksMadeWithoutWaiting {
     /// Report that what `name` names is `value` now.
     pub(crate) fn report_a_value(&self, name: &[u8], value: f64) {
         if self.speak_for_places(1) {
+            let at = MomentOfAThread::now_without_processor_time();
             self.leave_for_the_taker(Mark::Value {
                 name: NameOfAMark::of(name),
                 value,
-                at: MomentOfAThread::now(false),
-                tick: tick_of_the_run_in_progress(),
+                at,
+                tick: self.tick_of_the_run_on(at.thread()),
             });
         }
+    }
+
+    /// Note that this thread runs the node, so what it marks is of the run it has under way.
+    pub(crate) fn note_this_thread_runs_the_node(&self) {
+        let this_one = ThreadOfThisProcess::this_one().number();
+        self.thread_that_runs_the_node
+            .store(this_one, Ordering::Relaxed);
+    }
+
+    /// The tick of the run under way on `this_thread`, asked only of one that runs the node: a run
+    /// sets the thread local that holds it, so asking touches it for the first time on no thread.
+    fn tick_of_the_run_on(&self, this_thread: ThreadOfThisProcess) -> Option<TickOfARun> {
+        (self.thread_that_runs_the_node.load(Ordering::Relaxed) == this_thread.number())
+            .then(tick_of_the_run_in_progress)
+            .flatten()
     }
 
     fn speak_for_places(&self, places: usize) -> bool {
@@ -154,7 +182,8 @@ impl MarksMadeWithoutWaiting {
         let there_is_room = spoken_for_before + places <= MARKS_THERE_IS_ROOM_FOR;
         if !there_is_room {
             self.give_back_places(places);
-            self.left_out.fetch_add(1, Ordering::Relaxed);
+            self.left_out.fetch_add(1, Ordering::SeqCst);
+            self.wake_the_taker_if_it_is_parked();
         }
         there_is_room
     }
@@ -164,8 +193,12 @@ impl MarksMadeWithoutWaiting {
     }
 
     fn leave_for_the_taker(&self, mark: Mark) {
-        // Full only for a block finished twice, which spoke for no place.
+        // Full only once a block was finished twice, which spoke for one place.
         let _ = self.waiting.push(mark);
+        self.wake_the_taker_if_it_is_parked();
+    }
+
+    fn wake_the_taker_if_it_is_parked(&self) {
         if self.taker_is_parked.swap(false, Ordering::SeqCst) {
             self.wake_the_thread_that_takes_them();
         }
@@ -177,7 +210,7 @@ impl MarksMadeWithoutWaiting {
         }
     }
 
-    /// Take the marks made so far to `blocks_and_values`, telling `goes_to` of those of a recorded
+    /// Take the marks waiting now, and not those made meanwhile, to `blocks_and_values`, telling `goes_to` of those of a recorded
     /// project and `note_a_timing` of each block that is a timing of the node's. Answers whether
     /// there were any.
     pub(crate) fn take_those_waiting(
@@ -192,7 +225,10 @@ impl MarksMadeWithoutWaiting {
             tick.map(|tick| TickOfARecordedRun::of_a_run_on(tick, project_clock))
         };
         let mut taken_any = false;
-        while let Some(mark) = self.waiting.pop() {
+        for _ in 0..self.waiting.len() {
+            let Some(mark) = self.waiting.pop() else {
+                break;
+            };
             taken_any = true;
             match mark {
                 Mark::BlockBegan {
@@ -241,7 +277,7 @@ impl MarksMadeWithoutWaiting {
 
     /// How many blocks and values were left out for want of room since this was last asked.
     pub(crate) fn take_how_many_were_left_out(&self) -> u64 {
-        self.left_out.swap(0, Ordering::Relaxed)
+        self.left_out.swap(0, Ordering::SeqCst)
     }
 
     /// Make this thread the one marks wake, for [`Self::park_until_a_mark_is_made`].
@@ -249,10 +285,11 @@ impl MarksMadeWithoutWaiting {
         let _ = self.taker.set(std::thread::current());
     }
 
-    /// Park this thread, the one marks wake, until there is one to take or it is unparked.
+    /// Park this thread, the one marks wake, until there is one to take, one was left out or it is
+    /// unparked.
     pub(crate) fn park_until_a_mark_is_made(&self) {
         self.taker_is_parked.store(true, Ordering::SeqCst);
-        if self.waiting.is_empty() {
+        if self.waiting.is_empty() && self.left_out.load(Ordering::SeqCst) == 0 {
             std::thread::park();
         }
         self.taker_is_parked.store(false, Ordering::SeqCst);

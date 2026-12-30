@@ -45,7 +45,7 @@ fn a_page_of_blocks_and_values_is_its_counts_then_those_under_its_pinned_name() 
         [
             offset_of!(Page, written_before_this_page),
             offset_of!(Page, written_on_this_page),
-            offset_of!(Page, reserved),
+            offset_of!(Page, left_out_so_far),
             offset_of!(Page, blocks_and_values),
         ],
         [0, 8, 12, 16]

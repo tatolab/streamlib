@@ -49,8 +49,8 @@ pub struct HelperProcessLossCountBoardWriter {
     /// the helper adopted a clock that may step.
     step_progress_notifier: OnceLock<ProjectStepProgressNotifier>,
     blocks_and_values_of_its_node: BlocksAndValuesOfANode,
-    /// Unset until the node has native code that may mark.
-    pub(super) marks_made_without_waiting: OnceLock<Arc<MarksMadeWithoutWaiting>>,
+    /// Unset until the node has native code that may mark; `None` where nothing takes the marks.
+    pub(super) marks_made_without_waiting: OnceLock<Option<Arc<MarksMadeWithoutWaiting>>>,
 }
 
 /// One inbound-link slot, and what was last written on it.
@@ -351,6 +351,9 @@ impl HelperProcessLossCountBoardWriter {
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
         run: impl FnOnce() -> R,
     ) -> R {
+        if let Some(marks) = self.marks_made_without_waiting() {
+            marks.note_this_thread_runs_the_node();
+        }
         let (outcome, measured, messages) = measure_a_node_run(project_clock, run);
         messages.write_as_a_helper(measured.began_at_ns(), |message| {
             self.write_a_message_of_its_node(message);

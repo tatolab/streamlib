@@ -352,7 +352,7 @@ impl PerformanceRecorderOfOneProject {
         &self,
         finished_events: &FinishedEventsAwaitingTheirFile,
     ) {
-        let overwritten =
+        let lost =
             self.work_read_off_helper_boards
                 .take_all_that_waits(|row, written| {
                     finished_events.hold(match written {
@@ -374,7 +374,7 @@ impl PerformanceRecorderOfOneProject {
                         }
                     });
                 });
-        finished_events.count_lost(overwritten);
+        finished_events.count_lost(lost);
     }
 
     /// Keep no helper's board for a recording any longer.

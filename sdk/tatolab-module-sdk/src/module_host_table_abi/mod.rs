@@ -976,7 +976,8 @@ pub struct ModuleHostTable {
         node_host: *mut c_void,
         name: ModuleHostTableUtf8,
     ) -> ModuleHostTableTimedBlockHandle,
-    /// Minor 21: end the block, on the thread it began on; `failed` is non-zero for one that did.
+    /// Minor 21: end the block, once and on the thread it began on; `failed` is non-zero for one
+    /// that did. Ending it again may cost another block its end.
     pub block_end: unsafe extern "C" fn(
         node_host: *mut c_void,
         block: ModuleHostTableTimedBlockHandle,

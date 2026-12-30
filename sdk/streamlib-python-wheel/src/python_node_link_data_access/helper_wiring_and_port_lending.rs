@@ -220,9 +220,7 @@ impl PythonNodeLinkDataAccess {
             .extend(lent_output_port_names.iter().cloned());
         let loss_count_board_writer = self.shared_loss_count_board_writer_of_this_helper();
         if let Some(board) = &loss_count_board_writer {
-            board
-                .take_marks_made_without_waiting(HelperProcessProjectClock)
-                .map_err(|refusal| PyRuntimeError::new_err(refusal.to_string()))?;
+            board.start_taking_the_marks_made_without_waiting(HelperProcessProjectClock);
         }
         Ok(HelperProcessDataPlaneLentToNativeCode {
             loss_count_board_writer,

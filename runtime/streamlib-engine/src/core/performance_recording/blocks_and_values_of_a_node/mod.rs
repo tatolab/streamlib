@@ -59,7 +59,7 @@ fn name_as_recorded(name: Cow<'_, str>) -> Cow<'_, str> {
 
 /// A moment one thread was at.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct MomentOfAThread {
+pub(crate) struct MomentOfAThread {
     /// On the machine's monotonic clock.
     at_ns: u64,
     thread: ThreadOfThisProcess,
@@ -77,6 +77,15 @@ impl MomentOfAThread {
                 .then(processor_time_of_this_thread_ns)
                 .flatten(),
         }
+    }
+
+    /// Now on this thread, without the processor time it spent.
+    pub(super) fn now_without_processor_time() -> Self {
+        Self::now(false)
+    }
+
+    pub(super) fn thread(&self) -> ThreadOfThisProcess {
+        self.thread
     }
 }
 
@@ -248,6 +257,17 @@ pub struct BlockUnderWay<'name> {
     began_at_ns: u64,
     /// `None` for one that began while the project was not recorded.
     recorded: Option<RecordedBlockUnderWay>,
+}
+
+impl BlockUnderWay<'_> {
+    /// Now on this thread, with what is measured as this block finishes.
+    pub(crate) fn now_as_it_finishes(&self) -> MomentOfAThread {
+        MomentOfAThread::now(
+            self.recorded
+                .as_ref()
+                .is_some_and(|recorded| recorded.processor_time_before_ns.is_some()),
+        )
+    }
 }
 
 #[derive(Debug)]
@@ -519,16 +539,11 @@ impl BlocksAndValuesOfANode {
         raised: bool,
         goes_to: &impl TakesTheBlocksAndValuesOfANode,
     ) -> Option<(Cow<'name, str>, f64)> {
-        let measures_processor_time = block
-            .recorded
-            .as_ref()
-            .is_some_and(|recorded| recorded.processor_time_before_ns.is_some());
-        let at = MomentOfAThread::now(measures_processor_time);
-        self.finish_a_block_marked_at(at, block, raised, goes_to)
+        self.finish_a_block_marked_at(block.now_as_it_finishes(), block, raised, goes_to)
     }
 
     /// [`Self::finish_a_block`] of a block that finished `at` a moment on a thread.
-    pub(super) fn finish_a_block_marked_at<'name>(
+    pub(crate) fn finish_a_block_marked_at<'name>(
         &self,
         at: MomentOfAThread,
         block: BlockUnderWay<'name>,
@@ -599,7 +614,13 @@ impl BlocksAndValuesOfANode {
         goes_to: &impl TakesTheBlocksAndValuesOfANode,
     ) {
         let tick = tick_of_this_threads_run(project_clock);
-        self.report_a_value_marked_at(MomentOfAThread::now(false), name, value, tick, goes_to);
+        self.report_a_value_marked_at(
+            MomentOfAThread::now_without_processor_time(),
+            name,
+            value,
+            tick,
+            goes_to,
+        );
     }
 
     /// [`Self::report_a_value`] of a value reported `at` a moment on a thread, of a run on `tick`.

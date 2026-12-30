@@ -57,9 +57,9 @@ fn a_thread_marking_blocks_and_values_neither_allocates_nor_frees_from_its_first
             .open_helper_process_loss_count_board_writer(&service_name, &[], &[])
             .unwrap(),
     );
-    writer
-        .take_marks_made_without_waiting(ProjectClock::starting_now(ProjectClockSpec::real()))
-        .unwrap();
+    writer.start_taking_the_marks_made_without_waiting(ProjectClock::starting_now(
+        ProjectClockSpec::real(),
+    ));
 
     let allocations = std::thread::scope(|scope| {
         scope
@@ -69,7 +69,7 @@ fn a_thread_marking_blocks_and_values_neither_allocates_nor_frees_from_its_first
                     let block = writer.begin_a_block_without_waiting(b"fill the device", true);
                     writer.write_a_value_without_waiting(b"samples waiting", 480.0);
                     if let Some(block) = block {
-                        writer.finish_a_block_without_waiting(block, false);
+                        writer.finish_a_block_without_waiting(block, false, true);
                     }
                 }
                 COUNTING.set(false);
