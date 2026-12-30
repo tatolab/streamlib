@@ -471,6 +471,27 @@ fn a_file_that_stops_early_reads_to_there_only_when_its_runtime_was_gone() {
     );
 }
 
+/// Fail-without-fix: a run that began and never ended leaves the messages it had in the file, of a
+/// block that is not there.
+#[test]
+fn a_file_cut_in_a_run_holds_no_message_of_it() {
+    let sender = a_run_with_messages(1, (0, 10), &[1], &[]);
+    let whole = a_file_of(
+        &[sender.clone(), a_run_with_messages(0, (20, 30), &[], &[1])],
+        None,
+    );
+    let sender_alone = a_file_of(&[sender], None).len();
+    for stops_at in sender_alone..=whole.len() {
+        let recording = read_back(&whole[..stops_at], WhereAFileMayStop::Anywhere).unwrap();
+        let readers = recording.messages.at_the_other_end(
+            &[recording.place_of(1, 0, 0)],
+            messages_between_blocks::EndOfAMessageABlockIsAt::Sent,
+        );
+        let expected = usize::from(stops_at == whole.len());
+        assert_eq!(readers.len(), expected, "cut at byte {stops_at}");
+    }
+}
+
 /// No byte that is wrong, wherever it is, ends the runtime.
 #[test]
 fn a_file_with_any_one_byte_wrong_is_read_or_refused() {

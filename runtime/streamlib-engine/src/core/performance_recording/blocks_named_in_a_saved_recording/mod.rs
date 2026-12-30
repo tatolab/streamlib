@@ -38,11 +38,13 @@ struct Found<'a> {
     block: &'a BlockInMemory,
     row: u32,
     depth: u32,
+    /// Its place among those of its row and depth, which several of one moment are told apart by.
+    index: usize,
 }
 
 impl Found<'_> {
-    fn in_order(&self) -> (u64, u32, u32) {
-        (self.block.began_after_ns, self.row, self.depth)
+    fn in_order(&self) -> (u64, u32, u32, usize) {
+        (self.block.began_after_ns, self.row, self.depth, self.index)
     }
 }
 
@@ -68,7 +70,12 @@ fn block_named(
             (0..)
                 .zip(&on_row.blocks_by_depth)
                 .flat_map(move |(depth, blocks)| {
-                    blocks.iter().map(move |block| Found { block, row, depth })
+                    (0..).zip(blocks).map(move |(index, block)| Found {
+                        block,
+                        row,
+                        depth,
+                        index,
+                    })
                 })
         })
         .filter(|found| holds_them[found.block.name as usize])
@@ -98,8 +105,13 @@ fn block_named(
             if before == found.len() { 0 } else { before }
         }
     };
-    let (_, Found { block, row, depth }, _) =
-        found.select_nth_unstable_by_key(index, Found::in_order);
+    let (
+        _,
+        Found {
+            block, row, depth, ..
+        },
+        _,
+    ) = found.select_nth_unstable_by_key(index, Found::in_order);
     Ok(FindRecordedBlockToolResult {
         block_count,
         block: Some(BlockFoundInARecording {

@@ -236,3 +236,48 @@ fn a_run_leads_to_those_whose_messages_it_read_and_to_those_that_read_its_own() 
     );
     assert_eq!(inner.read_messages_of, []);
 }
+
+/// Fail-without-fix: a point is made for each link a message is sent on, so all but the first link's
+/// reader is lost.
+#[test]
+fn a_message_sent_outside_a_run_on_several_links_leads_to_each_reader() {
+    let recording = a_recording_of(
+        &[
+            sent_outside_a_run(1, 10),
+            sent_outside_a_run(2, 10),
+            sent_outside_a_run(3, 11),
+            a_run_with_messages(1, (20, 30), &[], &[1]),
+            a_run_with_messages(2, (21, 31), &[], &[2]),
+            a_run_with_messages(3, (22, 32), &[], &[3]),
+        ],
+        200,
+    );
+    let sent = the_run_beginning_at(10, row_named(&recording, "messages"));
+    let sent = block_in(&recording, sent).unwrap();
+    assert_eq!(
+        ends(&recording, &sent.sent_messages_to),
+        [
+            ("stage/node 1".to_owned(), 20, 1),
+            ("stage/node 2".to_owned(), 21, 1),
+        ]
+    );
+}
+
+/// Fail-without-fix: one message stated many times by both its ends makes as many arrows as both
+/// multiplied, more than memory holds.
+#[test]
+fn a_message_stated_again_and_again_is_one_arrow() {
+    let recording = a_recording_of(
+        &[
+            a_run_with_messages(1, (10, 20), &[7; 200], &[]),
+            a_run_with_messages(0, (30, 40), &[], &[7; 200]),
+        ],
+        200,
+    );
+    let reader = the_run_beginning_at(30, row_named(&recording, "stage/node 0"));
+    let reader = block_in(&recording, reader).unwrap();
+    assert_eq!(
+        ends(&recording, &reader.read_messages_of),
+        [("stage/node 1".to_owned(), 10, 1)]
+    );
+}

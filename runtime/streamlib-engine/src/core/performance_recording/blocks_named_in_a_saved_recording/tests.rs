@@ -1,6 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::HashSet;
+
 use streamlib_project_repository::ProjectTransactionAuthorKind;
 
 use super::*;
@@ -60,6 +62,26 @@ fn blocks_are_found_by_some_of_their_name_and_stepped_through_by_when_they_began
         "none is left, so the first of all"
     );
     assert_eq!(found("camera", FromTheMoment(0)), (0, None));
+}
+
+/// Fail-without-fix: two of one moment are answered in no order, so stepping meets one twice and the
+/// other never.
+#[test]
+fn several_of_one_moment_are_each_met_once() {
+    let steps: Vec<_> = (0..40)
+        .map(|step| {
+            let name = format!("draw {step}");
+            a_block_or_value(&name, None, 10, lasting(0, HowABlockEnded::Finished))
+        })
+        .collect();
+    let recording = a_recording_of(&steps, 400);
+    let met: HashSet<_> = (1..=40)
+        .map(|number| {
+            let answer = block_named(&recording, "draw", WhichBlockFound::OfTheNumber(number));
+            answer.unwrap().block.unwrap().name
+        })
+        .collect();
+    assert_eq!(met.len(), 40);
 }
 
 #[test]

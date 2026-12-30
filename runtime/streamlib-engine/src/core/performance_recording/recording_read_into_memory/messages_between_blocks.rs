@@ -79,15 +79,16 @@ impl MessagesBetweenBlocks {
                     .is_some()
             });
             ends.sort_unstable_by_key(|end| (end.message, end.block));
+            ends.dedup_by_key(|end| (end.message, end.block));
             ends.shrink_to_fit();
         }
     }
 
-    /// The block at the other end of each message `block` is at the end `at` of, one for each
+    /// The block at the other end of each message `blocks` are at the end `at` of, one for each
     /// message, by row and place.
     pub(in crate::core::performance_recording) fn at_the_other_end(
         &self,
-        block: BlockByItsPlace,
+        blocks: &[BlockByItsPlace],
         at: EndOfAMessageABlockIsAt,
     ) -> Vec<BlockByItsPlace> {
         let others = self.0.at(match at {
@@ -98,7 +99,7 @@ impl MessagesBetweenBlocks {
             .0
             .at(at)
             .iter()
-            .filter(|end| end.block == block)
+            .filter(|end| blocks.contains(&end.block))
             .flat_map(|end| {
                 let first = others.partition_point(|other| other.message < end.message);
                 others[first..]

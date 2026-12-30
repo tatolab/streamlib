@@ -178,8 +178,8 @@ pub struct ReadRecordedBlockToolResult {
     /// running, so none is here. Empty for a point.
     pub running_at_the_same_time: Vec<RanAtTheSameTime>,
     /// What sent the messages it read, by when each began: runs of nodes, or points at which a node
-    /// sent one outside its runs. A message sent before the recording began has none. Only a run,
-    /// or a point on a row of messages, has any.
+    /// sent one outside its runs. A message sent before the recording began has none, nor has one
+    /// past the 256 recorded of a run each way. Only a run, or a point on a row of messages, has any.
     pub read_messages_of: Vec<BlockAtTheOtherEndOfMessages>,
     /// What read the messages it sent, so.
     pub sent_messages_to: Vec<BlockAtTheOtherEndOfMessages>,

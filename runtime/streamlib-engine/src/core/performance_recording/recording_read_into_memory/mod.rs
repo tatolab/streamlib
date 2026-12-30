@@ -37,7 +37,8 @@ pub(super) mod messages_between_blocks;
 /// The byte before the length of each packet in a recording's file.
 const BYTE_BEFORE_EACH_PACKET: u8 = tag_of_a_length_delimited_field(trace_field::PACKET) as u8;
 
-/// The largest file read. What is held of it takes no more, 48 bytes for each block.
+/// The largest file read. What is held of it takes about as much: 48 bytes for each block
+/// and 16 for each end of a message, which take about 60 and 10 of it.
 const MOST_BYTES_READ: u64 = 1_000_000_000;
 
 /// The facts a block keeps, of all its packet states.

@@ -7,7 +7,7 @@ use std::cmp::Reverse;
 use std::ops::RangeInclusive;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    BlockAtTheOtherEndOfMessages, KindOfARecordedRow, RanAtTheSameTime,
+    BlockAtTheOtherEndOfMessages, KindOfARecordedRow, MARK_OF_A_POINT, RanAtTheSameTime,
     WhatARecordedTickCountsOnTheWire,
 };
 
@@ -119,7 +119,16 @@ fn block_in(
              `read_recording_stretch` for a stretch of them"
         )));
     }
-    let its_place = recording.place_of(row, depth as usize, index);
+    // A message sent outside a run on several links at once is a point for each.
+    let its_places: Vec<_> = (index..)
+        .zip(&of_its_depth[index..])
+        .take_while(|(at, other)| {
+            *at == index
+                || other.marks & MARK_OF_A_POINT != 0
+                    && (other.began_after_ns, other.name) == (block.began_after_ns, block.name)
+        })
+        .map(|(at, _)| recording.place_of(row, depth as usize, at))
+        .collect();
     Ok(BlockOfARecording {
         name: recording.names[block.name as usize].clone(),
         began_after_ns: block.began_after_ns,
@@ -143,28 +152,28 @@ fn block_in(
         of_its_name: bytes_of_the_blocks_of_a_name(&of_its_name),
         running_at_the_same_time: what_ran_during(block, row, recording),
         read_messages_of: at_the_other_end_of_its_messages(
-            its_place,
+            &its_places,
             EndOfAMessageABlockIsAt::Read,
             recording,
         ),
         sent_messages_to: at_the_other_end_of_its_messages(
-            its_place,
+            &its_places,
             EndOfAMessageABlockIsAt::Sent,
             recording,
         ),
     })
 }
 
-/// The blocks at the other end of the messages the one at `place` is at the end `at` of, by when
-/// they began.
+/// The blocks at the other end of the messages those at `places` are at the end `at` of, by when they
+/// began.
 fn at_the_other_end_of_its_messages(
-    place: BlockByItsPlace,
+    places: &[BlockByItsPlace],
     at: EndOfAMessageABlockIsAt,
     recording: &RecordingInMemory,
 ) -> Vec<BlockAtTheOtherEndOfMessages> {
     let mut others: Vec<_> = recording
         .messages
-        .at_the_other_end(place, at)
+        .at_the_other_end(places, at)
         .chunk_by(|one, next| one == next)
         .filter_map(|of_one_block| {
             let (block, depth) = recording.block_at(of_one_block[0])?;
