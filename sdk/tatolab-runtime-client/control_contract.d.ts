@@ -762,6 +762,10 @@ export interface SavedRecordingOnTheWire {
    */
   bytes: number | bigint;
   /**
+   * What it holds so far, as of its latest write, ten a second; absent once it ended.
+   */
+  so_far?: RecordingUnderWaySoFar | null;
+  /**
    * How it ended; absent while it is under way.
    */
   ended?: EndOfASavedRecording | null;
@@ -797,6 +801,34 @@ export interface GraphicsDeviceOfARecording {
 }
 
 /**
+ * What a recording under way holds so far.
+ */
+export interface RecordingUnderWaySoFar {
+  /**
+   * How long it has recorded for.
+   */
+  recorded_for_ms: number | bigint;
+  /**
+   * How many events it holds and lost.
+   */
+  events: EventsOfASavedRecording;
+}
+
+/**
+ * The events of a recording, a node's run being one.
+ */
+export interface EventsOfASavedRecording {
+  /**
+   * How many it holds.
+   */
+  recorded: number | bigint;
+  /**
+   * How many it lost, handed over faster than it wrote them.
+   */
+  lost: number | bigint;
+}
+
+/**
  * How a recording ended.
  */
 export interface EndOfASavedRecording {
@@ -813,20 +845,6 @@ export interface EndOfASavedRecording {
    * Why it ended.
    */
   because: WhyARecordingEndedOnTheWire;
-}
-
-/**
- * The events of a recording, a node's run being one.
- */
-export interface EventsOfASavedRecording {
-  /**
-   * How many it holds.
-   */
-  recorded: number | bigint;
-  /**
-   * How many it lost, handed over faster than it wrote them.
-   */
-  lost: number | bigint;
 }
 
 /**
@@ -8007,8 +8025,9 @@ export interface ControlContractComponents {
   SavedRecordingOnTheWire: SavedRecordingOnTheWire;
   ProjectBeat: ProjectBeat;
   GraphicsDeviceOfARecording: GraphicsDeviceOfARecording;
-  EndOfASavedRecording: EndOfASavedRecording;
+  RecordingUnderWaySoFar: RecordingUnderWaySoFar;
   EventsOfASavedRecording: EventsOfASavedRecording;
+  EndOfASavedRecording: EndOfASavedRecording;
   RecordingLimits: RecordingLimits;
   ChangeRecordingRequest: ChangeRecordingRequest;
   ChangeRecordingToolResult: ChangeRecordingToolResult;
@@ -8500,7 +8519,7 @@ export interface ControlOperations {
   /**
    * List every performance recording and the limits they are held to.
    *
-   * List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `ended` is absent while it is under way, and then says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.
+   * List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `so_far`, only while it is under way, says `recorded_for_ms` and `events` `recorded` and `lost` as of its latest write, ten a second. `ended`, once it ended, says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.
    *
    * Since contract version 7, experimental.
    */
@@ -9537,7 +9556,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 25;
+export declare const CONTROL_CONTRACT_REVISION: 26;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

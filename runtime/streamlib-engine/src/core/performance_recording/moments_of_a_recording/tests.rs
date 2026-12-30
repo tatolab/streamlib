@@ -4,7 +4,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::super::tests::{SliceOfAFile, recordings_saved_in, slices_of_the_file_at, the_show};
+use super::super::tests::{
+    SliceOfAFile, an_agent, recordings_saved_in, slices_of_the_file_at, the_show,
+};
 use super::super::this_thread_runs_the_node_of;
 use super::*;
 use crate::core::logging::one_project_log_file_written_on_a_test_thread::OneProjectLogFileWrittenOnThisTestThread;
@@ -12,14 +14,6 @@ use crate::core::logging::{
     LogRecord, StreamlibLoggingConfig, carrying_this_threads_project_log_route_entry,
     push_polyglot_record,
 };
-
-fn an_agent() -> ProjectTransactionAuthor {
-    ProjectTransactionAuthor {
-        kind: ProjectTransactionAuthorKind::Agent,
-        name: "claude".to_owned(),
-        request: None,
-    }
-}
 
 /// The slices of a recording during which `happens` ran, handed the project's recorder.
 fn slices_of_a_recording_while(

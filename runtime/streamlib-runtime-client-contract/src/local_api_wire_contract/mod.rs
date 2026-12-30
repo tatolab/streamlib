@@ -114,8 +114,8 @@ pub use performance_recording_wire_types::{
     EventsOfASavedRecording, ExportRecordingToolResult, GraphicsDeviceOfARecording,
     ListRecordedRunsToolResult, ListRecordingsToolResult, MOST_ROWS_A_RECORDING_ANSWERS,
     QueryRecordingToolResult, RecordedRun, RecordedRunsOfANode, RecordingLimits,
-    SavedRecordingOnTheWire, StartRecordingToolResult, StopRecordingToolResult,
-    TotalRecordedRunsByNodeToolResult, WhatARecordedTickCountsOnTheWire,
+    RecordingUnderWaySoFar, SavedRecordingOnTheWire, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedRunsByNodeToolResult, WhatARecordedTickCountsOnTheWire,
     WhyARecordingEndedOnTheWire,
 };
 pub use project_beat::{

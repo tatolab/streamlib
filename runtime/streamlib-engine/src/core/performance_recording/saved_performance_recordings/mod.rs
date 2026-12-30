@@ -4,7 +4,7 @@
 //! The recordings directory: each recording's file, the facts of it kept beside it, and the
 //! limits every recording is held to.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
     EndOfASavedRecording, ExportRecordingToolResult, GraphicsDeviceOfARecording,
-    ListRecordingsToolResult, ProjectBeat, RecordingLimits, SavedRecordingOnTheWire,
-    WhyARecordingEndedOnTheWire,
+    ListRecordingsToolResult, ProjectBeat, RecordingLimits, RecordingUnderWaySoFar,
+    SavedRecordingOnTheWire, WhyARecordingEndedOnTheWire,
 };
 use streamlib_runtime_client_contract::once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
@@ -113,8 +113,8 @@ pub struct SavedPerformanceRecordings {
     /// The program that answers questions of a recording.
     trace_processor: TraceProcessorFound,
     limits: Mutex<LimitsHeldTo>,
-    /// The ids of the recordings under way.
-    under_way: Mutex<BTreeSet<String>>,
+    /// What each recording under way holds so far, by its id.
+    under_way: Mutex<BTreeMap<String, RecordingUnderWaySoFar>>,
     /// Held across each change of the directory, from its first read to its last write, and
     /// across a reading of all of it.
     one_change_at_a_time: Mutex<()>,
@@ -135,6 +135,17 @@ impl SavedPerformanceRecordings {
             under_way: Mutex::default(),
             one_change_at_a_time: Mutex::default(),
             changes: tokio::sync::broadcast::Sender::new(CHANGE_ANNOUNCEMENTS_HELD),
+        }
+    }
+
+    /// List the recording `recording_id` as holding `so_far` from now on, while it is under way.
+    pub(super) fn note_what_it_holds_so_far(
+        &self,
+        recording_id: &str,
+        so_far: RecordingUnderWaySoFar,
+    ) {
+        if let Some(noted) = self.under_way.lock().get_mut(recording_id) {
+            *noted = so_far;
         }
     }
 
@@ -330,7 +341,9 @@ impl SavedPerformanceRecordings {
             ))
         };
         let file = create_an_owner_only_file(&path).map_err(could_not_be_made)?;
-        self.under_way.lock().insert(recording_id.to_owned());
+        self.under_way
+            .lock()
+            .insert(recording_id.to_owned(), RecordingUnderWaySoFar::default());
         let began = file
             .metadata()
             .and_then(|made| made.modified())
@@ -480,9 +493,9 @@ impl SavedPerformanceRecordings {
         let file = path
             .metadata()
             .map_err(|failure| the_recording_does_not_read(recording_id, &failure))?;
-        let is_under_way = self.under_way.lock().contains(recording_id);
+        let so_far = self.under_way.lock().get(recording_id).copied();
         let ended = facts.ended.or_else(|| {
-            (!is_under_way).then(|| EndOfASavedRecording {
+            so_far.is_none().then(|| EndOfASavedRecording {
                 recorded_for_ms: file.modified().map_or(0, |last_written_at| {
                     unix_ms(last_written_at).saturating_sub(facts.began_at_unix_ms)
                 }),
@@ -510,6 +523,7 @@ impl SavedPerformanceRecordings {
             began_at_unix_ms: facts.began_at_unix_ms,
             path,
             bytes: file.len(),
+            so_far: so_far.filter(|_| ended.is_none()),
             ended,
         })
     }
@@ -542,7 +556,7 @@ impl SavedPerformanceRecordings {
     }
 
     fn refuse_one_under_way(&self, recording_id: &str) -> Result<()> {
-        if self.under_way.lock().contains(recording_id) {
+        if self.under_way.lock().contains_key(recording_id) {
             return Err(Error::Configuration(format!(
                 "the recording `{recording_id}` is under way; stop it first"
             )));

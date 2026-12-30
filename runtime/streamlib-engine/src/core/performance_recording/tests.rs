@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use streamlib_project_repository::{ProjectTransactionAuthor, ProjectTransactionAuthorKind};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     GraphicsDeviceOfARecording, ProjectBeat, WhyARecordingEndedOnTheWire,
 };
@@ -245,6 +246,14 @@ pub(crate) fn recordings_saved_in(
         )
         .unwrap();
     recordings
+}
+
+pub(crate) fn an_agent() -> ProjectTransactionAuthor {
+    ProjectTransactionAuthor {
+        kind: ProjectTransactionAuthorKind::Agent,
+        name: "claude".to_owned(),
+        request: None,
+    }
 }
 
 /// The comp "The Show" of the project "Tour", open under `project_id`.

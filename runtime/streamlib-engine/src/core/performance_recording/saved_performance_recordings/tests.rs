@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     EventsOfASavedRecording, RecordingLimits, SavedRecordingOnTheWire, WhyARecordingEndedOnTheWire,
@@ -11,7 +11,7 @@ use super::ChangeOfTheSavedRecordings;
 use crate::core::Error;
 use crate::core::performance_recording::PerformanceRecordingsOfThisRuntime;
 use crate::core::performance_recording::tests::{
-    recordings_saved_in, slices_of_the_file_at, the_show,
+    an_agent, recordings_saved_in, slices_of_the_file_at, the_show,
 };
 
 /// A recording of [`the_show`] made and stopped at once.
@@ -45,6 +45,7 @@ fn a_recording_is_listed_from_its_start_to_after_the_runtime_that_made_it() {
         panic!("one recording is listed");
     };
     assert_eq!(under_way.ended, None);
+    assert!(under_way.so_far.is_some());
     assert!(under_way.began_at_unix_ms > 0);
     let saved = recordings.saved().unwrap();
     for refusal in [
@@ -76,6 +77,7 @@ fn a_recording_is_listed_from_its_start_to_after_the_runtime_that_made_it() {
     };
     assert_eq!(listed.name, "The Show");
     assert_eq!(listed.project_name, "Tour");
+    assert_eq!(listed.so_far, None);
     assert_eq!(listed.path, stopped.path);
     assert_eq!(listed.bytes, stopped.path.metadata().unwrap().len());
     let ended = listed.ended.as_ref().unwrap();
@@ -88,6 +90,43 @@ fn a_recording_is_listed_from_its_start_to_after_the_runtime_that_made_it() {
         })
     );
     assert_eq!(ended.because, WhyARecordingEndedOnTheWire::Stopped);
+}
+
+#[test]
+fn a_recording_under_way_is_listed_with_what_it_holds_so_far() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .unwrap();
+    recordings
+        .add_a_marker_to(&started.recording_id, "Turned the bloom up", &an_agent())
+        .unwrap();
+
+    let marker_was_written_by = Instant::now() + Duration::from_secs(10);
+    let so_far = loop {
+        let so_far = the_recordings_listed(&recordings)[0].so_far.unwrap();
+        if so_far.events.recorded > 0 {
+            break so_far;
+        }
+        assert!(
+            Instant::now() < marker_was_written_by,
+            "the marker is not listed"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(
+        so_far.events,
+        EventsOfASavedRecording {
+            recorded: 1,
+            lost: 0
+        }
+    );
+    let stopped = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+    assert!(so_far.recorded_for_ms <= stopped.recorded_for_ms);
 }
 
 #[test]

@@ -11,7 +11,7 @@ use parking_lot::{Condvar, Mutex};
 
 use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    EndOfASavedRecording, EventsOfASavedRecording, StopRecordingToolResult,
+    EndOfASavedRecording, EventsOfASavedRecording, RecordingUnderWaySoFar, StopRecordingToolResult,
     WhyARecordingEndedOnTheWire,
 };
 
@@ -89,6 +89,7 @@ impl PerformanceRecordingWrittenToItsFile {
             outcome: Err("the recording's thread ended before its file was whole".to_owned()),
         };
         let its_thread = RecordingThread {
+            recording_id: recording_id.clone(),
             file,
             recorder,
             saved: Arc::clone(&saved),
@@ -228,6 +229,7 @@ impl Drop for AnsweredAsTheRecordingsThreadEnds {
 }
 
 struct RecordingThread {
+    recording_id: String,
     file: std::fs::File,
     recorder: Arc<PerformanceRecorderOfOneProject>,
     saved: Arc<SavedPerformanceRecordings>,
@@ -278,6 +280,16 @@ impl RecordingThread {
                 self.file.sync_all()?;
                 return Ok(end);
             }
+            self.saved.note_what_it_holds_so_far(
+                &self.recording_id,
+                RecordingUnderWaySoFar {
+                    recorded_for_ms: recorded_for.as_millis() as u64,
+                    events: EventsOfASavedRecording {
+                        recorded: events_recorded,
+                        lost: self.finished_events.lost(),
+                    },
+                },
+            );
         }
     }
 
