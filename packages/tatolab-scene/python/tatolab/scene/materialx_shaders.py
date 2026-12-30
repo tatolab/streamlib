@@ -619,6 +619,8 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     lit_surface_normal = surface_normal;
     area_light_shadows_read = 0u;
     traced_faces = NO_FACE_TRACED;
+    // Read where no shadow was traced too, times no light at all.
+    traced_shares[0] = traced_shares[1] = float3(1.0, 1.0, 1.0);
     landing_on = float3(0.0, 0.0, 0.0);
     find_the_live_lights();
     last_mirrored = float3(0.0, 0.0, 0.0);

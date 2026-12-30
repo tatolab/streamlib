@@ -129,10 +129,14 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
     float3 v = normalize(eye - p);
     float3 diffuse = float3(0.4, 0.5, 0.6);
     float3 mirrored = float3(0.13, 0.12, 0.11);
+    // What a GPU's register may hold before anything is written there.
+    traced_shares[0] = traced_shares[1] = asfloat(uint3(0x7fc00000u, 0x7fc00000u, 0x7fc00000u));
     area_lights_reach(p, surface_normal);
-    traced_faces = THE_FACES_TRACED;
-    traced_shares[0] = float3(0.9, 0.8, 0.7);
-    traced_shares[1] = float3(0.3, 0.2, 0.1);
+    if (THE_FACES_TRACED != NO_FACE_TRACED) {
+        traced_faces = THE_FACES_TRACED;
+        traced_shares[0] = float3(0.9, 0.8, 0.7);
+        traced_shares[1] = float3(0.3, 0.2, 0.1);
+    }
     // Closures mirror one after another: one as rough as the last, after one rougher and one seen
     // from the mirrored way.
     float3 others = area_lights_reaching(n, v, 0.7) + area_lights_reaching(n, reflect(-v, n), 0.4);
