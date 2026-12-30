@@ -37,7 +37,7 @@ pub struct MessagesOfOneLinkAtItsReader {
     pub a_message_passed_over_is_lost: u64,
 }
 
-/// One reader of an output port, and the first message sent to it.
+/// One reader an output port has or had, and the first message sent to it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
 #[type_name("ReaderOfAnOutputPort")]
 #[repr(C)]
@@ -46,9 +46,12 @@ pub struct ReaderOfAnOutputPort {
     pub subscriber: u64,
     /// The number of the first message sent while it was connected.
     pub first_number_sent_to_it: u64,
+    /// Nonzero while it is connected.
+    pub is_connected: u64,
 }
 
-/// The readers of one output port's channel, written as the ones connected change.
+/// The readers of one output port's channel, and those that left it last while there is room,
+/// written as the ones connected change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ZeroCopySend)]
 #[type_name("ReadersOfAnOutputPortBoardEntry")]
 #[repr(C)]

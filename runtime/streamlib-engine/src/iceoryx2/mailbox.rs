@@ -76,7 +76,7 @@ impl PortMailboxQueuedFrame {
     /// ahead of it, and count it read.
     fn taken_by_a_reader(self) -> PortMailboxDeliveredBag {
         if let Some(counter) = &self.dropped_bag_counter {
-            counter.count_one_taken_off_the_mailbox(false);
+            counter.count_one_read();
         }
         self.taken_off_the_mailbox()
     }
@@ -84,7 +84,7 @@ impl PortMailboxQueuedFrame {
     /// Count this frame as passed over by a read that took a newer one.
     fn passed_over_for_a_newer_one(self) {
         if let Some(counter) = &self.dropped_bag_counter {
-            counter.count_one_taken_off_the_mailbox(true);
+            counter.count_one_passed_over();
         }
         self.taken_off_the_mailbox();
     }

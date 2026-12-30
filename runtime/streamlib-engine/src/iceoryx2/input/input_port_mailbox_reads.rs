@@ -241,9 +241,7 @@ impl InputMailboxesInner {
                                 channel_user_header = member_header;
                                 InputPortMessagePayload::OwnedBytes(member_payload)
                             } else {
-                                bound
-                                    .dropped_bag_counter
-                                    .count_one_that_gave_its_reader_nothing();
+                                bound.dropped_bag_counter.count_one_passed_over();
                                 tracing::trace!(
                                     port = %bound.local_port,
                                     link = %bound.inbound_link_name,

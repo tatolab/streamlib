@@ -482,14 +482,15 @@ fn the_messages_of_a_link_are_ten_u64s_at_their_documented_offsets_under_their_p
 }
 
 #[test]
-fn the_readers_of_an_output_port_are_three_u64s_then_a_pair_for_each_under_their_pinned_names() {
+fn the_readers_of_an_output_port_are_three_u64s_then_three_for_each_under_their_pinned_names() {
     use std::mem::offset_of;
-    assert_eq!(std::mem::size_of::<ReaderOfAnOutputPort>(), 16);
+    assert_eq!(std::mem::size_of::<ReaderOfAnOutputPort>(), 24);
     assert_eq!(offset_of!(ReaderOfAnOutputPort, subscriber), 0);
     assert_eq!(offset_of!(ReaderOfAnOutputPort, first_number_sent_to_it), 8);
+    assert_eq!(offset_of!(ReaderOfAnOutputPort, is_connected), 16);
     assert_eq!(
         std::mem::size_of::<ReadersOfAnOutputPortBoardEntry>(),
-        24 + 16 * READERS_ONE_OUTPUT_PORT_HAS_AT_MOST
+        24 + 24 * READERS_ONE_OUTPUT_PORT_HAS_AT_MOST
     );
     assert_eq!(
         [

@@ -148,12 +148,31 @@ def SlowNewestSink(
         time.sleep(0.05)
 
     return each_frame
+
+
+@node(execution="reactive")
+def NeverReadingSink(
+    *,
+    bags: InputPin[Annotated[EncodedVideo, StreamDelivery("ordered")]],
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Is woken by its input and never reads it."""
+
+    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        time.sleep(0.05)
+
+    return each_frame
 '''
 
 LOSS_COUNTING_STREAM_SOURCE = f'''\
 from tatolab.sdk import CompBuilder, graph_generator
 
-from {LOSS_COUNTING_NODES_MODULE} import FastBagSource, NewestSink, SlowNewestSink, SlowOrderedSink
+from {LOSS_COUNTING_NODES_MODULE} import (
+    FastBagSource,
+    NeverReadingSink,
+    NewestSink,
+    SlowNewestSink,
+    SlowOrderedSink,
+)
 
 
 @graph_generator
@@ -162,8 +181,10 @@ def main(comp_builder: CompBuilder) -> None:
     slow_sink = comp_builder.add(SlowOrderedSink, name="slow-sink")
     oversized_sink = comp_builder.add(NewestSink, name="oversized-sink")
     slow_newest_sink = comp_builder.add(SlowNewestSink, name="slow-newest-sink")
+    never_reading_sink = comp_builder.add(NeverReadingSink, name="never-reading-sink")
     comp_builder.connect(source.output("bags"), slow_sink.input("bags"))
     comp_builder.connect(source.output("bags"), slow_newest_sink.input("bags"))
+    comp_builder.connect(source.output("bags"), never_reading_sink.input("bags"))
     comp_builder.connect(source.output("oversized_bags"), oversized_sink.input("bags"))
 '''
 
@@ -318,6 +339,12 @@ def test_a_link_says_how_many_messages_were_read_passed_over_dropped_and_wait(
     assert newest["sent"] < written + 1, (newest, written)
     assert sent_after > written * 0.5, (
         f"the link counts what the source sent on it: {sent_after} of {written}"
+    )
+
+    unread = messages_into("never-reading-sink")
+    assert unread["read"] == unread["passed_over"] == unread["dropped"] == 0, unread
+    assert unread["waiting"] > written * 0.5, (
+        f"what the source sent a reader that never reads waits: {unread} of {written}"
     )
 
 

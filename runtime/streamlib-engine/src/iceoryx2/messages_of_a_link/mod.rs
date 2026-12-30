@@ -5,7 +5,7 @@
 //! what it read, passed over and dropped, its source numbers what it sent and notes the first
 //! message each reader was connected for. Read together, they say how many still wait.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::OnceLock;
 
 use iceoryx2::identifiers::{UniquePublisherId, UniqueSubscriberId};
@@ -129,6 +129,8 @@ pub struct MessagesOfALinkAtItsReaders {
     /// What the reader it has now counted, and how many of `dropped` it dropped.
     pub at_its_reader_now: MessagesOfOneLinkAtItsReader,
     pub dropped_by_its_reader_now: u64,
+    /// What each reader before it had counted when it ended.
+    pub at_its_earlier_readers: Vec<MessagesOfOneLinkAtItsReader>,
 }
 
 impl MessagesOfALinkAtItsReaders {
@@ -142,6 +144,7 @@ impl MessagesOfALinkAtItsReaders {
                 .then_some(counted.first_drop_noticed_at_monotonic_ns),
             at_its_reader_now: counted,
             dropped_by_its_reader_now: dropped,
+            at_its_earlier_readers: Vec::new(),
         }
     }
 
@@ -150,10 +153,22 @@ impl MessagesOfALinkAtItsReaders {
         self.read += earlier.read;
         self.passed_over += earlier.passed_over;
         self.dropped += earlier.dropped;
-        self.first_drop_noticed_at_monotonic_ns = earlier
-            .first_drop_noticed_at_monotonic_ns
-            .or(self.first_drop_noticed_at_monotonic_ns);
+        self.first_drop_noticed_at_monotonic_ns = earliest(
+            self.first_drop_noticed_at_monotonic_ns,
+            earlier.first_drop_noticed_at_monotonic_ns,
+        );
+        self.at_its_earlier_readers.extend(
+            earlier
+                .at_its_earlier_readers
+                .iter()
+                .chain([&earlier.at_its_reader_now])
+                .filter(|earlier_reader| earlier_reader.publisher != 0),
+        );
     }
+}
+
+fn earliest(one: Option<u64>, other: Option<u64>) -> Option<u64> {
+    one.into_iter().chain(other).min()
 }
 
 // =============================================================================
@@ -174,9 +189,12 @@ pub struct NumberingOfAnOutputPort {
     pub publisher: u64,
     /// The number its next message is given.
     pub next_number: u64,
-    /// The first number that publisher sent each reader, by a hash of its subscriber's id.
+    /// The first number that publisher sent each reader, by a hash of its subscriber's id, those
+    /// that left last kept while there is room.
     pub first_number_sent_to_each_reader: BTreeMap<u64, u64>,
-    /// The same of the port's publishers before it, summed.
+    /// Which of those readers are connected.
+    pub connected_readers: BTreeSet<u64>,
+    /// The first numbers sent by the port's publishers before it, summed for each reader.
     pub first_numbers_sent_by_earlier_publishers: BTreeMap<u64, u64>,
 }
 
@@ -196,16 +214,53 @@ impl NumberingOfAnOutputPort {
     }
 }
 
+#[derive(Default)]
+struct NumberingNotedSoFar {
+    numbering: NumberingOfAnOutputPort,
+    /// The readers that left, the longest gone first.
+    readers_that_left: VecDeque<u64>,
+}
+
+impl NumberingNotedSoFar {
+    fn note_a_send_to(&mut self, publisher: u64, number: u64, connected_readers: BTreeSet<u64>) {
+        if self.numbering.publisher != publisher {
+            let earlier = std::mem::take(&mut self.numbering);
+            self.readers_that_left.clear();
+            self.numbering.publisher = publisher;
+            self.numbering.add_earlier_publishers(&earlier);
+        }
+        let numbering = &mut self.numbering;
+        self.readers_that_left
+            .extend(numbering.connected_readers.difference(&connected_readers));
+        self.readers_that_left
+            .retain(|reader| !connected_readers.contains(reader));
+        for reader in &connected_readers {
+            numbering
+                .first_number_sent_to_each_reader
+                .entry(*reader)
+                .or_insert(number);
+        }
+        numbering.connected_readers = connected_readers;
+        while numbering.first_number_sent_to_each_reader.len() > READERS_ONE_OUTPUT_PORT_HAS_AT_MOST
+            && let Some(longest_gone) = self.readers_that_left.pop_front()
+        {
+            numbering
+                .first_number_sent_to_each_reader
+                .remove(&longest_gone);
+        }
+    }
+}
+
 /// An output port's numbering, noted as it sends.
 #[derive(Default)]
 pub(super) struct NumberingOfAnOutputPortNotedAsItSends {
-    noted: Mutex<NumberingOfAnOutputPort>,
+    noted: Mutex<NumberingNotedSoFar>,
     mirrors: OnceLock<(NextNumberMirror, ReadersOfAnOutputPortMirror)>,
 }
 
 impl NumberingOfAnOutputPortNotedAsItSends {
     pub(super) fn as_noted_so_far(&self) -> NumberingOfAnOutputPort {
-        self.noted.lock().clone()
+        self.noted.lock().numbering.clone()
     }
 
     /// Note that `publisher` sent the message numbered `number` while `readers` were connected.
@@ -217,30 +272,18 @@ impl NumberingOfAnOutputPortNotedAsItSends {
     ) {
         let publisher = hash_of_a_port_id(publisher.value());
         let mut noted = self.noted.lock();
-        if noted.publisher != publisher {
-            let earlier = std::mem::take(&mut *noted);
-            noted.publisher = publisher;
-            noted.add_earlier_publishers(&earlier);
-        }
-        let first_numbers = &mut noted.first_number_sent_to_each_reader;
-        let first_numbers_now: BTreeMap<u64, u64> = readers
+        let connected_readers = readers
             .iter()
             .map(|reader| hash_of_a_port_id(reader.value()))
-            .map(|reader| {
-                (
-                    reader,
-                    first_numbers.get(&reader).copied().unwrap_or(number),
-                )
-            })
             .collect();
-        *first_numbers = first_numbers_now;
+        noted.note_a_send_to(publisher, number, connected_readers);
         if let Some((_, readers_mirror)) = self.mirrors.get() {
-            Self::write_the_readers(&noted, readers_mirror);
+            Self::write_the_readers(&noted.numbering, readers_mirror);
         }
     }
 
     pub(super) fn note_the_next_number(&self, next_number: u64) {
-        self.noted.lock().next_number = next_number;
+        self.noted.lock().numbering.next_number = next_number;
         if let Some((next_number_mirror, _)) = self.mirrors.get() {
             next_number_mirror(next_number);
         }
@@ -262,8 +305,8 @@ impl NumberingOfAnOutputPortNotedAsItSends {
         }
         if let Some((next_number_mirror, readers_mirror)) = self.mirrors.get() {
             let noted = self.noted.lock();
-            next_number_mirror(noted.next_number);
-            Self::write_the_readers(&noted, readers_mirror);
+            next_number_mirror(noted.numbering.next_number);
+            Self::write_the_readers(&noted.numbering, readers_mirror);
         }
         true
     }
@@ -280,6 +323,7 @@ impl NumberingOfAnOutputPortNotedAsItSends {
                 |(&subscriber, &first_number_sent_to_it)| ReaderOfAnOutputPort {
                     subscriber,
                     first_number_sent_to_it,
+                    is_connected: u64::from(noted.connected_readers.contains(&subscriber)),
                 },
             )
             .collect();
@@ -291,46 +335,60 @@ impl NumberingOfAnOutputPortNotedAsItSends {
 // Both ends together
 // =============================================================================
 
-/// What became of the messages sent on one link, from what its reader counted and how its source
+impl NumberingOfAnOutputPort {
+    /// How many messages sent to `reader` it has not received and may yet; none once it left.
+    fn sent_and_not_received_by(&self, reader: &MessagesOfOneLinkAtItsReader) -> u64 {
+        if !self.connected_readers.contains(&reader.subscriber) {
+            return 0;
+        }
+        let first_not_received = if reader.publisher == self.publisher {
+            reader.last_number_received.saturating_add(1)
+        } else {
+            self.first_number_sent_to_each_reader
+                .get(&reader.subscriber)
+                .copied()
+                .unwrap_or(self.next_number)
+        };
+        self.next_number.saturating_sub(first_not_received)
+    }
+
+    /// How many messages sent to `reader` were overwritten before the first it received.
+    fn overwritten_before_the_first_received_by(
+        &self,
+        reader: &MessagesOfOneLinkAtItsReader,
+    ) -> u64 {
+        let first_numbers_sent_to_it: Vec<u64> = [
+            &self.first_number_sent_to_each_reader,
+            &self.first_numbers_sent_by_earlier_publishers,
+        ]
+        .into_iter()
+        .filter_map(|first_numbers| first_numbers.get(&reader.subscriber).copied())
+        .collect();
+        if reader.publisher == 0 || first_numbers_sent_to_it.is_empty() {
+            return 0;
+        }
+        reader
+            .first_numbers_received
+            .saturating_sub(first_numbers_sent_to_it.into_iter().sum())
+    }
+}
+
+/// What became of the messages sent on one link, from what its readers counted and how its source
 /// numbered them; `now_monotonic_ns` is when both were read.
 ///
-/// What was sent before the reader first received anything, and no longer waits for it, was
-/// overwritten unseen: passed over, or dropped where its input reads each in turn.
+/// What was overwritten before a reader first received anything is passed over, or dropped where
+/// its input reads each in turn.
 pub(crate) fn messages_of_a_link(
     at_its_readers: &MessagesOfALinkAtItsReaders,
     numbered_by_its_source: Option<&NumberingOfAnOutputPort>,
     now_monotonic_ns: u64,
 ) -> GraphLinkMessagesOnTheWire {
     let at_its_reader = &at_its_readers.at_its_reader_now;
-    let received_from_a_publisher = at_its_reader.publisher != 0;
-    let (still_in_the_ring, overwritten_unseen) = numbered_by_its_source.map_or((0, 0), |source| {
-        let first_number_sent_to_it = source
-            .first_number_sent_to_each_reader
-            .get(&at_its_reader.subscriber);
-        let from_this_publisher =
-            received_from_a_publisher && at_its_reader.publisher == source.publisher;
-        let still_in_the_ring = if from_this_publisher {
-            source
-                .next_number
-                .saturating_sub(at_its_reader.last_number_received.saturating_add(1))
-        } else {
-            first_number_sent_to_it.map_or(0, |first| source.next_number.saturating_sub(*first))
-        };
-        let first_number_sent_before = source
-            .first_numbers_sent_by_earlier_publishers
-            .get(&at_its_reader.subscriber);
-        let overwritten_unseen = match (first_number_sent_to_it, first_number_sent_before) {
-            (None, None) => 0,
-            _ if !received_from_a_publisher => 0,
-            (now, before) => at_its_reader.first_numbers_received.saturating_sub(
-                now.copied().unwrap_or_default() + before.copied().unwrap_or_default(),
-            ),
-        };
-        (still_in_the_ring, overwritten_unseen)
-    });
     let still_with_its_reader = at_its_reader.arrived.saturating_sub(
         at_its_reader.read + at_its_reader.passed_over + at_its_readers.dropped_by_its_reader_now,
     );
+    let still_in_the_ring =
+        numbered_by_its_source.map_or(0, |source| source.sent_and_not_received_by(at_its_reader));
     let mut messages = GraphLinkMessagesOnTheWire {
         sent: 0,
         read: at_its_readers.read,
@@ -340,14 +398,23 @@ pub(crate) fn messages_of_a_link(
         first_drop_noticed_ms_ago: None,
     };
     let mut first_drop_noticed_at = at_its_readers.first_drop_noticed_at_monotonic_ns;
-    if at_its_reader.a_message_passed_over_is_lost == 0 {
-        messages.passed_over += overwritten_unseen;
-    } else if overwritten_unseen > 0 {
-        messages.dropped += overwritten_unseen;
-        first_drop_noticed_at = first_drop_noticed_at
-            .into_iter()
-            .chain([at_its_reader.first_received_at_monotonic_ns])
-            .min();
+    for reader in at_its_readers
+        .at_its_earlier_readers
+        .iter()
+        .chain([at_its_reader])
+    {
+        let overwritten = numbered_by_its_source.map_or(0, |source| {
+            source.overwritten_before_the_first_received_by(reader)
+        });
+        if reader.a_message_passed_over_is_lost == 0 {
+            messages.passed_over += overwritten;
+        } else if overwritten > 0 {
+            messages.dropped += overwritten;
+            first_drop_noticed_at = earliest(
+                first_drop_noticed_at,
+                Some(reader.first_received_at_monotonic_ns),
+            );
+        }
     }
     messages.first_drop_noticed_ms_ago = first_drop_noticed_at
         .map(|noticed_at| now_monotonic_ns.saturating_sub(noticed_at) / 1_000_000);

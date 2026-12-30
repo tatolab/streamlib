@@ -234,9 +234,15 @@ impl InboundLinkDroppedBagCounter {
         );
     }
 
-    /// Count a message received that gave its reader nothing it could read.
-    pub(super) fn count_one_that_gave_its_reader_nothing(&self) {
+    /// Count one message as passed over, for a newer one or for giving its reader nothing it
+    /// could read.
+    pub(super) fn count_one_passed_over(&self) {
         self.0.messages.count_one_passed_over();
+    }
+
+    /// Count one message as read.
+    pub(super) fn count_one_read(&self) {
+        self.0.messages.count_one_read();
     }
 
     /// Record `lost_message_count` messages the link's writer declared lost
@@ -322,15 +328,6 @@ impl InboundLinkDroppedBagCounter {
             .lost_ahead_of_the_latest_bag_taken_off_the_mailbox
             .fetch_max(lost_ahead_of_it, Ordering::Relaxed);
         self.0.bags_off_the_mailbox_for_its_reader.add(1);
-    }
-
-    /// Count a bag taken off the mailbox as read, or as passed over for a newer one.
-    pub(super) fn count_one_taken_off_the_mailbox(&self, passed_over_for_a_newer_one: bool) {
-        if passed_over_for_a_newer_one {
-            self.0.messages.count_one_passed_over();
-        } else {
-            self.0.messages.count_one_read();
-        }
     }
 
     /// The messages lost ahead of the latest bag taken off the mailbox that no

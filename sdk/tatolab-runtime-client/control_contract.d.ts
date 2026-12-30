@@ -2991,7 +2991,8 @@ export interface GraphLinkMessagesOnTheWire {
    */
   read: number | bigint;
   /**
-   * The messages an input that reads the newest passed over for a newer one.
+   * The messages an input that reads the newest passed over for a newer one, and those that
+   * brought a bundle a member while it still lacked another.
    */
   passed_over: number | bigint;
   /**
@@ -3000,7 +3001,8 @@ export interface GraphLinkMessagesOnTheWire {
    */
   dropped: number | bigint;
   /**
-   * The messages its reader has not come to yet.
+   * The messages its reader has not come to yet; one already overwritten is among them until
+   * the next read, which counts it as dropped or passed over.
    */
   waiting: number | bigint;
   /**

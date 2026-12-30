@@ -397,6 +397,12 @@ impl HelperPlacedNodeLossCounts {
                         .iter()
                         .map(|reader| (reader.subscriber, reader.first_number_sent_to_it))
                         .collect(),
+                    connected_readers: readers
+                        .readers_given()
+                        .iter()
+                        .filter(|reader| reader.is_connected != 0)
+                        .map(|reader| reader.subscriber)
+                        .collect(),
                     first_numbers_sent_by_earlier_publishers: BTreeMap::new(),
                 },
             );

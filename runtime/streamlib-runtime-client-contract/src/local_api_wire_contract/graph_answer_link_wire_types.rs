@@ -112,12 +112,14 @@ pub struct GraphLinkMessagesOnTheWire {
     pub sent: u64,
     /// The messages its reader read.
     pub read: u64,
-    /// The messages an input that reads the newest passed over for a newer one.
+    /// The messages an input that reads the newest passed over for a newer one, and those that
+    /// brought a bundle a member while it still lacked another.
     pub passed_over: u64,
     /// The messages lost on their way to an input that reads each in turn, or read too late for
     /// what they named.
     pub dropped: u64,
-    /// The messages its reader has not come to yet.
+    /// The messages its reader has not come to yet; one already overwritten is among them until
+    /// the next read, which counts it as dropped or passed over.
     pub waiting: u64,
     /// How long ago the first drop was noticed, which is when its reader next read; absent when
     /// none was dropped.

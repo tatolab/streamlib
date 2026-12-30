@@ -18,6 +18,7 @@ fn numbered_up_to(
             READER,
             first_number_sent_to_the_reader,
         )]),
+        connected_readers: BTreeSet::from([READER]),
         ..NumberingOfAnOutputPort::default()
     }
 }
@@ -112,6 +113,7 @@ fn a_source_that_was_replaced_numbers_from_zero_and_nothing_sent_before_it_is_co
         publisher: SOURCE + 1,
         next_number: 4,
         first_number_sent_to_each_reader: BTreeMap::from([(READER, 0)]),
+        connected_readers: BTreeSet::from([READER]),
         ..NumberingOfAnOutputPort::default()
     };
     replaced.add_earlier_publishers(&numbered_up_to(110, 100));
@@ -176,4 +178,67 @@ fn a_link_whose_source_is_out_of_sight_counts_what_its_reader_holds() {
         counts(&messages_of_a_link(&at_its_readers, None, 0)),
         [4, 1, 0, 0, 3]
     );
+}
+
+/// Mental-revert: forget each reader's first message as it leaves, and the 1,184 messages a node
+/// dropped while it loaded its model come back out of the count when it crashes.
+#[test]
+fn what_a_reader_never_received_stays_dropped_once_it_is_restarted() {
+    const RESTARTED: u64 = READER + 1;
+    let of_the_first = MessagesOfALinkAtItsReaders::of_its_only_reader(
+        MessagesOfOneLinkAtItsReader {
+            publisher: SOURCE,
+            last_number_received: 1284,
+            first_numbers_received: 1284,
+            arrived: 1,
+            read: 1,
+            first_received_at_monotonic_ns: 5 * MS,
+            a_message_passed_over_is_lost: 1,
+            ..a_reader_that_received_nothing()
+        },
+        0,
+    );
+    let mut noted = NumberingNotedSoFar::default();
+    noted.note_a_send_to(SOURCE, 100, BTreeSet::from([READER]));
+    noted.numbering.next_number = 1285;
+    let before_it_ends = messages_of_a_link(&of_the_first, Some(&noted.numbering), 25 * MS);
+    assert_eq!(counts(&before_it_ends), [1185, 1, 0, 1184, 0]);
+
+    noted.note_a_send_to(SOURCE, 1285, BTreeSet::new());
+    noted.numbering.next_number = 1400;
+    let while_it_is_gone = messages_of_a_link(&of_the_first, Some(&noted.numbering), 25 * MS);
+    assert_eq!(
+        while_it_is_gone, before_it_ends,
+        "nothing more is sent to a reader that left"
+    );
+
+    noted.note_a_send_to(SOURCE, 1400, BTreeSet::from([RESTARTED]));
+    noted.numbering.next_number = 1403;
+    let mut of_both = MessagesOfALinkAtItsReaders::of_its_only_reader(
+        MessagesOfOneLinkAtItsReader {
+            subscriber: RESTARTED,
+            ..MessagesOfOneLinkAtItsReader::default()
+        },
+        0,
+    );
+    let mut left_by_the_ones_before = MessagesOfALinkAtItsReaders::default();
+    left_by_the_ones_before.add_earlier_readers(&of_the_first);
+    of_both.add_earlier_readers(&left_by_the_ones_before);
+    let once_restarted = messages_of_a_link(&of_both, Some(&noted.numbering), 25 * MS);
+    assert_eq!(counts(&once_restarted), [1188, 1, 0, 1184, 3]);
+    assert_eq!(once_restarted.first_drop_noticed_ms_ago, Some(20));
+}
+
+#[test]
+fn the_readers_that_left_longest_ago_are_forgotten_first_and_the_connected_ones_never() {
+    const MOST: u64 = READERS_ONE_OUTPUT_PORT_HAS_AT_MOST as u64;
+    let mut noted = NumberingNotedSoFar::default();
+    for viewer in 0..MOST + 5 {
+        noted.note_a_send_to(SOURCE, viewer, BTreeSet::from([1000 + viewer, READER]));
+    }
+    let kept = &noted.numbering.first_number_sent_to_each_reader;
+    assert_eq!(kept.len(), READERS_ONE_OUTPUT_PORT_HAS_AT_MOST);
+    assert_eq!(kept.get(&READER), Some(&0));
+    assert!(!kept.contains_key(&1000));
+    assert_eq!(kept.get(&(1000 + MOST + 4)), Some(&(MOST + 4)));
 }

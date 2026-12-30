@@ -16676,7 +16676,7 @@
             "type": "integer",
             "format": "uint64",
             "minimum": 0,
-            "description": "The messages an input that reads the newest passed over for a newer one."
+            "description": "The messages an input that reads the newest passed over for a newer one, and those that\nbrought a bundle a member while it still lacked another."
           },
           "dropped": {
             "type": "integer",
@@ -16688,7 +16688,7 @@
             "type": "integer",
             "format": "uint64",
             "minimum": 0,
-            "description": "The messages its reader has not come to yet."
+            "description": "The messages its reader has not come to yet; one already overwritten is among them until\nthe next read, which counts it as dropped or passed over."
           },
           "first_drop_noticed_ms_ago": {
             "type": [
