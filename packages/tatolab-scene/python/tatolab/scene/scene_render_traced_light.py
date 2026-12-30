@@ -42,7 +42,7 @@ class TracedLight:
         if not self.shadows.served:
             return set()
         casting = self.shadows.has_lights_to_trace(textures) and casting
-        bouncing = bouncing and self.bounce.served and self._scene.casters_of(textures).are_every_caster
+        bouncing = bouncing and self.bounce.served and self._scene.casters_of(textures).are_every_mesh
         if not casting and not bouncing:
             self._scene.let_go()
             return set()

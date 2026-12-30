@@ -6,8 +6,9 @@ traces rays from a dispatch, a surface is lit by all the surfaces around it, als
 picture or hidden in it (`scene_render_traced_bounce_shaders`). What the rays find takes the place of
 the scan's own first pass, and the averages after it stay as they are.
 
-A scene holding what rays cannot be traced through as it is drawn (`scene_render_traced_scene`) keeps
-the scan, as does a GPU that traces no rays.
+A scene holding a mesh rays cannot be traced through as it is drawn (`scene_render_traced_scene`)
+keeps the scan, as does a GPU that traces no rays. The rays go through camera cards, which are cut out
+by a video's mask: they send the surfaces around them no light, and hide none from them.
 
 What a ray meets is known by its triangle. Its normal, in its mesh's own space, and where on its
 material's image it lies are written into a texture when the vertices change, two triangles a texel,
@@ -186,9 +187,9 @@ class TracedBounce:
 
     def follow(self, gpu: Any, textures: Any, scene: TracedScene) -> None:
         """Have this frame's rays know what they meet in `scene`, which holds what `textures`
-        draws, and find the bounced light where that is all that casts a shadow. Raises
+        draws, and find the bounced light where that is every mesh that casts a shadow. Raises
         `RuntimeError` when the GPU has no room for it."""
-        if scene.structure is None or not scene.holds_every_caster:
+        if scene.structure is None or not scene.holds_every_mesh:
             return
         if not self._triangles.holds(textures.vertices_generation):
             self._triangles.fill(gpu, textures.vertices_generation, triangles_told(textures.vertices))

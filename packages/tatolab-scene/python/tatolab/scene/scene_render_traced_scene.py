@@ -42,8 +42,10 @@ class Casters:
         solid, cut_out = _opaque(textures, records, numpy.rint(meshes[:, 7, 0]).astype(numpy.int64))
         bent = (meshes[:, 9, 2] > 0.5) | (meshes[:, 10, 1] > 0.5) | (meshes[:, 12, 0] > 0.5)
         cast = surfaces & solid & ~cut_out & ~bent
-        #: Whether no other thing in the drawing casts a shadow.
-        self.are_every_caster = not bool((surfaces & solid & (cut_out | bent)).any()) and not textures.card_shadow_casters[1]
+        #: Whether no other mesh in the drawing casts a shadow, and no other thing does, camera cards
+        #: among them.
+        self.are_every_mesh = not bool((surfaces & solid & (cut_out | bent)).any())
+        self.are_every_caster = self.are_every_mesh and not textures.card_shadow_casters[1]
         self.places = numpy.flatnonzero(cast)
         self.first_corners = first_corners[self.places]
         self.counts = counts[self.places] // 3 * 3
@@ -127,6 +129,8 @@ class TracedScene:
         self.structure: Any = None
         #: Whether every thing that casts a shadow is in it.
         self.holds_every_caster = False
+        #: Whether every mesh that does is in it, camera cards or not.
+        self.holds_every_mesh = False
         #: Of each mesh placed, in the order a ray names them: its number in the drawing, 1 over the
         #: size of the copy it is of each way, its first triangle in the vertices and its copy's color.
         self.placed_told = numpy.zeros((0, 2, 4), dtype="<f4")
@@ -149,6 +153,7 @@ class TracedScene:
         casters = self.casters_of(textures)
         placed, self.placed_told, all_of_them = placed_where_they_are(casters, copies)
         self.holds_every_caster = casters.are_every_caster and all_of_them
+        self.holds_every_mesh = casters.are_every_mesh and all_of_them
         if not len(placed):
             moved = self.structure is not None
             self.let_go()

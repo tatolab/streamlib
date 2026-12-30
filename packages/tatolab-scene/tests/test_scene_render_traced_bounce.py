@@ -81,13 +81,28 @@ def test_a_scene_without_a_light_of_a_face_is_traced_for_its_bounce_alone(tmp_pa
     assert drew(ctx, OVER_THE_FRAMES) and not drew(ctx, "scene-render-traced-picks")
 
 
+def test_a_camera_card_leaves_the_bounce_to_the_rays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    of_the_drawing = Casters.__init__
+
+    def beside_a_card(casters: Casters, textures: Any) -> None:
+        of_the_drawing(casters, textures)
+        casters.are_every_caster = False
+
+    monkeypatch.setattr(Casters, "__init__", beside_a_card)
+    each_frame, ctx, states, _, _ = a_scene_render(bounced_light=ValueInput(True), traces_rays=True)
+    states.waiting.append(SceneState(str(a_room(tmp_path))))
+    for _ in range(2):
+        each_frame(ctx)
+    assert drew(ctx, OVER_THE_FRAMES) and not drew(ctx, GATHER)
+
+
 @pytest.mark.parametrize("why", ["no rays", "something cut out", "no room on the GPU"])
 def test_what_rays_cannot_find_is_scanned_for(tmp_path: Path, why: str, monkeypatch: pytest.MonkeyPatch):
     warnings: "list[str]" = []
     monkeypatch.setattr(scene_render_traced_light.log, "warning", lambda message, **_: warnings.append(message))
     each_frame, ctx, states, _, _ = a_scene_render(bounced_light=ValueInput(True), traces_rays=why != "no rays")
     if why == "something cut out":
-        monkeypatch.setattr(Casters, "are_every_caster", property(lambda _: False, lambda *_: None), raising=False)
+        monkeypatch.setattr(Casters, "are_every_mesh", property(lambda _: False, lambda *_: None), raising=False)
     if why == "no room on the GPU":
         ctx.gpu_limited_access.refusing = "traced scene"
     states.waiting.append(SceneState(str(a_room(tmp_path))))
