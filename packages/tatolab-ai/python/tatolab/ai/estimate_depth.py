@@ -36,6 +36,7 @@ from tatolab.sdk import (
     computed,
     log,
     node,
+    performance,
 )
 
 from .each_inference_recorded import RECORD_EACH_INFERENCE_DESCRIPTION, each_inference_recorded
@@ -64,19 +65,20 @@ DEPTH_TEXTURE_FORMAT = "r32_float"
 def loaded_depth_model(size: DepthModelSize) -> DepthAnythingNetwork:
     """The checkpoint behind `size`, at its pinned revision, on the accelerator a frame's DLPack
     capsule imports onto, in half precision."""
-    import torch
-    from transformers import AutoModelForDepthEstimation
-
-    from .depth_anything_network import DepthAnythingNetwork
-
-    device = gpu_a_model_runs_on("Estimate depth")
     depth_checkpoint = DEPTH_MODEL_BY_SIZE[size]
-    model = AutoModelForDepthEstimation.from_pretrained(
-        depth_checkpoint.repository,
-        revision=depth_checkpoint.revision,
-        dtype=torch.float16,
-    )
-    network = DepthAnythingNetwork(model).to(device).eval()
+    with performance.timed_block(f"load: Depth Anything {size}"):
+        import torch
+        from transformers import AutoModelForDepthEstimation
+
+        from .depth_anything_network import DepthAnythingNetwork
+
+        device = gpu_a_model_runs_on("Estimate depth")
+        model = AutoModelForDepthEstimation.from_pretrained(
+            depth_checkpoint.repository,
+            revision=depth_checkpoint.revision,
+            dtype=torch.float16,
+        )
+        network = DepthAnythingNetwork(model).to(device).eval()
     log.info(
         "depth model ready",
         repository=depth_checkpoint.repository,
@@ -208,6 +210,7 @@ def EstimateDepth(
         with each_inference_recorded("estimate depth", record_each_inference.get()):
             estimate_and_hand_on_depth(frame_ctx, frame)
 
+    @performance.timed_block("estimate depth")
     def estimate_and_hand_on_depth(frame_ctx: RuntimeContextLimitedAccess, frame: Any) -> None:
         import torch
         import torch.nn.functional as functional

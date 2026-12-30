@@ -18,7 +18,7 @@ from typing import Any
 import compiler_under_test
 import pytest
 import torch
-from tatolab.sdk import CompiledModel, _compiled_model, compiled_model
+from tatolab.sdk import CompiledModel, _compiled_model, compiled_model, performance
 
 #: A cold interpreter that imports torch, on a loaded machine.
 BUILT_TIMEOUT_SECONDS = 120.0
@@ -159,6 +159,66 @@ def test_it_answers_in_pytorch_at_once_then_compiled_and_builds_once(machine: Ma
     called_until(other_weights, lambda: other_weights.runs_compiled)
     assert len(machine.build_process_ids) == 2, "other weights ran another model's build"
     assert [path.name for path in machine.kept.iterdir() if path.is_dir()] == []
+
+
+class BlocksKept:
+    """The names of the blocks this process timed, in the order they finished."""
+
+    def __init__(self) -> None:
+        self.finished: list[tuple[str, bool]] = []
+
+    def begin_a_timed_block(self, name: object, *, async_task: int | None) -> object:
+        return name
+
+    def finish_a_timed_block(self, block: Any, *, raised: bool) -> None:
+        self.finished.append((block, raised))
+
+    def report_a_value(self, name: object, value: float) -> None: ...
+
+    def take_each_once(self) -> list[tuple[str, bool]]:
+        each_once = list(dict.fromkeys(self.finished))
+        self.finished.clear()
+        return each_once
+
+
+@pytest.fixture
+def blocks():
+    kept = BlocksKept()
+    performance.install_helper_process_sink(kept)
+    yield kept
+    performance.install_helper_process_sink(None)
+
+
+def test_its_calls_its_build_and_where_its_compiled_form_came_from_are_timed(
+    machine: Machine, blocks: BlocksKept
+) -> None:
+    model = machine.compiled(TimesItsWeight(1.0).eval())
+    called_until(model, lambda: model.runs_compiled)
+    model(torch.ones(3))
+    timed = blocks.take_each_once()
+    assert set(timed) == {
+        ("run in PyTorch: Times its weight", False),
+        ("compile: Times its weight", False),
+        ("load compiled, just built: Times its weight", False),
+        ("run compiled: Times its weight", False),
+    }
+    assert timed[-1] == ("run compiled: Times its weight", False)
+
+    again = machine.compiled(TimesItsWeight(1.0).eval())
+    called_until(again, lambda: again.runs_compiled)
+    assert set(blocks.take_each_once()) == {
+        ("run in PyTorch: Times its weight", False),
+        ("load compiled, kept: Times its weight", False),
+    }
+
+
+def test_a_build_that_fails_is_timed_as_one_that_raised(
+    machine: Machine, blocks: BlocksKept
+) -> None:
+    machine.each_build("fail")
+    model = machine.compiled(TimesItsWeight(1.0).eval())
+    called_until(model, lambda: model.stays_on_pytorch_because is not None)
+    assert ("compile: Times its weight", True) in blocks.finished
 
 
 def times_one_with_a_hook() -> TimesItsWeight:

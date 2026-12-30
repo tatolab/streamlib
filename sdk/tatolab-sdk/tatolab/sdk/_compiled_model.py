@@ -14,6 +14,11 @@ gave to the same input, within a stated tolerance.
 
 A model no compiler here takes, or whose build fails, stays on PyTorch, and says why in the log
 and in `stays_on_pytorch_because`. A build shows on the node as background work.
+
+A recording of the node's project shows each call as a block that says whether it ran compiled or
+in PyTorch, the build as another, and the compiled form loading, which says whether it was kept from
+an earlier build. A call's block is the time it took of its thread: a GPU may go on with the work
+after it.
 """
 
 from __future__ import annotations
@@ -34,7 +39,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import log
+from . import log, performance
 
 __all__ = ["COMPILED_MODEL_CACHE_DIRECTORY", "CompiledModel", "compiled_model"]
 
@@ -160,13 +165,15 @@ class CompiledModel:
                 self._stay_on_pytorch("its weights changed after it was compiled")
             elif as_the_example:
                 try:
-                    answers = compiled_form(inputs)
+                    with performance.timed_block(f"run compiled: {self._name}"):
+                        answers = compiled_form(inputs)
                 except Exception as error:
                     self._stay_on_pytorch(f"its compiled form stopped running: {error}")
                 else:
                     return answers if self._answers_a_tuple else answers[0]
         with torch.no_grad():
-            answer = self._model(*inputs)
+            with performance.timed_block(f"run in PyTorch: {self._name}"):
+                answer = self._model(*inputs)
             if self._a_call_is_wanted and as_the_example:
                 self._a_call_is_wanted = False
                 answers = _tensors_of(answer)
@@ -218,9 +225,13 @@ class CompiledModel:
         try:
             compiler, compiler_module = self._compiler()
             kept_form = self._cache_directory / f"{self._cache_key(compiler)}{compiler.SUFFIX}"
-            if not kept_form.is_file():
-                self._build(compiler_module, kept_form)
-            compiled_form = compiler.loaded(kept_form, self._input_forms)
+            was_kept = kept_form.is_file()
+            if not was_kept:
+                with performance.timed_block(f"compile: {self._name}"):
+                    self._build(compiler_module, kept_form)
+            compiled_form_is = "kept" if was_kept else "just built"
+            with performance.timed_block(f"load compiled, {compiled_form_is}: {self._name}"):
+                compiled_form = compiler.loaded(kept_form, self._input_forms)
             self._compare_with_pytorch(compiled_form)
         except _Closed:
             return
