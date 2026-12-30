@@ -699,8 +699,8 @@ impl InboundLinkLossCountBoardSlotMirror {
     }
 }
 
-/// Where one channel of an output port writes its refused-bag and written-bag
-/// counts: the port's entry, under the channel's generation.
+/// Where one channel of an output port writes its refused-bag, written-bag and
+/// given-up group counts: the port's entry, under the channel's generation.
 #[derive(Clone)]
 pub struct OutputPortBagCountBoardMirror {
     board: Arc<HelperProcessLossCountBoardWriter>,
@@ -722,6 +722,14 @@ impl OutputPortBagCountBoardMirror {
     pub(crate) fn mirror_written_bags(&self, written_bags: u64) {
         self.write_on_the_entry_while_it_is_this_channels(|last_written| {
             last_written.written_bags = last_written.written_bags.max(written_bags);
+        });
+    }
+
+    /// Write `given_up_groups` as the port's given-up group total, kept at its
+    /// largest for the same reason.
+    pub(crate) fn mirror_given_up_groups(&self, given_up_groups: u64) {
+        self.write_on_the_entry_while_it_is_this_channels(|last_written| {
+            last_written.given_up_groups = last_written.given_up_groups.max(given_up_groups);
         });
     }
 

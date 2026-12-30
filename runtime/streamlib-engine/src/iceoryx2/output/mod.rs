@@ -469,6 +469,7 @@ impl OutputWriterInner {
             )
             .map_err(|_| already_mirrored())?;
         let refused_bag_board_entry_mirror = bag_count_board_entry_mirror.clone();
+        let given_up_group_board_entry_mirror = bag_count_board_entry_mirror.clone();
         bag_counters
             .mirror_every_new_total_into(
                 Box::new(move |refused_bags| {
@@ -476,6 +477,9 @@ impl OutputWriterInner {
                 }),
                 Box::new(move |written_bags| {
                     bag_count_board_entry_mirror.mirror_written_bags(written_bags)
+                }),
+                Box::new(move |given_up_groups| {
+                    given_up_group_board_entry_mirror.mirror_given_up_groups(given_up_groups)
                 }),
             )
             .map_err(|_| already_mirrored())

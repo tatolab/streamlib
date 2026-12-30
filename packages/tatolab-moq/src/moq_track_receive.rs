@@ -440,6 +440,27 @@ mod tests {
     }
 
     #[test]
+    fn groups_the_gateway_gave_up_and_samples_it_could_not_hand_on_are_declared() {
+        let mut writing = MoqReceivedContentWriting::default();
+        let mut output = ReceivedObjectsWritten::default();
+        writing.write_the_sample(
+            MoqTrackContentReceivedFromTheGatewayHeader {
+                groups_given_up: 3,
+                ..received_sample_header(0, MoqReceivedContentSampleKind::GroupsGivenUp)
+            },
+            &[],
+            &mut output,
+        );
+        assert_eq!(output.groups_given_up, 3);
+        writing.write_the_sample(
+            received_sample_header(5, MoqReceivedContentSampleKind::Object),
+            b"after the samples lost on the way",
+            &mut output,
+        );
+        assert_eq!(output.groups_given_up, 4);
+    }
+
+    #[test]
     fn the_track_keeps_its_spacing_and_a_restart_re_anchors_it() {
         let mut rebasing = TrackTimestampRebasedOntoTheProjectClock::default();
         assert_eq!(

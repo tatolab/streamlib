@@ -342,6 +342,19 @@ fn a_helper_that_opened_its_board_mirrors_its_losses_as_its_reads_and_writes_cou
             Some((31, 1, 1)),
             "the refused message is counted as refused, the sent one as written"
         );
+        destination
+            .output_writer
+            .get()
+            .expect("the helper wired an output")
+            .declare_groups_given_up_upstream_before_the_next_write("frames_to_downstream", 3)
+            .unwrap();
+        assert_eq!(
+            parent_board
+                .output_port_entry("frames_to_downstream")
+                .map(|entry| entry.given_up_groups),
+            Some(3),
+            "groups given up upstream reach the parent as they are declared"
+        );
 
         let second_channel = format!("{channel}_second");
         let refusal = destination

@@ -383,6 +383,11 @@ impl HelperPlacedNodeLossCounts {
             snapshot
                 .written_bags_by_output_port
                 .insert(output_port.clone(), this_channels_entry.written_bags);
+            if this_channels_entry.given_up_groups > 0 {
+                snapshot
+                    .given_up_groups_by_output_port
+                    .insert(output_port.clone(), this_channels_entry.given_up_groups);
+            }
             let readers = board
                 .and_then(|board| board.readers_of_an_output_port(output_port))
                 .filter(|written| written.wiring_generation == port.wiring_generation)
