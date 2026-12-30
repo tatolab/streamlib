@@ -29,6 +29,7 @@ fn descriptor_kind_to_vk(kind: ComputeBindingKind) -> vk::DescriptorType {
         ComputeBindingKind::SampledTexture => vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
         ComputeBindingKind::SampledImage => vk::DescriptorType::SAMPLED_IMAGE,
         ComputeBindingKind::StorageImage => vk::DescriptorType::STORAGE_IMAGE,
+        ComputeBindingKind::AccelerationStructure => vk::DescriptorType::ACCELERATION_STRUCTURE_KHR,
     }
 }
 

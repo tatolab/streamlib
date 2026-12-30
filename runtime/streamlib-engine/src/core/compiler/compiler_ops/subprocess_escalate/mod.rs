@@ -123,6 +123,8 @@ fn request_id(op: &EscalateRequest) -> Option<&str> {
         EscalateRequest::OrderARawHandleExport(p) => Some(&p.request_id),
         EscalateRequest::OrderAStorageBufferRewrite(p) => Some(&p.request_id),
         EscalateRequest::WaitForTheGpuReadsOfAPixelBuffer(p) => Some(&p.request_id),
+        EscalateRequest::BuildSceneOfTriangleMeshes(p) => Some(&p.request_id),
+        EscalateRequest::PlaceTheMeshesOfAScene(p) => Some(&p.request_id),
         EscalateRequest::CreateGeometryBuffer(p) => Some(&p.request_id),
         EscalateRequest::ConvertSurfaceInto(p) => Some(&p.request_id),
         EscalateRequest::WaitDeviceIdle(p) => Some(&p.request_id),
@@ -166,6 +168,8 @@ fn asks_for_the_gpu(op: &EscalateRequest) -> bool {
         | EscalateRequest::AcquireTexture(_)
         | EscalateRequest::ConvertSurfaceInto(_)
         | EscalateRequest::CopyDeviceExportStagingBackToSurface(_)
+        | EscalateRequest::BuildSceneOfTriangleMeshes(_)
+        | EscalateRequest::PlaceTheMeshesOfAScene(_)
         | EscalateRequest::CreateGeometryBuffer(_)
         | EscalateRequest::DeclareFrameProgram(_)
         | EscalateRequest::OpenCpuReadbackStaging(_)
@@ -206,7 +210,7 @@ fn asks_for_the_gpu(op: &EscalateRequest) -> bool {
 }
 
 /// Whether `op` may read, write or let go of a one-off surface the helper
-/// holds, with no value reserved on it to wait for.
+/// holds, or place a scene anew, with no value reserved on it to wait for.
 fn may_touch_a_one_off(op: &EscalateRequest) -> bool {
     matches!(
         op,
@@ -216,6 +220,7 @@ fn may_touch_a_one_off(op: &EscalateRequest) -> bool {
             | EscalateRequest::OpenCpuReadbackStaging(_)
             | EscalateRequest::OpenDeviceExportStaging(_)
             | EscalateRequest::OrderARawHandleExport(_)
+            | EscalateRequest::PlaceTheMeshesOfAScene(_)
             | EscalateRequest::RefillDeviceExportStaging(_)
             | EscalateRequest::ReleaseHandle(_)
             | EscalateRequest::RunCpuReadbackCopy(_)
@@ -428,6 +433,12 @@ pub(crate) fn handle_escalate_op(
         ),
         EscalateRequest::RegisterAccelerationStructureTlas(req) => Some(
             ray_tracing::handle_register_acceleration_structure_tlas(sandbox, registry, rid, req),
+        ),
+        EscalateRequest::BuildSceneOfTriangleMeshes(req) => Some(
+            ray_tracing::handle_build_scene_of_triangle_meshes(sandbox, registry, rid, req),
+        ),
+        EscalateRequest::PlaceTheMeshesOfAScene(req) => Some(
+            ray_tracing::handle_place_the_meshes_of_a_scene(sandbox, rid, req),
         ),
         EscalateRequest::RegisterRayTracingKernel(req) => Some(
             ray_tracing::handle_register_ray_tracing_kernel(sandbox, rid, req),

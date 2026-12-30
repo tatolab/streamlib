@@ -29,6 +29,7 @@ mod pass_list_textures;
 #[cfg(test)]
 mod pass_list_textures_tests;
 mod runtime_context;
+mod scene_of_triangle_meshes;
 mod store_scoped_to_this_node;
 mod submission_split;
 
