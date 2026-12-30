@@ -60,7 +60,12 @@ def pictures_hashed_once_the_camera_moves(tatolabd: TatolabdUnderTest) -> "list[
     surface through its shader, and answer the pictures hashed from there on, the run ended."""
     project_id = tatolabd.await_the_latest_project_loaded()
     await_a_steady_picture_drawn_through_every_kernel(tatolabd, PICTURES_REPORTED_TIMEOUT_SECONDS)
-    set_input_values_while_playing(tatolabd.local_api_client(), project_id, INPUT_VALUES_STARTING_THE_CAMERA)
+    set_input_values_while_playing(
+        tatolabd.local_api_client(),
+        project_id,
+        INPUT_VALUES_STARTING_THE_CAMERA,
+        each_node_takes_its_own_at_once=True,
+    )
     reported = tatolabd.await_marker("PROBE_RESULT", timeout=PICTURES_REPORTED_TIMEOUT_SECONDS)
     tatolabd.interrupt()
     tatolabd.await_clean_exit()

@@ -113,9 +113,15 @@ def await_more_records(tatolabd: TatolabdUnderTest, read_before: int) -> "list[i
 
 
 def set_input_values_while_playing(
-    local_api: LocalApiClient, project_id: str, sets: "list[tuple[str, str, Any]]"
+    local_api: LocalApiClient,
+    project_id: str,
+    sets: "list[tuple[str, str, Any]]",
+    *,
+    each_node_takes_its_own_at_once: bool = False,
 ) -> None:
-    """Set each `(node name, input, value)` of `sets` in one `transact` on the playing project."""
+    """Set each `(node name, input, value)` of `sets` in one `transact` on the playing project: saved,
+    a node taking its values one by one, which a run of it may fall between, or set live, unsaved,
+    where `each_node_takes_its_own_at_once`."""
     node_ids = {node["name"]: node["id"] for node in local_api.graph(project=project_id)["nodes"]}
     local_api.call_tool(
         "transact",
@@ -129,7 +135,8 @@ def set_input_values_while_playing(
                     "value": value,
                 }
                 for node_name, input_name, value in sets
-            ]
+            ],
+            "mode": "live" if each_node_takes_its_own_at_once else "commit",
         },
     )
 
@@ -244,6 +251,7 @@ def test_a_receive_whose_content_type_is_chosen_while_playing_retypes_its_output
     tatolabd = start_tatolabd_running_project(a_receive_reading_the_count_track_alone)
     project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
+    local_api.await_every_node_running(project=project_id, timeout=FIRST_RECORD_BUDGET_SECONDS)
     helpers = helper_process_ids_started_in(tatolabd.stderr_text)
 
     set_input_values_while_playing(local_api, project_id, [(UNLINKED_RECEIVE, "content_type", H264_VIDEO)])
