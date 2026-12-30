@@ -16,8 +16,8 @@ use super::recording_read_into_memory::{
 use super::saved_performance_recordings::the_recording_does_not_read;
 use crate::core::{Error, Result};
 
-/// The most blocks and stretches of lines one answer holds, of each.
-const MOST_ANSWERED: usize = 500_000;
+/// The most blocks, stretches of lines or pictures one answer holds, of each.
+pub(super) const MOST_ANSWERED: usize = 500_000;
 
 /// Which part of a recording is asked for, and how fine.
 #[derive(Debug, Clone, Copy, Default)]

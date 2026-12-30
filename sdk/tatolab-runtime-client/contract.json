@@ -1626,7 +1626,7 @@
     {
       "name": "read_recording_pictures",
       "summary": "Read when a node of a recording finished each picture, and when each tick began.",
-      "description": "Read when the node of `row` in the saved recording `recording_id` finished each picture, to draw the time between them, and when each tick of the project's beat began. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is; for a node with none on a tick, each of its runs is one, finished as it ends. With no `row`, the node is the one whose passes finished last on the most ticks, or whose runs did when no node had passes, and `row` in the answer says which. `pictures_base64` and `ticks_base64` are arrays of numbers for a program to read, laid out as their descriptions say. Refused for a `row` that is no node's, and as `read_recording_stretch` is.",
+      "description": "Read when the node of `row` in the saved recording `recording_id` finished each picture, to draw the time between them, and when each tick of the project's beat, or step of it, began. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is; a run on a tick with none is one too, finished as it ends. With no `row`, the node is the one whose passes finished last on the most of the project's ticks, or whose runs did when no node had passes on one, and `row` in the answer says which. `pictures_base64` and `ticks_base64` are arrays of numbers for a program to read, laid out as their descriptions say. Refused for a `row` that is no node's, and as `read_recording_stretch` is.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -11546,7 +11546,7 @@
           },
           "pictures_base64": {
             "type": "string",
-            "description": "Each picture the node finished, in that order, laid out as a stretch's blocks are: as\nfloat64 `finished_after_ns` and `tick` (not a number for one on no tick)."
+            "description": "Each picture the node finished, in that order, laid out as a stretch's blocks are: as\nfloat64 `finished_after_ns` and `tick` (not a number for one on no tick); as uint32\n`beat_epoch`; as uint8 `tick_counts`."
           },
           "tick_count": {
             "type": "integer",
@@ -11556,7 +11556,7 @@
           },
           "ticks_base64": {
             "type": "string",
-            "description": "Each tick of the project's beat a node ran on, in that order, laid out so too: as float64\n`began_after_ns` (when the first run on it began) and `tick`; as uint32 `beat_epoch`."
+            "description": "Each tick of the project's beat, or step of it, a node ran on, in that order, laid out so\ntoo: as float64 `began_after_ns` (when the first run on it began) and `tick`; as uint32\n`beat_epoch`."
           }
         },
         "required": [

@@ -3,6 +3,9 @@
 
 use super::*;
 use crate::core::performance_recording::finished_events_awaiting_their_file::FinishedEventOfARecording;
+use crate::core::performance_recording::finished_node_run::{
+    TickOfARecordedRun, WhatARecordedTickCounts,
+};
 use crate::core::performance_recording::recording_read_into_memory::tests::{
     a_recording_of, a_run, beat, passes_of,
 };
@@ -96,4 +99,67 @@ fn a_recording_of_no_node_has_no_picture() {
     let answered = pictures_in(&a_recording_of(&[], 10), None).unwrap();
     assert_eq!((answered.row, answered.picture_count), (None, 0));
     assert_eq!(answered.tick_count, 0);
+}
+
+/// Tick `index` as `counts` counts it, after the project's beat changed `beat_epoch` times.
+fn tick_of(
+    counts: WhatARecordedTickCounts,
+    beat_epoch: u64,
+    index: i64,
+) -> Option<TickOfARecordedRun> {
+    Some(TickOfARecordedRun {
+        index,
+        counts,
+        beat_epoch,
+    })
+}
+
+#[test]
+fn a_node_on_its_own_interval_is_not_taken_for_the_one_the_picture_leaves_by() {
+    let mut events = Vec::new();
+    for tick in 0..3_u64 {
+        let on = beat(tick as i64);
+        events.push(passes_of(0, on, &[(tick * 100 + 10, 5)]));
+        events.push(a_run(0, on, tick * 100, tick * 100 + 5));
+    }
+    for tick in 0..30_u64 {
+        let on = tick_of(WhatARecordedTickCounts::AnIntervalOfItsOwn, 2, tick as i64);
+        events.push(passes_of(1, on, &[(tick * 10 + 5, 2)]));
+        events.push(a_run(1, on, tick * 10, tick * 10 + 1));
+    }
+    let recording = a_recording_of(&events, 1_000);
+    let answered = pictures_in(&recording, None).unwrap();
+    assert_eq!(
+        recording.rows[answered.row.unwrap() as usize].name,
+        "stage/node 0"
+    );
+    assert_eq!((answered.picture_count, answered.tick_count), (3, 3));
+}
+
+#[test]
+fn a_tick_with_no_pass_has_the_picture_its_run_ended_with() {
+    let events = [
+        a_run(0, beat(1), 0, 5),
+        passes_of(0, beat(1), &[(6, 4)]),
+        a_run(0, beat(2), 100, 105),
+        a_run(0, None, 150, 151),
+    ];
+    let answered = pictures_in(&a_recording_of(&events, 200), None).unwrap();
+    assert_eq!(
+        float64s(&answered.pictures, answered.picture_count, 1),
+        [[10.0, 105.0, 151.0]]
+    );
+}
+
+#[test]
+fn a_tick_counted_anew_after_the_beat_changed_is_another_tick() {
+    let the_beat = WhatARecordedTickCounts::TheProjectsBeat;
+    let events = [
+        a_run(0, tick_of(the_beat, 1, 7), 0, 5),
+        a_run(0, tick_of(the_beat, 2, 7), 100, 105),
+    ];
+    let answered = pictures_in(&a_recording_of(&events, 200), None).unwrap();
+    assert_eq!((answered.picture_count, answered.tick_count), (2, 2));
+    let after_the_numbers = &answered.pictures[2 * 16..];
+    assert_eq!(after_the_numbers, [1, 0, 0, 0, 2, 0, 0, 0, 1, 1]);
 }

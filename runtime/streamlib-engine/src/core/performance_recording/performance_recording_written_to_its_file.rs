@@ -251,7 +251,7 @@ impl RecordingThread {
             PerfettoTraceEncoder::opening_the_file(what_it_is_of, clocks, &mut encoded);
         let mut events_recorded = 0;
         let mut lost_by_the_last_write = 0;
-        let mut last_write_at_ns = 0;
+        let mut lost_at_the_earliest_ns = 0;
         loop {
             let ended_because = self.why_it_ended_by_the_next_write();
             if ended_because.is_some() {
@@ -269,15 +269,20 @@ impl RecordingThread {
             events_recorded += self.encode_what_waits(&mut encoder, &mut encoded);
             let recorded_for_ns = recorded_for.as_nanos() as u64;
             let events_lost = self.finished_events.lost();
+            let lost_by_ns = if ended_because.is_some() {
+                recorded_for_ns
+            } else {
+                MediaClock::now().saturating_sub(self.began_at).as_nanos() as u64
+            };
             if events_lost > lost_by_the_last_write {
                 encoder.append_events_lost(
                     events_lost - lost_by_the_last_write,
-                    last_write_at_ns..recorded_for_ns,
+                    lost_at_the_earliest_ns..lost_by_ns,
                     &mut encoded,
                 );
             }
             lost_by_the_last_write = events_lost;
-            last_write_at_ns = recorded_for_ns;
+            lost_at_the_earliest_ns = lost_by_ns;
             let end = ended_because.map(|ended_because| EndOfARecording {
                 recorded_for_ns,
                 events_recorded,

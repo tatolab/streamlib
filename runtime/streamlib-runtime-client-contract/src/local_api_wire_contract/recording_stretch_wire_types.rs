@@ -126,11 +126,13 @@ pub struct ReadRecordingPicturesToolResult {
     /// How many pictures `pictures_base64` holds.
     pub picture_count: u32,
     /// Each picture the node finished, in that order, laid out as a stretch's blocks are: as
-    /// float64 `finished_after_ns` and `tick` (not a number for one on no tick).
+    /// float64 `finished_after_ns` and `tick` (not a number for one on no tick); as uint32
+    /// `beat_epoch`; as uint8 `tick_counts`.
     pub pictures_base64: String,
     /// How many ticks `ticks_base64` holds.
     pub tick_count: u32,
-    /// Each tick of the project's beat a node ran on, in that order, laid out so too: as float64
-    /// `began_after_ns` (when the first run on it began) and `tick`; as uint32 `beat_epoch`.
+    /// Each tick of the project's beat, or step of it, a node ran on, in that order, laid out so
+    /// too: as float64 `began_after_ns` (when the first run on it began) and `tick`; as uint32
+    /// `beat_epoch`.
     pub ticks_base64: String,
 }

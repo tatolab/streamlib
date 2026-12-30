@@ -324,7 +324,7 @@ fn a_recording_damaged_from_a_newer_version_or_gone_is_refused_saying_which() {
     let facts_kept: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&facts_path).unwrap()).unwrap();
     let mut facts = facts_kept.clone();
-    facts["form"] = 2.into();
+    facts["form"] = u32::MAX.into();
     facts["runtime_version"] = "99.0.0".into();
     facts["began_at_unix_ms"] = "said another way".into();
     std::fs::write(&facts_path, facts.to_string()).unwrap();
