@@ -124,7 +124,12 @@ fn block_in(
             .and_then(|tick| when_a_tick_began(recording, tick))
             .and_then(|tick_began| block.began_after_ns.checked_sub(tick_began)),
         processor_time_ns: block.processor_time.ns(),
-        median_lasted_ns: median_time_of(&of_its_name),
+        median_lasted_ns: median_of(
+            &mut of_its_name
+                .iter()
+                .map(|(block, _)| block.lasted_ns)
+                .collect::<Vec<_>>(),
+        ),
         of_its_name_count: of_its_name.len() as u32,
         of_its_name: bytes_of_the_blocks_of_a_name(&of_its_name),
         running_at_the_same_time: what_ran_during(block, row, recording),
@@ -155,10 +160,13 @@ fn blocks_named_as<'a>(
     named
 }
 
-fn median_time_of(blocks: &[BlockAndItsDepth<'_>]) -> u64 {
-    let mut times: Vec<_> = blocks.iter().map(|(block, _)| block.lasted_ns).collect();
-    let middle = times.len().saturating_sub(1) / 2;
-    times.select_nth_unstable(middle).1.to_owned()
+/// The time half of `times` are no longer than, which are put in another order; 0 for none.
+pub(super) fn median_of(times: &mut [u64]) -> u64 {
+    if times.is_empty() {
+        return 0;
+    }
+    let middle = (times.len() - 1) / 2;
+    *times.select_nth_unstable(middle).1
 }
 
 /// The rows of `recording` with blocks that ran while `block`, of `its_row`, did: every node's
@@ -168,7 +176,7 @@ fn what_ran_during(
     its_row: u32,
     recording: &RecordingInMemory,
 ) -> Vec<RanAtTheSameTime> {
-    let its_node = node_of(its_row, recording);
+    let its_node = recording.row_of_the_node_of(its_row);
     let mut ran: Vec<_> = (0..)
         .zip(&recording.rows)
         .filter(|(row, on_row)| match on_row.kind {
@@ -183,12 +191,6 @@ fn what_ran_during(
         .collect();
     ran.sort_by_key(|ran| (Reverse(ran.overlap_ns), ran.row));
     ran
-}
-
-/// The node `row` is of, itself when it is a node's.
-fn node_of(row: u32, recording: &RecordingInMemory) -> Option<u32> {
-    std::iter::successors(Some(row), |row| recording.rows[*row as usize].under)
-        .find(|row| recording.rows[*row as usize].kind == KindOfARecordedRow::Node)
 }
 
 fn what_ran_of_a_row_during(

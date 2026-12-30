@@ -94,18 +94,54 @@ impl SavedPerformanceRecordings {
     }
 }
 
+/// From one moment of a recording to a later one, or the same.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PartOfARecording {
+    from_ns: u64,
+    to_ns: u64,
+}
+
+impl PartOfARecording {
+    /// The part of `recording` `from_ns` to `to_ns`, which are its beginning and its end when absent.
+    pub(super) fn of(
+        recording: &RecordingInMemory,
+        from_ns: Option<u64>,
+        to_ns: Option<u64>,
+    ) -> Result<Self> {
+        let from_ns = from_ns.unwrap_or(0);
+        let to_ns = to_ns.unwrap_or(recording.lasted_ns);
+        if to_ns < from_ns {
+            return Err(Error::Configuration(format!(
+                "a stretch from {from_ns} to {to_ns} ns ends before it begins"
+            )));
+        }
+        Ok(Self { from_ns, to_ns })
+    }
+
+    /// How long `block` was on it.
+    pub(super) fn how_much_it_holds_of(self, block: &BlockInMemory) -> u64 {
+        block
+            .ended_after_ns()
+            .min(self.to_ns)
+            .saturating_sub(block.began_after_ns.max(self.from_ns))
+    }
+
+    /// Whether `block` was on it for a time, or, taking none, at a moment of it.
+    pub(super) fn holds_some_of(self, block: &BlockInMemory) -> bool {
+        match block.lasted_ns {
+            0 => (self.from_ns..=self.to_ns).contains(&block.began_after_ns),
+            _ => self.how_much_it_holds_of(block) > 0,
+        }
+    }
+}
+
 /// What is on the stretch `asked_for` of `recording`.
 fn stretch_in(
     recording: &RecordingInMemory,
     asked_for: StretchAskedFor,
 ) -> Result<StretchOfARecording> {
-    let from_ns = asked_for.from_ns.unwrap_or(0);
-    let to_ns = asked_for.to_ns.unwrap_or(recording.lasted_ns);
-    if to_ns < from_ns {
-        return Err(Error::Configuration(format!(
-            "a stretch from {from_ns} to {to_ns} ns ends before it begins"
-        )));
-    }
+    let PartOfARecording { from_ns, to_ns } =
+        PartOfARecording::of(recording, asked_for.from_ns, asked_for.to_ns)?;
     let pixel_ns = match asked_for.pixels {
         Some(0) => {
             return Err(Error::Configuration(

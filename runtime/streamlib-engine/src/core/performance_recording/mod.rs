@@ -31,6 +31,7 @@ mod finished_engine_work;
 mod finished_events_awaiting_their_file;
 mod finished_graphics_passes;
 mod finished_node_run;
+mod log_lines_of_a_saved_recording;
 mod machine_clocks_a_recording_reads;
 mod marks_made_without_waiting;
 mod messages_of_a_node;
@@ -48,6 +49,7 @@ mod recording_read_into_memory;
 mod recordings_held_in_memory;
 mod saved_performance_recordings;
 mod stretch_of_a_saved_recording;
+mod totals_of_a_saved_recording;
 mod work_read_off_helper_boards;
 
 pub use blocks_and_values_of_a_node::{BlockUnderWay, WhoseBlockItIs};

@@ -20,16 +20,16 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ListColorSpacesToolResult, ListCompsToolResult, ListDependenciesToolResult,
     ListNodeTypesToolResult, ListOpenProjectsToolResult, ListPendingChangesToolResult,
     ListPinTypesToolResult, ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult,
-    ListProjectViewsToolResult, ListRecordedRunsToolResult, ListRecordingsToolResult,
-    ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
-    ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
-    ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
-    ProjectTransactionsResourceContents, QueryRecordingToolResult, ReadAssetPreviewToolResult,
-    ReadProjectFileToolResult, ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult,
-    ReadRecordingStretchToolResult, RemoveProjectToolResult, ReportPresentationToolResult,
-    SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
-    StartRecordingToolResult, StopRecordingToolResult, TotalRecordedRunsByNodeToolResult,
-    UpdateDependencyToolResult,
+    ListProjectViewsToolResult, ListRecordedLogLinesToolResult, ListRecordedRunsToolResult,
+    ListRecordingsToolResult, ListSamplesToolResult, ListVideoCaptureDevicesToolResult,
+    LogsToolResult, OpenViewerToolResult, ProjectActionQueuedToolResult, ProjectCodeCheckResult,
+    ProjectFileTransactionToolResult, ProjectSettingsTransactionToolResult,
+    ProjectTransactionOnTheWire, ProjectTransactionsResourceContents, QueryRecordingToolResult,
+    ReadAssetPreviewToolResult, ReadProjectFileToolResult, ReadRecordedBlockToolResult,
+    ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult, RemoveProjectToolResult,
+    ReportPresentationToolResult, SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult,
+    SetProjectTimeHeldToolResult, StartRecordingToolResult, StopRecordingToolResult,
+    TotalRecordedBlocksToolResult, TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
 };
 
 /// What a registered operation answers when it is not refused; it serializes as the result it
@@ -73,6 +73,10 @@ pub(crate) enum ControlOperationAnswer {
     ListRecordedRuns(ListRecordedRunsToolResult),
     /// `total_recorded_runs_by_node`'s.
     TotalRecordedRunsByNode(TotalRecordedRunsByNodeToolResult),
+    /// `total_recorded_blocks`'s.
+    TotalRecordedBlocks(TotalRecordedBlocksToolResult),
+    /// `list_recorded_log_lines`'s.
+    ListRecordedLogLines(ListRecordedLogLinesToolResult),
     /// `query_recording`'s.
     QueryRecording(QueryRecordingToolResult),
     /// `read_recording_stretch`'s.

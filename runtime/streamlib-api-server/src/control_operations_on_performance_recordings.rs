@@ -12,18 +12,19 @@ use streamlib::sdk::runtime::{
 };
 use streamlib_control_contract::{
     AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
-    DeleteRecordingRequest, ExportRecordingRequest, ListRecordedRunsRequest, ListRecordingsRequest,
-    QueryRecordingRequest, ReadRecordedBlockRequest, ReadRecordingPicturesRequest,
-    ReadRecordingStretchRequest, StartRecordingRequest, StopRecordingRequest,
-    SubscribeRecordingChangesRequest, SubscribeRecordingChangesResult,
-    TotalRecordedRunsByNodeRequest,
+    DeleteRecordingRequest, ExportRecordingRequest, ListRecordedLogLinesRequest,
+    ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
+    ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
+    StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
+    SubscribeRecordingChangesResult, TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
-    DeleteRecordingToolResult, ExportRecordingToolResult, ListRecordedRunsToolResult,
-    ListRecordingsToolResult, QueryRecordingToolResult, ReadRecordedBlockToolResult,
-    ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult, RecordingLimits,
-    StartRecordingToolResult, StopRecordingToolResult, TotalRecordedRunsByNodeToolResult,
+    DeleteRecordingToolResult, ExportRecordingToolResult, ListRecordedLogLinesToolResult,
+    ListRecordedRunsToolResult, ListRecordingsToolResult, QueryRecordingToolResult,
+    ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
+    RecordingLimits, StartRecordingToolResult, StopRecordingToolResult,
+    TotalRecordedBlocksToolResult, TotalRecordedRunsByNodeToolResult,
 };
 
 use crate::control_operation_dispatcher::{
@@ -136,6 +137,36 @@ impl ControlOperationDispatcher {
     ) -> Result<TotalRecordedRunsByNodeToolResult, ControlOperationRefusal> {
         self.on_the_saved_recordings(move |saved| {
             saved.total_runs_of_each_node(&recording_id, at_most)
+        })
+        .await
+    }
+
+    pub(crate) async fn total_recorded_blocks(
+        &self,
+        TotalRecordedBlocksRequest {
+            recording_id,
+            from_ns,
+            to_ns,
+            at_most,
+        }: TotalRecordedBlocksRequest,
+    ) -> Result<TotalRecordedBlocksToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| {
+            saved.totals_of_blocks(&recording_id, from_ns, to_ns, at_most)
+        })
+        .await
+    }
+
+    pub(crate) async fn list_recorded_log_lines(
+        &self,
+        ListRecordedLogLinesRequest {
+            recording_id,
+            from_ns,
+            to_ns,
+            at_most,
+        }: ListRecordedLogLinesRequest,
+    ) -> Result<ListRecordedLogLinesToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| {
+            saved.log_lines_recorded(&recording_id, from_ns, to_ns, at_most)
         })
         .await
     }

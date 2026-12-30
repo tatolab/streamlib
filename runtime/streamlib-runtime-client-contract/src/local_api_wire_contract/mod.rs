@@ -158,9 +158,10 @@ pub use project_wire_types::{
     SuggestedOperationCall, UpdateDependencyToolResult,
 };
 pub use recording_stretch_wire_types::{
-    KindOfARecordedRow, MARK_OF_A_BLOCK_THAT_RAISED, MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED,
-    MARK_OF_A_POINT, RanAtTheSameTime, ReadRecordedBlockToolResult,
-    ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult, RowOfARecording,
+    KindOfARecordedRow, ListRecordedLogLinesToolResult, MARK_OF_A_BLOCK_THAT_RAISED,
+    MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED, MARK_OF_A_POINT, RanAtTheSameTime,
+    ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
+    RecordedLogLine, RowOfARecording, TotalOfRecordedBlocks, TotalRecordedBlocksToolResult,
 };
 pub use runtime_health_wire_types::{
     DescribeRuntimeToolResult, LOOPBACK_HTTP_LISTENER_DEFAULT_PORT,

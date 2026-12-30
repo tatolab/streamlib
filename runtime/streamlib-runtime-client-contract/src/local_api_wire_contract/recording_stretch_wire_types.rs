@@ -195,3 +195,69 @@ pub struct RanAtTheSameTime {
     /// How long that one took.
     pub lasted_ns: u64,
 }
+
+/// The blocks of one name on one row of a recording, inside of the same others, together.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct TotalOfRecordedBlocks {
+    /// Their name: the node's path of names for its runs.
+    pub name: String,
+    /// What they are.
+    pub kind: KindOfARecordedRow,
+    /// The index of their row in `read_recording_stretch`'s `rows`.
+    pub row: u32,
+    /// The path of names of the node they are of; absent for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// The index in `totals` of those they are inside of, which is before them: a step's are its
+    /// node's runs, or another step. Absent for those inside of none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inside_of: Option<u32>,
+    /// How many they are.
+    pub block_count: u32,
+    /// How long they took in all, the time before and after the stretch left out.
+    pub lasted_ns_in_all: u64,
+    /// How much of that was in no block inside of them.
+    pub lasted_ns_outside_of_those_inside: u64,
+    /// The time half of them took no longer than, each whole.
+    pub median_lasted_ns: u64,
+    /// How long the longest took, whole.
+    pub longest_lasted_ns: u64,
+}
+
+/// The `total_recorded_blocks` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct TotalRecordedBlocksToolResult {
+    /// Those that took the longest in all first.
+    pub totals: Vec<TotalOfRecordedBlocks>,
+    /// Whether there are more than were asked for.
+    pub more: bool,
+}
+
+/// One line of the project's log, in a recording.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct RecordedLogLine {
+    /// When it was written, after the recording began.
+    pub written_after_ns: u64,
+    /// How severe it is: `trace`, `debug`, `info`, `warn` or `error`.
+    pub level: String,
+    /// What it says.
+    pub words: String,
+    /// The path of names of the node that wrote it; absent for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// The index of its row in `read_recording_stretch`'s `rows`.
+    pub row: u32,
+}
+
+/// The `list_recorded_log_lines` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ListRecordedLogLinesToolResult {
+    /// The lines, in the order they were written.
+    pub log_lines: Vec<RecordedLogLine>,
+    /// Whether there are more than were asked for.
+    pub more: bool,
+}

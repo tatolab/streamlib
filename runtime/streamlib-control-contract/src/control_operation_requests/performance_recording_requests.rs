@@ -151,6 +151,56 @@ pub struct TotalRecordedRunsByNodeRequest {
     pub at_most: Option<u32>,
 }
 
+/// `total_recorded_blocks`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TotalRecordedBlocksRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// Where the stretch begins.
+    #[serde(default)]
+    #[schemars(
+        description = "Where the stretch begins, in nanoseconds after the recording did; its start when absent."
+    )]
+    pub from_ns: Option<u64>,
+    /// Where it ends.
+    #[serde(default)]
+    #[schemars(
+        description = "Where the stretch ends, in nanoseconds after the recording began; the recording's end when absent."
+    )]
+    pub to_ns: Option<u64>,
+    /// The most totals to answer.
+    #[serde(default)]
+    #[schemars(range(min = 1), description = ROWS_ARGUMENT_DESCRIPTION)]
+    pub at_most: Option<u32>,
+}
+
+/// `list_recorded_log_lines`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListRecordedLogLinesRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// Where the stretch begins.
+    #[serde(default)]
+    #[schemars(
+        description = "Where the stretch begins, in nanoseconds after the recording did; its start when absent."
+    )]
+    pub from_ns: Option<u64>,
+    /// Where it ends.
+    #[serde(default)]
+    #[schemars(
+        description = "Where the stretch ends, in nanoseconds after the recording began; the recording's end when absent."
+    )]
+    pub to_ns: Option<u64>,
+    /// The most lines to answer.
+    #[serde(default)]
+    #[schemars(range(min = 1), description = ROWS_ARGUMENT_DESCRIPTION)]
+    pub at_most: Option<u32>,
+}
+
 /// `query_recording`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

@@ -15,6 +15,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     KindOfARecordedRow, MARK_OF_A_BLOCK_THAT_RAISED, MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED,
     MARK_OF_A_POINT, WhatARecordedTickCountsOnTheWire,
 };
+use streamlib_runtime_client_contract::runtime_log_event::LogLevel;
 
 use super::perfetto_trace_encoding::perfetto_field_numbers::{
     debug_annotation_field, interned_data_field, interned_name_field, trace_field,
@@ -36,7 +37,7 @@ const BYTE_BEFORE_EACH_PACKET: u8 = tag_of_a_length_delimited_field(trace_field:
 const MOST_BYTES_READ: u64 = 1_000_000_000;
 
 /// The facts a block keeps, of all its packet states.
-const FACTS_READ: [FactName; 9] = [
+const FACTS_READ: [FactName; 10] = [
     FactName::Tick,
     FactName::TickCounts,
     FactName::BeatEpoch,
@@ -46,6 +47,7 @@ const FACTS_READ: [FactName; 9] = [
     FactName::Messages,
     FactName::EventsLost,
     FactName::Node,
+    FactName::Level,
 ];
 
 /// What a tick may count.
@@ -94,6 +96,8 @@ pub(super) struct BlockInMemory {
     pub(super) tick_counts: u8,
     /// The `MARK_OF_A_…` numbers of what holds of it, together.
     pub(super) marks: u8,
+    /// How severe the line it is of the project's log is.
+    pub(super) level: Option<LogLevel>,
 }
 
 /// The processor time a thread spent in a block, in the six bytes a [`BlockInMemory`] has to spare:
@@ -448,6 +452,11 @@ impl RecordingBeingRead {
             Some(FactName::Raised) => block.marks |= MARK_OF_A_BLOCK_THAT_RAISED,
             Some(FactName::ItsProcessDied) => block.marks |= MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED,
             Some(FactName::Messages | FactName::EventsLost) => block.messages = at_most_32_bits,
+            Some(FactName::Level) => {
+                block.level = LogLevel::ALL
+                    .into_iter()
+                    .find(|level| text.is_some_and(|text| text == level.as_str()));
+            }
             Some(FactName::Node) => event.node_id = text.cloned(),
             _ => {}
         }
@@ -526,6 +535,20 @@ impl RecordingBeingRead {
             row.numbers.sort_by_key(|(at_ns, _)| *at_ns);
         }
         recording
+    }
+}
+
+impl RecordingInMemory {
+    /// The row of the node `row` is of, itself when it is a node's.
+    pub(super) fn row_of_the_node_of(&self, row: u32) -> Option<u32> {
+        std::iter::successors(Some(row), |row| self.rows[*row as usize].under)
+            .find(|row| self.rows[*row as usize].kind == KindOfARecordedRow::Node)
+    }
+
+    /// The name of the node `row` is of.
+    pub(super) fn name_of_the_node_of(&self, row: u32) -> Option<String> {
+        let node = self.row_of_the_node_of(row)?;
+        Some(self.rows[node as usize].name.clone())
     }
 }
 
