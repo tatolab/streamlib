@@ -37,7 +37,10 @@ impl FinishedEventOfARecording {
     /// How many bars of the recording it is.
     pub(super) fn bars(&self) -> u64 {
         match self {
-            Self::NodeRun(_) | Self::EngineWork(_) | Self::BlockOrValue(_) | Self::MarkedMessage(_) => 1,
+            Self::NodeRun(_)
+            | Self::EngineWork(_)
+            | Self::BlockOrValue(_)
+            | Self::MarkedMessage(_) => 1,
             Self::GraphicsPasses(passes) => passes.passes.len() as u64,
         }
     }

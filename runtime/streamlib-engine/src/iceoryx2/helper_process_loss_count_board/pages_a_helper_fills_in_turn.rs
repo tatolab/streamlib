@@ -200,11 +200,7 @@ impl<Page: PageAHelperFillsInTurn> PagesRead<Page> {
 
     /// Hand `take` every record written after the first `taken`, oldest first, moving `taken` past
     /// each, and answer how many were overwritten before this took them.
-    pub(super) fn take_those_after(
-        &self,
-        taken: &mut u64,
-        take: impl FnMut(Page::Record),
-    ) -> u64 {
+    pub(super) fn take_those_after(&self, taken: &mut u64, take: impl FnMut(Page::Record)) -> u64 {
         self.take_those_between(taken, u64::MAX, take)
     }
 

@@ -39,7 +39,6 @@ use crate::core::execution::readable_wake_descriptor::{
 use crate::core::graph::cast_exposed_name_to_url_safe;
 use crate::core::output_port_stream_facts::UpstreamStreamFactsByInboundLink;
 use crate::core::performance_recording::RecordsTheMessagesOfANode;
-use crate::iceoryx2::HelperProcessLossCountBoardWriter;
 use crate::iceoryx2::read_mode::ReadMode;
 use streamlib_ipc_types::BagsAGapInTheNumberingSaysWereLost;
 
@@ -398,22 +397,6 @@ impl InputMailboxesInner {
                 })
                 .ok(),
         }
-    }
-
-    /// What records what becomes of the messages that arrive.
-    pub(crate) fn records_messages(&self) -> &RecordsTheMessagesOfANode {
-        &self.records_messages
-    }
-
-    /// Record what becomes of the messages that arrive on `board`, the board of the helper this
-    /// is, while `its_project_is_recorded`.
-    pub fn record_messages_on_the_board(
-        &self,
-        board: Arc<HelperProcessLossCountBoardWriter>,
-        its_project_is_recorded: fn() -> bool,
-    ) {
-        self.records_messages
-            .hand_the_marked_ones_to_the_board(board, its_project_is_recorded);
     }
 
     pub(crate) fn reach_the_project_clock(

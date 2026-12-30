@@ -264,13 +264,13 @@ impl PythonNodeLinkDataAccess {
         if let Some(output_writer) = self.output_writer.get() {
             output_writer.record_messages_on_the_board(
                 Arc::clone(&board_writer),
-                this_helpers_project_is_recorded,
+                crate::python_helper_project_clock::this_helpers_project_is_recorded,
             );
         }
         if let Some(input_mailboxes) = self.input_mailboxes.get() {
             input_mailboxes.record_messages_on_the_board(
                 Arc::clone(&board_writer),
-                this_helpers_project_is_recorded,
+                crate::python_helper_project_clock::this_helpers_project_is_recorded,
             );
         }
         self.loss_count_board_writer

@@ -43,8 +43,9 @@ use streamlib_ipc_types::{
     HelperProcessFinishedNodeRun, HelperProcessFinishedNodeRunsPageBoardEntry,
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessMessagesPageBoardEntry, HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot, MAX_INBOUND_LINKS_PER_DESTINATION, OutputPortBagCountBoardEntry,
+    HelperProcessMessagesPageBoardEntry, HelperProcessNodeTimingsBoardEntry,
+    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
+    MAX_INBOUND_LINKS_PER_DESTINATION, OutputPortBagCountBoardEntry,
 };
 
 use self::blocks_and_values_a_helper_writes::BlocksAndValuesReadHandles;

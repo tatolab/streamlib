@@ -15,11 +15,11 @@ use super::finished_events_awaiting_their_file::{
     FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
 };
 use super::finished_graphics_passes::RecordedRunGraphicsWorkIsFor;
-use super::messages_of_a_node::{
-    MarkedMessage, MarkedMessageOfANode, TakesTheMarkedMessagesOfANode,
-};
 use super::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, measure_a_node_run,
+};
+use super::messages_of_a_node::{
+    MarkedMessage, MarkedMessageOfANode, TakesTheMarkedMessagesOfANode,
 };
 use super::work_read_off_helper_boards::{WhatAHelperWrote, WorkReadOffHelperBoards};
 use crate::core::context::ProjectClock;
@@ -227,28 +227,27 @@ impl PerformanceRecorderOfOneProject {
         &self,
         finished_events: &FinishedEventsAwaitingTheirFile,
     ) {
-        let overwritten = self
-            .work_read_off_helper_boards
-            .take_all_that_waits(|row, written| {
-                finished_events.hold(match written {
-                    WhatAHelperWrote::Run(run, messages) => {
-                        FinishedEventOfARecording::NodeRun(FinishedNodeRun {
-                            row,
-                            measured: MeasuredNodeRun::as_a_helper_wrote_it(run),
-                            messages,
-                        })
-                    }
-                    WhatAHelperWrote::MarkedMessage(marked) => {
-                        FinishedEventOfARecording::MarkedMessage(Box::new(MarkedMessageOfANode {
-                            row,
-                            marked,
-                        }))
-                    }
-                    WhatAHelperWrote::BlockOrValue(block_or_value) => {
-                        FinishedEventOfARecording::BlockOrValue(Box::new(block_or_value))
-                    }
+        let overwritten =
+            self.work_read_off_helper_boards
+                .take_all_that_waits(|row, written| {
+                    finished_events.hold(match written {
+                        WhatAHelperWrote::Run(run, messages) => {
+                            FinishedEventOfARecording::NodeRun(FinishedNodeRun {
+                                row,
+                                measured: MeasuredNodeRun::as_a_helper_wrote_it(run),
+                                messages,
+                            })
+                        }
+                        WhatAHelperWrote::MarkedMessage(marked) => {
+                            FinishedEventOfARecording::MarkedMessage(Box::new(
+                                MarkedMessageOfANode { row, marked },
+                            ))
+                        }
+                        WhatAHelperWrote::BlockOrValue(block_or_value) => {
+                            FinishedEventOfARecording::BlockOrValue(Box::new(block_or_value))
+                        }
+                    });
                 });
-            });
         finished_events.count_lost(overwritten);
     }
 

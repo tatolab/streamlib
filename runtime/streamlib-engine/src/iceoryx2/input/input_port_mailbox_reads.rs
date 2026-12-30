@@ -9,8 +9,10 @@ use crate::core::error::{Error, Result};
 use crate::core::execution::continuous_schedule::beat_tick_a_run_reads_up_to;
 use crate::core::execution::reactive_runs_on_the_beat::BeatTicksALinkBrought;
 use crate::core::performance_recording::{
-    MessageOnItsLink, RecordedMessageAtAnInput, WhatBecameOfAMessage, mark_messages_never_read,
+    MessageOnItsLink, RecordedMessageAtAnInput, RecordsTheMessagesOfANode, WhatBecameOfAMessage,
+    mark_messages_never_read,
 };
+use crate::iceoryx2::HelperProcessLossCountBoardWriter;
 use crate::iceoryx2::channel_name::InboundLinkName;
 use crate::iceoryx2::input_port_message_payload::{BorrowedChannelSample, InputPortMessagePayload};
 use crate::iceoryx2::loss_counters::InboundLinkDroppedBagCounter;
@@ -34,6 +36,22 @@ enum WhereABagTakenOffTheMailboxGoes<'stage> {
 }
 
 impl InputMailboxesInner {
+    /// What records what becomes of the messages that arrive.
+    pub(crate) fn records_messages(&self) -> &RecordsTheMessagesOfANode {
+        &self.records_messages
+    }
+
+    /// Record what becomes of the messages that arrive on `board`, the board of the helper this
+    /// is, while `its_project_is_recorded`.
+    pub fn record_messages_on_the_board(
+        &self,
+        board: Arc<HelperProcessLossCountBoardWriter>,
+        its_project_is_recorded: fn() -> bool,
+    ) {
+        self.records_messages
+            .hand_the_marked_ones_to_the_board(board, its_project_is_recorded);
+    }
+
     /// Receive all pending samples from every channel subscriber and queue them
     /// on mailboxes by the subscriber's local-port binding.
     ///

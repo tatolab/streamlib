@@ -444,6 +444,7 @@ mod tests {
             channel_user_header,
             dropped_bag_counter,
             inbound_link_name,
+            None,
         );
     }
 
@@ -653,6 +654,7 @@ mod tests {
                 })),
                 &counter,
                 &any_inbound_link_name(),
+                None,
             );
         }
 

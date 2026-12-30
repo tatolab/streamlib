@@ -208,10 +208,12 @@ pub(super) fn gather_the_messages_of_a_run<R>(
             THE_RECORDED_RUN_IN_PROGRESS.replace(self.0.take());
         }
     }
-    let _puts_back = PutsBack(THE_RECORDED_RUN_IN_PROGRESS.replace(Some(RecordedRunInProgress {
-        began_at_ns,
-        messages: MessagesOfARun::default(),
-    })));
+    let _puts_back = PutsBack(
+        THE_RECORDED_RUN_IN_PROGRESS.replace(Some(RecordedRunInProgress {
+            began_at_ns,
+            messages: MessagesOfARun::default(),
+        })),
+    );
     let outcome = run();
     let messages = THE_RECORDED_RUN_IN_PROGRESS
         .take()
