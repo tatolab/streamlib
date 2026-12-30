@@ -149,10 +149,22 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
     );
     assert_eq!(
         rows(
-            "select extract_arg(arg_set_id, 'debug.events_lost') from slice \
-             where name = 'Recording'"
+            "select distinct extract_arg(arg_set_id, 'debug.tick_counts'), \
+             extract_arg(arg_set_id, 'debug.tick') is not null, \
+             extract_arg(arg_set_id, 'debug.beat_epoch') is not null, \
+             extract_arg(arg_set_id, 'debug.thread_processor_time_ns') is not null \
+             from slice where name = 'source'"
         ),
-        ["0"]
+        ["\"beat\",1,1,1"],
+        "each run states its tick and its thread's processor time"
+    );
+    assert_eq!(
+        rows(
+            "select extract_arg(arg_set_id, 'debug.project_id'), \
+             extract_arg(arg_set_id, 'debug.events_lost'), \
+             extract_arg(arg_set_id, 'debug.ended_because') from slice where name = 'Recording'"
+        ),
+        [format!("\"{}\",0,\"stopped\"", project.project_id())]
     );
     Ok(())
 }
