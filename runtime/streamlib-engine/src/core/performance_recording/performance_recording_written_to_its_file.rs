@@ -4,7 +4,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use parking_lot::{Condvar, Mutex};
@@ -240,11 +240,6 @@ fn clocks_now() -> ClocksAsARecordingBegan {
     ClocksAsARecordingBegan {
         monotonic_ns,
         since_boot_ns: time_since_boot_ns().unwrap_or(monotonic_ns),
-        since_the_unix_epoch_ns: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since_the_unix_epoch| {
-                since_the_unix_epoch.as_nanos() as u64
-            }),
     }
 }
 

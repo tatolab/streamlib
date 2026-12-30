@@ -18,7 +18,6 @@ use super::finished_node_run::{FinishedNodeRun, WhatARecordedTickCounts};
 use super::performance_recorder_of_one_project::{NodeOfARow, RowOfANodeInRecordings};
 
 /// Perfetto's `BuiltinClock` numbers.
-const PERFETTO_CLOCK_REALTIME: u64 = 1;
 const PERFETTO_CLOCK_MONOTONIC: u64 = 3;
 const PERFETTO_CLOCK_BOOTTIME: u64 = 6;
 /// The clock the recording's packets are timed on: nanoseconds since the recording began. 64 is
@@ -76,7 +75,6 @@ impl FactName {
 pub(super) struct ClocksAsARecordingBegan {
     pub(super) monotonic_ns: u64,
     pub(super) since_boot_ns: u64,
-    pub(super) since_the_unix_epoch_ns: u64,
 }
 
 /// The project a recording is of, as its file names it.
@@ -132,10 +130,6 @@ impl PerfettoTraceEncoder {
             .with_message(
                 1,
                 &clock_reading(PERFETTO_CLOCK_BOOTTIME, clocks.since_boot_ns),
-            )
-            .with_message(
-                1,
-                &clock_reading(PERFETTO_CLOCK_REALTIME, clocks.since_the_unix_epoch_ns),
             );
         let packet_defaults =
             ProtobufMessage::new().with_unsigned(58, CLOCK_SINCE_THE_RECORDING_BEGAN);
@@ -222,15 +216,14 @@ impl PerfettoTraceEncoder {
         if let Some(node_uuid) = &node.node_uuid {
             facts.push(self.text_fact(&mut names_first_used, FactName::Node, node_uuid));
         }
-        self.append_a_slice(
-            file_bytes,
+        let slice = SliceOfARecording {
             track,
-            &node.node_name,
-            began_at_ns.saturating_sub(self.began_at_monotonic_ns),
-            elapsed_ns,
-            &facts,
-            names_first_used,
-        );
+            name: &node.node_name,
+            begins_at_ns: began_at_ns.saturating_sub(self.began_at_monotonic_ns),
+            lasts_ns: elapsed_ns,
+            facts: &facts,
+        };
+        self.append_a_slice(file_bytes, slice, names_first_used);
     }
 
     /// Append how the recording ended to `file_bytes`, as one slice as long as the recording on
@@ -259,50 +252,44 @@ impl PerfettoTraceEncoder {
             }),
             self.text_fact(&mut names_first_used, FactName::EndedBecause, ended_because),
         ];
-        self.append_a_slice(
-            file_bytes,
-            TRACK_OF_THE_PROJECT,
-            "Recording",
-            0,
-            end.recorded_for_ns,
-            &facts,
-            names_first_used,
-        );
+        let slice = SliceOfARecording {
+            track: TRACK_OF_THE_PROJECT,
+            name: "Recording",
+            begins_at_ns: 0,
+            lasts_ns: end.recorded_for_ns,
+            facts: &facts,
+        };
+        self.append_a_slice(file_bytes, slice, names_first_used);
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn append_a_slice(
         &mut self,
         file_bytes: &mut Vec<u8>,
-        track: u64,
-        name: &str,
-        begins_at_ns: u64,
-        lasts_ns: u64,
-        facts: &[ProtobufMessage],
+        slice: SliceOfARecording<'_>,
         mut names_first_used: NamesFirstUsedByAPacket,
     ) {
         let name_number = number_of_a_name(
             &mut self.event_name_numbers,
-            name,
+            slice.name,
             &mut names_first_used.event_names,
         );
         let mut begins = ProtobufMessage::new()
             .with_unsigned(9, SLICE_BEGIN)
             .with_unsigned(10, name_number)
-            .with_unsigned(11, track);
-        for fact in facts {
+            .with_unsigned(11, slice.track);
+        for fact in slice.facts {
             begins = begins.with_message(4, fact);
         }
         append_a_packet(
             file_bytes,
-            &names_first_used.stated_in(event_packet(begins_at_ns, &begins)),
+            &names_first_used.stated_in(event_packet(slice.begins_at_ns, &begins)),
         );
         let ends = ProtobufMessage::new()
             .with_unsigned(9, SLICE_END)
-            .with_unsigned(11, track);
+            .with_unsigned(11, slice.track);
         append_a_packet(
             file_bytes,
-            &event_packet(begins_at_ns.saturating_add(lasts_ns), &ends),
+            &event_packet(slice.begins_at_ns.saturating_add(slice.lasts_ns), &ends),
         );
     }
 
@@ -337,6 +324,15 @@ impl PerfettoTraceEncoder {
             fact.with_unsigned(17, text_number)
         })
     }
+}
+
+/// One bar of a recording: when it began, since the recording did, and what is known of it.
+struct SliceOfARecording<'a> {
+    track: u64,
+    name: &'a str,
+    begins_at_ns: u64,
+    lasts_ns: u64,
+    facts: &'a [ProtobufMessage],
 }
 
 /// The names a packet is the first to refer to, each with its number, which it states.

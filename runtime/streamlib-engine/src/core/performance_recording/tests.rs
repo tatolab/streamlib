@@ -181,7 +181,8 @@ fn a_run_of_row(row: RowOfANodeInRecordings) -> FinishedNodeRun {
 
 #[test]
 fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let recordings = PerformanceRecordingsOfThisRuntime::default();
     let recorder = recordings.recorder_of_the_project("show");
     let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
@@ -272,7 +273,8 @@ fn a_run_past_a_full_queue_is_counted_lost_and_waits_for_nothing() {
 
 #[test]
 fn a_recording_nobody_stops_ends_at_its_limit_and_is_saved() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let recordings = PerformanceRecordingsOfThisRuntime::default();
     let recorder = recordings.recorder_of_the_project("show");
     let started = recordings
@@ -304,7 +306,8 @@ fn a_recording_nobody_stops_ends_at_its_limit_and_is_saved() {
 
 #[test]
 fn a_project_is_recorded_once_at_a_time_for_at_most_the_longest() {
-    let state_directory = tempfile::tempdir().unwrap();
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let recordings = PerformanceRecordingsOfThisRuntime::default();
     let start = |project_id: &str, at_most| {
         recordings.start_a_recording_of_the_project(
