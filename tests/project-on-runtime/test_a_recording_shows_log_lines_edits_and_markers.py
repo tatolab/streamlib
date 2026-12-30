@@ -29,16 +29,16 @@ LOGGING_NODE_SOURCE = '''\
 import time
 from typing import Callable
 
-from tatolab.sdk import RuntimeContextLimitedAccess, log, node
+from tatolab.sdk import Input, RuntimeContextLimitedAccess, log, node
 
 
 @node(execution="continuous")
-def SaysItsLevel(level: float = 0.25) -> Callable[[RuntimeContextLimitedAccess], None]:
+def SaysItsLevel(*, level: Input[float] = Input(0.25)) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Logs its level in the middle of each run."""
 
     def on_the_beat(ctx: RuntimeContextLimitedAccess) -> None:
         time.sleep(0.002)
-        log.warning("the level is read", level=level)
+        log.warning("the level is read", level=level.get())
         time.sleep(0.002)
 
     return on_the_beat
