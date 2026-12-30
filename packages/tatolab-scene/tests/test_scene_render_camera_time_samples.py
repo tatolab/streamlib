@@ -168,6 +168,27 @@ def test_asked_to_record_each_frame_a_still_camera_records_its_period_wait_earli
         assert record["submission_ended_ns"] == PassListStandIn.RETURNED_NS
 
 
+def test_each_frame_reports_how_it_was_handed_over_without_being_asked_to_record_it(tmp_path: Path):
+    anti_aliasing = ValueInput(False)
+    each_frame, ctx, states, _, _ = a_scene_render(anti_aliasing=anti_aliasing)
+    states.waiting.append(SceneState(str(a_room_seen_through(tmp_path, ""))))
+    each_frame(ctx)
+
+    assert ctx.values["pass building ms"] >= PassListStandIn.BUILDING_MS, "the list's time and the batch's"
+    assert {name: ctx.values[name] for name in ctx.values if name.startswith("submission")} == {
+        "submission ms": (PassListStandIn.RETURNED_NS - PassListStandIn.SENT_NS) / 1e6,
+        "submission, on the wire ms": PassListStandIn.WIRE_MS,
+        "submission, decoding ms": PassListStandIn.PARENT_DECODE_MS,
+        "submission, resolving bindings ms": PassListStandIn.BINDING_RESOLUTION_MS,
+        "submission, recording commands ms": PassListStandIn.THROUGH_THE_SUBMIT_MS,
+        "submission, other work ms": PassListStandIn.PARENT_OTHER_MS,
+    }
+    assert ctx.values["frame program declarations"] == 1
+    anti_aliasing.value = True
+    each_frame(ctx)
+    assert ctx.values["frame program declarations"] == 2
+
+
 def test_a_frame_of_more_passes_than_the_engine_times_records_its_whole_gpu_time(
     tmp_path: Path, frames_logged: "list[dict[str, Any]]", monkeypatch: pytest.MonkeyPatch
 ):
