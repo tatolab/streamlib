@@ -7,14 +7,15 @@
 //! names.
 
 use super::super::{
-    HeldForAPassList, HeldForThePassListsAs, ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE,
-    OneOffAcquisitionShape, OneOffAcquisitionsHeldForOneNode, ReplacedByOneTick,
+    HeldForAPassList, HeldForThePassListsAs, OneOffAcquisitionShape,
+    OneOffAcquisitionsHeldForOneNode, ReplacedByOneTick,
+    TEXTURES_HELD_FOR_THE_PASS_LISTS_OF_ONE_NODE_OF_ONE_SHAPE,
 };
 use crate::core::Result;
 use crate::core::rhi::{TextureFormat, TextureUsages};
 
 fn a_texture_of_width(width: u32) -> OneOffAcquisitionShape {
-    OneOffAcquisitionShape::Texture {
+    OneOffAcquisitionShape::TextureHeldForThePassLists {
         width,
         height: 64,
         format: TextureFormat::Rgba16Float,
@@ -499,7 +500,7 @@ fn a_change_of_kind_alone_lets_go_before_it_reserves() {
     )
     .0
     .expect("the history");
-    for filler in 2..ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE {
+    for filler in 2..TEXTURES_HELD_FOR_THE_PASS_LISTS_OF_ONE_NODE_OF_ONE_SHAPE {
         held_by_an_accepted_tick(
             &mut held,
             &format!("filler {filler}"),
@@ -512,7 +513,7 @@ fn a_change_of_kind_alone_lets_go_before_it_reserves() {
     }
     assert_eq!(
         held.held_or_reserved_count_of_shape(&shape),
-        ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE,
+        TEXTURES_HELD_FOR_THE_PASS_LISTS_OF_ONE_NODE_OF_ONE_SHAPE,
         "the node holds as many of the shape as it may"
     );
 
@@ -533,7 +534,7 @@ fn a_change_of_kind_alone_lets_go_before_it_reserves() {
     );
     assert_eq!(
         held.held_or_reserved_count_of_shape(&shape),
-        ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE - 1
+        TEXTURES_HELD_FOR_THE_PASS_LISTS_OF_ONE_NODE_OF_ONE_SHAPE - 1
     );
 }
 
@@ -689,7 +690,7 @@ fn a_kept_texture_gives_way_at_the_shape_s_limit() {
     let middle = a_texture_of_width(128);
     let wide = a_texture_of_width(256);
     for name in std::iter::once("leaving".to_string()).chain(
-        (1..ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE)
+        (1..TEXTURES_HELD_FOR_THE_PASS_LISTS_OF_ONE_NODE_OF_ONE_SHAPE)
             .map(|filler| format!("filler {filler}")),
     ) {
         held_by_an_accepted_tick(
@@ -713,7 +714,7 @@ fn a_kept_texture_gives_way_at_the_shape_s_limit() {
     .expect("the narrow transient");
     assert_eq!(
         held.held_or_reserved_count_of_shape(&middle),
-        ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE,
+        TEXTURES_HELD_FOR_THE_PASS_LISTS_OF_ONE_NODE_OF_ONE_SHAPE,
         "the node holds as many of the middle shape as it may"
     );
 
@@ -737,13 +738,16 @@ fn a_kept_texture_gives_way_at_the_shape_s_limit() {
     );
     assert_eq!(
         held.held_or_reserved_count_of_shape(&middle),
-        ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE
+        TEXTURES_HELD_FOR_THE_PASS_LISTS_OF_ONE_NODE_OF_ONE_SHAPE
     );
 
     let let_go_of = held.put_back_what_a_tick_replaced(replaced);
     assert_eq!(
         the_values_of(&let_go_of),
-        vec![18, 19],
+        vec![
+            TEXTURES_HELD_FOR_THE_PASS_LISTS_OF_ONE_NODE_OF_ONE_SHAPE + 2,
+            TEXTURES_HELD_FOR_THE_PASS_LISTS_OF_ONE_NODE_OF_ONE_SHAPE + 3
+        ],
         "the tick's wide and middle textures"
     );
     assert!(
@@ -758,6 +762,6 @@ fn a_kept_texture_gives_way_at_the_shape_s_limit() {
     assert_eq!(held.held_or_reserved_count_of_shape(&wide), 0);
     assert_eq!(
         held.held_or_reserved_count_of_shape(&middle),
-        ONE_OFF_ACQUISITIONS_ONE_NODE_MAY_HOLD_OF_ONE_SHAPE - 1
+        TEXTURES_HELD_FOR_THE_PASS_LISTS_OF_ONE_NODE_OF_ONE_SHAPE - 1
     );
 }

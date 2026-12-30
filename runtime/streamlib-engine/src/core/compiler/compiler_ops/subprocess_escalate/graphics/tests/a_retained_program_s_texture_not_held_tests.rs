@@ -172,7 +172,7 @@ fn a_tick_refused_for_a_texture_not_held_leaves_what_the_last_accepted_tick_held
             .already_held_for_its_pass_lists(
                 name,
                 HeldForThePassListsAs::TransientOfTheProject,
-                &OneOffAcquisitionShape::Texture {
+                &OneOffAcquisitionShape::TextureHeldForThePassLists {
                     width: side,
                     height: side,
                     format: TextureFormat::Rgba8Unorm,
