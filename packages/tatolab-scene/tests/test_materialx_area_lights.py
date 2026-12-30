@@ -81,7 +81,7 @@ static int records;
 static const float4 RECORDS[] = { THE_RECORDS };
 float4 texel_of(int data, uint index) { return RECORDS[index]; }
 float4 light_texel(uint light, uint texel) { return RECORDS[light * TEXELS_PER_LIGHT + texel]; }
-static const uint MOST_LIGHTS_AT_HAND = 2u;
+static const uint MOST_LIGHTS_AT_HAND = THE_MOST_AT_HANDu;
 interface LightRecords { static float4 texel(uint light, uint texel); }
 struct LightsAtHand : LightRecords {
     static float4 texel(uint light, uint texel) { return light < MOST_LIGHTS_AT_HAND ? light_texel(light, texel) : float4(0.0, 0.0, 0.0, 0.0); }
@@ -168,7 +168,7 @@ def without_its_textures(area_lights: str) -> str:
     return without_the_image
 
 
-def lit_by(lights: "list[Any]", tmp_path: Path) -> "tuple[list[float], list[float]]":
+def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64) -> "tuple[list[float], list[float]]":
     """What `lights` light the material with, through `area_lights_reaching` and added up one by one."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
@@ -177,6 +177,7 @@ def lit_by(lights: "list[Any]", tmp_path: Path) -> "tuple[list[float], list[floa
     records = ", ".join(f"float4({', '.join(repr(float(number)) for number in texel)})" for light in lights for texel in light)
     (tmp_path / "faces.slang").write_text(
         HARNESS.replace("THE_RECORDS", records)
+        .replace("THE_MOST_AT_HAND", str(most_at_hand))
         .replace("THE_LIGHT_COUNT", str(len(lights)))
         .replace("THE_AREA_LIGHTS", without_its_textures(AREA_LIGHT_FACES_SLANG))
         .replace("THE_REACHING", AREA_LIGHTS_REACHING_SLANG)
@@ -197,9 +198,10 @@ def lit_by(lights: "list[Any]", tmp_path: Path) -> "tuple[list[float], list[floa
     return through_materialx, added_up
 
 
+@pytest.mark.parametrize("most_at_hand", [2, 64])
 @pytest.mark.parametrize("scene", SCENES)
-def test_the_faces_light_a_materialx_material_with_all_they_send(scene: str, tmp_path: Path) -> None:
-    through_materialx, added_up = lit_by(SCENES[scene], tmp_path)
+def test_the_faces_light_a_materialx_material_with_all_they_send(scene: str, most_at_hand: int, tmp_path: Path) -> None:
+    through_materialx, added_up = lit_by(SCENES[scene], tmp_path, most_at_hand)
     assert through_materialx == pytest.approx(added_up, rel=1e-5, abs=1e-7)
     assert all(number > 0.0 for number in added_up) == (scene not in DARK)
 
