@@ -20,8 +20,8 @@ use iceoryx2::service::builder::publish_subscribe::{
 };
 
 use super::helper_process_loss_count_board::{
-    HelperProcessLossCountBoard, HelperProcessLossCountBoardWriter, finished_node_runs_page_keys,
-    inbound_link_slot_keys, output_port_keys,
+    HelperProcessLossCountBoard, HelperProcessLossCountBoardWriter, PageAHelperFillsInTurn,
+    add_the_entries_of_blocks_and_values, inbound_link_slot_keys, output_port_keys,
 };
 use super::project_clock_board::{
     ProjectClockBoard, ProjectClockBoardPublishListener, ProjectClockBoardReader,
@@ -441,10 +441,11 @@ impl Iceoryx2Node {
                     HelperProcessLossCountBoardKey::function_node_state(breadcrumb_number),
                 );
             }
-            for key in finished_node_runs_page_keys() {
+            for key in HelperProcessFinishedNodeRunsPageBoardEntry::keys() {
                 creator =
                     creator.add_with_default::<HelperProcessFinishedNodeRunsPageBoardEntry>(key);
             }
+            creator = add_the_entries_of_blocks_and_values(creator);
             creator.create().map_err(|refusal| {
                 Error::Runtime(format!(
                     "could not create the loss-count board '{service_name}': {refusal:?}"

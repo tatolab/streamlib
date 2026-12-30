@@ -32,6 +32,12 @@ impl ProtobufMessage {
         self.with_unsigned(field, value as u64)
     }
 
+    pub(super) fn with_double(mut self, field: u64, value: f64) -> Self {
+        self.append_varint(field << 3 | WIRE_TYPE_64_BITS);
+        self.encoded.extend_from_slice(&value.to_le_bytes());
+        self
+    }
+
     pub(super) fn with_text(self, field: u64, text: &str) -> Self {
         self.with_bytes(field, text.as_bytes())
     }

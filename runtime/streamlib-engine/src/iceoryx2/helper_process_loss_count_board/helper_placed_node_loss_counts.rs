@@ -301,6 +301,13 @@ impl HelperPlacedNodeLossCounts {
         self.board.lock().clone()
     }
 
+    /// Note on the latest spawn's board that its helper ended.
+    pub(crate) fn note_the_helper_of_the_latest_spawn_ended(&self) {
+        if let Some(board) = self.board.lock().as_deref() {
+            board.note_its_helper_ended();
+        }
+    }
+
     /// Every count as it stands, each read only for the wiring it belongs to,
     /// with what earlier spawns' boards left for that wiring added.
     pub fn loss_count_snapshot(&self) -> NodeLossCountSnapshot {

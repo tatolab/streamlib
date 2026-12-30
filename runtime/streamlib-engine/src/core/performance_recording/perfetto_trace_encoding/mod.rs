@@ -5,12 +5,15 @@
 //!
 //! Each packet stands alone in the file, so a file cut short still opens with every packet before the cut.
 
+mod blocks_and_values;
 mod perfetto_field_numbers;
 
 use std::collections::{BTreeMap, HashMap};
+use std::hash::Hash;
 use std::ops::{Bound, RangeInclusive};
 
 use super::protobuf_message::ProtobufMessage;
+use blocks_and_values::TrackOfBlocksOrValues;
 use perfetto_field_numbers::{
     clock_field, clock_snapshot_field, debug_annotation_field, interned_data_field,
     interned_name_field, trace_field, trace_packet_defaults_field, trace_packet_field,
@@ -20,7 +23,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     WhatARecordedTickCountsOnTheWire, WhyARecordingEndedOnTheWire,
 };
 
-use super::finished_engine_work::{EngineWork, FinishedEngineWork, ThreadDoingEngineWork};
+use super::blocks_and_values_of_a_node::FinishedBlockOrValueOfANode;
+use super::finished_engine_work::{EngineWork, FinishedEngineWork, ThreadOfThisProcess};
 use super::finished_events_awaiting_their_file::FinishedEventOfARecording;
 use super::finished_graphics_passes::{FinishedGraphicsPasses, QueueARecordedPassRanOn};
 use super::finished_node_run::{
@@ -54,6 +58,7 @@ const FIRST_TRACK_OF_A_NODE: u64 = 0x1_0000;
 const FIRST_TRACK_OF_A_NODES_GRAPHICS_PASSES: u64 = 0x1_0000_0000;
 const FIRST_TRACK_OF_A_NODES_COMPUTE_PASSES: u64 = 0x2_0000_0000;
 const FIRST_TRACK_OF_ENGINE_WORK: u64 = 0x3_0000_0000;
+const FIRST_TRACK_OF_BLOCKS_AND_VALUES: u64 = 0x4_0000_0000;
 
 /// The names of a run's facts, in Perfetto's query language read as `debug.<name>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -77,6 +82,8 @@ enum FactName {
     GraphicsClockOffByAtMostNs,
     Submission,
     MovedByAtMostNs,
+    Raised,
+    ItsProcessDied,
 }
 
 impl FactName {
@@ -101,6 +108,8 @@ impl FactName {
             Self::GraphicsClockOffByAtMostNs => "graphics_clock_off_by_at_most_ns",
             Self::Submission => "submission",
             Self::MovedByAtMostNs => "moved_by_at_most_ns",
+            Self::Raised => "raised",
+            Self::ItsProcessDied => "its_process_died",
         }
     }
 }
@@ -129,6 +138,7 @@ pub(super) struct PerfettoTraceEncoder {
     node_of_each_track_written: HashMap<RowOfANodeInRecordings, NodeAsItsTrackNamesIt>,
     submissions_on_each_track_of_passes: HashMap<u64, SubmissionsOnATrackOfPasses>,
     tracks_of_engine_work_written: HashMap<TrackOfEngineWork, u64>,
+    tracks_of_blocks_and_values_written: HashMap<TrackOfBlocksOrValues, u64>,
     /// The furthest the card's clock may have been from the machine's; `None` with no pass.
     graphics_clock_off_by_at_most_ns: Option<u64>,
 }
@@ -137,8 +147,8 @@ pub(super) struct PerfettoTraceEncoder {
 /// that did it, as two may overlap; Perfetto shows those of one name together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum TrackOfEngineWork {
-    Waits(RowOfANodeInRecordings, ThreadDoingEngineWork),
-    ShaderCompiles(RowOfANodeInRecordings, ThreadDoingEngineWork),
+    Waits(RowOfANodeInRecordings, ThreadOfThisProcess),
+    ShaderCompiles(RowOfANodeInRecordings, ThreadOfThisProcess),
     Submissions(RowOfANodeInRecordings),
     FramesInFlight(RowOfANodeInRecordings),
 }
@@ -235,6 +245,23 @@ fn track_of_the_node_written<'written>(
     })
 }
 
+/// The number of `its_track`, the next after those `written` where it is not among them, which
+/// `write_it` then writes to the file; theirs begin at `first_track`.
+fn track_written<Track: Eq + Hash>(
+    written: &mut HashMap<Track, u64>,
+    first_track: u64,
+    its_track: Track,
+    write_it: impl FnOnce(&Track, u64),
+) -> u64 {
+    if let Some(track) = written.get(&its_track) {
+        return *track;
+    }
+    let track = first_track + written.len() as u64;
+    write_it(&its_track, track);
+    written.insert(its_track, track);
+    track
+}
+
 impl PerfettoTraceEncoder {
     /// An encoder of the recording of `what_it_is_of` that began at `clocks`, with the packets that
     /// open its file appended to `file_bytes`.
@@ -284,6 +311,7 @@ impl PerfettoTraceEncoder {
             node_of_each_track_written: HashMap::new(),
             submissions_on_each_track_of_passes: HashMap::new(),
             tracks_of_engine_work_written: HashMap::new(),
+            tracks_of_blocks_and_values_written: HashMap::new(),
             graphics_clock_off_by_at_most_ns: None,
         }
     }
@@ -305,6 +333,9 @@ impl PerfettoTraceEncoder {
             }
             FinishedEventOfARecording::EngineWork(work) => {
                 self.append_engine_work(work, node_of_the_row, file_bytes);
+            }
+            FinishedEventOfARecording::BlockOrValue(block_or_value) => {
+                self.append_a_block_or_value(block_or_value, node_of_the_row, file_bytes);
             }
         }
     }
@@ -400,22 +431,20 @@ impl PerfettoTraceEncoder {
             node_of_the_row,
             file_bytes,
         );
-        let its_track = TrackOfEngineWork::of(finished);
-        let next_track =
-            FIRST_TRACK_OF_ENGINE_WORK + self.tracks_of_engine_work_written.len() as u64;
-        let track = *self
-            .tracks_of_engine_work_written
-            .entry(its_track)
-            .or_insert_with(|| {
+        let track = track_written(
+            &mut self.tracks_of_engine_work_written,
+            FIRST_TRACK_OF_ENGINE_WORK,
+            TrackOfEngineWork::of(finished),
+            |its_track, track| {
                 append_a_track_holding(
                     its_track.holds(),
                     file_bytes,
-                    next_track,
+                    track,
                     its_track.name(),
                     Some(track_of_the_node(finished.row)),
                 );
-                next_track
-            });
+            },
+        );
         let begins_at_ns = finished
             .began_at_ns
             .saturating_sub(self.began_at_monotonic_ns);

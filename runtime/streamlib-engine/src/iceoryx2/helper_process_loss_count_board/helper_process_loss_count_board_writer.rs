@@ -11,21 +11,23 @@ use iceoryx2::prelude::*;
 use parking_lot::Mutex;
 use streamlib_ipc_types::{
     FUNCTION_NODE_CALLS_OVERRUNNING_THE_FRAME_INTERVAL_BEFORE_IT_IS_NAMED,
-    HelperProcessFinishedNodeRun, HelperProcessFunctionNodeCallBreadcrumbBoardEntry,
-    HelperProcessFunctionNodeOverrunBoardEntry, HelperProcessFunctionNodeStateBoardEntry,
-    HelperProcessLossCountBoardKey, HelperProcessNodeTimingsBoardEntry,
-    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
-    OutputPortBagCountBoardEntry, STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
+    HelperProcessFinishedNodeRun, HelperProcessFinishedNodeRunsPageBoardEntry,
+    HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
+    HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
+    HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
+    InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry,
+    STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
 };
 
 use crate::core::error::{Error, Result};
 use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
 use crate::core::graph::NodeTimingsAveragedOverASecond;
 use crate::core::media_clock::MediaClock;
-use crate::core::performance_recording::measure_a_node_run;
+use crate::core::performance_recording::{BlocksAndValuesOfANode, measure_a_node_run};
 use crate::iceoryx2::ProjectStepProgressNotifier;
 
-use super::finished_node_runs_pages::FinishedNodeRunsPagesBeingWritten;
+use super::blocks_and_values_a_helper_writes::BlocksAndValuesWriteHandles;
+use super::pages_a_helper_fills_in_turn::PagesBeingWritten;
 use super::{
     HelperProcessLossCountBoardService, INBOUND_LINK_SLOTS_PER_LOSS_COUNT_BOARD,
     InboundLinkLossCountBoardSlotAndWiringGeneration, inbound_link_slot_keys, output_port_keys,
@@ -44,6 +46,7 @@ pub struct HelperProcessLossCountBoardWriter {
     /// Wakes the project's step coordinator as step progress is written, once
     /// the helper adopted a clock that may step.
     step_progress_notifier: OnceLock<ProjectStepProgressNotifier>,
+    blocks_and_values_of_its_node: BlocksAndValuesOfANode,
 }
 
 /// One inbound-link slot, and what was last written on it.
@@ -110,7 +113,8 @@ struct HelperProcessLossCountBoardWriteHandles {
         u32,
         Mutex<HelperProcessFunctionNodeStateBoardEntryBeingWritten>,
     )>,
-    finished_node_runs: Mutex<FinishedNodeRunsPagesBeingWritten>,
+    finished_node_runs: Mutex<PagesBeingWritten<HelperProcessFinishedNodeRunsPageBoardEntry>>,
+    blocks_and_values: BlocksAndValuesWriteHandles,
     _writer: Writer<ipc_threadsafe::Service, HelperProcessLossCountBoardKey>,
     _service: HelperProcessLossCountBoardService,
 }
@@ -216,7 +220,9 @@ impl HelperProcessLossCountBoardWriter {
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unwritable_entry)?;
         let finished_node_runs =
-            Mutex::new(FinishedNodeRunsPagesBeingWritten::of(&writer).map_err(unwritable_entry)?);
+            Mutex::new(PagesBeingWritten::of(&writer).map_err(unwritable_entry)?);
+        let blocks_and_values =
+            BlocksAndValuesWriteHandles::of(&writer).map_err(unwritable_entry)?;
         Ok(Self {
             service_name,
             board_write_handles: HelperProcessLossCountBoardWriteHandles {
@@ -227,10 +233,12 @@ impl HelperProcessLossCountBoardWriter {
                 node_timings,
                 function_node_states,
                 finished_node_runs,
+                blocks_and_values,
                 _writer: writer,
                 _service: service,
             },
             step_progress_notifier: OnceLock::new(),
+            blocks_and_values_of_its_node: BlocksAndValuesOfANode::default(),
         })
     }
 
@@ -318,6 +326,14 @@ impl HelperProcessLossCountBoardWriter {
         if let Some(step_progress_notifier) = self.step_progress_notifier.get() {
             step_progress_notifier.note_step_progress();
         }
+    }
+
+    pub(super) fn blocks_and_values_of_its_node(&self) -> &BlocksAndValuesOfANode {
+        &self.blocks_and_values_of_its_node
+    }
+
+    pub(super) fn blocks_and_values_write_handles(&self) -> &BlocksAndValuesWriteHandles {
+        &self.board_write_handles.blocks_and_values
     }
 
     /// Run `run`, one run of the helper's node pacing on `project_clock`, and write when it ran
@@ -490,6 +506,29 @@ impl HelperProcessLossCountBoardWriter {
     ) -> Result<()> {
         let mut node_timings = self.board_write_handles.node_timings.lock();
         node_timings.averaging.add_a_report(name, spent_ms)?;
+        self.write_the_seconds_averages_if_it_ended(&mut node_timings, now_monotonic_ns)
+    }
+
+    /// Note that a block `name` of the node took `spent_ms`, among the timings
+    /// [`Self::note_a_node_timing`] averages while they leave room.
+    pub(super) fn note_the_time_of_a_block(&self, name: &str, spent_ms: f64) {
+        let mut node_timings = self.board_write_handles.node_timings.lock();
+        node_timings
+            .averaging
+            .add_the_time_of_a_block(name, spent_ms);
+        if let Err(refusal) = self.write_the_seconds_averages_if_it_ended(
+            &mut node_timings,
+            MediaClock::now().as_nanos() as u64,
+        ) {
+            tracing::debug!("{refusal}");
+        }
+    }
+
+    fn write_the_seconds_averages_if_it_ended(
+        &self,
+        node_timings: &mut HelperProcessNodeTimingsBoardEntryBeingWritten,
+        now_monotonic_ns: u64,
+    ) -> Result<()> {
         let Some(averages) = node_timings
             .averaging
             .the_seconds_averages_if_it_ended(now_monotonic_ns)

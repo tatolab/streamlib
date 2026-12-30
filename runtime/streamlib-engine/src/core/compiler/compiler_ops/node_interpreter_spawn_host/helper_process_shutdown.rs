@@ -241,6 +241,9 @@ impl NodeInterpreterSpawnHost {
         self.give_up_on_the_helper_process();
         self.tear_its_bridge_down();
         self.link_wiring
+            .helper_placed_node_loss_counts()
+            .note_the_helper_of_the_latest_spawn_ended();
+        self.link_wiring
             .keep_every_function_node_state_its_far_side_wrote();
         self.link_wiring
             .how_its_far_side_ran_each_function_node()

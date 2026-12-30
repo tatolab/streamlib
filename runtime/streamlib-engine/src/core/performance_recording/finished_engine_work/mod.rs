@@ -9,12 +9,12 @@ use super::finished_node_run::TickOfARecordedRun;
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use crate::core::media_clock::MediaClock;
 
-/// A thread of this process, numbered as it first did engine work a recording holds.
+/// A thread of this process, numbered as it first did work a recording holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct ThreadDoingEngineWork(u32);
+pub(super) struct ThreadOfThisProcess(u32);
 
-impl ThreadDoingEngineWork {
-    fn this_one() -> Self {
+impl ThreadOfThisProcess {
+    pub(super) fn this_one() -> Self {
         static NUMBERED_SO_FAR: AtomicU32 = AtomicU32::new(0);
         thread_local! {
             static ITS_NUMBER: Cell<Option<u32>> = const { Cell::new(None) };
@@ -47,7 +47,7 @@ pub(super) struct FinishedEngineWork {
     /// The tick of the run it was for, for a run that had one.
     pub(super) tick: Option<TickOfARecordedRun>,
     pub(super) work: EngineWork,
-    pub(super) thread: ThreadDoingEngineWork,
+    pub(super) thread: ThreadOfThisProcess,
     /// On the machine's monotonic clock.
     pub(super) began_at_ns: u64,
     pub(super) elapsed_ns: u64,
@@ -65,7 +65,7 @@ impl FinishedEngineWork {
             row,
             tick,
             work,
-            thread: ThreadDoingEngineWork::this_one(),
+            thread: ThreadOfThisProcess::this_one(),
             began_at_ns: MediaClock::now().saturating_sub(elapsed).as_nanos() as u64,
             elapsed_ns: elapsed.as_nanos() as u64,
         }

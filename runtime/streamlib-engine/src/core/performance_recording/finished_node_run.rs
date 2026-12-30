@@ -27,7 +27,7 @@ pub(super) enum WhatARecordedTickCounts {
 }
 
 impl WhatARecordedTickCounts {
-    fn as_a_helper_writes_it(self) -> u32 {
+    pub(super) fn as_a_helper_writes_it(self) -> u32 {
         match self {
             Self::AnIntervalOfItsOwn => FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN,
             Self::TheProjectsBeat => FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT,
@@ -35,7 +35,7 @@ impl WhatARecordedTickCounts {
         }
     }
 
-    fn as_a_helper_wrote_it(written: u32) -> Option<Self> {
+    pub(super) fn as_a_helper_wrote_it(written: u32) -> Option<Self> {
         match written {
             FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN => Some(Self::AnIntervalOfItsOwn),
             FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT => Some(Self::TheProjectsBeat),

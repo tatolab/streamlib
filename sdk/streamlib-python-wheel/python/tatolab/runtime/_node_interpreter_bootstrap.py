@@ -122,6 +122,7 @@ from tatolab.sdk._function_node_declaration import (
 )
 
 from tatolab.runtime._engine import (
+    BlocksAndValuesOfThisHelpersNode,
     engine_build_id_compiled_into_this_extension,
     keep_this_helper_process_at_its_full_rate,
     open_node_link_data_access_for_helper_process,
@@ -135,6 +136,9 @@ if sys.platform == "darwin":
         watch_for_this_helper_processes_parent_going_away,
     )
 
+from tatolab.runtime._blocks_and_values_told_to_the_parent import (
+    tell_the_parent_the_blocks_and_values_of_this_helpers_node,
+)
 from tatolab.runtime._helper_process_environment_variables import (
     ENGINE_BUILD_ID_ENV as ENGINE_BUILD_ID_ENV,
     ENTRYPOINT_ENV as ENTRYPOINT_ENV,
@@ -579,6 +583,9 @@ def run_one_node_until_its_parent_tears_it_down() -> None:
     try:
         node_class = load_node_class(import_path)
         link_data_access = open_node_link_data_access_for_helper_process()
+        tell_the_parent_the_blocks_and_values_of_this_helpers_node(
+            BlocksAndValuesOfThisHelpersNode(link_data_access)
+        )
         if isinstance(node_class, FunctionNode):
             node_class = the_node_class_a_promoted_function_node_runs_as(
                 node_class, import_path, node_run_id, link_data_access

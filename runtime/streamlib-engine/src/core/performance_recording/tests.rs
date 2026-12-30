@@ -22,12 +22,13 @@ use crate::core::Error;
 use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::core::execution::continuous_schedule::{TickOfARun, WhatTheTickCounts, run_on_a_tick};
 use crate::iceoryx2::a_loss_count_board_and_its_helpers_writer_for_this_test_process;
-use crate::iceoryx2::{HelperProcessLossCountBoardWriter, Iceoryx2Node};
+use crate::iceoryx2::{HelperProcessLossCountBoardWriter, Iceoryx2Node, ProjectClockBoardReader};
 
 /// One field of a protobuf message as its bytes hold it.
 #[derive(Debug, Clone)]
 enum ProtobufValue {
     Varint(u64),
+    Double(f64),
     Bytes(Vec<u8>),
 }
 
@@ -52,12 +53,17 @@ impl DecodedMessage {
         let mut fields = Vec::new();
         while !unread.is_empty() {
             let key = read_varint(&mut unread);
-            let value = read_varint(&mut unread);
             fields.push((
                 key >> 3,
                 match key & 7 {
-                    0 => ProtobufValue::Varint(value),
+                    0 => ProtobufValue::Varint(read_varint(&mut unread)),
+                    1 => {
+                        let (bytes, rest) = unread.split_at(8);
+                        unread = rest;
+                        ProtobufValue::Double(f64::from_le_bytes(bytes.try_into().unwrap()))
+                    }
                     2 => {
+                        let value = read_varint(&mut unread);
                         let (bytes, rest) = unread.split_at(value as usize);
                         unread = rest;
                         ProtobufValue::Bytes(bytes.to_vec())
@@ -72,6 +78,13 @@ impl DecodedMessage {
     fn number(&self, field: u64) -> Option<u64> {
         self.0.iter().find_map(|(number, value)| match value {
             ProtobufValue::Varint(value) if *number == field => Some(*value),
+            _ => None,
+        })
+    }
+
+    fn double(&self, field: u64) -> Option<f64> {
+        self.0.iter().find_map(|(number, value)| match value {
+            ProtobufValue::Double(value) if *number == field => Some(*value),
             _ => None,
         })
     }
@@ -148,7 +161,11 @@ pub(crate) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile>
                     slices.push(SliceOfAFile {
                         track_name,
                         under_the_track,
-                        name: event.number(30).expect("a counter's value").to_string(),
+                        name: event
+                            .number(30)
+                            .map(|value| value.to_string())
+                            .or_else(|| event.double(44).map(|value| value.to_string()))
+                            .expect("a counter's value"),
                         began_at_ns: at_ns,
                         lasts_ns: 0,
                         facts: Vec::new(),
@@ -220,7 +237,7 @@ pub(crate) fn the_show(project_id: &str) -> WhatARecordingIsOf {
     }
 }
 
-fn beat_tick(index: i64) -> TickOfARun {
+pub(super) fn beat_tick(index: i64) -> TickOfARun {
     TickOfARun {
         index,
         pace_ns: index * 16_666_667,
@@ -493,14 +510,9 @@ fn a_recordings_file_states_why_it_ended_in_the_words_of_the_wire() {
     }
 }
 
-/// A node in a process of its own is recorded under its row up to where its helper died, and on
-/// from where the helper after it took over.
-#[test]
-fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_again() {
-    let state_directory =
-        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-    let recordings = recordings_saved_in(state_directory.path());
-    let recorder = recordings.recorder_of_the_project("show");
+/// A project's clock on a board of its own, and that board as a helper reads it.
+pub(super) fn a_project_clock_on_a_board_its_helpers_read()
+-> (Arc<ProjectClock>, ProjectClockBoardReader) {
     let clock_board_service_name = format!(
         "streamlib-test/project-clock/{}",
         crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix()
@@ -509,11 +521,25 @@ fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_a
     let clock_board = Iceoryx2Node::for_this_test_process()
         .create_project_clock_board(&clock_board_service_name, project_clock.published())
         .unwrap();
-    let project_clock = Arc::new(project_clock.published_on(clock_board));
-    recorder.tell_the_helpers_reading(&project_clock);
-    let clock_read_by_a_helper = Iceoryx2Node::for_this_test_process()
+    let read_by_a_helper = Iceoryx2Node::for_this_test_process()
         .open_project_clock_board_reader(&clock_board_service_name)
         .unwrap();
+    (
+        Arc::new(project_clock.published_on(clock_board)),
+        read_by_a_helper,
+    )
+}
+
+/// A node in a process of its own is recorded under its row up to where its helper died, and on
+/// from where the helper after it took over.
+#[test]
+fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_again() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    let (project_clock, clock_read_by_a_helper) = a_project_clock_on_a_board_its_helpers_read();
+    recorder.tell_the_helpers_reading(&project_clock);
     let its_helpers_are_told_it_is_recorded =
         || clock_read_by_a_helper.read_whether_the_project_is_recorded();
     let row = recorder.row_of_the_node(&"glow-1".into(), Some(Uuid::new_v4()), "glow");
@@ -526,7 +552,7 @@ fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_a
     let (first_board, first_writer, first_helper_node) =
         a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
     let first_board = Arc::new(first_board);
-    recorder.take_the_runs_of_the_node_off(row, &first_board);
+    recorder.take_the_work_of_the_node_off(row, &first_board);
     run_in_the_helper(&first_writer, 1);
     assert!(!its_helpers_are_told_it_is_recorded());
 
@@ -541,7 +567,7 @@ fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_a
     let (second_board, second_writer, _second_helper_node) =
         a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
     let second_board = Arc::new(second_board);
-    recorder.take_the_runs_of_the_node_off(row, &second_board);
+    recorder.take_the_work_of_the_node_off(row, &second_board);
     run_in_the_helper(&second_writer, 7);
     let saved = recordings
         .stop_the_recording(&started.recording_id)

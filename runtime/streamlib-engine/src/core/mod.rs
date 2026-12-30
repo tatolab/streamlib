@@ -75,7 +75,7 @@ pub use context::{
     SurfaceCheckOutLeaseRegistry, SurfaceClaimedAgainstProducerReuse, SurfaceStore,
     TEXTURE_RING_SLOT_SURFACE_ID_MAX_BYTES, TextureCrossProcessImportability, TexturePool,
     TexturePoolDescriptor, TexturePoolKey, TexturePoolStats, TextureRegistration, TextureRing,
-    TextureRingInner, TextureRingSlot, VideoCaptureDevice, VideoCaptureStream,
+    TextureRingInner, TextureRingSlot, TimedBlock, VideoCaptureDevice, VideoCaptureStream,
     VideoCaptureStreamFormat, VideoDeviceBackend, VideoDeviceStreamRequest,
     WhyTheDeviceStreamEnded, list_audio_capture_devices, machine_time_ns_a_published_clock_reaches,
     open_capture_stream_in_requested_format, open_playback_stream_in_requested_format,

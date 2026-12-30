@@ -7,16 +7,18 @@ use std::time::Duration;
 use crossbeam_queue::ArrayQueue;
 use parking_lot::{Condvar, Mutex};
 
+use super::blocks_and_values_of_a_node::FinishedBlockOrValueOfANode;
 use super::finished_engine_work::FinishedEngineWork;
 use super::finished_graphics_passes::FinishedGraphicsPasses;
 use super::finished_node_run::FinishedNodeRun;
 
 /// Something a recording holds, handed to it once it finished.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) enum FinishedEventOfARecording {
     NodeRun(FinishedNodeRun),
     GraphicsPasses(Box<FinishedGraphicsPasses>),
     EngineWork(Box<FinishedEngineWork>),
+    BlockOrValue(Box<FinishedBlockOrValueOfANode>),
 }
 
 impl FinishedEventOfARecording {
@@ -25,13 +27,14 @@ impl FinishedEventOfARecording {
             Self::NodeRun(run) => run.measured.began_at_ns,
             Self::GraphicsPasses(passes) => passes.began_at_ns(),
             Self::EngineWork(work) => work.began_at_ns,
+            Self::BlockOrValue(block_or_value) => block_or_value.finished.at_ns,
         }
     }
 
     /// How many bars of the recording it is.
     pub(super) fn bars(&self) -> u64 {
         match self {
-            Self::NodeRun(_) | Self::EngineWork(_) => 1,
+            Self::NodeRun(_) | Self::EngineWork(_) | Self::BlockOrValue(_) => 1,
             Self::GraphicsPasses(passes) => passes.passes.len() as u64,
         }
     }

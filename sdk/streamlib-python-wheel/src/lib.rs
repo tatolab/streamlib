@@ -51,6 +51,8 @@ fn _engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
         tatolab_module_sdk::MODULE_HOST_TABLE_ABI_MINOR,
     )?;
     module.add_class::<python_node_link_data_access::PythonNodeLinkDataAccess>()?;
+    module.add_class::<python_node_link_data_access::PythonTimedBlockUnderWay>()?;
+    module.add_class::<python_node_link_data_access::PythonBlocksAndValuesOfThisHelpersNode>()?;
     python_node_scope::add_the_node_scope_to(module)?;
     module.add_class::<python_port_payload::PythonPortPayloadBorrow>()?;
     module.add_class::<python_port_payload::PythonPortPayloadLoan>()?;

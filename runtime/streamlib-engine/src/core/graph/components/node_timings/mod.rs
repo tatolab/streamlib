@@ -8,9 +8,9 @@
 //! each second's averages on its loss-count board; a node in this process
 //! reports onto a [`NodeTimingsReportedInThisProcess`] its metrics hold.
 
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use streamlib_ipc_types::{
-    BYTES_ONE_NODE_TIMING_NAME_HOLDS, HelperProcessNodeTimingsBoardEntry,
+    BYTES_ONE_NAME_A_NODE_GIVES_HOLDS, HelperProcessNodeTimingsBoardEntry,
     NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
 };
 
@@ -38,6 +38,8 @@ struct NodeTimingBeingAveraged {
     name: String,
     sum_ms: f64,
     reports: u32,
+    /// Whether only blocks the node timed go by it, so it makes room for one the node reports.
+    of_blocks_alone: bool,
 }
 
 /// The second under way of a node's timings: each name's sum and count, in the
@@ -55,7 +57,7 @@ impl NodeTimingsAveragedOverASecond {
     pub fn add_a_report(&mut self, name: &str, spent_ms: f64) -> Result<()> {
         if !HelperProcessNodeTimingsBoardEntry::holds_the_name(name) {
             return Err(Error::Configuration(format!(
-                "a node timing's name is 1 to {BYTES_ONE_NODE_TIMING_NAME_HOLDS} bytes of UTF-8 \
+                "a node timing's name is 1 to {BYTES_ONE_NAME_A_NODE_GIVES_HOLDS} bytes of UTF-8 \
                  with no zero byte; {name:?} is not"
             )));
         }
@@ -67,20 +69,45 @@ impl NodeTimingsAveragedOverASecond {
         if let Some(timing) = self.timings.iter_mut().find(|timing| timing.name == name) {
             timing.sum_ms += spent_ms;
             timing.reports += 1;
+            timing.of_blocks_alone = false;
             return Ok(());
         }
         if self.timings.len() >= NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS {
-            return Err(Error::Configuration(format!(
-                "a node reports at most {NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS} \
+            let newest_of_blocks_alone = self
+                .timings
+                .iter()
+                .rposition(|timing| timing.of_blocks_alone);
+            let Some(makes_room) = newest_of_blocks_alone else {
+                return Err(Error::Configuration(format!(
+                    "a node reports at most {NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS} \
                  named timings over its run; '{name}' would be one more"
-            )));
+                )));
+            };
+            self.timings.remove(makes_room);
         }
         self.timings.push(NodeTimingBeingAveraged {
             name: name.to_string(),
             sum_ms: spent_ms,
             reports: 1,
+            of_blocks_alone: false,
         });
         Ok(())
+    }
+
+    /// Add that a block `name` of the node took `spent_ms` milliseconds, `name` being one a board
+    /// entry holds; left out where the names an entry holds are taken.
+    pub fn add_the_time_of_a_block(&mut self, name: &str, spent_ms: f64) {
+        if let Some(timing) = self.timings.iter_mut().find(|timing| timing.name == name) {
+            timing.sum_ms += spent_ms;
+            timing.reports += 1;
+        } else if self.timings.len() < NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS {
+            self.timings.push(NodeTimingBeingAveraged {
+                name: name.to_string(),
+                sum_ms: spent_ms,
+                reports: 1,
+                of_blocks_alone: true,
+            });
+        }
     }
 
     /// Once a second has passed since the second under way started, hand back
@@ -147,15 +174,30 @@ impl NodeTimingsReportedInThisProcess {
         spent_ms: f64,
         now_monotonic_ns: u64,
     ) -> Result<()> {
-        let averages = {
-            let mut averaging = self.averaging.lock();
-            averaging.add_a_report(name, spent_ms)?;
-            averaging.the_seconds_averages_if_it_ended(now_monotonic_ns)
-        };
+        let mut averaging = self.averaging.lock();
+        averaging.add_a_report(name, spent_ms)?;
+        self.keep_the_seconds_averages_if_it_ended(averaging, now_monotonic_ns);
+        Ok(())
+    }
+
+    /// Note that a block `name` of the node took `spent_ms`, as
+    /// [`NodeTimingsAveragedOverASecond::add_the_time_of_a_block`] does.
+    pub fn note_the_time_of_a_block(&self, name: &str, spent_ms: f64) {
+        let mut averaging = self.averaging.lock();
+        averaging.add_the_time_of_a_block(name, spent_ms);
+        self.keep_the_seconds_averages_if_it_ended(averaging, MediaClock::now().as_nanos() as u64);
+    }
+
+    fn keep_the_seconds_averages_if_it_ended(
+        &self,
+        mut averaging: MutexGuard<'_, NodeTimingsAveragedOverASecond>,
+        now_monotonic_ns: u64,
+    ) {
+        let averages = averaging.the_seconds_averages_if_it_ended(now_monotonic_ns);
+        drop(averaging);
         if let Some(averages) = averages {
             *self.last_seconds_averages.lock() = Some((now_monotonic_ns, averages));
         }
-        Ok(())
     }
 
     /// The last second's averages, unless the node has stopped reporting.

@@ -235,7 +235,7 @@ impl RecordingThread {
                     );
             }
             self.recorder
-                .hand_the_runs_of_every_helper_to(&self.finished_events);
+                .hand_what_every_helper_wrote_to(&self.finished_events);
             events_recorded += self.encode_what_waits(&mut encoder, &mut encoded);
             let end = ended_because.map(|ended_because| EndOfARecording {
                 recorded_for_ns: recorded_for.as_nanos() as u64,

@@ -99,6 +99,11 @@ impl DynGeneratedNode for NodeInterpreterSpawnHost {
         };
         let helper_process_id = child.id();
         let the_helper_died = a_child_process_has_exited_without_being_reaped(helper_process_id);
+        if the_helper_died {
+            self.link_wiring
+                .helper_placed_node_loss_counts()
+                .note_the_helper_of_the_latest_spawn_ended();
+        }
         // Read after the exit check: once the helper has exited, the board holds
         // the calls it had under way when it died.
         let function_node_call_under_way = self
