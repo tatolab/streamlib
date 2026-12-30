@@ -70,17 +70,19 @@ def FindPeople(
 def DiesInABlock(
     *, nothing_to_downstream: OutputPin[Trigger]
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Forks a process that marks what is not its to mark, then dies, each time it is started."""
+    """Forks a process that marks what is not its to mark, where the system has forks, then dies,
+    each time it is started."""
 
     def die(ctx: RuntimeContextLimitedAccess) -> None:
         if not Path("die-now").exists():
             return
         with performance.timed_block("the last block"):
-            if os.fork() == 0:
-                gc.collect()
-                with performance.timed_block("of the fork"):
-                    os._exit(0)
-            os.wait()
+            if hasattr(os, "fork"):
+                if os.fork() == 0:
+                    gc.collect()
+                    with performance.timed_block("of the fork"):
+                        os._exit(0)
+                os.wait()
             time.sleep(0.05)
             os._exit(3)
 

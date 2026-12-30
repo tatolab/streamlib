@@ -244,6 +244,7 @@ def test_a_receive_whose_content_type_is_chosen_while_playing_retypes_its_output
     tatolabd = start_tatolabd_running_project(a_receive_reading_the_count_track_alone)
     project_id = tatolabd.await_the_latest_project_loaded()
     local_api = tatolabd.local_api_client()
+    local_api.await_every_node_running(project=project_id, timeout=FIRST_RECORD_BUDGET_SECONDS)
     helpers = helper_process_ids_started_in(tatolabd.stderr_text)
 
     set_input_values_while_playing(local_api, project_id, [(UNLINKED_RECEIVE, "content_type", H264_VIDEO)])
