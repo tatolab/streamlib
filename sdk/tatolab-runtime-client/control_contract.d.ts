@@ -2948,6 +2948,10 @@ export interface GraphLinkComponentsOnTheWire {
    */
   pending_deletion?: boolean | null;
   /**
+   * What became of the messages sent on the link; absent on one no node reads from a channel.
+   */
+  messages?: GraphLinkMessagesOnTheWire | null;
+  /**
    * On a link from a function node island into a reader that cannot evaluate it, the ports of
    * the project's function node pool it is carried through.
    */
@@ -2972,6 +2976,39 @@ export interface GraphLinkComponentsOnTheWire {
  * A link's state as wiring stamped it on the link, spelled with a capital: always the link's `state`.
  */
 export type GraphLinkStateComponentOnTheWire = "Pending" | "Wired" | "Disconnecting" | "Disconnected" | "Error";
+
+/**
+ * What became of the messages sent on a link while its reader was connected: `sent` is the sum of
+ * the other four. A link into a function node several readers evaluate counts each reader's.
+ */
+export interface GraphLinkMessagesOnTheWire {
+  /**
+   * The messages sent while its reader was connected.
+   */
+  sent: number | bigint;
+  /**
+   * The messages its reader read.
+   */
+  read: number | bigint;
+  /**
+   * The messages an input that reads the newest passed over for a newer one.
+   */
+  passed_over: number | bigint;
+  /**
+   * The messages lost on their way to an input that reads each in turn, or read too late for
+   * what they named.
+   */
+  dropped: number | bigint;
+  /**
+   * The messages its reader has not come to yet.
+   */
+  waiting: number | bigint;
+  /**
+   * How long ago the first drop was noticed, which is when its reader next read; absent when
+   * none was dropped.
+   */
+  first_drop_noticed_ms_ago?: number | bigint | null;
+}
 
 /**
  * The two ports of the project's function node pool a link is carried through.
@@ -8679,6 +8716,7 @@ export interface ControlContractComponents {
   PinLinkWarningOnTheWire: PinLinkWarningOnTheWire;
   GraphLinkComponentsOnTheWire: GraphLinkComponentsOnTheWire;
   GraphLinkStateComponentOnTheWire: GraphLinkStateComponentOnTheWire;
+  GraphLinkMessagesOnTheWire: GraphLinkMessagesOnTheWire;
   LinkCarriedThroughTheFunctionNodePoolOnTheWire: LinkCarriedThroughTheFunctionNodePoolOnTheWire;
   LabeledNodeGroup: LabeledNodeGroup;
   ConfigNodeReferenceEdgeOnTheWire: ConfigNodeReferenceEdgeOnTheWire;
@@ -10176,7 +10214,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 31;
+export declare const CONTROL_CONTRACT_REVISION: 32;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

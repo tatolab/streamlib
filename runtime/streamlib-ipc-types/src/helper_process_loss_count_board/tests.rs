@@ -95,8 +95,9 @@ fn a_function_node_state_entry_holds_what_was_written_and_nothing_before_its_fir
 }
 
 #[test]
-fn an_inbound_link_slot_is_five_u64s_at_their_documented_offsets_under_its_pinned_name() {
-    assert_eq!(std::mem::size_of::<InboundLinkLossCountBoardSlot>(), 40);
+fn an_inbound_link_slot_is_five_u64s_then_its_messages_at_their_documented_offsets_under_its_pinned_name()
+ {
+    assert_eq!(std::mem::size_of::<InboundLinkLossCountBoardSlot>(), 120);
     assert_eq!(std::mem::align_of::<InboundLinkLossCountBoardSlot>(), 8);
     assert_eq!(
         std::mem::offset_of!(InboundLinkLossCountBoardSlot, wiring_generation),
@@ -125,6 +126,10 @@ fn an_inbound_link_slot_is_five_u64s_at_their_documented_offsets_under_its_pinne
         32
     );
     assert_eq!(
+        std::mem::offset_of!(InboundLinkLossCountBoardSlot, messages),
+        40
+    );
+    assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
         unsafe { <InboundLinkLossCountBoardSlot as ZeroCopySend>::type_name() },
         "InboundLinkLossCountBoardSlot"
@@ -132,9 +137,9 @@ fn an_inbound_link_slot_is_five_u64s_at_their_documented_offsets_under_its_pinne
 }
 
 #[test]
-fn an_output_ports_bag_count_entry_is_three_u64s_at_their_documented_offsets_under_its_pinned_name()
+fn an_output_ports_bag_count_entry_is_four_u64s_at_their_documented_offsets_under_its_pinned_name()
 {
-    assert_eq!(std::mem::size_of::<OutputPortBagCountBoardEntry>(), 24);
+    assert_eq!(std::mem::size_of::<OutputPortBagCountBoardEntry>(), 32);
     assert_eq!(std::mem::align_of::<OutputPortBagCountBoardEntry>(), 8);
     assert_eq!(
         std::mem::offset_of!(OutputPortBagCountBoardEntry, wiring_generation),
@@ -147,6 +152,10 @@ fn an_output_ports_bag_count_entry_is_three_u64s_at_their_documented_offsets_und
     assert_eq!(
         std::mem::offset_of!(OutputPortBagCountBoardEntry, written_bags),
         16
+    );
+    assert_eq!(
+        std::mem::offset_of!(OutputPortBagCountBoardEntry, next_number),
+        24
     );
     assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
@@ -439,5 +448,71 @@ fn a_page_of_finished_node_runs_is_its_counts_then_its_runs_under_its_pinned_nam
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
         unsafe { <HelperProcessFinishedNodeRunsPageBoardEntry as ZeroCopySend>::type_name() },
         "HelperProcessFinishedNodeRunsPageBoardEntry"
+    );
+}
+
+#[test]
+fn the_messages_of_a_link_are_ten_u64s_at_their_documented_offsets_under_their_pinned_name() {
+    use std::mem::offset_of;
+    assert_eq!(std::mem::size_of::<MessagesOfOneLinkAtItsReader>(), 80);
+    assert_eq!(std::mem::align_of::<MessagesOfOneLinkAtItsReader>(), 8);
+    assert_eq!(
+        [
+            offset_of!(MessagesOfOneLinkAtItsReader, subscriber),
+            offset_of!(MessagesOfOneLinkAtItsReader, publisher),
+            offset_of!(MessagesOfOneLinkAtItsReader, last_number_received),
+            offset_of!(MessagesOfOneLinkAtItsReader, first_numbers_received),
+            offset_of!(MessagesOfOneLinkAtItsReader, arrived),
+            offset_of!(MessagesOfOneLinkAtItsReader, read),
+            offset_of!(MessagesOfOneLinkAtItsReader, passed_over),
+            offset_of!(MessagesOfOneLinkAtItsReader, first_received_at_monotonic_ns),
+            offset_of!(
+                MessagesOfOneLinkAtItsReader,
+                first_drop_noticed_at_monotonic_ns
+            ),
+            offset_of!(MessagesOfOneLinkAtItsReader, a_message_passed_over_is_lost),
+        ],
+        [0, 8, 16, 24, 32, 40, 48, 56, 64, 72]
+    );
+    assert_eq!(
+        // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
+        unsafe { <MessagesOfOneLinkAtItsReader as ZeroCopySend>::type_name() },
+        "MessagesOfOneLinkAtItsReader"
+    );
+}
+
+#[test]
+fn the_readers_of_an_output_port_are_three_u64s_then_a_pair_for_each_under_their_pinned_names() {
+    use std::mem::offset_of;
+    assert_eq!(std::mem::size_of::<ReaderOfAnOutputPort>(), 16);
+    assert_eq!(offset_of!(ReaderOfAnOutputPort, subscriber), 0);
+    assert_eq!(offset_of!(ReaderOfAnOutputPort, first_number_sent_to_it), 8);
+    assert_eq!(
+        std::mem::size_of::<ReadersOfAnOutputPortBoardEntry>(),
+        24 + 16 * READERS_ONE_OUTPUT_PORT_HAS_AT_MOST
+    );
+    assert_eq!(
+        [
+            offset_of!(ReadersOfAnOutputPortBoardEntry, wiring_generation),
+            offset_of!(ReadersOfAnOutputPortBoardEntry, publisher),
+            offset_of!(ReadersOfAnOutputPortBoardEntry, reader_count),
+            offset_of!(ReadersOfAnOutputPortBoardEntry, readers),
+        ],
+        [0, 8, 16, 24]
+    );
+    assert_ne!(
+        HelperProcessLossCountBoardKey::readers_of_an_output_port(0),
+        HelperProcessLossCountBoardKey::output_port(0),
+        "a port's readers are in a section of their own"
+    );
+    assert_eq!(
+        // SAFETY: reads the pinned names; the layouts they vouch for are asserted above.
+        unsafe {
+            [
+                <ReaderOfAnOutputPort as ZeroCopySend>::type_name(),
+                <ReadersOfAnOutputPortBoardEntry as ZeroCopySend>::type_name(),
+            ]
+        },
+        ["ReaderOfAnOutputPort", "ReadersOfAnOutputPortBoardEntry"]
     );
 }

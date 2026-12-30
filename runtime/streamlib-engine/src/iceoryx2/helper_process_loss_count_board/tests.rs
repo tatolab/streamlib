@@ -63,6 +63,7 @@ fn a_count_written_on_a_claimed_slot_is_what_the_parent_reads() {
             wiring_generation: 8,
             refused_bags: 2,
             written_bags: 60,
+            next_number: 0,
         }),
         "a written total that arrives late never lowers the count either"
     );

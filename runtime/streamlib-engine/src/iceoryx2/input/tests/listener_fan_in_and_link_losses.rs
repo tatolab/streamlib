@@ -299,13 +299,20 @@ fn every_loss_counted_on_a_mirrored_link_reaches_its_board_slot_as_it_is_counted
         publish_one_frame(&plain_publisher, "src_out", b"bag");
         mailboxes.receive_pending();
     }
+    let slot = board.inbound_link_slot(0).unwrap();
     assert_eq!(
-        board.inbound_link_slot(0),
-        Some(streamlib_ipc_types::InboundLinkLossCountBoardSlot {
-            wiring_generation: 11,
-            dropped_bags: 3,
-            ..Default::default()
-        }),
+        (slot.wiring_generation, slot.dropped_bags),
+        (11, 3),
+        "each loss reaches the slot"
+    );
+    assert_eq!(
+        (
+            slot.messages.arrived,
+            slot.messages.last_number_received,
+            slot.messages.read
+        ),
+        (5, 4, 0),
+        "and so does each arrival"
     );
     let _ = mailboxes.read_raw("in").unwrap();
     assert_eq!(

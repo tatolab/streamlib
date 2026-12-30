@@ -16,7 +16,8 @@ use streamlib_ipc_types::{
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
     HelperProcessMessagesPageBoardEntry, HelperProcessNodeTimingsBoardEntry,
     HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
-    OutputPortBagCountBoardEntry, STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
+    MessagesOfOneLinkAtItsReader, OutputPortBagCountBoardEntry, ReaderOfAnOutputPort,
+    ReadersOfAnOutputPortBoardEntry, STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
 };
 
 use crate::core::error::{Error, Result};
@@ -33,6 +34,7 @@ use super::pages_a_helper_fills_in_turn::PagesBeingWritten;
 use super::{
     HelperProcessLossCountBoardService, INBOUND_LINK_SLOTS_PER_LOSS_COUNT_BOARD,
     InboundLinkLossCountBoardSlotAndWiringGeneration, inbound_link_slot_keys, output_port_keys,
+    readers_of_an_output_port_keys,
 };
 
 // =============================================================================
@@ -71,6 +73,11 @@ struct OutputPortBagCountBoardEntryBeingWritten {
         OutputPortBagCountBoardEntry,
     >,
     last_written: OutputPortBagCountBoardEntry,
+    readers: EntryHandleMut<
+        ipc_threadsafe::Service,
+        HelperProcessLossCountBoardKey,
+        ReadersOfAnOutputPortBoardEntry,
+    >,
 }
 
 /// The step-progress entry, and what was last written on it.
@@ -155,17 +162,17 @@ impl HelperProcessLossCountBoardWriter {
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unwritable_entry)?;
         let output_ports = output_port_keys(output_port_names.len())
+            .zip(readers_of_an_output_port_keys(output_port_names.len()))
             .zip(output_port_names)
-            .map(|(key, output_port)| {
-                writer.entry(&key).map(|entry| {
-                    (
-                        output_port.clone(),
-                        Mutex::new(OutputPortBagCountBoardEntryBeingWritten {
-                            entry,
-                            last_written: OutputPortBagCountBoardEntry::default(),
-                        }),
-                    )
-                })
+            .map(|((key, readers_key), output_port)| {
+                Ok((
+                    output_port.clone(),
+                    Mutex::new(OutputPortBagCountBoardEntryBeingWritten {
+                        entry: writer.entry(&key)?,
+                        last_written: OutputPortBagCountBoardEntry::default(),
+                        readers: writer.entry(&readers_key)?,
+                    }),
+                ))
             })
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unwritable_entry)?;
@@ -307,8 +314,7 @@ impl HelperProcessLossCountBoardWriter {
         let mut entry_being_written = entry_being_written.lock();
         entry_being_written.last_written = OutputPortBagCountBoardEntry {
             wiring_generation,
-            refused_bags: 0,
-            written_bags: 0,
+            ..OutputPortBagCountBoardEntry::default()
         };
         entry_being_written
             .entry
@@ -665,6 +671,16 @@ impl InboundLinkLossCountBoardSlotMirror {
         });
     }
 
+    /// Write `messages` as what became of this link's messages.
+    pub(crate) fn mirror_what_became_of_its_messages(
+        &self,
+        messages: MessagesOfOneLinkAtItsReader,
+    ) {
+        self.write_on_the_slot_while_it_is_this_wirings(|last_written| {
+            last_written.messages = messages;
+        });
+    }
+
     /// Totals are kept at their largest, because two threads that each moved a
     /// count can reach this lock in either order.
     fn write_on_the_slot_while_it_is_this_wirings(
@@ -707,6 +723,32 @@ impl OutputPortBagCountBoardMirror {
         self.write_on_the_entry_while_it_is_this_channels(|last_written| {
             last_written.written_bags = last_written.written_bags.max(written_bags);
         });
+    }
+
+    /// Write `next_number` as the number the port's next message is given.
+    pub(crate) fn mirror_next_number(&self, next_number: u64) {
+        self.write_on_the_entry_while_it_is_this_channels(|last_written| {
+            last_written.next_number = next_number;
+        });
+    }
+
+    /// Write `readers` as the ones the port's `publisher` sends to.
+    pub(crate) fn mirror_readers(&self, publisher: u64, readers: &[ReaderOfAnOutputPort]) {
+        let mut entry = ReadersOfAnOutputPortBoardEntry {
+            wiring_generation: self.wiring_generation,
+            publisher,
+            ..ReadersOfAnOutputPortBoardEntry::default()
+        };
+        for (given, reader) in entry.readers.iter_mut().zip(readers) {
+            *given = *reader;
+            entry.reader_count += 1;
+        }
+        let (_, entry_being_written) =
+            &self.board.board_write_handles.output_ports[self.output_port_index];
+        let entry_being_written = entry_being_written.lock();
+        if entry_being_written.last_written.wiring_generation == self.wiring_generation {
+            entry_being_written.readers.update_with_copy(entry);
+        }
     }
 
     fn write_on_the_entry_while_it_is_this_channels(

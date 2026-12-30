@@ -14,6 +14,7 @@ use streamlib_ipc_types::{
 use crate::core::error::{Error, Result};
 use crate::core::graph::node_timings_taken_at_are_still_shown;
 use crate::core::media_clock::MediaClock;
+use crate::iceoryx2::{MessagesOfALinkAtItsReaders, NumberingOfAnOutputPort};
 
 use super::{
     HelperProcessLossCountBoard, INBOUND_LINK_SLOTS_PER_LOSS_COUNT_BOARD,
@@ -139,6 +140,10 @@ pub struct NodeLossCountSnapshot {
     /// Groups given up upstream per output port whose writer gave one up, and
     /// no other.
     pub given_up_groups_by_output_port: BTreeMap<String, u64>,
+    /// What became of the messages of each inbound link.
+    pub messages_by_inbound_link: BTreeMap<String, MessagesOfALinkAtItsReaders>,
+    /// How each output port with a channel numbers its messages.
+    pub numbering_by_output_port: BTreeMap<String, NumberingOfAnOutputPort>,
 }
 
 impl NodeLossCountSnapshot {
@@ -176,6 +181,18 @@ impl NodeLossCountSnapshot {
             &mut self.given_up_groups_by_output_port,
             &counts_to_add.given_up_groups_by_output_port,
         );
+        for (link_id, earlier) in &counts_to_add.messages_by_inbound_link {
+            self.messages_by_inbound_link
+                .entry(link_id.clone())
+                .or_default()
+                .add_earlier_readers(earlier);
+        }
+        for (output_port, earlier) in &counts_to_add.numbering_by_output_port {
+            self.numbering_by_output_port
+                .entry(output_port.clone())
+                .or_default()
+                .add_earlier_publishers(earlier);
+        }
     }
 
     /// Drop every count whose link or output port `wiring` no longer holds, so
@@ -204,6 +221,10 @@ impl NodeLossCountSnapshot {
         self.written_bags_by_output_port
             .retain(|output_port, _| output_port_is_linked(output_port));
         self.given_up_groups_by_output_port
+            .retain(|output_port, _| output_port_is_linked(output_port));
+        self.messages_by_inbound_link
+            .retain(|link_id, _| inbound_link_is_wired(link_id));
+        self.numbering_by_output_port
             .retain(|output_port, _| output_port_is_linked(output_port));
     }
 }
@@ -329,6 +350,13 @@ impl HelperPlacedNodeLossCounts {
             snapshot
                 .dropped_bags_by_inbound_link
                 .insert(assignment.link_id.clone(), this_wirings_counts.dropped_bags);
+            snapshot.messages_by_inbound_link.insert(
+                assignment.link_id.clone(),
+                MessagesOfALinkAtItsReaders::of_its_only_reader(
+                    this_wirings_counts.messages,
+                    this_wirings_counts.dropped_bags,
+                ),
+            );
             snapshot.taken_bags_by_inbound_link.insert(
                 assignment.link_id.clone(),
                 this_wirings_counts
@@ -355,6 +383,23 @@ impl HelperPlacedNodeLossCounts {
             snapshot
                 .written_bags_by_output_port
                 .insert(output_port.clone(), this_channels_entry.written_bags);
+            let readers = board
+                .and_then(|board| board.readers_of_an_output_port(output_port))
+                .filter(|written| written.wiring_generation == port.wiring_generation)
+                .unwrap_or_default();
+            snapshot.numbering_by_output_port.insert(
+                output_port.clone(),
+                NumberingOfAnOutputPort {
+                    publisher: readers.publisher,
+                    next_number: this_channels_entry.next_number,
+                    first_number_sent_to_each_reader: readers
+                        .readers_given()
+                        .iter()
+                        .map(|reader| (reader.subscriber, reader.first_number_sent_to_it))
+                        .collect(),
+                    first_numbers_sent_by_earlier_publishers: BTreeMap::new(),
+                },
+            );
         }
         snapshot
     }
