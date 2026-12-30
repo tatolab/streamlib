@@ -78,6 +78,16 @@ async fn a_subscriber_is_sent_the_seconds_measured_so_far_then_each_as_it_ends()
         );
     assert!((500_000..5_000_000).contains(&apart_us), "{apart_us} us");
 
+    first.send(subscribe.clone()).await;
+    let asked_again = loop {
+        let measured = the_next_live_performance(&mut first).await;
+        if measured["starts_over"] == true {
+            break measured;
+        }
+    };
+    assert_eq!(asked_again["wire_lists"], begun["wire_lists"]);
+    assert_eq!(asked_again["seconds"][0], begun["seconds"][0]);
+
     let mut second_viewer = served.control_websocket().await;
     second_viewer.send(subscribe).await;
     let so_far = the_next_live_performance(&mut second_viewer).await;

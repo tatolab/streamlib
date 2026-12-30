@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    EndOfAMeasuredWireOnTheWire, MeasuredWireOnTheWire, WireCountsOfOneSecondOnTheWire,
+    EndOfAMeasuredWireOnTheWire, MeasuredWireOnTheWire, ProjectClockSpec,
+    WireCountsOfOneSecondOnTheWire,
 };
 
-use super::wires_of_one_second::WiresListed;
+use streamlib_ipc_types::{ContentReadAtOneMoment, ContentReadOnOneLink};
+
+use super::wires_of_one_second::{WiresListed, ages_when_read_ms};
 use super::*;
 
 const SECOND: u64 = NANOSECONDS_IN_A_SECOND;
@@ -19,7 +22,7 @@ fn a_wire(link: usize) -> MeasuredWireOnTheWire {
     };
     MeasuredWireOnTheWire {
         link: format!("L{link}"),
-        made_again: 0,
+        made: 7,
         source: end("Camera", "video"),
         target: end("Blur", "image"),
     }
@@ -165,4 +168,62 @@ fn a_second_of_214_wires_is_about_five_kilobytes() {
     let (one, _) = sent_since(&live, Some(last_sent), tag).unwrap();
     let bytes = serde_json::to_string(&one).unwrap().len();
     assert!((4_000..6_500).contains(&bytes), "{bytes} bytes");
+}
+
+/// The clock starts at machine second 10 with project time 0.
+#[test]
+fn content_is_as_old_as_project_time_passed_from_its_stamp_to_its_read() {
+    const MS: i64 = 1_000_000;
+    let started_at = 10 * SECOND as i64;
+    let clock = ProjectClock::starting_at(ProjectClockSpec::default(), started_at);
+    let read_by = |reads: &[(i64, i64)]| {
+        let mut content_read = ContentReadOnOneLink::default();
+        for &(read_at_ms, age_ms) in reads {
+            let read_at_ns = started_at + read_at_ms * MS;
+            content_read.note(ContentReadAtOneMoment {
+                read_at_monotonic_ns: read_at_ns as u64,
+                content_time_ns: clock.project_time_ns_at(read_at_ns) - age_ms * MS,
+            });
+        }
+        content_read
+    };
+    let one = read_by(&[(1_100, 250), (1_600, 17), (2_050, 900)]);
+    let other = read_by(&[(1_700, 40)]);
+    let ages = |second_end| ages_when_read_ms([&one, &other].into_iter(), second_end, &clock);
+    assert_eq!(ages(12 * SECOND), (Some(40.0), Some(250.0)));
+    assert_eq!(ages(13 * SECOND), (Some(900.0), Some(900.0)));
+    assert_eq!(ages(14 * SECOND), (None, None));
+}
+
+/// Mental-revert: look only at whether time is held now, and content read before a hold that has
+/// just ended is given an age the hold took off it.
+#[test]
+fn no_content_ages_while_time_is_held_nor_in_the_second_it_is_carried_on_in() {
+    let started_at = 10 * SECOND as i64;
+    let at = |second: i64| started_at + second * SECOND as i64;
+    let live = LivePerformanceOfOneProject::default();
+    let clock = ProjectClock::starting_at(ProjectClockSpec::default(), started_at);
+    let ages = |clock: &ProjectClock| live.clock_content_aged_on(clock).is_some();
+    assert!(ages(&clock));
+    clock.hold_where_it_stands_at(at(1));
+    assert!(!ages(&clock));
+    clock.carry_on_from_where_it_was_held_at(at(3));
+    assert!(!ages(&clock));
+    assert!(ages(&clock));
+    clock.hold_where_it_stands_at(at(4));
+    clock.carry_on_from_where_it_was_held_at(at(5));
+    assert!(!ages(&clock), "held and carried on between two seconds");
+
+    let slowed = ProjectClock::starting_at(
+        ProjectClockSpec::Scaled {
+            scale: 0.5,
+            step_ns: 1,
+        },
+        started_at,
+    );
+    assert!(
+        LivePerformanceOfOneProject::default()
+            .clock_content_aged_on(&slowed)
+            .is_none()
+    );
 }

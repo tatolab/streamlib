@@ -153,11 +153,14 @@ impl MessagesOfEachLinkOfAGraph {
             .map(|at_its_readers| &at_its_readers.at_its_reader_now.content_read)
     }
 
-    /// How many readers `link` had before those it has now: one more each time it is made again.
-    pub(crate) fn readers_before_now_of(&self, link: &Link) -> usize {
+    /// A number of the readers `link` has now, another once the wire is made again; within what a
+    /// JavaScript number holds exactly.
+    pub(crate) fn number_of_the_readers_now_of(&self, link: &Link) -> u64 {
+        const LARGEST_EXACT_IN_JAVASCRIPT: u64 = (1 << 53) - 1;
         self.at_each_reader_of(link)
-            .map(|at_its_readers| at_its_readers.at_its_earlier_readers.len())
-            .sum()
+            .map(|at_its_readers| at_its_readers.at_its_reader_now.subscriber)
+            .fold(0, u64::wrapping_add)
+            & LARGEST_EXACT_IN_JAVASCRIPT
     }
 
     /// What became of `link`'s messages under each id it is read under.

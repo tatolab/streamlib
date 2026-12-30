@@ -142,6 +142,7 @@ fn a_read_notes_when_it_read_and_the_time_its_content_is_stamped_with() {
     let last = messages[link.link_id.as_str()]
         .at_its_reader_now
         .content_read
+        .latest_second
         .last;
     assert_eq!(last.content_time_ns, 2, "the third's stamp");
     assert!(last.read_at_monotonic_ns >= before_the_reads);

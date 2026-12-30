@@ -12,9 +12,8 @@ use serde::{Deserialize, Serialize};
 pub struct LivePerformanceMeasuredOnTheWire {
     /// The open project, by project id.
     pub project_id: String,
-    /// Whether these are the first seconds of the project as it is loaded now, so every second
-    /// and list of wires sent before is let go of: on the first sent, and after the project was
-    /// loaded again.
+    /// Whether every second and list of wires sent before is let go of: on the first sent after
+    /// each `subscribe_live_performance`, and after the project was loaded again.
     pub starts_over: bool,
     /// Each list of wires `seconds` names that was not sent before.
     pub wire_lists: Vec<MeasuredWiresOnTheWire>,
@@ -41,9 +40,9 @@ pub struct MeasuredWiresOnTheWire {
 pub struct MeasuredWireOnTheWire {
     /// The link's id, as `graph` gives it.
     pub link: String,
-    /// How many times the wire was made again; counts on either side of a change of it are not to
-    /// be subtracted.
-    pub made_again: u64,
+    /// A number the wire is given as it is made, another when it is made again: counts on either
+    /// side of a change of it are not to be subtracted.
+    pub made: u64,
     /// The output it carries from.
     pub source: EndOfAMeasuredWireOnTheWire,
     /// The input it carries into.
@@ -77,8 +76,9 @@ pub struct LivePerformanceOfOneSecondOnTheWire {
 }
 
 /// The counts of each wire of a list at the end of one second, one column for each figure, each in
-/// the order of the list's `counted`. Every count is a total since the wire was first made, one
-/// lower than before starting again.
+/// the order of the list's `counted`. Every count is a running total, starting again at zero where
+/// it is lower than before. On a wire into a function node that several readers evaluate, each
+/// reader's counts are added up, so a message sent once is counted once for each.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct WireCountsOfOneSecondOnTheWire {
@@ -86,8 +86,7 @@ pub struct WireCountsOfOneSecondOnTheWire {
     pub wire_list: u64,
     /// The messages sent while its reader was connected.
     pub sent: Vec<u64>,
-    /// The messages its reader read, each reader's added up on a wire into a function node several
-    /// readers evaluate.
+    /// The messages its reader read.
     pub read: Vec<u64>,
     /// The messages passed over for a newer one.
     pub passed_over: Vec<u64>,
@@ -95,7 +94,8 @@ pub struct WireCountsOfOneSecondOnTheWire {
     pub dropped: Vec<u64>,
     /// How old, in milliseconds of project time, the content read last in the second was as it was
     /// read; null where nothing was read in it. Absent, with the one after it, while the project's
-    /// time is held or it is stepped, which ages no content.
+    /// time is held, in the second it is carried on in, and while it runs on any clock but real
+    /// time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub age_of_the_last_read_ms: Option<Vec<Option<f64>>>,
     /// How old the oldest content read in the second was as it was read.

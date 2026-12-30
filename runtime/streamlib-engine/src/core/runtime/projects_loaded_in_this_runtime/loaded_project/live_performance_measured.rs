@@ -9,6 +9,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::LivePerformanceM
 
 use super::{EndedWhenLetGo, LoadedProjectInThisRuntime};
 use crate::core::context::RuntimeContext;
+use crate::core::graph::GraphState;
 use crate::core::live_performance::{
     LivePerformanceLastSent, WiresOfOneSecond, until_the_second_ends,
 };
@@ -35,8 +36,12 @@ impl LoadedProjectInThisRuntime {
                                 .upgrade()
                                 .map(|project| project.measure_its_live_performance())
                         });
-                        if !matches!(measured.await, Ok(Some(()))) {
-                            return;
+                        match measured.await {
+                            Ok(Some(())) => {}
+                            Ok(None) => return,
+                            Err(failure) => {
+                                tracing::warn!("a second was not measured: {failure}");
+                            }
                         }
                     }
                 },
@@ -46,17 +51,23 @@ impl LoadedProjectInThisRuntime {
 
     fn measure_its_live_performance(&self) {
         let runtime_context = self.runtime_context.lock().clone();
-        let clock_content_ages_on = runtime_context
-            .as_ref()
-            .map(|runtime_context| &*runtime_context.project_clock)
-            .filter(|clock| !clock.is_held() && !clock.runs_behind_the_step_barrier());
-        let (measured_at_ns, wires) = self.compiler.scope_reading(|graph| {
-            let measured_at_ns = MediaClock::now().as_nanos() as u64;
-            (
-                measured_at_ns,
-                WiresOfOneSecond::read_off(graph, measured_at_ns, clock_content_ages_on),
-            )
+        let clock_content_ages_on = runtime_context.as_ref().and_then(|runtime_context| {
+            self.live_performance
+                .clock_content_aged_on(&runtime_context.project_clock)
         });
+        let measured = self.compiler.scope_reading(|graph| {
+            let measured_at_ns = MediaClock::now().as_nanos() as u64;
+            // A stop under way takes the graph's nodes out.
+            (graph.state() == GraphState::Running).then(|| {
+                (
+                    measured_at_ns,
+                    WiresOfOneSecond::read_off(graph, measured_at_ns, clock_content_ages_on),
+                )
+            })
+        });
+        let Some((measured_at_ns, wires)) = measured else {
+            return;
+        };
         self.live_performance.keep(measured_at_ns, wires);
         self.publish_on_this_projects_topic(RuntimeEvent::LivePerformanceDidGetMeasured);
     }

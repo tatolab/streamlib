@@ -24,8 +24,9 @@ pub use messages_of_a_helpers_node::{
 };
 
 pub use messages_of_a_link::{
-    ContentReadAtOneMoment, ContentReadOnOneLink, MessagesOfOneLinkAtItsReader,
-    READERS_ONE_OUTPUT_PORT_HAS_AT_MOST, ReaderOfAnOutputPort, ReadersOfAnOutputPortBoardEntry,
+    ContentReadAtOneMoment, ContentReadInOneSecond, ContentReadOnOneLink,
+    MessagesOfOneLinkAtItsReader, READERS_ONE_OUTPUT_PORT_HAS_AT_MOST, ReaderOfAnOutputPort,
+    ReadersOfAnOutputPortBoardEntry,
 };
 
 /// The board section a [`HelperProcessLossCountBoardKey`] names an inbound-link slot in.

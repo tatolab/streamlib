@@ -97,7 +97,7 @@ fn a_function_node_state_entry_holds_what_was_written_and_nothing_before_its_fir
 #[test]
 fn an_inbound_link_slot_is_five_u64s_then_its_messages_at_their_documented_offsets_under_its_pinned_name()
  {
-    assert_eq!(std::mem::size_of::<InboundLinkLossCountBoardSlot>(), 168);
+    assert_eq!(std::mem::size_of::<InboundLinkLossCountBoardSlot>(), 184);
     assert_eq!(std::mem::align_of::<InboundLinkLossCountBoardSlot>(), 8);
     assert_eq!(
         std::mem::offset_of!(InboundLinkLossCountBoardSlot, wiring_generation),
@@ -458,7 +458,7 @@ fn a_page_of_finished_node_runs_is_its_counts_then_its_runs_under_its_pinned_nam
 #[test]
 fn the_messages_of_a_link_are_ten_u64s_and_the_content_read_under_their_pinned_name() {
     use std::mem::offset_of;
-    assert_eq!(std::mem::size_of::<MessagesOfOneLinkAtItsReader>(), 128);
+    assert_eq!(std::mem::size_of::<MessagesOfOneLinkAtItsReader>(), 144);
     assert_eq!(std::mem::align_of::<MessagesOfOneLinkAtItsReader>(), 8);
     assert_eq!(
         [
@@ -487,48 +487,46 @@ fn the_messages_of_a_link_are_ten_u64s_and_the_content_read_under_their_pinned_n
 }
 
 #[test]
-fn the_content_read_on_a_link_is_three_moments_of_two_u64s_under_their_pinned_names() {
+fn the_content_read_on_a_link_is_two_seconds_of_two_moments_under_their_pinned_names() {
     use std::mem::{align_of, offset_of, size_of};
     assert_eq!(size_of::<ContentReadAtOneMoment>(), 16);
     assert_eq!(align_of::<ContentReadAtOneMoment>(), 8);
     assert_eq!(offset_of!(ContentReadAtOneMoment, read_at_monotonic_ns), 0);
     assert_eq!(offset_of!(ContentReadAtOneMoment, content_time_ns), 8);
-    assert_eq!(size_of::<ContentReadOnOneLink>(), 48);
-    assert_eq!(
-        [
-            offset_of!(ContentReadOnOneLink, last),
-            offset_of!(ContentReadOnOneLink, oldest_in_the_second_of_the_last),
-            offset_of!(ContentReadOnOneLink, oldest_in_the_second_before),
-        ],
-        [0, 16, 32]
-    );
+    assert_eq!(size_of::<ContentReadInOneSecond>(), 32);
+    assert_eq!(offset_of!(ContentReadInOneSecond, last), 0);
+    assert_eq!(offset_of!(ContentReadInOneSecond, oldest), 16);
+    assert_eq!(size_of::<ContentReadOnOneLink>(), 64);
+    assert_eq!(offset_of!(ContentReadOnOneLink, latest_second), 0);
+    assert_eq!(offset_of!(ContentReadOnOneLink, second_before), 32);
     assert_eq!(
         // SAFETY: reads the pinned names; the layouts they vouch for are asserted above.
         unsafe {
             (
                 <ContentReadAtOneMoment as ZeroCopySend>::type_name(),
+                <ContentReadInOneSecond as ZeroCopySend>::type_name(),
                 <ContentReadOnOneLink as ZeroCopySend>::type_name(),
             )
         },
-        ("ContentReadAtOneMoment", "ContentReadOnOneLink")
+        (
+            "ContentReadAtOneMoment",
+            "ContentReadInOneSecond",
+            "ContentReadOnOneLink"
+        )
     );
 }
 
 /// Mental-revert: keep the oldest of every second in one place, and one slow frame at the start of
 /// a run is shown as every later second's.
 #[test]
-fn the_oldest_content_read_is_kept_for_each_of_the_last_two_seconds_read_in() {
+fn the_content_read_is_kept_for_each_of_the_last_two_seconds_read_in() {
     const MS: u64 = 1_000_000;
-    const SECOND: u64 = 1_000 * MS;
     let read = |read_at_ms: u64, age_ms: u64| ContentReadAtOneMoment {
         read_at_monotonic_ns: read_at_ms * MS,
         content_time_ns: ((read_at_ms - age_ms) * MS) as i64,
     };
     let mut content_read = ContentReadOnOneLink::default();
-    assert_eq!(
-        content_read.oldest_in_the_second_that_ended_at(SECOND),
-        None
-    );
+    assert_eq!(content_read.in_the_second_that_ended_at(1_000 * MS), None);
     for (read_at_ms, age_ms) in [
         (5_100, 10),
         (5_200, 90),
@@ -538,13 +536,15 @@ fn the_oldest_content_read_is_kept_for_each_of_the_last_two_seconds_read_in() {
     ] {
         content_read.note(read(read_at_ms, age_ms));
     }
-    assert_eq!(content_read.last, read(6_200, 5));
-    let oldest_by =
-        |second_end| content_read.oldest_in_the_second_that_ended_at(second_end * SECOND);
-    assert_eq!(oldest_by(6), Some(read(5_200, 90)));
-    assert_eq!(oldest_by(7), Some(read(6_100, 30)));
-    assert_eq!(oldest_by(8), None, "nothing was read in it");
-    assert_eq!(oldest_by(5), None);
+    let by = |second_end: u64| {
+        content_read
+            .in_the_second_that_ended_at(second_end * 1_000 * MS)
+            .map(|read| (read.last, read.oldest))
+    };
+    assert_eq!(by(6), Some((read(5_900, 20), read(5_200, 90))));
+    assert_eq!(by(7), Some((read(6_200, 5), read(6_100, 30))));
+    assert_eq!(by(8), None, "nothing was read in it");
+    assert_eq!(by(5), None);
 }
 
 #[test]

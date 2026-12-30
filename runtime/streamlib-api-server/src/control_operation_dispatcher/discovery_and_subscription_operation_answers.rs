@@ -339,13 +339,13 @@ impl ControlOperationDispatcher {
         let projects = self
             .follow_the_projects(
                 method_name,
-                loaded_projects,
+                loaded_projects.clone(),
                 WhatAConnectionFollowsOfAProject::LivePerformance,
                 request_origin,
             )
             .await?;
         the_subscriptions_of_the_connection_a_subscription_arrived_on(method_name, request_origin)?
-            .send_the_live_performance_measured_so_far_of(&projects)
+            .send_the_live_performance_measured_so_far_of(&loaded_projects)
             .await;
         Ok(SubscribeLivePerformanceResult { projects })
     }

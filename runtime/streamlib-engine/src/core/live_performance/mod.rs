@@ -17,6 +17,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     LivePerformanceMeasuredOnTheWire, LivePerformanceOfOneSecondOnTheWire, MeasuredWiresOnTheWire,
 };
 
+use crate::core::context::ProjectClock;
 use crate::core::media_clock::MediaClock;
 use crate::core::runtime::LoadedProjectTag;
 
@@ -47,6 +48,9 @@ pub struct LivePerformanceLastSent {
 #[derive(Default)]
 pub(crate) struct LivePerformanceOfOneProject {
     measured: Mutex<MeasuredSoFar>,
+    /// How far its project time ran behind its pace as the last second was measured, which a hold
+    /// that ended since moved.
+    project_ns_behind_the_pace: Mutex<Option<i64>>,
 }
 
 #[derive(Default)]
@@ -59,6 +63,20 @@ struct MeasuredSoFar {
 }
 
 impl LivePerformanceOfOneProject {
+    /// `project_clock`, where the content read in the second that just ended aged on it: `None`
+    /// where it steps, runs at another speed than the machine's clock, or was held in that second.
+    pub(crate) fn clock_content_aged_on<'clock>(
+        &self,
+        project_clock: &'clock ProjectClock,
+    ) -> Option<&'clock ProjectClock> {
+        let behind = project_clock.published().project_ns_behind_the_pace;
+        let was_behind = self.project_ns_behind_the_pace.lock().replace(behind);
+        (project_clock.spec_is_real()
+            && !project_clock.is_held()
+            && was_behind.is_none_or(|was_behind| was_behind == behind))
+        .then_some(project_clock)
+    }
+
     /// Keep a second measured at `measured_at_monotonic_ns`, letting go of the oldest past a
     /// minute.
     pub(crate) fn keep(&self, measured_at_monotonic_ns: u64, wires: WiresOfOneSecond) {

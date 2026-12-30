@@ -5,13 +5,13 @@
 
 use std::collections::HashMap;
 
-use streamlib_ipc_types::ContentReadAtOneMoment;
+use streamlib_ipc_types::{ContentReadAtOneMoment, ContentReadOnOneLink};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     EndOfAMeasuredWireOnTheWire, MeasuredWireOnTheWire, MeasuredWiresOnTheWire,
     WireCountsOfOneSecondOnTheWire,
 };
 
-use super::{NANOSECONDS_IN_A_SECOND, the_end_of_the_second_last_ended_by};
+use super::the_end_of_the_second_last_ended_by;
 use crate::core::compiler::compiler_ops::function_node_island::runs_inside_the_read_of_each_node_it_feeds;
 use crate::core::context::ProjectClock;
 use crate::core::graph::{Graph, LinkAsGiven, MessagesOfEachLinkOfAGraph};
@@ -90,8 +90,7 @@ impl WiresOfOneSecond {
             let link_into_its_reader = link.link_into_its_reader();
             let wire = MeasuredWireOnTheWire {
                 link: link.link_id().to_string(),
-                made_again: messages_of_each_link.readers_before_now_of(link_into_its_reader)
-                    as u64,
+                made: messages_of_each_link.number_of_the_readers_now_of(link_into_its_reader),
                 source: source_end,
                 target: target_end,
             };
@@ -107,25 +106,13 @@ impl WiresOfOneSecond {
             counts.passed_over.push(messages.passed_over);
             counts.dropped.push(messages.dropped);
             if let Some(project_clock) = clock_content_ages_on {
-                let second_end = the_end_of_the_second_last_ended_by(measured_at_monotonic_ns);
-                let age_ms = |read: ContentReadAtOneMoment| age_when_read_ms(read, project_clock);
-                let content_read = || messages_of_each_link.content_read_on(link_into_its_reader);
-                ages_of_the_last_read.push(
-                    content_read()
-                        .map(|read| read.last)
-                        .filter(|last| {
-                            last.read_at_monotonic_ns
-                                >= second_end.saturating_sub(NANOSECONDS_IN_A_SECOND)
-                        })
-                        .max_by_key(|last| last.read_at_monotonic_ns)
-                        .map(age_ms),
+                let (last, oldest) = ages_when_read_ms(
+                    messages_of_each_link.content_read_on(link_into_its_reader),
+                    the_end_of_the_second_last_ended_by(measured_at_monotonic_ns),
+                    project_clock,
                 );
-                ages_of_the_oldest_read.push(
-                    content_read()
-                        .filter_map(|read| read.oldest_in_the_second_that_ended_at(second_end))
-                        .map(age_ms)
-                        .max_by(f64::total_cmp),
-                );
+                ages_of_the_last_read.push(last);
+                ages_of_the_oldest_read.push(oldest);
             }
         }
         if clock_content_ages_on.is_some() {
@@ -134,6 +121,29 @@ impl WiresOfOneSecond {
         }
         Self { listed, counts }
     }
+}
+
+/// How old the content read last, and the oldest read, in the second that ended at
+/// `second_end_monotonic_ns` were as each was read, of what every reader of one wire read; `None`
+/// where nothing was read in it.
+pub(super) fn ages_when_read_ms<'read>(
+    read_by_each_reader: impl Iterator<Item = &'read ContentReadOnOneLink>,
+    second_end_monotonic_ns: u64,
+    project_clock: &ProjectClock,
+) -> (Option<f64>, Option<f64>) {
+    let read_in_the_second: Vec<_> = read_by_each_reader
+        .filter_map(|read| read.in_the_second_that_ended_at(second_end_monotonic_ns))
+        .collect();
+    let last = read_in_the_second
+        .iter()
+        .map(|read| read.last)
+        .max_by_key(|last| last.read_at_monotonic_ns)
+        .map(|last| age_when_read_ms(last, project_clock));
+    let oldest = read_in_the_second
+        .iter()
+        .map(|read| age_when_read_ms(read.oldest, project_clock))
+        .max_by(f64::total_cmp);
+    (last, oldest)
 }
 
 /// How old `read` was as it was read, in milliseconds of `project_clock`'s time to a tenth; zero

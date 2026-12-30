@@ -65,46 +65,57 @@ impl ContentReadAtOneMoment {
     }
 }
 
-/// The content the reader of one link read last, and the oldest it read in each of the last two
-/// whole seconds of the machine's monotonic clock it read in.
+/// The content the reader of one link read in one whole second of the machine's monotonic clock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
+#[type_name("ContentReadInOneSecond")]
+#[repr(C)]
+pub struct ContentReadInOneSecond {
+    /// The message read last.
+    pub last: ContentReadAtOneMoment,
+    /// The message that was the oldest as it was read.
+    pub oldest: ContentReadAtOneMoment,
+}
+
+/// The content the reader of one link read in each of the last two seconds it read anything in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
 #[type_name("ContentReadOnOneLink")]
 #[repr(C)]
 pub struct ContentReadOnOneLink {
-    /// The message read last.
-    pub last: ContentReadAtOneMoment,
-    /// The oldest when read of those read in the second `last` was.
-    pub oldest_in_the_second_of_the_last: ContentReadAtOneMoment,
-    /// The oldest when read of those read in the second before that it read anything in.
-    pub oldest_in_the_second_before: ContentReadAtOneMoment,
+    /// The second of the last read.
+    pub latest_second: ContentReadInOneSecond,
+    /// The second before that it read anything in.
+    pub second_before: ContentReadInOneSecond,
 }
 
 impl ContentReadOnOneLink {
     /// Note that `read` was read now.
     pub fn note(&mut self, read: ContentReadAtOneMoment) {
-        let oldest = &mut self.oldest_in_the_second_of_the_last;
-        if oldest.second() != read.second() {
-            self.oldest_in_the_second_before = std::mem::replace(oldest, read);
-        } else if read.was_older_when_read_than(oldest) {
-            *oldest = read;
+        let latest = &mut self.latest_second;
+        if latest.last.second() != read.second() {
+            let started = ContentReadInOneSecond {
+                last: read,
+                oldest: read,
+            };
+            self.second_before = std::mem::replace(latest, started);
+            return;
         }
-        self.last = read;
+        latest.last = read;
+        if read.was_older_when_read_than(&latest.oldest) {
+            latest.oldest = read;
+        }
     }
 
-    /// The oldest when read of those read in the second that ended at `second_end_monotonic_ns`,
-    /// a whole second of the machine's monotonic clock; `None` where none was, or two later
-    /// seconds have been read in since.
-    pub fn oldest_in_the_second_that_ended_at(
+    /// What was read in the second that ended at `second_end_monotonic_ns`, a whole second of the
+    /// machine's monotonic clock; `None` where nothing was, or two later seconds have been read in
+    /// since.
+    pub fn in_the_second_that_ended_at(
         &self,
         second_end_monotonic_ns: u64,
-    ) -> Option<ContentReadAtOneMoment> {
+    ) -> Option<ContentReadInOneSecond> {
         let second = (second_end_monotonic_ns / NANOSECONDS_IN_A_SECOND).checked_sub(1)?;
-        [
-            self.oldest_in_the_second_of_the_last,
-            self.oldest_in_the_second_before,
-        ]
-        .into_iter()
-        .find(|oldest| oldest.read_at_monotonic_ns != 0 && oldest.second() == second)
+        [self.latest_second, self.second_before]
+            .into_iter()
+            .find(|read| read.last.read_at_monotonic_ns != 0 && read.last.second() == second)
     }
 }
 

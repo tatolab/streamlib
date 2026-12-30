@@ -110,6 +110,9 @@ pub(crate) enum HeardOfAFollowedProject {
     InputValueChanged(InputValueChangedNotificationParams),
     /// What the project, by project id, did in another second was measured.
     LivePerformanceMeasured(String),
+    /// The connection asked to be sent what the project, by project id, does from the first second
+    /// kept.
+    LivePerformanceAskedFor(String),
 }
 
 /// One comp the connection follows: whether it follows its graph, its input values and its live
@@ -324,7 +327,7 @@ impl ControlSubscriptionsOfOneConnection {
         for project in projects {
             if self
                 .heard_of_the_followed_projects
-                .send(HeardOfAFollowedProject::LivePerformanceMeasured(
+                .send(HeardOfAFollowedProject::LivePerformanceAskedFor(
                     project.clone(),
                 ))
                 .await
