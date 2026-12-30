@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::*;
 use crate::core::performance_recording::WhatARecordingIsOf;
@@ -84,6 +84,23 @@ fn a_recording_compared_with_itself_has_no_difference_in_any_row() {
         assert_eq!(row.median_lasted_ns_difference, Some(0), "{row:?}");
         assert_eq!(row.ninety_ninth_lasted_ns_difference, Some(0), "{row:?}");
     }
+}
+
+/// The node ran on two rows, as one made anew while it is recorded does, and finished last on the
+/// second.
+#[test]
+fn a_node_on_two_rows_of_one_recording_compares_as_itself() {
+    let runs: Vec<_> = (0..8)
+        .map(|tick| {
+            let began_ns = tick as u64 * 1_000 * (1 + tick as u64 / 4);
+            a_run(u32::from(tick >= 3), beat(tick), began_ns, began_ns + 100)
+        })
+        .collect();
+    let recording = a_recording_of(&runs, 20_000);
+    let (pictures, times) = compared(&recording, &recording);
+    assert_eq!(pictures.a, pictures.b);
+    assert_eq!(pictures.a.unwrap().picture_count, 5);
+    assert_eq!(times.len(), 1, "both rows are one node's: {times:?}");
 }
 
 #[test]
@@ -239,6 +256,16 @@ fn an_input_whose_value_differed_is_listed_with_both_values() {
     assert!(!compared.more);
     let cut_short = input_values_compared(&a, &b, 2);
     assert_eq!((cut_short.that_differ.len(), cut_short.more), (2, true));
+}
+
+#[test]
+fn a_whole_number_is_the_same_value_with_a_fraction_as_without() {
+    let of = |values: Value| a_node("one", "render", values);
+    let a = of(json!({ "scale": 1, "at": { "x": [0, 2.0] }, "count": 3 }));
+    let b = of(json!({ "scale": 1.0, "at": { "x": [0.0, 2] }, "count": 4 }));
+    let compared = input_values_compared(&[a], &[b], 100);
+    let inputs: Vec<_> = compared.that_differ.iter().map(|one| &*one.input).collect();
+    assert_eq!(inputs, ["count"]);
 }
 
 #[test]

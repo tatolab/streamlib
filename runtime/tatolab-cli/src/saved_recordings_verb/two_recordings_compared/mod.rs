@@ -9,7 +9,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     PicturesOfANodeTogether, SavedRecordingOnTheWire, TimesOfRecordedBlocks,
 };
 
-use super::{printable, rendered_milliseconds, rendered_rows_answered};
+use super::{line_saying_there_are_more, printable, rendered_milliseconds, rendered_rows_answered};
 use crate::verb_output_table::rendered_padded_table;
 
 pub(super) fn rendered_comparison(compared: &CompareRecordingsToolResult) -> String {
@@ -166,13 +166,16 @@ fn rendered_input_values(input_values: Option<&ComparedInputValues>) -> String {
                 input.b.as_deref().map(printable).unwrap_or_default(),
             ]
         });
-        rendered_rows_answered(header, rows, *more)
+        rendered_rows_answered(header, rows, false)
     };
     for (side, nodes) in [("A", nodes_only_in_a), ("B", nodes_only_in_b)] {
         if !nodes.is_empty() {
             let nodes: Vec<_> = nodes.iter().map(|node| printable(node)).collect();
             rendered.push_str(&format!("Only in {side}: {}\n", nodes.join(", ")));
         }
+    }
+    if *more {
+        rendered.push_str(&line_saying_there_are_more());
     }
     rendered
 }

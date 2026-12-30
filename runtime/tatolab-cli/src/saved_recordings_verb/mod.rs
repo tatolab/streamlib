@@ -465,11 +465,13 @@ fn rendered_rows_answered<Row: AsRef<[String]>>(
     let rows: Vec<_> = std::iter::once(header).chain(rows).collect();
     let mut rendered = rendered_padded_table(&rows);
     if more {
-        rendered.push_str(&format!(
-            "There are more. `--at-most` prints up to {MOST_ROWS_A_RECORDING_ANSWERS}.\n"
-        ));
+        rendered.push_str(&line_saying_there_are_more());
     }
     rendered
+}
+
+fn line_saying_there_are_more() -> String {
+    format!("There are more. `--at-most` prints up to {MOST_ROWS_A_RECORDING_ANSWERS}.\n")
 }
 
 fn rendered_milliseconds(nanoseconds: u64) -> String {

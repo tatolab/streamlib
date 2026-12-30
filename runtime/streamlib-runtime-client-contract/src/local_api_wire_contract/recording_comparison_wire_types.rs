@@ -15,7 +15,8 @@ pub struct CompareRecordingsToolResult {
     pub a: SavedRecordingOnTheWire,
     /// The second.
     pub b: SavedRecordingOnTheWire,
-    /// The pictures of the node that finished last in A, and of the same node in B.
+    /// The pictures of the node that finished last in A, and of the same node in B, or of the one
+    /// that finished last in B when A's did not run in it.
     pub pictures: ComparedPictures,
     /// Those that took the longest in all in either, each after those it is inside of.
     pub times: Vec<ComparedTimesOfRecordedBlocks>,
@@ -27,7 +28,7 @@ pub struct CompareRecordingsToolResult {
     pub input_values: Option<ComparedInputValues>,
 }
 
-/// The pictures of one node in two recordings.
+/// The pictures of a node of one recording beside those of a node of another.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ComparedPictures {
@@ -132,8 +133,8 @@ pub struct InputValueThatDiffers {
     pub node: String,
     /// The input.
     pub input: String,
-    /// Its value in A as JSON text, its start alone and `…` for a long one; absent when it had
-    /// none or a wire fed it.
+    /// Its value in A as JSON text, its start alone and `…` for a long one, without the members
+    /// of a bundle a wire fed; absent when it had none or a wire fed it whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub a: Option<String>,
     /// Its value in B, stated as A's is.

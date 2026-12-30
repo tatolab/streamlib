@@ -134,6 +134,15 @@ fn input_values_that_did_not_differ_or_were_not_kept_are_said_to() {
         printed.ends_with("\nNo input's value differed as they began.\n"),
         "{printed}"
     );
+    if let Some(input_values) = &mut compared.input_values {
+        input_values.nodes_only_in_a = vec!["titles".to_owned()];
+        input_values.more = true;
+    }
+    let printed = rendered_comparison(&compared);
+    assert!(
+        printed.contains("\nOnly in A: titles\nThere are more."),
+        "{printed}"
+    );
     compared.input_values = None;
     let printed = rendered_comparison(&compared);
     assert!(printed.contains("kept no input values"), "{printed}");

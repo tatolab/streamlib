@@ -61,13 +61,14 @@ impl PerformanceRecordingWrittenToItsFile {
     /// `saved` for `at_most`.
     pub(super) fn start(
         recording_id: String,
-        what_it_is_of: WhatARecordingIsOf,
+        mut what_it_is_of: WhatARecordingIsOf,
         reads_the_graphics_card: Option<Box<dyn ReadsTheGraphicsCard>>,
         recorder: Arc<PerformanceRecorderOfOneProject>,
         saved: Arc<SavedPerformanceRecordings>,
         at_most: Duration,
     ) -> Result<Arc<Self>> {
-        let (path, file) = saved.begin(&recording_id, &what_it_is_of)?;
+        let nodes = std::mem::take(&mut what_it_is_of.nodes);
+        let (path, file) = saved.begin(&recording_id, &what_it_is_of, &nodes)?;
         let (ask_it_to_end, asked_to_end) = crossbeam_channel::bounded(1);
         let how_it_ended = Arc::new(HowARecordingEnded::default());
         let project_id = what_it_is_of.project_id.clone();

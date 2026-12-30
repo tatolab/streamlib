@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use serde_json::Value;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
     ComparedTimesOfRecordedBlocks, InputValueThatDiffers, KindOfARecordedRow,
@@ -162,14 +163,18 @@ impl NodesOfTwoRecordings {
         }
     }
 
-    /// The first row in B of the node of `row_of_a`.
+    /// Whether `row_of_a` is of the node `row_of_b` is.
+    fn are_of_one_node(&self, row_of_a: u32, row_of_b: u32) -> bool {
+        self.of_each_row_of_a.get(&row_of_a) == self.of_each_row_of_b.get(&row_of_b)
+    }
+
+    /// The last row in B of the node of `row_of_a`.
     fn row_in_b_of(&self, row_of_a: u32) -> Option<u32> {
-        let node = self.of_each_row_of_a.get(&row_of_a)?;
         self.of_each_row_of_b
-            .iter()
-            .filter(|(_, of_b)| *of_b == node)
-            .map(|(row, _)| *row)
-            .min()
+            .keys()
+            .copied()
+            .filter(|row_of_b| self.are_of_one_node(row_of_a, *row_of_b))
+            .max()
     }
 }
 
@@ -184,10 +189,19 @@ fn pictures_compared(
     nodes: &NodesOfTwoRecordings,
 ) -> ComparedPictures {
     let of_a = when_a_node_finished_its_pictures(a, None);
-    let row_in_b = of_a
-        .as_ref()
-        .and_then(|(row_of_a, _)| nodes.row_in_b_of(*row_of_a));
-    let of_b = when_a_node_finished_its_pictures(b, row_in_b);
+    let last_of_b = when_a_node_finished_its_pictures(b, None);
+    let row_of_the_same_node_in_b = match (&of_a, &last_of_b) {
+        (Some((row_of_a, _)), Some((row_of_b, _)))
+            if !nodes.are_of_one_node(*row_of_a, *row_of_b) =>
+        {
+            nodes.row_in_b_of(*row_of_a)
+        }
+        _ => None,
+    };
+    let of_b = match row_of_the_same_node_in_b {
+        Some(row) => when_a_node_finished_its_pictures(b, Some(row)),
+        None => last_of_b,
+    };
     let a = of_a.and_then(|(row, finished)| pictures_together(a, row, &finished));
     let b = of_b.and_then(|(row, finished)| pictures_together(b, row, &finished));
     let both = a.as_ref().zip(b.as_ref());
@@ -431,7 +445,7 @@ fn values_that_differ<'a>(
         .chain(only_in_b)
         .filter_map(move |input| {
             let (in_a, in_b) = (a.input_values.get(input), b.input_values.get(input));
-            (in_a != in_b).then(|| InputValueThatDiffers {
+            (!are_the_same_values(in_a, in_b)).then(|| InputValueThatDiffers {
                 node: a.node.clone(),
                 input: input.clone(),
                 a: in_a.map(value_as_it_is_answered),
@@ -440,8 +454,29 @@ fn values_that_differ<'a>(
         })
 }
 
+/// Whether `a` and `b` are the same value, a whole number the same with a fraction of zero as without.
+fn are_the_same_values(a: Option<&Value>, b: Option<&Value>) -> bool {
+    match (a, b) {
+        (Some(Value::Number(a)), Some(Value::Number(b))) => {
+            a == b || ((a.is_f64() || b.is_f64()) && a.as_f64() == b.as_f64())
+        }
+        (Some(Value::Array(a)), Some(Value::Array(b))) => {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(a, b)| are_the_same_values(Some(a), Some(b)))
+        }
+        (Some(Value::Object(a)), Some(Value::Object(b))) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(key, a)| are_the_same_values(Some(a), b.get(key)))
+        }
+        _ => a == b,
+    }
+}
+
 /// `value` as JSON text, its start alone and `…` for a long one.
-fn value_as_it_is_answered(value: &serde_json::Value) -> String {
+fn value_as_it_is_answered(value: &Value) -> String {
     let mut text = value.to_string();
     if let Some((end, _)) = text.char_indices().nth(MOST_CHARACTERS_OF_A_VALUE) {
         text.truncate(end);

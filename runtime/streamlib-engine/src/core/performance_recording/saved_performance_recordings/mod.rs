@@ -416,11 +416,12 @@ impl SavedPerformanceRecordings {
     }
 
     /// Make the new, empty file of the recording `recording_id` of `what_it_is_of`, under way
-    /// from now on. Refused while the disk is nearly full.
+    /// from now on, its `nodes` kept beside it. Refused while the disk is nearly full.
     pub(super) fn begin(
         &self,
         recording_id: &str,
         what_it_is_of: &WhatARecordingIsOf,
+        nodes: &[InputValuesOfANodeAsARecordingBegan],
     ) -> Result<(PathBuf, File)> {
         self.make_the_directory()?;
         if self.the_disk_is_nearly_full() {
@@ -456,10 +457,7 @@ impl SavedPerformanceRecordings {
                     began_at_unix_ms: unix_ms(made_at),
                     ended: None,
                 };
-                write_as_json(
-                    &self.path_of_the_input_values_of(recording_id),
-                    &what_it_is_of.nodes,
-                )?;
+                write_as_json(&self.path_of_the_input_values_of(recording_id), &nodes)?;
                 self.write_the_facts(recording_id, &facts)
             });
         if let Err(refusal) = began {
