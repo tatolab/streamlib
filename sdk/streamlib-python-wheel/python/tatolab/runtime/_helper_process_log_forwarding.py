@@ -14,9 +14,9 @@ from typing import Any, Optional
 from tatolab.runtime._engine import (
     capture_this_helper_processes_engine_log_records,
     drain_the_engine_log_records_this_helper_captured,
-    monotonic_now_ns,
 )
 from tatolab.runtime._parent_process_bridge import ParentProcessBridge
+from tatolab.sdk import monotonic_now_ns
 
 
 # How long the engine-log forwarder parks waiting for a record before it looks
