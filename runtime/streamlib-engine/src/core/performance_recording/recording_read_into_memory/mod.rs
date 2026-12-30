@@ -36,13 +36,14 @@ const BYTE_BEFORE_EACH_PACKET: u8 = tag_of_a_length_delimited_field(trace_field:
 const MOST_BYTES_READ: u64 = 1_000_000_000;
 
 /// The facts a block keeps, of all its packet states.
-const FACTS_READ: [FactName; 7] = [
+const FACTS_READ: [FactName; 8] = [
     FactName::Tick,
     FactName::TickCounts,
     FactName::BeatEpoch,
     FactName::Raised,
     FactName::ItsProcessDied,
     FactName::Messages,
+    FactName::EventsLost,
     FactName::Node,
 ];
 
@@ -84,7 +85,7 @@ pub(super) struct BlockInMemory {
     pub(super) tick: Option<i64>,
     pub(super) name: u32,
     pub(super) beat_epoch: u32,
-    /// How many messages were passed over or lost at it.
+    /// How many messages were passed over or lost at it, or how many events were lost in it.
     pub(super) messages: u32,
     /// The number a client reads what its tick counts as; 0 for a block on none.
     pub(super) tick_counts: u8,
@@ -408,7 +409,7 @@ impl RecordingBeingRead {
             Some(FactName::BeatEpoch) => block.beat_epoch = at_most_32_bits,
             Some(FactName::Raised) => block.marks |= MARK_OF_A_BLOCK_THAT_RAISED,
             Some(FactName::ItsProcessDied) => block.marks |= MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED,
-            Some(FactName::Messages) => block.messages = at_most_32_bits,
+            Some(FactName::Messages | FactName::EventsLost) => block.messages = at_most_32_bits,
             Some(FactName::Node) => event.node_id = text.cloned(),
             _ => {}
         }

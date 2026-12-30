@@ -25,6 +25,7 @@ pub(super) const TRACK_NAME_OF_MOMENTS_OF_THE_PROJECT: &str = "of the project";
 pub(super) const TRACK_NAME_OF_LOG_LINES: &str = "log lines";
 pub(super) const TRACK_NAME_OF_EDITS: &str = "edits";
 pub(super) const TRACK_NAME_OF_MARKERS: &str = "markers";
+pub(super) const TRACK_NAME_OF_EVENTS_LOST: &str = "events lost";
 
 /// What the events on the track numbered `track` are, which is named `name` and under a track of
 /// the kind `under`, or `None` when no recording has such a track.
@@ -62,6 +63,7 @@ pub(in super::super) fn kind_of_the_track(
             TRACK_NAME_OF_LOG_LINES => KindOfARecordedRow::LogLines,
             TRACK_NAME_OF_EDITS => KindOfARecordedRow::Edits,
             TRACK_NAME_OF_MARKERS => KindOfARecordedRow::Markers,
+            TRACK_NAME_OF_EVENTS_LOST => KindOfARecordedRow::EventsLost,
             _ => return None,
         },
         FIRST_TRACK_OF_A_NODES_TRANSFERS.. => KindOfARecordedRow::TransferPasses,

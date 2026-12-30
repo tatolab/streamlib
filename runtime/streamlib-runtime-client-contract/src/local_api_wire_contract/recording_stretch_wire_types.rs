@@ -46,6 +46,8 @@ pub enum KindOfARecordedRow {
     Edits,
     /// Markers added to the recording.
     Markers,
+    /// Stretches of the recording in which events of it were lost.
+    EventsLost,
     /// Something this client does not know; the runtime never sends it.
     // `#[serde(other)]` holds only on the last variant, so a new one goes above this one.
     #[serde(other)]
@@ -98,7 +100,8 @@ pub struct ReadRecordingStretchToolResult {
     /// little-endian numbers: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number
     /// for a block on no tick); as uint32 `row`, `name`, `stands_for` (how many blocks it is; one
     /// of several is as long as all of them and has the name and tick of the longest), `messages`
-    /// (how many were passed over or lost, 0 for any other block) and `beat_epoch`; as uint16
+    /// (how many were passed over or lost, on an `events_lost` row how many events were, 0 for any
+    /// other block) and `beat_epoch`; as uint16
     /// `depth` (how many blocks of its row it is inside of); as uint8 `tick_counts` (0 no tick, 1
     /// the project's beat, 2 its steps, 3 the node's own interval) and `marks` (1 raised, 2 its
     /// process died, 4 a point, added together).

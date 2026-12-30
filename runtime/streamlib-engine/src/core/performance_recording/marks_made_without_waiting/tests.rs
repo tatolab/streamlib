@@ -5,10 +5,15 @@ use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Duration;
 
+use streamlib_runtime_client_contract::local_api_wire_contract::KindOfARecordedRow;
+
 use super::*;
 use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::core::execution::continuous_schedule::{WhatTheTickCounts, run_on_a_tick};
 use crate::core::performance_recording::FinishedBlockOrValue;
+use crate::core::performance_recording::recording_read_into_memory::{
+    WhereAFileMayStop, read_a_recording_into_memory,
+};
 use crate::core::performance_recording::tests::{
     SliceOfAFile, a_project_clock_on_a_board_its_helpers_read, recordings_saved_in,
     slices_of_the_file_at, the_show,
@@ -226,6 +231,26 @@ fn those_left_out_for_want_of_room_are_counted_lost_in_the_recording() {
     });
     assert!(left_out.get() >= 2 * MARKS_THERE_IS_ROOM_FOR as u64);
     assert_eq!(saved.events_lost, left_out.get());
+
+    let recording = read_a_recording_into_memory(&saved.path, WhereAFileMayStop::AtItsEnd).unwrap();
+    let events_lost = recording
+        .rows
+        .iter()
+        .find(|row| row.kind == KindOfARecordedRow::EventsLost)
+        .expect("the recording says when events were lost");
+    let [stretches] = &events_lost.blocks_by_depth[..] else {
+        panic!("no stretch overlaps another: {events_lost:?}");
+    };
+    assert_eq!(
+        stretches
+            .iter()
+            .map(|stretch| u64::from(stretch.messages))
+            .sum::<u64>(),
+        left_out.get()
+    );
+    assert!(stretches.iter().all(|stretch| {
+        stretch.lasted_ns > 0 && stretch.ended_after_ns() <= recording.lasted_ns
+    }));
 }
 
 /// The tick is read where a thread local holds it, which another thread's first touch allocates.
