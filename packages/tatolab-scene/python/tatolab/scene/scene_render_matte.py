@@ -32,6 +32,7 @@ from .scene_render_own_shadows import (
 )
 from .scene_render_shaders import SCENE_RENDER_OCCLUSION_READ_SLANG, SCENE_RENDER_SHARED_SLANG
 from .scene_render_targets import COLOR_BLEND
+from .scene_render_traced_shadows_read import reading_no_traced_shadows
 
 
 def matte_light_slang(bindings: SceneRenderBindings, shadow_read: str) -> str:
@@ -127,7 +128,7 @@ class MatteKernels:
             fragment_source=fragment, label="scene-render-matte", **kernel_arguments
         )
         self._see_through = gpu.create_graphics_kernel(
-            fragment_source=laid_over_the_video(fragment),
+            fragment_source=laid_over_the_video(reading_no_traced_shadows(fragment)),
             label="scene-render-matte see-through",
             color_blend=COLOR_BLEND,
             **{**kernel_arguments, "color_attachment_formats": COLOR_PASS_OUTPUT_FORMATS},

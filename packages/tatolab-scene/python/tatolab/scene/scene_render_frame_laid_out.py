@@ -352,7 +352,7 @@ def lay_out_the_frame(
     traces = TracedShadows.PART in drawn_with
     traced_passes = (
         parts.traced.passes(
-            targets, extent, view, motion, parts.motion.view_before is not None, frame.textures,
+            targets, extent, view, motion, parts.motion.view_before is not None,
             {**frame.draw_arguments["bindings"], **frame.lit_by}, frame.constants,
         )
         if traces

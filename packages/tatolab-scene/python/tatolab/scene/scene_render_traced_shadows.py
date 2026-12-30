@@ -187,7 +187,6 @@ class TracedShadows:
         view: Any,
         motion: Any,
         goes_on: bool,
-        textures: Any,
         scene_bindings: "dict[str, Any]",
         constants: Any,
     ) -> "list[FramePass]":
@@ -215,7 +214,7 @@ class TracedShadows:
                 *depths,
                 float(goes_on and self._extent_before == extent),
                 float(self._frames_since_it_moved >= FRAMES_A_MOVE_IS_FOLLOWED),
-                float(self._scene.casters_of(textures).are_every_caster),
+                float(self._scene.holds_every_caster),
                 0.0, 0.0, 0.0,
             )
         )

@@ -12,6 +12,16 @@ from .scene_render_color_pass_bindings import TRACED_SHADOWS_BINDING_NUMBER
 SCATTERED_SHARE_BINDING = "traced_scattered_share"
 MIRRORED_SHARE_BINDING = "traced_mirrored_share"
 
+_READ_AT_THE_FRAGMENT = "traced_shadows_reach(fragment.clip_position, fragment.camera_depth);"
+
+
+def reading_no_traced_shadows(fragment: str) -> str:
+    """The `fragment` of a see-through surface, which takes its lights' shadows from the atlas: the
+    shares are those of the surface behind it, however close. None is found for a depth below 0."""
+    assert fragment.count(_READ_AT_THE_FRAGMENT) == 1
+    return fragment.replace(_READ_AT_THE_FRAGMENT, "traced_shadows_reach(fragment.clip_position, -1.0);")
+
+
 #: Reads the shares at the fragment into what `AREA_LIGHTS_REACHING_SLANG` holds them in.
 TRACED_SHADOWS_READ_SLANG = f"""
 [[vk::binding({TRACED_SHADOWS_BINDING_NUMBER}, 0)]] Sampler2D {SCATTERED_SHARE_BINDING};

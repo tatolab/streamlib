@@ -63,16 +63,19 @@ def _opaque(textures: Any, records: "numpy.ndarray", materials: "numpy.ndarray")
     solid, cut_out = numpy.ones(len(materials), bool), numpy.zeros(len(materials), bool)
     dressed = numpy.flatnonzero(materials >= 0)
     record = textures.first_material_texel + materials[dressed] * _native.DrawingTextures.TEXELS_PER_MATERIAL
-    threshold = records[record, 0]
+    threshold, presence = records[record, 0], records[record, 1]
     opacity = records[record + 1 + _native.DrawingTextures.TEXELS_PER_MATERIAL_INPUT]
-    cut_out[dressed] = opacity[:, 3] > 0.5
-    solid[dressed] = cut_out[dressed] | (opacity[:, 0] >= numpy.where(threshold > 0.0, threshold, 0.5))
+    by_a_texture = opacity[:, 3] > 0.5
+    # Glass cut away by its alpha says so by a presence below 0.
+    cut_out[dressed] = by_a_texture | (presence < 0.0)
+    solid[dressed] = by_a_texture | (opacity[:, 0] >= numpy.where(threshold > 0.0, threshold, 0.5))
     return solid, cut_out
 
 
-def placed_where_they_are(casters: Casters, copies: CopiesDrawn) -> "numpy.ndarray":
+def placed_where_they_are(casters: Casters, copies: CopiesDrawn) -> "tuple[numpy.ndarray, bool]":
     """Each mesh of `casters` placed as its record says, and those of each instanced object once for
-    each of `copies`, scaled by the copy's size and moved to where it is."""
+    each of `copies`, scaled by the copy's size and moved to where it is; and whether all of them
+    are placed, `MOST_PLACED` at most."""
     alone = numpy.flatnonzero(~casters.of_copies)
     parts = [_placed(casters.rows[alone], alone)]
     count = len(alone)
@@ -84,13 +87,13 @@ def placed_where_they_are(casters: Casters, copies: CopiesDrawn) -> "numpy.ndarr
         )
         count += len(of_it) * each.copies.copies
         if count > MOST_PLACED:
-            break
+            return numpy.concatenate(parts), False
         first = each.copies.first_instance - MOST_SHADOW_TILES
         placed = copies.rows_as_drawn[first : first + each.copies.copies]
         rows = casters.rows[of_it][None] * placed[:, None, 4:7, None]
         rows[..., 3] += placed[:, None, 0:3]
         parts.append(_placed(rows.reshape(-1, 3, 4), numpy.tile(of_it, len(placed))))
-    return numpy.concatenate(parts)
+    return numpy.concatenate(parts), True
 
 
 def _placed(rows: "numpy.ndarray", meshes: "numpy.ndarray") -> "numpy.ndarray":
@@ -106,6 +109,8 @@ class TracedScene:
     def __init__(self) -> None:
         #: What a dispatch binds, `None` while there is nothing to trace.
         self.structure: Any = None
+        #: Whether every thing that casts a shadow is in it.
+        self.holds_every_caster = False
         self._built_of: "tuple[Any, ...] | None" = None
         self._room = 0
         self._placed: "bytes | None" = None
@@ -123,7 +128,8 @@ class TracedScene:
         holds, and `copies`; whether anything of it moved. Raises `RuntimeError` where the GPU has
         no room for it, holding nothing."""
         casters = self.casters_of(textures)
-        placed = placed_where_they_are(casters, copies)
+        placed, all_of_them = placed_where_they_are(casters, copies)
+        self.holds_every_caster = casters.are_every_caster and all_of_them
         if not len(placed):
             moved = self.structure is not None
             self.let_go()

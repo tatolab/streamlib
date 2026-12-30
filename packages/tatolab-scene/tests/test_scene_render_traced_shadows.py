@@ -13,12 +13,13 @@ import shutil
 import struct
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
 import pytest
 from scene_render_stand_ins import EditorViewInputs, ValueInput, a_camera_at, a_scene_render, kernel_labeled, matte_kernel
-from tatolab.scene import SceneState, scene_render_traced_shadows
+from tatolab.scene import SceneState, _native, scene_render_traced_scene, scene_render_traced_shadows
 from tatolab.scene.scene_render_traced_shadow_shaders import (
     AVERAGE_FRAGMENT_SLANG,
     PICKS_FRAGMENT_SLANG,
@@ -206,6 +207,49 @@ def test_a_mostly_see_through_mesh_is_left_out_as_it_casts_no_shadow(tmp_path: P
     assert view_of(kernel_labeled(ctx, PICKS).draws[-1])["every_light"] == 1.0
 
 
+def test_the_lights_with_tiles_keep_the_atlas_while_not_every_copy_is_placed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(scene_render_traced_scene, "MOST_PLACED", 4)
+    each_frame, ctx, states, _, _ = a_scene_render(traces_rays=True)
+    room = str(a_room(tmp_path))
+    every_light = []
+    for count in (2, 3, 1):
+        states.waiting.append(with_dots(room, tmp_path, [[each, 0, 0] for each in range(count)]))
+        each_frame(ctx)
+        every_light.append(view_of(kernel_labeled(ctx, PICKS).draws[-1])["every_light"])
+
+    assert every_light == [1.0, 0.0, 1.0]
+
+
+@pytest.mark.parametrize(
+    ("opacity", "presence", "textured", "casts", "by_its_triangles"),
+    [
+        (0.8, 0.0, False, True, True),
+        (0.8, -0.5, False, True, False),
+        (0.2, -0.5, False, False, False),
+        (0.2, 0.0, True, True, False),
+    ],
+    ids=["glass", "glass cut away by its alpha", "clear glass cut away by its alpha", "opacity from a texture"],
+)
+def test_a_surface_with_holes_is_not_traced_by_its_triangles(
+    opacity: float, presence: float, textured: bool, casts: bool, by_its_triangles: bool
+):
+    textures = SimpleNamespace(first_material_texel=0)
+    records = numpy.zeros((_native.DrawingTextures.TEXELS_PER_MATERIAL, 4), dtype="<f4")
+    records[0, 1] = presence
+    records[1 + _native.DrawingTextures.TEXELS_PER_MATERIAL_INPUT] = (opacity, opacity, opacity, float(textured))
+    solid, cut_out = scene_render_traced_scene._opaque(textures, records, numpy.array([0]))
+    assert (bool(solid[0]), bool(solid[0] and not cut_out[0])) == (casts, by_its_triangles)
+
+
+def test_see_through_surfaces_read_no_shares_as_those_are_of_what_stands_behind_them():
+    _, ctx, _, _, _ = a_scene_render(traces_rays=True)
+    opaque = kernel_labeled(ctx, "scene-render-matte").arguments["fragment_source"]
+    see_through = kernel_labeled(ctx, "scene-render-matte see-through").arguments["fragment_source"]
+    assert "traced_shadows_reach(fragment.clip_position, fragment.camera_depth);" in opaque
+    assert "traced_shadows_reach(fragment.clip_position, -1.0);" in see_through
+    assert "traced_shadows_reach(fragment.clip_position, fragment.camera_depth);" not in see_through
+
+
 @pytest.mark.parametrize(
     "why",
     ["no rays", "a light of no face", "a light casting none", "shadows off", "no room on the GPU"],
@@ -319,3 +363,61 @@ def fields_end_at(block: str) -> int:
 )
 def test_the_bytes_filled_are_those_the_shaders_lay_out(source: str, opens: str, packed: str):
     assert fields_end_at(source.split(opens)[1].split("}")[0]) == struct.calcsize(packed)
+
+
+COLOR_HARNESS = """
+RWStructuredBuffer<float4> results;
+THE_PICKED_LIGHT
+THE_COLOR
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    float3 sent[2] = { float3(THE_FIRST), float3(THE_SECOND) };
+    float3 average = float3(0.0, 0.0, 0.0);
+    float weights[2];
+    float all = 0.0;
+    for (int at = 0; at < 2; at++) all += weights[at] = dot(sent[at], float3(0.2126, 0.7152, 0.0722));
+    for (int at = 0; at < 2; at++) {
+        PickedLight picked;
+        picked.sent = sent[0] + sent[1];
+        picked.weight = all;
+        picked.number = 0.0;
+        picked.light = 0u;
+        picked.color = sent[at] / max(weights[at], 1e-12);
+        average += color_over_all(picked) * weights[at] / all;
+    }
+    results[0] = float4(average, 0.0);
+}
+"""
+
+
+@pytest.mark.parametrize("lights", [((3.0, 0.0, 0.0), (0.0, 0.0, 0.0)), ((3.0, 0.0, 0.0), (0.0, 0.0, 0.5)), ((1.0, 0.6, 0.3), (0.1, 0.4, 1.0))])
+def test_the_whole_light_arrives_where_every_ray_does_whatever_the_lights_colors(lights: "tuple[tuple[float, ...], ...]", tmp_path: Path):
+    slangc, compiler = shutil.which("slangc"), shutil.which("c++") or shutil.which("clang++")
+    if slangc is None or compiler is None:
+        pytest.skip("slangc and a C++ compiler evaluate the colors on the CPU")
+    held, of_all = (
+        re.search(pattern, PICKS_FRAGMENT_SLANG, re.S)
+        for pattern in (r"struct PickedLight \{.*?\n\};", r"float3 color_over_all\(.*?\n\}")
+    )
+    assert held is not None and of_all is not None
+    source = COLOR_HARNESS.replace("THE_PICKED_LIGHT", held[0]).replace("THE_COLOR", of_all[0])
+    for name, sent in zip(("THE_FIRST", "THE_SECOND"), lights):
+        source = source.replace(name, ", ".join(map(repr, sent)))
+    (tmp_path / "color.slang").write_text(source)
+    arguments = ["-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "color.cpp"]
+    subprocess.run([slangc, "color.slang", *arguments], cwd=tmp_path, check=True, capture_output=True)
+    with (tmp_path / "color.cpp").open("a") as cpp:
+        cpp.write("""
+#include <cstdio>
+int main() {
+    Vector<float, 4> written[1];
+    GlobalParams_0 globals;
+    globals.results_0.data = written;
+    globals.results_0.count = 1;
+    _evaluate(nullptr, nullptr, &globals);
+    std::printf("%.9g %.9g %.9g", written[0].x, written[0].y, written[0].z);
+}
+""")
+    subprocess.run([compiler, "-std=c++17", "-w", "-o", "color", "color.cpp"], cwd=tmp_path, check=True, capture_output=True)
+    run = subprocess.run([str(tmp_path / "color")], capture_output=True, text=True, check=True)
+    assert [float(number) for number in run.stdout.split()] == pytest.approx([1.0, 1.0, 1.0], rel=1e-5)

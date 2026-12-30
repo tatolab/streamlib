@@ -222,9 +222,12 @@ struct Rays {
     float4 mirrored_color : SV_Target3;
 };
 
-// The color `picked`'s light adds to the average, over what all of them send.
+// The color `picked`'s light adds to the average, over what all of them send. A channel they send
+// next to nothing of takes its light as it arrives: all of a share is then 1 where every ray arrives
+// and 0 where none does, whatever the lights' colors.
 float3 color_over_all(PickedLight picked) {
-    return picked.color * picked.weight / max(picked.sent, 1e-12) * float3(picked.sent > 1e-12);
+    float3 color = picked.color * picked.weight / max(picked.sent, 1e-12);
+    return lerp(float3(1.0, 1.0, 1.0), color, float3(picked.sent > 1e-3 * picked.weight));
 }
 
 Rays main(float4 position : SV_Position) {
