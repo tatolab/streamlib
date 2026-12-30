@@ -479,7 +479,13 @@ Found main(float4 position : SV_Position) {{
 
 def smoothing_fragment_slang(step: int) -> str:
     """The fragment averaging the shares over the pixels `step` apart around each that lie on its
-    surface and differ from it by no more than chance."""
+    surface and differ from it by no more than chance: the four beside it in every other step and the
+    four at its corners in the rest, which between them read half of what all eight would."""
+    around = (
+        "int2(0, 0), int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1)"
+        if SMOOTHING_STEPS.index(step) % 2 == 0
+        else "int2(0, 0), int2(-1, -1), int2(1, -1), int2(-1, 1), int2(1, 1)"
+    )
     return (
         _view_slang(0)
         + _FOUND_SLANG
@@ -487,6 +493,8 @@ def smoothing_fragment_slang(step: int) -> str:
 [[vk::binding(1, 0)]] Sampler2D {TRACED_NORMALS_BINDING};
 [[vk::binding(2, 0)]] Sampler2D {FOUND_BINDINGS[0]};
 [[vk::binding(3, 0)]] Sampler2D {FOUND_BINDINGS[1]};
+
+static const int2 AROUND[5] = {{ {around} }};
 
 Found main(float4 position : SV_Position) {{
     int2 traced = int2(position.xy);
@@ -497,14 +505,13 @@ Found main(float4 position : SV_Position) {{
     if (depth <= 0.0) return here;
     float3 p = point_at(stands_for(traced), depth);
     float3 n = normalize({TRACED_NORMALS_BINDING}.Load(int3(stands_for(traced), 0)).xyz);
-    float3 scattered[9];
-    float3 mirrored[9];
-    float weight[9];
+    float3 scattered[5];
+    float3 mirrored[5];
+    float weight[5];
     float2 sum = float2(0.0, 0.0);
     float weights = 0.0;
-    for (int place = 0; place < 9; place++) {{
-        int2 across = int2(place % 3, place / 3) - 1;
-        int2 at = traced + across * {step};
+    for (int place = 0; place < 5; place++) {{
+        int2 at = traced + AROUND[place] * {step};
         weight[place] = 0.0;
         if (any(at < 0) || any(at >= traced_size())) continue;
         float4 there = {FOUND_BINDINGS[1]}.Load(int3(at, 0));
@@ -514,7 +521,7 @@ Found main(float4 position : SV_Position) {{
         float facing = saturate(dot(normalize({TRACED_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz), n));
         facing *= facing;
         facing *= facing;
-        weight[place] = (across.x == 0 ? 2.0 : 1.0) * (across.y == 0 ? 2.0 : 1.0)
+        weight[place] = (place == 0 ? 4.0 / 3.0 : 1.0)
                       * saturate(1.0 - off_the_plane / (0.01 * depth)) * facing * facing;
         scattered[place] = {FOUND_BINDINGS[0]}.Load(int3(at, 0)).rgb;
         mirrored[place] = there.rgb;
@@ -528,7 +535,7 @@ Found main(float4 position : SV_Position) {{
     float2 now = float2(brightness(here.scattered.rgb), brightness(here.mirrored.rgb));
     float3 scattered_sum = float3(0.0, 0.0, 0.0), mirrored_sum = scattered_sum;
     float2 share = float2(0.0, 0.0);
-    for (int place = 0; place < 9; place++) {{
+    for (int place = 0; place < 5; place++) {{
         if (weight[place] <= 0.0) continue;
         float2 differs = abs(float2(brightness(scattered[place]), brightness(mirrored[place])) - now);
         float2 each = weight[place] * exp(-differs / (3.0 * chance + 1e-3));
