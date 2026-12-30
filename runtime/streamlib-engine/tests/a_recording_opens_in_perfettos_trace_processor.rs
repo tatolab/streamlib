@@ -46,9 +46,14 @@ pub fn recorded_beat_source(
 pub fn recorded_sink(
     inputs: InputMailboxes,
 ) -> impl FnMut(&RuntimeContextLimitedAccess<'_>) -> Result<()> {
-    move |_ctx| {
+    move |ctx| {
+        let _whole = ctx.timed_block("sink a tick");
         while inputs.read_raw("ticks")?.is_some() {}
-        std::thread::sleep(Duration::from_millis(1));
+        {
+            let _inside = ctx.timed_block("rest");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        ctx.report_value("rested ms", 1.5);
         Ok(())
     }
 }
@@ -143,7 +148,34 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         "{} runs in the file, {runs_while_recorded} run while recorded",
         runs_of("source")
     );
-    assert_eq!(saved.events_recorded, runs_of("source") + runs_of("sink"));
+    let answered_a_count = |query: &str| -> u64 { rows(query)[0].parse().expect("a count") };
+    let blocks_and_values = answered_a_count(
+        "select count(*) from slice join track on slice.track_id = track.id \
+         where track.name = 'blocks'",
+    ) + answered_a_count("select count(*) from counter where value = 1.5");
+    assert_eq!(
+        saved.events_recorded,
+        runs_of("source") + runs_of("sink") + blocks_and_values
+    );
+    assert!(
+        answered_a_count(
+            "select count(*) from slice inside join slice whole on inside.parent_id = whole.id \
+             join track on whole.track_id = track.id \
+             join track node on track.parent_id = node.id \
+             where inside.name = 'rest' and whole.name = 'sink a tick' and node.name = 'sink'"
+        )
+        .abs_diff(runs_of("sink"))
+            <= 1,
+        "each run of the sink rests inside its tick, under its node"
+    );
+    assert!(
+        answered_a_count(
+            "select count(*) from counter join track on counter.track_id = track.id \
+             where track.name = 'rested ms' and counter.value = 1.5"
+        )
+        .abs_diff(runs_of("sink"))
+            <= 1
+    );
     assert_eq!(
         rows(
             "with runs as (select extract_arg(arg_set_id, 'debug.tick') as tick, \

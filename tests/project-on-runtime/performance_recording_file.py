@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import struct
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -25,7 +26,7 @@ A_SLICE_BEGINS = 1
 
 
 def protobuf_fields_of(message: bytes) -> "dict[int, list[Any]]":
-    """The varint and length-delimited fields of a protobuf message, each number's in order."""
+    """The varint, double and length-delimited fields of a protobuf message, each number's in order."""
 
     def varint_at(place: int) -> "tuple[int, int]":
         value = shift = 0
@@ -40,6 +41,10 @@ def protobuf_fields_of(message: bytes) -> "dict[int, list[Any]]":
     place = 0
     while place < len(message):
         key, place = varint_at(place)
+        if key & 7 == 1:
+            fields.setdefault(key >> 3, []).append(struct.unpack_from("<d", message, place)[0])
+            place += 8
+            continue
         value, place = varint_at(place)
         if key & 7 == 2:
             fields.setdefault(key >> 3, []).append(message[place : place + value])

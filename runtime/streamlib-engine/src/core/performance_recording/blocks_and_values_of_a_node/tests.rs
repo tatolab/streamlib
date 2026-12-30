@@ -1,1 +1,332 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
 
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::*;
+use crate::core::context::{ProjectClock, ProjectClockSpec};
+use crate::core::execution::continuous_schedule::run_on_a_tick;
+use crate::core::performance_recording::tests::{
+    SliceOfAFile, a_project_clock_on_a_board_its_helpers_read, beat_tick, recordings_saved_in,
+    slices_of_the_file_at, the_show,
+};
+use crate::core::performance_recording::{
+    PerformanceRecorderOfOneProject, TakesTheBlocksAndValuesOfARow,
+};
+use crate::iceoryx2::a_loss_count_board_and_its_helpers_writer_for_this_test_process;
+
+const A_MILLISECOND: Duration = Duration::from_millis(1);
+
+/// What a node of `row` in this process marks while its project is recorded.
+struct MarksOfARow<'recorder> {
+    blocks_and_values: BlocksAndValuesOfANode,
+    project_clock: ProjectClock,
+    goes_to: TakesTheBlocksAndValuesOfARow<'recorder>,
+}
+
+impl<'recorder> MarksOfARow<'recorder> {
+    fn of(recorder: &'recorder PerformanceRecorderOfOneProject, node: &str) -> Self {
+        Self {
+            blocks_and_values: BlocksAndValuesOfANode::default(),
+            project_clock: ProjectClock::starting_now(ProjectClockSpec::real()),
+            goes_to: TakesTheBlocksAndValuesOfARow {
+                recorder,
+                row: recorder.row_of_the_node(&node.into(), None, node),
+            },
+        }
+    }
+
+    fn begin(&self, name: &str, async_task: Option<u64>) -> BlockUnderWay {
+        std::thread::sleep(A_MILLISECOND);
+        self.blocks_and_values.begin_a_block(
+            name,
+            async_task,
+            &self.project_clock,
+            Some(&self.goes_to),
+        )
+    }
+
+    fn finish(&self, block: BlockUnderWay, raised: bool) {
+        std::thread::sleep(A_MILLISECOND);
+        self.blocks_and_values
+            .finish_a_block(block, raised, &self.goes_to);
+    }
+
+    fn report(&self, name: &str, value: f64) {
+        self.blocks_and_values
+            .report_a_value(name, value, &self.project_clock, &self.goes_to);
+    }
+}
+
+/// The slices of the file of a recording during which the node "find" marked `marked`.
+fn a_recording_of(marked: impl FnOnce(&MarksOfARow<'_>)) -> Vec<SliceOfAFile> {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .unwrap();
+    marked(&MarksOfARow::of(&recorder, "find"));
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+    assert_eq!(saved.events_lost, 0);
+    slices_of_the_file_at(&saved.path)
+}
+
+fn the_slice<'slices>(slices: &'slices [SliceOfAFile], name: &str) -> &'slices SliceOfAFile {
+    let named: Vec<_> = slices.iter().filter(|slice| slice.name == name).collect();
+    assert_eq!(named.len(), 1, "one slice is named {name}: {slices:#?}");
+    named[0]
+}
+
+fn is_inside(inner: &SliceOfAFile, outer: &SliceOfAFile) -> bool {
+    outer.began_at_ns < inner.began_at_ns
+        && inner.began_at_ns + inner.lasts_ns <= outer.began_at_ns + outer.lasts_ns
+}
+
+#[test]
+fn a_block_inside_another_is_drawn_inside_it_with_its_tick_and_one_that_raised_is_marked() {
+    let slices = a_recording_of(|marks| {
+        run_on_a_tick(beat_tick(7), || {
+            let outer = marks.begin("find people", None);
+            let inner = marks.begin("run the model", None);
+            marks.finish(inner, true);
+            marks.finish(outer, false);
+        });
+        marks.report("people", 2.0);
+        marks.report("people", 0.5);
+        marks.report("people", f64::NAN);
+    });
+
+    let (outer, inner) = (
+        the_slice(&slices, "find people"),
+        the_slice(&slices, "run the model"),
+    );
+    assert!(is_inside(inner, outer), "{inner:?} in {outer:?}");
+    for block in [outer, inner] {
+        assert_eq!(block.track_name, "blocks");
+        assert_eq!(block.under_the_track.as_deref(), Some("find"));
+        assert_eq!(block.fact("tick"), Some("7"));
+        assert_eq!(block.fact("thread_processor_time_ns").is_some(), cfg!(unix));
+    }
+    assert_eq!(
+        (outer.fact("raised"), inner.fact("raised")),
+        (None, Some("1"))
+    );
+    let people: Vec<_> = slices
+        .iter()
+        .filter(|slice| slice.track_name == "people")
+        .collect();
+    assert_eq!(
+        people
+            .iter()
+            .map(|value| (value.name.as_str(), value.under_the_track.as_deref()))
+            .collect::<Vec<_>>(),
+        [("2", Some("values")), ("0.5", Some("values"))],
+        "a value that is not a number is left out"
+    );
+}
+
+/// Blocks a recording cannot nest: two async tasks' that overlap on one thread, and two on one
+/// thread where the outer finishes first.
+#[test]
+fn blocks_that_overlap_are_each_on_a_track_of_their_own() {
+    #[derive(Default)]
+    struct Lanes(Mutex<Vec<(String, u32, Option<u64>)>>);
+    impl TakesTheBlocksAndValuesOfANode for Lanes {
+        fn number_a_name(&self, _: u32, _: &str) {}
+        fn keep_a_block_under_way(&self, _: u32, _: u32, _: &FinishedBlockOrValue) {}
+        fn forget_the_block_under_way(&self, _: u32) {}
+        fn take(&self, _: u32, name: &Arc<str>, finished: FinishedBlockOrValue) {
+            let BlockOrValue::Block {
+                lane,
+                thread_processor_time_ns,
+                ..
+            } = finished.what
+            else {
+                panic!("a block")
+            };
+            self.0
+                .lock()
+                .push((name.to_string(), lane, thread_processor_time_ns));
+        }
+    }
+    let node = BlocksAndValuesOfANode::default();
+    let clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let lanes = Lanes::default();
+    let begin = |name, task| node.begin_a_block(name, task, &clock, Some(&lanes));
+
+    let first_task = begin("first task", Some(1));
+    let second_task = begin("second task", Some(2));
+    node.finish_a_block(first_task, false, &lanes);
+    node.finish_a_block(second_task, false, &lanes);
+    let outer = begin("outer", None);
+    let inner = begin("inner", None);
+    node.finish_a_block(outer, false, &lanes);
+    node.finish_a_block(inner, false, &lanes);
+    std::thread::sleep(A_MILLISECOND);
+    let after = begin("after", None);
+    node.finish_a_block(after, false, &lanes);
+
+    let taken = std::mem::take(&mut *lanes.0.lock());
+    let lane_of = |name: &str| taken.iter().find(|block| block.0 == name).unwrap().1;
+    assert_ne!(lane_of("first task"), lane_of("second task"));
+    assert_ne!(lane_of("outer"), lane_of("inner"));
+    assert_eq!(lane_of("after"), 0, "a lane given back is used again");
+    for (name, _, processor_time_ns) in &taken {
+        assert!(
+            !name.ends_with("task") || processor_time_ns.is_none(),
+            "a task shares its thread, so its processor time is not known"
+        );
+    }
+}
+
+#[test]
+fn a_name_is_recorded_as_clean_text_that_fits_whatever_a_node_gave() {
+    assert_eq!(name_as_recorded("find people"), "find people");
+    assert_eq!(name_as_recorded(""), "unnamed");
+    assert_eq!(name_as_recorded("\0"), "unnamed");
+    assert_eq!(name_as_recorded("a\0b"), "ab");
+    assert_eq!(
+        name_as_recorded(&format!("{}é", "x".repeat(63))),
+        "x".repeat(63)
+    );
+    assert_eq!(name_as_recorded(&"y".repeat(10_000)), "y".repeat(64));
+}
+
+#[test]
+fn names_past_the_most_a_node_may_use_share_one_that_counts_what_was_reported() {
+    let slices = a_recording_of(|marks| {
+        for name in 0..NAMES_OF_BLOCKS_AND_VALUES_A_BOARD_HOLDS {
+            marks.report(&format!("value {name}"), 1.0);
+        }
+        marks.report("one too many", 70.0);
+        marks.report("another", 80.0);
+        marks.report("value 3", 5.0);
+    });
+    let on = |track: &str| -> Vec<&str> {
+        slices
+            .iter()
+            .filter(|slice| slice.track_name == track)
+            .map(|slice| slice.name.as_str())
+            .collect()
+    };
+    assert_eq!(on(OTHER_NAMES), ["1", "2"]);
+    assert_eq!(on("value 3"), ["1", "5"]);
+    assert!(on("one too many").is_empty());
+}
+
+/// A helper's blocks reach the recording with their names, one it died in drawn up to then.
+#[test]
+fn a_helpers_blocks_and_values_are_recorded_and_the_one_it_died_in_is_marked() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    let (project_clock, _clock_board) = a_project_clock_on_a_board_its_helpers_read();
+    recorder.tell_the_helpers_reading(&project_clock);
+    let row = recorder.row_of_the_node(&"find".into(), None, "find");
+    let (board, writer, helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let board = Arc::new(board);
+    recorder.take_the_runs_of_the_node_off(row, &board);
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .unwrap();
+    let begin = |name| writer.begin_a_block_of_its_node(name, None, &*project_clock, true);
+
+    let outer = begin("find people");
+    std::thread::sleep(A_MILLISECOND);
+    let inner = begin("run the model");
+    writer.finish_a_block_of_its_node("run the model", inner, true, true);
+    writer.write_a_value_of_its_node("people", 2.5, &*project_clock);
+    let _never_finished = begin("crash");
+    std::thread::sleep(A_MILLISECOND);
+    drop(outer);
+    drop((writer, helper_node, board));
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+
+    assert_eq!((saved.events_recorded, saved.events_lost), (4, 0));
+    let slices = slices_of_the_file_at(&saved.path);
+    let (outer, inner, crash) = (
+        the_slice(&slices, "find people"),
+        the_slice(&slices, "run the model"),
+        the_slice(&slices, "crash"),
+    );
+    assert_eq!(inner.fact("raised"), Some("1"));
+    assert_eq!(inner.fact("its_process_died"), None);
+    for died_in in [outer, crash] {
+        assert_eq!(died_in.fact("its_process_died"), Some("1"));
+        assert_eq!(died_in.under_the_track.as_deref(), Some("find"));
+        assert!(died_in.lasts_ns >= 1_000_000, "{died_in:?}");
+    }
+    assert_eq!(the_slice(&slices, "2.5").track_name, "people");
+}
+
+#[test]
+fn a_tight_loop_of_blocks_waits_for_nothing_and_those_the_recording_missed_are_counted() {
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let written = 10_000;
+    for _ in 0..written {
+        let block = writer.begin_a_block_of_its_node("step", None, &project_clock, true);
+        writer.finish_a_block_of_its_node("step", block, false, true);
+    }
+    assert_eq!(board.blocks_and_values_written(), written);
+    let (mut taken, mut read) = (0, 0);
+    let overwritten = board.take_the_blocks_and_values_after(&mut taken, |block| {
+        assert_eq!(
+            board.name_of_a_block_or_value(block.name_number).as_deref(),
+            Some("step")
+        );
+        read += 1;
+    });
+    assert_eq!((taken, read + overwritten), (written, written));
+    assert!(
+        read > 0 && overwritten > 0,
+        "{read} read, {overwritten} not"
+    );
+    assert_eq!(board.blocks_under_way().count(), 0);
+}
+
+#[test]
+fn a_block_or_value_a_helper_writes_reads_back_as_it_was() {
+    let tick = Some(TickOfARecordedRun {
+        index: -3,
+        counts: WhatARecordedTickCounts::TheProjectsBeat,
+        beat_epoch: 2,
+    });
+    for what in [
+        BlockOrValue::Value(-0.25),
+        BlockOrValue::Block {
+            elapsed_ns: 7,
+            thread_processor_time_ns: Some(0),
+            raised: true,
+            lane: 3,
+        },
+        BlockOrValue::Block {
+            elapsed_ns: 7,
+            thread_processor_time_ns: None,
+            raised: false,
+            lane: 0,
+        },
+    ] {
+        for tick in [tick, None] {
+            let finished = FinishedBlockOrValue {
+                at_ns: 5,
+                tick,
+                what,
+            };
+            assert_eq!(
+                FinishedBlockOrValue::as_a_helper_wrote_it(&finished.as_a_helper_writes_it(9)),
+                finished
+            );
+        }
+    }
+}
