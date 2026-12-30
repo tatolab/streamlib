@@ -268,6 +268,33 @@ pub struct ReadRecordingPicturesRequest {
     pub row: Option<u32>,
 }
 
+/// `find_recorded_block`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FindRecordedBlockRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// What the block's name holds.
+    #[schemars(
+        description = "What the block's name holds, in letters of either case; at least one character that is no space."
+    )]
+    pub words: String,
+    /// Which of those found to answer.
+    #[serde(default)]
+    #[schemars(
+        range(min = 1),
+        description = "Which of those found to answer, by when they began, the first being 1; when absent, the first `from_ns` says."
+    )]
+    pub number: Option<u32>,
+    /// Where to look from.
+    #[serde(default)]
+    #[schemars(
+        description = "Without `number`: answer the first that began at this many nanoseconds after the recording did or later, else the first of all; its start when absent."
+    )]
+    pub from_ns: Option<u64>,
+}
+
 /// `read_recorded_block`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

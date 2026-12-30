@@ -5,7 +5,8 @@ use super::*;
 use crate::core::performance_recording::blocks_and_values_of_a_node::HowABlockEnded;
 use crate::core::performance_recording::finished_engine_work::EngineWork;
 use crate::core::performance_recording::recording_read_into_memory::tests::{
-    a_block_or_value, a_recording_of, a_run, beat, engine_work, lasting, messages_lost, passes_of,
+    a_block_or_value, a_recording_of, a_run, a_run_with_messages, beat, engine_work, lasting,
+    messages_lost, passes_of, sent_outside_a_run,
 };
 
 fn row_named(recording: &RecordingInMemory, name: &str) -> u32 {
@@ -173,4 +174,110 @@ fn the_longest_that_began_in_a_time_is_answered_and_none_is_refused() {
 #[test]
 fn a_block_in_memory_takes_no_more_than_its_file_does() {
     assert_eq!(size_of::<BlockInMemory>(), 48);
+}
+
+/// Each end of a message, as the name of the row, when it began and how many messages.
+fn ends(
+    recording: &RecordingInMemory,
+    ends: &[BlockAtTheOtherEndOfMessages],
+) -> Vec<(String, u64, u32)> {
+    ends.iter()
+        .map(|end| {
+            let row = recording.rows[end.row as usize].name.clone();
+            (row, end.began_after_ns, end.message_count)
+        })
+        .collect()
+}
+
+/// Fail-without-fix: the arrows a run's messages make are read of no recording, so nothing leads
+/// from a run to the one whose picture it read.
+#[test]
+fn a_run_leads_to_those_whose_messages_it_read_and_to_those_that_read_its_own() {
+    let recording = a_recording_of(
+        &[
+            // Runs are written as they end, so the one that began last is before one around it.
+            a_run_with_messages(1, (30, 40), &[7, 8], &[]),
+            a_run_with_messages(1, (10, 60), &[1], &[]),
+            sent_outside_a_run(5, 65),
+            a_run_with_messages(0, (70, 90), &[20], &[1, 5, 7, 8, 99]),
+            a_run_with_messages(1, (100, 110), &[], &[20]),
+            a_run_with_messages(2, (105, 120), &[], &[20]),
+        ],
+        200,
+    );
+    let row = |name| row_named(&recording, name);
+    let reader = block_in(&recording, the_run_beginning_at(70, row("stage/node 0"))).unwrap();
+    assert_eq!(
+        ends(&recording, &reader.read_messages_of),
+        [
+            ("stage/node 1".to_owned(), 10, 1),
+            ("stage/node 1".to_owned(), 30, 2),
+            ("messages".to_owned(), 65, 1),
+        ],
+        "message 99 was sent before the recording began"
+    );
+    assert_eq!(reader.read_messages_of[1].depth, 1);
+    assert_eq!(reader.read_messages_of[1].lasted_ns, 10);
+    assert_eq!(
+        ends(&recording, &reader.sent_messages_to),
+        [
+            ("stage/node 1".to_owned(), 100, 1),
+            ("stage/node 2".to_owned(), 105, 1),
+        ]
+    );
+    let inner = BlockOfARecordingAskedFor {
+        depth: 1,
+        ..the_run_beginning_at(30, row("stage/node 1"))
+    };
+    let inner = block_in(&recording, inner).unwrap();
+    assert_eq!(
+        ends(&recording, &inner.sent_messages_to),
+        [("stage/node 0".to_owned(), 70, 2)]
+    );
+    assert_eq!(inner.read_messages_of, []);
+}
+
+/// Fail-without-fix: a point is made for each link a message is sent on, so all but the first link's
+/// reader is lost.
+#[test]
+fn a_message_sent_outside_a_run_on_several_links_leads_to_each_reader() {
+    let recording = a_recording_of(
+        &[
+            sent_outside_a_run(1, 10),
+            sent_outside_a_run(2, 10),
+            sent_outside_a_run(3, 11),
+            a_run_with_messages(1, (20, 30), &[], &[1]),
+            a_run_with_messages(2, (21, 31), &[], &[2]),
+            a_run_with_messages(3, (22, 32), &[], &[3]),
+        ],
+        200,
+    );
+    let sent = the_run_beginning_at(10, row_named(&recording, "messages"));
+    let sent = block_in(&recording, sent).unwrap();
+    assert_eq!(
+        ends(&recording, &sent.sent_messages_to),
+        [
+            ("stage/node 1".to_owned(), 20, 1),
+            ("stage/node 2".to_owned(), 21, 1),
+        ]
+    );
+}
+
+/// Fail-without-fix: one message stated many times by both its ends makes as many arrows as both
+/// multiplied, more than memory holds.
+#[test]
+fn a_message_stated_again_and_again_is_one_arrow() {
+    let recording = a_recording_of(
+        &[
+            a_run_with_messages(1, (10, 20), &[7; 200], &[]),
+            a_run_with_messages(0, (30, 40), &[], &[7; 200]),
+        ],
+        200,
+    );
+    let reader = the_run_beginning_at(30, row_named(&recording, "stage/node 0"));
+    let reader = block_in(&recording, reader).unwrap();
+    assert_eq!(
+        ends(&recording, &reader.read_messages_of),
+        [("stage/node 1".to_owned(), 10, 1)]
+    );
 }

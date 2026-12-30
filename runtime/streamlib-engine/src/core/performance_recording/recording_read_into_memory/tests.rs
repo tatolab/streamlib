@@ -24,7 +24,7 @@ use crate::core::performance_recording::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
 };
 use crate::core::performance_recording::messages_of_a_node::{
-    MarkedMessage, MarkedMessageOfANode, MessagesOfARun, WhatBecameOfAMessage,
+    MarkedMessage, MarkedMessageOfANode, MessageOnItsLink, MessagesOfARun, WhatBecameOfAMessage,
 };
 use crate::core::performance_recording::moments_of_a_recording::{
     AuthorOfAMoment, MomentOfARecording, WhatHappenedAtAMoment,
@@ -69,6 +69,41 @@ pub(in crate::core::performance_recording) fn a_run(
         },
         messages: MessagesOfARun::default(),
     })
+}
+
+/// [`a_run`] on no tick that sent the messages numbered `sent` and read those numbered `read`.
+pub(in crate::core::performance_recording) fn a_run_with_messages(
+    row: u32,
+    (from_ns, to_ns): (u64, u64),
+    sent: &[u64],
+    read: &[u64],
+) -> FinishedEventOfARecording {
+    let FinishedEventOfARecording::NodeRun(mut run) = a_run(row, None, from_ns, to_ns) else {
+        unreachable!("a run is made");
+    };
+    let numbered = |numbers: &[u64]| numbers.iter().copied().map(MessageOnItsLink).collect();
+    run.messages = MessagesOfARun {
+        sent: numbered(sent),
+        read: numbered(read),
+        past_the_most: 0,
+    };
+    FinishedEventOfARecording::NodeRun(run)
+}
+
+/// The message numbered `message` sent by the render node outside its runs.
+pub(in crate::core::performance_recording) fn sent_outside_a_run(
+    message: u64,
+    at_ns: u64,
+) -> FinishedEventOfARecording {
+    FinishedEventOfARecording::MarkedMessage(Box::new(MarkedMessageOfANode {
+        row: RENDER,
+        marked: MarkedMessage {
+            at_ns: BEGAN_AT_NS + at_ns,
+            what_became_of_it: WhatBecameOfAMessage::Sent(MessageOnItsLink(message)),
+            channel: Arc::from("frames"),
+            input: None,
+        },
+    }))
 }
 
 /// Passes of the node of `row` on the graphics queue, each when it began and how long it took.
@@ -434,6 +469,27 @@ fn a_file_that_stops_early_reads_to_there_only_when_its_runtime_was_gone() {
         runs_in(read_back(&whole, WhereAFileMayStop::AtItsEnd).unwrap()),
         2
     );
+}
+
+/// Fail-without-fix: a run that began and never ended leaves the messages it had in the file, of a
+/// block that is not there.
+#[test]
+fn a_file_cut_in_a_run_holds_no_message_of_it() {
+    let sender = a_run_with_messages(1, (0, 10), &[1], &[]);
+    let whole = a_file_of(
+        &[sender.clone(), a_run_with_messages(0, (20, 30), &[], &[1])],
+        None,
+    );
+    let sender_alone = a_file_of(&[sender], None).len();
+    for stops_at in sender_alone..=whole.len() {
+        let recording = read_back(&whole[..stops_at], WhereAFileMayStop::Anywhere).unwrap();
+        let readers = recording.messages.at_the_other_end(
+            &[recording.place_of(1, 0, 0)],
+            messages_between_blocks::EndOfAMessageABlockIsAt::Sent,
+        );
+        let expected = usize::from(stops_at == whole.len());
+        assert_eq!(readers.len(), expected, "cut at byte {stops_at}");
+    }
 }
 
 /// No byte that is wrong, wherever it is, ends the runtime.

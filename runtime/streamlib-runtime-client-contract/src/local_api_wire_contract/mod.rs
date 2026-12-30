@@ -158,6 +158,7 @@ pub use project_wire_types::{
     SuggestedOperationCall, UpdateDependencyToolResult,
 };
 pub use recording_stretch_wire_types::{
+    BlockAtTheOtherEndOfMessages, BlockFoundInARecording, FindRecordedBlockToolResult,
     KindOfARecordedRow, ListRecordedLogLinesToolResult, MARK_OF_A_BLOCK_THAT_RAISED,
     MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED, MARK_OF_A_POINT, RanAtTheSameTime,
     ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
