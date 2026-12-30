@@ -554,10 +554,12 @@ AREA_LIGHTS_REACHING_SLANG = """
 static const uint AREA_LIGHTS_KEPT = 32u;
 static float area_lights_left_by_their_shadow[AREA_LIGHTS_KEPT];
 static uint area_light_shadows_read;
-// What the last closure that mirrors was sent, and the normal and roughness it mirrored by: the
-// metal of a surface and what of it is not metal are as rough as each other.
+// What the last closure that mirrors was sent, the normal and roughness it mirrored by and the way
+// it was seen along, which one that sends light back where it came from turns: the metal of a
+// surface and what of it is not metal are as rough as each other.
 static float3 last_mirrored;
 static float4 last_mirrored_by;
+static float3 last_mirrored_along;
 // The share of what has landed so far that lights not worth their shadow add up to at most: each
 // lands whole.
 static const float WORTH_ITS_SHADOW = 0.002;
@@ -601,6 +603,7 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     landing_on = float3(0.0, 0.0, 0.0);
     last_mirrored = float3(0.0, 0.0, 0.0);
     last_mirrored_by = float4(0.0, 0.0, 0.0, -1.0);
+    last_mirrored_along = float3(0.0, 0.0, 0.0);
 }
 
 // The rect and disk lights at hand, a bit for each light, and those of them that land on a surface
@@ -660,7 +663,7 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, 
 // might read either is as slow as one that reads the texture alone.
 float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     float4 mirrored_by_now = float4(n, roughness);
-    if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by)) return last_mirrored;
+    if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by) && all(v == last_mirrored_along)) return last_mirrored;
     float3 reaching = float3(0.0, 0.0, 0.0);
     uint faces = 0u;
     float3 without_shadows = float3(0.0, 0.0, 0.0);
@@ -692,6 +695,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     if (roughness >= 0.0) {
         last_mirrored = reaching;
         last_mirrored_by = mirrored_by_now;
+        last_mirrored_along = v;
     }
     return reaching;
 }

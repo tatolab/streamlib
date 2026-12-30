@@ -123,11 +123,12 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
     float3 diffuse = float3(0.4, 0.5, 0.6);
     float3 mirrored = float3(0.13, 0.12, 0.11);
     area_lights_reach(p, surface_normal);
-    // Three closures mirror: one as rough as another, after one rougher.
-    float3 rougher = area_lights_reaching(n, v, 0.7);
+    // Closures mirror one after another: one as rough as the last, after one rougher and one seen
+    // from the mirrored way.
+    float3 others = area_lights_reaching(n, v, 0.7) + area_lights_reaching(n, reflect(-v, n), 0.4);
     results[0] = float4(diffuse * area_lights_reaching(n, n, -1.0)
                         + area_lights_reaching(n, v, 0.4) * 0.25 * mirrored
-                        + area_lights_reaching(n, v, 0.4) * 0.75 * mirrored + 0.0 * rougher, 0.0);
+                        + area_lights_reaching(n, v, 0.4) * 0.75 * mirrored + 0.0 * others, 0.0);
     float3 color = float3(0.0, 0.0, 0.0);
     for (uint light = 0u; light < view.light_count; light++) {
         float4 kind = light_texel(light, 0u);
