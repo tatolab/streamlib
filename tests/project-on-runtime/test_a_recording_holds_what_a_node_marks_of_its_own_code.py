@@ -35,7 +35,15 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from tatolab.sdk import OutputPin, RuntimeContextLimitedAccess, Trigger, node, performance
+from rust_function_node_fixture import mark_until_its_node_stops
+from tatolab.sdk import (
+    OutputPin,
+    RuntimeContextFullAccess,
+    RuntimeContextLimitedAccess,
+    Trigger,
+    node,
+    performance,
+)
 
 
 @performance.timed_block("run the model")
@@ -101,6 +109,14 @@ def MarksWithoutEnd(
                 pass
 
     return mark
+
+
+@node(execution="manual")
+def MarksFromItsNativeCode(
+    *, nothing_to_downstream: OutputPin[Trigger], ctx: RuntimeContextFullAccess
+) -> None:
+    """Leaves the marking to a thread of its compiled module."""
+    mark_until_its_node_stops(ctx.open_module_host_table())
 '''
 
 FINDING_PROJECT_SOURCE = '''\
@@ -200,6 +216,40 @@ def test_a_nodes_blocks_nest_under_it_its_value_is_a_line_and_no_name_fails_it(
     names = {name for [name] in ask("select distinct name from slice")}
     assert {"unnamed", "nul", "long" * 16} <= names, names
     assert any(name.startswith("garbage collection of generation") for name in names), names
+
+
+def test_a_thread_of_a_nodes_compiled_module_marks_under_the_node(
+    record_a_project_of: "Callable[..., Any]",
+):
+    """Fail-without-fix: a compiled module has no way to say what its threads do."""
+    saved, ask = record_a_project_of("MarksFromItsNativeCode")
+    assert saved["events_lost"] == 0, saved
+    [[nested]] = ask(
+        "select count(*) from slice inner_block "
+        "join slice outer_block on inner_block.parent_id = outer_block.id "
+        "join track blocks on outer_block.track_id = blocks.id "
+        "join track node on blocks.parent_id = node.id "
+        "where inner_block.name = 'convert' and outer_block.name = 'fill the device' "
+        "and blocks.name = 'blocks' and node.name = 'main-marking'"
+    )
+    assert nested > 50, "one every 5 ms or so"
+    assert ask(
+        "select distinct counter.value from counter join track on counter.track_id = track.id "
+        "where track.name = 'samples waiting'"
+    ) == [[480.5]]
+
+
+def test_a_thread_of_a_compiled_module_is_allocated_nothing_as_it_first_marks(
+    record_a_project_of: "Callable[..., Any]",
+):
+    """Fail-without-fix: the thread locals of the engine's library, loaded as the helper runs, are
+    allocated on each thread as it first touches one, in a sound device's callback too."""
+    _, ask = record_a_project_of("MarksFromItsNativeCode")
+    values = ask(
+        "select distinct counter.value from counter join track on counter.track_id = track.id "
+        "where track.name = 'has the engine''s thread locals'"
+    )
+    assert values == [[0.0]]
 
 
 def test_a_node_marking_in_a_tight_loop_keeps_running_and_what_is_lost_is_counted(

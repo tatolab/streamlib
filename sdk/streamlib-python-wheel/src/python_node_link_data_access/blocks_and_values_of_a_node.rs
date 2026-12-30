@@ -97,7 +97,7 @@ impl PythonBlocksAndValuesOfThisHelpersNode {
     fn finish_a_timed_block(&self, block: &PythonTimedBlockUnderWay, raised: bool) {
         let under_way = block.under_way.lock().take();
         if let Some((board, under_way)) = self.board().zip(under_way) {
-            board.finish_a_block_of_its_node(under_way, raised);
+            board.finish_a_block_of_its_node(under_way, raised, &HelperProcessProjectClock);
         }
     }
 

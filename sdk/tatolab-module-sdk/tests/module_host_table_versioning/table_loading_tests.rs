@@ -7,36 +7,36 @@
 use super::*;
 
 #[test]
-fn this_sdk_reads_table_1_20() {
+fn this_sdk_reads_table_1_21() {
     assert_eq!(
         (MODULE_HOST_TABLE_ABI_MAJOR, MODULE_HOST_TABLE_ABI_MINOR),
-        (1, 20)
+        (1, 21)
     );
 }
 
 #[test]
-fn a_module_built_against_1_20_loads_on_a_runtime_lending_1_21_and_reaches_its_ports() {
+fn a_module_built_against_1_21_loads_on_a_runtime_lending_1_22_and_reaches_its_ports() {
     let node_host = stood_up_node_host();
-    let mut fields_of_minor_20 = v1_20_table_over(node_host);
-    fields_of_minor_20.abi_minor = 21;
-    fields_of_minor_20.table_size_bytes = std::mem::size_of::<ModuleHostTableAtMinor21>() as u64;
-    let table_at_minor_21 = ModuleHostTableAtMinor21 {
-        fields_of_minor_20,
-        a_verb_added_at_minor_21,
+    let mut fields_of_minor_21 = v1_21_table_over(node_host);
+    fields_of_minor_21.abi_minor = 22;
+    fields_of_minor_21.table_size_bytes = std::mem::size_of::<ModuleHostTableAtMinor22>() as u64;
+    let table_at_minor_22 = ModuleHostTableAtMinor22 {
+        fields_of_minor_21,
+        a_verb_added_at_minor_22,
     };
     assert_eq!(
-        unsafe { (table_at_minor_21.a_verb_added_at_minor_21)(std::ptr::null_mut()) },
-        21
+        unsafe { (table_at_minor_22.a_verb_added_at_minor_22)(std::ptr::null_mut()) },
+        22
     );
 
     let module_host = unsafe {
         ModuleHost::from_module_host_table_pointer(
-            std::ptr::from_ref(&table_at_minor_21).cast::<ModuleHostTable>(),
+            std::ptr::from_ref(&table_at_minor_22).cast::<ModuleHostTable>(),
         )
     }
-    .expect("a 1.20 module loads on a 1.21 runtime");
+    .expect("a 1.21 module loads on a 1.22 runtime");
 
-    assert_eq!(module_host.module_host_table_version(), (1, 21));
+    assert_eq!(module_host.module_host_table_version(), (1, 22));
     let output_port = module_host
         .open_output_port("lent")
         .expect("the lent port opens");
@@ -64,7 +64,7 @@ fn a_module_built_against_1_20_loads_on_a_runtime_lending_1_21_and_reaches_its_p
 #[test]
 fn a_runtime_of_another_major_is_refused_naming_both_versions() {
     let node_host = stood_up_node_host();
-    let mut table = v1_20_table_over(node_host);
+    let mut table = v1_21_table_over(node_host);
     table.abi_major = 2;
     table.abi_minor = 0;
 
@@ -76,11 +76,11 @@ fn a_runtime_of_another_major_is_refused_naming_both_versions() {
             runtime_major: 2,
             runtime_minor: 0,
             module_major: 1,
-            module_minor: 20,
+            module_minor: 21,
         }
     );
     let message = refusal.to_string();
-    assert!(message.contains("module host table 1.20"), "{message}");
+    assert!(message.contains("module host table 1.21"), "{message}");
     assert!(message.contains("lends 2.0"), "{message}");
     assert_eq!(
         node_host.references.load(Ordering::SeqCst),
@@ -103,7 +103,7 @@ fn a_runtime_older_than_the_minor_a_module_needs_is_refused_naming_the_update() 
 #[test]
 fn a_1_19_module_is_refused_on_a_runtime_lending_1_1() {
     let node_host = stood_up_node_host();
-    let mut table = v1_20_table_over(node_host);
+    let mut table = v1_21_table_over(node_host);
     table.abi_minor = 1;
 
     let refusal = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap_err();
@@ -112,7 +112,7 @@ fn a_1_19_module_is_refused_on_a_runtime_lending_1_1() {
         refusal,
         ModuleHostError::ModuleHostTableOlderThanTheModuleNeeds {
             runtime_minor: 1,
-            module_minor: 20,
+            module_minor: 21,
             ..
         }
     ));
@@ -121,7 +121,7 @@ fn a_1_19_module_is_refused_on_a_runtime_lending_1_1() {
 #[test]
 fn a_table_smaller_than_its_minor_states_is_refused() {
     let node_host = stood_up_node_host();
-    let mut table = v1_20_table_over(node_host);
+    let mut table = v1_21_table_over(node_host);
     table.table_size_bytes = 16;
 
     let refusal = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap_err();
@@ -145,7 +145,7 @@ fn a_null_table_is_refused() {
 #[test]
 fn every_handle_on_the_node_host_holds_one_reference_until_it_drops() {
     let node_host = stood_up_node_host();
-    let table = v1_20_table_over(node_host);
+    let table = v1_21_table_over(node_host);
 
     let module_host = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap();
     let output_port = module_host.open_output_port("lent").unwrap();
@@ -157,31 +157,31 @@ fn every_handle_on_the_node_host_holds_one_reference_until_it_drops() {
 }
 
 #[test]
-fn a_module_built_against_1_20_is_refused_on_a_runtime_lending_1_0() {
+fn a_module_built_against_1_21_is_refused_on_a_runtime_lending_1_0() {
     let node_host = stood_up_node_host();
-    let mut table = v1_20_table_over(node_host);
+    let mut table = v1_21_table_over(node_host);
     table.abi_minor = 0;
 
     let refusal = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap_err();
 
     assert_eq!(
         refusal.to_string(),
-        "this module needs module host table 1.20, and this runtime lends 1.0 — update the runtime"
+        "this module needs module host table 1.21, and this runtime lends 1.0 — update the runtime"
     );
 }
 
-/// A runtime lending 1.19 has no import of a Direct3D 11 texture, so a module
-/// built against 1.20 is told to update the runtime rather than read past the table's end.
+/// A runtime lending 1.20 has no blocks and values, so a module
+/// built against 1.21 is told to update the runtime rather than read past the table's end.
 #[test]
-fn a_module_built_against_1_20_is_refused_on_a_runtime_lending_1_19() {
+fn a_module_built_against_1_21_is_refused_on_a_runtime_lending_1_20() {
     let node_host = stood_up_node_host();
-    let mut table = v1_20_table_over(node_host);
-    table.abi_minor = 19;
+    let mut table = v1_21_table_over(node_host);
+    table.abi_minor = 20;
 
     let refusal = unsafe { ModuleHost::from_module_host_table_pointer(&table) }.unwrap_err();
 
     assert_eq!(
         refusal.to_string(),
-        "this module needs module host table 1.20, and this runtime lends 1.19 — update the runtime"
+        "this module needs module host table 1.21, and this runtime lends 1.20 — update the runtime"
     );
 }

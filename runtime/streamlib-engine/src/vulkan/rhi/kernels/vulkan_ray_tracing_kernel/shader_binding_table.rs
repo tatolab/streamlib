@@ -376,8 +376,15 @@ fn upload_bytes_to_buffer(
         .command_buffer_infos(&cmd_infos)
         .build();
 
-    let submit_result =
-        unsafe { HostVulkanDevice::submit_to_queue(vulkan_device, queue, &[submit], fence) };
+    let submit_result = unsafe {
+        HostVulkanDevice::submit_to_queue_as(
+            vulkan_device,
+            "shader table upload",
+            queue,
+            &[submit],
+            fence,
+        )
+    };
     let wait_result: Result<()> = if submit_result.is_ok() {
         unsafe { device.wait_for_every_fence_timed(&[fence], u64::MAX) }
             .map(|_| ())

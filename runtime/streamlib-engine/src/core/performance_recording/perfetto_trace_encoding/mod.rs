@@ -6,9 +6,10 @@
 //! Each packet stands alone in the file, so a file cut short still opens with every packet before the cut.
 
 mod blocks_and_values;
+mod kinds_of_tracks;
 mod messages;
 mod moments;
-mod perfetto_field_numbers;
+pub(super) mod perfetto_field_numbers;
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
@@ -16,6 +17,8 @@ use std::ops::{Bound, RangeInclusive};
 
 use super::protobuf_message::ProtobufMessage;
 use blocks_and_values::TrackOfBlocksOrValues;
+pub(super) use kinds_of_tracks::kind_of_the_track;
+use kinds_of_tracks::*;
 use messages::ArrowsOfAnEvent;
 use moments::TrackOfMoments;
 use perfetto_field_numbers::{
@@ -52,23 +55,14 @@ const SEQUENCE_STATE_CLEARED: u64 = 1;
 const SEQUENCE_NEEDS_ITS_STATE: u64 = 2;
 
 /// `TrackEvent.Type`.
-const SLICE_BEGIN: u64 = 1;
-const SLICE_END: u64 = 2;
-const INSTANT: u64 = 3;
-const COUNTER: u64 = 4;
-
-const TRACK_OF_THE_PROJECT: u64 = 1;
-const FIRST_TRACK_OF_A_NODE: u64 = 0x1_0000;
-const FIRST_TRACK_OF_A_NODES_GRAPHICS_PASSES: u64 = 0x1_0000_0000;
-const FIRST_TRACK_OF_A_NODES_COMPUTE_PASSES: u64 = 0x2_0000_0000;
-const FIRST_TRACK_OF_ENGINE_WORK: u64 = 0x3_0000_0000;
-const FIRST_TRACK_OF_BLOCKS_AND_VALUES: u64 = 0x4_0000_0000;
-const FIRST_TRACK_OF_MESSAGES: u64 = 0x5_0000_0000;
-const FIRST_TRACK_OF_MOMENTS: u64 = 0x6_0000_0000;
+pub(super) const SLICE_BEGIN: u64 = 1;
+pub(super) const SLICE_END: u64 = 2;
+pub(super) const INSTANT: u64 = 3;
+pub(super) const COUNTER: u64 = 4;
 
 /// The names of a run's facts, in Perfetto's query language read as `debug.<name>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum FactName {
+pub(super) enum FactName {
     Tick,
     TickCounts,
     BeatEpoch,
@@ -100,7 +94,7 @@ enum FactName {
 }
 
 impl FactName {
-    fn words(self) -> &'static str {
+    pub(super) fn words(self) -> &'static str {
         match self {
             Self::Tick => "tick",
             Self::TickCounts => "tick_counts",
@@ -188,14 +182,14 @@ impl TrackOfEngineWork {
 
     fn name(self) -> &'static str {
         match self {
-            Self::Waits(..) => "waits on the graphics card",
-            Self::ShaderCompiles(..) => "shader compiles",
-            Self::Submissions(_) => "submissions",
-            Self::FramesInFlight(_) => "frames in flight",
+            Self::Waits(..) => TRACK_NAME_OF_WAITS,
+            Self::ShaderCompiles(..) => TRACK_NAME_OF_SHADER_COMPILES,
+            Self::Submissions(_) => TRACK_NAME_OF_SUBMISSIONS,
+            Self::FramesInFlight(_) => TRACK_NAME_OF_FRAMES_IN_FLIGHT,
         }
     }
 
-    fn holds(self) -> WhatATrackHolds {
+    fn holds(self) -> WhatATrackHolds<'static> {
         match self {
             Self::FramesInFlight(_) => WhatATrackHolds::Numbers,
             _ => WhatATrackHolds::Events,
@@ -257,7 +251,10 @@ fn track_of_the_node_written<'written>(
                 .and_then(|node| Some(node.node_uuid?.to_string())),
             node_name: node.map_or_else(|| "unknown".to_owned(), |node| node.row_name().to_owned()),
         };
-        append_a_track(
+        append_a_track_holding(
+            node.node_uuid
+                .as_deref()
+                .map_or(WhatATrackHolds::Events, WhatATrackHolds::RunsOfTheNode),
             file_bytes,
             track_of_the_node(row),
             &node.node_name,
@@ -391,6 +388,10 @@ impl PerfettoTraceEncoder {
             QueueARecordedPassRanOn::Compute => (
                 FIRST_TRACK_OF_A_NODES_COMPUTE_PASSES,
                 "graphics card, compute queue",
+            ),
+            QueueARecordedPassRanOn::Transfer => (
+                FIRST_TRACK_OF_A_NODES_TRANSFERS,
+                "graphics card, transfer queue",
             ),
         };
         let track = first_track + u64::from(passes.row.0);
@@ -834,6 +835,17 @@ impl NumberedNames {
     }
 }
 
+/// What the description of a node's track says before its UUID.
+const BEFORE_THE_NODE_ID_IN_A_DESCRIPTION: &str = "The runs of the node ";
+
+/// The node's UUID in the description of a track, when it is a node's.
+pub(super) fn node_id_in_the_description(description: &[u8]) -> Option<String> {
+    let node_id = std::str::from_utf8(description)
+        .ok()?
+        .strip_prefix(BEFORE_THE_NODE_ID_IN_A_DESCRIPTION)?;
+    Some(uuid::Uuid::parse_str(node_id).ok()?.to_string())
+}
+
 fn track_of_the_node(row: RowOfANodeInRecordings) -> u64 {
     FIRST_TRACK_OF_A_NODE + u64::from(row.0)
 }
@@ -864,7 +876,9 @@ fn event_packet(at_ns: u64, track_event: &ProtobufMessage) -> ProtobufMessage {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WhatATrackHolds {
+enum WhatATrackHolds<'a> {
+    /// The runs of the node of this UUID.
+    RunsOfTheNode(&'a str),
     Events,
     Numbers,
 }
@@ -880,7 +894,7 @@ fn append_a_track(file_bytes: &mut Vec<u8>, track: u64, name: &str, parent_track
 }
 
 fn append_a_track_holding(
-    holds: WhatATrackHolds,
+    holds: WhatATrackHolds<'_>,
     file_bytes: &mut Vec<u8>,
     track: u64,
     name: &str,
@@ -893,10 +907,16 @@ fn append_a_track_holding(
         track_descriptor =
             track_descriptor.with_unsigned(track_descriptor_field::PARENT_UUID, parent_track);
     }
-    if holds == WhatATrackHolds::Numbers {
-        track_descriptor =
-            track_descriptor.with_message(track_descriptor_field::COUNTER, &ProtobufMessage::new());
-    }
+    track_descriptor = match holds {
+        WhatATrackHolds::RunsOfTheNode(node_id) => track_descriptor.with_text(
+            track_descriptor_field::DESCRIPTION,
+            &format!("{BEFORE_THE_NODE_ID_IN_A_DESCRIPTION}{node_id}"),
+        ),
+        WhatATrackHolds::Events => track_descriptor,
+        WhatATrackHolds::Numbers => {
+            track_descriptor.with_message(track_descriptor_field::COUNTER, &ProtobufMessage::new())
+        }
+    };
     append_a_packet(
         file_bytes,
         &ProtobufMessage::new()

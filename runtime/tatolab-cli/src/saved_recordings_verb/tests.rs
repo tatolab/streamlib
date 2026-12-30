@@ -3,7 +3,7 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     EndOfASavedRecording, EventsOfASavedRecording, RecordedRun, RecordedRunsOfANode,
-    WhatARecordedTickCountsOnTheWire,
+    RecordingUnderWaySoFar, WhatARecordedTickCountsOnTheWire,
 };
 
 use super::*;
@@ -22,6 +22,7 @@ fn a_recording(recording_id: &str) -> SavedRecordingOnTheWire {
         began_at_unix_ms: 1_798_600_000_000,
         path: PathBuf::from("/state/recordings/show-1.pftrace"),
         bytes: 48_213,
+        so_far: None,
         ended: Some(EndOfASavedRecording {
             recorded_for_ms: 5012,
             events: Some(EventsOfASavedRecording {
@@ -39,6 +40,10 @@ fn each_recording_is_a_row_with_its_name_project_time_length_and_size() {
         name: "main".to_owned(),
         is_kept: false,
         bytes: 900,
+        so_far: Some(RecordingUnderWaySoFar {
+            recorded_for_ms: 1_200,
+            events: EventsOfASavedRecording::default(),
+        }),
         ended: None,
         ..a_recording("show-2")
     };
@@ -60,7 +65,7 @@ fn each_recording_is_a_row_with_its_name_project_time_length_and_size() {
         ),
         "\
 NAME            PROJECT  BEGAN                LENGTH  SIZE     STATE              RECORDING
-main            Tour[2J  2026-12-30 03:06:40          900 B    recording          show-2
+main            Tour[2J  2026-12-30 03:06:40  1.2 s   900 B    recording          show-2
 Before the fix  Tour[2J  2026-12-30 03:06:40  5.0 s   48.2 kB  kept               show-1
 Before the fix  Tour[2J  2026-12-30 03:06:40  0.2 s   48.2 kB  kept, interrupted  show-3
 97.3 kB of the 10.0 GB all may take

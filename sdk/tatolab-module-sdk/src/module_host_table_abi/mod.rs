@@ -26,7 +26,8 @@
 //! 16 adds, and the device frame write of minor 18 asks the parent for its tick.
 //! The import of memory behind an opaque Windows handle minor 19 adds reaches the
 //! surface-share service, as the DMA-BUF import does, and so does the import of a
-//! Direct3D 11 texture minor 20 adds.
+//! Direct3D 11 texture minor 20 adds. The marks of a recording minor 21 adds never
+//! lock, allocate or wait, so a device's callback makes them too.
 
 use std::ffi::{CStr, c_void};
 
@@ -37,7 +38,7 @@ pub const MODULE_HOST_TABLE_ABI_MAJOR: u32 = 1;
 
 /// The table minor this SDK was built against; a runtime lending an older
 /// minor is refused, a newer one accepted.
-pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 20;
+pub const MODULE_HOST_TABLE_ABI_MINOR: u32 = 21;
 
 /// The name of the capsule a node's context hands its Python half the table in.
 pub const MODULE_HOST_TABLE_PYTHON_CAPSULE_NAME: &CStr = c"tatolab.runtime.module_host_table";
@@ -509,6 +510,14 @@ pub struct ModuleHostTableComputedValueEndHandle {
     pub value: u64,
 }
 
+/// A block of the node's native code under way, until
+/// [`ModuleHostTable::block_end`]; `0` names none. Minor 21.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModuleHostTableTimedBlockHandle {
+    pub value: u64,
+}
+
 /// The verbs a node's native code reaches its node through, and the node host
 /// they act on. Every verb's first argument is [`ModuleHostTable::node_host`].
 #[repr(C)]
@@ -961,6 +970,22 @@ pub struct ModuleHostTable {
         imported_surface: *mut ModuleHostTableSurfaceHandle,
         error_message: *mut ModuleHostTableErrorMessage,
     ) -> ModuleHostTableStatus,
+    /// Minor 21: begin timing what this thread does as the block `name`, cut to 64 bytes, for a
+    /// recording of the project and the node's timings, until its one [`ModuleHostTable::block_end`].
+    pub block_begin: unsafe extern "C" fn(
+        node_host: *mut c_void,
+        name: ModuleHostTableUtf8,
+    ) -> ModuleHostTableTimedBlockHandle,
+    /// Minor 21: end the block, once and on the thread it began on; `failed` is non-zero for one
+    /// that did. Ending it again may cost another block its end.
+    pub block_end: unsafe extern "C" fn(
+        node_host: *mut c_void,
+        block: ModuleHostTableTimedBlockHandle,
+        failed: u32,
+    ),
+    /// Minor 21: report that what `name` names is `value` now, for a recording of the project.
+    pub report_value:
+        unsafe extern "C" fn(node_host: *mut c_void, name: ModuleHostTableUtf8, value: f64),
 }
 
 #[cfg(test)]

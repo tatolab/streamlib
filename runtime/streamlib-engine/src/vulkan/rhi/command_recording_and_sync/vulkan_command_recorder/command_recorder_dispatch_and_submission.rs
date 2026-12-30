@@ -179,6 +179,7 @@ impl RhiCommandRecorderInner {
                     &[submit],
                     self.completion_fence,
                     what_it_uses,
+                    self.how_a_recording_times_its_submission(),
                 )
                 .map_err(|e| {
                     Error::GpuError(format!(
@@ -375,6 +376,7 @@ impl RhiCommandRecorderInner {
                     &[submit],
                     self.completion_fence,
                     WhatASubmissionUses::Unsaid,
+                    self.how_a_recording_times_its_submission(),
                 )
                 .map_err(|e| {
                     Error::GpuError(format!(

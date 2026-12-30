@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 24
+    "x-contract-revision": 29
   },
   "methods": [
     {
@@ -626,7 +626,7 @@
     {
       "name": "start_recording",
       "summary": "Record when each node of an open project runs, into a file Perfetto opens.",
-      "description": "Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, the longest the limits `list_recordings` answers allow when absent, or as the disk is nearly full. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). Shader nodes the engine joined into one share one track, named for all of them in the order they run, their paths of names joined by ` + `, whose `debug.node` is the last one's. A function node that runs inside the runs of the nodes that read it has no track: each call of it is a block, below, in the run that made it. Under a node's track, `graphics card` holds one slice for each pass its frame programs and draws ran there, and `graphics card, compute queue` each one it ran on that queue, by the pass's name, or `pass` and its place in the submission for one its node left unnamed, from the one before it finishing to its own finishing, with the tick facts of the run that submitted it where that is known; passes the card timed as one are one slice, their names joined by commas, and one drawn shorter or later than it ran, as another on its track ran then too, says by how much in `debug.moved_by_at_most_ns`. The slice of the project's own track says in `debug.graphics_clock_off_by_at_most_ns` how far those may be from the runs in time. A card that does not tell when a pass ran shows none. Under a node's track, too, what the engine did for its runs, each slice and instant with their tick facts where they are known: `waits on the graphics card` (one slice, `wait`, for each time a thread of the engine blocked until the card finished something; one a node's own process made is not known) and `shader compiles` (one slice for each shader compiled or pipeline made, by its name), each a track for each thread that did it; `submissions` (an instant for each time work was handed to the card, whose `debug.submission` is the same number under each node whose work it carried); and `frames in flight` (a row of `counter` as each frame is handed over). What a node's own code marked is under its track as well: each block it timed is a slice on `blocks`, by the block's name, inside the block around it, with the tick facts of its run and `debug.thread_processor_time_ns` where they are known, `debug.raised` on one that ended by raising, and `debug.its_process_died` on one its process died in, drawn up to when that was seen; threads and async tasks with a block under way at once each have a track of that name. Python's garbage collections in a node's process are blocks too, and so is each call of a function node that the node's run made, by the function node's path of names. Each value it reported is a row of `counter` on a track by the value's name, under `values`. Past 256 names a node's others share `other names`, whose value counts how many were reported. Each message a run sent is an arrow, Perfetto's flow, from that run to the run that read it, one for each node that did, on whichever thread or process: table `flow` holds them, `slice_out` and `slice_in` the two ends. A node's track `messages` holds an instant, with `debug.channel` (the node that sent it, by its path of names, and the output) and, but for one sent, `debug.input`, for each message no run can hold: `message sent` and `message read`, an arrow's end, for one a thread of the node's own sent or read in no run, or a run read that began before it was sent; and `messages passed over` (an input that reads the newest took a newer one) and `messages lost` (an input that reads each never got it), of `debug.messages` messages, which no arrow ends at. A message sent again to a node linked since has no arrow to it. Each line the project's nodes and what runs them logged while recording is an instant named by the line, with `debug.level` and `debug.target`; one a node's process sent as the recording ended may be missing, as is what loading the project logs. It is on the track `log lines` under its node's, or, for a line of no one node, on one under `of the project`, a track under the project's own that no run is on. There, too, `edits` holds an instant for each edit saved to the project, named by its words as the project's history has them, as it took effect, or for one of a file as it was written, and `markers` one for each `add_recording_marker` added, each with `debug.author` and `debug.author_kind`; a value set live and not saved makes none. A run or a block is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file, among them the runs, blocks, values and messages a node in a process of its own wrote faster than they were read, each message past the 256 sent or the 256 read of one run, and each submission to the graphics card not known to have finished a quarter of a second after the end. Refused while the project is being recorded, for a project not open, for `seconds` outside 1 to that longest, and while the disk has less free than the limits leave.",
+      "description": "Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, the longest the limits `list_recordings` answers allow when absent, or as the disk is nearly full. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). Shader nodes the engine joined into one share one track, named for all of them in the order they run, their paths of names joined by ` + `, whose `debug.node` is the last one's. A function node that runs inside the runs of the nodes that read it has no track: each call of it is a block, below, in the run that made it. Under a node's track, `graphics card` holds one slice for each pass its frame programs and draws ran there, by the pass's name, or `pass` and its place in the submission for one its node left unnamed, from the one before it finishing to its own finishing, and one for each other piece of work the engine handed the card for it, by what that does, such as `texture upload`, `texture readback` or a conversion of a picture's color, from all that was handed over before it finishing to its own finishing; `graphics card, compute queue` and `graphics card, transfer queue` hold those of these that ran on another queue. Each has the tick facts of the run that submitted it where that is known; passes the card timed as one are one slice, their names joined by commas, and one drawn shorter or later than it ran, as another on its track ran then too, says by how much in `debug.moved_by_at_most_ns`. The slice of the project's own track says in `debug.graphics_clock_off_by_at_most_ns` how far those may be from the runs in time. A card that does not tell when a pass ran shows none. Under a node's track, too, what the engine did for its runs, each slice and instant with their tick facts where they are known: `waits on the graphics card` (one slice, `wait`, for each time a thread of the engine blocked until the card finished something; one a node's own process made is not known) and `shader compiles` (one slice for each shader compiled or pipeline made, by its name), each a track for each thread that did it; `submissions` (an instant for each time work was handed to the card, whose `debug.submission` is the same number under each node whose work it carried); and `frames in flight` (a row of `counter` as each frame is handed over). What a node's own code marked is under its track as well: each block it timed is a slice on `blocks`, by the block's name, inside the block around it, with the tick facts of its run and `debug.thread_processor_time_ns` where they are known, `debug.raised` on one that ended by raising, and `debug.its_process_died` on one its process died in, drawn up to when that was seen; threads and async tasks with a block under way at once each have a track of that name. Python's garbage collections in a node's process are blocks too, and so is each call of a function node that the node's run made, by the function node's path of names. Each value it reported is a row of `counter` on a track by the value's name, under `values`. Past 256 names a node's others share `other names`, whose value counts how many were reported. Each message a run sent is an arrow, Perfetto's flow, from that run to the run that read it, one for each node that did, on whichever thread or process: table `flow` holds them, `slice_out` and `slice_in` the two ends. A node's track `messages` holds an instant, with `debug.channel` (the node that sent it, by its path of names, and the output) and, but for one sent, `debug.input`, for each message no run can hold: `message sent` and `message read`, an arrow's end, for one a thread of the node's own sent or read in no run, or a run read that began before it was sent; and `messages passed over` (an input that reads the newest took a newer one) and `messages lost` (an input that reads each never got it), of `debug.messages` messages, which no arrow ends at. A message sent again to a node linked since has no arrow to it. Each line the project's nodes and what runs them logged while recording is an instant named by the line, with `debug.level` and `debug.target`; one a node's process sent as the recording ended may be missing, as is what loading the project logs. It is on the track `log lines` under its node's, or, for a line of no one node, on one under `of the project`, a track under the project's own that no run is on. There, too, `edits` holds an instant for each edit saved to the project, named by its words as the project's history has them, as it took effect, or for one of a file as it was written, and `markers` one for each `add_recording_marker` added, each with `debug.author` and `debug.author_kind`; a value set live and not saved makes none. A run or a block is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file, among them the runs, blocks, values and messages a node in a process of its own wrote faster than they were read, each message past the 256 sent or the 256 read of one run, and each submission to the graphics card not known to have finished a quarter of a second after the end; the track `events lost`, under `of the project`, holds a slice for each stretch of the recording in which some were, mostly a tenth of a second long, with how many in `debug.events_lost`. Refused while the project is being recorded, for a project not open, for `seconds` outside 1 to that longest, and while the disk has less free than the limits leave.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -879,7 +879,7 @@
     {
       "name": "list_recordings",
       "summary": "List every performance recording and the limits they are held to.",
-      "description": "List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `ended` is absent while it is under way, and then says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.",
+      "description": "List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `so_far`, only while it is under way, says `recorded_for_ms` and `events` `recorded` and `lost` as of its latest write, each 0 before the first. `ended`, once it ended, says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -950,6 +950,33 @@
             "value": {
               "recordings": [
                 {
+                  "recording_id": "main-r7d2k9x4c1v8b5n3m6q0w2e5",
+                  "name": "main again",
+                  "is_kept": false,
+                  "project_id": "night-show-project-3fa2b1",
+                  "project_name": "night-show",
+                  "comp_name": "main",
+                  "beat": {
+                    "frames": 60,
+                    "per_seconds": 1
+                  },
+                  "runtime_version": "0.68.82",
+                  "graphics_device": {
+                    "name": "NVIDIA GeForce RTX 3090",
+                    "driver": "NVIDIA 595.112.07"
+                  },
+                  "began_at_unix_ms": 1798600000000,
+                  "path": "/home/ada/.local/state/tatolab/recordings/main-r7d2k9x4c1v8b5n3m6q0w2e5.pftrace",
+                  "bytes": 48213,
+                  "so_far": {
+                    "recorded_for_ms": 2310,
+                    "events": {
+                      "recorded": 278,
+                      "lost": 0
+                    }
+                  }
+                },
+                {
                   "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j",
                   "name": "main",
                   "is_kept": false,
@@ -991,7 +1018,7 @@
     {
       "name": "change_recording",
       "summary": "Rename a recording, or keep it from being deleted to make room.",
-      "description": "Give the recording `recording_id` the name `name`, keep it with `is_kept` `true` so it is never deleted to make room for another, or let it go with `false`. Answers the `recording` as it stands now. One under way may be changed. Refused when neither `name` nor `is_kept` is given, for a blank name or one holding a control character, and for an id `list_recordings` does not list.",
+      "description": "Give the recording `recording_id` the name `name`, keep it with `is_kept` `true` so it is never deleted to make room for another, or let it go with `false`. Answers the `recording` as `list_recordings` lists it from now on. One under way may be changed. Refused when neither `name` nor `is_kept` is given, for a blank name or one holding a control character, and for an id `list_recordings` does not list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1535,6 +1562,186 @@
           }
         }
       ]
+    },
+    {
+      "name": "read_recording_stretch",
+      "summary": "Read what is on a stretch of a recording, at the detail a window draws it.",
+      "description": "Read the rows, blocks, points and lines on a stretch of the saved recording `recording_id`, to draw: from `from_ns` to `to_ns` after it began, all of it when absent. `pixels` says how wide it is drawn, and blocks thinner than a pixel that begin in the same one are answered as one, which stands for them with the name and tick of the longest. `tick` keeps one tick's blocks alone. `blocks_base64` and `lines_base64` are arrays of numbers for a program to read, laid out as their descriptions say. The recording is held in memory while it is read, so the first reading takes longer than those after it. Refused for a recording under way, one that is damaged, one from a newer version of Tatolab in a form this one does not read, and a stretch of more than 500,000 blocks.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReadRecordingStretchRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "read_recording_stretch_result",
+        "schema": {
+          "$ref": "#/components/schemas/ReadRecordingStretchToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "read_recording_pictures",
+      "summary": "Read when a node of a recording finished each picture, and when each tick began.",
+      "description": "Read when the node of `row` in the saved recording `recording_id` finished each picture, to draw the time between them, and when each tick of the project's beat, or step of it, began. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is; a run on a tick with none is one too, finished as it ends. With no `row`, the node is the one whose passes finished last on the most of the project's ticks, or whose runs did when no node had passes on one, and `row` in the answer says which. `pictures_base64` and `ticks_base64` are arrays of numbers for a program to read, laid out as their descriptions say. Refused for a `row` that is no node's, and as `read_recording_stretch` is.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReadRecordingPicturesRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "read_recording_pictures_result",
+        "schema": {
+          "$ref": "#/components/schemas/ReadRecordingPicturesToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "read_recorded_block",
+      "summary": "Read one block of a recording, its time beside its usual time, and what ran at the same time.",
+      "description": "Read one block of the saved recording `recording_id`: the longest on `row` at `depth` that began from `from_ns` to `to_ns`, which are both its beginning for a block known alone, and the beginning and end of one `read_recording_stretch` answered that stands for several. Answers its tick, how long after its tick it began, its time and the processor time its thread spent in it, `median_lasted_ns` over every block of its name on its row, and `running_at_the_same_time`: for each other node's runs, every node's passes on the graphics card and the shaders compiled, how long they ran while it did and the one that did for the longest. Waits are left out, and so are its own node's runs and every node's blocks. `of_its_name_base64` is arrays of numbers for a program to read, laid out as its description says. Refused when no block began then, for a row or depth the recording has not, and as `read_recording_stretch` is.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReadRecordedBlockRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "read_recorded_block_result",
+        "schema": {
+          "$ref": "#/components/schemas/ReadRecordedBlockToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
     },
     {
       "name": "change_recording_limits",
@@ -10146,7 +10353,7 @@
           },
           "name": {
             "type": "string",
-            "description": "What the marker is called, not blank."
+            "description": "What the marker is called, not blank; the file holds its first 4,096 bytes."
           },
           "author": {
             "anyOf": [
@@ -10157,7 +10364,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`."
+            "description": "Who the marker is by, as the file holds it. Omit it to be the agent the MCP client named in its `clientInfo`."
           }
         },
         "required": [
@@ -10451,6 +10658,17 @@
             "minimum": 0,
             "description": "How many bytes its file holds."
           },
+          "so_far": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordingUnderWaySoFar"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it holds so far, as of its latest write, ten a second; absent once it ended."
+          },
           "ended": {
             "anyOf": [
               {
@@ -10518,6 +10736,48 @@
         ],
         "description": "The graphics device a recorded project ran on."
       },
+      "RecordingUnderWaySoFar": {
+        "type": "object",
+        "properties": {
+          "recorded_for_ms": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long it has recorded for."
+          },
+          "events": {
+            "$ref": "#/components/schemas/EventsOfASavedRecording",
+            "description": "How many events it holds and lost."
+          }
+        },
+        "required": [
+          "recorded_for_ms",
+          "events"
+        ],
+        "description": "What a recording under way holds so far."
+      },
+      "EventsOfASavedRecording": {
+        "type": "object",
+        "properties": {
+          "recorded": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many it holds."
+          },
+          "lost": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many it lost, handed over faster than it wrote them."
+          }
+        },
+        "required": [
+          "recorded",
+          "lost"
+        ],
+        "description": "The events of a recording, a node's run being one."
+      },
       "EndOfASavedRecording": {
         "type": "object",
         "properties": {
@@ -10548,28 +10808,6 @@
           "because"
         ],
         "description": "How a recording ended."
-      },
-      "EventsOfASavedRecording": {
-        "type": "object",
-        "properties": {
-          "recorded": {
-            "type": "integer",
-            "format": "uint64",
-            "minimum": 0,
-            "description": "How many it holds."
-          },
-          "lost": {
-            "type": "integer",
-            "format": "uint64",
-            "minimum": 0,
-            "description": "How many it lost, handed over faster than it wrote them."
-          }
-        },
-        "required": [
-          "recorded",
-          "lost"
-        ],
-        "description": "The events of a recording, a node's run being one."
       },
       "RecordingLimits": {
         "type": "object",
@@ -11066,6 +11304,516 @@
           }
         ],
         "description": "One value a query of a recording answered."
+      },
+      "ReadRecordingStretchRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording, by the `recording_id` `list_recordings` lists."
+          },
+          "from_ns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Where the stretch begins, in nanoseconds after the recording did; its start when absent.",
+            "default": null
+          },
+          "to_ns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Where the stretch ends, in nanoseconds after the recording began; the recording's end when absent.",
+            "default": null
+          },
+          "tick": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Only the blocks and points on a tick of this index, and no lines; everything when absent. The beat, the steps and a node's own interval may each have one: `tick_counts` and `beat_epoch` tell them apart.",
+            "default": null
+          },
+          "pixels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "How many pixels wide the stretch is drawn: blocks thinner than one that begin in the same one are answered as one. Each by itself when absent.",
+            "default": null
+          }
+        },
+        "required": [
+          "recording_id"
+        ],
+        "description": "`read_recording_stretch`'s params."
+      },
+      "ReadRecordingStretchToolResult": {
+        "type": "object",
+        "properties": {
+          "recording_lasted_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long the recording is."
+          },
+          "from_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Where the stretch answered begins, after the recording did."
+          },
+          "to_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Where it ends."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowOfARecording"
+            },
+            "description": "Every row of the recording, those with nothing in the stretch too, so each keeps its index\nfrom one stretch to the next."
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names the blocks refer to by index."
+          },
+          "block_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many blocks `blocks_base64` holds."
+          },
+          "blocks_base64": {
+            "type": "string",
+            "description": "The blocks and points, by row, then depth, then time, as standard base64 with padding of\none array for each fact, one after another with nothing between, each of `block_count`\nlittle-endian numbers: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number\nfor a block on no tick); as uint32 `row`, `name`, `stands_for` (how many blocks it is; one\nof several is as long as all of them and has the name and tick of the longest), `messages`\n(how many were passed over or lost, on an `events_lost` row how many events were, 0 for any\nother block) and `beat_epoch`; as uint16\n`depth` (how many blocks of its row it is inside of); as uint8 `tick_counts` (0 no tick, 1\nthe project's beat, 2 its steps, 3 the node's own interval) and `marks` (1 raised, 2 its\nprocess died, 4 a point, added together)."
+          },
+          "line_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many stretches of a line `lines_base64` holds."
+          },
+          "lines_base64": {
+            "type": "string",
+            "description": "The lines of the rows that hold numbers, by row, then time, laid out as the blocks are: as\nfloat64 `after_ns`, `lowest`, `highest` and `last`; as uint32 `row` and `stands_for` (how\nmany numbers it is). A number stands until the next; the first of a row may be from before\nthe stretch."
+          }
+        },
+        "required": [
+          "recording_lasted_ns",
+          "from_ns",
+          "to_ns",
+          "rows",
+          "names",
+          "block_count",
+          "blocks_base64",
+          "line_count",
+          "lines_base64"
+        ],
+        "description": "The `read_recording_stretch` operation's result."
+      },
+      "RowOfARecording": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name: a node's path of names, a value's name, or what its events are."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/KindOfARecordedRow",
+            "description": "What its events are."
+          },
+          "under": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The index in `rows` of the row it is under, always one before it; absent for the project's."
+          },
+          "node_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The UUID of the node whose runs it holds; absent for any other row, a node with none, and in\nan older recording a node none of whose runs ended in it."
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "description": "One row of a recording."
+      },
+      "KindOfARecordedRow": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "project",
+            "description": "The project, which every other row is under."
+          },
+          {
+            "type": "string",
+            "const": "node",
+            "description": "The runs of a node."
+          },
+          {
+            "type": "string",
+            "const": "graphics_passes",
+            "description": "A node's passes on the graphics card's graphics queue."
+          },
+          {
+            "type": "string",
+            "const": "compute_passes",
+            "description": "A node's passes on its compute queue."
+          },
+          {
+            "type": "string",
+            "const": "transfer_passes",
+            "description": "A node's passes on its transfer queue."
+          },
+          {
+            "type": "string",
+            "const": "waits",
+            "description": "A node's waits on the graphics card."
+          },
+          {
+            "type": "string",
+            "const": "shader_compiles",
+            "description": "Shaders compiled for a node."
+          },
+          {
+            "type": "string",
+            "const": "submissions",
+            "description": "Points at which work was handed to the graphics card for a node."
+          },
+          {
+            "type": "string",
+            "const": "frames_in_flight",
+            "description": "How many frames of a node's the graphics card had in hand."
+          },
+          {
+            "type": "string",
+            "const": "blocks",
+            "description": "The blocks a node's own code timed."
+          },
+          {
+            "type": "string",
+            "const": "values",
+            "description": "What every value a node reported is under."
+          },
+          {
+            "type": "string",
+            "const": "value",
+            "description": "One value a node reported."
+          },
+          {
+            "type": "string",
+            "const": "messages",
+            "description": "Points at which messages of a node were sent, read, passed over or lost outside its runs."
+          },
+          {
+            "type": "string",
+            "const": "moments_of_the_project",
+            "description": "What the moments of no node are under."
+          },
+          {
+            "type": "string",
+            "const": "log_lines",
+            "description": "Lines logged."
+          },
+          {
+            "type": "string",
+            "const": "edits",
+            "description": "Edits made to the project."
+          },
+          {
+            "type": "string",
+            "const": "markers",
+            "description": "Markers added to the recording."
+          },
+          {
+            "type": "string",
+            "const": "events_lost",
+            "description": "Stretches of the recording in which events of it were lost."
+          },
+          {
+            "type": "string",
+            "const": "other",
+            "description": "Something this client does not know; the runtime never sends it."
+          }
+        ],
+        "description": "What the events on a row of a recording are.",
+        "x-may-grow": true
+      },
+      "ReadRecordingPicturesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording, by the `recording_id` `list_recordings` lists."
+          },
+          "row": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one that finished its graphics passes last on the most ticks when absent.",
+            "default": null
+          }
+        },
+        "required": [
+          "recording_id"
+        ],
+        "description": "`read_recording_pictures`' params."
+      },
+      "ReadRecordingPicturesToolResult": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The index in `read_recording_stretch`'s `rows` of the node whose pictures these are; absent\nwhen no node ran."
+          },
+          "picture_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many pictures `pictures_base64` holds."
+          },
+          "pictures_base64": {
+            "type": "string",
+            "description": "Each picture the node finished, in that order, laid out as a stretch's blocks are: as\nfloat64 `finished_after_ns` and `tick` (not a number for one on no tick); as uint32\n`beat_epoch`; as uint8 `tick_counts`."
+          },
+          "tick_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many ticks `ticks_base64` holds."
+          },
+          "ticks_base64": {
+            "type": "string",
+            "description": "Each tick of the project's beat, or step of it, a node ran on, in that order, laid out so\ntoo: as float64 `began_after_ns` (when the first run on it began) and `tick`; as uint32\n`beat_epoch`."
+          }
+        },
+        "required": [
+          "picture_count",
+          "pictures_base64",
+          "tick_count",
+          "ticks_base64"
+        ],
+        "description": "The `read_recording_pictures` operation's result."
+      },
+      "ReadRecordedBlockRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording, by the `recording_id` `list_recordings` lists."
+          },
+          "row": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The block's row, by its index in `read_recording_stretch`'s `rows`."
+          },
+          "depth": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many blocks of its row the block is inside of, as `read_recording_stretch` answers it; none when absent.",
+            "default": 0
+          },
+          "from_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The earliest the block began, in nanoseconds after the recording did."
+          },
+          "to_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The latest it began, so; the longest block that began from `from_ns` to then is answered."
+          }
+        },
+        "required": [
+          "recording_id",
+          "row",
+          "from_ns",
+          "to_ns"
+        ],
+        "description": "`read_recorded_block`'s params."
+      },
+      "ReadRecordedBlockToolResult": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The block's name."
+          },
+          "began_after_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "When it began, after the recording did."
+          },
+          "lasted_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long it took; 0 for a point."
+          },
+          "tick": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The tick it was on; absent for one on none."
+          },
+          "tick_counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhatARecordedTickCountsOnTheWire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What `tick` counts."
+          },
+          "beat_epoch": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many times the project's beat had changed by it: ticks count anew from each change."
+          },
+          "began_after_its_tick_ns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long after the first run on its tick it began; absent for one on no tick of the\nproject's, or that began before any run recorded on it."
+          },
+          "processor_time_ns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The processor time its thread spent in it, where that was measured."
+          },
+          "median_lasted_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The time half of the blocks in `of_its_name_base64` took no longer than."
+          },
+          "of_its_name_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many blocks `of_its_name_base64` holds."
+          },
+          "of_its_name_base64": {
+            "type": "string",
+            "description": "Every block of its name on its row, itself too, by when it began, laid out as a stretch's\nblocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no\ntick), then as uint32 `beat_epoch`, then as uint16 `depth`."
+          },
+          "running_at_the_same_time": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RanAtTheSameTime"
+            },
+            "description": "What ran while it did, by row, the row that did for the longest first: each other node's\nruns, every node's passes on the graphics card and the shaders compiled. A wait is not\nrunning, so none is here. Empty for a point."
+          }
+        },
+        "required": [
+          "name",
+          "began_after_ns",
+          "lasted_ns",
+          "beat_epoch",
+          "median_lasted_ns",
+          "of_its_name_count",
+          "of_its_name_base64",
+          "running_at_the_same_time"
+        ],
+        "description": "The `read_recorded_block` operation's result."
+      },
+      "RanAtTheSameTime": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The index of the row in `read_recording_stretch`'s `rows`."
+          },
+          "overlap_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long they ran while it did, together."
+          },
+          "block_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many they are."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the one that did for the longest."
+          },
+          "began_after_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "When that one began, after the recording did."
+          },
+          "lasted_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long that one took."
+          }
+        },
+        "required": [
+          "row",
+          "overlap_ns",
+          "block_count",
+          "name",
+          "began_after_ns",
+          "lasted_ns"
+        ],
+        "description": "The blocks of one row of a recording that ran while another block did."
       },
       "ChangeRecordingLimitsRequest": {
         "type": "object",

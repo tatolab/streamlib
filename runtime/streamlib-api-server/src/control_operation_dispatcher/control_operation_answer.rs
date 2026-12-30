@@ -25,7 +25,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
     ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
     ProjectTransactionsResourceContents, QueryRecordingToolResult, ReadAssetPreviewToolResult,
-    ReadProjectFileToolResult, RemoveProjectToolResult, ReportPresentationToolResult,
+    ReadProjectFileToolResult, ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult,
+    ReadRecordingStretchToolResult, RemoveProjectToolResult, ReportPresentationToolResult,
     SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
     StartRecordingToolResult, StopRecordingToolResult, TotalRecordedRunsByNodeToolResult,
     UpdateDependencyToolResult,
@@ -74,6 +75,12 @@ pub(crate) enum ControlOperationAnswer {
     TotalRecordedRunsByNode(TotalRecordedRunsByNodeToolResult),
     /// `query_recording`'s.
     QueryRecording(QueryRecordingToolResult),
+    /// `read_recording_stretch`'s.
+    ReadRecordingStretch(ReadRecordingStretchToolResult),
+    /// `read_recording_pictures`'.
+    ReadRecordingPictures(ReadRecordingPicturesToolResult),
+    /// `read_recorded_block`'s.
+    ReadRecordedBlock(ReadRecordedBlockToolResult),
     /// `change_recording_limits`'.
     ChangeRecordingLimits(ChangeRecordingLimitsToolResult),
     /// `subscribe_recording_changes`'.

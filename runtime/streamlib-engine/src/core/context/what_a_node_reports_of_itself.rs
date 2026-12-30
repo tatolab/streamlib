@@ -64,10 +64,14 @@ impl RuntimeContext {
         }
     }
 
-    /// Have a recording show the lines this thread logs, which runs the node alone, on its rows.
-    pub(crate) fn show_the_lines_this_thread_logs_on_its_node(&self) {
+    /// Have a recording show the lines this thread logs and the graphics work it does, which runs
+    /// the node alone, on its rows.
+    pub(crate) fn show_what_this_thread_does_on_its_node(&self) {
         if let Some(row) = self.row_of_the_node_in_recordings {
-            this_thread_runs_the_node_of(row);
+            this_thread_runs_the_node_of(
+                Arc::clone(&self.loaded_project.performance_recorder),
+                row,
+            );
         }
     }
 

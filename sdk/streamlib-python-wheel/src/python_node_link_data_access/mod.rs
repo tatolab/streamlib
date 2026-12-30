@@ -107,6 +107,8 @@ pub(crate) struct HelperProcessDataPlaneLentToNativeCode {
     /// Lent port names, each cast the way bare `@node` casts it.
     pub(crate) lent_input_port_names: Vec<String>,
     pub(crate) lent_output_port_names: Vec<String>,
+    /// The board what the native code marks is taken to; `None` before the helper is set up.
+    pub(crate) loss_count_board_writer: Option<Arc<HelperProcessLossCountBoardWriter>>,
 }
 
 /// Build a helper process's own data plane, with its own iceoryx2 node.

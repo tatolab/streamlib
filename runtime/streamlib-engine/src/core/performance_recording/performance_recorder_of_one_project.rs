@@ -24,6 +24,7 @@ use super::messages_of_a_node::{
 };
 use super::work_read_off_helper_boards::{WhatAHelperWrote, WorkReadOffHelperBoards};
 use crate::core::context::ProjectClock;
+use crate::core::execution::continuous_schedule::tick_of_the_run_in_progress;
 use crate::core::graph::NodeRunId;
 use crate::iceoryx2::{
     CHANNEL_CHUNK_SEPARATOR, HelperProcessLossCountBoard, output_a_channel_of_the_node_is_of,
@@ -277,16 +278,40 @@ impl PerformanceRecorderOfOneProject {
         node_run_id: &str,
         beat_tick: Option<i64>,
     ) -> Option<RecordedRunGraphicsWorkIsFor> {
+        self.recorded_run_of(
+            || self.row_of_the_node_running_as(node_run_id),
+            beat_tick,
+            |index, project_clock| TickOfARecordedRun::of_the_beat_of(project_clock, index),
+        )
+    }
+
+    /// The run of the node of `row` in progress on this thread, which is about to do graphics work
+    /// for it, or what the thread does between its runs. `None` while the project is not recorded.
+    pub(super) fn run_in_progress_on_this_thread_of_the_node_of(
+        &self,
+        row: RowOfANodeInRecordings,
+    ) -> Option<RecordedRunGraphicsWorkIsFor> {
+        self.recorded_run_of(
+            || Some(row),
+            tick_of_the_run_in_progress(),
+            TickOfARecordedRun::of_a_run_on,
+        )
+    }
+
+    fn recorded_run_of<Tick>(
+        &self,
+        row: impl FnOnce() -> Option<RowOfANodeInRecordings>,
+        tick: Option<Tick>,
+        as_recorded: impl FnOnce(Tick, &ProjectClock) -> TickOfARecordedRun,
+    ) -> Option<RecordedRunGraphicsWorkIsFor> {
         if !self.a_recording_is_under_way() {
             return None;
         }
         let finished_events = Arc::clone(self.finished_events_of_the_recording.read().as_ref()?);
-        let row = self.row_of_the_node_running_as(node_run_id)?;
-        let tick = beat_tick
+        let row = row()?;
+        let tick = tick
             .zip(self.project_clock_its_helpers_read.lock().upgrade())
-            .map(|(index, project_clock)| {
-                TickOfARecordedRun::of_the_beat_of(&*project_clock, index)
-            });
+            .map(|(tick, project_clock)| as_recorded(tick, &project_clock));
         Some(RecordedRunGraphicsWorkIsFor {
             finished_events,
             row,
@@ -327,7 +352,7 @@ impl PerformanceRecorderOfOneProject {
         &self,
         finished_events: &FinishedEventsAwaitingTheirFile,
     ) {
-        let overwritten =
+        let lost =
             self.work_read_off_helper_boards
                 .take_all_that_waits(|row, written| {
                     finished_events.hold(match written {
@@ -349,7 +374,7 @@ impl PerformanceRecorderOfOneProject {
                         }
                     });
                 });
-        finished_events.count_lost(overwritten);
+        finished_events.count_lost(lost);
     }
 
     /// Keep no helper's board for a recording any longer.

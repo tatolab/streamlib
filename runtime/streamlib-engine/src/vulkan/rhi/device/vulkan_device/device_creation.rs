@@ -432,6 +432,12 @@ impl HostVulkanDevice {
             .synchronization2(true)
             .build();
 
+        let resets_queries_from_the_host =
+            super::device_capabilities::resets_queries_from_the_host(instance, physical_device);
+        let mut host_query_reset_features = vk::PhysicalDeviceHostQueryResetFeatures::builder()
+            .host_query_reset(resets_queries_from_the_host)
+            .build();
+
         // maintenance4 (required of every Vulkan 1.3 device) lets a compute
         // shader take its workgroup size from specialization constants through
         // `LocalSizeId`, which Slang emits for one. Requested through its
@@ -555,6 +561,7 @@ impl HostVulkanDevice {
                 .push_next(&mut timeline_semaphore_features)
                 .push_next(&mut synchronization2_features)
                 .push_next(&mut maintenance4_features)
+                .push_next(&mut host_query_reset_features)
                 .push_next(&mut descriptor_indexing_features)
                 .push_next(&mut shader_float16_features)
                 .push_next(&mut vulkan_1_1_features);
@@ -772,6 +779,9 @@ impl HostVulkanDevice {
             min_imported_host_pointer_alignment,
             extension_reading_the_gpu_clock,
             latest_reading_of_both_clocks: Default::default(),
+            resets_queries_from_the_host,
+            queue_submissions_timed_for_a_recording: Default::default(),
+            itself: Default::default(),
             has_ray_tracing_pipeline,
             ray_tracing_properties,
             shader_capability_support,
@@ -843,6 +853,7 @@ impl HostVulkanDevice {
             Self::prewarm_graphics_pipeline(&device);
             device
         };
+        device.itself.get_or_init(|| Arc::downgrade(&device));
 
         Ok(device)
     }

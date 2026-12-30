@@ -11,7 +11,7 @@ use parking_lot::{Condvar, Mutex};
 
 use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    EndOfASavedRecording, EventsOfASavedRecording, StopRecordingToolResult,
+    EndOfASavedRecording, EventsOfASavedRecording, RecordingUnderWaySoFar, StopRecordingToolResult,
     WhyARecordingEndedOnTheWire,
 };
 
@@ -89,6 +89,7 @@ impl PerformanceRecordingWrittenToItsFile {
             outcome: Err("the recording's thread ended before its file was whole".to_owned()),
         };
         let its_thread = RecordingThread {
+            recording_id: recording_id.clone(),
             file,
             recorder,
             saved: Arc::clone(&saved),
@@ -228,6 +229,7 @@ impl Drop for AnsweredAsTheRecordingsThreadEnds {
 }
 
 struct RecordingThread {
+    recording_id: String,
     file: std::fs::File,
     recorder: Arc<PerformanceRecorderOfOneProject>,
     saved: Arc<SavedPerformanceRecordings>,
@@ -248,6 +250,8 @@ impl RecordingThread {
         let mut encoder =
             PerfettoTraceEncoder::opening_the_file(what_it_is_of, clocks, &mut encoded);
         let mut events_recorded = 0;
+        let mut lost_by_the_last_write = 0;
+        let mut lost_at_the_earliest_ns = 0;
         loop {
             let ended_because = self.why_it_ended_by_the_next_write();
             if ended_because.is_some() {
@@ -263,10 +267,26 @@ impl RecordingThread {
             self.recorder
                 .hand_what_every_helper_wrote_to(&self.finished_events);
             events_recorded += self.encode_what_waits(&mut encoder, &mut encoded);
+            let recorded_for_ns = recorded_for.as_nanos() as u64;
+            let events_lost = self.finished_events.lost();
+            let lost_by_ns = if ended_because.is_some() {
+                recorded_for_ns
+            } else {
+                MediaClock::now().saturating_sub(self.began_at).as_nanos() as u64
+            };
+            if events_lost > lost_by_the_last_write {
+                encoder.append_events_lost(
+                    events_lost - lost_by_the_last_write,
+                    lost_at_the_earliest_ns..lost_by_ns,
+                    &mut encoded,
+                );
+            }
+            lost_by_the_last_write = events_lost;
+            lost_at_the_earliest_ns = lost_by_ns;
             let end = ended_because.map(|ended_because| EndOfARecording {
-                recorded_for_ns: recorded_for.as_nanos() as u64,
+                recorded_for_ns,
                 events_recorded,
-                events_lost: self.finished_events.lost(),
+                events_lost,
                 ended_because,
             });
             if let Some(end) = end {
@@ -278,6 +298,16 @@ impl RecordingThread {
                 self.file.sync_all()?;
                 return Ok(end);
             }
+            self.saved.note_what_it_holds_so_far(
+                &self.recording_id,
+                RecordingUnderWaySoFar {
+                    recorded_for_ms: recorded_for.as_millis() as u64,
+                    events: EventsOfASavedRecording {
+                        recorded: events_recorded,
+                        lost: events_lost,
+                    },
+                },
+            );
         }
     }
 

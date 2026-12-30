@@ -57,7 +57,8 @@ pub use pending_change_requests::{
 pub use performance_recording_requests::{
     AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
     DeleteRecordingRequest, ExportRecordingRequest, ListRecordedRunsRequest, ListRecordingsRequest,
-    QueryRecordingRequest, StartRecordingRequest, StopRecordingRequest,
+    QueryRecordingRequest, ReadRecordedBlockRequest, ReadRecordingPicturesRequest,
+    ReadRecordingStretchRequest, StartRecordingRequest, StopRecordingRequest,
     SubscribeRecordingChangesRequest, TotalRecordedRunsByNodeRequest,
 };
 pub use project_action_requests::{

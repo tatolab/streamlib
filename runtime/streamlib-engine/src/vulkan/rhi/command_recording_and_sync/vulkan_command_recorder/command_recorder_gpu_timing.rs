@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::vulkan::rhi::device::vulkan_device::{
-    GpuMomentsOnTheMachinesClock, TicksOfAQueuesTimestamps,
+    GpuMomentsOnTheMachinesClock, HowARecordingTimesASubmission, TicksOfAQueuesTimestamps,
 };
 
 /// A timestamp pool and what one of its ticks is worth.
@@ -68,20 +68,12 @@ impl RhiCommandRecorderInner {
                 )));
             }
         }
-        let instance = self.vulkan_device.instance();
-        let physical_device = self.vulkan_device.physical_device();
-        let nanoseconds_per_tick = f64::from(
-            unsafe { instance.get_physical_device_properties(physical_device) }
-                .limits
-                .timestamp_period,
-        );
-        let valid_bits =
-            unsafe { instance.get_physical_device_queue_family_properties(physical_device) }
-                .get(self.queue_family_index as usize)
-                .map_or(0, |family| family.timestamp_valid_bits);
-        if valid_bits == 0 || nanoseconds_per_tick <= 0.0 {
+        let Some(ticks) = self
+            .vulkan_device
+            .ticks_of_a_queue_family(self.queue_family_index)
+        else {
             return Ok(false);
-        }
+        };
         let most_marks = marks
             .max(FEWEST_MARKS_A_POOL_IS_MADE_FOR)
             .next_power_of_two();
@@ -100,14 +92,7 @@ impl RhiCommandRecorderInner {
         self.gpu_timestamps = Some(RecorderGpuTimestamps {
             query_pool,
             most_marks,
-            ticks: TicksOfAQueuesTimestamps {
-                nanoseconds_per_tick,
-                valid_bits_mask: if valid_bits >= 64 {
-                    u64::MAX
-                } else {
-                    (1u64 << valid_bits) - 1
-                },
-            },
+            ticks,
             written_in_this_recording: 0,
             written_by_the_latest_submission: 0,
         });
@@ -200,6 +185,23 @@ impl RhiCommandRecorderInner {
         }
     }
 
+    /// Whether the recording just ended wrote a mark between its opening timestamp and its closing
+    /// one, which whoever submits it records its passes by.
+    pub(super) fn wrote_marks_of_its_own(&self) -> bool {
+        self.gpu_timestamps.as_ref().is_some_and(|timestamps| {
+            timestamps.written_in_this_recording > timestamps_of_a_recording_of(0)
+        })
+    }
+
+    /// How a recording of a project times the submission of the recording just ended.
+    pub(super) fn how_a_recording_times_its_submission(&self) -> HowARecordingTimesASubmission<'_> {
+        if self.wrote_marks_of_its_own() {
+            HowARecordingTimesASubmission::ByTimestampsOfItsOwn
+        } else {
+            HowARecordingTimesASubmission::AsOneSliceNamed(&self.label)
+        }
+    }
+
     /// How long the GPU spent on the latest submission, from its first command
     /// starting to its last finishing. `None` when timing is off, nothing was
     /// submitted, or the submission has not completed yet: this reads, it
@@ -260,29 +262,11 @@ impl RhiCommandRecorderInner {
         if !self.the_latest_submission_has_completed() {
             return None;
         }
-        // Read as u64s, so the results land 8-byte aligned as `_64` requires.
-        let mut ticks = vec![0u64; timestamps.written_by_the_latest_submission as usize];
-        let outcome = unsafe {
-            self.device.get_query_pool_results(
-                timestamps.query_pool,
-                0,
-                timestamps.written_by_the_latest_submission,
-                std::slice::from_raw_parts_mut(
-                    ticks.as_mut_ptr().cast::<u8>(),
-                    std::mem::size_of_val(ticks.as_slice()),
-                ),
-                std::mem::size_of::<u64>() as vk::DeviceSize,
-                vk::QueryResultFlags::_64,
-            )
-        }
-        .ok()?;
-        if outcome == vk::SuccessCode::NOT_READY {
-            return None;
-        }
-        for tick in &mut ticks {
-            *tick &= timestamps.ticks.valid_bits_mask;
-        }
-        Some(ticks)
+        self.vulkan_device.timestamps_written_in(
+            timestamps.query_pool,
+            timestamps.written_by_the_latest_submission,
+            timestamps.ticks,
+        )
     }
 
     /// The time from timestamp `from` to timestamp `to`, across a wrap of the

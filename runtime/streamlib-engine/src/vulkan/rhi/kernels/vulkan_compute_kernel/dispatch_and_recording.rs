@@ -84,7 +84,8 @@ impl VulkanComputeKernelInner {
                 .command_buffer_infos(&cmd_infos)
                 .build();
 
-            let this_submission = self.vulkan_device.submit_to_queue_naming_its_completion(
+            let this_submission = self.vulkan_device.submit_to_queue_as(
+                &self.label,
                 self.queue,
                 &[submit],
                 slot.fence,

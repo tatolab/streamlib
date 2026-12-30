@@ -262,7 +262,7 @@ impl HostVulkanDevice {
             .command_buffer_infos(&cb_submits)
             .signal_semaphore_infos(&signal_infos)
             .build();
-        unsafe { self.submit_to_queue(queue, &[submit], fence) }?;
+        unsafe { self.submit_to_queue_as("texture upload", queue, &[submit], fence) }?;
 
         Ok(PixelBufferUploadFinalTextureLayout {
             final_texture_layout,
@@ -399,7 +399,14 @@ impl HostVulkanDevice {
             .command_buffer_infos(&cb_submits)
             .signal_semaphore_infos(&signal_infos)
             .build();
-        unsafe { self.submit_to_queue(queue, &[submit], in_flight.fence) }?;
+        unsafe {
+            self.submit_to_queue_as(
+                "image handed between processes",
+                queue,
+                &[submit],
+                in_flight.fence,
+            )
+        }?;
         in_flight.submitted = true;
         Ok(in_flight)
     }

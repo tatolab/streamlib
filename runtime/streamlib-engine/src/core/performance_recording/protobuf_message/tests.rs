@@ -34,6 +34,10 @@ fn a_message_is_encoded_as_protobufs_encoding_guide_states() {
     );
 }
 
+fn fields_of(encoded: &[u8]) -> Option<Vec<(u64, ProtobufFieldValue<'_>)>> {
+    protobuf_fields_of(encoded).collect()
+}
+
 #[test]
 fn each_field_of_a_message_is_read_back_and_a_message_cut_short_is_none() {
     let mut encoded = Vec::new();
@@ -45,21 +49,17 @@ fn each_field_of_a_message_is_read_back_and_a_message_cut_short_is_none() {
     encoded.extend([0x0d, 1, 2, 3, 4]);
 
     assert_eq!(
-        protobuf_fields_of(&encoded),
+        fields_of(&encoded),
         Some(vec![
             (1, ProtobufFieldValue::Varint(u64::MAX)),
             (200, ProtobufFieldValue::Bytes(b"testing")),
-            (1, ProtobufFieldValue::FixedSize),
-            (1, ProtobufFieldValue::FixedSize),
+            (1, ProtobufFieldValue::Fixed64(0x0807_0605_0403_0201)),
+            (1, ProtobufFieldValue::Fixed32(0x0403_0201)),
         ])
     );
-    assert_eq!(protobuf_fields_of(&encoded[..encoded.len() - 1]), None);
-    assert_eq!(protobuf_fields_of(&encoded[..15]), None);
-    assert_eq!(
-        protobuf_fields_of(&[0x0b]),
-        None,
-        "a group is no field read"
-    );
+    assert_eq!(fields_of(&encoded[..encoded.len() - 1]), None);
+    assert_eq!(fields_of(&encoded[..15]), None);
+    assert_eq!(fields_of(&[0x0b]), None, "a group is no field read");
 }
 
 #[test]

@@ -4,18 +4,19 @@
 //! The recordings directory: each recording's file, the facts of it kept beside it, and the
 //! limits every recording is held to.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
     EndOfASavedRecording, ExportRecordingToolResult, GraphicsDeviceOfARecording,
-    ListRecordingsToolResult, ProjectBeat, RecordingLimits, SavedRecordingOnTheWire,
-    WhyARecordingEndedOnTheWire,
+    ListRecordingsToolResult, ProjectBeat, RecordingLimits, RecordingUnderWaySoFar,
+    SavedRecordingOnTheWire, WhyARecordingEndedOnTheWire,
 };
 use streamlib_runtime_client_contract::once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
@@ -24,6 +25,8 @@ use streamlib_runtime_client_contract::owner_only_file_written_whole::{
 };
 
 use super::questions_of_a_saved_recording::TraceProcessorFound;
+use super::recording_read_into_memory::WhereAFileMayStop;
+use super::recordings_held_in_memory::RecordingsHeldInMemory;
 use crate::core::utils::free_bytes_on_the_filesystem_holding;
 use crate::core::{Error, Result};
 
@@ -32,6 +35,10 @@ const RECORDING_FILE_EXTENSION: &str = "pftrace";
 /// What follows a recording's id in the name of the file its facts are kept in.
 const RECORDING_FACTS_FILE_SUFFIX: &str = ".recording.json";
 const LIMITS_FILE_NAME: &str = "limits.json";
+
+/// The form recordings are written in: raised with each change a reader of the form before it would
+/// misread or refuse, a new kind of track or event among them.
+const FORM_OF_A_RECORDING: u32 = 2;
 
 /// How many announcements a listener may fall behind by before it misses one.
 const CHANGE_ANNOUNCEMENTS_HELD: usize = 256;
@@ -59,9 +66,24 @@ struct FactsKeptBesideARecording {
     #[serde(flatten)]
     what_it_is_of: WhatARecordingIsOf,
     runtime_version: String,
+    /// The form its file is written in; the first when absent.
+    #[serde(default = "the_first_form")]
+    form: u32,
     began_at_unix_ms: u64,
     /// `None` until it ends, and for ever when its runtime was gone before it did.
     ended: Option<EndOfASavedRecording>,
+}
+
+fn the_first_form() -> u32 {
+    1
+}
+
+/// The part of what is kept beside a recording that says whether this runtime reads the rest.
+#[derive(Debug, Deserialize)]
+struct FormOfARecording {
+    runtime_version: String,
+    #[serde(default = "the_first_form")]
+    form: u32,
 }
 
 /// What a listener for the changes of the saved recordings hears of.
@@ -113,8 +135,9 @@ pub struct SavedPerformanceRecordings {
     /// The program that answers questions of a recording.
     trace_processor: TraceProcessorFound,
     limits: Mutex<LimitsHeldTo>,
-    /// The ids of the recordings under way.
-    under_way: Mutex<BTreeSet<String>>,
+    /// What each recording under way holds so far, by its id.
+    under_way: Mutex<BTreeMap<String, RecordingUnderWaySoFar>>,
+    held_in_memory: RecordingsHeldInMemory,
     /// Held across each change of the directory, from its first read to its last write, and
     /// across a reading of all of it.
     one_change_at_a_time: Mutex<()>,
@@ -133,8 +156,20 @@ impl SavedPerformanceRecordings {
             directory,
             trace_processor,
             under_way: Mutex::default(),
+            held_in_memory: RecordingsHeldInMemory::default(),
             one_change_at_a_time: Mutex::default(),
             changes: tokio::sync::broadcast::Sender::new(CHANGE_ANNOUNCEMENTS_HELD),
+        }
+    }
+
+    /// List the recording `recording_id` as holding `so_far` from now on, while it is under way.
+    pub(super) fn note_what_it_holds_so_far(
+        &self,
+        recording_id: &str,
+        so_far: RecordingUnderWaySoFar,
+    ) {
+        if let Some(noted) = self.under_way.lock().get_mut(recording_id) {
+            *noted = so_far;
         }
     }
 
@@ -295,6 +330,36 @@ impl SavedPerformanceRecordings {
         Ok(path)
     }
 
+    pub(super) fn held_in_memory(&self) -> &RecordingsHeldInMemory {
+        &self.held_in_memory
+    }
+
+    /// Where the file of the recording `recording_id` may stop. Refused for one in a newer form
+    /// than this runtime's.
+    pub(super) fn where_the_file_may_stop_of_one_in_a_form_read(
+        &self,
+        recording_id: &str,
+    ) -> Result<WhereAFileMayStop> {
+        let FormOfARecording {
+            runtime_version,
+            form,
+        } = self.kept_beside(recording_id)?;
+        if form > FORM_OF_A_RECORDING {
+            return Err(Error::Configuration(format!(
+                "the recording `{recording_id}` is from a newer version, Tatolab \
+                 {runtime_version}, in a form this one, {}, does not read; update Tatolab to read \
+                 it",
+                env!("CARGO_PKG_VERSION")
+            )));
+        }
+        let facts = self.facts_of(recording_id)?;
+        Ok(if facts.ended.is_some() {
+            WhereAFileMayStop::AtItsEnd
+        } else {
+            WhereAFileMayStop::Anywhere
+        })
+    }
+
     pub(super) fn limits(&self) -> RecordingLimits {
         self.limits.lock().limits
     }
@@ -316,10 +381,10 @@ impl SavedPerformanceRecordings {
         self.make_the_directory()?;
         if self.the_disk_is_nearly_full() {
             return Err(Error::Runtime(format!(
-                "nothing is recorded: the disk holding {} has less than {} bytes free, which \
-                 recordings leave free; delete some recordings or change the limit",
+                "nothing is recorded: the disk holding {} has less than the {} MB free that \
+                 recordings leave free; make room on it or change the limit",
                 self.directory.display(),
-                self.limits().least_free_bytes
+                self.limits().least_free_bytes.div_ceil(1_000_000)
             )));
         }
         let path = self.path_of(recording_id);
@@ -330,7 +395,9 @@ impl SavedPerformanceRecordings {
             ))
         };
         let file = create_an_owner_only_file(&path).map_err(could_not_be_made)?;
-        self.under_way.lock().insert(recording_id.to_owned());
+        self.under_way
+            .lock()
+            .insert(recording_id.to_owned(), RecordingUnderWaySoFar::default());
         let began = file
             .metadata()
             .and_then(|made| made.modified())
@@ -341,6 +408,7 @@ impl SavedPerformanceRecordings {
                     is_kept: false,
                     what_it_is_of: what_it_is_of.clone(),
                     runtime_version: env!("CARGO_PKG_VERSION").to_owned(),
+                    form: FORM_OF_A_RECORDING,
                     began_at_unix_ms: unix_ms(made_at),
                     ended: None,
                 };
@@ -480,9 +548,9 @@ impl SavedPerformanceRecordings {
         let file = path
             .metadata()
             .map_err(|failure| the_recording_does_not_read(recording_id, &failure))?;
-        let is_under_way = self.under_way.lock().contains(recording_id);
+        let so_far = self.under_way.lock().get(recording_id).copied();
         let ended = facts.ended.or_else(|| {
-            (!is_under_way).then(|| EndOfASavedRecording {
+            so_far.is_none().then(|| EndOfASavedRecording {
                 recorded_for_ms: file.modified().map_or(0, |last_written_at| {
                     unix_ms(last_written_at).saturating_sub(facts.began_at_unix_ms)
                 }),
@@ -510,11 +578,17 @@ impl SavedPerformanceRecordings {
             began_at_unix_ms: facts.began_at_unix_ms,
             path,
             bytes: file.len(),
+            so_far,
             ended,
         })
     }
 
     fn facts_of(&self, recording_id: &str) -> Result<FactsKeptBesideARecording> {
+        self.kept_beside(recording_id)
+    }
+
+    /// `Kept` of what is kept beside the recording `recording_id`.
+    fn kept_beside<Kept: DeserializeOwned>(&self, recording_id: &str) -> Result<Kept> {
         refuse_an_id_that_is_not_one_file_name(recording_id)?;
         let facts = std::fs::read(self.path_of_the_facts_of(recording_id))
             .map_err(|failure| the_recording_does_not_read(recording_id, &failure))?;
@@ -542,7 +616,7 @@ impl SavedPerformanceRecordings {
     }
 
     fn refuse_one_under_way(&self, recording_id: &str) -> Result<()> {
-        if self.under_way.lock().contains(recording_id) {
+        if self.under_way.lock().contains_key(recording_id) {
             return Err(Error::Configuration(format!(
                 "the recording `{recording_id}` is under way; stop it first"
             )));
@@ -591,7 +665,7 @@ pub(super) fn there_is_no_recording(recording_id: &str) -> Error {
     Error::NotFound(format!("there is no recording `{recording_id}`"))
 }
 
-fn the_recording_does_not_read(recording_id: &str, failure: &std::io::Error) -> Error {
+pub(super) fn the_recording_does_not_read(recording_id: &str, failure: &std::io::Error) -> Error {
     if failure.kind() == std::io::ErrorKind::NotFound {
         there_is_no_recording(recording_id)
     } else {
