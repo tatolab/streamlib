@@ -113,9 +113,15 @@ def await_more_records(tatolabd: TatolabdUnderTest, read_before: int) -> "list[i
 
 
 def set_input_values_while_playing(
-    local_api: LocalApiClient, project_id: str, sets: "list[tuple[str, str, Any]]"
+    local_api: LocalApiClient,
+    project_id: str,
+    sets: "list[tuple[str, str, Any]]",
+    *,
+    each_node_takes_its_own_at_once: bool = False,
 ) -> None:
-    """Set each `(node name, input, value)` of `sets` in one `transact` on the playing project."""
+    """Set each `(node name, input, value)` of `sets` in one `transact` on the playing project: saved,
+    a node taking its values one by one, which a run of it may fall between, or set live, unsaved,
+    where `each_node_takes_its_own_at_once`."""
     node_ids = {node["name"]: node["id"] for node in local_api.graph(project=project_id)["nodes"]}
     local_api.call_tool(
         "transact",
@@ -129,7 +135,8 @@ def set_input_values_while_playing(
                     "value": value,
                 }
                 for node_name, input_name, value in sets
-            ]
+            ],
+            "mode": "live" if each_node_takes_its_own_at_once else "commit",
         },
     )
 
