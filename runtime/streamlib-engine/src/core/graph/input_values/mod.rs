@@ -429,6 +429,8 @@ mod connection_input_tests;
 #[cfg(test)]
 mod function_and_shader_node_tests;
 #[cfg(test)]
+mod inputs_no_link_feeds_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod values_wires_carry_into_settings_tests;
