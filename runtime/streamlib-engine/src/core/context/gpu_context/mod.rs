@@ -8,6 +8,7 @@ use crate::core::context::{
     acquire_a_one_off_counted_against_its_node,
 };
 use crate::core::media_clock::MediaClock;
+use crate::core::performance_recording::PerformanceRecorderOfOneProject;
 use crate::core::rhi::KernelShaderStageMask;
 use crate::core::rhi::{
     CommandBuffer, GpuDevice, PixelBuffer, PixelFormat, PublishedPixelBufferFrameId, RhiBlitter,
@@ -227,6 +228,9 @@ pub struct GpuContext {
     /// The loaded project this view serves, which every shared pool entry it
     /// acquires is attributed to. `None` on the engine's own context.
     loaded_project_this_view_serves: Option<crate::core::runtime::LoadedProjectTag>,
+    /// What records the graphics passes of the nodes of the project this view serves. `None` on
+    /// the engine's own context.
+    performance_recorder: Option<Arc<PerformanceRecorderOfOneProject>>,
     /// The node output pool slots of this view's torn-down helpers that a
     /// reader still held when its helper went, each kept registered until
     /// nothing holds it. Each project's view keeps its own: a slot is released
@@ -466,6 +470,7 @@ impl GpuContext {
             engines_own_surface_store,
             pipeline_cache_directory_of_its_project: None,
             loaded_project_this_view_serves: None,
+            performance_recorder: None,
             slots_outliving_their_producers: Arc::default(),
             transient_textures: Arc::default(),
             graphics_frames_in_flight_budget: Arc::new(
@@ -666,13 +671,15 @@ impl GpuContext {
     /// This context's view for one loaded project: it shares the device and
     /// every pool, cache and gate, owns a surface-store slot holding
     /// `surface_store`, the project's pipeline-cache directory and its budget
-    /// of graphics frames in flight, and attributes the shared pool entries it
+    /// of graphics frames in flight, records its nodes' graphics passes through
+    /// `performance_recorder`, and attributes the shared pool entries it
     /// acquires to `loaded_project`.
     pub(crate) fn view_for_one_loaded_project(
         &self,
         loaded_project: crate::core::runtime::LoadedProjectTag,
         surface_store: Option<SurfaceStore>,
         pipeline_cache_directory_of_the_project: &std::path::Path,
+        performance_recorder: Arc<PerformanceRecorderOfOneProject>,
     ) -> Self {
         Self {
             surface_store: Arc::new(Mutex::new(surface_store)),
@@ -680,6 +687,7 @@ impl GpuContext {
                 pipeline_cache_directory_of_the_project,
             )),
             loaded_project_this_view_serves: Some(loaded_project),
+            performance_recorder: Some(performance_recorder),
             slots_outliving_their_producers: Arc::default(),
             transient_textures: Arc::default(),
             graphics_frames_in_flight_budget: Arc::new(

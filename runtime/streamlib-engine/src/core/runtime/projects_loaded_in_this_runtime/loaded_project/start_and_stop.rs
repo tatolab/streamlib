@@ -364,6 +364,7 @@ impl LoadedProjectInThisRuntime {
             self.project_tag(),
             surface_store,
             &pipeline_cache_directory,
+            Arc::clone(&self.this_projects_identity_and_handles.performance_recorder),
         ))
     }
 

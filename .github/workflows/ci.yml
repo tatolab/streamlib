@@ -493,7 +493,7 @@ jobs:
           export TATOLAB_TRACE_PROCESSOR_SHELL="$PWD/target/runtime-unit-trace-processor/linux-amd64/trace_processor_shell"
           # shellcheck disable=SC2086 # TEST_BUILD_SELECTION is a list of arguments.
           cargo nextest run --locked $TEST_BUILD_SELECTION --run-ignored only \
-            -E 'binary(a_recording_opens_in_perfettos_trace_processor)'
+            -E 'binary(a_recording_opens_in_perfettos_trace_processor) or test(in_perfettos_reader)'
 
       # The engine's GPU tests again, the frame-ordering test among them, under the Khronos
       # validation layer with synchronization validation: the first validation error panics the

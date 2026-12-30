@@ -25,7 +25,7 @@ use parking_lot::{Condvar, Mutex, MutexGuard};
 
 use super::frame_program_compile_point::{FrameProgramCompilesCounted, WhyACollectionCompiled};
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::HasAReservedWriteSubmitted;
-use crate::vulkan::rhi::naming_whose_work_this_thread_submits;
+use crate::vulkan::rhi::{WhoReadsTheNodesNamed, naming_whose_work_this_thread_submits};
 
 /// How often a tick that handed its work in looks whether its collection is to
 /// be closed.
@@ -424,6 +424,8 @@ impl<'compile_point> FrameProgramTickTurnToSubmit<'compile_point> {
                     .take()
                     .expect("a tick runs its compile's submission at most once");
                 let submitted = naming_whose_work_this_thread_submits(
+                    // Each list was tied to its own node's run as it was prepared.
+                    WhoReadsTheNodesNamed::TheSubmissionLogAlone,
                     || {
                         places
                             .iter()

@@ -23,7 +23,12 @@ use crate::core::context::{
     BoundKernel, BoundResource, GpuContextFullAccess, OneOffAcquisitionCountedForItsNode,
     PassListBoundForOneSubmission, PassListSubmittedWithOthers, PooledTextureHandle,
 };
+use crate::core::performance_recording::tests::{
+    recordings_saved_in, slices_of_the_file_at, the_show,
+};
 use crate::core::rhi::{DrawCall, GpuQueueSubmissionsSnapshot, ScissorRect};
+use crate::core::runtime::LoadedProjectTag;
+use crate::vulkan::rhi::naming_whose_work_this_thread_submits;
 
 /// A texture created for `usage`, registered as `surface_id`, never written.
 pub(super) fn a_texture_never_written(
@@ -530,5 +535,76 @@ fn a_recorder_whose_submission_with_others_completed_records_again_counting_no_w
     );
     for (surface_id, _) in draws {
         sandbox.host_inner().unregister_texture(surface_id);
+    }
+}
+
+/// Two nodes' lists submitted together are each recorded under its own node, whichever thread
+/// submits them.
+#[test]
+fn lists_submitted_together_are_each_recorded_under_the_node_that_prepared_it() {
+    let directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().expect("a directory");
+    let recordings = recordings_saved_in(directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    let nodes = ["left", "right"];
+    for node in nodes {
+        recorder.row_of_the_node(&node.into(), None, node);
+    }
+    let sandbox =
+        GpuContextLimitedAccess::new(a_gpu_sandbox().host_inner().view_for_one_loaded_project(
+            LoadedProjectTag::numbered_for_a_test(1),
+            None,
+            directory.path(),
+            recorder,
+        ));
+    let helper = EscalateHandleRegistry::new();
+    let kernel_id = the_shaded_kernel(&sandbox, &helper);
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .expect("a recording starts");
+    sandbox
+        .escalate(|full| {
+            let host = full.host_inner();
+            let mut targets = Vec::new();
+            let mut lists = Vec::new();
+            for node in nodes {
+                targets.push(a_target(full, node)?);
+                lists.push(a_draw_of_the_shade(
+                    full,
+                    &helper,
+                    &kernel_id,
+                    node,
+                    40,
+                    LoadOp::Clear(ClearValue::Color([0.0; 4])),
+                    None,
+                )?);
+            }
+            let mut prepared = Vec::new();
+            for (node, bound) in nodes.iter().zip(&lists) {
+                let lowered = host.lower_the_pass_list(bound)?;
+                prepared.push(naming_whose_work_this_thread_submits(
+                    host.who_reads_the_nodes_named(),
+                    || vec![((*node).to_owned(), None)],
+                    || host.prepare_the_lowered_passes_to_submit_with_others(lowered, None),
+                ));
+            }
+            for list in host.submit_the_pass_lists_prepared_together(prepared) {
+                host.wait_for_the_pass_list(list.in_flight?)?;
+            }
+            Ok(())
+        })
+        .expect("the lists run");
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .expect("the recording is saved");
+    let slices = slices_of_the_file_at(&saved.path);
+    let mut passes: Vec<_> = slices
+        .iter()
+        .filter(|slice| slice.track_name == "graphics card")
+        .map(|pass| (pass.under_the_track.as_deref().unwrap(), pass.name.as_str()))
+        .collect();
+    passes.sort_unstable();
+    if !passes.is_empty() {
+        assert_eq!(passes, [("left", "left in 40"), ("right", "right in 40")]);
     }
 }

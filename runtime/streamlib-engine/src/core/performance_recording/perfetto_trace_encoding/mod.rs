@@ -7,7 +7,8 @@
 
 mod perfetto_field_numbers;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::ops::{Bound, RangeInclusive};
 
 use super::protobuf_message::ProtobufMessage;
 use perfetto_field_numbers::{
@@ -19,7 +20,11 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     WhatARecordedTickCountsOnTheWire, WhyARecordingEndedOnTheWire,
 };
 
-use super::finished_node_run::{FinishedNodeRun, MeasuredNodeRun, WhatARecordedTickCounts};
+use super::finished_events_awaiting_their_file::FinishedEventOfARecording;
+use super::finished_graphics_passes::{FinishedGraphicsPasses, QueueARecordedPassRanOn};
+use super::finished_node_run::{
+    FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
+};
 use super::performance_recorder_of_one_project::{NodeOfARow, RowOfANodeInRecordings};
 use super::saved_performance_recordings::WhatARecordingIsOf;
 
@@ -43,6 +48,8 @@ const SLICE_END: u64 = 2;
 
 const TRACK_OF_THE_PROJECT: u64 = 1;
 const FIRST_TRACK_OF_A_NODE: u64 = 0x1_0000;
+const FIRST_TRACK_OF_A_NODES_GRAPHICS_PASSES: u64 = 0x1_0000_0000;
+const FIRST_TRACK_OF_A_NODES_COMPUTE_PASSES: u64 = 0x2_0000_0000;
 
 /// The names of a run's facts, in Perfetto's query language read as `debug.<name>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -63,6 +70,7 @@ enum FactName {
     EventsRecorded,
     EventsLost,
     EndedBecause,
+    GraphicsClockOffByAtMostNs,
 }
 
 impl FactName {
@@ -84,6 +92,7 @@ impl FactName {
             Self::EventsRecorded => "events_recorded",
             Self::EventsLost => "events_lost",
             Self::EndedBecause => "ended_because",
+            Self::GraphicsClockOffByAtMostNs => "graphics_clock_off_by_at_most_ns",
         }
     }
 }
@@ -110,11 +119,73 @@ pub(super) struct PerfettoTraceEncoder {
     what_it_is_of: WhatARecordingIsOf,
     names: NamesOfARecording,
     node_of_each_track_written: HashMap<RowOfANodeInRecordings, NodeAsItsTrackNamesIt>,
+    submissions_on_each_track_of_passes: HashMap<u64, SubmissionsOnATrackOfPasses>,
+    /// The furthest the card's clock may have been from the machine's; `None` with no pass.
+    graphics_clock_off_by_at_most_ns: Option<u64>,
+}
+
+/// When the latest submissions on a track of passes ran, since the recording began: their
+/// beginnings, each with its end.
+#[derive(Debug, Default)]
+struct SubmissionsOnATrackOfPasses(BTreeMap<u64, u64>);
+
+impl SubmissionsOnATrackOfPasses {
+    /// How many are kept: more than a node ever has on the card at once.
+    const MOST_KEPT: usize = 64;
+
+    /// The part of `began_at_ns` to `finished_at_ns`, when a submission ran, no other on the track
+    /// has: the card may take one up while the one before it still runs, and one that ran before
+    /// another may be read after it.
+    fn part_left_to(&mut self, began_at_ns: u64, finished_at_ns: u64) -> RangeInclusive<u64> {
+        let Self(kept) = self;
+        let at_latest = kept
+            .range((Bound::Excluded(began_at_ns), Bound::Unbounded))
+            .next()
+            .map_or(u64::MAX, |(next_began_at_ns, _)| next_began_at_ns - 1);
+        let at_earliest = kept
+            .range(..=began_at_ns)
+            .next_back()
+            .map_or(0, |(_, finished_at_ns)| *finished_at_ns)
+            .min(at_latest);
+        let part = began_at_ns.clamp(at_earliest, at_latest)
+            ..=finished_at_ns.clamp(at_earliest, at_latest);
+        kept.insert(*part.start(), *part.end());
+        if kept.len() > Self::MOST_KEPT {
+            kept.pop_first();
+        }
+        part
+    }
 }
 
 struct NodeAsItsTrackNamesIt {
     node_name: String,
     node_uuid: Option<String>,
+}
+
+/// The track of the node of `row` as it is named, written to `file_bytes` unless it is among
+/// `written` already, before anything goes on it or under it.
+fn track_of_the_node_written<'written>(
+    written: &'written mut HashMap<RowOfANodeInRecordings, NodeAsItsTrackNamesIt>,
+    row: RowOfANodeInRecordings,
+    node_of_the_row: impl FnOnce(RowOfANodeInRecordings) -> Option<NodeOfARow>,
+    file_bytes: &mut Vec<u8>,
+) -> &'written NodeAsItsTrackNamesIt {
+    written.entry(row).or_insert_with(|| {
+        let node = node_of_the_row(row);
+        let node = NodeAsItsTrackNamesIt {
+            node_uuid: node
+                .as_ref()
+                .and_then(|node| Some(node.node_uuid?.to_string())),
+            node_name: node.map_or_else(|| "unknown".to_owned(), |node| node.node_name),
+        };
+        append_a_track(
+            file_bytes,
+            track_of_the_node(row),
+            &node.node_name,
+            Some(TRACK_OF_THE_PROJECT),
+        );
+        node
+    })
 }
 
 impl PerfettoTraceEncoder {
@@ -164,15 +235,96 @@ impl PerfettoTraceEncoder {
             what_it_is_of,
             names: NamesOfARecording::default(),
             node_of_each_track_written: HashMap::new(),
+            submissions_on_each_track_of_passes: HashMap::new(),
+            graphics_clock_off_by_at_most_ns: None,
         }
     }
 
-    /// Append `finished_node_run` to `file_bytes` as a slice on its node's track, which
-    /// `node_of_the_row` names the first time.
-    pub(super) fn append_a_node_run(
+    /// Append `event` to `file_bytes`, under its node's track, which `node_of_the_row` names the
+    /// first time.
+    pub(super) fn append_an_event(
+        &mut self,
+        event: &FinishedEventOfARecording,
+        node_of_the_row: impl FnOnce(RowOfANodeInRecordings) -> Option<NodeOfARow>,
+        file_bytes: &mut Vec<u8>,
+    ) {
+        match event {
+            FinishedEventOfARecording::NodeRun(run) => {
+                self.append_a_node_run(run, node_of_the_row, file_bytes);
+            }
+            FinishedEventOfARecording::GraphicsPasses(passes) => {
+                self.append_graphics_passes(passes, node_of_the_row, file_bytes);
+            }
+        }
+    }
+
+    /// Append `passes` to `file_bytes`, each a slice on the track of its node's passes on their
+    /// queue.
+    fn append_graphics_passes(
+        &mut self,
+        passes: &FinishedGraphicsPasses,
+        node_of_the_row: impl FnOnce(RowOfANodeInRecordings) -> Option<NodeOfARow>,
+        file_bytes: &mut Vec<u8>,
+    ) {
+        track_of_the_node_written(
+            &mut self.node_of_each_track_written,
+            passes.row,
+            node_of_the_row,
+            file_bytes,
+        );
+        let (first_track, track_name) = match passes.queue {
+            QueueARecordedPassRanOn::Graphics => {
+                (FIRST_TRACK_OF_A_NODES_GRAPHICS_PASSES, "graphics card")
+            }
+            QueueARecordedPassRanOn::Compute => (
+                FIRST_TRACK_OF_A_NODES_COMPUTE_PASSES,
+                "graphics card, compute queue",
+            ),
+        };
+        let track = first_track + u64::from(passes.row.0);
+        let submissions = self
+            .submissions_on_each_track_of_passes
+            .entry(track)
+            .or_insert_with(|| {
+                append_a_track(
+                    file_bytes,
+                    track,
+                    track_name,
+                    Some(track_of_the_node(passes.row)),
+                );
+                SubmissionsOnATrackOfPasses::default()
+            });
+        self.graphics_clock_off_by_at_most_ns = self
+            .graphics_clock_off_by_at_most_ns
+            .max(Some(passes.clocks_off_by_at_most_ns));
+        let facts = passes.tick.map(facts_of_the_tick);
+        let since_the_recording_began =
+            |at_ns: u64| at_ns.saturating_sub(self.began_at_monotonic_ns);
+        let part = submissions.part_left_to(
+            since_the_recording_began(passes.began_at_ns()),
+            since_the_recording_began(passes.finished_at_ns()),
+        );
+        for pass in &passes.passes {
+            let [begins_at_ns, finished_at_ns] = [pass.began_at_ns, pass.finished_at_ns()]
+                .map(|at_ns| since_the_recording_began(at_ns).clamp(*part.start(), *part.end()));
+            self.names.append_a_slice(
+                file_bytes,
+                SliceOfARecording {
+                    track,
+                    name: &pass.name,
+                    begins_at_ns,
+                    lasts_ns: finished_at_ns - begins_at_ns,
+                    facts: facts.as_ref().map_or(&[], |facts| facts.as_slice()),
+                },
+            );
+        }
+    }
+
+    /// Append `finished_node_run` to `file_bytes` as a slice on its node's track.
+    fn append_a_node_run(
         &mut self,
         finished_node_run: &FinishedNodeRun,
-        node_of_the_row: impl FnOnce() -> Option<NodeOfARow>,
+        node_of_the_row: impl FnOnce(RowOfANodeInRecordings) -> Option<NodeOfARow>,
         file_bytes: &mut Vec<u8>,
     ) {
         let FinishedNodeRun {
@@ -185,42 +337,14 @@ impl PerfettoTraceEncoder {
                     tick,
                 },
         } = *finished_node_run;
-        let track = FIRST_TRACK_OF_A_NODE + u64::from(row.0);
-        let node = self
-            .node_of_each_track_written
-            .entry(row)
-            .or_insert_with(|| {
-                let node = node_of_the_row();
-                let node = NodeAsItsTrackNamesIt {
-                    node_uuid: node
-                        .as_ref()
-                        .and_then(|node| Some(node.node_uuid?.to_string())),
-                    node_name: node.map_or_else(|| "unknown".to_owned(), |node| node.node_name),
-                };
-                append_a_track(
-                    file_bytes,
-                    track,
-                    &node.node_name,
-                    Some(TRACK_OF_THE_PROJECT),
-                );
-                node
-            });
+        let node = track_of_the_node_written(
+            &mut self.node_of_each_track_written,
+            row,
+            node_of_the_row,
+            file_bytes,
+        );
         let mut facts = Vec::with_capacity(5);
-        if let Some(tick) = tick {
-            let tick_counts = match tick.counts {
-                WhatARecordedTickCounts::AnIntervalOfItsOwn => {
-                    WhatARecordedTickCountsOnTheWire::Interval
-                }
-                WhatARecordedTickCounts::TheProjectsBeat => WhatARecordedTickCountsOnTheWire::Beat,
-                WhatARecordedTickCounts::TheProjectsSteps => WhatARecordedTickCountsOnTheWire::Step,
-            }
-            .as_str();
-            facts.extend([
-                (FactName::Tick, FactValue::Signed(tick.index)),
-                (FactName::TickCounts, FactValue::Text(tick_counts)),
-                (FactName::BeatEpoch, FactValue::Unsigned(tick.beat_epoch)),
-            ]);
-        }
+        facts.extend(tick.into_iter().flat_map(facts_of_the_tick));
         if let Some(thread_processor_time_ns) = thread_processor_time_ns {
             facts.push((
                 FactName::ThreadProcessorTimeNs,
@@ -233,7 +357,7 @@ impl PerfettoTraceEncoder {
         self.names.append_a_slice(
             file_bytes,
             SliceOfARecording {
-                track,
+                track: track_of_the_node(row),
                 name: &node.node_name,
                 begins_at_ns: began_at_ns.saturating_sub(self.began_at_monotonic_ns),
                 lasts_ns: elapsed_ns,
@@ -296,6 +420,12 @@ impl PerfettoTraceEncoder {
                 FactValue::Text(end.ended_because.as_str()),
             ),
         ]);
+        if let Some(off_by_at_most_ns) = self.graphics_clock_off_by_at_most_ns {
+            facts.push((
+                FactName::GraphicsClockOffByAtMostNs,
+                FactValue::Unsigned(off_by_at_most_ns),
+            ));
+        }
         self.names.append_a_slice(
             file_bytes,
             SliceOfARecording {
@@ -425,6 +555,24 @@ impl NumberedNames {
         self.not_stated_yet.push((number, name.to_owned()));
         number
     }
+}
+
+fn track_of_the_node(row: RowOfANodeInRecordings) -> u64 {
+    FIRST_TRACK_OF_A_NODE + u64::from(row.0)
+}
+
+fn facts_of_the_tick<'a>(tick: TickOfARecordedRun) -> [(FactName, FactValue<'a>); 3] {
+    let tick_counts = match tick.counts {
+        WhatARecordedTickCounts::AnIntervalOfItsOwn => WhatARecordedTickCountsOnTheWire::Interval,
+        WhatARecordedTickCounts::TheProjectsBeat => WhatARecordedTickCountsOnTheWire::Beat,
+        WhatARecordedTickCounts::TheProjectsSteps => WhatARecordedTickCountsOnTheWire::Step,
+    }
+    .as_str();
+    [
+        (FactName::Tick, FactValue::Signed(tick.index)),
+        (FactName::TickCounts, FactValue::Text(tick_counts)),
+        (FactName::BeatEpoch, FactValue::Unsigned(tick.beat_epoch)),
+    ]
 }
 
 fn event_packet(at_ns: u64, track_event: &ProtobufMessage) -> ProtobufMessage {

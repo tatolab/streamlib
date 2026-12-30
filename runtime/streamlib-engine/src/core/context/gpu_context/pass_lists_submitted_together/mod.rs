@@ -177,6 +177,7 @@ impl GpuContext {
             passes,
             compiles_kept: compiles_kept.cloned(),
             started,
+            recorded_for: self.recorded_run_this_thread_submits_for(),
             prepared,
             values_reserved,
         }

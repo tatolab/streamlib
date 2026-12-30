@@ -174,7 +174,7 @@ pub(in crate::control_operations) const QUERY_RECORDING: ControlOperationExample
         params: || {
             json!({
                 "recording_id": RECORDING,
-                "sql": "SELECT name, count(*) AS runs_over_16_ms FROM slice WHERE dur > 16000000 AND track_id IN (SELECT id FROM track WHERE parent_id IS NOT NULL) GROUP BY name",
+                "sql": "SELECT name, count(*) AS runs_over_16_ms FROM slice WHERE dur > 16000000 AND track_id IN (SELECT id FROM track WHERE parent_id IN (SELECT id FROM track WHERE parent_id IS NULL)) GROUP BY name",
             })
         },
         answer: Some(|| {

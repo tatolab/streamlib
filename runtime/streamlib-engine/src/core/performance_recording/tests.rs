@@ -10,9 +10,11 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 use uuid::Uuid;
 
 use super::PerformanceRecordingsOfThisRuntime;
+use super::finished_events_awaiting_their_file::{
+    FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
+};
 use super::finished_node_run::{
-    FinishedNodeRun, FinishedNodeRunsAwaitingTheirFile, MeasuredNodeRun, TickOfARecordedRun,
-    WhatARecordedTickCounts,
+    FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
 };
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use super::saved_performance_recordings::WhatARecordingIsOf;
@@ -96,15 +98,17 @@ impl DecodedMessage {
 
 /// A slice of a recording's file, its names read out of the packets that state them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct SliceOfAFile {
-    track_name: String,
-    name: String,
-    lasts_ns: u64,
+pub(crate) struct SliceOfAFile {
+    pub(crate) track_name: String,
+    /// The name of the track its own is under.
+    pub(crate) under_the_track: Option<String>,
+    pub(crate) name: String,
+    pub(crate) lasts_ns: u64,
     facts: Vec<(String, String)>,
 }
 
 impl SliceOfAFile {
-    pub(super) fn fact(&self, name: &str) -> Option<&str> {
+    pub(crate) fn fact(&self, name: &str) -> Option<&str> {
         self.facts
             .iter()
             .find(|(fact, _)| fact == name)
@@ -112,15 +116,20 @@ impl SliceOfAFile {
     }
 }
 
-pub(super) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile> {
+pub(crate) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile> {
     let file = DecodedMessage::of(&std::fs::read(path).expect("the recording's file is there"));
-    let mut track_names = std::collections::HashMap::new();
+    let mut track_names: std::collections::HashMap<u64, (String, Option<String>)> =
+        std::collections::HashMap::new();
     let mut names = std::collections::HashMap::new();
     let mut slices: Vec<SliceOfAFile> = Vec::new();
     let mut began_at_ns = 0;
     for packet in file.messages(1) {
         for track in packet.messages(60) {
-            track_names.insert(track.number(1).unwrap(), track.text(2).unwrap());
+            let its_parents_name = track.number(5).map(|parent| track_names[&parent].0.clone());
+            track_names.insert(
+                track.number(1).unwrap(),
+                (track.text(2).unwrap(), its_parents_name),
+            );
         }
         for interned in packet.messages(12) {
             for kind in [2, 3, 29] {
@@ -134,8 +143,11 @@ pub(super) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile>
             match event.number(9) {
                 Some(1) => {
                     began_at_ns = at_ns;
+                    let (track_name, under_the_track) =
+                        track_names[&event.number(11).unwrap()].clone();
                     slices.push(SliceOfAFile {
-                        track_name: track_names[&event.number(11).unwrap()].clone(),
+                        track_name,
+                        under_the_track,
                         name: names[&(2, event.number(10).unwrap())].clone(),
                         lasts_ns: 0,
                         facts: event
@@ -167,7 +179,7 @@ pub(super) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile>
     slices
 }
 
-pub(super) fn recordings_saved_in(
+pub(crate) fn recordings_saved_in(
     directory: &std::path::Path,
 ) -> PerformanceRecordingsOfThisRuntime {
     let recordings = PerformanceRecordingsOfThisRuntime::default();
@@ -181,7 +193,7 @@ pub(super) fn recordings_saved_in(
 }
 
 /// The comp "The Show" of the project "Tour", open under `project_id`.
-pub(super) fn the_show(project_id: &str) -> WhatARecordingIsOf {
+pub(crate) fn the_show(project_id: &str) -> WhatARecordingIsOf {
     WhatARecordingIsOf {
         project_id: project_id.to_owned(),
         project_name: "Tour".to_owned(),
@@ -306,13 +318,13 @@ fn a_run_past_a_full_queue_is_counted_lost_and_waits_for_nothing() {
     let row = PerformanceRecordingsOfThisRuntime::default()
         .recorder_of_the_project("show")
         .row_of_the_node(&"camera-1".into(), None, "camera");
-    let finished_node_runs = FinishedNodeRunsAwaitingTheirFile::holding_at_most(2, 0);
+    let finished_events = FinishedEventsAwaitingTheirFile::holding_at_most(2, 0);
     for _ in 0..5 {
-        finished_node_runs.hold_a_run_of_the_recording(a_run_of_row(row));
+        finished_events.hold(FinishedEventOfARecording::NodeRun(a_run_of_row(row)));
     }
-    assert_eq!(finished_node_runs.lost(), 3);
+    assert_eq!(finished_events.lost(), 3);
     assert_eq!(
-        std::iter::from_fn(|| finished_node_runs.take_the_oldest()).count(),
+        std::iter::from_fn(|| finished_events.take_the_oldest()).count(),
         2
     );
 }
@@ -330,7 +342,7 @@ fn a_recording_nobody_stops_ends_at_its_limit_and_is_saved() {
             |_| None,
         )
         .unwrap();
-    while recorder.is_recorded() {
+    while recorder.a_recording_is_under_way() {
         std::thread::yield_now();
     }
     for _ in 0..2 {

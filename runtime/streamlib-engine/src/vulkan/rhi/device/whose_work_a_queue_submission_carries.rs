@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Whose work each queue submission carries, logged where the device counts
-//! it: the nodes the submitting thread was working for, each with the tick of
-//! the project's beat its run was on. A submission made by a thread that
-//! named no node is logged naming none.
+//! it and shown in a recording of the project: the nodes the submitting thread
+//! was working for, each with the tick of the project's beat its run was on. A
+//! submission made by a thread that named no node is logged naming none.
 
 use std::cell::RefCell;
 
@@ -33,21 +33,41 @@ fn submissions_are_logged() -> bool {
     tracing::enabled!(target: "streamlib::queue_submission", tracing::Level::DEBUG)
 }
 
-/// Do `work` on this thread, each queue submission it makes logged as carrying
-/// the work of the nodes `whose_work` answers, in place of those named around
-/// it. `whose_work` is asked only while submissions are logged. A thread whose
-/// locals are being torn down names no node.
+/// Who reads the nodes a thread names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WhoReadsTheNodesNamed {
+    TheSubmissionLogAlone,
+    TheSubmissionLogAndARecording,
+}
+
+/// Do `work` on this thread, each queue submission it makes carrying the work
+/// of the nodes `whose_work` answers, in place of those named around it.
+/// `whose_work` is asked only when `who_reads_them` is a recording or
+/// submissions are logged; otherwise the nodes named around it stay. A thread
+/// whose locals are being torn down names no node.
 pub(crate) fn naming_whose_work_this_thread_submits<Outcome>(
+    who_reads_them: WhoReadsTheNodesNamed,
     whose_work: impl FnOnce() -> Vec<NodeOnATickOfTheBeat>,
     work: impl FnOnce() -> Outcome,
 ) -> Outcome {
-    if !submissions_are_logged() {
+    if who_reads_them == WhoReadsTheNodesNamed::TheSubmissionLogAlone && !submissions_are_logged() {
         return work();
     }
     let whose_work = whose_work();
     let _named_before =
         WHOSE_WORK_THIS_THREAD_SUBMITS.try_with(|named| NamedBefore(named.replace(whose_work)));
     work()
+}
+
+/// The one node this thread submits work for; `None` where it named none, or several.
+pub(crate) fn the_one_node_this_thread_submits_for() -> Option<NodeOnATickOfTheBeat> {
+    WHOSE_WORK_THIS_THREAD_SUBMITS
+        .try_with(|named| match named.borrow().as_slice() {
+            [node] => Some(node.clone()),
+            _ => None,
+        })
+        .ok()
+        .flatten()
 }
 
 /// Log the queue submission this thread made as the device's `number`th, with

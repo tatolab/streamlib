@@ -54,8 +54,10 @@ WITH runs AS (
     slice.ts - trace_start() AS began_after_ns,
     slice.dur AS lasted_ns,
     extract_arg(slice.arg_set_id, 'debug.thread_processor_time_ns') AS thread_processor_time_ns
-  FROM slice JOIN track ON slice.track_id = track.id
-  WHERE track.parent_id IS NOT NULL AND slice.dur >= 0
+  FROM slice
+    JOIN track ON slice.track_id = track.id
+    JOIN track AS project_track ON track.parent_id = project_track.id
+  WHERE project_track.parent_id IS NULL AND slice.dur >= 0
 )";
 
 impl SavedPerformanceRecordings {
