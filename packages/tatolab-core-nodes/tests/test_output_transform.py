@@ -98,7 +98,6 @@ class RecordingFrame:
         self._extent = program.declarations[-1].extent
         self._picture: "str | None" = None
         self._read: "str | None" = None
-        self.gpu_times_of_completed_ticks: "list[SimpleNamespace]" = []
 
     def __enter__(self) -> "RecordingFrame":
         return self
@@ -148,22 +147,16 @@ class RecordingFrame:
                     "extent": self._extent,
                 }
             )
-        self.gpu_times_of_completed_ticks = program.times_no_answer_carried
-        program.times_no_answer_carried = [
-            SimpleNamespace(gpu_time_of_each_pass=[("a draw", 0.25) for _ in declaration.draws])
-        ]
 
 
 class RecordingProgram:
-    """A frame program that draws each frame's picture as its last declaration says, the GPU
-    times of a frame arriving with the next one's answer as the engine's do. A picture in
+    """A frame program that draws each frame's picture as its last declaration says. A picture in
     `still_written_by_the_gpu` is not read where the declaration read one before it, which is
     read instead, as the engine reads one of a node on another rate."""
 
     def __init__(self) -> None:
         self.declarations: "list[RecordingDeclaration]" = []
         self.raises_next: "BaseException | None" = None
-        self.times_no_answer_carried: "list[SimpleNamespace]" = []
         self.exported_texture: "str | None" = None
         self.still_written_by_the_gpu: "set[str]" = set()
         self.picture_read_last: "str | None" = None
@@ -223,7 +216,6 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
     )
     not_ready: "list[str]" = []
     ready: "list[bool]" = []
-    timings: "list[tuple[str, float]]" = []
 
     def one_frame(
         space: "str | None" = None,
@@ -248,7 +240,6 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
         each_frame(
             SimpleNamespace(
                 gpu_limited_access=gpu,
-                report_timing=lambda name, ms: timings.append((name, ms)),
                 report_not_ready=not_ready.append,
                 report_ready=lambda: ready.append(True),
             )
@@ -262,7 +253,6 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
         view=view,
         not_ready=not_ready,
         ready=ready,
-        timings=timings,
     )
 
 
@@ -285,9 +275,7 @@ def test_it_hands_nothing_on_until_its_transform_is_built_then_draws_display_col
     (label, arguments), = [draw for draw in running_node.gpu.draws if draw[0] == "output-transform"]
     assert arguments["bindings"][ocio_gpu.PICTURE_BINDING] == "light-1"
     assert running_node.ready == [True]
-    assert running_node.timings == [], "a draw's GPU time arrives with a later draw"
-    running_node.one_frame("ACEScg")
-    assert running_node.timings == [("output transform", 0.25)], "the GPU time is reported as its own"
+    assert arguments["name"] == "output transform", "the engine shows the GPU's time on it as that"
 
 
 def the_drawn_pictures(running_node: SimpleNamespace) -> "list[tuple[str, str, tuple[int, int]]]":
@@ -462,7 +450,6 @@ def test_the_draw_an_older_output_transform_calls_draws_every_picture_as_it_is_h
     transforms = ocio_gpu.TransformsDrawnFromTheFrame("Output transform", "rgba8_unorm", "output-transform")
     frame_ctx = SimpleNamespace(
         gpu_limited_access=gpu,
-        report_timing=lambda name, ms: None,
         report_not_ready=lambda why: None,
         report_ready=lambda: None,
     )
@@ -481,17 +468,15 @@ def test_the_draw_an_older_output_transform_calls_draws_every_picture_as_it_is_h
     assert gpu.programs == {}
 
 
-def test_draw_takes_the_texture_to_draw_into_and_the_name_its_gpu_time_is_reported_under():
+def test_draw_takes_the_texture_to_draw_into_and_the_name_its_gpu_time_is_shown_under():
     """The Core Nodes a runtime ships call `draw` on whichever SDK a project's venv holds.
 
     Mental-revert: have `draw` take an output ring or answer its texture, and a Core Node written
     for the one signature raises on an SDK holding the other."""
     gpu = RequestingGpu()
     transforms = ocio_gpu.TransformsDrawnFromTheFrame("A node", "rgba16_float", "a-node")
-    timings: "list[tuple[str, float]]" = []
     frame_ctx = SimpleNamespace(
         gpu_limited_access=gpu,
-        report_timing=lambda name, ms: timings.append((name, ms)),
         report_not_ready=lambda why: None,
         report_ready=lambda: None,
     )
@@ -506,11 +491,11 @@ def test_draw_takes_the_texture_to_draw_into_and_the_name_its_gpu_time_is_report
     assert transform.ready(gpu)
     frame = SimpleNamespace(surface_id="light-1", width=64, height=36)
     for _ in range(2):
-        assert transforms.draw(frame_ctx, transform, frame, "the target", "a timing") is None
+        assert transforms.draw(frame_ctx, transform, frame, "the target", "a pass") is None
 
     drawn = [arguments for label, arguments in gpu.draws if label == "a-node"]
     assert [arguments["color_targets"] for arguments in drawn] == [["the target"]] * 2
-    assert timings == [("a timing", 0.25)]
+    assert [arguments["name"] for arguments in drawn] == ["a pass"] * 2
     assert gpu.programs == {}
 
 

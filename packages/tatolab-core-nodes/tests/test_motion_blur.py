@@ -68,7 +68,6 @@ class RecordingFrame:
         self._program = program
         self.named: "dict[str, str]" = {}
         self.settings: "dict[str, bytes]" = {}
-        self.gpu_times_of_completed_ticks = [SimpleNamespace(gpu_time_of_each_pass=[("motion blur", 0.25)] * 2)]
 
     def __enter__(self) -> "RecordingFrame":
         return self
@@ -127,7 +126,6 @@ def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     gpu.frame_program = lambda name: {"motion blur": program}[name]
     pins = {name: PictureInputPin() for name in ("picture", *FORMATS)}
     blurred, shutter_angle = RecordingOutputPin(), ValueInput(180.0)
-    timings: "list[tuple[str, float]]" = []
     each_frame = MotionBlur.__wrapped__(
         ctx=SimpleNamespace(gpu_full_access=gpu), **pins, shutter_angle=shutter_angle, blurred=blurred
     )
@@ -152,9 +150,9 @@ def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             pins["picture"].next_frame = texture("picture", picture, picture_format, size)
         for name, time in companions.items():
             pins[name].next_frame = texture(name, time, FORMATS[name], motion_size or size)
-        each_frame(SimpleNamespace(gpu_limited_access=gpu, report_timing=lambda name, ms: timings.append((name, ms))))
+        each_frame(SimpleNamespace(gpu_limited_access=gpu))
 
-    return SimpleNamespace(run=run, program=program, blurred=blurred, shutter_angle=shutter_angle, timings=timings)
+    return SimpleNamespace(run=run, program=program, blurred=blurred, shutter_angle=shutter_angle)
 
 
 def the_moving_settings(frame: RecordingFrame) -> "tuple[Any, ...]":
@@ -185,7 +183,7 @@ def test_the_motion_is_taken_down_to_tiles_the_picture_is_gathered_by(running_no
     (frame,) = running_node.program.frames
     assert frame.named == {name: f"{name} 1" for name in ("picture", *FORMATS)}
     assert running_node.blurred.writes == [(("blurred in rgba16_float", COLOR), 1)]
-    assert running_node.timings == [("motion blur", 0.5)]
+    assert {arguments["name"] for _, arguments in declared.draws} == {"motion blur"}
 
 
 def test_half_the_smear_each_way_follows_the_shutter_and_the_motion_s_own_size(running_node):

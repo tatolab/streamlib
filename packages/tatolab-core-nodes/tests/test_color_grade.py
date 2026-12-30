@@ -161,35 +161,19 @@ class HostTexture:
 
 
 class RecordingPassList:
-    """Draws recorded together, each timed at 0.25 ms by name, their times arriving with the next
-    list's reply as the engine's do."""
+    """Draws recorded together."""
 
     def __init__(self, gpu: "RecordingGpu") -> None:
         self._gpu = gpu
         self._draws = gpu.draws
-        self._pass_names: "list[str]" = []
-        self.batch_number: "int | None" = None
-        self.gpu_times_of_completed_batches: "list[SimpleNamespace]" = []
 
     def __enter__(self) -> "RecordingPassList":
         return self
 
     def __exit__(self, *_: Any) -> bool:
-        self.batch_number = self._gpu.batches
-        self.gpu_times_of_completed_batches, self._gpu.times_no_reply_carried = (
-            self._gpu.times_no_reply_carried,
-            [
-                SimpleNamespace(
-                    batch_number=self.batch_number,
-                    gpu_time_of_each_pass=[(name, 0.25) for name in self._pass_names],
-                    gpu_execution_ms=0.25 * len(self._pass_names),
-                )
-            ],
-        )
         return False
 
-    def draw(self, kernel: RecordingKernel, name: "str | None" = None, **arguments: Any) -> None:
-        self._pass_names.append(name or "draw")
+    def draw(self, kernel: RecordingKernel, **arguments: Any) -> None:
         self._draws.append((kernel.label, arguments))
 
 
@@ -274,7 +258,6 @@ class RecordingGradeFrame:
         self._extent = program.declarations[-1].extent
         self._picture: "str | None" = None
         self._read: "str | None" = None
-        self.gpu_times_of_completed_ticks: "list[SimpleNamespace]" = []
 
     def __enter__(self) -> "RecordingGradeFrame":
         return self
@@ -339,8 +322,7 @@ class RecordingGradeFrame:
                 return program.held.get(value, value.initial)
             return this_frames.get(value, value) if isinstance(value, str) else value
 
-        drawn: "list[tuple[str, float]]" = []
-        for kernel, name, enabled_by, arguments in self._declaration.draws:
+        for kernel, _name, enabled_by, arguments in self._declaration.draws:
             if enabled_by is not None and not program.enabled.get(enabled_by, True):
                 continue
             bindings = {binding: named_now(bound) for binding, bound in arguments["bindings"].items()}
@@ -357,14 +339,10 @@ class RecordingGradeFrame:
                     "push_constants": named_now(arguments.get("push_constants")),
                 }
             )
-            drawn.append((name, 0.25))
-        self.gpu_times_of_completed_ticks = program.times_no_answer_carried
-        program.times_no_answer_carried = [SimpleNamespace(gpu_time_of_each_pass=drawn)]
 
 
 class RecordingGradeProgram:
-    """A frame program that draws each frame as its last declaration says, the GPU times of a
-    frame arriving with the next one's answer as the engine's do. A picture in
+    """A frame program that draws each frame as its last declaration says. A picture in
     `still_written_by_the_gpu` is not read where the declaration read one before it: the frame
     reads the one awaited since, once the GPU finished it, or else the one read last, as the
     engine reads one of a node on another rate."""
@@ -374,7 +352,6 @@ class RecordingGradeProgram:
         self.held: "dict[Any, Any]" = {}
         self.enabled: "dict[str, bool]" = {}
         self.raises_next: "BaseException | None" = None
-        self.times_no_answer_carried: "list[SimpleNamespace]" = []
         self.exported_texture: "str | None" = None
         self.still_written_by_the_gpu: "set[str]" = set()
         self.picture_read_last: "str | None" = None
@@ -401,7 +378,6 @@ class RecordingGpu:
         self.grade_program = RecordingGradeProgram()
         self.acquired: "list[HostTexture]" = []
         self.batches = 0
-        self.times_no_reply_carried: "list[SimpleNamespace]" = []
 
     def pass_list(self) -> RecordingPassList:
         self.batches += 1
@@ -519,8 +495,6 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
         **controls,
     )
 
-    timings: "list[tuple[str, float]]" = []
-
     def one_frame(
         surface_id: str = "camera-1",
         size: "tuple[int, int]" = (64, 36),
@@ -534,7 +508,7 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
 
     def one_run() -> None:
         """A run with no picture of its own waiting, but for the one `one_frame` sets."""
-        each_frame(SimpleNamespace(gpu_limited_access=gpu, report_timing=lambda name, ms: timings.append((name, ms))))
+        each_frame(SimpleNamespace(gpu_limited_access=gpu))
 
     return SimpleNamespace(
         one_frame=one_frame,
@@ -545,7 +519,6 @@ def running_node(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNames
         look=look,
         rebuild_the_look=lambda: looks[0].build_again(),
         graded=graded,
-        timings=timings,
     )
 
 
@@ -616,9 +589,6 @@ def test_every_pass_draws_in_turn_through_the_textures_between_passes(running_no
         "the passes draw in turn into the two textures the engine holds between them"
     )
     assert running_node.gpu.batches == 0, "the frame's passes are all the program's"
-    assert running_node.timings == [], "a frame's GPU times arrive with a later one's answer"
-    running_node.one_frame()
-    assert running_node.timings == [("grade", pytest.approx(1.0))], "the first frame's four draws"
     _, look_draw = frame_draws(running_node)[2]
     assert struct.unpack_from("<f", look_draw["push_constants"], len(look_draw["push_constants"]) - 4)[0] == pytest.approx(0.4)
 

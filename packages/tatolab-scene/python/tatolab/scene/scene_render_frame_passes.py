@@ -22,7 +22,6 @@ import numpy
 from tatolab.sdk import RuntimeContextLimitedAccess
 
 from .scene_render_frame_program import ExtentOf, PerFrame, ProgramTexture, plainly
-from .scene_render_pass_names import timing_of_the_pass
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 
 #: The light reaching the camera, linear and unscaled by exposure: values past 1 are kept for the
@@ -614,15 +613,9 @@ def passes_drawn_of_a_frame(
     )
 
 
-def report_the_passes(ctx: RuntimeContextLimitedAccess, drawn: PassesDrawn) -> None:
-    """Report each pass's GPU time as a timing under its name, the times of passes of one name
-    added together as those of the surfaces are, and the submission's wait on the GPU as `GPU_WAIT_TIMING`."""
-    totals: "dict[str, float]" = {}
-    for name, milliseconds in drawn.gpu_time_of_each_pass:
-        timing = timing_of_the_pass(name)
-        totals[timing] = totals.get(timing, 0.0) + milliseconds
-    for name, milliseconds in totals.items():
-        ctx.report_timing(name, milliseconds)
+def report_the_wait_on_the_gpu(ctx: RuntimeContextLimitedAccess, drawn: PassesDrawn) -> None:
+    """Report how long the submission waited on the GPU as `GPU_WAIT_TIMING`. How long the GPU took
+    over each pass, the engine measures."""
     if drawn.gpu_wait_ms is not None:
         ctx.report_timing(GPU_WAIT_TIMING, drawn.gpu_wait_ms)
 

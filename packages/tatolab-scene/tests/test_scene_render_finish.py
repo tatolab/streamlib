@@ -16,7 +16,6 @@ import numpy
 import pytest
 from scene_render_frame_program_stand_in import FrameDroppedStandIn, FrameProgramStandIn
 from scene_render_stand_ins import (
-    PassListStandIn,
     ValueInput,
     a_scene_render,
     kernel_labeled,
@@ -238,15 +237,6 @@ def test_a_gpu_refusing_the_rebuilding_draws_the_scene_at_the_pictures_size(tmp_
 
 def test_the_smaller_the_scene_is_drawn_the_more_frames_the_jitter_runs_through():
     assert [jitter_phases_of(share) for share in (1.0, 0.7, 0.5)] == [JITTER_PHASES, 17, 4 * JITTER_PHASES]
-
-
-def test_each_finishing_pass_reports_its_time(tmp_path: Path):
-    each_frame, ctx = finished_render(tmp_path)
-    each_frame(ctx)
-    each_frame(ctx)
-
-    timed = dict(ctx.timings)
-    assert timed["anti-aliasing"] == timed["sharpening"] == PassListStandIn.DRAW_MS
 
 
 def test_the_jitter_runs_through_distinct_fractions_of_a_pixel():

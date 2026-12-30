@@ -110,21 +110,6 @@ def test_the_tone_map_lays_a_backdrop_behind_by_its_radiance_and_rays():
     assert nothing_behind[4:20] == (0.0,) * 16, "without a dome nothing is laid behind"
 
 
-def test_each_pass_reports_the_gpus_time_under_its_name_once_a_later_frame_carries_it(tmp_path: Path):
-    each_frame, ctx, states, _, _ = a_scene_render()
-    states.waiting.append(SceneState(str(the_room(tmp_path))))
-    each_frame(ctx)
-    assert not any(name in ("depth and normals", "color") for name, _ in ctx.timings), (
-        "a frame's GPU times arrive with a later frame's submission"
-    )
-    each_frame(ctx)
-
-    timed = dict(ctx.timings)
-    assert timed["color"] == PassListStandIn.DRAW_MS
-    assert timed["depth and normals"] == 2 * PassListStandIn.DRAW_MS, "the surfaces', then the whole picture's motion"
-    assert timed["tone map"] == 2 * PassListStandIn.DRAW_MS, "the tone map and its scene-linear twin"
-
-
 def test_each_frame_reports_how_long_its_submission_waited_on_the_gpu(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     states.waiting.append(SceneState(str(the_room(tmp_path))))
@@ -133,7 +118,7 @@ def test_each_frame_reports_how_long_its_submission_waited_on_the_gpu(tmp_path: 
     assert dict(ctx.timings)[GPU_WAIT_TIMING] == PassListStandIn.GPU_WAIT_MS
 
 
-def test_the_editor_view_is_tone_mapped_into_its_own_picture_and_reports_no_pass_times(tmp_path: Path):
+def test_the_editor_view_is_tone_mapped_into_its_own_picture(tmp_path: Path):
     editor = EditorViewInputs()
     editor.camera.value = a_camera_at((0.0, 3.0, 3.0), (0.0, 0.0, 0.0))
     each_frame, ctx, states, _, _ = a_scene_render(editor=editor)
@@ -161,12 +146,6 @@ def test_the_editor_view_is_tone_mapped_into_its_own_picture_and_reports_no_pass
     (picture,) = tone_map_kernel.draws[-1]["color_targets"]
     assert handed_on(ctx, picture) and (picture.width, picture.height) == (48, 36)
     assert len(editor.editor_view.writes) == 1
-    each_frame(ctx)
-    names = [name for name, _ in ctx.timings]
-    assert names.count("color") == 1, (
-        "the stage camera's first picture alone reports its passes, its times carried by the "
-        "editor view's submission after it"
-    )
 
 
 class RefusingGpu:

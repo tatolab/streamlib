@@ -573,7 +573,7 @@ class SceneReflections:
             return [], False
         phase = self._frames_traced + 1 if anti_aliased else 0
         surface = {REFLECTIONS_NEARNESS_BINDING: drawn[NEARNESS], REFLECTIONS_NORMALS_BINDING: drawn[NORMALS]}
-        # Timed together, under one name: a node reports at most 24 named timings.
+        # Timed together, under one name.
         passes: "list[FramePass]" = []
         trace_kernel, marched_through = self.trace_kernel, {}
         if extent[0] * extent[1] > MOST_PIXELS_MARCHED_WHOLE:

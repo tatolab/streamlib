@@ -19,8 +19,8 @@ and surfaces bounce their light onto each other as `scene_render_bounce` gathers
 A rect or disk light lights from its whole face, through the table `scene_render_area_lights`
 holds. The stage camera's picture is anti-aliased between its color pass and its tone map, as `scene_render_finish` draws it.
 
-Each call times itself as the block `whole frame`, and its parts inside it; the graph shows them and the
-GPU's time on its passes under the names in `SCENE_RENDER_TIMED_PARTS`.
+Each call times itself as the block `whole frame`, and its parts inside it; the graph shows them
+under the names in `SCENE_RENDER_TIMED_PARTS`, beside the GPU's time on each pass by its name.
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ from .scene_render_frame_passes import (
     create_tone_map_kernel,
     draw_the_passes,
     passes_drawn_of_a_frame,
-    report_the_passes,
+    report_the_wait_on_the_gpu,
     tone_map_pass,
 )
 from .scene_render_frame_laid_out import (
@@ -976,7 +976,7 @@ def SceneRender(
         pictures.landed(frame_program.surface_id_read_by)
         frame_parts.drawn(drawn_with, extent)
         uploaded.drawn()
-        report_the_passes(ctx, passes_drawn)
+        report_the_wait_on_the_gpu(ctx, passes_drawn)
         report_what_the_frame_drew(plan, len(drawing_textures.lights), [uploaded.ranges_in_view("indices"), materialx.in_the_picture.ranges_in_view])
         frames_recorded.drawn(passes_drawn, passes_began)
         render.write(TextureToWrite.of_texture(frame_program.exported(render_ring), SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx))
