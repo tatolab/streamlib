@@ -330,13 +330,17 @@ impl HostVulkanBuffer {
 }
 
 /// Each engine buffer usage and the Vulkan usage flag it is.
-const BUFFER_USAGES_AND_THEIR_VK_FLAGS: [(BufferUsages, vk::BufferUsageFlags); 6] = [
+const BUFFER_USAGES_AND_THEIR_VK_FLAGS: [(BufferUsages, vk::BufferUsageFlags); 7] = [
     (BufferUsages::COPY_SRC, vk::BufferUsageFlags::TRANSFER_SRC),
     (BufferUsages::COPY_DST, vk::BufferUsageFlags::TRANSFER_DST),
     (BufferUsages::STORAGE, vk::BufferUsageFlags::STORAGE_BUFFER),
     (BufferUsages::UNIFORM, vk::BufferUsageFlags::UNIFORM_BUFFER),
     (BufferUsages::VERTEX, vk::BufferUsageFlags::VERTEX_BUFFER),
     (BufferUsages::INDEX, vk::BufferUsageFlags::INDEX_BUFFER),
+    (
+        BufferUsages::ACCELERATION_STRUCTURE_INPUT,
+        vk::BufferUsageFlags::ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_KHR,
+    ),
 ];
 
 /// The Vulkan usage flags for `usages`, always with the copies that fill and
@@ -346,7 +350,14 @@ pub(super) fn vk_buffer_usage_flags_of(usages: BufferUsages) -> vk::BufferUsageF
         .into_iter()
         .filter(|(usage, _)| usages.contains(*usage))
         .fold(
-            vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST,
+            vk::BufferUsageFlags::TRANSFER_SRC
+                | vk::BufferUsageFlags::TRANSFER_DST
+                | if usages.contains(BufferUsages::ACCELERATION_STRUCTURE_INPUT) {
+                    // A build names what it reads by its device address.
+                    vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS
+                } else {
+                    vk::BufferUsageFlags::empty()
+                },
             |flags, (_, vk_flag)| flags | vk_flag,
         )
 }

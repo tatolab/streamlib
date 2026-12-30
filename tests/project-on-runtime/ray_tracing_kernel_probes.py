@@ -22,6 +22,7 @@ it is a capability the `requires_gpu` marker does not cover.
 
 import json
 import os
+import struct
 import traceback
 from collections.abc import Sequence
 
@@ -603,6 +604,65 @@ def RaysTracedFromADispatchProbe(*, ctx: RuntimeContextFullAccess) -> None:
                     )
                 )
             ),
+        }
+
+    _report(observe)
+
+
+# The left half's two triangles as corners of six floats, the position in the
+# last three, which is what a geometry buffer of a drawing looks like.
+CORNER_FLOATS = 6
+CORNERS_OF_THE_LEFT_HALF = [
+    value
+    for index in LEFT_HALF_INDICES
+    for value in (0.0, 0.0, 1.0, *LEFT_HALF_VERTICES[3 * index : 3 * index + 3])
+]
+
+
+def _the_left_half_moved(across: float) -> bytes:
+    transform = [1.0, 0.0, 0.0, across, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    return struct.pack("<12f2I", *transform, 0, 0xFF)
+
+
+@node.meta(description="A scene of a geometry buffer's meshes, moved between a frame program's frames")
+@node(execution="manual")
+def SceneOfMeshesMovedProbe(*, ctx: RuntimeContextFullAccess) -> None:
+    """Builds a scene over a geometry buffer, and moves
+    its one mesh between the frames of a program that never names it again."""
+
+    def observe() -> dict:
+        gpu = ctx.gpu_full_access
+        corners = struct.pack(f"<{len(CORNERS_OF_THE_LEFT_HALF)}f", *CORNERS_OF_THE_LEFT_HALF)
+        try:
+            vertices = gpu.create_geometry_buffer(corners, ["vertex", "acceleration_structure_input"])
+            kernel = gpu.create_compute_kernel(
+                source=RAYS_FROM_A_DISPATCH_SLANG, bindings=RAYS_FROM_A_DISPATCH_BINDINGS
+            )
+        except Exception as refusal:  # noqa: BLE001 — reported, then skipped on
+            if RAY_TRACING_UNAVAILABLE in str(refusal) or RAY_QUERIES_UNAVAILABLE in str(refusal):
+                return {"ray_tracing_unavailable": str(refusal)}
+            raise
+        scene = gpu.build_scene_of_triangle_meshes(
+            vertices, 4 * CORNER_FLOATS, [(0, 6)], _the_left_half_moved(0.0), position_offset=12
+        )
+        vertices = None
+        hit_in_each_frame = []
+        with gpu.acquire_storage_buffer(RAYS_FROM_A_DISPATCH_SHAPE, "float32") as hits:
+            program = gpu.frame_program("a-scene-moved")
+            with program.declare() as declaration:
+                declaration.dispatch(
+                    kernel, {SCENE_BINDING: scene, "rays_that_hit": hits}, group_count=(1, 1, 1)
+                )
+            for across in (0.0, 0.5, 1.0):
+                scene.place(_the_left_half_moved(across))
+                with program.frame():
+                    pass
+                hit = [place for place, value in enumerate(hits.as_numpy().tolist()) if value == 1.0]
+                hit_in_each_frame.append([hit[0], hit[-1], len(hit)] if hit else [])
+        return {
+            "hit_in_each_frame": hit_in_each_frame,
+            "more_than_it_holds": _refusal_of(lambda: scene.place(2 * _the_left_half_moved(0.0))),
+            "half_a_record": _refusal_of(lambda: scene.place(b"half")),
         }
 
     _report(observe)

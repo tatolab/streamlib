@@ -54,6 +54,7 @@ PROBE_PROJECTS = {
     "RaysTracedFromADispatchProbe": (
         ray_tracing_kernel_projects.rays_traced_from_a_dispatch_probe_alone
     ),
+    "SceneOfMeshesMovedProbe": ray_tracing_kernel_projects.scene_of_meshes_moved_probe_alone,
 }
 
 
@@ -310,3 +311,15 @@ def test_a_compute_kernel_traces_rays_inline_however_a_node_runs_it(start_tatola
     assert observed["in_a_pass_list"] == the_left_half_hits
     assert observed["in_a_frame_program"] == the_left_half_hits
     assert "top-level" in observed["a_bottom_level_structure"], observed
+
+
+def test_a_scene_of_meshes_moves_between_frames_without_being_named_again(
+    start_tatolabd_running_project,
+):
+    """The program is declared once over the scene's handle, and each frame's
+    rays hit the mesh where it was last placed."""
+    observed = run_probe(start_tatolabd_running_project, "SceneOfMeshesMovedProbe")
+
+    assert observed["hit_in_each_frame"] == [[0, 31, 32], [16, 47, 32], [32, 63, 32]]
+    assert "holds from 1 to 1" in observed["more_than_it_holds"], observed
+    assert "56" in observed["half_a_record"], observed

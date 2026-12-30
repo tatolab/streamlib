@@ -21,6 +21,7 @@ use crate::vulkan::rhi::{
     VulkanGraphicsKernel, VulkanStage, WhatASubmissionUses,
 };
 
+mod command_recorder_acceleration_structure_builds;
 mod command_recorder_barrier_batches;
 mod command_recorder_barriers_and_layout_transitions;
 mod command_recorder_clears;
@@ -34,6 +35,7 @@ mod rhi_command_recorder_handle;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use command_recorder_acceleration_structure_builds::AccelerationStructureBuildToRecord;
 pub(crate) use command_recorder_barrier_batches::one_barrier_over_the_whole_of;
 pub(crate) use command_recorder_clears::WholeTextureClearedTo;
 pub(crate) use command_recorder_dispatch_and_submission::OffscreenPassOfARecording;

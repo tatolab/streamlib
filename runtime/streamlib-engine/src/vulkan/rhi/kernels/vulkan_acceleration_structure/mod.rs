@@ -20,9 +20,14 @@ use crate::vulkan::rhi::{
 };
 
 mod acceleration_structure_buffer;
+mod scene_of_triangle_meshes;
 mod vulkan_acceleration_structure_handle;
 
 use acceleration_structure_buffer::AsBuffer;
+use scene_of_triangle_meshes::MeshesOfAScene;
+pub(crate) use scene_of_triangle_meshes::{
+    CornersOfAScene, MeshPlacedInAScene, SceneBuildInFlight, TriangleMeshOfAScene,
+};
 pub use vulkan_acceleration_structure_handle::VulkanAccelerationStructure;
 
 /// Whether an acceleration structure stores geometry directly (BLAS) or
@@ -146,6 +151,9 @@ pub(crate) struct VulkanAccelerationStructureInner {
     storage_size: vk::DeviceSize,
     /// BLAS references this TLAS keeps alive. Empty for BLAS.
     referenced_blases: Vec<VulkanAccelerationStructure>,
+    /// The meshes a scene built over a vertex buffer places, which are the
+    /// scene's own. `None` for a structure built any other way.
+    meshes_of_a_scene: Option<MeshesOfAScene>,
     /// Every submission that read this structure: each trace that bound it,
     /// or bound a TLAS instancing it. Its drop waits for these alone.
     submissions_reading_it: HostVulkanQueueSubmissionsUsingAResource,
@@ -341,7 +349,7 @@ impl VulkanAccelerationStructureInner {
         // `vk::AccelerationStructureInstanceKHR` directly.
         let mut instance_blob = Vec::with_capacity(instances.len() * INSTANCE_BYTES);
         for inst in instances {
-            instance_blob.extend_from_slice(&instance_bytes(inst));
+            instance_blob.extend_from_slice(&instance_bytes(&InstanceToSerialize::of(inst)));
         }
         let instance_total_bytes = instance_blob.len() as vk::DeviceSize;
 
@@ -618,6 +626,7 @@ impl VulkanAccelerationStructureInner {
             storage_allocation: Some(storage_allocation),
             storage_size,
             referenced_blases,
+            meshes_of_a_scene: None,
             submissions_reading_it: HostVulkanQueueSubmissionsUsingAResource::default(),
         }))
     }
@@ -692,6 +701,7 @@ impl Drop for VulkanAccelerationStructureInner {
             }
         }
         drop(referenced_blases);
+        drop(self.meshes_of_a_scene.take());
     }
 }
 
@@ -761,7 +771,30 @@ fn allocate_one_shot_cmd(
 /// the bytes manually in spec order sidesteps the bug entirely.
 const INSTANCE_BYTES: usize = 64;
 
-fn instance_bytes(desc: &TlasInstanceDesc) -> [u8; INSTANCE_BYTES] {
+/// One instance, its bottom-level structure by address.
+struct InstanceToSerialize {
+    transform: [[f32; 4]; 3],
+    custom_index: u32,
+    mask: u8,
+    sbt_record_offset: u32,
+    flags: vk::GeometryInstanceFlagsKHR,
+    bottom_level_address: u64,
+}
+
+impl InstanceToSerialize {
+    fn of(described: &TlasInstanceDesc) -> Self {
+        Self {
+            transform: described.transform,
+            custom_index: described.custom_index,
+            mask: described.mask,
+            sbt_record_offset: described.sbt_record_offset,
+            flags: described.flags,
+            bottom_level_address: described.blas.device_address(),
+        }
+    }
+}
+
+fn instance_bytes(desc: &InstanceToSerialize) -> [u8; INSTANCE_BYTES] {
     let mut out = [0u8; INSTANCE_BYTES];
 
     // bytes 0..48 — transform: row-major 3×4 floats.
@@ -785,7 +818,7 @@ fn instance_bytes(desc: &TlasInstanceDesc) -> [u8; INSTANCE_BYTES] {
     out[52..56].copy_from_slice(&(sbt | flags).to_ne_bytes());
 
     // bytes 56..64 — accelerationStructureReference (BLAS device address).
-    out[56..64].copy_from_slice(&desc.blas.device_address().to_ne_bytes());
+    out[56..64].copy_from_slice(&desc.bottom_level_address.to_ne_bytes());
 
     out
 }

@@ -5,6 +5,15 @@
 //! structure, and the structures such a binding refuses.
 
 use super::*;
+use crate::core::compiler::compiler_ops::subprocess_escalate::graphics::geometry_buffer_the_helper_holds;
+use crate::core::compiler::compiler_ops::subprocess_escalate::{
+    WhatAHelperPlacedNodeReaches, handle_escalate_op,
+};
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateRequest;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
+    EscalateGeometryBufferUsage, EscalateRequestBuildSceneOfTriangleMeshes,
+    EscalateRequestCreateGeometryBuffer, EscalateRequestPlaceTheMeshesOfAScene,
+};
 use crate::vulkan::rhi::TlasInstanceDesc;
 
 /// Casts one ray per pixel down `-Z` and paints what it finds: white for a
@@ -172,4 +181,170 @@ fn only_a_registered_top_level_structure_is_traced_through() {
         another_kind.contains("AccelerationStructure"),
         "got: {another_kind}"
     );
+}
+
+/// Two meshes in one vertex buffer of 16-byte corners, each with its position 4
+/// bytes in: a square over the left half of the picture, then one triangle no
+/// ray of it reaches.
+fn corners_of_a_square_and_of_a_triangle_out_of_view() -> Vec<u8> {
+    let square = [
+        [-1.0, -1.0],
+        [0.0, -1.0],
+        [0.0, 1.0],
+        [-1.0, -1.0],
+        [0.0, 1.0],
+        [-1.0, 1.0],
+    ];
+    let out_of_view = [[9.0, 9.0], [10.0, 9.0], [9.0, 10.0]];
+    square
+        .iter()
+        .chain(&out_of_view)
+        .flat_map(|&[x, y]| [f32::NAN, x, y, 0.0])
+        .flat_map(f32::to_le_bytes)
+        .collect()
+}
+
+fn lowercase_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Mesh `mesh` moved `x` across, as the wire carries it.
+fn placed_across(x: f32, mesh: u32, mask: u32) -> String {
+    let transform = [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+    let words = transform
+        .iter()
+        .map(|value: &f32| value.to_bits())
+        .chain([mesh, mask]);
+    lowercase_hex(&words.flat_map(u32::to_le_bytes).collect::<Vec<u8>>())
+}
+
+/// Which columns of the picture the rays hit something in, every row alike.
+fn columns_hit(scene: &SceneTracedInline, acceleration_structure_id: &str) -> Vec<bool> {
+    let traced = scene.trace_through(
+        acceleration_structure_id,
+        EscalateComputeBindingKind::AccelerationStructure,
+    );
+    assert!(
+        matches!(traced, EscalateResponse::Ok(_)),
+        "the dispatch failed: {traced:?}"
+    );
+    let pixels = read_back_rgba8(
+        &scene.sandbox,
+        TRACED_SURFACE_ID,
+        scene.traced[0].texture(),
+        "scene-of-meshes-readback",
+    );
+    let rows: Vec<Vec<bool>> = pixels
+        .as_chunks::<4>()
+        .0
+        .chunks(64)
+        .map(|row| row.iter().map(|pixel| *pixel == HIT_RGBA).collect())
+        .collect();
+    assert!(rows.iter().all(|row| *row == rows[0]), "the rows differ");
+    rows[0].clone()
+}
+
+/// The meshes of one vertex buffer are hit where the scene places them, and
+/// where it places them again, in the structure the first answer named.
+#[test]
+fn a_scene_of_a_geometry_buffers_meshes_is_traced_where_its_meshes_are_placed() {
+    let Some(scene) = a_scene_traced_inline_if_served() else {
+        println!("a scene of meshes: no ray queries here — skipping");
+        return;
+    };
+    let registry = EscalateHandleRegistry::default();
+    let contents = corners_of_a_square_and_of_a_triangle_out_of_view();
+    let answered_by_the_host = |request: EscalateRequest| {
+        handle_escalate_op(
+            &scene.sandbox,
+            &registry,
+            &WhatAHelperPlacedNodeReaches::of_a_helper_answered_in_this_process(),
+            request,
+        )
+        .expect("a request that always produces a response")
+    };
+    let created = answered_by_the_host(EscalateRequest::CreateGeometryBuffer(
+        EscalateRequestCreateGeometryBuffer {
+            byte_size: contents.len().to_string(),
+            request_id: "create-corners".to_string(),
+            usage: vec![EscalateGeometryBufferUsage::AccelerationStructureInput],
+        },
+    ));
+    let EscalateResponse::Ok(created) = created else {
+        panic!("a device tracing rays makes what a build reads: {created:?}");
+    };
+    geometry_buffer_the_helper_holds(&registry, "the test", &created.handle_id)
+        .and_then(|corners| corners.copy_in_from_host_bytes_on_the_gpu(0, &contents))
+        .expect("the corners land");
+    let build = |meshes: [u32; 4], placed_hex: String| {
+        answered_by_the_host(EscalateRequest::BuildSceneOfTriangleMeshes(
+            EscalateRequestBuildSceneOfTriangleMeshes {
+                label: "scene of meshes".to_string(),
+                meshes_hex: lowercase_hex(&meshes.map(u32::to_le_bytes).concat()),
+                placed_hex,
+                position_offset: 4,
+                request_id: "build-scene".to_string(),
+                stride: 16,
+                surface_id: created.handle_id.clone(),
+            },
+        ))
+    };
+    let place = |acceleration_structure_id: &str, placed_hex: String| {
+        answered_by_the_host(EscalateRequest::PlaceTheMeshesOfAScene(
+            EscalateRequestPlaceTheMeshesOfAScene {
+                acceleration_structure_id: acceleration_structure_id.to_string(),
+                placed_hex,
+                request_id: "place-scene".to_string(),
+            },
+        ))
+    };
+    let square_and_triangle = [0, 6, 6, 3];
+    let from_to = |from: usize, to: usize| {
+        (0..64)
+            .map(|column| (from..to).contains(&column))
+            .collect::<Vec<bool>>()
+    };
+
+    let both = placed_across(0.0, 0, 0xff) + &placed_across(0.0, 1, 0xff);
+    let EscalateResponse::Ok(built) = build(square_and_triangle, both) else {
+        panic!("the scene was not built");
+    };
+    assert_eq!(columns_hit(&scene, &built.handle_id), from_to(0, 32));
+    for (placed, hit) in [
+        (placed_across(0.5, 0, 0xff), from_to(16, 48)),
+        (placed_across(0.0, 0, 0), from_to(0, 0)),
+        (placed_across(1.0, 0, 0xff), from_to(32, 64)),
+    ] {
+        let answer = place(&built.handle_id, placed);
+        assert!(matches!(answer, EscalateResponse::Ok(_)), "got: {answer:?}");
+        assert_eq!(columns_hit(&scene, &built.handle_id), hit);
+    }
+
+    for (refused, because) in [
+        (
+            build([0, 6, 6, 6], placed_across(0.0, 0, 0xff)),
+            "mesh 1 takes corners 6..12",
+        ),
+        (
+            build([0, 5, 6, 3], placed_across(0.0, 0, 0xff)),
+            "three to a triangle",
+        ),
+        (
+            build(square_and_triangle, placed_across(0.0, 2, 0xff)),
+            "names mesh 2",
+        ),
+        (
+            place(&built.handle_id, placed_across(0.0, 0, 0xff).repeat(3)),
+            "holds from 1 to 2",
+        ),
+        (
+            place(&scene.top_level_id, placed_across(0.0, 0, 0xff)),
+            "was not built as a scene",
+        ),
+    ] {
+        let refusal = refusal_message(refused);
+        assert!(refusal.contains(because), "got: {refusal}");
+    }
+    // Nothing of a refused placing reaches the scene.
+    assert_eq!(columns_hit(&scene, &built.handle_id), from_to(32, 64));
 }

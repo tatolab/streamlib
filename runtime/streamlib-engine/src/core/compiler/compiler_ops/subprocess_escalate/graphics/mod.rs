@@ -15,7 +15,9 @@ mod tests;
 mod uniform_buffer_patched_at;
 mod viewport_and_scissor_checked;
 
-pub(super) use geometry_buffers::{handle_create_geometry_buffer, handle_refill_geometry_buffer};
+pub(super) use geometry_buffers::{
+    geometry_buffer_the_helper_holds, handle_create_geometry_buffer, handle_refill_geometry_buffer,
+};
 pub(super) use graphics_kernel_ops::handle_register_graphics_kernel;
 pub(super) use helper_buffers_rewritten_once_unread::{
     handle_order_a_storage_buffer_rewrite, handle_wait_for_the_gpu_reads_of_a_pixel_buffer,

@@ -14,6 +14,7 @@ from ray_tracing_kernel_probes import (
     AccelerationStructureHandleRefusalProbe,
     RayTracingBindingRefusalProbe,
     RaysTracedFromADispatchProbe,
+    SceneOfMeshesMovedProbe,
     RayTracingBufferBindingRefusalProbe,
     RayTracingStageMismatchProbe,
     RayTracingTierAbsentRefusalProbe,
@@ -49,6 +50,11 @@ def acceleration_structure_handle_refusal_probe_alone(comp_builder: CompBuilder)
 @graph_generator
 def rays_traced_from_a_dispatch_probe_alone(comp_builder: CompBuilder) -> None:
     comp_builder.add(RaysTracedFromADispatchProbe)
+
+
+@graph_generator
+def scene_of_meshes_moved_probe_alone(comp_builder: CompBuilder) -> None:
+    comp_builder.add(SceneOfMeshesMovedProbe)
 
 
 @graph_generator

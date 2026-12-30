@@ -907,7 +907,8 @@ fn vertex_input_to_wire<'py>(
     Ok((wire_bindings, wire_attributes))
 }
 
-const GEOMETRY_BUFFER_USAGE_WIRE_NAMES: &[&str] = &["index", "vertex"];
+const GEOMETRY_BUFFER_USAGE_WIRE_NAMES: &[&str] =
+    &["acceleration_structure_input", "index", "vertex"];
 
 /// The wire spelling of each usage `create_geometry_buffer` was given, each once.
 pub(super) fn geometry_buffer_usage_to_wire(usage: &[String]) -> PyResult<Vec<&'static str>> {
@@ -924,7 +925,8 @@ pub(super) fn geometry_buffer_usage_to_wire(usage: &[String]) -> PyResult<Vec<&'
     }
     if wire.is_empty() {
         return Err(PyValueError::new_err(
-            "usage is empty; a geometry buffer is bound as \"vertex\", \"index\" or both",
+            "usage is empty; a geometry buffer is some of \"vertex\", \"index\" and \
+             \"acceleration_structure_input\"",
         ));
     }
     Ok(wire)

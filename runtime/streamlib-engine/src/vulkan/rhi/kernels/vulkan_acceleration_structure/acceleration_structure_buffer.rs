@@ -23,9 +23,64 @@ pub(super) struct AsBuffer {
     pub(super) buffer: vk::Buffer,
     allocation: Option<vma::Allocation>,
     pub(super) device_address: u64,
+    pub(super) size: vk::DeviceSize,
 }
 
 impl AsBuffer {
+    /// The memory a structure of `size` bytes lies in.
+    pub(super) fn new_structure_storage(
+        vulkan_device: &Arc<HostVulkanDevice>,
+        size: vk::DeviceSize,
+        label: &str,
+    ) -> Result<Self> {
+        Self::new(
+            vulkan_device,
+            size,
+            vk::BufferUsageFlags::ACCELERATION_STRUCTURE_STORAGE_KHR
+                | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS,
+            label,
+        )
+    }
+
+    /// The scratch memory builds work in.
+    pub(super) fn new_scratch(
+        vulkan_device: &Arc<HostVulkanDevice>,
+        size: vk::DeviceSize,
+        label: &str,
+    ) -> Result<Self> {
+        Self::new(
+            vulkan_device,
+            size,
+            vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS,
+            label,
+        )
+    }
+
+    /// Memory the host writes `bytes` to, which a build then reads.
+    pub(super) fn new_build_input_holding(
+        vulkan_device: &Arc<HostVulkanDevice>,
+        bytes: &[u8],
+        label: &str,
+    ) -> Result<Self> {
+        let made = Self::new_host_visible(
+            vulkan_device,
+            bytes.len() as vk::DeviceSize,
+            vk::BufferUsageFlags::ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_KHR
+                | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS,
+            label,
+        )?;
+        let mapped = made.mapped_ptr();
+        if mapped.is_null() {
+            return Err(Error::GpuError(format!(
+                "AS buffer (host-visible) '{label}': its mapping is null"
+            )));
+        }
+        // SAFETY: the mapping holds the `bytes.len()` bytes the buffer was made
+        // with, and `bytes` is a separate allocation.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), mapped, bytes.len()) };
+        Ok(made)
+    }
+
     pub(super) fn new(
         vulkan_device: &Arc<HostVulkanDevice>,
         size: vk::DeviceSize,
@@ -68,6 +123,7 @@ impl AsBuffer {
             buffer,
             allocation: Some(allocation),
             device_address,
+            size,
         })
     }
 
@@ -123,6 +179,7 @@ impl AsBuffer {
             buffer,
             allocation: Some(allocation),
             device_address,
+            size,
         })
     }
 

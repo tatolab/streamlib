@@ -279,7 +279,7 @@ fn register_a_structure_held_for_the_helper(
 
 /// Answer a structure build with the new structure's id, or with the build's
 /// failure.
-fn answer_a_structure_build(
+pub(super) fn answer_a_structure_build(
     rid: String,
     op: &str,
     registered: crate::core::error::Result<String>,

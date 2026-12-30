@@ -83,7 +83,9 @@ fn create_geometry_buffer(
     }
     if req.usage.is_empty() {
         return Err(Error::Configuration(
-            "usage is empty; a geometry buffer is bound as `vertex`, `index` or both".to_string(),
+            "usage is empty; a geometry buffer is some of `vertex`, `index` and \
+             `acceleration_structure_input`"
+                .to_string(),
         ));
     }
     let usages = buffer_usages_of_the_wire(&req.usage);
@@ -288,18 +290,15 @@ fn parse_byte_count(what: &str, count: &str) -> Result<u64> {
 }
 
 /// The geometry buffer `surface_id` names among those this helper holds.
-fn geometry_buffer_the_helper_holds(
+pub(in super::super) fn geometry_buffer_the_helper_holds(
     registry: &EscalateHandleRegistry,
     what: &str,
     surface_id: &str,
 ) -> Result<Buffer> {
     registry.read_the_one_off_held_under(surface_id, |held| match held {
         // A tensor storage buffer is held as a buffer too; only one made to
-        // be bound as vertices or indices is a geometry buffer.
-        Some(RegisteredHandle::Buffer { buffer })
-            if buffer.usages().contains(BufferUsages::VERTEX)
-                || buffer.usages().contains(BufferUsages::INDEX) =>
-        {
+        // be read as geometry is a geometry buffer.
+        Some(RegisteredHandle::Buffer { buffer }) if buffer.is_bound_as_geometry() => {
             Ok(buffer.clone())
         }
         _ => Err(Error::Configuration(format!(
@@ -315,6 +314,9 @@ fn buffer_usages_of_the_wire(usage: &[EscalateGeometryBufferUsage]) -> BufferUsa
         .fold(BufferUsages::NONE, |usages, wire| match wire {
             EscalateGeometryBufferUsage::Vertex => usages | BufferUsages::VERTEX,
             EscalateGeometryBufferUsage::Index => usages | BufferUsages::INDEX,
+            EscalateGeometryBufferUsage::AccelerationStructureInput => {
+                usages | BufferUsages::ACCELERATION_STRUCTURE_INPUT
+            }
         })
 }
 
