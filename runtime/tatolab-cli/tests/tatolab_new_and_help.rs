@@ -90,6 +90,7 @@ fn help_lists_exactly_the_served_verbs() {
             "cancel",
             "projects",
             "clock",
+            "record",
             "graph",
             "call",
             "check",

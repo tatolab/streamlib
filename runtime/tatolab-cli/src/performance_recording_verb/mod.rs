@@ -6,14 +6,15 @@
 
 use std::time::Duration;
 
-use serde_json::json;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     StartRecordingToolResult, StopRecordingToolResult,
 };
 
 use crate::TatolabCommandFailure;
 use crate::local_api_mcp_tool_client::ONE_SHOT_VERB_TOOL_CALL_TIMEOUT;
-use crate::project_actions_on_the_runtime::call_one_tool_reading_its_result;
+use crate::project_actions_on_the_runtime::{
+    call_one_tool_reading_its_result, project_tool_arguments,
+};
 use crate::project_argument_resolution_through_the_listing::project_id_the_project_argument_names_on_the_running_runtime;
 use crate::verb_standard_output::write_verb_standard_output;
 
@@ -24,29 +25,25 @@ pub(crate) fn record_an_open_project(
     seconds: u32,
 ) -> Result<u8, TatolabCommandFailure> {
     let project = project_id_the_project_argument_names_on_the_running_runtime(project_argument)?;
+    let mut start_arguments = project_tool_arguments(&project);
+    start_arguments.insert("seconds".to_owned(), seconds.into());
     let started: StartRecordingToolResult = call_one_tool_reading_its_result(
         "start_recording",
-        json_object(json!({ "project_id": project, "seconds": seconds })),
+        start_arguments,
         ONE_SHOT_VERB_TOOL_CALL_TIMEOUT,
     )?;
     write_verb_standard_output(&format!(
-        "Recording {} for {seconds} seconds.\n",
-        started.project_id
+        "Recording {} for {seconds} seconds into {}\n",
+        started.project_id,
+        started.path.display()
     ))?;
     std::thread::sleep(Duration::from_secs(seconds.into()));
     let saved: StopRecordingToolResult = call_one_tool_reading_its_result(
         "stop_recording",
-        json_object(json!({ "recording_id": started.recording_id })),
+        serde_json::Map::from_iter([("recording_id".to_owned(), started.recording_id.into())]),
         ONE_SHOT_VERB_TOOL_CALL_TIMEOUT,
     )?;
     write_verb_standard_output(&rendered_saved_recording_lines(&saved))
-}
-
-fn json_object(value: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
-    match value {
-        serde_json::Value::Object(object) => object,
-        _ => serde_json::Map::new(),
-    }
 }
 
 fn rendered_saved_recording_lines(saved: &StopRecordingToolResult) -> String {

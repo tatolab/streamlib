@@ -403,11 +403,17 @@ impl RuntimeContext {
     /// This context with its node, named already, given its row in the project's recordings.
     pub(crate) fn with_a_row_for_its_node_in_recordings(&self) -> Self {
         Self {
-            row_of_the_node_in_recordings: self.node_display_name.as_deref().map(|node_name| {
-                self.loaded_project
-                    .performance_recorder
-                    .row_of_the_node(self.node_uuid, node_name)
-            }),
+            row_of_the_node_in_recordings: self
+                .node_run_id
+                .as_ref()
+                .zip(self.node_display_name.as_deref())
+                .map(|(node_run_id, node_name)| {
+                    self.loaded_project.performance_recorder.row_of_the_node(
+                        node_run_id,
+                        self.node_uuid,
+                        node_name,
+                    )
+                }),
             ..self.clone()
         }
     }

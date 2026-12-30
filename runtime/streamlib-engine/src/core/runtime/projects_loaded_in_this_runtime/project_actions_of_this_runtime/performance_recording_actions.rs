@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -11,8 +12,9 @@ use super::*;
 
 impl Runner {
     /// Record the loaded project `project_id` from now on into a new file in the directory
-    /// [`Runner::set_performance_recordings_directory`] was handed, for `seconds` or the longest a recording may be. Refused for a
-    /// project that is not loaded or is recorded already, and for `seconds` out of range.
+    /// [`Runner::set_performance_recordings_directory`] was handed, for `seconds` or the longest a
+    /// recording may be. Refused for a project that is not loaded or is recorded already, and for
+    /// `seconds` out of range.
     pub fn start_recording(
         &self,
         project_id: &str,
@@ -29,6 +31,14 @@ impl Runner {
                         "this runtime was handed no directory to save recordings in".to_owned(),
                     )
                 })?;
+        let name_of_each_node: HashMap<_, _> = loaded.compiler.scope(|graph, _tx| {
+            graph
+                .traversal()
+                .v(())
+                .iter()
+                .map(|node| (node.id.clone(), node.display_name.clone()))
+                .collect()
+        });
         loaded.log_route().run_entered(|| {
             engine
                 .performance_recordings
@@ -37,6 +47,7 @@ impl Runner {
                     &loaded.display_name(),
                     recordings_directory,
                     seconds.map(|seconds| Duration::from_secs(seconds.into())),
+                    |node_run_id| name_of_each_node.get(node_run_id).cloned(),
                 )
         })
     }

@@ -187,16 +187,16 @@ fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
     let recorder = recordings.recorder_of_the_project("show");
     let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
     let camera = Uuid::new_v4();
-    let camera_row = recorder.row_of_the_node(Some(camera), "camera");
-    let blur_row = recorder.row_of_the_node(Some(Uuid::new_v4()), "look/soft/blur");
+    let camera_row = recorder.row_of_the_node(&"camera-1".into(), Some(camera), "camera");
+    let blur_row =
+        recorder.row_of_the_node(&"blur-1".into(), Some(Uuid::new_v4()), "look/soft/blur");
     recorder.record_a_run_of_the_node(camera_row, &project_clock, || ());
 
     let started = recordings
-        .start_a_recording_of_the_project("show", "The Show", state_directory.path(), None)
+        .start_a_recording_of_the_project("show", "The Show", state_directory.path(), None, |_| {
+            None
+        })
         .unwrap();
-    while !recorder.is_recorded() {
-        std::thread::yield_now();
-    }
     for index in [-1, 0, 1] {
         run_on_a_tick(beat_tick(index), || {
             recorder.record_a_run_of_the_node(camera_row, &project_clock, || {
@@ -259,10 +259,10 @@ fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
 fn a_run_past_a_full_queue_is_counted_lost_and_waits_for_nothing() {
     let row = PerformanceRecordingsOfThisRuntime::default()
         .recorder_of_the_project("show")
-        .row_of_the_node(None, "camera");
-    let finished_node_runs = FinishedNodeRunsAwaitingTheirFile::holding_at_most(2);
+        .row_of_the_node(&"camera-1".into(), None, "camera");
+    let finished_node_runs = FinishedNodeRunsAwaitingTheirFile::holding_at_most(2, 0);
     for _ in 0..5 {
-        finished_node_runs.hold_or_count_as_lost(a_run_of_row(row));
+        finished_node_runs.hold_a_run_of_the_recording(a_run_of_row(row));
     }
     assert_eq!(finished_node_runs.lost(), 3);
     assert_eq!(
@@ -283,11 +283,9 @@ fn a_recording_nobody_stops_ends_at_its_limit_and_is_saved() {
             "The Show",
             state_directory.path(),
             Some(Duration::from_millis(250)),
+            |_| None,
         )
         .unwrap();
-    while !recorder.is_recorded() {
-        std::thread::yield_now();
-    }
     while recorder.is_recorded() {
         std::thread::yield_now();
     }
@@ -315,6 +313,7 @@ fn a_project_is_recorded_once_at_a_time_for_at_most_the_longest() {
             "The Show",
             state_directory.path(),
             at_most,
+            |_| None,
         )
     };
     for out_of_range in [Duration::ZERO, Duration::from_secs(301)] {
@@ -353,7 +352,87 @@ fn a_node_made_anew_keeps_its_row() {
         &recordings.recorder_of_the_project("show")
     ));
     let node = Some(Uuid::new_v4());
-    let row = recorder.row_of_the_node(node, "camera");
-    assert_eq!(recorder.row_of_the_node(node, "camera"), row);
-    assert_ne!(recorder.row_of_the_node(node, "look/camera"), row);
+    let row = recorder.row_of_the_node(&"camera-1".into(), node, "camera");
+    assert_eq!(
+        recorder.row_of_the_node(&"camera-2".into(), node, "camera"),
+        row
+    );
+    assert_ne!(
+        recorder.row_of_the_node(&"camera-3".into(), node, "look/camera"),
+        row
+    );
+}
+
+#[test]
+fn a_node_renamed_since_it_was_made_is_recorded_under_its_name_now() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    let recorder = recordings.recorder_of_the_project("show");
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let renamed = recorder.row_of_the_node(&"camera-1".into(), Some(Uuid::new_v4()), "camera");
+    let gone = recorder.row_of_the_node(&"blur-1".into(), Some(Uuid::new_v4()), "blur");
+    let started = recordings
+        .start_a_recording_of_the_project(
+            "show",
+            "The Show",
+            state_directory.path(),
+            None,
+            |node_run_id| (node_run_id == "camera-1").then(|| "cam-left".to_owned()),
+        )
+        .unwrap();
+    for row in [renamed, gone] {
+        recorder.record_a_run_of_the_node(row, &project_clock, || ());
+    }
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+    let tracks: Vec<_> = slices_of_the_file_at(&saved.path)
+        .into_iter()
+        .map(|slice| slice.track_name)
+        .collect();
+    assert_eq!(tracks, ["cam-left", "blur", "The Show"]);
+}
+
+#[test]
+fn a_run_begun_in_one_recording_is_not_in_the_next() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    let recorder = recordings.recorder_of_the_project("show");
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let row = recorder.row_of_the_node(&"camera-1".into(), None, "camera");
+    let start = || {
+        recordings
+            .start_a_recording_of_the_project(
+                "show",
+                "The Show",
+                state_directory.path(),
+                None,
+                |_| None,
+            )
+            .unwrap()
+    };
+    let first = start();
+    let second = recorder.record_a_run_of_the_node(row, &project_clock, || {
+        recordings.stop_the_recording(&first.recording_id).unwrap();
+        start()
+    });
+    let saved = recordings.stop_the_recording(&second.recording_id).unwrap();
+    assert_eq!((saved.events_recorded, saved.events_lost), (0, 0));
+}
+
+#[test]
+fn a_recordings_file_states_why_it_ended_in_the_words_of_the_wire() {
+    for ended_because in [
+        WhyARecordingEndedOnTheWire::Stopped,
+        WhyARecordingEndedOnTheWire::ReachedItsLimit,
+        WhyARecordingEndedOnTheWire::RuntimeShutDown,
+        WhyARecordingEndedOnTheWire::Other,
+    ] {
+        assert_eq!(
+            serde_json::to_value(ended_because).unwrap(),
+            ended_because.as_str()
+        );
+    }
 }

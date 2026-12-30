@@ -5,6 +5,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+/// The longest one recording records for, in seconds.
+pub const LONGEST_RECORDING_SECONDS: u32 = 300;
+
 /// The `start_recording` operation's result: a recording that began.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -55,4 +58,16 @@ pub enum WhyARecordingEndedOnTheWire {
     // `#[serde(other)]` holds only on the last variant, so a new reason goes above this one.
     #[serde(other)]
     Other,
+}
+
+impl WhyARecordingEndedOnTheWire {
+    /// The reason in the words the wire and the recording's file state it in.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stopped => "stopped",
+            Self::ReachedItsLimit => "reached_its_limit",
+            Self::RuntimeShutDown => "runtime_shut_down",
+            Self::Other => "other",
+        }
+    }
 }

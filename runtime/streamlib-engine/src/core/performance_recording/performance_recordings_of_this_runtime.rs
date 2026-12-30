@@ -9,17 +9,20 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use streamlib_node_schema::cast_exposed_name_to_url_safe;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    StartRecordingToolResult, StopRecordingToolResult, WhyARecordingEndedOnTheWire,
+    LONGEST_RECORDING_SECONDS, StartRecordingToolResult, StopRecordingToolResult,
+    WhyARecordingEndedOnTheWire,
 };
 use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
 
 use super::perfetto_trace_encoding::ProjectNamedInItsRecording;
 use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
 use super::performance_recording_written_to_its_file::PerformanceRecordingWrittenToItsFile;
+use crate::core::graph::NodeRunId;
 use crate::core::{Error, Result};
 
 /// The longest one recording records for.
-const LONGEST_PERFORMANCE_RECORDING: Duration = Duration::from_secs(5 * 60);
+const LONGEST_PERFORMANCE_RECORDING: Duration =
+    Duration::from_secs(LONGEST_RECORDING_SECONDS as u64);
 
 /// The extension of a recording's file, which Perfetto opens.
 const RECORDING_FILE_EXTENSION: &str = "pftrace";
@@ -46,7 +49,8 @@ impl PerformanceRecordingsOfThisRuntime {
     }
 
     /// Record the project `project_id`, shown as `display_name`, into a new file in
-    /// `recordings_directory` for `at_most`, or [`LONGEST_PERFORMANCE_RECORDING`] when `None`.
+    /// `recordings_directory` for `at_most`, or [`LONGEST_PERFORMANCE_RECORDING`] when `None`,
+    /// each node named as `name_of_the_node` answers as it starts.
     /// Refused while the project is recorded already, and for no time or longer than the longest.
     pub(crate) fn start_a_recording_of_the_project(
         &self,
@@ -54,6 +58,7 @@ impl PerformanceRecordingsOfThisRuntime {
         display_name: &str,
         recordings_directory: &Path,
         at_most: Option<Duration>,
+        name_of_the_node: impl Fn(&NodeRunId) -> Option<String>,
     ) -> Result<StartRecordingToolResult> {
         let at_most = at_most.unwrap_or(LONGEST_PERFORMANCE_RECORDING);
         if at_most.is_zero() || at_most > LONGEST_PERFORMANCE_RECORDING {
@@ -86,13 +91,15 @@ impl PerformanceRecordingsOfThisRuntime {
             cast_exposed_name_to_url_safe(display_name).unwrap_or_else(|_| "project".into()),
             cuid2::create_id()
         );
+        let recorder = self.recorder_of_the_project(project_id);
+        recorder.name_each_node_anew(name_of_the_node);
         let recording = PerformanceRecordingWrittenToItsFile::start(
             recording_id.clone(),
             ProjectNamedInItsRecording {
                 project_id: project_id.to_owned(),
                 display_name: display_name.to_owned(),
             },
-            self.recorder_of_the_project(project_id),
+            recorder,
             recordings_directory.join(format!("{recording_id}.{RECORDING_FILE_EXTENSION}")),
             at_most,
         )?;

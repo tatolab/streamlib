@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,12 +12,14 @@ use parking_lot::{Condvar, Mutex};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     StopRecordingToolResult, WhyARecordingEndedOnTheWire,
 };
+use streamlib_runtime_client_contract::owner_only_file_written_whole::create_an_owner_only_file;
 
 use super::finished_node_run::FinishedNodeRunsAwaitingTheirFile;
+use super::machine_clocks_a_recording_reads::time_since_boot_ns;
 use super::perfetto_trace_encoding::{
     ClocksAsARecordingBegan, EndOfARecording, PerfettoTraceEncoder, ProjectNamedInItsRecording,
 };
-use super::performance_recorder_of_one_project::{NodeOfARow, PerformanceRecorderOfOneProject};
+use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
 use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
 
@@ -51,7 +53,7 @@ impl PerformanceRecordingWrittenToItsFile {
         path: PathBuf,
         at_most: Duration,
     ) -> Result<Arc<Self>> {
-        let file = create_a_new_owner_only_file(&path).map_err(|failure| {
+        let file = create_an_owner_only_file(&path).map_err(|failure| {
             Error::Runtime(format!(
                 "the recording's file {} could not be made: {failure}",
                 path.display()
@@ -60,11 +62,27 @@ impl PerformanceRecordingWrittenToItsFile {
         let (ask_it_to_end, asked_to_end) = crossbeam_channel::bounded(1);
         let how_it_ended = Arc::new(HowARecordingEnded::default());
         let project_id = project.project_id.clone();
+        let monotonic_ns = MediaClock::now().as_nanos() as u64;
+        let clocks = ClocksAsARecordingBegan {
+            monotonic_ns,
+            // Perfetto times a file on this clock, so one always reads it.
+            since_boot_ns: time_since_boot_ns().unwrap_or(monotonic_ns),
+        };
+        let finished_node_runs = Arc::new(
+            FinishedNodeRunsAwaitingTheirFile::of_a_recording_begun_at(monotonic_ns),
+        );
+        recorder.hand_each_finished_run_to(Arc::clone(&finished_node_runs));
+        let answered_as_its_thread_ends = AnsweredAsTheRecordingsThreadEnds {
+            recorder: Arc::clone(&recorder),
+            how_it_ended: Arc::clone(&how_it_ended),
+            outcome: Err("the recording's thread ended before its file was whole".to_owned()),
+        };
         let its_thread = RecordingThread {
             file,
             recorder,
-            finished_node_runs: Arc::new(FinishedNodeRunsAwaitingTheirFile::new()),
+            finished_node_runs,
             asked_to_end,
+            began_at: Duration::from_nanos(monotonic_ns),
             at_most,
         };
         let saved_as = {
@@ -80,14 +98,15 @@ impl PerformanceRecordingWrittenToItsFile {
                 ended_because: end.ended_because,
             }
         };
-        let answered_when_it_ends = Arc::clone(&how_it_ended);
         std::thread::Builder::new()
             .name("performance-recording".to_owned())
             .spawn({
                 let path = path.clone();
                 move || {
+                    // The closure takes the whole of it, dropped as the thread ends.
+                    let mut answered_as_its_thread_ends = answered_as_its_thread_ends;
                     let outcome = its_thread
-                        .record_until_it_ends(project)
+                        .record_until_it_ends(project, clocks)
                         .map(saved_as)
                         .map_err(|failure| {
                             format!(
@@ -105,11 +124,12 @@ impl PerformanceRecordingWrittenToItsFile {
                         ),
                         Err(words) => tracing::error!("{words}"),
                     }
-                    *answered_when_it_ends.outcome.lock() = Some(outcome);
-                    answered_when_it_ends.it_ended.notify_all();
+                    answered_as_its_thread_ends.outcome = outcome;
                 }
             })
             .map_err(|failure| {
+                // The recording that never began is refused below either way.
+                let _ = std::fs::remove_file(&path);
                 Error::Runtime(format!("a recording's thread did not start: {failure}"))
             })?;
         Ok(Arc::new(Self {
@@ -144,11 +164,30 @@ impl PerformanceRecordingWrittenToItsFile {
     }
 }
 
+/// Ends the recording of a project however the recording's thread ends, a panic included, and
+/// answers `outcome` to whoever waits for it.
+struct AnsweredAsTheRecordingsThreadEnds {
+    recorder: Arc<PerformanceRecorderOfOneProject>,
+    how_it_ended: Arc<HowARecordingEnded>,
+    outcome: std::result::Result<StopRecordingToolResult, String>,
+}
+
+impl Drop for AnsweredAsTheRecordingsThreadEnds {
+    fn drop(&mut self) {
+        // Before the answer: another recording may start as soon as this one has ended.
+        self.recorder.hand_no_more_finished_runs();
+        *self.how_it_ended.outcome.lock() = Some(self.outcome.clone());
+        self.how_it_ended.it_ended.notify_all();
+    }
+}
+
 struct RecordingThread {
     file: std::fs::File,
     recorder: Arc<PerformanceRecorderOfOneProject>,
     finished_node_runs: Arc<FinishedNodeRunsAwaitingTheirFile>,
     asked_to_end: Receiver<WhyARecordingEndedOnTheWire>,
+    /// On the machine's monotonic clock.
+    began_at: Duration,
     at_most: Duration,
 }
 
@@ -156,107 +195,73 @@ impl RecordingThread {
     fn record_until_it_ends(
         mut self,
         project: ProjectNamedInItsRecording,
+        clocks: ClocksAsARecordingBegan,
     ) -> std::io::Result<EndOfARecording> {
-        let clocks = clocks_now();
-        let began_at = Duration::from_nanos(clocks.monotonic_ns);
         let mut encoded = Vec::new();
         let mut encoder = PerfettoTraceEncoder::opening_the_file(project, clocks, &mut encoded);
-        self.recorder
-            .hand_each_finished_run_to(Arc::clone(&self.finished_node_runs));
         let mut events_recorded = 0;
-        let mut ended_because = None;
-        let written = loop {
-            let left = self
-                .at_most
-                .saturating_sub(MediaClock::now().saturating_sub(began_at));
-            match self
-                .asked_to_end
-                .recv_timeout(left.min(TIME_BETWEEN_WRITES))
-            {
-                Ok(because) => ended_because = Some(because),
-                Err(RecvTimeoutError::Timeout) if left <= TIME_BETWEEN_WRITES => {
-                    ended_because = Some(WhyARecordingEndedOnTheWire::ReachedItsLimit);
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => {
-                    ended_because = Some(WhyARecordingEndedOnTheWire::RuntimeShutDown);
-                }
-            }
+        loop {
+            let ended_because = self.why_it_ended_by_the_next_write();
             if ended_because.is_some() {
                 self.recorder.hand_no_more_finished_runs();
             }
-            // A queue filled as fast as it is emptied would hold this turn open for good.
-            let mut taken_this_turn = 0;
-            while taken_this_turn < FinishedNodeRunsAwaitingTheirFile::MOST_HELD
-                && let Some(finished_node_run) = self.finished_node_runs.take_the_oldest()
-            {
-                taken_this_turn += 1;
+            let recorded_for = MediaClock::now().saturating_sub(self.began_at);
+            events_recorded += self.encode_the_runs_waiting(&mut encoder, &mut encoded);
+            let end = ended_because.map(|ended_because| EndOfARecording {
+                recorded_for_ns: recorded_for.as_nanos() as u64,
+                events_recorded,
+                events_lost: self.finished_node_runs.lost(),
+                ended_because,
+            });
+            if let Some(end) = end {
+                encoder.append_the_end(end, &mut encoded);
+            }
+            self.file.write_all(&encoded)?;
+            encoded.clear();
+            if let Some(end) = end {
+                self.file.sync_all()?;
+                return Ok(end);
+            }
+        }
+    }
+
+    /// Wait until the next write is due, or less when the recording ends before it, and answer
+    /// why it ended when it did.
+    fn why_it_ended_by_the_next_write(&self) -> Option<WhyARecordingEndedOnTheWire> {
+        let left = self
+            .at_most
+            .saturating_sub(MediaClock::now().saturating_sub(self.began_at));
+        match self
+            .asked_to_end
+            .recv_timeout(left.min(TIME_BETWEEN_WRITES))
+        {
+            Ok(because) => Some(because),
+            Err(RecvTimeoutError::Timeout) if left <= TIME_BETWEEN_WRITES => {
+                Some(WhyARecordingEndedOnTheWire::ReachedItsLimit)
+            }
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => {
+                Some(WhyARecordingEndedOnTheWire::RuntimeShutDown)
+            }
+        }
+    }
+
+    /// Append the runs waiting to `encoded`, no more than the queue holds, since one filled as
+    /// fast as it is emptied would never end this, and answer how many.
+    fn encode_the_runs_waiting(
+        &self,
+        encoder: &mut PerfettoTraceEncoder,
+        encoded: &mut Vec<u8>,
+    ) -> u64 {
+        std::iter::from_fn(|| self.finished_node_runs.take_the_oldest())
+            .take(FinishedNodeRunsAwaitingTheirFile::MOST_HELD)
+            .map(|finished_node_run| {
                 encoder.append_a_node_run(
                     &finished_node_run,
-                    || {
-                        self.recorder
-                            .node_of_the_row(finished_node_run.row)
-                            .unwrap_or_else(|| NodeOfARow {
-                                node_uuid: None,
-                                node_name: "unknown".to_owned(),
-                            })
-                    },
-                    &mut encoded,
+                    || self.recorder.node_of_the_row(finished_node_run.row),
+                    encoded,
                 );
-            }
-            events_recorded += taken_this_turn as u64;
-            if let Err(failure) = self.file.write_all(&encoded) {
-                break Err(failure);
-            }
-            encoded.clear();
-            if let Some(ended_because) = ended_because {
-                break Ok(ended_because);
-            }
-        };
-        self.recorder.hand_no_more_finished_runs();
-        let end = EndOfARecording {
-            recorded_for_ns: MediaClock::now().saturating_sub(began_at).as_nanos() as u64,
-            events_recorded,
-            events_lost: self.finished_node_runs.lost(),
-            ended_because: written?,
-        };
-        encoder.append_the_end(end, &mut encoded);
-        self.file.write_all(&encoded)?;
-        self.file.sync_all()?;
-        Ok(end)
+            })
+            .count() as u64
     }
-}
-
-fn create_a_new_owner_only_file(path: &Path) -> std::io::Result<std::fs::File> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)
-}
-
-fn clocks_now() -> ClocksAsARecordingBegan {
-    let monotonic_ns = MediaClock::now().as_nanos() as u64;
-    ClocksAsARecordingBegan {
-        monotonic_ns,
-        since_boot_ns: time_since_boot_ns().unwrap_or(monotonic_ns),
-    }
-}
-
-/// The time since the machine booted, its sleep included, where the platform has a clock of it.
-fn time_since_boot_ns() -> Option<u64> {
-    #[cfg(target_os = "linux")]
-    {
-        let mut timespec = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        // SAFETY: `timespec` is a valid stack slot for the call to write.
-        let answered = unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut timespec) };
-        (answered == 0).then(|| {
-            Duration::new(timespec.tv_sec as u64, timespec.tv_nsec as u32).as_nanos() as u64
-        })
-    }
-    #[cfg(not(target_os = "linux"))]
-    None
 }

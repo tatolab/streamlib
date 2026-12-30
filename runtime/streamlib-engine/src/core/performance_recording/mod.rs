@@ -10,11 +10,11 @@
 //! relaxed load a run.
 
 mod finished_node_run;
+mod machine_clocks_a_recording_reads;
 mod perfetto_trace_encoding;
 mod performance_recorder_of_one_project;
 mod performance_recording_written_to_its_file;
 mod performance_recordings_of_this_runtime;
-mod thread_processor_time;
 
 pub(crate) use performance_recorder_of_one_project::{
     PerformanceRecorderOfOneProject, RowOfANodeInRecordings,

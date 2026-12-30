@@ -3,14 +3,18 @@
 
 //! The part of Perfetto's trace format a recording is written in, encoded as protobuf by hand.
 //!
-//! The field numbers are those of `protos/perfetto/trace` in Perfetto's repository. Each packet
-//! stands alone in the file, so a file cut short still opens with every packet before the cut.
+//! Each packet stands alone in the file, so a file cut short still opens with every packet before the cut.
 
+mod perfetto_field_numbers;
 mod protobuf_message;
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
+use perfetto_field_numbers::{
+    clock_field, clock_snapshot_field, debug_annotation_field, interned_data_field,
+    interned_name_field, trace_field, trace_packet_defaults_field, trace_packet_field,
+    track_descriptor_field, track_event_field,
+};
 use protobuf_message::ProtobufMessage;
 use streamlib_runtime_client_contract::local_api_wire_contract::WhyARecordingEndedOnTheWire;
 
@@ -97,10 +101,8 @@ pub(super) struct EndOfARecording {
 pub(super) struct PerfettoTraceEncoder {
     began_at_monotonic_ns: u64,
     project: ProjectNamedInItsRecording,
-    event_name_numbers: HashMap<String, u64>,
-    fact_name_numbers: HashMap<FactName, u64>,
-    fact_text_numbers: HashMap<String, u64>,
-    node_of_each_track_written: HashMap<RowOfANodeInRecordings, Arc<NodeAsItsTrackNamesIt>>,
+    names: NamesOfARecording,
+    node_of_each_track_written: HashMap<RowOfANodeInRecordings, NodeAsItsTrackNamesIt>,
 }
 
 struct NodeAsItsTrackNamesIt {
@@ -116,30 +118,33 @@ impl PerfettoTraceEncoder {
         clocks: ClocksAsARecordingBegan,
         file_bytes: &mut Vec<u8>,
     ) -> Self {
-        let clock_reading = |clock: u64, timestamp: u64| {
-            ProtobufMessage::new()
-                .with_unsigned(1, clock)
-                .with_unsigned(2, timestamp)
-        };
-        let clock_snapshot = ProtobufMessage::new()
-            .with_message(1, &clock_reading(CLOCK_SINCE_THE_RECORDING_BEGAN, 0))
-            .with_message(
-                1,
-                &clock_reading(PERFETTO_CLOCK_MONOTONIC, clocks.monotonic_ns),
-            )
-            .with_message(
-                1,
-                &clock_reading(PERFETTO_CLOCK_BOOTTIME, clocks.since_boot_ns),
+        let mut clock_snapshot = ProtobufMessage::new();
+        for (clock, timestamp) in [
+            (CLOCK_SINCE_THE_RECORDING_BEGAN, 0),
+            (PERFETTO_CLOCK_MONOTONIC, clocks.monotonic_ns),
+            (PERFETTO_CLOCK_BOOTTIME, clocks.since_boot_ns),
+        ] {
+            clock_snapshot = clock_snapshot.with_message(
+                clock_snapshot_field::CLOCKS,
+                &ProtobufMessage::new()
+                    .with_unsigned(clock_field::CLOCK_ID, clock)
+                    .with_unsigned(clock_field::TIMESTAMP, timestamp),
             );
-        let packet_defaults =
-            ProtobufMessage::new().with_unsigned(58, CLOCK_SINCE_THE_RECORDING_BEGAN);
+        }
+        let packet_defaults = ProtobufMessage::new().with_unsigned(
+            trace_packet_defaults_field::TIMESTAMP_CLOCK_ID,
+            CLOCK_SINCE_THE_RECORDING_BEGAN,
+        );
         append_a_packet(
             file_bytes,
             &ProtobufMessage::new()
-                .with_message(6, &clock_snapshot)
-                .with_unsigned(10, PACKET_SEQUENCE)
-                .with_unsigned(13, SEQUENCE_STATE_CLEARED)
-                .with_message(59, &packet_defaults),
+                .with_message(trace_packet_field::CLOCK_SNAPSHOT, &clock_snapshot)
+                .with_unsigned(
+                    trace_packet_field::TRUSTED_PACKET_SEQUENCE_ID,
+                    PACKET_SEQUENCE,
+                )
+                .with_unsigned(trace_packet_field::SEQUENCE_FLAGS, SEQUENCE_STATE_CLEARED)
+                .with_message(trace_packet_field::TRACE_PACKET_DEFAULTS, &packet_defaults),
         );
         append_a_track(
             file_bytes,
@@ -150,9 +155,7 @@ impl PerfettoTraceEncoder {
         Self {
             began_at_monotonic_ns: clocks.monotonic_ns,
             project,
-            event_name_numbers: HashMap::new(),
-            fact_name_numbers: HashMap::new(),
-            fact_text_numbers: HashMap::new(),
+            names: NamesOfARecording::default(),
             node_of_each_track_written: HashMap::new(),
         }
     }
@@ -162,7 +165,7 @@ impl PerfettoTraceEncoder {
     pub(super) fn append_a_node_run(
         &mut self,
         finished_node_run: &FinishedNodeRun,
-        node_of_the_row: impl FnOnce() -> NodeOfARow,
+        node_of_the_row: impl FnOnce() -> Option<NodeOfARow>,
         file_bytes: &mut Vec<u8>,
     ) {
         let FinishedNodeRun {
@@ -173,156 +176,90 @@ impl PerfettoTraceEncoder {
             tick,
         } = *finished_node_run;
         let track = FIRST_TRACK_OF_A_NODE + u64::from(row.0);
-        let node = Arc::clone(
-            self.node_of_each_track_written
-                .entry(row)
-                .or_insert_with(|| {
-                    let NodeOfARow {
-                        node_uuid,
-                        node_name,
-                    } = node_of_the_row();
-                    append_a_track(file_bytes, track, &node_name, Some(TRACK_OF_THE_PROJECT));
-                    Arc::new(NodeAsItsTrackNamesIt {
-                        node_name,
-                        node_uuid: node_uuid.map(|node_uuid| node_uuid.to_string()),
-                    })
-                }),
-        );
-        let mut names_first_used = NamesFirstUsedByAPacket::default();
+        let node = self
+            .node_of_each_track_written
+            .entry(row)
+            .or_insert_with(|| {
+                let node = node_of_the_row();
+                let node = NodeAsItsTrackNamesIt {
+                    node_uuid: node
+                        .as_ref()
+                        .and_then(|node| Some(node.node_uuid?.to_string())),
+                    node_name: node.map_or_else(|| "unknown".to_owned(), |node| node.node_name),
+                };
+                append_a_track(
+                    file_bytes,
+                    track,
+                    &node.node_name,
+                    Some(TRACK_OF_THE_PROJECT),
+                );
+                node
+            });
         let mut facts = Vec::with_capacity(5);
         if let Some(tick) = tick {
-            facts.push(self.fact(&mut names_first_used, FactName::Tick, |fact| {
-                fact.with_signed(4, tick.index)
-            }));
             let tick_counts = match tick.counts {
                 WhatARecordedTickCounts::AnIntervalOfItsOwn => "interval",
                 WhatARecordedTickCounts::TheProjectsBeat => "beat",
                 WhatARecordedTickCounts::TheProjectsSteps => "step",
             };
-            facts.push(self.text_fact(&mut names_first_used, FactName::TickCounts, tick_counts));
-            facts.push(
-                self.fact(&mut names_first_used, FactName::BeatEpoch, |fact| {
-                    fact.with_unsigned(3, tick.beat_epoch)
-                }),
-            );
+            facts.extend([
+                (FactName::Tick, FactValue::Signed(tick.index)),
+                (FactName::TickCounts, FactValue::Text(tick_counts)),
+                (FactName::BeatEpoch, FactValue::Unsigned(tick.beat_epoch)),
+            ]);
         }
         if let Some(thread_processor_time_ns) = thread_processor_time_ns {
-            facts.push(self.fact(
-                &mut names_first_used,
+            facts.push((
                 FactName::ThreadProcessorTimeNs,
-                |fact| fact.with_unsigned(3, thread_processor_time_ns),
+                FactValue::Unsigned(thread_processor_time_ns),
             ));
         }
         if let Some(node_uuid) = &node.node_uuid {
-            facts.push(self.text_fact(&mut names_first_used, FactName::Node, node_uuid));
+            facts.push((FactName::Node, FactValue::Text(node_uuid)));
         }
-        let slice = SliceOfARecording {
-            track,
-            name: &node.node_name,
-            begins_at_ns: began_at_ns.saturating_sub(self.began_at_monotonic_ns),
-            lasts_ns: elapsed_ns,
-            facts: &facts,
-        };
-        self.append_a_slice(file_bytes, slice, names_first_used);
+        self.names.append_a_slice(
+            file_bytes,
+            SliceOfARecording {
+                track,
+                name: &node.node_name,
+                begins_at_ns: began_at_ns.saturating_sub(self.began_at_monotonic_ns),
+                lasts_ns: elapsed_ns,
+                facts: &facts,
+            },
+        );
     }
 
     /// Append how the recording ended to `file_bytes`, as one slice as long as the recording on
     /// the project's own track.
     pub(super) fn append_the_end(&mut self, end: EndOfARecording, file_bytes: &mut Vec<u8>) {
-        let mut names_first_used = NamesFirstUsedByAPacket::default();
-        let ended_because = match end.ended_because {
-            WhyARecordingEndedOnTheWire::Stopped => "stopped",
-            WhyARecordingEndedOnTheWire::ReachedItsLimit => "reached_its_limit",
-            WhyARecordingEndedOnTheWire::RuntimeShutDown => "runtime_shut_down",
-            WhyARecordingEndedOnTheWire::Other => "other",
-        };
-        let project_id = self.project.project_id.clone();
-        let facts = [
-            self.text_fact(&mut names_first_used, FactName::ProjectId, &project_id),
-            self.text_fact(
-                &mut names_first_used,
-                FactName::RuntimeVersion,
-                env!("CARGO_PKG_VERSION"),
-            ),
-            self.fact(&mut names_first_used, FactName::EventsRecorded, |fact| {
-                fact.with_unsigned(3, end.events_recorded)
-            }),
-            self.fact(&mut names_first_used, FactName::EventsLost, |fact| {
-                fact.with_unsigned(3, end.events_lost)
-            }),
-            self.text_fact(&mut names_first_used, FactName::EndedBecause, ended_because),
-        ];
-        let slice = SliceOfARecording {
-            track: TRACK_OF_THE_PROJECT,
-            name: "Recording",
-            begins_at_ns: 0,
-            lasts_ns: end.recorded_for_ns,
-            facts: &facts,
-        };
-        self.append_a_slice(file_bytes, slice, names_first_used);
-    }
-
-    fn append_a_slice(
-        &mut self,
-        file_bytes: &mut Vec<u8>,
-        slice: SliceOfARecording<'_>,
-        mut names_first_used: NamesFirstUsedByAPacket,
-    ) {
-        let name_number = number_of_a_name(
-            &mut self.event_name_numbers,
-            slice.name,
-            &mut names_first_used.event_names,
-        );
-        let mut begins = ProtobufMessage::new()
-            .with_unsigned(9, SLICE_BEGIN)
-            .with_unsigned(10, name_number)
-            .with_unsigned(11, slice.track);
-        for fact in slice.facts {
-            begins = begins.with_message(4, fact);
-        }
-        append_a_packet(
+        self.names.append_a_slice(
             file_bytes,
-            &names_first_used.stated_in(event_packet(slice.begins_at_ns, &begins)),
+            SliceOfARecording {
+                track: TRACK_OF_THE_PROJECT,
+                name: "Recording",
+                begins_at_ns: 0,
+                lasts_ns: end.recorded_for_ns,
+                facts: &[
+                    (
+                        FactName::ProjectId,
+                        FactValue::Text(&self.project.project_id),
+                    ),
+                    (
+                        FactName::RuntimeVersion,
+                        FactValue::Text(env!("CARGO_PKG_VERSION")),
+                    ),
+                    (
+                        FactName::EventsRecorded,
+                        FactValue::Unsigned(end.events_recorded),
+                    ),
+                    (FactName::EventsLost, FactValue::Unsigned(end.events_lost)),
+                    (
+                        FactName::EndedBecause,
+                        FactValue::Text(end.ended_because.as_str()),
+                    ),
+                ],
+            },
         );
-        let ends = ProtobufMessage::new()
-            .with_unsigned(9, SLICE_END)
-            .with_unsigned(11, slice.track);
-        append_a_packet(
-            file_bytes,
-            &event_packet(slice.begins_at_ns.saturating_add(slice.lasts_ns), &ends),
-        );
-    }
-
-    fn fact(
-        &mut self,
-        names_first_used: &mut NamesFirstUsedByAPacket,
-        name: FactName,
-        with_its_value: impl FnOnce(ProtobufMessage) -> ProtobufMessage,
-    ) -> ProtobufMessage {
-        let next_number = self.fact_name_numbers.len() as u64 + 1;
-        let name_number = *self.fact_name_numbers.entry(name).or_insert_with(|| {
-            names_first_used
-                .fact_names
-                .push((next_number, name.words().to_owned()));
-            next_number
-        });
-        with_its_value(ProtobufMessage::new().with_unsigned(1, name_number))
-    }
-
-    fn text_fact(
-        &mut self,
-        names_first_used: &mut NamesFirstUsedByAPacket,
-        name: FactName,
-        text: &str,
-    ) -> ProtobufMessage {
-        let text_number = number_of_a_name(
-            &mut self.fact_text_numbers,
-            text,
-            &mut names_first_used.fact_texts,
-        );
-        self.fact(names_first_used, name, |fact| {
-            fact.with_unsigned(17, text_number)
-        })
     }
 }
 
@@ -332,84 +269,151 @@ struct SliceOfARecording<'a> {
     name: &'a str,
     begins_at_ns: u64,
     lasts_ns: u64,
-    facts: &'a [ProtobufMessage],
+    facts: &'a [(FactName, FactValue<'a>)],
 }
 
-/// The names a packet is the first to refer to, each with its number, which it states.
+#[derive(Debug, Clone, Copy)]
+enum FactValue<'a> {
+    Unsigned(u64),
+    Signed(i64),
+    Text(&'a str),
+}
+
+/// The names a recording's packets refer to by number.
 #[derive(Default)]
-struct NamesFirstUsedByAPacket {
-    event_names: Vec<(u64, String)>,
-    fact_names: Vec<(u64, String)>,
-    fact_texts: Vec<(u64, String)>,
+struct NamesOfARecording {
+    event_names: NumberedNames,
+    fact_names: NumberedNames,
+    fact_texts: NumberedNames,
 }
 
-impl NamesFirstUsedByAPacket {
-    /// `packet` with these names stated in its `interned_data`.
-    fn stated_in(&self, packet: ProtobufMessage) -> ProtobufMessage {
+impl NamesOfARecording {
+    fn append_a_slice(&mut self, file_bytes: &mut Vec<u8>, slice: SliceOfARecording<'_>) {
+        let mut begins = ProtobufMessage::new()
+            .with_unsigned(track_event_field::TYPE, SLICE_BEGIN)
+            .with_unsigned(
+                track_event_field::NAME_IID,
+                self.event_names.number_of(slice.name),
+            )
+            .with_unsigned(track_event_field::TRACK_UUID, slice.track);
+        for (name, value) in slice.facts {
+            begins = begins.with_message(
+                track_event_field::DEBUG_ANNOTATIONS,
+                &self.fact(*name, *value),
+            );
+        }
+        let begins = self.stated_in(event_packet(slice.begins_at_ns, &begins));
+        append_a_packet(file_bytes, &begins);
+        let ends = ProtobufMessage::new()
+            .with_unsigned(track_event_field::TYPE, SLICE_END)
+            .with_unsigned(track_event_field::TRACK_UUID, slice.track);
+        append_a_packet(
+            file_bytes,
+            &event_packet(slice.begins_at_ns.saturating_add(slice.lasts_ns), &ends),
+        );
+    }
+
+    fn fact(&mut self, name: FactName, value: FactValue<'_>) -> ProtobufMessage {
+        let fact = ProtobufMessage::new().with_unsigned(
+            debug_annotation_field::NAME_IID,
+            self.fact_names.number_of(name.words()),
+        );
+        match value {
+            FactValue::Unsigned(value) => {
+                fact.with_unsigned(debug_annotation_field::UINT_VALUE, value)
+            }
+            FactValue::Signed(value) => fact.with_signed(debug_annotation_field::INT_VALUE, value),
+            FactValue::Text(text) => fact.with_unsigned(
+                debug_annotation_field::STRING_VALUE_IID,
+                self.fact_texts.number_of(text),
+            ),
+        }
+    }
+
+    /// `packet` with the names no packet stated before it in its `interned_data`.
+    fn stated_in(&mut self, packet: ProtobufMessage) -> ProtobufMessage {
         let mut interned_data = ProtobufMessage::new();
         for (field, names) in [
-            (2, &self.event_names),
-            (3, &self.fact_names),
-            (29, &self.fact_texts),
+            (interned_data_field::EVENT_NAMES, &mut self.event_names),
+            (
+                interned_data_field::DEBUG_ANNOTATION_NAMES,
+                &mut self.fact_names,
+            ),
+            (
+                interned_data_field::DEBUG_ANNOTATION_STRING_VALUES,
+                &mut self.fact_texts,
+            ),
         ] {
-            for (number, name) in names {
+            for (number, name) in names.not_stated_yet.drain(..) {
                 interned_data = interned_data.with_message(
                     field,
                     &ProtobufMessage::new()
-                        .with_unsigned(1, *number)
-                        .with_text(2, name),
+                        .with_unsigned(interned_name_field::IID, number)
+                        .with_text(interned_name_field::NAME, &name),
                 );
             }
         }
         if interned_data.is_empty() {
             packet
         } else {
-            packet.with_message(12, &interned_data)
+            packet.with_message(trace_packet_field::INTERNED_DATA, &interned_data)
         }
     }
 }
 
-/// The number of `name` in `numbers`, given one and noted in `first_used` when it has none.
-fn number_of_a_name(
-    numbers: &mut HashMap<String, u64>,
-    name: &str,
-    first_used: &mut Vec<(u64, String)>,
-) -> u64 {
-    if let Some(number) = numbers.get(name) {
-        return *number;
+/// Names each given a number the first time it is asked for.
+#[derive(Default)]
+struct NumberedNames {
+    numbers: HashMap<String, u64>,
+    /// The names numbered since a packet last stated them.
+    not_stated_yet: Vec<(u64, String)>,
+}
+
+impl NumberedNames {
+    fn number_of(&mut self, name: &str) -> u64 {
+        if let Some(number) = self.numbers.get(name) {
+            return *number;
+        }
+        let number = self.numbers.len() as u64 + 1;
+        self.numbers.insert(name.to_owned(), number);
+        self.not_stated_yet.push((number, name.to_owned()));
+        number
     }
-    let number = numbers.len() as u64 + 1;
-    numbers.insert(name.to_owned(), number);
-    first_used.push((number, name.to_owned()));
-    number
 }
 
 fn event_packet(at_ns: u64, track_event: &ProtobufMessage) -> ProtobufMessage {
     ProtobufMessage::new()
-        .with_unsigned(8, at_ns)
-        .with_message(11, track_event)
-        .with_unsigned(10, PACKET_SEQUENCE)
-        .with_unsigned(13, SEQUENCE_NEEDS_ITS_STATE)
+        .with_unsigned(trace_packet_field::TIMESTAMP, at_ns)
+        .with_message(trace_packet_field::TRACK_EVENT, track_event)
+        .with_unsigned(
+            trace_packet_field::TRUSTED_PACKET_SEQUENCE_ID,
+            PACKET_SEQUENCE,
+        )
+        .with_unsigned(trace_packet_field::SEQUENCE_FLAGS, SEQUENCE_NEEDS_ITS_STATE)
 }
 
 fn append_a_track(file_bytes: &mut Vec<u8>, track: u64, name: &str, parent_track: Option<u64>) {
     let mut track_descriptor = ProtobufMessage::new()
-        .with_unsigned(1, track)
-        .with_text(2, name);
+        .with_unsigned(track_descriptor_field::UUID, track)
+        .with_text(track_descriptor_field::NAME, name);
     if let Some(parent_track) = parent_track {
-        track_descriptor = track_descriptor.with_unsigned(5, parent_track);
+        track_descriptor =
+            track_descriptor.with_unsigned(track_descriptor_field::PARENT_UUID, parent_track);
     }
     append_a_packet(
         file_bytes,
         &ProtobufMessage::new()
-            .with_message(60, &track_descriptor)
-            .with_unsigned(10, PACKET_SEQUENCE),
+            .with_message(trace_packet_field::TRACK_DESCRIPTOR, &track_descriptor)
+            .with_unsigned(
+                trace_packet_field::TRUSTED_PACKET_SEQUENCE_ID,
+                PACKET_SEQUENCE,
+            ),
     );
 }
 
 /// `packet` appended as the file's next `Trace.packet`.
 fn append_a_packet(file_bytes: &mut Vec<u8>, packet: &ProtobufMessage) {
     ProtobufMessage::new()
-        .with_message(1, packet)
+        .with_message(trace_field::PACKET, packet)
         .append_to(file_bytes);
 }

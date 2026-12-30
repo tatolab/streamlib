@@ -49,6 +49,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand};
+use streamlib_runtime_client_contract::local_api_wire_contract::LONGEST_RECORDING_SECONDS;
 
 use crate::enable_virtual_camera_verb::{
     EnableVirtualCameraRequest, run_the_enable_virtual_camera_verb,
@@ -281,7 +282,7 @@ enum TatolabVerb {
                       slice for each of its runs, with the tick it was for and the processor time \
                       its thread spent. Waits until it is saved, then prints the file, how many \
                       events it holds and how many were lost. Ctrl-C leaves the recording to end \
-                      by itself at --seconds, and it is saved all the same. Refused while the \
+                      by itself at --seconds, saved in the file printed as it began. Refused while the \
                       project is being recorded."
     )]
     Record {
@@ -291,7 +292,7 @@ enum TatolabVerb {
         #[arg(
             long = "seconds",
             default_value_t = 5,
-            value_parser = clap::value_parser!(u32).range(1..=300)
+            value_parser = clap::value_parser!(u32).range(1..=i64::from(LONGEST_RECORDING_SECONDS))
         )]
         seconds: u32,
     },
