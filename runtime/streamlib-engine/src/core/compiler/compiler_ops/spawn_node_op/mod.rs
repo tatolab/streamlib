@@ -30,7 +30,7 @@ use crate::core::graph::{
     ShutdownChannelComponent, StateComponent, StepProgressOfOneNode,
     StepProgressOfOneNodeComponent, ThreadHandleComponent,
 };
-use crate::core::nodes::NodeState;
+use crate::core::nodes::{NodeInstance, NodeState};
 use crate::core::runtime::what_a_panic_said;
 
 mod port_left_unsettled_refusal;
@@ -129,6 +129,17 @@ pub(crate) fn spawn_node(
     Ok(())
 }
 
+/// Have both ends of the links of `node`, which `node_context` is of, record what becomes of their
+/// messages while its project is recorded.
+fn record_the_messages_of_the_node(node_context: &RuntimeContext, node: &NodeInstance) {
+    if let Some(output_writer_inner) = node.iceoryx2_output_writer_inner() {
+        node_context.record_the_messages_of_its_node_with(output_writer_inner.records_messages());
+    }
+    if let Some(input_mailboxes_inner) = node.iceoryx2_input_mailboxes_inner() {
+        node_context.record_the_messages_of_its_node_with(input_mailboxes_inner.records_messages());
+    }
+}
+
 fn spawn_dedicated_thread(
     graph_arc: Arc<RwLock<Graph>>,
     runtime_ctx: &Arc<RuntimeContext>,
@@ -155,7 +166,6 @@ fn spawn_dedicated_thread(
         .iceoryx2_output_writer_inner()
     {
         output_writer_inner.reach_the_project_clock(Arc::clone(&runtime_ctx.project_clock));
-        runtime_ctx.record_the_messages_of_its_node_with(output_writer_inner.records_messages());
     }
     if let Some(input_mailboxes_inner) = node_to_attach
         .node_instance
@@ -163,7 +173,6 @@ fn spawn_dedicated_thread(
         .iceoryx2_input_mailboxes_inner()
     {
         input_mailboxes_inner.reach_the_project_clock(Arc::clone(&runtime_ctx.project_clock));
-        runtime_ctx.record_the_messages_of_its_node_with(input_mailboxes_inner.records_messages());
         input_mailboxes_inner.reach_the_claim_of_the_pooled_gpu_frames_its_bundles_hold(
             runtime_ctx
                 .gpu
@@ -342,6 +351,7 @@ fn spawn_dedicated_thread(
                             node_timings_reported_in_this_process.clone(),
                         )
                         .with_a_row_for_its_node_in_recordings();
+                    record_the_messages_of_the_node(&node_context, &node_arc_clone.lock());
                     let input_mailboxes = {
                         let tokio_handle = runtime_ctx_clone.tokio_handle();
                         let Some(full_access_grant) =
