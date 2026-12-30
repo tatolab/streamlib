@@ -52,6 +52,14 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   list_video_capture_devices(params?: ControlOperations["list_video_capture_devices"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_video_capture_devices"]["result"]>;
   /**
+   * Record when each node of an open project runs, into a file Perfetto opens.
+   */
+  start_recording(params: ControlOperations["start_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["start_recording"]["result"]>;
+  /**
+   * Stop a recording and answer its saved file.
+   */
+  stop_recording(params: ControlOperations["stop_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["stop_recording"]["result"]>;
+  /**
    * List every project the runtime holds, by project id, with its location and state.
    */
   list_open_projects(params?: ControlOperations["list_open_projects"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_open_projects"]["result"]>;

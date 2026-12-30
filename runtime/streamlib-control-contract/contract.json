@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 14
+    "x-contract-revision": 15
   },
   "methods": [
     {
@@ -618,6 +618,176 @@
                   "name": "USB Webcam"
                 }
               ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "start_recording",
+      "summary": "Record when each node of an open project runs, into a file Perfetto opens.",
+      "description": "Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, 300 when absent. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran in the runtime's own process, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with its `debug.tick` (the index of the tick it was for), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own), `debug.beat_epoch` (raised each time what drives the beat changes), `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). A node that runs in a process of its own has no track yet. Refused while the project is being recorded, for a project not open, and for `seconds` outside 1 to 300.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/StartRecordingRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "start_recording_result",
+        "schema": {
+          "$ref": "#/components/schemas/StartRecordingToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "start_recording_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_id": "night-show-project-3fa2b1",
+                "seconds": 30
+              }
+            }
+          ],
+          "result": {
+            "name": "start_recording_result",
+            "value": {
+              "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j",
+              "project_id": "night-show-project-3fa2b1",
+              "path": "/home/ada/.local/state/tatolab/recordings/night-show-ck3f8a1b2c4d5e6f7g8h9i0j.pftrace",
+              "ends_by_itself_after_seconds": 30
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "stop_recording",
+      "summary": "Stop a recording and answer its saved file.",
+      "description": "Stop the recording `recording_id` that `start_recording` began and answer once its file is saved: its `path` on the runtime's machine, `recorded_for_ms`, `events_recorded`, `events_lost` — runs handed over faster than the recording wrote them, which the file states too — and `ended_because`: `stopped`, `reached_its_limit` for one that ended by itself before this call, or `runtime_shut_down`. A recording that ended already answers the same each time. Refused for an id this runtime did not start since it last started, and for a recording whose file could not be written, naming why.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/StopRecordingRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "stop_recording_result",
+        "schema": {
+          "$ref": "#/components/schemas/StopRecordingToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "stop_recording_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j"
+              }
+            }
+          ],
+          "result": {
+            "name": "stop_recording_result",
+            "value": {
+              "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j",
+              "project_id": "night-show-project-3fa2b1",
+              "path": "/home/ada/.local/state/tatolab/recordings/night-show-ck3f8a1b2c4d5e6f7g8h9i0j.pftrace",
+              "recorded_for_ms": 5012,
+              "events_recorded": 602,
+              "events_lost": 0,
+              "ended_because": "stopped"
             }
           }
         }
@@ -9003,6 +9173,149 @@
           "name"
         ],
         "description": "One camera a Camera Source's `device_id` names."
+      },
+      "StartRecordingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The project to record, by the project id `list_open_projects` reports; it is open."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many seconds it records for when `stop_recording` does not end it first: 1 to 300, 300 when absent.",
+            "default": null
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "description": "`start_recording`'s params."
+      },
+      "StartRecordingToolResult": {
+        "type": "object",
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording's id, which `stop_recording` takes."
+          },
+          "project_id": {
+            "type": "string",
+            "description": "The project it is of."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file it is written to as it records, on the runtime's machine."
+          },
+          "ends_by_itself_after_seconds": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How long after it began it ends by itself when nothing stops it first."
+          }
+        },
+        "required": [
+          "recording_id",
+          "project_id",
+          "path",
+          "ends_by_itself_after_seconds"
+        ],
+        "description": "The `start_recording` operation's result: a recording that began."
+      },
+      "StopRecordingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording, by the `recording_id` `start_recording` answered; one that ended by itself answers the same."
+          }
+        },
+        "required": [
+          "recording_id"
+        ],
+        "description": "`stop_recording`'s params."
+      },
+      "StopRecordingToolResult": {
+        "type": "object",
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording's id."
+          },
+          "project_id": {
+            "type": "string",
+            "description": "The project it is of."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file it is saved in, on the runtime's machine, which Perfetto opens."
+          },
+          "recorded_for_ms": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long it recorded for."
+          },
+          "events_recorded": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many events it holds, a node's run being one."
+          },
+          "events_lost": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many events it lost, handed over faster than it wrote them."
+          },
+          "ended_because": {
+            "$ref": "#/components/schemas/WhyARecordingEndedOnTheWire",
+            "description": "Why it ended."
+          }
+        },
+        "required": [
+          "recording_id",
+          "project_id",
+          "path",
+          "recorded_for_ms",
+          "events_recorded",
+          "events_lost",
+          "ended_because"
+        ],
+        "description": "The `stop_recording` operation's result: a recording that ended, saved whole."
+      },
+      "WhyARecordingEndedOnTheWire": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "stopped",
+            "description": "It was asked to stop."
+          },
+          {
+            "type": "string",
+            "const": "reached_its_limit",
+            "description": "It reached the length it was started with."
+          },
+          {
+            "type": "string",
+            "const": "runtime_shut_down",
+            "description": "The runtime recording it shut down."
+          },
+          {
+            "type": "string",
+            "const": "other",
+            "description": "A reason this client does not know; the runtime never sends it."
+          }
+        ],
+        "description": "Why a recording ended. The set grows: a value a client does not know reads as `other`.",
+        "x-may-grow": true
       },
       "ListOpenProjectsRequest": {
         "type": "object",

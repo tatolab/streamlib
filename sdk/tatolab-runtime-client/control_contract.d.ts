@@ -533,6 +533,91 @@ export interface VideoCaptureDeviceOnTheWire {
 }
 
 /**
+ * `start_recording`'s params.
+ */
+export interface StartRecordingRequest {
+  /**
+   * The project to record, by the project id `list_open_projects` reports; it is open.
+   */
+  project_id: string;
+  /**
+   * How many seconds it records for when `stop_recording` does not end it first: 1 to 300, 300 when absent.
+   */
+  seconds?: number | null;
+}
+
+/**
+ * The `start_recording` operation's result: a recording that began.
+ */
+export interface StartRecordingToolResult {
+  /**
+   * The recording's id, which `stop_recording` takes.
+   */
+  recording_id: string;
+  /**
+   * The project it is of.
+   */
+  project_id: string;
+  /**
+   * The file it is written to as it records, on the runtime's machine.
+   */
+  path: string;
+  /**
+   * How long after it began it ends by itself when nothing stops it first.
+   */
+  ends_by_itself_after_seconds: number;
+}
+
+/**
+ * `stop_recording`'s params.
+ */
+export interface StopRecordingRequest {
+  /**
+   * The recording, by the `recording_id` `start_recording` answered; one that ended by itself answers the same.
+   */
+  recording_id: string;
+}
+
+/**
+ * The `stop_recording` operation's result: a recording that ended, saved whole.
+ */
+export interface StopRecordingToolResult {
+  /**
+   * The recording's id.
+   */
+  recording_id: string;
+  /**
+   * The project it is of.
+   */
+  project_id: string;
+  /**
+   * The file it is saved in, on the runtime's machine, which Perfetto opens.
+   */
+  path: string;
+  /**
+   * How long it recorded for.
+   */
+  recorded_for_ms: number | bigint;
+  /**
+   * How many events it holds, a node's run being one.
+   */
+  events_recorded: number | bigint;
+  /**
+   * How many events it lost, handed over faster than it wrote them.
+   */
+  events_lost: number | bigint;
+  /**
+   * Why it ended.
+   */
+  ended_because: WhyARecordingEndedOnTheWire;
+}
+
+/**
+ * Why a recording ended. The set grows: a value a client does not know reads as `other`.
+ */
+export type WhyARecordingEndedOnTheWire = "stopped" | "reached_its_limit" | "runtime_shut_down" | "other";
+
+/**
  * `list_open_projects`'s params: none.
  */
 export type ListOpenProjectsRequest = Record<string, never>;
@@ -7403,6 +7488,11 @@ export interface ControlContractComponents {
   ListVideoCaptureDevicesRequest: ListVideoCaptureDevicesRequest;
   ListVideoCaptureDevicesToolResult: ListVideoCaptureDevicesToolResult;
   VideoCaptureDeviceOnTheWire: VideoCaptureDeviceOnTheWire;
+  StartRecordingRequest: StartRecordingRequest;
+  StartRecordingToolResult: StartRecordingToolResult;
+  StopRecordingRequest: StopRecordingRequest;
+  StopRecordingToolResult: StopRecordingToolResult;
+  WhyARecordingEndedOnTheWire: WhyARecordingEndedOnTheWire;
   ListOpenProjectsRequest: ListOpenProjectsRequest;
   ListOpenProjectsToolResult: ListOpenProjectsToolResult;
   ListOpenProjectsToolResultProject: ListOpenProjectsToolResultProject;
@@ -7838,6 +7928,28 @@ export interface ControlOperations {
   list_video_capture_devices: {
     params: ListVideoCaptureDevicesRequest;
     result: ListVideoCaptureDevicesToolResult;
+  };
+  /**
+   * Record when each node of an open project runs, into a file Perfetto opens.
+   *
+   * Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, 300 when absent. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran in the runtime's own process, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with its `debug.tick` (the index of the tick it was for), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own), `debug.beat_epoch` (raised each time what drives the beat changes), `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). A node that runs in a process of its own has no track yet. Refused while the project is being recorded, for a project not open, and for `seconds` outside 1 to 300.
+   *
+   * Since contract version 7, experimental.
+   */
+  start_recording: {
+    params: StartRecordingRequest;
+    result: StartRecordingToolResult;
+  };
+  /**
+   * Stop a recording and answer its saved file.
+   *
+   * Stop the recording `recording_id` that `start_recording` began and answer once its file is saved: its `path` on the runtime's machine, `recorded_for_ms`, `events_recorded`, `events_lost` — runs handed over faster than the recording wrote them, which the file states too — and `ended_because`: `stopped`, `reached_its_limit` for one that ended by itself before this call, or `runtime_shut_down`. A recording that ended already answers the same each time. Refused for an id this runtime did not start since it last started, and for a recording whose file could not be written, naming why.
+   *
+   * Since contract version 7, experimental.
+   */
+  stop_recording: {
+    params: StopRecordingRequest;
+    result: StopRecordingToolResult;
   };
   /**
    * List every project the runtime holds, by project id, with its location and state.
@@ -8774,7 +8886,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 14;
+export declare const CONTROL_CONTRACT_REVISION: 15;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

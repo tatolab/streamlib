@@ -56,7 +56,7 @@ fn rows_trace_processor_answers(recording: &std::path::Path, query: &str) -> Vec
     let trace_processor = std::env::var_os(TRACE_PROCESSOR_ENVIRONMENT_VARIABLE)
         .unwrap_or_else(|| panic!("{TRACE_PROCESSOR_ENVIRONMENT_VARIABLE} names no program"));
     let answered = Command::new(trace_processor)
-        .args(["query"])
+        .args(["query", "--format", "csv"])
         .arg(recording)
         .arg(query)
         .output()
