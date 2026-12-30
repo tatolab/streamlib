@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 31
+    "x-contract-revision": 32
   },
   "methods": [
     {
@@ -16570,6 +16570,17 @@
             ],
             "description": "`true` on a link a disconnect is removing."
           },
+          "messages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphLinkMessagesOnTheWire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What became of the messages sent on the link; absent on one no node reads from a channel."
+          },
           "carried_through_the_function_node_pool": {
             "anyOf": [
               {
@@ -16645,6 +16656,58 @@
           }
         ],
         "description": "A link's state as wiring stamped it on the link, spelled with a capital: always the link's `state`."
+      },
+      "GraphLinkMessagesOnTheWire": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The messages sent while its reader was connected."
+          },
+          "read": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The messages its reader read."
+          },
+          "passed_over": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The messages an input that reads the newest passed over for a newer one, and those that\nbrought a bundle a member while it still lacked another."
+          },
+          "dropped": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The messages lost on their way to an input that reads each in turn, or read too late for\nwhat they named."
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The messages its reader has not come to yet; one already overwritten is among them until\nthe next read, which counts it as dropped or passed over."
+          },
+          "first_drop_noticed_ms_ago": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long ago the first drop was noticed, which is when its reader next read; absent when\nnone was dropped."
+          }
+        },
+        "required": [
+          "sent",
+          "read",
+          "passed_over",
+          "dropped",
+          "waiting"
+        ],
+        "description": "What became of the messages sent on a link while its reader was connected: `sent` is the sum of\nthe other four. A link into a function node several readers evaluate counts each reader's."
       },
       "LinkCarriedThroughTheFunctionNodePoolOnTheWire": {
         "type": "object",

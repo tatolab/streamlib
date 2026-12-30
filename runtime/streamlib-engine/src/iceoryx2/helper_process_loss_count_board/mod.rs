@@ -47,6 +47,7 @@ use streamlib_ipc_types::{
     HelperProcessMessagesPageBoardEntry, HelperProcessNodeTimingsBoardEntry,
     HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
     MAX_INBOUND_LINKS_PER_DESTINATION, OutputPortBagCountBoardEntry,
+    ReadersOfAnOutputPortBoardEntry,
 };
 
 use self::blocks_and_values_a_helper_writes::BlocksAndValuesReadHandles;
@@ -75,6 +76,15 @@ pub(super) fn output_port_keys(
 ) -> impl Iterator<Item = HelperProcessLossCountBoardKey> {
     (0..output_port_count).map(|output_port_index| {
         HelperProcessLossCountBoardKey::output_port(output_port_index as u32)
+    })
+}
+
+/// The keys of the readers of `output_port_count` declared output ports, in declaration order.
+pub(super) fn readers_of_an_output_port_keys(
+    output_port_count: usize,
+) -> impl Iterator<Item = HelperProcessLossCountBoardKey> {
+    (0..output_port_count).map(|output_port_index| {
+        HelperProcessLossCountBoardKey::readers_of_an_output_port(output_port_index as u32)
     })
 }
 
@@ -120,6 +130,13 @@ struct HelperProcessLossCountBoardReadHandles {
             OutputPortBagCountBoardEntry,
         >,
     )>,
+    readers_of_output_ports: Vec<
+        EntryHandle<
+            ipc_threadsafe::Service,
+            HelperProcessLossCountBoardKey,
+            ReadersOfAnOutputPortBoardEntry,
+        >,
+    >,
     step_progress: EntryHandle<
         ipc_threadsafe::Service,
         HelperProcessLossCountBoardKey,
@@ -179,6 +196,10 @@ impl HelperProcessLossCountBoard {
             .map(|key| reader.entry(&key))
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unreadable_entry)?;
+        let readers_of_output_ports = readers_of_an_output_port_keys(output_port_names.len())
+            .map(|key| reader.entry(&key))
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(unreadable_entry)?;
         let output_ports = output_port_keys(output_port_names.len())
             .zip(output_port_names)
             .map(|(key, output_port)| reader.entry(&key).map(|entry| (output_port, entry)))
@@ -217,6 +238,7 @@ impl HelperProcessLossCountBoard {
             board_read_handles: HelperProcessLossCountBoardReadHandles {
                 inbound_link_slots,
                 output_ports,
+                readers_of_output_ports,
                 step_progress,
                 function_node_call_breadcrumb,
                 function_node_overrun,
@@ -271,6 +293,20 @@ impl HelperProcessLossCountBoard {
             .iter()
             .find(|(declared, _)| declared == output_port)
             .map(|(_, entry)| *entry.get())
+    }
+
+    /// The readers of `output_port` as the helper last wrote them.
+    pub fn readers_of_an_output_port(
+        &self,
+        output_port: &str,
+    ) -> Option<ReadersOfAnOutputPortBoardEntry> {
+        let handles = &self.board_read_handles;
+        handles
+            .output_ports
+            .iter()
+            .zip(&handles.readers_of_output_ports)
+            .find(|((declared, _), _)| declared == output_port)
+            .map(|(_, readers)| *readers.get())
     }
 
     /// What the helper last wrote of its node's step progress.

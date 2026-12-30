@@ -77,8 +77,8 @@ impl InputMailboxesInner {
     ///
     /// Every loss this pass can see is counted on the link it happened to: the
     /// bags a jump in the sequence number says the ring overwrote, on an
-    /// `ordered` port — a `newest` port passing over bags is the profile working
-    /// — a sample bound to a port with no mailbox, and the newest sample of a
+    /// `ordered` port — a `newest` port passing over bags is the profile working,
+    /// counted as passed over — a sample bound to a port with no mailbox, and the newest sample of a
     /// link already holding its port's mailbox depth plus borrow quota, each of
     /// which consumed a number and reaches no reader. The messages a writer
     /// declared lost upstream of it are told to an `ordered` port's reader and
@@ -152,6 +152,12 @@ impl InputMailboxesInner {
                             a_bag_passed_over_is_lost,
                         )
                     });
+                bound.dropped_bag_counter.count_one_received(
+                    publisher,
+                    channel_user_header.sequence_number,
+                    bags_the_ring_overwrote,
+                    a_bag_passed_over_is_lost,
+                );
                 if let Some(takes) = takes_marked_messages
                     && bags_the_ring_overwrote > 0
                 {
@@ -235,6 +241,7 @@ impl InputMailboxesInner {
                                 channel_user_header = member_header;
                                 InputPortMessagePayload::OwnedBytes(member_payload)
                             } else {
+                                bound.dropped_bag_counter.count_one_passed_over();
                                 tracing::trace!(
                                     port = %bound.local_port,
                                     link = %bound.inbound_link_name,

@@ -1,14 +1,17 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use streamlib_ipc_types::{
     BYTES_ONE_NAME_A_NODE_GIVES_HOLDS, FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS,
     FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS, NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
+    ReaderOfAnOutputPort,
 };
 
 use crate::core::graph::{NODE_TIMINGS_AVERAGED_OVER_NS, NODE_TIMINGS_SHOWN_FOR_NS};
+
+use crate::iceoryx2::messages_of_a_link::NumberingOfAnOutputPort;
 
 use super::*;
 
@@ -63,6 +66,7 @@ fn a_count_written_on_a_claimed_slot_is_what_the_parent_reads() {
             wiring_generation: 8,
             refused_bags: 2,
             written_bags: 60,
+            next_number: 0,
         }),
         "a written total that arrives late never lowers the count either"
     );
@@ -239,6 +243,57 @@ fn the_parent_reads_each_entry_only_for_the_wiring_it_assigned() {
         counts.total_dropped_bag_count(),
         0,
         "the total reads each link for its own wiring"
+    );
+}
+
+/// Fail-without-fix: leave either write off the board, and what a source in a helper process sent
+/// a reader that never read counts as nothing.
+#[test]
+fn the_parent_reads_how_a_helpers_output_port_numbers_its_messages_for_the_channel_it_has() {
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&["video"], &[]);
+    let counts = HelperPlacedNodeLossCounts::default();
+    counts.hold_the_board_of_this_spawn(board);
+    let numbering_of_video =
+        || counts.loss_count_snapshot().numbering_by_output_port["video"].clone();
+
+    let first_channel = counts.note_outbound_link("video", "L-first-out");
+    let mirror = writer
+        .claim_output_port_entry("video", first_channel)
+        .unwrap();
+    mirror.mirror_readers(
+        40,
+        &[
+            ReaderOfAnOutputPort {
+                subscriber: 7,
+                first_number_sent_to_it: 100,
+                is_connected: 1,
+            },
+            ReaderOfAnOutputPort {
+                subscriber: 8,
+                first_number_sent_to_it: 90,
+                is_connected: 0,
+            },
+        ],
+    );
+    mirror.mirror_next_number(130);
+    assert_eq!(
+        numbering_of_video(),
+        NumberingOfAnOutputPort {
+            publisher: 40,
+            next_number: 130,
+            first_number_sent_to_each_reader: BTreeMap::from([(7, 100), (8, 90)]),
+            connected_readers: BTreeSet::from([7]),
+            first_numbers_sent_by_earlier_publishers: BTreeMap::new(),
+        }
+    );
+
+    counts.forget_link("L-first-out");
+    counts.note_outbound_link("video", "L-second-out");
+    assert_eq!(
+        numbering_of_video(),
+        NumberingOfAnOutputPort::default(),
+        "the earlier channel's numbering is not the reopened channel's"
     );
 }
 
