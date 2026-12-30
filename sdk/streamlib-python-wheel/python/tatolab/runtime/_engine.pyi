@@ -31,6 +31,7 @@ from tatolab.sdk import _node_function as _project_node_function
 __all__ = [
     "MODULE_HOST_TABLE_ABI_MAJOR",
     "MODULE_HOST_TABLE_ABI_MINOR",
+    "BlocksAndValuesOfThisHelpersNode",
     "ComputeKernelReleased",
     "DeviceOpenedInAFrame",
     "FrameDroppedAtTheFramesInFlightBudget",
@@ -49,6 +50,7 @@ __all__ = [
     "NodeScopeReadOutsideABuildOrAFrame",
     "RunningNodeScope",
     "SessionStartedInAFrame",
+    "TimedBlockUnderWay",
     "capture_this_helper_processes_engine_log_records",
     "drain_the_engine_log_records_this_helper_captured",
     "engine_build_id_compiled_into_this_extension",
@@ -423,6 +425,24 @@ def queue_a_fire_of_each_trigger_input(
     fired: list[str],
 ) -> None:
     """Queue one fire of each Trigger input of `fired`, in order and stamped with this helper's project time, for its node to read as a Trigger message; an input named twice fires twice."""
+
+class BlocksAndValuesOfThisHelpersNode:
+    """Takes what a helper's node measures of itself to the helper's parent, for `tatolab.sdk.performance`."""
+
+    def __init__(self, link_data_access: _project_protocols.NodeLinkDataAccess) -> None: ...
+    def begin_a_timed_block(
+        self, name: object, *, async_task: int | None, also_a_timing: bool
+    ) -> TimedBlockUnderWay | None:
+        """Begin the block `name` on this thread, or in the async task numbered `async_task`; `None` before the helper is set up, and for one that is not `also_a_timing` while the project is not recorded."""
+
+    def finish_a_timed_block(self, block: TimedBlockUnderWay, *, raised: bool) -> None:
+        """Finish `block`, `raised` saying whether it ended by raising."""
+
+    def report_a_value(self, name: object, value: float) -> None:
+        """Report that what `name` names is `value` now, for the recording the project is under."""
+
+class TimedBlockUnderWay:
+    """A block a node began."""
 
 def open_node_link_data_access_for_helper_process() -> _project_protocols.NodeLinkDataAccess:
     """A helper process's own data plane, opened in the iceoryx2 domain its parent handed it.

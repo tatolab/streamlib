@@ -15,9 +15,12 @@
 //! submission. A recording that ends waits a little for those the card still has. The engine's own
 //! work for a run, such as a wait on the card, is handed over by the thread that did it.
 //!
+//! The blocks a node's own code times and the values it reports go the way its runs do.
+//!
 //! A run of a project that is not recorded pays one relaxed load, or in a process of its own one
 //! read of the project's clock board.
 
+mod blocks_and_values_of_a_node;
 mod finished_engine_work;
 mod finished_events_awaiting_their_file;
 mod finished_graphics_passes;
@@ -32,6 +35,10 @@ mod protobuf_message;
 mod questions_of_a_saved_recording;
 mod saved_performance_recordings;
 
+pub use blocks_and_values_of_a_node::BlockUnderWay;
+pub(crate) use blocks_and_values_of_a_node::{
+    BlocksAndValuesOfANode, FinishedBlockOrValue, TakesTheBlocksAndValuesOfANode, name_as_recorded,
+};
 pub(crate) use finished_engine_work::EngineWork;
 pub(crate) use finished_graphics_passes::{
     QueueARecordedPassRanOn, RecordedRunGraphicsWorkIsFor, SubmissionForARecordedRun,
@@ -39,7 +46,7 @@ pub(crate) use finished_graphics_passes::{
 };
 pub(crate) use finished_node_run::measure_a_node_run;
 pub(crate) use performance_recorder_of_one_project::{
-    PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
+    PerformanceRecorderOfOneProject, RowOfANodeInRecordings, TakesTheBlocksAndValuesOfARow,
 };
 pub(crate) use performance_recordings_of_this_runtime::PerformanceRecordingsOfThisRuntime;
 pub(crate) use saved_performance_recordings::WhatARecordingIsOf;

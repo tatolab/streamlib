@@ -102,6 +102,7 @@ pub(crate) use texture_pools_and_rings::one_off_acquisitions_held_for_one_node::
     HeldForAPassList, HeldForThePassListsAs, OneOffAcquisitionShape,
     OneOffAcquisitionsHeldForOneNode, OneOffRegistration, ReplacedByOneTick,
 };
+pub use what_a_node_reports_of_itself::TimedBlock;
 // Exported rather than crate-private so a test about deviceless pacing can open
 // the arm it means. The chain's probe takes the first arm that opens, so a test
 // that went through it would exercise whatever audio server the machine running

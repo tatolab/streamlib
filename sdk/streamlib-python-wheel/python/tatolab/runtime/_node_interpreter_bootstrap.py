@@ -116,12 +116,14 @@ if __name__ == "__main__":
 
 from tatolab.sdk import (
     log,
+    performance,
 )
 from tatolab.sdk._function_node_declaration import (
     FunctionNode,
 )
 
 from tatolab.runtime._engine import (
+    BlocksAndValuesOfThisHelpersNode,
     engine_build_id_compiled_into_this_extension,
     keep_this_helper_process_at_its_full_rate,
     open_node_link_data_access_for_helper_process,
@@ -135,6 +137,9 @@ if sys.platform == "darwin":
         watch_for_this_helper_processes_parent_going_away,
     )
 
+from tatolab.runtime._garbage_collections_recorded import (
+    record_this_processes_garbage_collections,
+)
 from tatolab.runtime._helper_process_environment_variables import (
     ENGINE_BUILD_ID_ENV as ENGINE_BUILD_ID_ENV,
     ENTRYPOINT_ENV as ENTRYPOINT_ENV,
@@ -579,6 +584,9 @@ def run_one_node_until_its_parent_tears_it_down() -> None:
     try:
         node_class = load_node_class(import_path)
         link_data_access = open_node_link_data_access_for_helper_process()
+        performance_sink = BlocksAndValuesOfThisHelpersNode(link_data_access)
+        performance.install_helper_process_sink(performance_sink)
+        record_this_processes_garbage_collections(performance_sink)
         if isinstance(node_class, FunctionNode):
             node_class = the_node_class_a_promoted_function_node_runs_as(
                 node_class, import_path, node_run_id, link_data_access

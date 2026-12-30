@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use streamlib_ipc_types::{
-    BYTES_ONE_NODE_TIMING_NAME_HOLDS, FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS,
+    BYTES_ONE_NAME_A_NODE_GIVES_HOLDS, FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS,
     FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS, NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
 };
 
@@ -594,7 +594,7 @@ fn a_helper_refuses_a_node_timing_its_board_cannot_hold() {
     assert!(writer.note_a_node_timing_at("", 1.0, 0).is_err());
     assert!(
         writer
-            .note_a_node_timing_at(&"n".repeat(BYTES_ONE_NODE_TIMING_NAME_HOLDS + 1), 1.0, 0)
+            .note_a_node_timing_at(&"n".repeat(BYTES_ONE_NAME_A_NODE_GIVES_HOLDS + 1), 1.0, 0)
             .is_err()
     );
     assert!(writer.note_a_node_timing_at("frame\0x", 1.0, 0).is_err());

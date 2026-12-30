@@ -52,6 +52,7 @@ pub(super) mod track_event_field {
     pub(in super::super) const NAME_IID: u64 = 10;
     pub(in super::super) const TRACK_UUID: u64 = 11;
     pub(in super::super) const COUNTER_VALUE: u64 = 30;
+    pub(in super::super) const DOUBLE_COUNTER_VALUE: u64 = 44;
 }
 
 /// `DebugAnnotation`.

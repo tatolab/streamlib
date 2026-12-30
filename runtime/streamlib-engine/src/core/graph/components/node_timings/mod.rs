@@ -10,7 +10,7 @@
 
 use parking_lot::Mutex;
 use streamlib_ipc_types::{
-    BYTES_ONE_NODE_TIMING_NAME_HOLDS, HelperProcessNodeTimingsBoardEntry,
+    BYTES_ONE_NAME_A_NODE_GIVES_HOLDS, HelperProcessNodeTimingsBoardEntry,
     NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
 };
 
@@ -55,7 +55,7 @@ impl NodeTimingsAveragedOverASecond {
     pub fn add_a_report(&mut self, name: &str, spent_ms: f64) -> Result<()> {
         if !HelperProcessNodeTimingsBoardEntry::holds_the_name(name) {
             return Err(Error::Configuration(format!(
-                "a node timing's name is 1 to {BYTES_ONE_NODE_TIMING_NAME_HOLDS} bytes of UTF-8 \
+                "a node timing's name is 1 to {BYTES_ONE_NAME_A_NODE_GIVES_HOLDS} bytes of UTF-8 \
                  with no zero byte; {name:?} is not"
             )));
         }

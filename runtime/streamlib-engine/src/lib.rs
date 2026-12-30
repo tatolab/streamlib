@@ -107,6 +107,7 @@ pub use core::{
     TexturePool,
     TexturePoolDescriptor,
     TextureUsages,
+    TimedBlock,
     // Port marker traits and helpers for compile-time safe connections
     input,
     media_clock::MediaClock,

@@ -7,6 +7,10 @@ use std::sync::{Arc, Weak};
 use parking_lot::{Mutex, RwLock};
 use uuid::Uuid;
 
+use super::blocks_and_values_of_a_node::{
+    FinishedBlockOrValue, FinishedBlockOrValueOfANode, ProcessOfANodesBlocks,
+    TakesTheBlocksAndValuesOfANode,
+};
 use super::finished_events_awaiting_their_file::{
     FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
 };
@@ -14,7 +18,7 @@ use super::finished_graphics_passes::RecordedRunGraphicsWorkIsFor;
 use super::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, measure_a_node_run,
 };
-use super::node_runs_read_off_helper_boards::NodeRunsReadOffHelperBoards;
+use super::node_runs_read_off_helper_boards::{NodeRunsReadOffHelperBoards, WhatAHelperWrote};
 use crate::core::context::ProjectClock;
 use crate::core::graph::NodeRunId;
 use crate::iceoryx2::HelperProcessLossCountBoard;
@@ -47,6 +51,43 @@ pub(crate) struct PerformanceRecorderOfOneProject {
     /// The clock of the project's latest load, which carries to its helpers whether it is
     /// recorded.
     project_clock_its_helpers_read: Mutex<Weak<ProjectClock>>,
+}
+
+/// Records the blocks and values of the node of `row`, which runs in this process.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TakesTheBlocksAndValuesOfARow<'recorder> {
+    pub(crate) recorder: &'recorder PerformanceRecorderOfOneProject,
+    pub(crate) row: RowOfANodeInRecordings,
+}
+
+impl TakesTheBlocksAndValuesOfANode for TakesTheBlocksAndValuesOfARow<'_> {
+    fn number_a_name(&self, _number: u32, _name: &str) {}
+
+    fn keep_a_block_under_way(
+        &self,
+        _place: u32,
+        _name_number: u32,
+        _block: &FinishedBlockOrValue,
+    ) {
+        // One this process dies in has no recording left to be in.
+    }
+
+    fn forget_the_block_under_way(&self, _place: u32) {}
+
+    fn take(&self, _name_number: u32, name: &Arc<str>, finished: FinishedBlockOrValue) {
+        let finished_events = self.recorder.finished_events_of_the_recording.read();
+        if let Some(finished_events) = finished_events.as_ref() {
+            finished_events.hold(FinishedEventOfARecording::BlockOrValue(Box::new(
+                FinishedBlockOrValueOfANode {
+                    row: self.row,
+                    process: ProcessOfANodesBlocks::ThisOne,
+                    name: Arc::clone(name),
+                    finished,
+                    its_process_died_in_it: false,
+                },
+            )));
+        }
+    }
 }
 
 impl PerformanceRecorderOfOneProject {
@@ -162,19 +203,27 @@ impl PerformanceRecorderOfOneProject {
             .take_the_runs_of_a_row_off(row, board, &self.a_recording_is_under_way);
     }
 
-    /// Hand `finished_events` every run the project's helpers wrote since this last did.
-    pub(super) fn hand_the_runs_of_every_helper_to(
+    /// Hand `finished_events` every run, block and value the project's helpers wrote since this
+    /// last did.
+    pub(super) fn hand_what_every_helper_wrote_to(
         &self,
         finished_events: &FinishedEventsAwaitingTheirFile,
     ) {
-        let overwritten = self
-            .node_runs_read_off_helper_boards
-            .take_every_run_waiting(|row, written| {
-                finished_events.hold(FinishedEventOfARecording::NodeRun(FinishedNodeRun {
-                    row,
-                    measured: MeasuredNodeRun::as_a_helper_wrote_it(written),
-                }));
-            });
+        let overwritten =
+            self.node_runs_read_off_helper_boards
+                .take_all_that_waits(|row, written| {
+                    finished_events.hold(match written {
+                        WhatAHelperWrote::Run(run) => {
+                            FinishedEventOfARecording::NodeRun(FinishedNodeRun {
+                                row,
+                                measured: MeasuredNodeRun::as_a_helper_wrote_it(run),
+                            })
+                        }
+                        WhatAHelperWrote::BlockOrValue(it) => {
+                            FinishedEventOfARecording::BlockOrValue(Box::new(it))
+                        }
+                    });
+                });
         finished_events.count_lost(overwritten);
     }
 

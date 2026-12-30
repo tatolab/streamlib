@@ -292,7 +292,7 @@ fn a_breadcrumb_names_a_function_node_only_while_its_call_is_under_way() {
 fn a_node_timings_entry_is_its_counts_and_time_then_its_names_then_its_averages_under_its_pinned_name()
  {
     let names_bytes =
-        BYTES_ONE_NODE_TIMING_NAME_HOLDS * NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS;
+        BYTES_ONE_NAME_A_NODE_GIVES_HOLDS * NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS;
     assert_eq!(
         std::mem::size_of::<HelperProcessNodeTimingsBoardEntry>(),
         24 + names_bytes + 8 * NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS
@@ -352,7 +352,7 @@ fn a_node_timings_entry_gives_back_the_timings_it_was_written_with_in_order() {
 
 #[test]
 fn a_node_timings_entry_refuses_what_it_cannot_hold() {
-    let long_name = "n".repeat(BYTES_ONE_NODE_TIMING_NAME_HOLDS + 1);
+    let long_name = "n".repeat(BYTES_ONE_NAME_A_NODE_GIVES_HOLDS + 1);
     assert!(
         HelperProcessNodeTimingsBoardEntry::holding([(long_name.as_str(), 1.0)].into_iter(), 0, 1)
             .is_none()

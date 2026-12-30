@@ -32,6 +32,7 @@ mod project_clock_board;
 mod project_step_progress_event;
 mod read_mode;
 
+pub use crate::core::performance_recording::BlockUnderWay;
 #[cfg(test)]
 pub(crate) use audio_window::channels_block_of_one_window;
 pub use audio_window::{

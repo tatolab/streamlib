@@ -2,12 +2,100 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What a node says of itself through either view of its context, for the graph to show on it:
-//! whether it is ready, what it holds, its timings and the work it does in the background.
+//! whether it is ready, what it holds, its timings and the work it does in the background, and the
+//! blocks it times and values it reports for a recording of its project.
+
+use std::marker::PhantomData;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowOnTheWire;
 
-use super::{RuntimeContextFullAccess, RuntimeContextLimitedAccess};
+use super::{RuntimeContext, RuntimeContextFullAccess, RuntimeContextLimitedAccess};
 use crate::core::error::Result;
+use crate::core::performance_recording::{
+    BlockUnderWay, TakesTheBlocksAndValuesOfARow, name_as_recorded,
+};
+
+/// A block of a node's being timed on this thread, over as it is dropped. See
+/// [`RuntimeContextFullAccess::timed_block`].
+#[must_use = "a block is timed until this is dropped"]
+pub struct TimedBlock<'node> {
+    context: &'node RuntimeContext,
+    name: &'node str,
+    under_way: Option<BlockUnderWay>,
+    began_as_the_thread_panicked: bool,
+    /// Its thread is the one it began on.
+    stays_on_its_thread: PhantomData<*const ()>,
+}
+
+impl<'node> TimedBlock<'node> {
+    fn beginning(context: &'node RuntimeContext, name: &'node str) -> Self {
+        Self {
+            context,
+            name,
+            began_as_the_thread_panicked: std::thread::panicking(),
+            under_way: Some(context.begin_a_block_of_the_node(name)),
+            stays_on_its_thread: PhantomData,
+        }
+    }
+}
+
+impl Drop for TimedBlock<'_> {
+    fn drop(&mut self) {
+        if let Some(under_way) = self.under_way.take() {
+            let raised = std::thread::panicking() && !self.began_as_the_thread_panicked;
+            self.context
+                .finish_a_block_of_the_node(self.name, under_way, raised);
+        }
+    }
+}
+
+impl RuntimeContext {
+    /// What records the node's blocks and values, while its project is recorded.
+    fn takes_the_blocks_and_values_of_the_node(&self) -> Option<TakesTheBlocksAndValuesOfARow<'_>> {
+        let recorder = self.loaded_project.performance_recorder.as_ref();
+        self.row_of_the_node_in_recordings
+            .filter(|_| recorder.a_recording_is_under_way())
+            .map(|row| TakesTheBlocksAndValuesOfARow { recorder, row })
+    }
+
+    fn begin_a_block_of_the_node(&self, name: &str) -> BlockUnderWay {
+        self.blocks_and_values_of_the_node.begin_a_block(
+            name,
+            None,
+            self.project_clock.as_ref(),
+            self.takes_the_blocks_and_values_of_the_node().as_ref(),
+        )
+    }
+
+    fn finish_a_block_of_the_node(&self, name: &str, block: BlockUnderWay, raised: bool) {
+        let Some(row) = self.row_of_the_node_in_recordings else {
+            return;
+        };
+        let elapsed_ms = self.blocks_and_values_of_the_node.finish_a_block(
+            block,
+            raised,
+            &TakesTheBlocksAndValuesOfARow {
+                recorder: &self.loaded_project.performance_recorder,
+                row,
+            },
+        );
+        if !raised {
+            // Refused past the timings `graph` shows of one node.
+            let _ = self.report_a_timing_of_the_node(&name_as_recorded(name), elapsed_ms);
+        }
+    }
+
+    fn report_a_value_of_the_node(&self, name: &str, value: f64) {
+        if let Some(goes_to) = self.takes_the_blocks_and_values_of_the_node() {
+            self.blocks_and_values_of_the_node.report_a_value(
+                name,
+                value,
+                self.project_clock.as_ref(),
+                &goes_to,
+            );
+        }
+    }
+}
 
 impl RuntimeContextFullAccess<'_> {
     /// Report the node running but not ready, in `reason`'s words — a setting
@@ -59,11 +147,27 @@ impl RuntimeContextFullAccess<'_> {
     /// Report that the node spent `milliseconds` on what `name` names, such as its frame or
     /// one pass of it: the graph shows each name's average over the last second in the node's
     /// metrics, in the order the node first reported each. Refused for an empty name, a name
-    /// over 32 bytes of UTF-8 or holding a zero byte, a 25th name, and a time that is negative
+    /// over 64 bytes of UTF-8 or holding a zero byte, a 25th name, and a time that is negative
     /// or not a number.
     pub fn report_timing(&self, name: &str, milliseconds: f64) -> Result<()> {
         self.host_base()
             .report_a_timing_of_the_node(name, milliseconds)
+    }
+
+    /// Time what the node does until the answer is dropped, as the block `name` inside its run: a
+    /// recording of its project draws it there, blocks begun inside it within it, and the graph
+    /// shows the name's average as [`Self::report_timing`] does while there is room. Never
+    /// refused: a name is cut to 64 bytes of UTF-8, and past 256 names a node's others go by
+    /// `other names`.
+    pub fn timed_block<'node>(&'node self, name: &'node str) -> TimedBlock<'node> {
+        TimedBlock::beginning(self.host_base(), name)
+    }
+
+    /// Report that what `name` names is `value` now, such as how many people were found: a
+    /// recording of the node's project draws the values of each name as a stepped line. Never
+    /// refused, its names as [`Self::timed_block`]'s are; a value that is not a number is left out.
+    pub fn report_value(&self, name: &str, value: f64) {
+        self.host_base().report_a_value_of_the_node(name, value);
     }
 }
 
@@ -107,5 +211,15 @@ impl RuntimeContextLimitedAccess<'_> {
     pub fn report_timing(&self, name: &str, milliseconds: f64) -> Result<()> {
         self.host_base()
             .report_a_timing_of_the_node(name, milliseconds)
+    }
+
+    /// See [`RuntimeContextFullAccess::timed_block`].
+    pub fn timed_block<'node>(&'node self, name: &'node str) -> TimedBlock<'node> {
+        TimedBlock::beginning(self.host_base(), name)
+    }
+
+    /// See [`RuntimeContextFullAccess::report_value`].
+    pub fn report_value(&self, name: &str, value: f64) {
+        self.host_base().report_a_value_of_the_node(name, value);
     }
 }
