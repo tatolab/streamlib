@@ -9,6 +9,9 @@ What a recording draws of them is tested against the runtime.
 from __future__ import annotations
 
 import asyncio
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -130,6 +133,48 @@ def test_one_object_used_by_two_tasks_at_once_finishes_each_ones_own_block(sink:
 
     asyncio.run(both())
     assert sink.marked[2:] == [("raised", 1), ("finish", 2)]
+
+
+def test_threads_sharing_one_object_each_finish_their_own_blocks_and_none_raises(
+    sink: SinkStandIn, monkeypatch: pytest.MonkeyPatch
+):
+    """Fail-without-fix: one that leaves as another does finds its block gone, and the node fails."""
+    finished: "list[tuple[int, object]]" = []
+    monkeypatch.setattr(
+        sink, "begin_a_timed_block", lambda name, *, async_task: threading.get_ident()
+    )
+    monkeypatch.setattr(
+        sink,
+        "finish_a_timed_block",
+        lambda block, *, raised: finished.append((threading.get_ident(), block)),
+    )
+    step = performance.timed_block("step")
+    blocks_of_each_thread = 5_000
+
+    def mark() -> None:
+        for _ in range(blocks_of_each_thread):
+            with step:
+                pass
+
+    switch_interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        with ThreadPoolExecutor(4) as threads:
+            for marked in [threads.submit(mark) for _ in range(4)]:
+                marked.result()
+    finally:
+        sys.setswitchinterval(switch_interval)
+    assert len(finished) == 4 * blocks_of_each_thread
+    assert all(thread == block for thread, block in finished)
+
+
+def test_a_block_left_on_another_thread_than_it_began_on_is_finished(sink: SinkStandIn):
+    find = performance.timed_block("find")
+    find.__enter__()
+    with ThreadPoolExecutor(1) as another_thread:
+        another_thread.submit(find.__exit__, None, None, None).result()
+    find.__exit__(None, None, None)
+    assert sink.marked == [("begin", "find"), ("finish", "find")]
 
 
 def test_a_block_is_not_finished_once_its_process_hands_its_blocks_to_nobody(sink: SinkStandIn):

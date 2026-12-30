@@ -18,7 +18,7 @@ import inspect
 import sys
 import threading
 from types import TracebackType
-from typing import Any, Callable, Optional, Protocol, TypeVar, cast
+from typing import Any, Callable, Optional, Protocol, Tuple, TypeVar, cast
 
 __all__ = ["report_value", "timed_block"]
 
@@ -36,6 +36,10 @@ class HelperProcessPerformanceSink(Protocol):
 
     def report_a_value(self, name: object, value: float) -> None: ...
 
+
+#: A thread's number, with that of the async task it runs.
+_WhoRunsABlock = Tuple[int, Optional[int]]
+_SinkAndItsBlock = Tuple[HelperProcessPerformanceSink, Any]
 
 _helper_process_sink: "Optional[HelperProcessPerformanceSink]" = None
 
@@ -77,15 +81,16 @@ class timed_block:
 
     def __init__(self, name: str) -> None:
         self._name = name
-        # One object may be used by several threads and async tasks at once.
-        self._under_way: "list[tuple[int, Optional[int], HelperProcessPerformanceSink, Any]]" = []
+        # One object may be used by several threads and async tasks at once, each finishing its own.
+        self._under_way: "dict[_WhoRunsABlock, list[_SinkAndItsBlock]]" = {}
 
     def __enter__(self) -> None:
         sink = _helper_process_sink
         if sink is not None:
             async_task = _async_task_running()
             block = sink.begin_a_timed_block(self._name, async_task=async_task)
-            self._under_way.append((threading.get_ident(), async_task, sink, block))
+            who = (threading.get_ident(), async_task)
+            self._under_way.setdefault(who, []).append((sink, block))
 
     def __exit__(
         self,
@@ -93,18 +98,30 @@ class timed_block:
         raised: "Optional[BaseException]",
         traceback: "Optional[TracebackType]",
     ) -> None:
-        under_way = self._under_way
-        if not under_way:
+        begun = self._take_the_block_begun_last()
+        if begun is None:
             return
-        begun = under_way[-1]
-        if len(under_way) > 1:
-            began_by = (threading.get_ident(), _async_task_running())
-            begun = next((one for one in reversed(under_way) if one[:2] == began_by), begun)
-        under_way.remove(begun)
-        _, _, sink, block = begun
+        sink, block = begun
         # A process forked inside the block has a copy of it that is not its to finish.
         if block is not None and sink is _helper_process_sink:
             sink.finish_a_timed_block(block, raised=raised_type is not None)
+
+    def _take_the_block_begun_last(self) -> "Optional[_SinkAndItsBlock]":
+        """The block this thread or async task began last, or where it began none, as a generator
+        begun on one thread and closed on another did, the last of another."""
+        who = (threading.get_ident(), _async_task_running())
+        its_own = self._under_way.get(who)
+        if its_own:
+            begun = its_own.pop()
+            if not its_own:
+                del self._under_way[who]
+            return begun
+        for anothers in reversed(list(self._under_way.values())):
+            try:
+                return anothers.pop()
+            except IndexError:
+                continue
+        return None
 
     def __call__(self, function: _Function) -> _Function:
         name = self._name

@@ -60,7 +60,8 @@ def FindPeople(
         for name in (None, 7, "", "\\ud800", "nul\\0", "long" * 1000):
             with performance.timed_block(name):
                 performance.report_value(name, 1)
-        gc.collect()
+        with performance.timed_block("tidy up"):
+            gc.collect()
 
     return find
 
@@ -189,6 +190,11 @@ def test_a_nodes_blocks_nest_under_it_its_value_is_a_line_and_no_name_fails_it(
         "select distinct counter.value from counter join track on counter.track_id = track.id "
         "where track.name = 'people'"
     ) == [[3.5]]
+    [[collected_inside]] = ask(
+        "select count(*) from slice collection join slice block on collection.parent_id = block.id "
+        "where collection.name = 'garbage collection of generation 2' and block.name = 'tidy up'"
+    )
+    assert abs(collected_inside - runs) <= 1
     names = {name for [name] in ask("select distinct name from slice")}
     assert {"unnamed", "nul", "long" * 16} <= names, names
     assert any(name.startswith("garbage collection of generation") for name in names), names

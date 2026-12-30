@@ -53,6 +53,11 @@ pub fn recorded_sink(
             let _inside = ctx.timed_block("rest");
             std::thread::sleep(Duration::from_millis(1));
         }
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _raises = ctx.timed_block("read the badge");
+            std::panic::resume_unwind(Box::new("no badge"));
+        }));
+        assert!(panicked.is_err());
         ctx.report_value("rested ms", 1.5);
         Ok(())
     }
@@ -167,6 +172,15 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         .abs_diff(runs_of("sink"))
             <= 1,
         "each run of the sink rests inside its tick, under its node"
+    );
+    assert!(
+        answered_a_count(
+            "select count(*) from slice where name = 'read the badge' \
+             and extract_arg(arg_set_id, 'debug.raised') = 1"
+        )
+        .abs_diff(runs_of("sink"))
+            <= 1,
+        "a block a panic left is finished, and marked"
     );
     assert!(
         answered_a_count(

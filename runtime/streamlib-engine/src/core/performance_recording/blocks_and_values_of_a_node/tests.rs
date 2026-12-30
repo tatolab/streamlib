@@ -305,6 +305,75 @@ fn a_helpers_blocks_and_values_are_recorded_and_the_one_it_died_in_is_marked() {
         );
     }
     assert_eq!(the_slice(&slices, "2.5").track_name, "people");
+
+    let next = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .unwrap();
+    let next = recordings.stop_the_recording(&next.recording_id).unwrap();
+    assert_eq!(
+        (next.events_recorded, next.events_lost),
+        (0, 0),
+        "what the helper died in is in one recording alone"
+    );
+}
+
+/// A block is in a recording that holds both its ends, and in no other.
+#[test]
+fn a_block_under_way_as_a_recording_starts_or_stops_is_left_out_of_it() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    let marks = MarksOfARow::of(&recorder, "find");
+    let start = || {
+        recordings
+            .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+            .unwrap()
+            .recording_id
+    };
+
+    let begun_before = marks.begin("begun before", None);
+    std::thread::sleep(A_MILLISECOND);
+    let recording = start();
+    marks.finish(begun_before, false);
+    let whole = marks.begin("whole", None);
+    marks.finish(whole, false);
+    let still_under_way = marks.begin("still under way", None);
+    let saved = recordings.stop_the_recording(&recording).unwrap();
+    marks.finish(still_under_way, false);
+
+    assert_eq!((saved.events_recorded, saved.events_lost), (1, 0));
+    the_slice(&slices_of_the_file_at(&saved.path), "whole");
+}
+
+/// A board keeps a place for each block under way, up to the most it holds; those past it are
+/// timed all the same, and a place given back is taken again.
+#[test]
+fn blocks_under_way_past_the_most_a_board_holds_are_still_timed() {
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let begin = || {
+        let whose = WhoseBlockItIs::TheNodesOwnCode;
+        writer.begin_a_block_of_its_node("step".into(), whose, None, &project_clock, true)
+    };
+    for _ in 0..2 {
+        let nested = BLOCKS_UNDER_WAY_A_BOARD_HOLDS + 6;
+        let mut under_way: Vec<_> = (0..nested).map(|_| begin()).collect();
+        assert_eq!(
+            board.blocks_under_way().count(),
+            BLOCKS_UNDER_WAY_A_BOARD_HOLDS
+        );
+        let written_before = board.blocks_and_values_written();
+        while let Some(innermost) = under_way.pop() {
+            writer.finish_a_block_of_its_node(innermost, false);
+        }
+        assert_eq!(
+            board.blocks_and_values_written() - written_before,
+            nested as u64
+        );
+        assert_eq!(board.blocks_under_way().count(), 0);
+    }
 }
 
 #[test]
