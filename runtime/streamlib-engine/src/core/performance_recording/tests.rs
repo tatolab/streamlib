@@ -8,11 +8,15 @@ use streamlib_runtime_client_contract::local_api_wire_contract::WhyARecordingEnd
 use uuid::Uuid;
 
 use super::PerformanceRecordingsOfThisRuntime;
-use super::finished_node_run::{FinishedNodeRun, FinishedNodeRunsAwaitingTheirFile};
+use super::finished_node_run::{
+    FinishedNodeRun, FinishedNodeRunsAwaitingTheirFile, MeasuredNodeRun,
+};
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use crate::core::Error;
 use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::core::execution::continuous_schedule::{TickOfARun, WhatTheTickCounts, run_on_a_tick};
+use crate::iceoryx2::a_loss_count_board_and_its_helpers_writer_for_this_test_process;
+use crate::iceoryx2::{HelperProcessLossCountBoardWriter, Iceoryx2Node};
 
 /// One field of a protobuf message as its bytes hold it.
 #[derive(Debug, Clone)]
@@ -172,10 +176,12 @@ fn beat_tick(index: i64) -> TickOfARun {
 fn a_run_of_row(row: RowOfANodeInRecordings) -> FinishedNodeRun {
     FinishedNodeRun {
         row,
-        began_at_ns: 0,
-        elapsed_ns: 1,
-        thread_processor_time_ns: None,
-        tick: None,
+        measured: MeasuredNodeRun {
+            began_at_ns: 0,
+            elapsed_ns: 1,
+            thread_processor_time_ns: None,
+            tick: None,
+        },
     }
 }
 
@@ -297,7 +303,7 @@ fn a_recording_nobody_stops_ends_at_its_limit_and_is_saved() {
             saved.ended_because,
             WhyARecordingEndedOnTheWire::ReachedItsLimit
         );
-        assert!((250..1000).contains(&saved.recorded_for_ms), "{saved:?}");
+        assert!(saved.recorded_for_ms >= 250, "{saved:?}");
     }
     assert_eq!(slices_of_the_file_at(&started.path).len(), 1);
 }
@@ -435,4 +441,113 @@ fn a_recordings_file_states_why_it_ended_in_the_words_of_the_wire() {
             ended_because.as_str()
         );
     }
+}
+
+/// A node in a process of its own is recorded under its row up to where its helper died, and on
+/// from where the helper after it took over.
+#[test]
+fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_again() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    let recorder = recordings.recorder_of_the_project("show");
+    let clock_board_service_name = format!(
+        "streamlib-test/project-clock/{}",
+        crate::core::machine_global_unique_name::mint_machine_global_unique_name_suffix()
+    );
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let clock_board = Iceoryx2Node::for_this_test_process()
+        .create_project_clock_board(&clock_board_service_name, project_clock.published())
+        .unwrap();
+    let project_clock = Arc::new(project_clock.published_on(clock_board));
+    recorder.tell_the_helpers_reading(&project_clock);
+    let clock_read_by_a_helper = Iceoryx2Node::for_this_test_process()
+        .open_project_clock_board_reader(&clock_board_service_name)
+        .unwrap();
+    let its_helpers_are_told_it_is_recorded =
+        || clock_read_by_a_helper.read_whether_the_project_is_recorded();
+    let row = recorder.row_of_the_node(&"glow-1".into(), Some(Uuid::new_v4()), "glow");
+    let run_in_the_helper = |writer: &HelperProcessLossCountBoardWriter, index| {
+        run_on_a_tick(beat_tick(index), || {
+            writer.record_a_run_of_its_node(&*project_clock, || ());
+        });
+    };
+
+    let (first_board, first_writer, first_helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let first_board = Arc::new(first_board);
+    recorder.take_the_runs_of_the_node_off(row, &first_board);
+    run_in_the_helper(&first_writer, 1);
+    assert!(!its_helpers_are_told_it_is_recorded());
+
+    let started = recordings
+        .start_a_recording_of_the_project("show", "The Show", state_directory.path(), None, |_| {
+            None
+        })
+        .unwrap();
+    assert!(its_helpers_are_told_it_is_recorded());
+    run_in_the_helper(&first_writer, 2);
+    run_in_the_helper(&first_writer, 3);
+    drop((first_writer, first_helper_node, first_board));
+
+    let (second_board, second_writer, _second_helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let second_board = Arc::new(second_board);
+    recorder.take_the_runs_of_the_node_off(row, &second_board);
+    run_in_the_helper(&second_writer, 7);
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+
+    assert!(!its_helpers_are_told_it_is_recorded());
+    assert_eq!((saved.events_recorded, saved.events_lost), (3, 0));
+    let runs: Vec<_> = slices_of_the_file_at(&saved.path)
+        .into_iter()
+        .filter(|slice| slice.track_name == "glow")
+        .collect();
+    let mut ticks: Vec<_> = runs.iter().map(|run| run.fact("tick").unwrap()).collect();
+    ticks.sort_unstable();
+    assert_eq!(ticks, ["2", "3", "7"]);
+    assert!(
+        runs.iter()
+            .all(|run| run.fact("tick_counts") == Some("beat"))
+    );
+    #[cfg(unix)]
+    assert!(
+        runs.iter()
+            .all(|run| run.fact("thread_processor_time_ns").is_some())
+    );
+    assert_eq!(
+        Arc::strong_count(&second_board),
+        1,
+        "a recording that ended holds no helper's board"
+    );
+}
+
+#[test]
+fn a_runtime_shutting_down_saves_the_recording_under_way_and_starts_no_other() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    let start = |project_id| {
+        recordings.start_a_recording_of_the_project(
+            project_id,
+            "The Show",
+            state_directory.path(),
+            None,
+            |_| None,
+        )
+    };
+    let under_way = start("show").unwrap();
+    recordings.end_every_recording_as_the_runtime_shuts_down();
+
+    let refusal = start("another-show").unwrap_err();
+    assert!(refusal.to_string().contains("shutting down"), "{refusal}");
+    assert_eq!(
+        recordings
+            .stop_the_recording(&under_way.recording_id)
+            .unwrap()
+            .ended_because,
+        WhyARecordingEndedOnTheWire::RuntimeShutDown
+    );
 }

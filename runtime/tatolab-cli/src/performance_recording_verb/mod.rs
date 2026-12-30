@@ -16,7 +16,10 @@ use crate::project_actions_on_the_runtime::{
     call_one_tool_reading_its_result, project_tool_arguments,
 };
 use crate::project_argument_resolution_through_the_listing::project_id_the_project_argument_names_on_the_running_runtime;
-use crate::verb_standard_output::write_verb_standard_output;
+use crate::verb_standard_output::{
+    standard_output_closed_or_failed, write_and_flush_verb_standard_output,
+    write_verb_standard_output,
+};
 
 /// `tatolab record [PROJECT] --seconds SECONDS`: record the project for `seconds`, wait for as
 /// long, and print where the runtime saved the recording and what it holds.
@@ -32,11 +35,13 @@ pub(crate) fn record_an_open_project(
         start_arguments,
         ONE_SHOT_VERB_TOOL_CALL_TIMEOUT,
     )?;
-    write_verb_standard_output(&format!(
+    if let Err(write_failure) = write_and_flush_verb_standard_output(&format!(
         "Recording {} for {seconds} seconds into {}\n",
         started.project_id,
         started.path.display()
-    ))?;
+    )) {
+        return standard_output_closed_or_failed(write_failure);
+    }
     std::thread::sleep(Duration::from_secs(seconds.into()));
     let saved: StopRecordingToolResult = call_one_tool_reading_its_result(
         "stop_recording",

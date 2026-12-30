@@ -27,7 +27,7 @@ use streamlib::sdk::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 use crate::python_helper_project_clock::{
     HelperProcessProjectClock, beat_inbound_links_of_this_helpers_node,
     depth_of_this_helpers_node_in_each_step, helper_project_clock_beat_tick_published_after,
-    helper_project_clock_step_open_to_its_node,
+    helper_project_clock_step_open_to_its_node, this_helpers_project_is_recorded,
 };
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
@@ -313,13 +313,25 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
         if let Some(step_ledger) = step_ledger {
             step_ledger.note_a_callback_started();
         }
-        let called = run_as_the_next_call_of_the_per_frame_function(|| {
-            Python::attach(|python| {
-                self.node_interpreter
-                    .call_method0(python, PROCESS_FROM_THE_SCHEDULING_LOOP_METHOD)
-                    .map(drop)
+        let call = || {
+            run_as_the_next_call_of_the_per_frame_function(|| {
+                Python::attach(|python| {
+                    self.node_interpreter
+                        .call_method0(python, PROCESS_FROM_THE_SCHEDULING_LOOP_METHOD)
+                        .map(drop)
+                })
             })
-        });
+        };
+        let board_its_runs_are_recorded_on = this_helpers_project_is_recorded()
+            .then(|| {
+                self.link_data_access()
+                    .loss_count_board_writer_of_this_helper()
+            })
+            .flatten();
+        let called = match board_its_runs_are_recorded_on {
+            Some(board) => board.record_a_run_of_its_node(&HelperProcessProjectClock, call),
+            None => call(),
+        };
         if let Some(step_ledger) = step_ledger {
             step_ledger.note_a_callback_returned(None);
         }

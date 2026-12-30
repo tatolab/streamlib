@@ -505,12 +505,17 @@ impl OutOfProcessLinkWiringEnvelope {
         node_run_id: &str,
         output_port_names: Vec<String>,
     ) -> Result<JsonValue> {
-        self.create_the_loss_count_board_for_this_helper_spawn_on(
-            ctx.host_base().iceoryx2_node(),
-            ctx.host_base().this_projects_function_node_states(),
-            node_run_id,
-            output_port_names,
-        )
+        let setup_command_loss_count_board = self
+            .create_the_loss_count_board_for_this_helper_spawn_on(
+                ctx.host_base().iceoryx2_node(),
+                ctx.host_base().this_projects_function_node_states(),
+                node_run_id,
+                output_port_names,
+            )?;
+        if let Some(board) = self.loss_counts.board_of_the_latest_spawn() {
+            ctx.host_base().record_the_runs_its_helper_writes_on(&board);
+        }
+        Ok(setup_command_loss_count_board)
     }
 
     pub(crate) fn create_the_loss_count_board_for_this_helper_spawn_on(

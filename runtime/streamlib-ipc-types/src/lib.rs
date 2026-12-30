@@ -119,8 +119,12 @@ pub use gpu_pool_slot_frame_descriptor_body::{
 };
 pub use helper_process_loss_count_board::{
     BREADCRUMB_NUMBER_OF_THE_FUNCTION_NODE_A_HELPER_RUNS_AS_A_STANDALONE_NODE,
-    BYTES_ONE_NODE_TIMING_NAME_HOLDS,
+    BYTES_ONE_NODE_TIMING_NAME_HOLDS, FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN,
+    FINISHED_NODE_RUN_ON_NO_TICK, FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT,
+    FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS, FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS,
+    FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS,
     FUNCTION_NODE_CALLS_OVERRUNNING_THE_FRAME_INTERVAL_BEFORE_IT_IS_NAMED,
+    HelperProcessFinishedNodeRun, HelperProcessFinishedNodeRunsPageBoardEntry,
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
     HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
@@ -154,8 +158,8 @@ pub use project_clock_board::{
     PROJECT_BEAT_DRIVEN_BY_ITS_TIMER_UNTIL_ITS_SOURCE_DELIVERS,
     PROJECT_BEAT_DRIVEN_BY_PRESENTATIONS, PROJECT_CLOCK_BOARD_MODE_REAL,
     PROJECT_CLOCK_BOARD_MODE_SCALED, PROJECT_CLOCK_BOARD_MODE_STEPPED, ProjectClockBoardBeatTick,
-    ProjectClockBoardEntry, ProjectClockBoardKey, ProjectRenderSubmissionsBoardEntry,
-    RECENT_BEAT_TICKS_ON_A_PROJECT_CLOCK_BOARD,
+    ProjectClockBoardEntry, ProjectClockBoardKey, ProjectPerformanceRecordingBoardEntry,
+    ProjectRenderSubmissionsBoardEntry, RECENT_BEAT_TICKS_ON_A_PROJECT_CLOCK_BOARD,
 };
 pub use reserved_slot_reader::{
     LossTallyOfAReservedSlotReader, MessageReadFromAReservedSlot, OUTPUT_PORT_VIEWER_RING_DEPTH,

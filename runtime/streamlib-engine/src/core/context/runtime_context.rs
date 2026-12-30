@@ -22,7 +22,7 @@ use crate::core::runtime::{
     LoadedProjectTag, RuntimeOperations, RuntimeUniqueId, ShutdownEscalationOfOneProject,
     TeardownProgressNoteOfOneProject,
 };
-use crate::iceoryx2::Iceoryx2Node;
+use crate::iceoryx2::{HelperProcessLossCountBoard, Iceoryx2Node};
 
 /// The loaded comp a [`RuntimeContext`] serves: its identity, its project
 /// directory, its own shutdown escalation, its teardown's progress note and
@@ -426,6 +426,19 @@ impl RuntimeContext {
                 .performance_recorder
                 .record_a_run_of_the_node(row, &self.project_clock, run),
             None => run(),
+        }
+    }
+
+    /// Take the runs of this context's node off `board`, the board of the helper about to run it,
+    /// while its project is recorded.
+    pub(crate) fn record_the_runs_its_helper_writes_on(
+        &self,
+        board: &Arc<HelperProcessLossCountBoard>,
+    ) {
+        if let Some(row) = self.row_of_the_node_in_recordings {
+            self.loaded_project
+                .performance_recorder
+                .take_the_runs_of_the_node_off(row, board);
         }
     }
 

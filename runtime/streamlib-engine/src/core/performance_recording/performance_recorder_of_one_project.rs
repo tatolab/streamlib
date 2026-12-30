@@ -1,20 +1,19 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
 
 use parking_lot::{Mutex, RwLock};
 use uuid::Uuid;
 
 use super::finished_node_run::{
-    FinishedNodeRun, FinishedNodeRunsAwaitingTheirFile, TickOfARecordedRun,
+    FinishedNodeRun, FinishedNodeRunsAwaitingTheirFile, MeasuredNodeRun, measure_a_node_run,
 };
-use super::machine_clocks_a_recording_reads::processor_time_of_this_thread_ns;
+use super::node_runs_read_off_helper_boards::NodeRunsReadOffHelperBoards;
 use crate::core::context::ProjectClock;
-use crate::core::execution::continuous_schedule::tick_of_the_run_in_progress;
 use crate::core::graph::NodeRunId;
-use crate::core::media_clock::MediaClock;
+use crate::iceoryx2::HelperProcessLossCountBoard;
 
 /// The row a node's runs are shown on in every recording of its project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -40,6 +39,10 @@ pub(crate) struct PerformanceRecorderOfOneProject {
     finished_node_runs_of_the_recording: RwLock<Option<Arc<FinishedNodeRunsAwaitingTheirFile>>>,
     /// The node of each row, a row's number its place here.
     node_of_each_row: Mutex<Vec<NodeOfARow>>,
+    node_runs_read_off_helper_boards: NodeRunsReadOffHelperBoards,
+    /// The clock of the project's latest load, which carries to its helpers whether it is
+    /// recorded.
+    project_clock_its_helpers_read: Mutex<Weak<ProjectClock>>,
 }
 
 impl PerformanceRecorderOfOneProject {
@@ -93,25 +96,63 @@ impl PerformanceRecorderOfOneProject {
         if !self.a_recording_is_under_way.load(Ordering::Relaxed) {
             return run();
         }
-        let tick = tick_of_the_run_in_progress()
-            .map(|tick| TickOfARecordedRun::of_a_run_on(tick, project_clock));
-        let processor_time_before_ns = processor_time_of_this_thread_ns();
-        let began_at_ns = MediaClock::now().as_nanos() as u64;
-        let outcome = run();
-        let elapsed_ns = (MediaClock::now().as_nanos() as u64).saturating_sub(began_at_ns);
-        let thread_processor_time_ns = processor_time_of_this_thread_ns()
-            .zip(processor_time_before_ns)
-            .map(|(after_ns, before_ns)| after_ns.saturating_sub(before_ns));
+        let (outcome, measured) = measure_a_node_run(project_clock, run);
         if let Some(finished_node_runs) = self.finished_node_runs_of_the_recording.read().as_ref() {
-            finished_node_runs.hold_a_run_of_the_recording(FinishedNodeRun {
-                row,
-                began_at_ns,
-                elapsed_ns,
-                thread_processor_time_ns,
-                tick,
-            });
+            finished_node_runs.hold_a_run_of_the_recording(FinishedNodeRun { row, measured });
         }
         outcome
+    }
+
+    /// Tell the helpers reading `project_clock`, the clock of a load of the project that starts
+    /// now, whether the project is recorded, now and each time that changes.
+    pub(crate) fn tell_the_helpers_reading(&self, project_clock: &Arc<ProjectClock>) {
+        let mut project_clock_its_helpers_read = self.project_clock_its_helpers_read.lock();
+        *project_clock_its_helpers_read = Arc::downgrade(project_clock);
+        project_clock.tell_its_helpers_whether_the_project_is_recorded(
+            self.a_recording_is_under_way.load(Ordering::Relaxed),
+        );
+    }
+
+    /// Take the runs of the node of `row` off `board` while the project is recorded: the board of
+    /// a helper about to start, which runs the node in a process of its own.
+    pub(crate) fn take_the_runs_of_the_node_off(
+        &self,
+        row: RowOfANodeInRecordings,
+        board: &Arc<HelperProcessLossCountBoard>,
+    ) {
+        self.node_runs_read_off_helper_boards
+            .take_the_runs_of_a_row_off(row, board, &self.a_recording_is_under_way);
+    }
+
+    /// Hand `finished_node_runs` every run the project's helpers wrote since this last did.
+    pub(super) fn hand_the_runs_of_every_helper_to(
+        &self,
+        finished_node_runs: &FinishedNodeRunsAwaitingTheirFile,
+    ) {
+        let overwritten = self
+            .node_runs_read_off_helper_boards
+            .take_every_run_waiting(|row, written| {
+                finished_node_runs.hold_a_run_of_the_recording(FinishedNodeRun {
+                    row,
+                    measured: MeasuredNodeRun::as_a_helper_wrote_it(written),
+                });
+            });
+        finished_node_runs.count_lost(overwritten);
+    }
+
+    /// Keep no helper's board for a recording any longer.
+    pub(super) fn let_go_of_every_helper_board(&self) {
+        self.node_runs_read_off_helper_boards
+            .let_go_of_every_board();
+    }
+
+    fn tell_the_helpers_whether_a_recording_is_under_way(&self) {
+        let project_clock_its_helpers_read = self.project_clock_its_helpers_read.lock();
+        if let Some(project_clock) = project_clock_its_helpers_read.upgrade() {
+            project_clock.tell_its_helpers_whether_the_project_is_recorded(
+                self.a_recording_is_under_way.load(Ordering::Relaxed),
+            );
+        }
     }
 
     #[cfg(test)]
@@ -126,12 +167,16 @@ impl PerformanceRecorderOfOneProject {
     ) {
         *self.finished_node_runs_of_the_recording.write() = Some(finished_node_runs);
         self.a_recording_is_under_way.store(true, Ordering::Relaxed);
+        self.node_runs_read_off_helper_boards.hold_every_board();
+        // After the boards are held, so no run a helper writes for this recording is passed over.
+        self.tell_the_helpers_whether_a_recording_is_under_way();
     }
 
     /// Hand no more runs to a recording: once this returns, none is being handed over.
     pub(super) fn hand_no_more_finished_runs(&self) {
         self.a_recording_is_under_way
             .store(false, Ordering::Relaxed);
+        self.tell_the_helpers_whether_a_recording_is_under_way();
         *self.finished_node_runs_of_the_recording.write() = None;
     }
 }

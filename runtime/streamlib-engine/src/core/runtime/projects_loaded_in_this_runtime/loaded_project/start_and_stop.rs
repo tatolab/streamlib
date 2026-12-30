@@ -190,6 +190,9 @@ impl LoadedProjectInThisRuntime {
                     ProjectFailureKind::ProjectClockBoardNotMade,
                 ))?,
         );
+        self.this_projects_identity_and_handles
+            .performance_recorder
+            .tell_the_helpers_reading(&project_clock);
         let budget = gpu.graphics_frames_in_flight_budget();
         budget.follow_the_project_clock(Arc::clone(&project_clock));
         budget.let_each_node_have_in_flight(
