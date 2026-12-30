@@ -28,7 +28,7 @@ OWN_SHADOW_SIGNATURE = "float shadow(ShadowedPoint point)"
 _BUILT_IN_READ = """    float lit = soft_shadow_over(false, tile, st, depth, search, bias, texel_span, slope, span,
                                  softness, perspective, dome_sun);
 """
-_READING_FUNCTION = "// How much of the light whose entry is texel `entry`"
+_READING_FUNCTION = "// How much of the light whose entry is texel `entry_texel`"
 
 #: What a project's own shadows read a light's view through. The project's text lies in a
 #: namespace, so a name of its own never meets one of Scene Render's or of MaterialX's.

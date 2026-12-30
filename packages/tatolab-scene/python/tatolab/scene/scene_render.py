@@ -646,7 +646,7 @@ def SceneRender(
         if following is not opened:
             picked.forget_the_copy()
         opened, drawing_textures, drawn_from = following, textures, uploaded_drawing
-        lit_by = {**shadowed_by, **environment_light.bindings(ctx.gpu_limited_access, textures), **area_lit_by, **lights_at_hand.binding(textures)}
+        lit_by = {**shadowed_by, **environment_light.bindings(ctx.gpu_limited_access, textures), **area_lit_by, **lights_at_hand.binding(textures, scene_shadows.view_texels)}
         card_shadows.taken_up(scene_shadows)
         opened.framed = framed
         for missing in drawn_without(textures):

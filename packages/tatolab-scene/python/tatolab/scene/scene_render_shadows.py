@@ -461,6 +461,8 @@ class Shadows:
         self.with_copies: Any = None
         self._nothing_cast: Any = None
         self.tiles = 0
+        #: The texels the shadow views hold for the drawing taken up last.
+        self.view_texels = numpy.zeros((0, 4), numpy.float32)
         # Whether the atlas must be drawn again for the drawing taken up last.
         self.stale = False
         #: Whether the copies' shadows must be drawn again for copies placed anew.
@@ -530,7 +532,7 @@ class Shadows:
             self._views = replacement
         else:
             self._views_filled_through.fill(gpu, self._views, views.texels.tobytes(), numpy.float32)
-        self.tiles, self.stale = views.tiles, views.tiles > 0
+        self.tiles, self.stale, self.view_texels = views.tiles, views.tiles > 0, views.texels
         return {
             SHADOW_VIEWS_BINDING: self._views,
             SHADOW_ATLAS_BINDING: self._read_by_the_surfaces if read_from_the_atlas else self._nothing_cast,
@@ -768,20 +770,25 @@ float soft_shadow_over(bool cards, uint tile, float2 st, float depth, float sear
     return lit / float(FILTER_SAMPLES);
 }}
 
+// Texel `texel` of what the shadow views hold after the lights' entries: the dome's suns', then the
+// tiles'. The lights' constant buffer holds all of them.
+float4 shadow_view(uint texel) {{
+    return shadow_views_at_hand[texel];
+}}
+
 // The texel of dome sun `sun`'s entry in the shadow views.
 uint dome_sun_entry(uint sun) {{
     return view.light_count + sun * TEXELS_PER_DOME_SUN;
 }}
 
-// How much of the light whose entry is texel `entry` of the shadow views reaches `world`, whose
+// How much of the light whose entry is texel `entry_texel` of the shadow views, `entry`, reaches `world`, whose
 // surface's normal is `n`, from `towards_the_light`: 1 where nothing casts a shadow there, 0 in
 // full shadow, between at a soft edge, which widens with the caster's distance from the
 // surface. A light's entry is its index, a dome sun's `dome_sun_entry`. `dome_sun`, which of the
 // two it is, is named outright by each caller, so the compiler builds the lights' reading
 // without a sun's turned samples: every light in the scene would pay for them.
-float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n,
+float shadow_reaching_of(bool dome_sun, float4 entry, uint entry_texel, float3 world, float3 n,
                          float3 towards_the_light, float3 light_position) {{
-    float4 entry = texel_of({SHADOW_VIEWS_BINDING}, entry_texel);
     if (entry.x < 0.0) return 1.0;
     uint tile = uint(entry.x + 0.5);
     if (entry.y > {VIEWS_OF_A_HALF}.5) {{
@@ -794,18 +801,18 @@ float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n
     }} else if (entry.y > 1.5) {{
         // A rect or disk light's five: the one the way it faces, whose rows measure how far the
         // point lies ahead of it and to its sides, or the side the point lies farthest to.
-        uint ahead_view = view.light_count + {FIRST_TILE_AFTER_THE_LIGHTS}u + tile * TEXELS_PER_SHADOW_TILE;
-        float2 aside = float2(dot(float4(world, 1.0), texel_of({SHADOW_VIEWS_BINDING}, ahead_view)),
-                              dot(float4(world, 1.0), texel_of({SHADOW_VIEWS_BINDING}, ahead_view + 1u)));
-        float ahead = dot(float4(world, 1.0), texel_of({SHADOW_VIEWS_BINDING}, ahead_view + 3u))
+        uint ahead_view = {FIRST_TILE_AFTER_THE_LIGHTS}u + tile * TEXELS_PER_SHADOW_TILE;
+        float2 aside = float2(dot(float4(world, 1.0), shadow_view(ahead_view)),
+                              dot(float4(world, 1.0), shadow_view(ahead_view + 1u)));
+        float ahead = dot(float4(world, 1.0), shadow_view(ahead_view + 3u))
                     * {FOCAL_OF_A_CUBE_FACE!r};
         float2 size = abs(aside);
         tile += ahead >= max(size.x, size.y) ? 0u
               : size.x >= size.y ? (aside.x > 0.0 ? 1u : 2u) : (aside.y > 0.0 ? 3u : 4u);
     }}
-    uint first = view.light_count + {FIRST_TILE_AFTER_THE_LIGHTS}u + tile * TEXELS_PER_SHADOW_TILE;
-    float4 depth_row = texel_of({SHADOW_VIEWS_BINDING}, first + 4u);
-    float4 about = texel_of({SHADOW_VIEWS_BINDING}, first + 5u);
+    uint first = {FIRST_TILE_AFTER_THE_LIGHTS}u + tile * TEXELS_PER_SHADOW_TILE;
+    float4 depth_row = shadow_view(first + 4u);
+    float4 about = shadow_view(first + 5u);
     bool perspective = about.y > 0.5;
     // Turned to the light, then pushed off the surface by about a texel, so a surface does not
     // shadow itself in stripes.
@@ -815,10 +822,10 @@ float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n
     float n_dot_l = saturate(dot(n, towards_the_light));
     float slope = min(sqrt(max(1.0 - n_dot_l * n_dot_l, 0.0)) / max(n_dot_l, 1e-3), 4.0);
     float4 receiver = float4(world + n * texel_span * 1.5, 1.0);
-    float4 clip = float4(dot(receiver, texel_of({SHADOW_VIEWS_BINDING}, first)),
-                         dot(receiver, texel_of({SHADOW_VIEWS_BINDING}, first + 1u)),
-                         dot(receiver, texel_of({SHADOW_VIEWS_BINDING}, first + 2u)),
-                         dot(receiver, texel_of({SHADOW_VIEWS_BINDING}, first + 3u)));
+    float4 clip = float4(dot(receiver, shadow_view(first)),
+                         dot(receiver, shadow_view(first + 1u)),
+                         dot(receiver, shadow_view(first + 2u)),
+                         dot(receiver, shadow_view(first + 3u)));
     if (clip.w <= 0.0) return 1.0;
     float2 st = clip.xy / clip.w * 0.5 + 0.5;
     if (any(st < 0.0) || any(st > 1.0)) return 1.0;
@@ -848,9 +855,10 @@ float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n
     return lit;
 }}
 
-// How much of light `light`'s light reaches `world`, as `shadow_reaching_of` reads it.
-float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_light,
+// How much of light `light`'s light, whose entry in the shadow views is `entry`, reaches `world`, as
+// `shadow_reaching_of` reads it.
+float shadow_reaching(float4 entry, uint light, float3 world, float3 n, float3 towards_the_light,
                       float3 light_position) {{
-    return shadow_reaching_of(false, light, world, n, towards_the_light, light_position);
+    return shadow_reaching_of(false, entry, light, world, n, towards_the_light, light_position);
 }}
 """

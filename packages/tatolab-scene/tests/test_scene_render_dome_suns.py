@@ -332,19 +332,19 @@ struct Cube { float4 light; float4 SampleLevel(float3 direction, float level) { 
 static Cube dome_suns_specular;
 static Cube dome_suns_irradiance;
 static const uint MOST_DOME_SUNS = 2u;
+static const uint TEXELS_PER_DOME_SUN = 3u;
 static float first_tile, second_tile, first_lit;
 static int shadows_read;
-static int views;
 static float2 spiral_turn;
 float2 spiral_turn_at(float2 pixel) { return float2(0.0, 1.0); }
 uint dome_sun_entry(uint sun) { return sun * 3u; }
-float4 texel_of(int texture, uint texel) {
+float4 shadow_view(uint texel) {
     if (texel == 0u) return float4(first_tile, 1.0, 0.1, 1.0);
     if (texel == 3u) return float4(second_tile, 1.0, 0.1, 1.0);
     if (texel == 5u) return float4(1.0, 0.0, 0.0, 0.0);
     return float4(1.0, 1.0, 1.0, 0.0);
 }
-float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n, float3 towards,
+float shadow_reaching_of(bool dome_sun, float4 entry, uint entry_texel, float3 world, float3 n, float3 towards,
                          float3 position) {
     shadows_read += 1;
     // A sun is read as one, by the turned spiral.
@@ -417,7 +417,7 @@ def evaluated_on_the_cpu(tmp_path: Path, slang: str, cases: "list[tuple[float, .
 
 def test_each_sun_s_share_of_the_dome_s_light_is_dimmed_by_its_shadow_and_the_rest_by_the_occlusion(tmp_path: Path):
     reading = "\n".join(
-        line for line in dome_suns_read_slang(1, "views").splitlines() if not line.startswith("[[vk::binding")
+        line for line in dome_suns_read_slang(1).splitlines() if not line.startswith("[[vk::binding")
     ).replace("SamplerCube", "Cube")
     # (the first sun's tile, the second's, the first's light let through, the dome's occlusion),
     # then the suns' brightness, of the dome's 4.
@@ -463,7 +463,7 @@ struct Shaft {
 static Shaft shadow_views;
 static Shaft shadow_atlas;
 static Shaft card_shadow_atlas;
-float4 texel_of(Shaft data, uint index) { return 0.0; }
+static float4 shadow_views_at_hand[1];
 THE_SHADOW_READ
 RWStructuredBuffer<float4> cases;
 RWStructuredBuffer<float4> results;

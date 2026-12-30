@@ -196,7 +196,7 @@ def test_the_fragment_lights_the_material_with_the_scene_s_lights_in_their_shado
     )
     assert "light_reaching(activeLightIndex, vd.positionWorld, normalize(vd.normalWorld), u_viewPosition, lightShader);" in fragment
     assert "texel_of(records, view.first_light_texel + light * TEXELS_PER_LIGHT + texel)" in fragment, "each read from the records the color pass reads"
-    assert "radiance *= shadow_reaching(light, position, surface_normal, l, center);" in fragment
+    assert "radiance *= shadow_reaching(Records::shadow_entry(light), light, position, surface_normal, l, center);" in fragment
     assert "Sampler2D shadow_atlas;" in fragment, "in the color pass's shadows"
     assert fragment.index("float shadow_reaching(") < fragment.index("void light_reaching("), "declared before it is read"
 

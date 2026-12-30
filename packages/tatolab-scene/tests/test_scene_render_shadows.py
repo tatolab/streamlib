@@ -453,6 +453,6 @@ def test_the_shadow_pass_and_the_surfaces_read_each_tiles_view_where_the_views_l
     assert not views[light_count:first_tile].any(), "the room's dome has no image, so no suns"
     assert views[first_tile + 5, 1] == 1.0, "the bulb's first view, a perspective one"
     assert views[first_tile + TEXELS_PER_SHADOW_TILE * 6 :].sum() == 0.0, "its six views and no more"
-    read_from = f"view.light_count + {FIRST_TILE_AFTER_THE_LIGHTS}u + tile *"
-    assert read_from in SCENE_RENDER_SHADOW_VERTEX_SLANG
+    read_from = f"{FIRST_TILE_AFTER_THE_LIGHTS}u + tile *"
+    assert f"view.light_count + {read_from}" in SCENE_RENDER_SHADOW_VERTEX_SLANG
     assert read_from in SHADOW_READ_SLANG

@@ -82,12 +82,18 @@ static const float4 RECORDS[] = { THE_RECORDS };
 float4 texel_of(int data, uint index) { return RECORDS[index]; }
 float4 light_texel(uint light, uint texel) { return RECORDS[light * TEXELS_PER_LIGHT + texel]; }
 static const uint MOST_LIGHTS_AT_HAND = THE_MOST_AT_HANDu;
-interface LightRecords { static float4 texel(uint light, uint texel); }
+static const float4 A_SHADOW_S_ENTRY = float4(0.0, 0.0, 0.0, 0.0);
+interface LightRecords {
+    static float4 texel(uint light, uint texel);
+    static float4 shadow_entry(uint light);
+}
 struct LightsAtHand : LightRecords {
     static float4 texel(uint light, uint texel) { return light < MOST_LIGHTS_AT_HAND ? light_texel(light, texel) : float4(0.0, 0.0, 0.0, 0.0); }
+    static float4 shadow_entry(uint light) { return A_SHADOW_S_ENTRY; }
 }
 struct LightsInTheTexture : LightRecords {
     static float4 texel(uint light, uint texel) { return light_texel(light, texel); }
+    static float4 shadow_entry(uint light) { return A_SHADOW_S_ENTRY; }
 }
 struct Constant {
     float4 texel;
@@ -101,7 +107,7 @@ struct Constant {
 static Constant area_light_table;
 float3 light_image_color(float3 c, float3 a, float3 u, uint image, bool srgb) { return float3(0.5, 0.25, 0.125); }
 float3 live_light_color(float3 c, float3 a, float3 u, int slot) { return slot == 2 ? float3(0.2, 0.9, 0.4) : float3(0.0, 0.0, 0.0); }
-float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_light, float3 light_position) { return 0.5; }
+float shadow_reaching(float4 entry, uint light, float3 world, float3 n, float3 towards_the_light, float3 light_position) { return 0.5; }
 THE_AREA_LIGHTS
 THE_REACHING
 // What a surface scattering `diffuse` and reflecting `mirrored` sends the eye of one face's light.

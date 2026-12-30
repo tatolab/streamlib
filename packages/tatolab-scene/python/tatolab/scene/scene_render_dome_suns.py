@@ -240,17 +240,16 @@ float3 dome_light_past_its_shadows(float3 dome, float4 suns, float occlusion) {{
     float3 light = dome * occlusion;
     for (uint sun = 0u; sun < MOST_DOME_SUNS; sun++) {{
         if (suns[sun] * occlusion <= least) continue;
-        uint entry_texel = dome_sun_entry(sun);
-        float4 entry = texel_of(THE_SHADOW_VIEWS_BINDING, entry_texel);
+        float4 entry = shadow_view(sun * TEXELS_PER_DOME_SUN);
         // No tile, or no such sun.
         if (entry.x < 0.0 || entry.w < 0.5) continue;
         if (dome_suns_lit[sun] < 0.0) {{
-            float3 towards = texel_of(THE_SHADOW_VIEWS_BINDING, entry_texel + 1u).xyz;
+            float3 towards = shadow_view(sun * TEXELS_PER_DOME_SUN + 1u).xyz;
             spiral_turn = dome_lit_spiral_turn;
-            dome_suns_lit[sun] = shadow_reaching_of(true, entry_texel, dome_lit_point, dome_lit_normal,
-                                                    towards, dome_lit_point);
+            dome_suns_lit[sun] = shadow_reaching_of(true, entry, dome_sun_entry(sun), dome_lit_point,
+                                                    dome_lit_normal, towards, dome_lit_point);
         }}
-        float3 irradiance = texel_of(THE_SHADOW_VIEWS_BINDING, entry_texel + 2u).rgb;
+        float3 irradiance = shadow_view(sun * TEXELS_PER_DOME_SUN + 2u).rgb;
         float3 share = min(suns[sun] * irradiance / max(dot(irradiance, brightness), 1e-12), dome);
         light += share * min(dome_suns_lit[sun] - occlusion, 0.0);
     }}
@@ -273,12 +272,10 @@ float3 dome_irradiance_reaching(SamplerCube dome, float3 n, float occlusion) {{
 """
 
 
-def dome_suns_read_slang(first_binding_number: int, shadow_views_binding: str) -> str:
+def dome_suns_read_slang(first_binding_number: int) -> str:
     """The reading of the dome's light in its suns' shadows, inserted after the shadows' own: the
-    suns' cubes bound at `first_binding_number` and the one after, and their entries read from
-    the shadow views bound as `shadow_views_binding`."""
+    suns' cubes bound at `first_binding_number` and the one after."""
     return (
         _DOME_SUNS_READ_SLANG.replace("THE_SUNS_SPECULAR_BINDING_NUMBER", str(first_binding_number))
         .replace("THE_SUNS_IRRADIANCE_BINDING_NUMBER", str(first_binding_number + 1))
-        .replace("THE_SHADOW_VIEWS_BINDING", shadow_views_binding)
     )

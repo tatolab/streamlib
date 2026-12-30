@@ -663,7 +663,7 @@ SCENE_RENDER_SHADOW_READ_SLANG = (
 
 #: The cubes of the dome's suns at the surfaces' bindings, and the dome's light read in the suns'
 #: shadows, after the shadows' own reading.
-SCENE_RENDER_DOME_SUNS_READ_SLANG = dome_suns_read_slang(SUNS_SPECULAR_BINDING_NUMBER, SHADOW_VIEWS_BINDING)
+SCENE_RENDER_DOME_SUNS_READ_SLANG = dome_suns_read_slang(SUNS_SPECULAR_BINDING_NUMBER)
 
 #: The scene's reflections and bounced light at the surfaces' bindings, and what reads them.
 SCENE_RENDER_REFLECTIONS_READ_SLANG = SCENE_REFLECTIONS_READ_SLANG.replace(

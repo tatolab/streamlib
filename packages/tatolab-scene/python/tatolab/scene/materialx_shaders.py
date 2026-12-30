@@ -510,7 +510,7 @@ void scene_light<Records : LightRecords>(int index, float3 position, float3 surf
         if (above < 0.0) from = normalize(center + n * kind_intensity_cone_size.w - position);
     }
     if (any(radiance > 0.0)) {
-        radiance *= shadow_reaching(light, position, surface_normal, l, center);
+        radiance *= shadow_reaching(Records::shadow_entry(light), light, position, surface_normal, l, center);
     }
     result.intensity = radiance;
     result.direction = from;
@@ -592,7 +592,7 @@ float3 radiance_of_a_face<Records : LightRecords>(uint light, float4 kind_intens
 // How much of the rect or disk light `light` its shadow leaves.
 float left_by_the_shadow_of_a_face<Records : LightRecords>(uint light) {
     float3 l = way_to_the_face<Records>(light);
-    float left = shadow_reaching(light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);
+    float left = shadow_reaching(Records::shadow_entry(light), light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);
     return left;
 }
 
@@ -721,9 +721,9 @@ _TEXCOORD_UNDER_A_RELIEF = (
 
 #: Where the light of a scene's light, and the share of a dome's sun its shadow leaves, are dimmed
 #: by the shadows a relief casts on itself, and how.
-_LIGHT_IN_ITS_SHADOW = "radiance *= shadow_reaching(light, position, surface_normal, l, center);"
+_LIGHT_IN_ITS_SHADOW = "radiance *= shadow_reaching(Records::shadow_entry(light), light, position, surface_normal, l, center);"
 _SUN_IN_ITS_SHADOW = "towards, dome_lit_point);"
-_FACE_IN_ITS_SHADOW = "float left = shadow_reaching(light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);"
+_FACE_IN_ITS_SHADOW = "float left = shadow_reaching(Records::shadow_entry(light), light, lit_position, lit_surface_normal, l, Records::texel(light, 2u).xyz);"
 
 
 @dataclass(frozen=True)

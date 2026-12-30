@@ -46,9 +46,10 @@ LIGHTS = [SPHERE, SPOT, RECT, DOME, SPHERE_BELOW, RECT_BELOW, RECT_NEAR, SPHERE_
 HARNESS = """struct lightshader { float3 intensity; float3 direction; };
 #define M_PI 3.1415926535897932
 static const float4 RECORDS[THE_TEXEL_COUNT] = { THE_RECORDS };
-interface LightRecords { static float4 texel(uint light, uint texel); }
-struct Lights : LightRecords { static float4 texel(uint light, uint texel) { return RECORDS[light * 6u + texel]; } }
-float shadow_reaching(uint light, float3 world, float3 n, float3 towards_the_light, float3 light_position) {
+interface LightRecords { static float4 texel(uint light, uint texel); static float4 shadow_entry(uint light); }
+struct Lights : LightRecords { static float4 texel(uint light, uint texel) { return RECORDS[light * 6u + texel]; }
+    static float4 shadow_entry(uint light) { return float4(0.0, 0.0, 0.0, 0.0); } }
+float shadow_reaching(float4 entry, uint light, float3 world, float3 n, float3 towards_the_light, float3 light_position) {
     return THE_SHADOW;
 }
 THE_SCENE_LIGHT
