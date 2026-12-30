@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import time
 
-from tatolab.sdk import RuntimeContextLimitedAccess, log
+from tatolab.sdk import RuntimeContextLimitedAccess, log, performance
 
 from .scene_render_frame_passes import (
     CARD_LANDING_COPY,
@@ -98,6 +98,35 @@ def the_frames_submission_split(passes: PassesDrawn, pass_list_ms: "float | None
     return split
 
 
+def report_how_the_frame_was_handed_over(passes: PassesDrawn, pass_list_ms: "float | None") -> None:
+    """Report what a recording's blocks and passes don't show of a frame: how long building its
+    passes took, `submission ms`, from their request leaving to its reply coming back, and what
+    that went to, on the wire, in each part of the engine's handling and blocked on the GPU; and
+    the frame program's count of the frame, one it dropped or refused counted too, and of its
+    declarations. A part nobody timed is left out."""
+    split = the_frames_submission_split(passes, pass_list_ms)
+    if "submission_began_ns" in split and "submission_ended_ns" in split:
+        split["submission_ms"] = (split["submission_ended_ns"] - split["submission_began_ns"]) / 1e6
+    for name, part in (
+        ("pass building ms", "pass_building_ms"),
+        ("submission ms", "submission_ms"),
+        ("submission, on the wire ms", "wire_ms"),
+        ("submission, decoding ms", "parent_decode_ms"),
+        ("submission, resolving bindings ms", "binding_resolution_ms"),
+        ("submission, recording commands ms", "recording_ms"),
+        ("submission, other work ms", "parent_other_ms"),
+    ):
+        if part in split:
+            performance.report_value(name, split[part])
+    for name, count in (
+        ("submission, blocked on the GPU ms", passes.host_waits_on_gpu_work_in_the_submission_ms),
+        ("frame program ticks", passes.frame_program_tick),
+        ("frame program declarations", passes.frame_program_epoch),
+    ):
+        if count is not None:
+            performance.report_value(name, count)
+
+
 class EachFrameRecorded:
     """The debug record Scene Render writes of each frame it publishes while it is asked to, or
     while its camera plays, so a run's frames can be read back from its log one by one: how
@@ -115,14 +144,15 @@ class EachFrameRecorded:
         self._pass_list_ms: "float | None" = None
 
     def drawn(self, passes: PassesDrawn, passes_began: "float | None" = None) -> None:
-        """Note how the frame being drawn's passes went, and when building their list began, a
-        `time.perf_counter()`, for its record."""
+        """Report how the frame being drawn's passes were handed over, and note it for the frame's
+        record; building their list began at `passes_began`, a `time.perf_counter()`."""
         self._passes = passes
         self._pass_list_ms = (
             None
             if passes_began is None or passes.opened_at is None
             else (passes.opened_at - passes_began) * 1000.0
         )
+        report_how_the_frame_was_handed_over(passes, self._pass_list_ms)
 
     def published(
         self, began: float, time_code: "float | None", record_each_frame: bool, face_point_count: int = 0
