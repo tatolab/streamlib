@@ -16,7 +16,7 @@ use super::frame_program_compile_point::{
 };
 use super::frame_program_ticks_submitted_together::WhenATickIsAnswered;
 use crate::core::test_support::CapturedTracingEvents;
-use crate::vulkan::rhi::log_a_queue_submission;
+use crate::vulkan::rhi::note_a_queue_submission;
 
 pub(super) const CUTOFF: Duration = Duration::from_millis(150);
 pub(super) const FREE_OF_THE_BARRIER: HowACollectionCompiles =
@@ -657,7 +657,7 @@ fn the_submission_of_a_compile_is_logged_naming_each_member_on_its_tick() {
                                 node,
                                 WhenATickIsAnswered::OnceSubmitted,
                                 |handed_in: Vec<&'static str>| {
-                                    log_a_queue_submission(1);
+                                    note_a_queue_submission(1);
                                     handed_in
                                 },
                             );

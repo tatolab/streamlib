@@ -42,6 +42,7 @@ pub(super) mod track_descriptor_field {
     pub(in super::super) const UUID: u64 = 1;
     pub(in super::super) const NAME: u64 = 2;
     pub(in super::super) const PARENT_UUID: u64 = 5;
+    pub(in super::super) const COUNTER: u64 = 8;
 }
 
 /// `TrackEvent`.
@@ -50,6 +51,7 @@ pub(super) mod track_event_field {
     pub(in super::super) const TYPE: u64 = 9;
     pub(in super::super) const NAME_IID: u64 = 10;
     pub(in super::super) const TRACK_UUID: u64 = 11;
+    pub(in super::super) const COUNTER_VALUE: u64 = 30;
 }
 
 /// `DebugAnnotation`.

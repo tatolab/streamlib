@@ -35,7 +35,10 @@ use crate::core::performance_recording::{
     PassesOfARecordedRunOnTheCard, RecordedRunGraphicsWorkIsFor,
 };
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
-use crate::vulkan::rhi::{RhiCommandRecorder, timing_this_threads_host_waits_on_gpu_work};
+use crate::vulkan::rhi::{
+    RhiCommandRecorder, the_one_recorded_run_this_thread_submits_for,
+    timing_this_threads_host_waits_on_gpu_work,
+};
 
 /// What one pass list holds, and the submission it waits on.
 pub(super) struct PassListHold {
@@ -562,7 +565,7 @@ impl GpuContext {
         self.submit_the_lowered_passes_past_what_is_reserved(
             passes,
             compiles_kept,
-            self.recorded_run_this_thread_submits_for(),
+            the_one_recorded_run_this_thread_submits_for(),
             ReservedAheadOfALoneSubmission::default(),
         )
     }

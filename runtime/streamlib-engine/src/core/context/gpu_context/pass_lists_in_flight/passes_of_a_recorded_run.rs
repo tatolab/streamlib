@@ -7,7 +7,6 @@ use std::borrow::Cow;
 
 use super::*;
 use crate::core::performance_recording::{QueueARecordedPassRanOn, WhenGraphicsPassesRan};
-use crate::vulkan::rhi::{WhoReadsTheNodesNamed, the_one_node_this_thread_submits_for};
 
 impl PassListInFlight {
     /// The list's GPU times, `recorder`, which ran it as `submitted`, having completed it. The
@@ -75,26 +74,12 @@ impl PassListInFlight {
 }
 
 impl GpuContext {
-    /// Who reads the nodes a thread names as it submits this context's work: a recording of the
-    /// project it serves among them while there is one.
-    pub(crate) fn who_reads_the_nodes_named(&self) -> WhoReadsTheNodesNamed {
-        match &self.performance_recorder {
-            Some(recorder) if recorder.a_recording_is_under_way() => {
-                WhoReadsTheNodesNamed::TheSubmissionLogAndARecording
-            }
-            _ => WhoReadsTheNodesNamed::TheSubmissionLogAlone,
-        }
-    }
-
-    /// The run of the node this thread submits graphics work for, while its project is recorded.
-    pub(in crate::core::context::gpu_context) fn recorded_run_this_thread_submits_for(
+    /// What records the project this context serves, while it is recorded.
+    pub(crate) fn recorder_of_its_project_while_recorded(
         &self,
-    ) -> Option<RecordedRunGraphicsWorkIsFor> {
-        let recorder = self
-            .performance_recorder
+    ) -> Option<&Arc<PerformanceRecorderOfOneProject>> {
+        self.performance_recorder
             .as_ref()
-            .filter(|recorder| recorder.a_recording_is_under_way())?;
-        let (node_run_id, beat_tick) = the_one_node_this_thread_submits_for()?;
-        recorder.recorded_run_graphics_work_is_for(&node_run_id, beat_tick)
+            .filter(|recorder| recorder.a_recording_is_under_way())
     }
 }

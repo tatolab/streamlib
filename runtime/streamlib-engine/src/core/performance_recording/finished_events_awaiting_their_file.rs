@@ -1,12 +1,13 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use crossbeam_queue::ArrayQueue;
 use parking_lot::{Condvar, Mutex};
 
+use super::finished_engine_work::FinishedEngineWork;
 use super::finished_graphics_passes::FinishedGraphicsPasses;
 use super::finished_node_run::FinishedNodeRun;
 
@@ -15,6 +16,7 @@ use super::finished_node_run::FinishedNodeRun;
 pub(super) enum FinishedEventOfARecording {
     NodeRun(FinishedNodeRun),
     GraphicsPasses(Box<FinishedGraphicsPasses>),
+    EngineWork(Box<FinishedEngineWork>),
 }
 
 impl FinishedEventOfARecording {
@@ -22,13 +24,14 @@ impl FinishedEventOfARecording {
         match self {
             Self::NodeRun(run) => run.measured.began_at_ns,
             Self::GraphicsPasses(passes) => passes.began_at_ns(),
+            Self::EngineWork(work) => work.began_at_ns,
         }
     }
 
     /// How many bars of the recording it is.
     pub(super) fn bars(&self) -> u64 {
         match self {
-            Self::NodeRun(_) => 1,
+            Self::NodeRun(_) | Self::EngineWork(_) => 1,
             Self::GraphicsPasses(passes) => passes.passes.len() as u64,
         }
     }
@@ -44,6 +47,8 @@ pub(super) struct FinishedEventsAwaitingTheirFile {
     submissions_on_the_card: Mutex<u64>,
     no_submission_is_on_the_card: Condvar,
     lost: AtomicU64,
+    /// Whether the recording ended, and waits for the last graphics passes alone.
+    holds_graphics_passes_alone: AtomicBool,
 }
 
 impl FinishedEventsAwaitingTheirFile {
@@ -62,13 +67,17 @@ impl FinishedEventsAwaitingTheirFile {
             submissions_on_the_card: Mutex::new(0),
             no_submission_is_on_the_card: Condvar::new(),
             lost: AtomicU64::new(0),
+            holds_graphics_passes_alone: AtomicBool::new(false),
         }
     }
 
     /// Hold `event` for the recording's thread, or count it lost when that is behind. One that
-    /// began before the recording is none of it.
+    /// began before the recording, or engine work done once it ended, is none of it.
     pub(super) fn hold(&self, event: FinishedEventOfARecording) {
-        if event.began_at_ns() < self.recording_began_at_ns {
+        if event.began_at_ns() < self.recording_began_at_ns
+            || (matches!(event, FinishedEventOfARecording::EngineWork(_))
+                && self.holds_graphics_passes_alone.load(Ordering::Relaxed))
+        {
             return;
         }
         if let Err(not_held) = self.finished.push(event) {
@@ -93,9 +102,11 @@ impl FinishedEventsAwaitingTheirFile {
         }
     }
 
-    /// Wait `at_most` for every submission made for the recording's runs to be read, and count
-    /// each that was not as one event lost.
-    pub(super) fn wait_for_the_submissions_on_the_card(&self, at_most: Duration) {
+    /// The recording ended: hold no more engine work, wait `at_most` for every submission made for
+    /// its runs to be read, and count each that was not as one event lost.
+    pub(super) fn end_once_the_submissions_on_the_card_are_read(&self, at_most: Duration) {
+        self.holds_graphics_passes_alone
+            .store(true, Ordering::Relaxed);
         let mut submissions_on_the_card = self.submissions_on_the_card.lock();
         self.no_submission_is_on_the_card.wait_while_for(
             &mut submissions_on_the_card,

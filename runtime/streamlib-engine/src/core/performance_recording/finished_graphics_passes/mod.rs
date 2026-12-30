@@ -3,7 +3,9 @@
 
 use std::borrow::Cow;
 use std::sync::Arc;
+use std::time::Duration;
 
+use super::finished_engine_work::{EngineWork, FinishedEngineWork};
 use super::finished_events_awaiting_their_file::{
     FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
 };
@@ -103,6 +105,14 @@ pub(crate) struct RecordedRunGraphicsWorkIsFor {
 }
 
 impl RecordedRunGraphicsWorkIsFor {
+    /// Record `work`, which this thread did for the run in the last `elapsed`.
+    pub(crate) fn record_engine_work(&self, work: EngineWork, elapsed: Duration) {
+        self.finished_events
+            .hold(FinishedEventOfARecording::EngineWork(Box::new(
+                FinishedEngineWork::finished_now(self.row, self.tick, work, elapsed),
+            )));
+    }
+
     /// The same run, its work now with the graphics card.
     pub(crate) fn submitted(self) -> PassesOfARecordedRunOnTheCard {
         self.finished_events.await_a_submission_on_the_card();

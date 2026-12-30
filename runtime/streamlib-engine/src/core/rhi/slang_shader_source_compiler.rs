@@ -20,6 +20,7 @@ pub use streamlib_slang_shader_compiler::{
 use streamlib_slang_shader_compiler::{SlangCompilerGlobalSession, SlangShaderSourceToCompile};
 
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::recorded_as_a_shader_compile;
 
 /// Everything about a compilation that changes the code it emits.
 ///
@@ -150,13 +151,17 @@ impl SlangShaderSourceCompiler {
         }
 
         self.invocation_count.fetch_add(1, Ordering::Relaxed);
-        let compiled: Arc<[u8]> = global_session
-            .compile(&SlangShaderSourceToCompile {
-                backend,
-                ..SlangShaderSourceToCompile::for_spirv(source, stage, entry_point, label)
-            })
-            .map_err(|refusal| Error::GpuError(refusal.to_string()))?
-            .into();
+        let compiled: Arc<[u8]> = recorded_as_a_shader_compile(
+            || format!("Slang source of {label}"),
+            || {
+                global_session.compile(&SlangShaderSourceToCompile {
+                    backend,
+                    ..SlangShaderSourceToCompile::for_spirv(source, stage, entry_point, label)
+                })
+            },
+        )
+        .map_err(|refusal| Error::GpuError(refusal.to_string()))?
+        .into();
         drop(global_session);
         tracing::debug!(
             rhi_op = "compile_slang_shader_source",

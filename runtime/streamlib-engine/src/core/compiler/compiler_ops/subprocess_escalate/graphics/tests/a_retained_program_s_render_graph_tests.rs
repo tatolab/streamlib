@@ -476,7 +476,10 @@ fn each_pass_of_a_tick_is_in_a_recording_of_its_project() {
     ));
     let run_the_tick = |tick: u64| {
         naming_whose_work_this_thread_submits(
-            helper.sandbox.host_inner().who_reads_the_nodes_named(),
+            helper
+                .sandbox
+                .host_inner()
+                .recorder_of_its_project_while_recorded(),
             || vec![(NODE.to_owned(), Some(tick as i64))],
             || helper.tick_ran(&a_delta_of(&kept, tick)),
         )
@@ -486,6 +489,21 @@ fn each_pass_of_a_tick_is_in_a_recording_of_its_project() {
     let started = recordings
         .start_a_recording_of_the_project(the_show("show"), None, |_| None)
         .expect("a recording starts");
+    let make_a_kernel = || {
+        naming_whose_work_this_thread_submits(
+            helper
+                .sandbox
+                .host_inner()
+                .recorder_of_its_project_while_recorded(),
+            || vec![(NODE.to_owned(), None)],
+            || helper.a_paint_kernel_whose_ring_holds(3),
+        )
+    };
+    assert_eq!(
+        make_a_kernel(),
+        make_a_kernel(),
+        "the second use makes none"
+    );
     run_the_tick(2);
     read_until_no_list_runs(&helper);
     let saved = recordings
@@ -508,6 +526,28 @@ fn each_pass_of_a_tick_is_in_a_recording_of_its_project() {
             .is_some()
     };
     let slices = slices_of_the_file_at(&saved.path);
+    let on_the_track = |name: &str| {
+        slices
+            .iter()
+            .filter(|slice| slice.track_name == name)
+            .collect::<Vec<_>>()
+    };
+    let compiles = on_the_track("shader compiles");
+    let compiled: std::collections::BTreeSet<_> =
+        compiles.iter().map(|compile| &compile.name).collect();
+    assert!(!compiles.is_empty(), "the kernel's shader compile is in it");
+    assert_eq!(compiled.len(), compiles.len(), "each once: {compiles:?}");
+    assert_eq!(
+        on_the_track("submissions")
+            .iter()
+            .filter(|submission| submission.fact("tick") == Some("2"))
+            .count(),
+        1,
+        "the tick's one submission names it"
+    );
+    let frames_in_flight = on_the_track("frames in flight");
+    assert_eq!(frames_in_flight.len(), 1, "{frames_in_flight:?}");
+    assert!(["0", "1"].contains(&frames_in_flight[0].name.as_str()));
     let passes: Vec<_> = slices
         .iter()
         .filter(|slice| slice.track_name == "graphics card")

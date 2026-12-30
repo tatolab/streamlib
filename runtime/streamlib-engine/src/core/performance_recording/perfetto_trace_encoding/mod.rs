@@ -20,6 +20,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     WhatARecordedTickCountsOnTheWire, WhyARecordingEndedOnTheWire,
 };
 
+use super::finished_engine_work::{EngineWork, FinishedEngineWork, ThreadDoingEngineWork};
 use super::finished_events_awaiting_their_file::FinishedEventOfARecording;
 use super::finished_graphics_passes::{FinishedGraphicsPasses, QueueARecordedPassRanOn};
 use super::finished_node_run::{
@@ -45,11 +46,14 @@ const SEQUENCE_NEEDS_ITS_STATE: u64 = 2;
 /// `TrackEvent.Type`.
 const SLICE_BEGIN: u64 = 1;
 const SLICE_END: u64 = 2;
+const INSTANT: u64 = 3;
+const COUNTER: u64 = 4;
 
 const TRACK_OF_THE_PROJECT: u64 = 1;
 const FIRST_TRACK_OF_A_NODE: u64 = 0x1_0000;
 const FIRST_TRACK_OF_A_NODES_GRAPHICS_PASSES: u64 = 0x1_0000_0000;
 const FIRST_TRACK_OF_A_NODES_COMPUTE_PASSES: u64 = 0x2_0000_0000;
+const FIRST_TRACK_OF_ENGINE_WORK: u64 = 0x3_0000_0000;
 
 /// The names of a run's facts, in Perfetto's query language read as `debug.<name>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -71,6 +75,7 @@ enum FactName {
     EventsLost,
     EndedBecause,
     GraphicsClockOffByAtMostNs,
+    Submission,
 }
 
 impl FactName {
@@ -93,6 +98,7 @@ impl FactName {
             Self::EventsLost => "events_lost",
             Self::EndedBecause => "ended_because",
             Self::GraphicsClockOffByAtMostNs => "graphics_clock_off_by_at_most_ns",
+            Self::Submission => "submission",
         }
     }
 }
@@ -120,8 +126,47 @@ pub(super) struct PerfettoTraceEncoder {
     names: NamesOfARecording,
     node_of_each_track_written: HashMap<RowOfANodeInRecordings, NodeAsItsTrackNamesIt>,
     submissions_on_each_track_of_passes: HashMap<u64, SubmissionsOnATrackOfPasses>,
+    tracks_of_engine_work_written: HashMap<TrackOfEngineWork, u64>,
     /// The furthest the card's clock may have been from the machine's; `None` with no pass.
     graphics_clock_off_by_at_most_ns: Option<u64>,
+}
+
+/// A track of one kind of the engine's work for a node. What takes time has one for each thread
+/// that did it, as two may overlap; Perfetto shows those of one name together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum TrackOfEngineWork {
+    Waits(RowOfANodeInRecordings, ThreadDoingEngineWork),
+    ShaderCompiles(RowOfANodeInRecordings, ThreadDoingEngineWork),
+    Submissions(RowOfANodeInRecordings),
+    FramesInFlight(RowOfANodeInRecordings),
+}
+
+impl TrackOfEngineWork {
+    fn of(finished: &FinishedEngineWork) -> Self {
+        let FinishedEngineWork { row, thread, .. } = *finished;
+        match finished.work {
+            EngineWork::WaitOnTheGraphicsCard => Self::Waits(row, thread),
+            EngineWork::ShaderCompile(_) => Self::ShaderCompiles(row, thread),
+            EngineWork::Submission(_) => Self::Submissions(row),
+            EngineWork::FramesInFlight(_) => Self::FramesInFlight(row),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Waits(..) => "waits on the graphics card",
+            Self::ShaderCompiles(..) => "shader compiles",
+            Self::Submissions(_) => "submissions",
+            Self::FramesInFlight(_) => "frames in flight",
+        }
+    }
+
+    fn holds(self) -> WhatATrackHolds {
+        match self {
+            Self::FramesInFlight(_) => WhatATrackHolds::Numbers,
+            _ => WhatATrackHolds::Events,
+        }
+    }
 }
 
 /// When the latest submissions on a track of passes ran, since the recording began: their
@@ -236,6 +281,7 @@ impl PerfettoTraceEncoder {
             names: NamesOfARecording::default(),
             node_of_each_track_written: HashMap::new(),
             submissions_on_each_track_of_passes: HashMap::new(),
+            tracks_of_engine_work_written: HashMap::new(),
             graphics_clock_off_by_at_most_ns: None,
         }
     }
@@ -254,6 +300,9 @@ impl PerfettoTraceEncoder {
             }
             FinishedEventOfARecording::GraphicsPasses(passes) => {
                 self.append_graphics_passes(passes, node_of_the_row, file_bytes);
+            }
+            FinishedEventOfARecording::EngineWork(work) => {
+                self.append_engine_work(work, node_of_the_row, file_bytes);
             }
         }
     }
@@ -317,6 +366,75 @@ impl PerfettoTraceEncoder {
                     facts: facts.as_ref().map_or(&[], |facts| facts.as_slice()),
                 },
             );
+        }
+    }
+
+    /// Append `finished` to `file_bytes`, on the track of its kind under its node's.
+    fn append_engine_work(
+        &mut self,
+        finished: &FinishedEngineWork,
+        node_of_the_row: impl FnOnce(RowOfANodeInRecordings) -> Option<NodeOfARow>,
+        file_bytes: &mut Vec<u8>,
+    ) {
+        track_of_the_node_written(
+            &mut self.node_of_each_track_written,
+            finished.row,
+            node_of_the_row,
+            file_bytes,
+        );
+        let its_track = TrackOfEngineWork::of(finished);
+        let next_track =
+            FIRST_TRACK_OF_ENGINE_WORK + self.tracks_of_engine_work_written.len() as u64;
+        let track = *self
+            .tracks_of_engine_work_written
+            .entry(its_track)
+            .or_insert_with(|| {
+                append_a_track_holding(
+                    its_track.holds(),
+                    file_bytes,
+                    next_track,
+                    its_track.name(),
+                    Some(track_of_the_node(finished.row)),
+                );
+                next_track
+            });
+        let begins_at_ns = finished
+            .began_at_ns
+            .saturating_sub(self.began_at_monotonic_ns);
+        let mut facts: Vec<_> = finished
+            .tick
+            .into_iter()
+            .flat_map(facts_of_the_tick)
+            .collect();
+        let slice_named = |name| SliceOfARecording {
+            track,
+            name,
+            begins_at_ns,
+            lasts_ns: finished.elapsed_ns,
+            facts: &facts,
+        };
+        match &finished.work {
+            EngineWork::WaitOnTheGraphicsCard => {
+                self.names.append_a_slice(file_bytes, slice_named("wait"));
+            }
+            EngineWork::ShaderCompile(name) => {
+                self.names.append_a_slice(file_bytes, slice_named(name));
+            }
+            EngineWork::Submission(number) => {
+                facts.push((FactName::Submission, FactValue::Unsigned(*number)));
+                self.names
+                    .append_an_instant(file_bytes, track, "submission", begins_at_ns, &facts);
+            }
+            EngineWork::FramesInFlight(frames) => append_a_packet(
+                file_bytes,
+                &event_packet(
+                    begins_at_ns,
+                    &ProtobufMessage::new()
+                        .with_unsigned(track_event_field::TYPE, COUNTER)
+                        .with_unsigned(track_event_field::TRACK_UUID, track)
+                        .with_unsigned(track_event_field::COUNTER_VALUE, u64::from(*frames)),
+                ),
+            ),
         }
     }
 
@@ -465,21 +583,14 @@ struct NamesOfARecording {
 
 impl NamesOfARecording {
     fn append_a_slice(&mut self, file_bytes: &mut Vec<u8>, slice: SliceOfARecording<'_>) {
-        let mut begins = ProtobufMessage::new()
-            .with_unsigned(track_event_field::TYPE, SLICE_BEGIN)
-            .with_unsigned(
-                track_event_field::NAME_IID,
-                self.event_names.number_of(slice.name),
-            )
-            .with_unsigned(track_event_field::TRACK_UUID, slice.track);
-        for (name, value) in slice.facts {
-            begins = begins.with_message(
-                track_event_field::DEBUG_ANNOTATIONS,
-                &self.fact(*name, *value),
-            );
-        }
-        let begins = self.stated_in(event_packet(slice.begins_at_ns, &begins));
-        append_a_packet(file_bytes, &begins);
+        self.append_an_event(
+            file_bytes,
+            SLICE_BEGIN,
+            slice.track,
+            slice.name,
+            slice.begins_at_ns,
+            slice.facts,
+        );
         let ends = ProtobufMessage::new()
             .with_unsigned(track_event_field::TYPE, SLICE_END)
             .with_unsigned(track_event_field::TRACK_UUID, slice.track);
@@ -487,6 +598,43 @@ impl NamesOfARecording {
             file_bytes,
             &event_packet(slice.begins_at_ns.saturating_add(slice.lasts_ns), &ends),
         );
+    }
+
+    fn append_an_instant(
+        &mut self,
+        file_bytes: &mut Vec<u8>,
+        track: u64,
+        name: &str,
+        at_ns: u64,
+        facts: &[(FactName, FactValue<'_>)],
+    ) {
+        self.append_an_event(file_bytes, INSTANT, track, name, at_ns, facts);
+    }
+
+    fn append_an_event(
+        &mut self,
+        file_bytes: &mut Vec<u8>,
+        event_type: u64,
+        track: u64,
+        name: &str,
+        at_ns: u64,
+        facts: &[(FactName, FactValue<'_>)],
+    ) {
+        let mut event = ProtobufMessage::new()
+            .with_unsigned(track_event_field::TYPE, event_type)
+            .with_unsigned(
+                track_event_field::NAME_IID,
+                self.event_names.number_of(name),
+            )
+            .with_unsigned(track_event_field::TRACK_UUID, track);
+        for (name, value) in facts {
+            event = event.with_message(
+                track_event_field::DEBUG_ANNOTATIONS,
+                &self.fact(*name, *value),
+            );
+        }
+        let event = self.stated_in(event_packet(at_ns, &event));
+        append_a_packet(file_bytes, &event);
     }
 
     fn fact(&mut self, name: FactName, value: FactValue<'_>) -> ProtobufMessage {
@@ -586,13 +734,39 @@ fn event_packet(at_ns: u64, track_event: &ProtobufMessage) -> ProtobufMessage {
         .with_unsigned(trace_packet_field::SEQUENCE_FLAGS, SEQUENCE_NEEDS_ITS_STATE)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WhatATrackHolds {
+    Events,
+    Numbers,
+}
+
 fn append_a_track(file_bytes: &mut Vec<u8>, track: u64, name: &str, parent_track: Option<u64>) {
+    append_a_track_holding(
+        WhatATrackHolds::Events,
+        file_bytes,
+        track,
+        name,
+        parent_track,
+    );
+}
+
+fn append_a_track_holding(
+    holds: WhatATrackHolds,
+    file_bytes: &mut Vec<u8>,
+    track: u64,
+    name: &str,
+    parent_track: Option<u64>,
+) {
     let mut track_descriptor = ProtobufMessage::new()
         .with_unsigned(track_descriptor_field::UUID, track)
         .with_text(track_descriptor_field::NAME, name);
     if let Some(parent_track) = parent_track {
         track_descriptor =
             track_descriptor.with_unsigned(track_descriptor_field::PARENT_UUID, parent_track);
+    }
+    if holds == WhatATrackHolds::Numbers {
+        track_descriptor =
+            track_descriptor.with_message(track_descriptor_field::COUNTER, &ProtobufMessage::new());
     }
     append_a_packet(
         file_bytes,

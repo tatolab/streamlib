@@ -12,11 +12,13 @@
 //!
 //! A node's graphics passes are handed over by whichever thread finds their submission complete,
 //! each placed on the machine's clock from the card's own timestamps, under the run that made the
-//! submission. A recording that ends waits a little for those the card still has.
+//! submission. A recording that ends waits a little for those the card still has. The engine's own
+//! work for a run, such as a wait on the card, is handed over by the thread that did it.
 //!
 //! A run of a project that is not recorded pays one relaxed load, or in a process of its own one
 //! read of the project's clock board.
 
+mod finished_engine_work;
 mod finished_events_awaiting_their_file;
 mod finished_graphics_passes;
 mod finished_node_run;
@@ -30,6 +32,7 @@ mod protobuf_message;
 mod questions_of_a_saved_recording;
 mod saved_performance_recordings;
 
+pub(crate) use finished_engine_work::EngineWork;
 pub(crate) use finished_graphics_passes::{
     PassesOfARecordedRunOnTheCard, QueueARecordedPassRanOn, RecordedRunGraphicsWorkIsFor,
     WhenGraphicsPassesRan,

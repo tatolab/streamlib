@@ -14,6 +14,8 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use super::device_loss::refused_where_the_gpu_is_lost;
+use super::whose_work_a_queue_submission_carries::record_engine_work_of_this_thread;
+use crate::core::performance_recording::EngineWork;
 
 thread_local! {
     static THIS_THREADS_HOST_WAITS_ON_GPU_WORK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
@@ -41,12 +43,14 @@ pub(crate) fn timing_this_threads_host_waits_on_gpu_work<Outcome>(
 }
 
 /// Make `wait`, which blocks this thread on the GPU's work, timed into
-/// [`this_threads_host_waits_on_gpu_work`].
+/// [`this_threads_host_waits_on_gpu_work`], and recorded for the runs this
+/// thread works for.
 pub(crate) fn timed_as_a_host_wait<Outcome>(wait: impl FnOnce() -> Outcome) -> Outcome {
     let waiting_since = Instant::now();
     let outcome = wait();
     let waited = waiting_since.elapsed();
     THIS_THREADS_HOST_WAITS_ON_GPU_WORK.set(THIS_THREADS_HOST_WAITS_ON_GPU_WORK.get() + waited);
+    record_engine_work_of_this_thread(|| EngineWork::WaitOnTheGraphicsCard, waited);
     outcome
 }
 

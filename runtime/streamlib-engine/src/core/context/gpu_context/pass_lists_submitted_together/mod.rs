@@ -22,6 +22,8 @@ mod pass_list_prepared;
 
 use super::*;
 
+use crate::vulkan::rhi::the_one_recorded_run_this_thread_submits_for;
+
 use std::sync::Weak;
 use std::time::Instant;
 
@@ -177,7 +179,7 @@ impl GpuContext {
             passes,
             compiles_kept: compiles_kept.cloned(),
             started,
-            recorded_for: self.recorded_run_this_thread_submits_for(),
+            recorded_for: the_one_recorded_run_this_thread_submits_for(),
             prepared,
             values_reserved,
         }

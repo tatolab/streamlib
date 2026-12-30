@@ -219,7 +219,9 @@ impl WhatANodesFrameProgramTicksRunAgainst {
         let mut was_answered_at_its_collection = false;
         let (answered, waited) = timing_this_threads_host_waits_on_gpu_work(|| {
             naming_whose_work_this_thread_submits(
-                self.sandbox.host_inner().who_reads_the_nodes_named(),
+                self.sandbox
+                    .host_inner()
+                    .recorder_of_its_project_while_recorded(),
                 || vec![(self.node_run_id.clone(), delta.beat_tick())],
                 || {
                     run_a_frame_program_tick(

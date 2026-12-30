@@ -39,10 +39,10 @@ pub(crate) use device::vulkan_device::{
     WhetherToAskForWhatIsOwedAgain,
 };
 #[cfg(test)]
-pub(crate) use device::whose_work_a_queue_submission_carries::log_a_queue_submission;
+pub(crate) use device::whose_work_a_queue_submission_carries::note_a_queue_submission;
 pub(crate) use device::whose_work_a_queue_submission_carries::{
-    WhoReadsTheNodesNamed, naming_whose_work_this_thread_submits,
-    the_one_node_this_thread_submits_for,
+    naming_whose_work_this_thread_submits, record_the_frames_in_flight_of_this_threads_node,
+    recorded_as_a_shader_compile, the_one_recorded_run_this_thread_submits_for,
 };
 
 #[allow(

@@ -230,7 +230,9 @@ impl RecordingThread {
             let recorded_for = MediaClock::now().saturating_sub(self.began_at);
             if ended_because.is_some() {
                 self.finished_events
-                    .wait_for_the_submissions_on_the_card(LONGEST_WAIT_FOR_THE_LAST_PASSES);
+                    .end_once_the_submissions_on_the_card_are_read(
+                        LONGEST_WAIT_FOR_THE_LAST_PASSES,
+                    );
             }
             self.recorder
                 .hand_the_runs_of_every_helper_to(&self.finished_events);
