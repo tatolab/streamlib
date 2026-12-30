@@ -159,9 +159,7 @@ struct PickedLight {
 };
 
 void meet(inout PickedLight picked, uint light, float3 sent) {
-    // Every channel alike: by brightness, a red or blue light is picked seldom and then counts for
-    // many times its share, a bright dot of its color.
-    float weight = dot(sent, 1.0 / 3.0);
+    float weight = dot(sent, float3(0.2126, 0.7152, 0.0722));
     if (!(weight > 0.0)) return;
     picked.sent += sent;
     picked.weight += weight;
@@ -224,17 +222,9 @@ struct Rays {
     float4 mirrored_color : SV_Target3;
 };
 
-// The least the lights send in all for their colors to be told apart, and the least of it a channel has.
-static const float TOLD_APART = 1e-6;
-static const float LEAST_OF_A_CHANNEL = 1e-3;
-
-// The color `picked`'s light adds to the average, over what all of them send. A channel the lights
-// send next to nothing of takes the light as it arrives, never none of it: a surface's other layers
-// may mirror far more of that channel than the one the rays are picked for.
+// The color `picked`'s light adds to the average, over what all of them send.
 float3 color_over_all(PickedLight picked) {
-    if (picked.weight < TOLD_APART) return float3(1.0, 1.0, 1.0);
-    float3 color = picked.color * picked.weight / max(picked.sent, 1e-12);
-    return lerp(float3(1.0, 1.0, 1.0), color, float3(picked.sent > LEAST_OF_A_CHANNEL * picked.weight));
+    return picked.color * picked.weight / max(picked.sent, 1e-12) * float3(picked.sent > 1e-12);
 }
 
 Rays main(float4 position : SV_Position) {
@@ -403,9 +393,7 @@ AVERAGE_FRAGMENT_SLANG = (
 float3 near_the_rays(float3 share, float middle, float apart) {{
     float now = brightness(share);
     float held = clamp(now, middle - 1.5 * apart - 0.1, middle + 1.5 * apart + 0.1);
-    // Less by its share, which keeps its color: taking as much off every channel of a warm share
-    // leaves its red alone.
-    return held < now ? share * (held / now) : share + (held - now);
+    return max(share + (held - now), 0.0);
 }}
 
 Found main(float4 position : SV_Position) {{
@@ -417,6 +405,8 @@ Found main(float4 position : SV_Position) {{
     if (nearness <= 0.0) return found;
     float depth = depth_of(nearness);
     float2 arrives = {ARRIVES_BINDING}.Load(int3(traced, 0)).rg;
+    float3 scattered = {COLOR_BINDINGS[0]}.Load(int3(traced, 0)).rgb * arrives.x;
+    float3 mirrored = {COLOR_BINDINGS[1]}.Load(int3(traced, 0)).rgb * arrives.y;
     float4 scattered_before = float4(0.0, 0.0, 0.0, 0.0);
     float4 mirrored_before = float4(0.0, 0.0, 0.0, 0.0);
     float weights = 0.0;
@@ -467,15 +457,9 @@ Found main(float4 position : SV_Position) {{
             mirrored_before.rgb = near_the_rays(mirrored_before.rgb, middle.y, apart.y);
         }}
         frames = min(scattered_before.a, stays > 0.5 ? {MOST_FRAMES_STILL - 1}.0 : {MOST_FRAMES_MOVING - 1}.0) + 1.0;
+        scattered = lerp(scattered_before.rgb, scattered, 1.0 / frames);
+        mirrored = lerp(mirrored_before.rgb, mirrored, 1.0 / frames);
     }}
-    // A ray's color makes up for how seldom its light is picked, many times over for a channel the
-    // light sends most of: right on average, and a bright dot of that channel alone where one ray is
-    // all there is. So the first frames' rays count by brightness, the same in every channel.
-    float colored = saturate(0.25 * frames - 0.25);
-    float3 scattered = lerp(1.0, {COLOR_BINDINGS[0]}.Load(int3(traced, 0)).rgb, colored) * arrives.x;
-    float3 mirrored = lerp(1.0, {COLOR_BINDINGS[1]}.Load(int3(traced, 0)).rgb, colored) * arrives.y;
-    scattered = lerp(scattered_before.rgb, scattered, 1.0 / frames);
-    mirrored = lerp(mirrored_before.rgb, mirrored, 1.0 / frames);
     found.scattered = float4(scattered, frames);
     found.mirrored = float4(mirrored, depth);
     return found;
@@ -509,10 +493,6 @@ Found main(float4 position : SV_Position) {{
     float weight[9];
     float2 sum = float2(0.0, 0.0);
     float weights = 0.0;
-    // How far a pixel has only a frame or two behind it, as where its surface changes from frame to
-    // frame at a thing's edge: its own rays then say little, and the pixels around count for more,
-    // those a little off its plane or turned away from it too.
-    float young = saturate(1.25 - 0.25 * here.scattered.a);
     for (int place = 0; place < 9; place++) {{
         int2 across = int2(place % 3, place / 3) - 1;
         int2 at = traced + across * {step};
@@ -525,12 +505,8 @@ Found main(float4 position : SV_Position) {{
         float facing = saturate(dot(normalize({TRACED_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz), n));
         facing *= facing;
         facing *= facing;
-        float alike = saturate(1.0 - off_the_plane / (0.01 * depth)) * facing * facing;
-        // A frame's one ray counts no more than one of the pixels around.
-        bool itself = all(across == 0);
-        alike = itself ? lerp(1.0, 0.25, young)
-                       : max(alike, young * 0.25 * saturate(1.0 - off_the_plane / (0.05 * depth)));
-        weight[place] = (across.x == 0 ? 2.0 : 1.0) * (across.y == 0 ? 2.0 : 1.0) * alike;
+        weight[place] = (across.x == 0 ? 2.0 : 1.0) * (across.y == 0 ? 2.0 : 1.0)
+                      * saturate(1.0 - off_the_plane / (0.01 * depth)) * facing * facing;
         scattered[place] = {FOUND_BINDINGS[0]}.Load(int3(at, 0)).rgb;
         mirrored[place] = there.rgb;
         sum += weight[place] * float2(brightness(scattered[place]), brightness(mirrored[place]));
@@ -546,7 +522,7 @@ Found main(float4 position : SV_Position) {{
     for (int place = 0; place < 9; place++) {{
         if (weight[place] <= 0.0) continue;
         float2 differs = abs(float2(brightness(scattered[place]), brightness(mirrored[place])) - now);
-        float2 each = weight[place] * lerp(exp(-differs / (3.0 * chance + 1e-3)), 1.0, young);
+        float2 each = weight[place] * exp(-differs / (3.0 * chance + 1e-3));
         scattered_sum += scattered[place] * each.x;
         mirrored_sum += mirrored[place] * each.y;
         share += each;
@@ -570,10 +546,6 @@ SPREAD_FRAGMENT_SLANG = (
 [[vk::binding(2, 0)]] Sampler2D {TRACED_NORMALS_BINDING};
 [[vk::binding(3, 0)]] Sampler2D {FOUND_BINDINGS[0]};
 [[vk::binding(4, 0)]] Sampler2D {FOUND_BINDINGS[1]};
-
-// No more than all of the light arrives, but for what chance adds around that: the few rays of a
-// pixel at a thing's edge, whose surface changes from frame to frame, can come to many times it.
-static const float MOST_OF_A_SHARE = 1.25;
 
 Found main(float4 position : SV_Position) {{
     int2 pixel = int2(position.xy);
@@ -614,8 +586,8 @@ Found main(float4 position : SV_Position) {{
         }}
     }}
     if (weights <= 0.0) return found;
-    found.scattered = float4(clamp(scattered / weights, 0.0, MOST_OF_A_SHARE), every_light > 0.5 ? depth : -depth);
-    found.mirrored = float4(clamp(mirrored / weights, 0.0, MOST_OF_A_SHARE), 1.0);
+    found.scattered = float4(max(scattered / weights, 0.0), every_light > 0.5 ? depth : -depth);
+    found.mirrored = float4(max(mirrored / weights, 0.0), 1.0);
     return found;
 }}
 """
