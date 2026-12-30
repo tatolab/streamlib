@@ -210,7 +210,7 @@ fn asks_for_the_gpu(op: &EscalateRequest) -> bool {
 }
 
 /// Whether `op` may read, write or let go of a one-off surface the helper
-/// holds, with no value reserved on it to wait for.
+/// holds, or place a scene anew, with no value reserved on it to wait for.
 fn may_touch_a_one_off(op: &EscalateRequest) -> bool {
     matches!(
         op,
@@ -220,6 +220,7 @@ fn may_touch_a_one_off(op: &EscalateRequest) -> bool {
             | EscalateRequest::OpenCpuReadbackStaging(_)
             | EscalateRequest::OpenDeviceExportStaging(_)
             | EscalateRequest::OrderARawHandleExport(_)
+            | EscalateRequest::PlaceTheMeshesOfAScene(_)
             | EscalateRequest::RefillDeviceExportStaging(_)
             | EscalateRequest::ReleaseHandle(_)
             | EscalateRequest::RunCpuReadbackCopy(_)

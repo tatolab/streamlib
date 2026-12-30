@@ -50,6 +50,26 @@ pub(crate) struct MeshPlacedInAScene {
     pub(crate) mask: u8,
 }
 
+/// The transform of a mesh that stays where its corners are.
+const NOT_MOVED: [[f32; 4]; 3] = [
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+];
+
+impl MeshPlacedInAScene {
+    /// Whether its transform flattens the mesh, as one scaled to nothing does:
+    /// Vulkan places none by such a transform, so no ray hits it.
+    fn is_flattened(&self) -> bool {
+        let [x, y, z] = self
+            .transform
+            .map(|row| [row[0], row[1], row[2]].map(f64::from));
+        let determinant = x[0] * (y[1] * z[2] - y[2] * z[1]) - x[1] * (y[0] * z[2] - y[2] * z[0])
+            + x[2] * (y[0] * z[1] - y[1] * z[0]);
+        determinant == 0.0
+    }
+}
+
 /// Where a scene's corners lie: the buffer, the bytes from one to the next, and
 /// where in each its position, three `f32`s, starts.
 pub(crate) struct CornersOfAScene<'a> {
@@ -333,10 +353,26 @@ impl MeshesOfAScene {
                     ),
                 ));
             };
+            if each
+                .transform
+                .iter()
+                .flatten()
+                .any(|number| !number.is_finite())
+            {
+                return Err(refusal(
+                    label,
+                    format_args!("placing {place} holds a transform that is not finite"),
+                ));
+            }
+            let (transform, mask) = if each.is_flattened() {
+                (NOT_MOVED, 0)
+            } else {
+                (each.transform, each.mask)
+            };
             bytes.extend_from_slice(&instance_bytes(&InstanceToSerialize {
-                transform: each.transform,
+                transform,
                 custom_index: place as u32,
-                mask: each.mask,
+                mask,
                 sbt_record_offset: 0,
                 flags: vk::GeometryInstanceFlagsKHR::TRIANGLE_FACING_CULL_DISABLE
                     | vk::GeometryInstanceFlagsKHR::FORCE_OPAQUE,
