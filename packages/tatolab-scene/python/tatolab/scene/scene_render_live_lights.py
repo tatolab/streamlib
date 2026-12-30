@@ -51,15 +51,29 @@ float2 live_light_level_at(uint slot, uint level) {{
 }}
 """
 
-#: `live_light_of(material)`, the slot of the live picture that is the glow of material number
-#: `material - 1`, or -1 for none, and `live_light_texel(slot, within, level)`, that picture at
+#: `find_the_live_lights()`, which a stage calls before the rest, `live_light_of(material)`, the slot
+#: of the live picture that is the glow of material number `material - 1`, or -1 for none, and `live_light_texel(slot, within, level)`, that picture at
 #: `within`, blurred to `level`. It reads the texture `THE_AREA_LIGHT_TABLE_BINDING`.
 LIVE_LIGHTS_READ_SLANG = _LAYOUT_SLANG + f"""
-int live_light_of(float material) {{
-    if (material < 0.5) return -1;
+// The slots' marks, read once for all of a pixel's lights: the slots are filled from the first.
+static uint live_lights_shining;
+static float live_light_marks[MOST_LIVE_LIGHTS];
+
+void find_the_live_lights() {{
+    live_lights_shining = 0u;
     for (uint slot = 0u; slot < MOST_LIVE_LIGHTS; slot++) {{
         float2 mark = THE_AREA_LIGHT_TABLE_BINDING.Load(int3(int(FIRST_LIVE_LIGHT_MARK + slot), 0, 0)).xy;
-        if (mark.x + mark.y * {_MARK_SPLIT}.0 == material) return int(slot);
+        float material = mark.x + mark.y * {_MARK_SPLIT}.0;
+        if (material < 0.5) break;
+        live_light_marks[slot] = material;
+        live_lights_shining = slot + 1u;
+    }}
+}}
+
+int live_light_of(float material) {{
+    if (material < 0.5) return -1;
+    for (uint slot = 0u; slot < live_lights_shining; slot++) {{
+        if (live_light_marks[slot] == material) return int(slot);
     }}
     return -1;
 }}

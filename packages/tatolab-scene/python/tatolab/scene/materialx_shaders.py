@@ -601,6 +601,7 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     lit_surface_normal = surface_normal;
     area_light_shadows_read = 0u;
     landing_on = float3(0.0, 0.0, 0.0);
+    find_the_live_lights();
     last_mirrored = float3(0.0, 0.0, 0.0);
     last_mirrored_by = float4(0.0, 0.0, 0.0, -1.0);
     last_mirrored_along = float3(0.0, 0.0, 0.0);
