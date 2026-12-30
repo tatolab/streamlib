@@ -45,6 +45,7 @@ impl InputMailboxesInner {
         bundle_members_at_the_read: BundleMembersAtTheRead,
     ) {
         let dropped_bag_counter = self.dropped_bag_counts.counter_for_inbound_link(link_id);
+        dropped_bag_counter.read_through(subscriber.id());
         let into_a_windowed_port = self
             .ports
             .lock()
@@ -73,7 +74,7 @@ impl InputMailboxesInner {
     }
 
     /// Write every new total of `link_id`'s dropped-bag, taken-bag and
-    /// discarded-sample counts onto `slot`, as the counts move.
+    /// discarded-sample counts, and what became of its messages, onto `slot`, as they move.
     ///
     /// How a helper process's counts reach its parent. Refused for a link no
     /// subscriber is bound for, and for one already mirrored.
@@ -127,6 +128,12 @@ impl InputMailboxesInner {
                         )
                 }),
             )
+            .map_err(|_| already_mirrored())?;
+        let messages_board_slot_mirror = inbound_link_board_slot_mirror.clone();
+        dropped_bag_counter
+            .mirror_what_became_of_its_messages_into(Box::new(move |messages| {
+                messages_board_slot_mirror.mirror_what_became_of_its_messages(messages)
+            }))
             .map_err(|_| already_mirrored())?;
         if let Some(discarded_sample_counter) = discarded_sample_counter {
             discarded_sample_counter

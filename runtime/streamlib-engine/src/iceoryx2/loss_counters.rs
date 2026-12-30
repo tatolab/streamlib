@@ -5,7 +5,14 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use iceoryx2::identifiers::{UniquePublisherId, UniqueSubscriberId};
 use parking_lot::Mutex;
+
+use super::messages_of_a_link::{
+    MessagesOfALinkAtItsReaders, MessagesOfALinkCountedAtItsReader, MessagesOfALinkMirror,
+    NextNumberMirror, NumberingOfAnOutputPort, NumberingOfAnOutputPortNotedAsItSends,
+    ReadersOfAnOutputPortMirror,
+};
 
 /// Where every new total of one count is also written, for a reader in another
 /// process — a helper process's loss-count board, which its parent reads.
@@ -91,7 +98,10 @@ impl<Count: Default> CumulativeCountsByName<Count> {
         self.per_name.lock().remove(name);
     }
 
-    fn snapshot_by_name_of(&self, total_of: impl Fn(&Count) -> u64) -> BTreeMap<String, u64> {
+    fn snapshot_by_name_of<Read>(
+        &self,
+        total_of: impl Fn(&Count) -> Read,
+    ) -> BTreeMap<String, Read> {
         self.per_name
             .lock()
             .iter()
@@ -143,6 +153,7 @@ struct InboundLinkDroppedBagCount {
     lost_ahead_of_every_bag_still_queued: AtomicU64,
     lost_ahead_of_the_latest_bag_taken_off_the_mailbox: AtomicU64,
     lost_and_told_to_the_reader: AtomicU64,
+    messages: MessagesOfALinkCountedAtItsReader,
 }
 
 impl CountWithACumulativeTotal for InboundLinkDroppedBagCount {
@@ -152,6 +163,19 @@ impl CountWithACumulativeTotal for InboundLinkDroppedBagCount {
 }
 
 impl InboundLinkDroppedBagCount {
+    /// Count `lost` of the link's messages as dropped.
+    fn count_dropped(&self, lost: u64) {
+        self.dropped_bags.add(lost);
+        self.messages.note_a_drop();
+    }
+
+    fn messages_at_its_reader(&self) -> MessagesOfALinkAtItsReaders {
+        MessagesOfALinkAtItsReaders::of_its_only_reader(
+            self.messages.as_counted_so_far(),
+            self.dropped_bags.total(),
+        )
+    }
+
     fn taken_bag_count(&self) -> u64 {
         self.bags_off_the_mailbox_for_its_reader
             .total()
@@ -185,7 +209,40 @@ impl InboundLinkDroppedBagCounter {
         self.0
             .lost_before_reaching_the_mailbox
             .fetch_add(dropped_bag_count, Ordering::Relaxed);
-        self.0.dropped_bags.add(dropped_bag_count);
+        self.0.count_dropped(dropped_bag_count);
+    }
+
+    /// Note the subscriber the link is read through.
+    pub(super) fn read_through(&self, subscriber: UniqueSubscriberId) {
+        self.0.messages.read_through(subscriber);
+    }
+
+    /// Count the message numbered `number` by `publisher` as received, the ring having overwritten
+    /// `overwritten` just before it: passed over, unless `a_message_passed_over_is_lost`.
+    pub(super) fn count_one_received(
+        &self,
+        publisher: UniquePublisherId,
+        number: u64,
+        overwritten: u64,
+        a_message_passed_over_is_lost: bool,
+    ) {
+        self.0.messages.count_one_received(
+            publisher,
+            number,
+            overwritten,
+            a_message_passed_over_is_lost,
+        );
+    }
+
+    /// Count one message as passed over, for a newer one or for giving its reader nothing it
+    /// could read.
+    pub(super) fn count_one_passed_over(&self) {
+        self.0.messages.count_one_passed_over();
+    }
+
+    /// Count one message as read.
+    pub(super) fn count_one_read(&self) {
+        self.0.messages.count_one_read();
     }
 
     /// Record `lost_message_count` messages the link's writer declared lost
@@ -209,6 +266,7 @@ impl InboundLinkDroppedBagCounter {
     /// lost, because what the bag named was gone by the time it was read.
     pub(super) fn record_one_bag_its_reader_counted_lost_after_taking_it(&self) {
         self.0.bags_its_reader_counted_lost_after_taking_them.add(1);
+        self.0.messages.take_back_one_read();
         self.record_one_bag_lost_ahead_of_every_bag_still_queued();
     }
 
@@ -222,6 +280,7 @@ impl InboundLinkDroppedBagCounter {
     /// evicted to make room: its reader's to skip, never a loss.
     pub(super) fn record_one_bag_passed_over_on_eviction(&self) {
         self.0.bags_off_the_mailbox_for_its_reader.add(1);
+        self.0.messages.count_one_passed_over();
     }
 
     /// How many of this link's bags its reader took without counting them lost:
@@ -236,7 +295,7 @@ impl InboundLinkDroppedBagCounter {
         self.0
             .lost_ahead_of_every_bag_still_queued
             .fetch_add(1, Ordering::Relaxed);
-        self.0.dropped_bags.add(1);
+        self.0.count_dropped(1);
     }
 
     /// How many of this link's bags have been lost since it was wired.
@@ -295,6 +354,15 @@ impl InboundLinkDroppedBagCounter {
         self.0.dropped_bags.mirror_every_new_total_into(mirror)
     }
 
+    /// Write what became of the link's messages through `mirror` each time it moves, or hand it
+    /// back where it has one.
+    pub(super) fn mirror_what_became_of_its_messages_into(
+        &self,
+        mirror: MessagesOfALinkMirror,
+    ) -> Result<(), MessagesOfALinkMirror> {
+        self.0.messages.mirror_into(mirror)
+    }
+
     /// Write every new total of the two counts the taken count is made of
     /// through their mirrors: bags off the mailbox for the reader, and bags the
     /// reader counted lost after taking them. Either mirror is handed back where
@@ -343,6 +411,12 @@ impl DroppedBagCountsByInboundLink {
     pub fn taken_bag_count_snapshot_by_inbound_link(&self) -> BTreeMap<String, u64> {
         self.per_inbound_link
             .snapshot_by_name_of(InboundLinkDroppedBagCount::taken_bag_count)
+    }
+
+    /// What became of every live inbound link's messages, by link id.
+    pub fn messages_by_inbound_link(&self) -> BTreeMap<String, MessagesOfALinkAtItsReaders> {
+        self.per_inbound_link
+            .snapshot_by_name_of(InboundLinkDroppedBagCount::messages_at_its_reader)
     }
 
     pub fn total_dropped_bag_count(&self) -> u64 {
@@ -407,6 +481,7 @@ struct OutputPortRefusedWrittenAndGivenUpCounts {
     refused_bags: CumulativeCount,
     written_bags: CumulativeCount,
     given_up_groups: CumulativeCount,
+    numbering: NumberingOfAnOutputPortNotedAsItSends,
 }
 
 /// One output port's bag counters. Cloning shares the counts.
@@ -423,6 +498,35 @@ impl OutputPortBagCounters {
     /// Record one bag this port sent.
     pub fn record_one_written_bag(&self) {
         self.0.written_bags.add(1);
+    }
+
+    /// Note that `publisher` sent the message numbered `number` while `readers` were connected.
+    pub(super) fn note_a_send_to(
+        &self,
+        publisher: UniquePublisherId,
+        number: u64,
+        readers: &[UniqueSubscriberId],
+    ) {
+        self.0.numbering.note_a_send_to(publisher, number, readers);
+    }
+
+    /// Note the number the port's next message is given.
+    pub(super) fn note_the_next_number(&self, next_number: u64) {
+        self.0.numbering.note_the_next_number(next_number);
+    }
+
+    /// Write the port's numbering through the two mirrors each time it moves, or refuse where it
+    /// is already mirrored.
+    pub(super) fn mirror_its_numbering_into(
+        &self,
+        next_number_mirror: NextNumberMirror,
+        readers_mirror: ReadersOfAnOutputPortMirror,
+    ) -> Result<(), OutputPortBagCountsAlreadyMirrored> {
+        self.0
+            .numbering
+            .mirror_into(next_number_mirror, readers_mirror)
+            .then_some(())
+            .ok_or(OutputPortBagCountsAlreadyMirrored)
     }
 
     /// Record `given_up_group_count` groups this port's writer gave up upstream
@@ -483,6 +587,12 @@ impl BagCountsByOutputPort {
     pub fn written_bag_count_snapshot_by_output_port(&self) -> BTreeMap<String, u64> {
         self.per_output_port
             .snapshot_by_name_of(|count| count.written_bags.total())
+    }
+
+    /// How every output port with a channel numbers its messages, by port name.
+    pub fn numbering_by_output_port(&self) -> BTreeMap<String, NumberingOfAnOutputPort> {
+        self.per_output_port
+            .snapshot_by_name_of(|count| count.numbering.as_noted_so_far())
     }
 
     /// Every output port whose writer has given up a group upstream of it, and

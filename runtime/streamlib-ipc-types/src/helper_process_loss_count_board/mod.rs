@@ -5,6 +5,7 @@ use iceoryx2::prelude::*;
 
 mod blocks_and_values_of_a_helpers_node;
 mod messages_of_a_helpers_node;
+mod messages_of_a_link;
 
 pub use blocks_and_values_of_a_helpers_node::{
     A_BLOCK_OF_A_HELPERS_NODE, A_BLOCK_OF_A_HELPERS_NODE_THAT_RAISED, A_VALUE_OF_A_HELPERS_NODE,
@@ -20,6 +21,11 @@ pub use messages_of_a_helpers_node::{
     HelperProcessMessagesPageBoardEntry, MESSAGES_A_BOARD_PAGE_HOLDS, MESSAGES_A_HELPERS_NODE_LOST,
     MESSAGES_A_HELPERS_NODE_PASSED_OVER, MESSAGES_PAGES_A_BOARD_HOLDS,
     MESSAGES_PAST_THE_MOST_RECORDED_OF_A_RUN,
+};
+
+pub use messages_of_a_link::{
+    MessagesOfOneLinkAtItsReader, READERS_ONE_OUTPUT_PORT_HAS_AT_MOST, ReaderOfAnOutputPort,
+    ReadersOfAnOutputPortBoardEntry,
 };
 
 /// The board section a [`HelperProcessLossCountBoardKey`] names an inbound-link slot in.
@@ -59,8 +65,11 @@ const HELPER_PROCESS_LOSS_COUNT_BOARD_BLOCKS_UNDER_WAY_SECTION: u32 = 10;
 /// The board section holding the pages of the messages the helper's node sent and read.
 const HELPER_PROCESS_LOSS_COUNT_BOARD_MESSAGES_SECTION: u32 = 11;
 
+/// The board section holding the readers of each declared output port.
+const HELPER_PROCESS_LOSS_COUNT_BOARD_READERS_OF_AN_OUTPUT_PORT_SECTION: u32 = 12;
+
 /// The key of one entry on a helper process's loss-count blackboard: an
-/// inbound-link slot, a declared output port by its index, the helper's step
+/// inbound-link slot, a declared output port by its index or its readers, the helper's step
 /// progress, its function-node call breadcrumb, the state of one stateful
 /// function node it calls, the function node that overran its frame
 /// interval, the named timings its node reported, a page of its node's
@@ -92,6 +101,14 @@ impl HelperProcessLossCountBoardKey {
     pub const fn output_port(output_port_index: u32) -> Self {
         Self {
             section: HELPER_PROCESS_LOSS_COUNT_BOARD_OUTPUT_PORT_SECTION,
+            index_within_section: output_port_index,
+        }
+    }
+
+    /// The key of the readers of the declared output port at `output_port_index`.
+    pub const fn readers_of_an_output_port(output_port_index: u32) -> Self {
+        Self {
+            section: HELPER_PROCESS_LOSS_COUNT_BOARD_READERS_OF_AN_OUTPUT_PORT_SECTION,
             index_within_section: output_port_index,
         }
     }
@@ -192,6 +209,8 @@ pub struct InboundLinkLossCountBoardSlot {
     /// Of those, the bags the reader counted lost after taking them, which
     /// `dropped_bags` already holds.
     pub bags_its_reader_counted_lost_after_taking_them: u64,
+    /// What the reader has made of the link's messages.
+    pub messages: MessagesOfOneLinkAtItsReader,
 }
 
 /// One output port's counts of bags refused at its channel ceiling and bags
@@ -211,6 +230,8 @@ pub struct OutputPortBagCountBoardEntry {
     pub refused_bags: u64,
     /// Bags sent on the port's channel since it was opened.
     pub written_bags: u64,
+    /// The number the port's next message is given.
+    pub next_number: u64,
 }
 
 /// A helper's callbacks in its project's steps, as it last wrote them: what the

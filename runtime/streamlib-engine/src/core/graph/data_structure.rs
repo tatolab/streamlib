@@ -20,6 +20,7 @@ use crate::core::compiler::compiler_ops::function_node_pool::{
     the_links_carried_through_the_function_node_pool_of,
 };
 use crate::core::compiler::compiler_ops::input_port_pin_values::the_inputs_a_function_node_has_no_value_for;
+use crate::core::graph::MessagesOfEachLinkOfAGraph;
 use crate::core::graph::display_view_of_a_viewer::{
     is_a_link_of_a_display_view_of_a_viewer, is_a_node_type_the_runtime_runs_for_itself,
 };
@@ -768,24 +769,31 @@ impl Graph {
         let verdict_on = |from: &Link, to: &Link| {
             the_verdict_on_a_link_between_typed_ends(self, &from.source, &to.target, &conversions)
         };
+        let messages_of_each_link = MessagesOfEachLinkOfAGraph::read_off(self);
+        let with_the_messages_of = |link: &Link, mut rendered: LinkOutput| {
+            rendered.components.messages = messages_of_each_link.of(link);
+            rendered
+        };
         self.digraph
             .edge_weights()
             .filter(|link| !is_a_link_of_a_display_view_of_a_viewer(self, link))
             .filter_map(|link| match carried_link_wired_as(link) {
-                None => Some(rendered_link(
+                None => Some(with_the_messages_of(
                     link,
-                    node_names,
-                    verdict_on(link, link).as_ref(),
+                    rendered_link(link, node_names, verdict_on(link, link).as_ref()),
                 )),
                 Some(carried) if carried.into_the_function_node_pool.id == link.id => {
-                    Some(rendered_link_carried_through_the_function_node_pool(
-                        carried,
-                        node_names,
-                        verdict_on(
-                            carried.into_the_function_node_pool,
-                            carried.out_of_the_function_node_pool,
-                        )
-                        .as_ref(),
+                    Some(with_the_messages_of(
+                        carried.out_of_the_function_node_pool,
+                        rendered_link_carried_through_the_function_node_pool(
+                            carried,
+                            node_names,
+                            verdict_on(
+                                carried.into_the_function_node_pool,
+                                carried.out_of_the_function_node_pool,
+                            )
+                            .as_ref(),
+                        ),
                     ))
                 }
                 Some(_) => None,
