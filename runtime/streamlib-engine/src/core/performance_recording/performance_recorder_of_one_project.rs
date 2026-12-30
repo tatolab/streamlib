@@ -108,9 +108,7 @@ impl PerformanceRecorderOfOneProject {
     pub(crate) fn tell_the_helpers_reading(&self, project_clock: &Arc<ProjectClock>) {
         let mut project_clock_its_helpers_read = self.project_clock_its_helpers_read.lock();
         *project_clock_its_helpers_read = Arc::downgrade(project_clock);
-        project_clock.tell_its_helpers_whether_the_project_is_recorded(
-            self.a_recording_is_under_way.load(Ordering::Relaxed),
-        );
+        self.publish_whether_a_recording_is_under_way_on(&project_clock_its_helpers_read);
     }
 
     /// Take the runs of the node of `row` off `board` while the project is recorded: the board of
@@ -147,7 +145,17 @@ impl PerformanceRecorderOfOneProject {
     }
 
     fn tell_the_helpers_whether_a_recording_is_under_way(&self) {
-        let project_clock_its_helpers_read = self.project_clock_its_helpers_read.lock();
+        self.publish_whether_a_recording_is_under_way_on(
+            &self.project_clock_its_helpers_read.lock(),
+        );
+    }
+
+    /// Publish it as it stands on the clock the caller holds locked, so a load and a recording
+    /// that begin or end together never leave the older answer published last.
+    fn publish_whether_a_recording_is_under_way_on(
+        &self,
+        project_clock_its_helpers_read: &Weak<ProjectClock>,
+    ) {
         if let Some(project_clock) = project_clock_its_helpers_read.upgrade() {
             project_clock.tell_its_helpers_whether_the_project_is_recorded(
                 self.a_recording_is_under_way.load(Ordering::Relaxed),

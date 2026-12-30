@@ -11,12 +11,11 @@ use iceoryx2::prelude::*;
 use parking_lot::Mutex;
 use streamlib_ipc_types::{
     FUNCTION_NODE_CALLS_OVERRUNNING_THE_FRAME_INTERVAL_BEFORE_IT_IS_NAMED,
-    HelperProcessFinishedNodeRun, HelperProcessFinishedNodeRunsPageBoardEntry,
-    HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
-    HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry,
-    STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
+    HelperProcessFinishedNodeRun, HelperProcessFunctionNodeCallBreadcrumbBoardEntry,
+    HelperProcessFunctionNodeOverrunBoardEntry, HelperProcessFunctionNodeStateBoardEntry,
+    HelperProcessLossCountBoardKey, HelperProcessNodeTimingsBoardEntry,
+    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
+    OutputPortBagCountBoardEntry, STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
 };
 
 use crate::core::error::{Error, Result};
@@ -29,8 +28,7 @@ use crate::iceoryx2::ProjectStepProgressNotifier;
 use super::finished_node_runs_pages::FinishedNodeRunsPagesBeingWritten;
 use super::{
     HelperProcessLossCountBoardService, INBOUND_LINK_SLOTS_PER_LOSS_COUNT_BOARD,
-    InboundLinkLossCountBoardSlotAndWiringGeneration, finished_node_runs_page_keys,
-    inbound_link_slot_keys, output_port_keys,
+    InboundLinkLossCountBoardSlotAndWiringGeneration, inbound_link_slot_keys, output_port_keys,
 };
 
 // =============================================================================
@@ -217,13 +215,8 @@ impl HelperProcessLossCountBoardWriter {
             })
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unwritable_entry)?;
-        let finished_node_runs = Mutex::new(FinishedNodeRunsPagesBeingWritten {
-            pages: finished_node_runs_page_keys()
-                .map(|key| writer.entry(&key))
-                .collect::<std::result::Result<Vec<_>, _>>()
-                .map_err(unwritable_entry)?,
-            page_being_filled: HelperProcessFinishedNodeRunsPageBoardEntry::default(),
-        });
+        let finished_node_runs =
+            Mutex::new(FinishedNodeRunsPagesBeingWritten::of(&writer).map_err(unwritable_entry)?);
         Ok(Self {
             service_name,
             board_write_handles: HelperProcessLossCountBoardWriteHandles {

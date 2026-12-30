@@ -8,8 +8,10 @@
 //! recording's own thread takes the runs out, encodes them and writes the file, and ends the
 //! recording at its limit when nothing stops it first. The runs of a node in a process of its own
 //! are written by that process on the board its parent made it, which outlives it, and the
-//! recording's thread takes them off there. A project that is not recorded pays one
-//! relaxed load a run.
+//! recording's thread takes them off there.
+//!
+//! A run of a project that is not recorded pays one relaxed load, or in a process of its own one
+//! read of the project's clock board.
 
 mod finished_node_run;
 mod machine_clocks_a_recording_reads;

@@ -9,8 +9,6 @@ killed. Asserted from outside, off what `stop_recording` answers and the file it
 
 from __future__ import annotations
 
-import os
-import signal
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -20,6 +18,7 @@ import pytest
 
 from conftest import TatolabdUnderTest
 from performance_recording_file import runs_on_a_tick_on_each_track
+from platform_the_suite_runs_on import kill_process_at_once
 from project_runs_on_tatolabd import TatolabRunOfAProject
 from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
 
@@ -108,7 +107,7 @@ def test_a_recording_holds_each_nodes_runs_and_those_of_one_killed_partway(
 
     started = local_api.call_tool("start_recording", {"project_id": project_id, "seconds": 60})
     time.sleep(RECORDED_FOR_SECONDS)
-    os.kill(int((process_ids / "killed-while-recorded").read_text()), signal.SIGKILL)
+    kill_process_at_once(int((process_ids / "killed-while-recorded").read_text()))
     time.sleep(RECORDED_FOR_SECONDS)
     saved = local_api.call_tool("stop_recording", {"recording_id": started["recording_id"]})
 

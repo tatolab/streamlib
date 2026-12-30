@@ -194,12 +194,8 @@ impl HelperProcessLossCountBoard {
             })
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unreadable_entry)?;
-        let finished_node_runs = FinishedNodeRunsPagesRead {
-            pages: finished_node_runs_page_keys()
-                .map(|key| reader.entry(&key))
-                .collect::<std::result::Result<Vec<_>, _>>()
-                .map_err(unreadable_entry)?,
-        };
+        let finished_node_runs =
+            FinishedNodeRunsPagesRead::of(&reader).map_err(unreadable_entry)?;
         Ok(Self {
             service_name,
             board_read_handles: HelperProcessLossCountBoardReadHandles {

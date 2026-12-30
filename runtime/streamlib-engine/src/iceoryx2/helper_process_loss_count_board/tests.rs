@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use streamlib_ipc_types::{
-    BYTES_ONE_NODE_TIMING_NAME_HOLDS, NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
+    BYTES_ONE_NODE_TIMING_NAME_HOLDS, FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS,
+    FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS, NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
 };
 
 use crate::core::graph::{NODE_TIMINGS_AVERAGED_OVER_NS, NODE_TIMINGS_SHOWN_FOR_NS};
@@ -615,6 +616,9 @@ fn a_helper_refuses_a_node_timing_its_board_cannot_hold() {
         .expect("a name already reported is still taken");
 }
 
+const RUNS_A_PAGE_HOLDS: u64 = FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS as u64;
+const RUNS_A_BOARD_HOLDS: u64 = RUNS_A_PAGE_HOLDS * FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS as u64;
+
 /// Write a run begun at each of `begun_at_ns`.
 fn write_runs_begun_at(
     writer: &HelperProcessLossCountBoardWriter,
@@ -650,19 +654,22 @@ fn each_finished_run_is_taken_once_and_in_order_across_pages() {
     );
     assert_eq!(runs_taken_off(&board, &mut runs_taken), (vec![], 0));
 
-    write_runs_begun_at(&writer, 5..64);
+    write_runs_begun_at(&writer, 5..2 * RUNS_A_PAGE_HOLDS);
     assert_eq!(
         runs_taken_off(&board, &mut runs_taken),
-        ((5..64).collect(), 0),
+        ((5..2 * RUNS_A_PAGE_HOLDS).collect(), 0),
         "a page filled to its last run hands on to the next"
     );
-    write_runs_begun_at(&writer, 64..1_064);
+    write_runs_begun_at(&writer, 2 * RUNS_A_PAGE_HOLDS..RUNS_A_BOARD_HOLDS + 40);
     assert_eq!(
         runs_taken_off(&board, &mut runs_taken),
-        ((64..1_064).collect(), 0),
+        (
+            (2 * RUNS_A_PAGE_HOLDS..RUNS_A_BOARD_HOLDS + 40).collect(),
+            0
+        ),
         "the pages are filled over again"
     );
-    assert_eq!(board.finished_node_runs_written(), 1_064);
+    assert_eq!(board.finished_node_runs_written(), RUNS_A_BOARD_HOLDS + 40);
 }
 
 #[test]
@@ -673,13 +680,16 @@ fn runs_overwritten_before_they_were_taken_are_counted() {
     write_runs_begun_at(&writer, 0..10);
     runs_taken_off(&board, &mut runs_taken);
 
-    write_runs_begun_at(&writer, 10..5_000);
+    write_runs_begun_at(&writer, 10..5 * RUNS_A_BOARD_HOLDS + 10);
     let (begun_at_ns, overwritten) = runs_taken_off(&board, &mut runs_taken);
 
-    assert_eq!(runs_taken, 5_000);
-    assert_eq!(begun_at_ns, (10 + overwritten..5_000).collect::<Vec<_>>());
+    assert_eq!(runs_taken, 5 * RUNS_A_BOARD_HOLDS + 10);
+    assert_eq!(
+        begun_at_ns,
+        (10 + overwritten..runs_taken).collect::<Vec<_>>()
+    );
     assert!(
-        begun_at_ns.len() > 31 * 32,
+        begun_at_ns.len() as u64 > RUNS_A_BOARD_HOLDS - RUNS_A_PAGE_HOLDS,
         "every page but the one being filled over is still whole, so {} runs are left",
         begun_at_ns.len()
     );

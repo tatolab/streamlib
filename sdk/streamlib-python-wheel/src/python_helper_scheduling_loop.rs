@@ -304,12 +304,11 @@ impl NodeSchedulingLoopHostInThisHelper {
 
 impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
     fn process(&mut self, counted_on_the_step_ledger: bool) {
-        let step_ledger = (counted_on_the_step_ledger && self.project_clock_may_step)
-            .then(|| {
-                self.link_data_access()
-                    .loss_count_board_writer_of_this_helper()
-            })
-            .flatten();
+        let board = self
+            .link_data_access()
+            .loss_count_board_writer_of_this_helper();
+        let step_ledger =
+            board.filter(|_| counted_on_the_step_ledger && self.project_clock_may_step);
         if let Some(step_ledger) = step_ledger {
             step_ledger.note_a_callback_started();
         }
@@ -322,13 +321,7 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
                 })
             })
         };
-        let board_its_runs_are_recorded_on = this_helpers_project_is_recorded()
-            .then(|| {
-                self.link_data_access()
-                    .loss_count_board_writer_of_this_helper()
-            })
-            .flatten();
-        let called = match board_its_runs_are_recorded_on {
+        let called = match board.filter(|_| this_helpers_project_is_recorded()) {
             Some(board) => board.record_a_run_of_its_node(&HelperProcessProjectClock, call),
             None => call(),
         };

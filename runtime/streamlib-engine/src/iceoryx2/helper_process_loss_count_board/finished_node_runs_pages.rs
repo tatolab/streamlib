@@ -8,8 +8,8 @@
 //! helper that died off the pages it left. Each run is numbered by how many the helper wrote
 //! before it, so a run overwritten before the parent took it is counted rather than missed.
 
-use iceoryx2::port::reader::EntryHandle;
-use iceoryx2::port::writer::EntryHandleMut;
+use iceoryx2::port::reader::{EntryHandle, EntryHandleError, Reader};
+use iceoryx2::port::writer::{EntryHandleMut, EntryHandleMutError, Writer};
 use iceoryx2::prelude::*;
 use streamlib_ipc_types::{
     FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS, FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS,
@@ -34,17 +34,28 @@ fn page_of_the_run(run_number: u64) -> usize {
 
 /// The pages as their helper fills them.
 pub(super) struct FinishedNodeRunsPagesBeingWritten {
-    pub(super) pages: Vec<
+    pages: Vec<
         EntryHandleMut<
             ipc_threadsafe::Service,
             HelperProcessLossCountBoardKey,
             HelperProcessFinishedNodeRunsPageBoardEntry,
         >,
     >,
-    pub(super) page_being_filled: HelperProcessFinishedNodeRunsPageBoardEntry,
+    page_being_filled: HelperProcessFinishedNodeRunsPageBoardEntry,
 }
 
 impl FinishedNodeRunsPagesBeingWritten {
+    pub(super) fn of(
+        writer: &Writer<ipc_threadsafe::Service, HelperProcessLossCountBoardKey>,
+    ) -> Result<Self, EntryHandleMutError> {
+        Ok(Self {
+            pages: finished_node_runs_page_keys()
+                .map(|key| writer.entry(&key))
+                .collect::<Result<_, _>>()?,
+            page_being_filled: HelperProcessFinishedNodeRunsPageBoardEntry::default(),
+        })
+    }
+
     pub(super) fn write(&mut self, finished_node_run: HelperProcessFinishedNodeRun) {
         let page = &mut self.page_being_filled;
         if page.runs_on_this_page as usize == FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS {
@@ -62,7 +73,7 @@ impl FinishedNodeRunsPagesBeingWritten {
 
 /// The pages as the helper's parent reads them.
 pub(super) struct FinishedNodeRunsPagesRead {
-    pub(super) pages: Vec<
+    pages: Vec<
         EntryHandle<
             ipc_threadsafe::Service,
             HelperProcessLossCountBoardKey,
@@ -72,6 +83,16 @@ pub(super) struct FinishedNodeRunsPagesRead {
 }
 
 impl FinishedNodeRunsPagesRead {
+    pub(super) fn of(
+        reader: &Reader<ipc_threadsafe::Service, HelperProcessLossCountBoardKey>,
+    ) -> Result<Self, EntryHandleError> {
+        Ok(Self {
+            pages: finished_node_runs_page_keys()
+                .map(|key| reader.entry(&key))
+                .collect::<Result<_, _>>()?,
+        })
+    }
+
     /// How many runs the helper has written so far.
     pub(super) fn runs_written(&self) -> u64 {
         self.pages
@@ -98,10 +119,10 @@ impl FinishedNodeRunsPagesRead {
             let runs_before_its_page = *runs_taken - *runs_taken % RUNS_A_PAGE_HOLDS;
             let page = *self.pages[page_of_the_run(*runs_taken)].get();
             if page.runs_written_before_this_page > runs_before_its_page {
-                let runs_before_the_newest_page =
-                    (self.runs_written() - 1) / RUNS_A_PAGE_HOLDS * RUNS_A_PAGE_HOLDS;
+                let page_being_filled = self.runs_written().saturating_sub(1) / RUNS_A_PAGE_HOLDS;
                 let oldest_run_that_may_be_left =
-                    runs_before_the_newest_page - (PAGES_A_BOARD_HOLDS - 1) * RUNS_A_PAGE_HOLDS;
+                    (page_being_filled.saturating_sub(PAGES_A_BOARD_HOLDS - 1) * RUNS_A_PAGE_HOLDS)
+                        .max(*runs_taken);
                 overwritten += oldest_run_that_may_be_left - *runs_taken;
                 *runs_taken = oldest_run_that_may_be_left;
                 continue;

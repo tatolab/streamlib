@@ -366,7 +366,7 @@ impl HelperProcessFunctionNodeCallBreadcrumbBoardEntry {
 }
 
 /// The pages of finished runs one board holds: with [`FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS`],
-/// what a node running 10,000 times a second finishes in a tenth of a second.
+/// more than a node running 5,000 times a second finishes between two of a recording's writes.
 pub const FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS: usize = 32;
 
 /// The finished runs one page holds.

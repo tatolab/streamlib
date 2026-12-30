@@ -29,6 +29,25 @@ pub(super) enum WhatARecordedTickCounts {
     TheProjectsSteps,
 }
 
+impl WhatARecordedTickCounts {
+    fn as_a_helper_writes_it(self) -> u32 {
+        match self {
+            Self::AnIntervalOfItsOwn => FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN,
+            Self::TheProjectsBeat => FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT,
+            Self::TheProjectsSteps => FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS,
+        }
+    }
+
+    fn as_a_helper_wrote_it(written: u32) -> Option<Self> {
+        match written {
+            FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN => Some(Self::AnIntervalOfItsOwn),
+            FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT => Some(Self::TheProjectsBeat),
+            FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS => Some(Self::TheProjectsSteps),
+            _ => None,
+        }
+    }
+}
+
 /// The tick a recorded run was for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct TickOfARecordedRun {
@@ -110,18 +129,9 @@ impl MeasuredNodeRun {
             thread_processor_time_ns: self.thread_processor_time_ns.unwrap_or_default(),
             tick_index: self.tick.map_or(0, |tick| tick.index),
             beat_epoch: self.tick.map_or(0, |tick| tick.beat_epoch),
-            what_its_tick_counts: match self.tick.map(|tick| tick.counts) {
-                None => FINISHED_NODE_RUN_ON_NO_TICK,
-                Some(WhatARecordedTickCounts::AnIntervalOfItsOwn) => {
-                    FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN
-                }
-                Some(WhatARecordedTickCounts::TheProjectsBeat) => {
-                    FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT
-                }
-                Some(WhatARecordedTickCounts::TheProjectsSteps) => {
-                    FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS
-                }
-            },
+            what_its_tick_counts: self.tick.map_or(FINISHED_NODE_RUN_ON_NO_TICK, |tick| {
+                tick.counts.as_a_helper_writes_it()
+            }),
             its_thread_processor_time_was_measured: u32::from(
                 self.thread_processor_time_ns.is_some(),
             ),
@@ -130,28 +140,18 @@ impl MeasuredNodeRun {
 
     /// The run a helper wrote as `written`, on no tick when it names a kind of tick unknown here.
     pub(super) fn as_a_helper_wrote_it(written: &HelperProcessFinishedNodeRun) -> Self {
-        let tick_counts = match written.what_its_tick_counts {
-            FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN => {
-                Some(WhatARecordedTickCounts::AnIntervalOfItsOwn)
-            }
-            FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT => {
-                Some(WhatARecordedTickCounts::TheProjectsBeat)
-            }
-            FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS => {
-                Some(WhatARecordedTickCounts::TheProjectsSteps)
-            }
-            _ => None,
-        };
         Self {
             began_at_ns: written.began_at_monotonic_ns,
             elapsed_ns: written.elapsed_ns,
             thread_processor_time_ns: (written.its_thread_processor_time_was_measured != 0)
                 .then_some(written.thread_processor_time_ns),
-            tick: tick_counts.map(|counts| TickOfARecordedRun {
-                index: written.tick_index,
-                counts,
-                beat_epoch: written.beat_epoch,
-            }),
+            tick: WhatARecordedTickCounts::as_a_helper_wrote_it(written.what_its_tick_counts).map(
+                |counts| TickOfARecordedRun {
+                    index: written.tick_index,
+                    counts,
+                    beat_epoch: written.beat_epoch,
+                },
+            ),
         }
     }
 }

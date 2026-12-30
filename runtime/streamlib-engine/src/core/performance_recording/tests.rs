@@ -9,7 +9,8 @@ use uuid::Uuid;
 
 use super::PerformanceRecordingsOfThisRuntime;
 use super::finished_node_run::{
-    FinishedNodeRun, FinishedNodeRunsAwaitingTheirFile, MeasuredNodeRun,
+    FinishedNodeRun, FinishedNodeRunsAwaitingTheirFile, MeasuredNodeRun, TickOfARecordedRun,
+    WhatARecordedTickCounts,
 };
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use crate::core::Error;
@@ -550,4 +551,29 @@ fn a_runtime_shutting_down_saves_the_recording_under_way_and_starts_no_other() {
             .ended_because,
         WhyARecordingEndedOnTheWire::RuntimeShutDown
     );
+}
+
+#[test]
+fn a_run_a_helper_writes_reads_back_as_it_was_measured() {
+    let counted = [
+        WhatARecordedTickCounts::AnIntervalOfItsOwn,
+        WhatARecordedTickCounts::TheProjectsBeat,
+        WhatARecordedTickCounts::TheProjectsSteps,
+    ];
+    for tick_counts in counted.map(Some).into_iter().chain([None]) {
+        let measured = MeasuredNodeRun {
+            began_at_ns: 5,
+            elapsed_ns: 7,
+            thread_processor_time_ns: tick_counts.map(|_| 0),
+            tick: tick_counts.map(|counts| TickOfARecordedRun {
+                index: -3,
+                counts,
+                beat_epoch: 2,
+            }),
+        };
+        assert_eq!(
+            MeasuredNodeRun::as_a_helper_wrote_it(&measured.as_a_helper_writes_it()),
+            measured
+        );
+    }
 }
