@@ -89,13 +89,38 @@ pub(super) struct BlockInMemory {
     pub(super) beat_epoch: u32,
     /// How many messages were passed over or lost at it, or how many events were lost in it.
     pub(super) messages: u32,
-    /// The processor time its thread spent in it; 0 where that was not measured, and the largest
-    /// number for more than that.
-    pub(super) processor_time_ns: u32,
+    pub(super) processor_time: ProcessorTimeInMemory,
     /// The number a client reads what its tick counts as; 0 for a block on none.
     pub(super) tick_counts: u8,
     /// The `MARK_OF_A_…` numbers of what holds of it, together.
     pub(super) marks: u8,
+}
+
+/// The processor time a thread spent in a block, in the six bytes a [`BlockInMemory`] has to spare:
+/// three days of it fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ProcessorTimeInMemory([u16; 3]);
+
+impl Default for ProcessorTimeInMemory {
+    fn default() -> Self {
+        Self::NOT_MEASURED
+    }
+}
+
+impl ProcessorTimeInMemory {
+    const NOT_MEASURED: Self = Self([u16::MAX; 3]);
+
+    /// `ns` of it, or the most that fits.
+    pub(super) fn of_ns(ns: u64) -> Self {
+        let kept = ns.min((1 << 48) - 2);
+        Self([kept as u16, (kept >> 16) as u16, (kept >> 32) as u16])
+    }
+
+    /// How long it is; `None` where it was not measured.
+    pub(super) fn ns(self) -> Option<u64> {
+        let [low, middle, high] = self.0.map(u64::from);
+        (self != Self::NOT_MEASURED).then_some(low | middle << 16 | high << 32)
+    }
 }
 
 impl BlockInMemory {
@@ -416,7 +441,9 @@ impl RecordingBeingRead {
                     .find(|counts| text.is_some_and(|text| text == counts.as_str()))
                     .map_or(0, |counts| counts.number_in_a_stretch());
             }
-            Some(FactName::ThreadProcessorTimeNs) => block.processor_time_ns = at_most_32_bits,
+            Some(FactName::ThreadProcessorTimeNs) => {
+                block.processor_time = ProcessorTimeInMemory::of_ns(number);
+            }
             Some(FactName::BeatEpoch) => block.beat_epoch = at_most_32_bits,
             Some(FactName::Raised) => block.marks |= MARK_OF_A_BLOCK_THAT_RAISED,
             Some(FactName::ItsProcessDied) => block.marks |= MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED,

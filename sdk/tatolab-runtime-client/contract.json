@@ -1686,7 +1686,7 @@
     {
       "name": "read_recorded_block",
       "summary": "Read one block of a recording, its time beside its usual time, and what ran at the same time.",
-      "description": "Read one block of the saved recording `recording_id`: the longest on `row` at `depth` that began from `from_ns` to `to_ns`, which are the same for a block whose beginning `read_recording_stretch` or `query_recording` answered. Answers its tick, how long after its tick it began, its time and the processor time its thread spent in it, `median_lasted_ns` over every block of its name on its row, and `running_at_the_same_time`: for each row with blocks that ran while it did, how long they did together and the one that did for the longest. `of_its_name_base64` is arrays of numbers for a program to read, laid out as its description says. Refused when no block began then, for a row or depth the recording has not, and as `read_recording_stretch` is.",
+      "description": "Read one block of the saved recording `recording_id`: the longest on `row` at `depth` that began from `from_ns` to `to_ns`, which are both its beginning for a block known alone, and the beginning and end of one `read_recording_stretch` answered that stands for several. Answers its tick, how long after its tick it began, its time and the processor time its thread spent in it, `median_lasted_ns` over every block of its name on its row, and `running_at_the_same_time`: for each other node's runs, every node's passes on the graphics card and the shaders compiled, how long they ran while it did and the one that did for the longest. Waits are left out, and so are its own node's runs and every node's blocks. `of_its_name_base64` is arrays of numbers for a program to read, laid out as its description says. Refused when no block began then, for a row or depth the recording has not, and as `read_recording_stretch` is.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -11707,6 +11707,12 @@
             ],
             "description": "What `tick` counts."
           },
+          "beat_epoch": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many times the project's beat had changed by it: ticks count anew from each change."
+          },
           "began_after_its_tick_ns": {
             "type": [
               "integer",
@@ -11714,7 +11720,7 @@
             ],
             "format": "uint64",
             "minimum": 0,
-            "description": "How long after the first run on its tick it began; absent for one on no tick of the\nproject's."
+            "description": "How long after the first run on its tick it began; absent for one on no tick of the\nproject's, or that began before any run recorded on it."
           },
           "processor_time_ns": {
             "type": [
@@ -11739,20 +11745,21 @@
           },
           "of_its_name_base64": {
             "type": "string",
-            "description": "Every block of its name on its row, itself too, by when it began, laid out as a stretch's\nblocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no\ntick)."
+            "description": "Every block of its name on its row, itself too, by when it began, laid out as a stretch's\nblocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no\ntick), then as uint32 `beat_epoch`."
           },
           "running_at_the_same_time": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RanAtTheSameTime"
             },
-            "description": "What ran while it did, by row, the row that did for the longest first: each other node's\nruns, every node's passes on the graphics card and the shaders compiled. A wait is not\nrunning, so none is here."
+            "description": "What ran while it did, by row, the row that did for the longest first: each other node's\nruns, every node's passes on the graphics card and the shaders compiled. A wait is not\nrunning, so none is here. Empty for a point."
           }
         },
         "required": [
           "name",
           "began_after_ns",
           "lasted_ns",
+          "beat_epoch",
           "median_lasted_ns",
           "of_its_name_count",
           "of_its_name_base64",

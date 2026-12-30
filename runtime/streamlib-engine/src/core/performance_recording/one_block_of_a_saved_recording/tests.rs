@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::performance_recording::blocks_and_values_of_a_node::HowABlockEnded;
+use crate::core::performance_recording::finished_engine_work::EngineWork;
 use crate::core::performance_recording::recording_read_into_memory::tests::{
-    a_recording_of, a_run, beat, passes_of,
+    a_block_or_value, a_recording_of, a_run, beat, engine_work, lasting, messages_lost, passes_of,
 };
 
 fn row_named(recording: &RecordingInMemory, name: &str) -> u32 {
@@ -52,13 +54,20 @@ fn a_slow_run_is_answered_beside_its_usual_time_and_every_other_of_its_name() {
     );
     assert_eq!(slow.began_after_its_tick_ns, Some(5));
     assert_eq!(slow.of_its_name_count, 5);
-    let (numbers, _) = slow.of_its_name.as_chunks();
+    let (numbers, epochs) = slow.of_its_name.split_at(5 * 3 * 8);
+    let (numbers, _) = numbers.as_chunks();
     let numbers: Vec<_> = numbers
         .iter()
         .map(|bytes| f64::from_le_bytes(*bytes))
         .collect();
     assert_eq!(numbers[5..10], [40.0, 40.0, 900.0, 40.0, 40.0]);
     assert_eq!(numbers[10..], [100.0, 101.0, 102.0, 103.0, 104.0]);
+    assert_eq!(slow.beat_epoch, 2);
+    assert_eq!(epochs, [2, 0, 0, 0].repeat(5));
+    assert_eq!(
+        slow.processor_time_ns, None,
+        "none was measured of a run here"
+    );
 }
 
 #[test]
@@ -79,12 +88,56 @@ fn what_ran_at_the_same_time_is_by_row_the_longest_first() {
             )
         })
         .collect();
-    let [passes, run] = ran[..] else {
-        panic!("the other node's passes and run ran then: {ran:?}");
+    assert_eq!(
+        ran,
+        [
+            (KindOfARecordedRow::GraphicsPasses, 120, 2, 2_200),
+            (KindOfARecordedRow::Node, 5, 1, 2_000),
+        ]
+    );
+}
+
+#[test]
+fn a_wait_and_what_is_of_its_own_node_do_not_run_at_the_same_time() {
+    let on = beat(3);
+    let recording = a_recording_of(
+        &[
+            a_run(0, on, 0, 100),
+            a_block_or_value("sort", on, 10, lasting(80, HowABlockEnded::Finished)),
+            engine_work(EngineWork::WaitOnTheGraphicsCard, 20, 5),
+            engine_work(EngineWork::ShaderCompile("bloom.slang".to_owned()), 20, 5),
+            messages_lost(4, 40),
+        ],
+        1_000,
+    );
+    let row_of = |kind| {
+        recording
+            .rows
+            .iter()
+            .position(|row| row.kind == kind)
+            .unwrap() as u32
     };
-    assert_eq!(passes.0, KindOfARecordedRow::GraphicsPasses);
-    assert!(passes.1 >= 120, "both passes ran whole in it: {passes:?}");
-    assert_eq!(run, (KindOfARecordedRow::Node, 5, 1, 2_000));
+    let sort = block_in(
+        &recording,
+        the_run_beginning_at(10, row_of(KindOfARecordedRow::Blocks)),
+    )
+    .unwrap();
+    assert_eq!(sort.processor_time_ns, Some(1));
+    let ran: Vec<_> = sort
+        .running_at_the_same_time
+        .iter()
+        .map(|ran| (ran.row, &*ran.name))
+        .collect();
+    assert_eq!(
+        ran,
+        [(row_of(KindOfARecordedRow::ShaderCompiles), "bloom.slang")]
+    );
+    let lost = block_in(
+        &recording,
+        the_run_beginning_at(40, row_of(KindOfARecordedRow::Messages)),
+    )
+    .unwrap();
+    assert_eq!(lost.running_at_the_same_time, []);
 }
 
 #[test]

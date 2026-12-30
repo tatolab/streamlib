@@ -140,7 +140,11 @@ pub(in crate::core::performance_recording) fn messages_lost(
     }))
 }
 
-fn engine_work(work: EngineWork, at_ns: u64, elapsed_ns: u64) -> FinishedEventOfARecording {
+pub(in crate::core::performance_recording) fn engine_work(
+    work: EngineWork,
+    at_ns: u64,
+    elapsed_ns: u64,
+) -> FinishedEventOfARecording {
     FinishedEventOfARecording::EngineWork(Box::new(FinishedEngineWork {
         row: RENDER,
         tick: beat(3),
@@ -210,6 +214,18 @@ pub(in crate::core::performance_recording) fn a_recording_of(
         WhereAFileMayStop::AtItsEnd,
     )
     .unwrap()
+}
+
+#[test]
+fn the_processor_time_of_a_long_block_is_kept_whole_beside_none_measured() {
+    for ns in [0, 1, u64::from(u32::MAX) + 1, 32_000_000_000] {
+        assert_eq!(ProcessorTimeInMemory::of_ns(ns).ns(), Some(ns));
+    }
+    assert_eq!(
+        ProcessorTimeInMemory::of_ns(u64::MAX).ns(),
+        Some((1 << 48) - 2)
+    );
+    assert_eq!(ProcessorTimeInMemory::default().ns(), None);
 }
 
 #[test]
@@ -312,7 +328,7 @@ fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
             name: run.name,
             beat_epoch: 2,
             messages: 0,
-            processor_time_ns: run.processor_time_ns,
+            processor_time: ProcessorTimeInMemory::NOT_MEASURED,
             tick_counts: 1,
             marks: 0,
         }
@@ -322,6 +338,7 @@ fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
         (its_name, sort.marks),
         ("sort", MARK_OF_A_BLOCK_THAT_RAISED)
     );
+    assert_eq!(sort.processor_time.ns(), Some(1));
     let (compile, its_name) = only_block_of(KindOfARecordedRow::ShaderCompiles);
     assert_eq!((its_name, compile.lasted_ns), ("bloom.slang", 5));
     let (lost, its_name) = only_block_of(KindOfARecordedRow::Messages);

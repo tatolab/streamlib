@@ -1339,8 +1339,12 @@ export interface ReadRecordedBlockToolResult {
    */
   tick_counts?: WhatARecordedTickCountsOnTheWire | null;
   /**
+   * How many times the project's beat had changed by it: ticks count anew from each change.
+   */
+  beat_epoch: number;
+  /**
    * How long after the first run on its tick it began; absent for one on no tick of the
-   * project's.
+   * project's, or that began before any run recorded on it.
    */
   began_after_its_tick_ns?: number | bigint | null;
   /**
@@ -1358,13 +1362,13 @@ export interface ReadRecordedBlockToolResult {
   /**
    * Every block of its name on its row, itself too, by when it began, laid out as a stretch's
    * blocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no
-   * tick).
+   * tick), then as uint32 `beat_epoch`.
    */
   of_its_name_base64: string;
   /**
    * What ran while it did, by row, the row that did for the longest first: each other node's
    * runs, every node's passes on the graphics card and the shaders compiled. A wait is not
-   * running, so none is here.
+   * running, so none is here. Empty for a point.
    */
   running_at_the_same_time: Array<RanAtTheSameTime>;
 }
@@ -8892,7 +8896,7 @@ export interface ControlOperations {
   /**
    * Read one block of a recording, its time beside its usual time, and what ran at the same time.
    *
-   * Read one block of the saved recording `recording_id`: the longest on `row` at `depth` that began from `from_ns` to `to_ns`, which are the same for a block whose beginning `read_recording_stretch` or `query_recording` answered. Answers its tick, how long after its tick it began, its time and the processor time its thread spent in it, `median_lasted_ns` over every block of its name on its row, and `running_at_the_same_time`: for each row with blocks that ran while it did, how long they did together and the one that did for the longest. `of_its_name_base64` is arrays of numbers for a program to read, laid out as its description says. Refused when no block began then, for a row or depth the recording has not, and as `read_recording_stretch` is.
+   * Read one block of the saved recording `recording_id`: the longest on `row` at `depth` that began from `from_ns` to `to_ns`, which are both its beginning for a block known alone, and the beginning and end of one `read_recording_stretch` answered that stands for several. Answers its tick, how long after its tick it began, its time and the processor time its thread spent in it, `median_lasted_ns` over every block of its name on its row, and `running_at_the_same_time`: for each other node's runs, every node's passes on the graphics card and the shaders compiled, how long they ran while it did and the one that did for the longest. Waits are left out, and so are its own node's runs and every node's blocks. `of_its_name_base64` is arrays of numbers for a program to read, laid out as its description says. Refused when no block began then, for a row or depth the recording has not, and as `read_recording_stretch` is.
    *
    * Since contract version 7, experimental.
    */

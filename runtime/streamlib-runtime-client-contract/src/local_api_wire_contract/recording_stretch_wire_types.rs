@@ -155,8 +155,10 @@ pub struct ReadRecordedBlockToolResult {
     /// What `tick` counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tick_counts: Option<WhatARecordedTickCountsOnTheWire>,
+    /// How many times the project's beat had changed by it: ticks count anew from each change.
+    pub beat_epoch: u32,
     /// How long after the first run on its tick it began; absent for one on no tick of the
-    /// project's.
+    /// project's, or that began before any run recorded on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub began_after_its_tick_ns: Option<u64>,
     /// The processor time its thread spent in it, where that was measured.
@@ -168,11 +170,11 @@ pub struct ReadRecordedBlockToolResult {
     pub of_its_name_count: u32,
     /// Every block of its name on its row, itself too, by when it began, laid out as a stretch's
     /// blocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no
-    /// tick).
+    /// tick), then as uint32 `beat_epoch`.
     pub of_its_name_base64: String,
     /// What ran while it did, by row, the row that did for the longest first: each other node's
     /// runs, every node's passes on the graphics card and the shaders compiled. A wait is not
-    /// running, so none is here.
+    /// running, so none is here. Empty for a point.
     pub running_at_the_same_time: Vec<RanAtTheSameTime>,
 }
 

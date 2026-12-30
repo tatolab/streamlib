@@ -222,6 +222,7 @@ impl ControlOperationDispatcher {
                 lasted_ns: read.lasted_ns,
                 tick: read.tick,
                 tick_counts: read.tick_counts,
+                beat_epoch: read.beat_epoch,
                 began_after_its_tick_ns: read.began_after_its_tick_ns,
                 processor_time_ns: read.processor_time_ns,
                 median_lasted_ns: read.median_lasted_ns,

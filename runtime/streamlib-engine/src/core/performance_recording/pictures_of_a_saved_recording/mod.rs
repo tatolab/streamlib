@@ -210,22 +210,35 @@ fn last_on_the_most_ticks(finished: &BTreeMap<u32, WhenEachTickFinished>) -> Opt
         .map(|(row, _)| row)
 }
 
+/// When the first run on `tick` of the project's began.
+pub(super) fn when_a_tick_began(recording: &RecordingInMemory, tick: TickOfAnEpoch) -> Option<u64> {
+    runs_on_the_projects_ticks(recording)
+        .filter(|(on, _)| *on == tick)
+        .map(|(_, began_after_ns)| began_after_ns)
+        .min()
+}
+
 /// When the first run on each of the project's ticks began.
-pub(super) fn when_each_tick_began(recording: &RecordingInMemory) -> BTreeMap<TickOfAnEpoch, u64> {
+fn when_each_tick_began(recording: &RecordingInMemory) -> BTreeMap<TickOfAnEpoch, u64> {
     let mut began = BTreeMap::new();
-    for run in recording
+    for (tick, run_began_after_ns) in runs_on_the_projects_ticks(recording) {
+        let began_after_ns = began.entry(tick).or_insert(run_began_after_ns);
+        *began_after_ns = (*began_after_ns).min(run_began_after_ns);
+    }
+    began
+}
+
+/// The tick and the beginning of every run on one of the project's.
+fn runs_on_the_projects_ticks(
+    recording: &RecordingInMemory,
+) -> impl Iterator<Item = (TickOfAnEpoch, u64)> {
+    recording
         .rows
         .iter()
         .filter(|row| row.kind == KindOfARecordedRow::Node)
         .flat_map(outermost_blocks_of)
-    {
-        let Some(tick) = TickOfAnEpoch::of(run).filter(|tick| tick.is_the_projects()) else {
-            continue;
-        };
-        let began_after_ns = began.entry(tick).or_insert(run.began_after_ns);
-        *began_after_ns = (*began_after_ns).min(run.began_after_ns);
-    }
-    began
+        .filter_map(|run| Some((TickOfAnEpoch::of(run)?, run.began_after_ns)))
+        .filter(|(tick, _)| tick.is_the_projects())
 }
 
 /// The blocks of `row` inside of no other.

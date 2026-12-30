@@ -11,7 +11,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 
 use super::SavedPerformanceRecordings;
-use super::pictures_of_a_saved_recording::{TickOfAnEpoch, when_each_tick_began};
+use super::pictures_of_a_saved_recording::{TickOfAnEpoch, when_a_tick_began};
 use super::recording_read_into_memory::{
     BlockInMemory, RecordingInMemory, RowInMemory, WHAT_TICKS_COUNT,
 };
@@ -42,6 +42,8 @@ pub struct BlockOfARecording {
     pub tick: Option<i64>,
     /// What `tick` counts.
     pub tick_counts: Option<WhatARecordedTickCountsOnTheWire>,
+    /// How many times the project's beat had changed by it.
+    pub beat_epoch: u32,
     /// How long after the first run on its tick it began.
     pub began_after_its_tick_ns: Option<u64>,
     /// The processor time its thread spent in it.
@@ -117,13 +119,11 @@ fn block_in(
         tick_counts: WHAT_TICKS_COUNT
             .into_iter()
             .find(|counts| counts.number_in_a_stretch() == block.tick_counts),
+        beat_epoch: block.beat_epoch,
         began_after_its_tick_ns: TickOfAnEpoch::of(block)
-            .and_then(|tick| when_each_tick_began(recording).get(&tick).copied())
+            .and_then(|tick| when_a_tick_began(recording, tick))
             .and_then(|tick_began| block.began_after_ns.checked_sub(tick_began)),
-        processor_time_ns: match block.processor_time_ns {
-            0 | u32::MAX => None,
-            measured => Some(measured.into()),
-        },
+        processor_time_ns: block.processor_time.ns(),
         median_lasted_ns: median_time_of(&of_its_name),
         of_its_name_count: of_its_name.len() as u32,
         of_its_name: bytes_of_the_blocks_of_a_name(&of_its_name),
@@ -232,6 +232,7 @@ fn bytes_of_the_blocks_of_a_name(blocks: &[&BlockInMemory]) -> Vec<u8> {
             .map_or(f64::NAN, |tick| tick as f64)
             .to_le_bytes()
     });
+    append.fact(|block| block.beat_epoch.to_le_bytes());
     bytes
 }
 
