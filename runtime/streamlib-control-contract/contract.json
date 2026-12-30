@@ -11767,13 +11767,32 @@
         "description": "One line of the project's log, in a recording."
       },
       "LogLevel": {
-        "type": "string",
-        "enum": [
-          "trace",
-          "debug",
-          "info",
-          "warn",
-          "error"
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "trace",
+            "description": "Each step of the work."
+          },
+          {
+            "type": "string",
+            "const": "debug",
+            "description": "What helps find a fault."
+          },
+          {
+            "type": "string",
+            "const": "info",
+            "description": "What happened, as it should."
+          },
+          {
+            "type": "string",
+            "const": "warn",
+            "description": "Something is not as it should be, and the work goes on."
+          },
+          {
+            "type": "string",
+            "const": "error",
+            "description": "Something failed."
+          }
         ],
         "description": "Severity level of a log record, ordered from trace, the least severe, to error."
       },

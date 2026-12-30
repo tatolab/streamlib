@@ -73,15 +73,15 @@ struct BlocksOfOneDepth<'a> {
     among: Vec<Option<u32>>,
 }
 
-/// Where a block is among those of a recording.
-enum WhereABlockIs {
-    InsideOfNone,
-    InsideOf {
+/// The innermost block of a recording another began and ended in.
+enum WhatIsAroundABlock {
+    Nothing,
+    Blocks {
         its: u32,
         that_ended_after_ns: u64,
     },
-    /// In one that only touches the part, as the block itself then does.
-    InsideOfOneLeftOut,
+    /// One that only touches the part, as the block itself then does.
+    OneLeftOut,
 }
 
 /// Finds the innermost block each of some blocks began in, asked in the order they began.
@@ -91,7 +91,7 @@ struct FindsWhatIsAround<'a> {
 }
 
 impl FindsWhatIsAround<'_> {
-    fn around(&mut self, block: &BlockInMemory) -> WhereABlockIs {
+    fn around(&mut self, block: &BlockInMemory) -> WhatIsAroundABlock {
         for (depth, began_no_later) in self.depths.iter_mut().rev() {
             *began_no_later += depth.blocks[*began_no_later..]
                 .iter()
@@ -108,14 +108,14 @@ impl FindsWhatIsAround<'_> {
                 continue;
             }
             return match depth.among[place] {
-                Some(its) => WhereABlockIs::InsideOf {
+                Some(its) => WhatIsAroundABlock::Blocks {
                     its,
                     that_ended_after_ns,
                 },
-                None => WhereABlockIs::InsideOfOneLeftOut,
+                None => WhatIsAroundABlock::OneLeftOut,
             };
         }
-        WhereABlockIs::InsideOfNone
+        WhatIsAroundABlock::Nothing
     }
 }
 
@@ -156,14 +156,19 @@ impl<'a> TakenTogether<'a> {
     }
 
     /// Take `block`, unless it only touches the part; answers those it is among.
-    fn take(&mut self, row: u32, is_at: WhereABlockIs, block: &BlockInMemory) -> Option<u32> {
+    fn take(
+        &mut self,
+        row: u32,
+        around_it: WhatIsAroundABlock,
+        block: &BlockInMemory,
+    ) -> Option<u32> {
         if !self.part.holds_some_of(block) {
             return None;
         }
-        let inside_of = match is_at {
-            WhereABlockIs::InsideOfNone => None,
-            WhereABlockIs::InsideOf { its, .. } => Some(its),
-            WhereABlockIs::InsideOfOneLeftOut => return None,
+        let inside_of = match around_it {
+            WhatIsAroundABlock::Nothing => None,
+            WhatIsAroundABlock::Blocks { its, .. } => Some(its),
+            WhatIsAroundABlock::OneLeftOut => return None,
         };
         let shared = WhatBlocksShare {
             row: self.recording.row_of_the_node_of(row).unwrap_or(row),
@@ -186,10 +191,10 @@ impl<'a> TakenTogether<'a> {
         let blocks = &mut self.together[its as usize];
         blocks.times.push(block.lasted_ns);
         blocks.lasted_ns_in_the_part += to_ns - from_ns;
-        if let WhereABlockIs::InsideOf {
+        if let WhatIsAroundABlock::Blocks {
             its: around,
             that_ended_after_ns,
-        } = is_at
+        } = around_it
         {
             self.together[around as usize]
                 .those_inside

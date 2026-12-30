@@ -42,10 +42,15 @@ impl Source {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum LogLevel {
+    /// Each step of the work.
     Trace,
+    /// What helps find a fault.
     Debug,
+    /// What happened, as it should.
     Info,
+    /// Something is not as it should be, and the work goes on.
     Warn,
+    /// Something failed.
     Error,
 }
 
