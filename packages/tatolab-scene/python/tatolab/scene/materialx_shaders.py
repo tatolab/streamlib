@@ -549,10 +549,15 @@ void light_reaching(int index, float3 position, float3 surface_normal, float3 ey
 #: `AREA_LIGHT_FACES_SLANG` and `shadow_reaching`. The entry point calls `area_lights_reach` first.
 AREA_LIGHTS_REACHING_SLANG = """
 // How many rect and disk lights keep how much of them their shadow leaves between the closures that
-// read it, a shadow being the most of what a light costs, below 0 until one does; each past them is
-// read again by every closure.
-static const uint AREA_LIGHTS_KEPT = 8u;
+// read it, a shadow being the most of what a light costs; each past them is read again by every
+// closure. Which of them have been read is a bit for each.
+static const uint AREA_LIGHTS_KEPT = 32u;
 static float area_lights_left_by_their_shadow[AREA_LIGHTS_KEPT];
+static uint area_light_shadows_read;
+// What the last closure that mirrors was sent, and the normal and roughness it mirrored by: the
+// metal of a surface and what of it is not metal are as rough as each other.
+static float3 last_mirrored;
+static float4 last_mirrored_by;
 // The share of what has landed so far that lights not worth their shadow add up to at most: each
 // lands whole.
 static const float WORTH_ITS_SHADOW = 0.002;
@@ -592,7 +597,9 @@ float left_by_the_shadow_of_a_face<Records : LightRecords>(uint light) {
 void area_lights_reach(float3 position, float3 surface_normal) {
     lit_position = position;
     lit_surface_normal = surface_normal;
-    for (uint face = 0u; face < AREA_LIGHTS_KEPT; face++) area_lights_left_by_their_shadow[face] = -1.0;
+    area_light_shadows_read = 0u;
+    last_mirrored = float3(0.0, 0.0, 0.0);
+    last_mirrored_by = float4(0.0, 0.0, 0.0, -1.0);
 }
 
 // Adds to `reaching` what the rect and disk lights from `first` to `past`, read from `Records`, send
@@ -600,6 +607,8 @@ void area_lights_reach(float3 position, float3 surface_normal) {
 // those not worth their shadow add up to.
 void add_area_lights<Records : LightRecords>(uint first, uint past, float3 n, float3 v, float4 to_the_cosine,
                                              inout uint faces, inout float3 without_shadows, inout float3 reaching) {
+    float3 t1, t2;
+    fitted_frame(n, v, t1, t2);
     for (uint light = first; light < past; light++) {
         float4 kind_intensity_cone_size = Records::texel(light, 0u);
         if (!shines_from_a_face(kind_intensity_cone_size)) continue;
@@ -608,16 +617,19 @@ void add_area_lights<Records : LightRecords>(uint first, uint past, float3 n, fl
         if (face_cannot_land<Records>(light, disk, lit_position, n)) continue;
         float3 light_sent = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
         if (all(light_sent <= 0.0)) continue;
-        light_sent *= light_off(face_seen<Records>(light, disk, lit_position, n, v), to_the_cosine);
+        light_sent *= light_off(face_seen<Records>(light, disk, lit_position, t1, t2, n), to_the_cosine);
         if (all(without_shadows + light_sent <= WORTH_ITS_SHADOW * reaching)) {
             without_shadows += light_sent;
             continue;
         }
-        bool kept = kept_at < AREA_LIGHTS_KEPT;
-        float left = kept ? area_lights_left_by_their_shadow[min(kept_at, AREA_LIGHTS_KEPT - 1u)] : -1.0;
-        if (left < 0.0) {
+        uint its_bit = kept_at < AREA_LIGHTS_KEPT ? 1u << kept_at : 0u;
+        float left;
+        if ((area_light_shadows_read & its_bit) != 0u) {
+            left = area_lights_left_by_their_shadow[kept_at & (AREA_LIGHTS_KEPT - 1u)];
+        } else {
             left = left_by_the_shadow_of_a_face<Records>(light);
-            if (kept) area_lights_left_by_their_shadow[kept_at] = left;
+            if (its_bit != 0u) area_lights_left_by_their_shadow[kept_at & (AREA_LIGHTS_KEPT - 1u)] = left;
+            area_light_shadows_read |= its_bit;
         }
         reaching += light_sent * left;
     }
@@ -628,6 +640,8 @@ void add_area_lights<Records : LightRecords>(uint first, uint past, float3 n, fl
 // of it otherwise. The lights at hand and those in the texture have a loop each, as one loop that
 // might read either is as slow as one that reads the texture alone.
 float3 area_lights_reaching(float3 n, float3 v, float roughness) {
+    float4 mirrored_by_now = float4(n, roughness);
+    if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by)) return last_mirrored;
     float3 reaching = float3(0.0, 0.0, 0.0);
     uint faces = 0u;
     float3 without_shadows = float3(0.0, 0.0, 0.0);
@@ -637,7 +651,12 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     if (view.light_count > MOST_LIGHTS_AT_HAND) {
         add_area_lights<LightsInTheTexture>(MOST_LIGHTS_AT_HAND, view.light_count, n, v, to_the_cosine, faces, without_shadows, reaching);
     }
-    return reaching + without_shadows;
+    reaching += without_shadows;
+    if (roughness >= 0.0) {
+        last_mirrored = reaching;
+        last_mirrored_by = mirrored_by_now;
+    }
+    return reaching;
 }
 """
 

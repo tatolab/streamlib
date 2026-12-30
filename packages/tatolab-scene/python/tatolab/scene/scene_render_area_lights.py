@@ -318,15 +318,20 @@ struct FaceSeen {
     int live;
 };
 
-// The face of the rect or disk light `light`, a disk where `disk` says, from
-// `p` facing `n` seen along `v`.
-FaceSeen face_seen<Records : LightRecords>(uint light, bool disk, float3 p, float3 n, float3 v) {
-    float3 t1 = v - n * dot(v, n);
+// The x and y, `t1` and `t2`, of the frame the table is fitted in, for a surface facing `n` seen
+// along `v`.
+void fitted_frame(float3 n, float3 v, out float3 t1, out float3 t2) {
+    t1 = v - n * dot(v, n);
     if (dot(t1, t1) < 1e-8) {
         t1 = abs(n.x) < 0.9 ? cross(n, float3(1.0, 0.0, 0.0)) : cross(n, float3(0.0, 1.0, 0.0));
     }
     t1 = normalize(t1);
-    float3 t2 = cross(n, t1);
+    t2 = cross(n, t1);
+}
+
+// The face of the rect or disk light `light`, a disk where `disk` says, from `p`, in the frame of
+// `t1`, `t2` and `n` that `fitted_frame` makes.
+FaceSeen face_seen<Records : LightRecords>(uint light, bool disk, float3 p, float3 t1, float3 t2, float3 n) {
     float4 across_and_srgb = Records::texel(light, 4u);
     float4 image = Records::texel(light, 6u);
     FaceSeen face;
