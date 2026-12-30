@@ -150,17 +150,12 @@ def SlowNewestSink(
     return each_frame
 
 
-@node(execution="reactive")
+@node(execution="manual")
 def NeverReadingSink(
     *,
     bags: InputPin[Annotated[EncodedVideo, StreamDelivery("ordered")]],
-) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Is woken by its input and never reads it."""
-
-    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        time.sleep(0.05)
-
-    return each_frame
+) -> None:
+    """Has an input that nothing ever reads."""
 '''
 
 LOSS_COUNTING_STREAM_SOURCE = f'''\
