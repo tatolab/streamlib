@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import dataclass
 from typing import Any
 
 # The numbers Perfetto's trace format gives the fields a recording's packets hold.
@@ -49,11 +50,22 @@ def protobuf_fields_of(message: bytes) -> "dict[int, list[Any]]":
     return fields
 
 
-def runs_on_a_tick_on_each_track(recording: bytes) -> "Counter[str]":
-    """How many slices carrying the tick they were for begin on each track, by the track's name."""
+@dataclass(frozen=True)
+class RunsOnEachTrack:
+    """How many slices begin on each track of a recording, by the track's name."""
+
+    all_runs: "Counter[str]"
+    #: Those carrying the tick they were for. A node run by each message as it arrives, such as one
+    #: fed by a camera that does not drive the project's beat, has none.
+    runs_on_a_tick: "Counter[str]"
+
+
+def runs_on_each_track(recording: bytes) -> RunsOnEachTrack:
+    """The slices of `recording`, counted on each track."""
     track_names: "dict[int, str]" = {}
     fact_names: "dict[int, str]" = {}
-    runs: "Counter[str]" = Counter()
+    all_runs: "Counter[str]" = Counter()
+    runs_on_a_tick: "Counter[str]" = Counter()
     for packet in map(protobuf_fields_of, protobuf_fields_of(recording)[PACKETS_OF_A_TRACE]):
         for track in map(protobuf_fields_of, packet.get(TRACK_OF_A_PACKET, [])):
             track_names[track[NUMBER_OF_A_TRACK_OR_NAME][0]] = track[TEXT_OF_A_TRACK_OR_NAME][
@@ -69,6 +81,10 @@ def runs_on_a_tick_on_each_track(recording: bytes) -> "Counter[str]":
                 fact_names[protobuf_fields_of(fact)[NAME_OF_A_FACT][0]]
                 for fact in event.get(FACTS_OF_AN_EVENT, [])
             }
-            if event[KIND_OF_AN_EVENT] == [A_SLICE_BEGINS] and "tick" in facts:
-                runs[track_names[event[TRACK_OF_AN_EVENT][0]]] += 1
-    return runs
+            if event[KIND_OF_AN_EVENT] != [A_SLICE_BEGINS]:
+                continue
+            track_name = track_names[event[TRACK_OF_AN_EVENT][0]]
+            all_runs[track_name] += 1
+            if "tick" in facts:
+                runs_on_a_tick[track_name] += 1
+    return RunsOnEachTrack(all_runs=all_runs, runs_on_a_tick=runs_on_a_tick)

@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from conftest import TatolabdUnderTest
-from performance_recording_file import runs_on_a_tick_on_each_track
+from performance_recording_file import runs_on_each_track
 from platform_the_suite_runs_on import kill_process_at_once
 from project_runs_on_tatolabd import TatolabRunOfAProject
 from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
@@ -111,7 +111,7 @@ def test_a_recording_holds_each_nodes_runs_and_those_of_one_killed_partway(
     time.sleep(RECORDED_FOR_SECONDS)
     saved = local_api.call_tool("stop_recording", {"recording_id": started["recording_id"]})
 
-    runs_of = runs_on_a_tick_on_each_track(Path(saved["path"]).read_bytes())
+    runs_of = runs_on_each_track(Path(saved["path"]).read_bytes()).runs_on_a_tick
     killed_partway = runs_of["main-killed-while-recorded"]
     assert killed_partway > TICKS_A_SECOND * RECORDED_FOR_SECONDS / 2, runs_of
     assert runs_of["main-runs-throughout"] > killed_partway, runs_of

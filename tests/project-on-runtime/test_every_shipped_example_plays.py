@@ -53,7 +53,7 @@ from local_api_client import (
     call_operation_tool_call,
     each_comp_lifted_into_one_level,
 )
-from performance_recording_file import runs_on_a_tick_on_each_track
+from performance_recording_file import runs_on_each_track
 from runtime_unit_under_test import RuntimeUnitUnderTest
 
 EXAMPLES_DIRECTORY = Path(__file__).resolve().parents[2] / "examples"
@@ -456,15 +456,15 @@ def virtual_device_of_each_node_type(
 def a_recording_holds_runs_of_each_node(
     local_api: LocalApiClient, project_id: str, node_names: tuple[str, ...]
 ) -> None:
-    """Record the running project and find each of `node_names` running in its ticks."""
+    """Record the running project and find runs of each of `node_names` in the recording."""
     started = local_api.call_tool("start_recording", {"project_id": project_id, "seconds": 60})
     time.sleep(RECORDED_FOR_SECONDS)
     saved = local_api.call_tool("stop_recording", {"recording_id": started["recording_id"]})
-    runs = runs_on_a_tick_on_each_track(Path(saved["path"]).read_bytes())
-    print(f"{project_id} recorded: {dict(runs)}, {saved['events_lost']} lost")
+    runs = runs_on_each_track(Path(saved["path"]).read_bytes())
+    print(f"{project_id} recorded: {runs}, {saved['events_lost']} lost")
     for node_name in node_names:
-        assert any(track.endswith(node_name) for track in runs), (
-            f"the recording of {project_id} holds no run of {node_name} on a tick: {dict(runs)}"
+        assert any(track.endswith(node_name) for track in runs.all_runs), (
+            f"the recording of {project_id} holds no run of {node_name}: {runs}"
         )
     assert saved["events_lost"] == 0, saved
 
