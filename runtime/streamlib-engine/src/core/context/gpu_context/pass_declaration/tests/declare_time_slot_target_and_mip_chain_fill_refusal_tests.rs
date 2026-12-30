@@ -5,8 +5,11 @@
 //! mip-chain fill its source and destination cannot run, each refused as the
 //! pass is pushed, by name, leaving the list as it was.
 
+use std::sync::Arc;
+
 use super::super::{
-    AccessUsage, DeclaredResource, DeclaredTextureDescriptor, HistoryView, PassDeclaration,
+    AccelerationStructureTraced, AccessUsage, ComputePass, DeclaredKernel, DeclaredResource,
+    DeclaredTextureDescriptor, HistoryView, KernelInterface, PassDeclaration,
     PassDeclarationRefused, PassKind, PassList, PassStages, ResourceAccess, ResourceIndex,
     SubresourceRange,
 };
@@ -241,6 +244,48 @@ fn one_kernel_binding_element_given_two_resources_is_refused() {
         slot_named_twice(&refusal),
         ("element 0 of its kernel's binding 0", 0, 1)
     );
+}
+
+/// A dispatch tracing rays through a scene at each of `bindings`.
+fn tracing_pass(name: &str, bindings: &[u32]) -> PassDeclaration {
+    PassDeclaration {
+        name: name.to_owned(),
+        kind: PassKind::Compute(ComputePass {
+            kernel: DeclaredKernel {
+                kernel_id: "trace".to_owned(),
+                interface: Arc::new(KernelInterface {
+                    bindings: Vec::new(),
+                }),
+            },
+            group_count: [1, 1, 1],
+            push_constants: Vec::new(),
+            uniform_buffers: Vec::new(),
+            acceleration_structures: bindings
+                .iter()
+                .enumerate()
+                .map(|(place, binding)| AccelerationStructureTraced {
+                    binding: *binding,
+                    acceleration_structure: format!("scene {place}"),
+                })
+                .collect(),
+        }),
+        accesses: Vec::new(),
+    }
+}
+
+#[test]
+fn one_binding_given_two_scenes_to_trace_is_refused() {
+    let (mut list, _) = a_list();
+    let refusal = refused(
+        &mut list,
+        tracing_pass("two scenes at one binding", &[0, 0]),
+    );
+    assert_eq!(
+        slot_named_twice(&refusal),
+        ("element 0 of its kernel's binding 0", 0, 1)
+    );
+    list.push(tracing_pass("two scenes, a binding each", &[0, 1]))
+        .expect("each binding holds one scene");
 }
 
 #[test]

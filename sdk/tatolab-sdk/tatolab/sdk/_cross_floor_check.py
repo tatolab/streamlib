@@ -65,6 +65,7 @@ SINGLE_FLOOR_NAMES: "dict[str, tuple[str, Optional[str]]]" = {
     "create_ray_tracing_kernel": ("not on a Mac: MoltenVK has no ray tracing", None),
     "build_triangles_blas": ("not on a Mac: MoltenVK has no ray tracing", None),
     "build_tlas": ("not on a Mac: MoltenVK has no ray tracing", None),
+    "build_scene_of_triangle_meshes": ("not on a Mac: MoltenVK has no ray tracing", None),
     "export_dma_buf": ("Linux only: a DMA-BUF is a Linux fd", "`export_iosurface`"),
     "export_opaque_fd": ("Linux only: an OPAQUE_FD is a Linux fd", "`export_iosurface`"),
     "import_dma_buf": ("Linux only: a DMA-BUF is a Linux fd", None),

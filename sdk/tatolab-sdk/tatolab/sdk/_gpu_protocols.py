@@ -249,12 +249,39 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
     ) -> GeometryBuffer:
         """A buffer a graphics draw pulls vertices or indices from: `byte_size` bytes, or `data`'s length, with `data` at its start and every other byte zero.
 
-        `usage` is some of `vertex` and `index`: a draw binds the buffer in
-        those roles and is refused in any other. Allowed while a frame runs, so
+        `usage` is some of `vertex` and `index`, the roles a draw binds the
+        buffer in, and `acceleration_structure_input`, which
+        `build_scene_of_triangle_meshes` reads and a device without ray tracing
+        refuses; any other use is refused. Allowed while a frame runs, so
         a node can make one when what it draws changes; it lives as long as the
         returned object does, `write` fills it again, and the engine frees it
         once no draw still reads it. A draw binds only the buffers its own node
         made.
+        """
+        ...
+
+    def build_scene_of_triangle_meshes(
+        self,
+        vertices: GeometryBuffer,
+        stride: int,
+        meshes: Sequence[tuple[int, int]],
+        placed: bytes,
+        *,
+        position_offset: int = 0,
+        label: str = "",
+    ) -> AccelerationStructureHandle:
+        """Build the top-level acceleration structure a trace, or a dispatch
+        tracing rays inline, binds, over the meshes of a geometry buffer.
+
+        `vertices` was created with `acceleration_structure_input` among its
+        usages, and holds corners of `stride` bytes, three to a triangle, each
+        with its position, three `float32`s, `position_offset` bytes in. Each of
+        `meshes` is a `(first corner, corner count)` of them. `placed` is a
+        record of 56 bytes for each mesh placed: its row-major 3×4 transform as
+        twelve `float32`s, then its place in `meshes` and its 8-bit mask, each a
+        `uint32`. Allowed while a frame runs, and waits for none: what runs
+        after it traces the scene built. The scene keeps nothing of `vertices`,
+        and its handle's `place` moves its meshes.
         """
         ...
 
@@ -315,8 +342,9 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         `entry_point` names the shader's entry function in either.
 
         `bindings` optionally asserts `{name: kind}` against reflection; each
-        kind is one of `sampled_image`, `sampled_texture`, `storage_buffer`,
-        `storage_image`, `uniform_buffer`.
+        kind is one of `acceleration_structure`, `sampled_image`,
+        `sampled_texture`, `storage_buffer`, `storage_image`,
+        `uniform_buffer`.
 
         `samplers` chooses, by binding name, how a `sampled_texture` binding
         filters: `{"albedo": {"filter": "linear", "mipmap": "linear",
@@ -330,7 +358,10 @@ class GpuContextLimitedAccess(_GpuContextMembersBothCapabilitiesShare, Protocol)
         above the device's limit, raises.
 
         A shader using subgroup operations the device's driver does not serve
-        raises here, naming the driver.
+        raises here, naming the driver. So does one tracing rays inline, a
+        Slang `RayQuery` over a `RaytracingAccelerationStructure`, on a device
+        without ray queries, which every macOS device is: a node with another
+        way to draw catches the refusal and takes it.
         """
         ...
 
@@ -555,7 +586,8 @@ class GpuContextFullAccess(_GpuContextMembersBothCapabilitiesShare, Protocol):
         instances: Sequence[Mapping[str, Any]],
         label: str = "",
     ) -> AccelerationStructureHandle:
-        """Build the top-level acceleration structure a trace binds.
+        """Build the top-level acceleration structure a trace binds, and a
+        dispatch whose shader traces rays inline.
 
         Each instance names its `blas` and, optionally, the row-major 3×4
         `transform` that places it (12 floats, identity by default), its 8-bit
@@ -734,7 +766,7 @@ class ComputeKernel(Protocol):
 
     def dispatch(
         self,
-        bindings: dict[str, GpuSurfaceHandle | str],
+        bindings: dict[str, GpuSurfaceHandle | AccelerationStructureHandle | str],
         group_count: tuple[int, int, int],
         push_constants: bytes | None = None,
     ) -> None:
@@ -745,7 +777,8 @@ class ComputeKernel(Protocol):
         previous frame. Supplying an unknown name or omitting a declared one
         raises before anything is submitted. Each binding's kind comes from the
         shader's own reflection, never from the caller. A `storage_buffer`
-        binding takes a tensor surface from `acquire_storage_buffer`; a
+        binding takes a tensor surface from `acquire_storage_buffer`, and an
+        `acceleration_structure` one the handle `build_tlas` returned; a
         `uniform_buffer` binding raises naming its kind. Bind the handle, not
         its id string: the dispatch orders the writes torch took through a
         handle's tensor ahead of the kernel's reads.
@@ -944,8 +977,8 @@ class AccelerationStructureHandle(Protocol):
     """An acceleration structure the engine built and holds.
 
     The object is the handle: a bottom-level structure is placed in a scene by
-    `build_tlas`, and the top-level one it returns is what a trace binds. No id
-    string reaches Python, and nothing publishes an acceleration structure for
+    `build_tlas`, and the top-level one it returns is what a trace, or a
+    dispatch tracing rays inline, binds. No id string reaches Python, and nothing publishes an acceleration structure for
     another node to resolve.
 
     The engine holds the structure's device memory for as long as this object
@@ -957,4 +990,11 @@ class AccelerationStructureHandle(Protocol):
     @property
     def label(self) -> str:
         """The name this structure was built under, as engine logs show it."""
+        ...
+
+    def place(self, placed: bytes) -> None:
+        """Have this scene, which `build_scene_of_triangle_meshes` returned,
+        hold `placed`, as that call takes it, in place of what it held: no more
+        meshes than it was built with. Allowed while a frame runs, and waits
+        for none: what ran before it traces the meshes where they were."""
         ...

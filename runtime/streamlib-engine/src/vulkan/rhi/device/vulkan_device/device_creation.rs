@@ -43,7 +43,10 @@ use super::gpu_clock_on_the_machines_clock::ExtensionReadingTheGpuClock;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use super::opaque_handle_semaphore_export_probe::physical_device_exports_an_opaque_handle_timeline_semaphore;
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-use super::ray_tracing_device_extensions::enable_the_ray_tracing_pipeline_extensions_if_all_are_present;
+use super::ray_tracing_device_extensions::{
+    enable_inline_ray_queries_if_present,
+    enable_the_ray_tracing_pipeline_extensions_if_all_are_present,
+};
 use super::{
     HostVulkanDevice, HostVulkanQueueFamilySelection, RayTracingPipelineProperties,
     VulkanLogicalDeviceDestroyedUnlessTaken,
@@ -135,7 +138,7 @@ impl HostVulkanDevice {
             .push_next(&mut driver_props)
             .build();
         unsafe { instance.get_physical_device_properties2(physical_device, &mut props2) };
-        let shader_capability_support = VulkanShaderCapabilitySupport {
+        let mut shader_capability_support = VulkanShaderCapabilitySupport {
             driver_name: driver_props
                 .driver_name
                 .as_cstr()
@@ -147,6 +150,7 @@ impl HostVulkanDevice {
                 instance,
                 physical_device,
             ),
+            ray_queries: false,
         };
         let driver_description = [
             shader_capability_support.driver_name.as_str(),
@@ -307,6 +311,15 @@ impl HostVulkanDevice {
             );
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         let has_ray_tracing_pipeline = false;
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        let has_ray_queries = has_ray_tracing_pipeline
+            && enable_inline_ray_queries_if_present(
+                &available_device_ext_names,
+                &mut device_extensions,
+            );
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let has_ray_queries = false;
+        shader_capability_support.ray_queries = has_ray_queries;
 
         let extension_reading_the_gpu_clock =
             ExtensionReadingTheGpuClock::enable_where_the_device_reads_its_gpus_clock(
@@ -471,6 +484,11 @@ impl HostVulkanDevice {
                 .ray_tracing_pipeline(true)
                 .build();
 
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        let mut ray_query_features = vk::PhysicalDeviceRayQueryFeaturesKHR::builder()
+            .ray_query(true)
+            .build();
+
         // shaderStorageImage{Read,Write}WithoutFormat (core 1.0) — the
         // tone-curve kernel's storage images are declared with SPIR-V
         // format `Unknown` so one pipeline serves BGRA8 / RGBA8 /
@@ -546,6 +564,10 @@ impl HostVulkanDevice {
                     .push_next(&mut buffer_device_address_features)
                     .push_next(&mut acceleration_structure_features)
                     .push_next(&mut ray_tracing_pipeline_features);
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+            if shader_capability_support.ray_queries {
+                builder = builder.push_next(&mut ray_query_features);
             }
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             if let Some(features) = portability_subset_features.as_mut() {

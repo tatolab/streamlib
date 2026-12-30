@@ -24,8 +24,9 @@ use crate::python_node_context::gpu_surface_handle::PythonGpuSurfaceHandle;
 use crate::python_node_context::kernel_wire_encoding::{
     declared_compute_bindings_to_wire, encode_lowercase_hex, kernel_samplers_to_wire,
 };
-use crate::python_node_context::kernels::PythonComputeKernel;
+use crate::python_node_context::kernels::{PythonAccelerationStructureHandle, PythonComputeKernel};
 use crate::python_node_context::pass_list::PythonPassList;
+use crate::python_node_context::scene_of_triangle_meshes::build_scene_of_triangle_meshes_through_the_helper_process_exchange;
 use crate::python_node_context::{
     PythonGeometryBuffer, create_geometry_buffer_through_the_helper_process_exchange,
     escalate_scope_cannot_cross_the_process_boundary_error,
@@ -294,9 +295,11 @@ impl PythonGpuContextLimitedAccess {
     /// `byte_size` bytes, or of `data`'s length, with `data` written at its
     /// start and every other byte zero.
     ///
-    /// `usage` is some of `"vertex"` and `"index"`: a draw binds the buffer in
-    /// those roles and is refused in any other. Allowed while a frame runs; it
-    /// lives as long as the returned object does, and `write` fills it again.
+    /// `usage` is some of `"vertex"` and `"index"`, the roles a draw binds the
+    /// buffer in, and `"acceleration_structure_input"`, which
+    /// `build_scene_of_triangle_meshes` reads; any other use is refused.
+    /// Allowed while a frame runs; it lives as long as the returned object
+    /// does, and `write` fills it again.
     #[pyo3(signature = (data, usage, byte_size = None))]
     fn create_geometry_buffer(
         &self,
@@ -311,6 +314,45 @@ impl PythonGpuContextLimitedAccess {
             data,
             &usage,
             byte_size,
+        )
+    }
+
+    /// Build the top-level acceleration structure a trace, or a dispatch
+    /// tracing rays inline, binds, over the meshes of a geometry buffer.
+    ///
+    /// `vertices` was created with `"acceleration_structure_input"` among its
+    /// usages, and holds corners of `stride` bytes, three to a triangle, each
+    /// with its position, three `float32`s, `position_offset` bytes in. Each
+    /// of `meshes` is a `(first corner, corner count)` of them. `placed` is a
+    /// record of 56 bytes for each mesh placed: its row-major 3×4 transform as
+    /// twelve `float32`s, then its place in `meshes` and its 8-bit mask, each a
+    /// `uint32`. Allowed while a frame runs, and waits for none: what runs
+    /// after it traces the scene built. The scene keeps nothing of `vertices`,
+    /// and its handle's `place` moves its meshes.
+    #[pyo3(signature = (vertices, stride, meshes, placed, *, position_offset = 0, label = ""))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the Python signature, one argument each"
+    )]
+    fn build_scene_of_triangle_meshes(
+        &self,
+        python: Python<'_>,
+        vertices: &PythonGeometryBuffer,
+        stride: u32,
+        meshes: Vec<(u32, u32)>,
+        placed: &[u8],
+        position_offset: u32,
+        label: &str,
+    ) -> PyResult<PythonAccelerationStructureHandle> {
+        build_scene_of_triangle_meshes_through_the_helper_process_exchange(
+            self.helper_process_exchange_client.as_ref(),
+            python,
+            vertices,
+            stride,
+            &meshes,
+            placed,
+            position_offset,
+            label,
         )
     }
 

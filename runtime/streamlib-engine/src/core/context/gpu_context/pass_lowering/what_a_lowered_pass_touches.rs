@@ -74,6 +74,15 @@ impl LoweredPass {
         }
     }
 
+    /// Whether this pass's shader traces rays through an acceleration
+    /// structure.
+    pub(crate) fn traces_rays(&self) -> bool {
+        matches!(self, Self::Compute(compute) if compute.bindings.iter().any(|bound| matches!(
+            bound.dispatch_binding.surface_bound_resource,
+            SurfaceBoundKernelBindingResource::AccelerationStructure(_)
+        )))
+    }
+
     /// Every storage buffer this pass binds.
     pub(crate) fn storage_buffers_bound(&self) -> impl Iterator<Item = &crate::core::rhi::Buffer> {
         let (raster_bound, compute_bound): (
@@ -91,7 +100,8 @@ impl LoweredPass {
                 match &bound.dispatch_binding.surface_bound_resource {
                     SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => Some(buffer),
                     SurfaceBoundKernelBindingResource::StorageImage(_)
-                    | SurfaceBoundKernelBindingResource::SampledTexture(_) => None,
+                    | SurfaceBoundKernelBindingResource::SampledTexture(_)
+                    | SurfaceBoundKernelBindingResource::AccelerationStructure(_) => None,
                 }
             }))
     }

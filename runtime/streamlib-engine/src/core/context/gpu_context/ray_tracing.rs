@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 
 impl GpuContext {
     /// Build a triangle-geometry bottom-level acceleration structure
@@ -47,6 +48,57 @@ impl GpuContext {
         );
         let vulkan_device = &self.device.inner;
         crate::vulkan::rhi::VulkanAccelerationStructure::build_tlas(vulkan_device, label, instances)
+    }
+
+    /// Build a top-level structure placing `placed` of `meshes`, each a run of
+    /// `corners`, without waiting for the GPU: whatever is submitted to the
+    /// graphics queue after this reads the scene built.
+    /// [`Self::place_the_meshes_of_a_scene`] moves its meshes.
+    pub(crate) fn build_scene_of_triangle_meshes(
+        &self,
+        label: &str,
+        corners: &crate::vulkan::rhi::CornersOfAScene<'_>,
+        meshes: &[crate::vulkan::rhi::TriangleMeshOfAScene],
+        placed: &[crate::vulkan::rhi::MeshPlacedInAScene],
+    ) -> Result<crate::vulkan::rhi::VulkanAccelerationStructure> {
+        let (scene, in_flight) =
+            crate::vulkan::rhi::VulkanAccelerationStructure::build_scene_of_triangle_meshes(
+                &self.device.inner,
+                label,
+                corners,
+                meshes,
+                placed,
+            )?;
+        tracing::debug!(
+            rhi_op = "build_scene_of_triangle_meshes",
+            label,
+            mesh_count = meshes.len(),
+            placed_count = placed.len(),
+            byte_size = scene.host_inner().storage_size_with_its_meshes(),
+            "GpuContext::build_scene_of_triangle_meshes"
+        );
+        self.hold_until_the_submission_completes(
+            GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(in_flight.submission),
+            Box::new(in_flight),
+        );
+        Ok(scene)
+    }
+
+    /// Have `scene`, which [`Self::build_scene_of_triangle_meshes`] built, place
+    /// `placed` instead, no more of them than it was built with, without waiting
+    /// for the GPU: what was submitted before this reads the meshes where they
+    /// were.
+    pub(crate) fn place_the_meshes_of_a_scene(
+        &self,
+        scene: &crate::vulkan::rhi::VulkanAccelerationStructure,
+        placed: &[crate::vulkan::rhi::MeshPlacedInAScene],
+    ) -> Result<()> {
+        let in_flight = scene.host_inner().place_the_meshes_of_a_scene(placed)?;
+        self.hold_until_the_submission_completes(
+            GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(in_flight.submission),
+            Box::new(in_flight),
+        );
+        Ok(())
     }
 
     /// Whether the underlying GPU exposes the
