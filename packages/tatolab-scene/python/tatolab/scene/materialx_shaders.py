@@ -554,10 +554,12 @@ AREA_LIGHTS_REACHING_SLANG = """
 static const uint AREA_LIGHTS_KEPT = 32u;
 static float area_lights_left_by_their_shadow[AREA_LIGHTS_KEPT];
 static uint area_light_shadows_read;
-// What the last closure that mirrors was sent, and the normal and roughness it mirrored by: the
-// metal of a surface and what of it is not metal are as rough as each other.
+// What the last closure that mirrors was sent, the normal and roughness it mirrored by and the way
+// it was seen along, which one that sends light back where it came from turns: the metal of a
+// surface and what of it is not metal are as rough as each other.
 static float3 last_mirrored;
 static float4 last_mirrored_by;
+static float3 last_mirrored_along;
 // The share of what has landed so far that lights not worth their shadow add up to at most: each
 // lands whole.
 static const float WORTH_ITS_SHADOW = 0.002;
@@ -598,41 +600,61 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     lit_position = position;
     lit_surface_normal = surface_normal;
     area_light_shadows_read = 0u;
+    landing_on = float3(0.0, 0.0, 0.0);
     last_mirrored = float3(0.0, 0.0, 0.0);
     last_mirrored_by = float4(0.0, 0.0, 0.0, -1.0);
+    last_mirrored_along = float3(0.0, 0.0, 0.0);
 }
 
-// Adds to `reaching` what the rect and disk lights from `first` to `past`, read from `Records`, send
-// a closure as `area_lights_reaching` says, `faces` those counted so far and `without_shadows` what
-// those not worth their shadow add up to.
-void add_area_lights<Records : LightRecords>(uint first, uint past, float3 n, float3 v, float4 to_the_cosine,
-                                             inout uint faces, inout float3 without_shadows, inout float3 reaching) {
-    float3 t1, t2;
-    fitted_frame(n, v, t1, t2);
-    for (uint light = first; light < past; light++) {
-        float4 kind_intensity_cone_size = Records::texel(light, 0u);
-        if (!shines_from_a_face(kind_intensity_cone_size)) continue;
-        uint kept_at = faces++;
-        bool disk = kind_intensity_cone_size.x > 2.5;
-        if (face_cannot_land<Records>(light, disk, lit_position, n)) continue;
-        float3 light_sent = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
-        if (all(light_sent <= 0.0)) continue;
-        light_sent *= light_off(face_seen<Records>(light, disk, lit_position, t1, t2, n), to_the_cosine);
-        if (all(without_shadows + light_sent <= WORTH_ITS_SHADOW * reaching)) {
-            without_shadows += light_sent;
-            continue;
+// The rect and disk lights at hand, a bit for each light, and those of them that land on a surface
+// facing `landing_on`: closures of one normal, a surface's scattering and its mirroring, find them
+// once.
+static const uint WORDS_AT_HAND = (MOST_LIGHTS_AT_HAND + 31u) / 32u;
+static uint faces_at_hand[WORDS_AT_HAND];
+static uint landing_at_hand[WORDS_AT_HAND];
+static float3 landing_on;
+
+void find_the_faces_landing_on(float3 n) {
+    uint past = min(view.light_count, MOST_LIGHTS_AT_HAND);
+    for (uint word = 0u; word < WORDS_AT_HAND; word++) {
+        uint faces = 0u;
+        uint landing = 0u;
+        for (uint light = word * 32u; light < min(past, word * 32u + 32u); light++) {
+            float4 kind_intensity_cone_size = LightsAtHand::texel(light, 0u);
+            if (!shines_from_a_face(kind_intensity_cone_size)) continue;
+            uint its_bit = 1u << (light & 31u);
+            faces |= its_bit;
+            if (!face_cannot_land<LightsAtHand>(light, kind_intensity_cone_size.x > 2.5, lit_position, n)) landing |= its_bit;
         }
-        uint its_bit = kept_at < AREA_LIGHTS_KEPT ? 1u << kept_at : 0u;
-        float left;
-        if ((area_light_shadows_read & its_bit) != 0u) {
-            left = area_lights_left_by_their_shadow[kept_at & (AREA_LIGHTS_KEPT - 1u)];
-        } else {
-            left = left_by_the_shadow_of_a_face<Records>(light);
-            if (its_bit != 0u) area_lights_left_by_their_shadow[kept_at & (AREA_LIGHTS_KEPT - 1u)] = left;
-            area_light_shadows_read |= its_bit;
-        }
-        reaching += light_sent * left;
+        faces_at_hand[word] = faces;
+        landing_at_hand[word] = landing;
     }
+    landing_on = n;
+}
+
+// Adds to `reaching` what the rect or disk light `light`, read from `Records`, sends a closure as
+// `area_lights_reaching` says, `kept_at` the rect and disk lights before it and `without_shadows`
+// what those not worth their shadow add up to.
+void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, float3 t1, float3 t2, float4 to_the_cosine,
+                                            inout float3 without_shadows, inout float3 reaching) {
+    float4 kind_intensity_cone_size = Records::texel(light, 0u);
+    float3 light_sent = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
+    if (all(light_sent <= 0.0)) return;
+    light_sent *= light_off(face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position, t1, t2, n), to_the_cosine);
+    if (all(without_shadows + light_sent <= WORTH_ITS_SHADOW * reaching)) {
+        without_shadows += light_sent;
+        return;
+    }
+    uint its_bit = kept_at < AREA_LIGHTS_KEPT ? 1u << kept_at : 0u;
+    float left;
+    if ((area_light_shadows_read & its_bit) != 0u) {
+        left = area_lights_left_by_their_shadow[kept_at & (AREA_LIGHTS_KEPT - 1u)];
+    } else {
+        left = left_by_the_shadow_of_a_face<Records>(light);
+        if (its_bit != 0u) area_lights_left_by_their_shadow[kept_at & (AREA_LIGHTS_KEPT - 1u)] = left;
+        area_light_shadows_read |= its_bit;
+    }
+    reaching += light_sent * left;
 }
 
 // What every rect and disk light lands on the fragment facing `n`, over pi, where `roughness` is
@@ -641,20 +663,39 @@ void add_area_lights<Records : LightRecords>(uint first, uint past, float3 n, fl
 // might read either is as slow as one that reads the texture alone.
 float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     float4 mirrored_by_now = float4(n, roughness);
-    if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by)) return last_mirrored;
+    if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by) && all(v == last_mirrored_along)) return last_mirrored;
     float3 reaching = float3(0.0, 0.0, 0.0);
     uint faces = 0u;
     float3 without_shadows = float3(0.0, 0.0, 0.0);
     float4 to_the_cosine = roughness < 0.0 ? SCATTERED : mirrored_by(roughness, saturate(dot(n, v)));
-    add_area_lights<LightsAtHand>(0u, min(view.light_count, MOST_LIGHTS_AT_HAND), n, v, to_the_cosine, faces, without_shadows, reaching);
+    float3 t1, t2;
+    fitted_frame(n, v, t1, t2);
+    if (any(landing_on != n)) find_the_faces_landing_on(n);
+    for (uint word = 0u; word < WORDS_AT_HAND; word++) {
+        uint to_add = landing_at_hand[word];
+        while (to_add != 0u) {
+            uint place = firstbitlow(to_add);
+            to_add &= to_add - 1u;
+            uint kept_at = faces + countbits(faces_at_hand[word] & ((1u << place) - 1u));
+            add_area_light<LightsAtHand>(word * 32u + place, kept_at, n, t1, t2, to_the_cosine, without_shadows, reaching);
+        }
+        faces += countbits(faces_at_hand[word]);
+    }
     [branch]
     if (view.light_count > MOST_LIGHTS_AT_HAND) {
-        add_area_lights<LightsInTheTexture>(MOST_LIGHTS_AT_HAND, view.light_count, n, v, to_the_cosine, faces, without_shadows, reaching);
+        for (uint light = MOST_LIGHTS_AT_HAND; light < view.light_count; light++) {
+            float4 kind_intensity_cone_size = LightsInTheTexture::texel(light, 0u);
+            if (!shines_from_a_face(kind_intensity_cone_size)) continue;
+            uint kept_at = faces++;
+            if (face_cannot_land<LightsInTheTexture>(light, kind_intensity_cone_size.x > 2.5, lit_position, n)) continue;
+            add_area_light<LightsInTheTexture>(light, kept_at, n, t1, t2, to_the_cosine, without_shadows, reaching);
+        }
     }
     reaching += without_shadows;
     if (roughness >= 0.0) {
         last_mirrored = reaching;
         last_mirrored_by = mirrored_by_now;
+        last_mirrored_along = v;
     }
     return reaching;
 }
