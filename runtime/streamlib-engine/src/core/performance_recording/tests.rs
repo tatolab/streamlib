@@ -17,13 +17,15 @@ use super::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
 };
 use super::messages_of_a_node::MessagesOfARun;
-use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
+use super::performance_recorder_of_one_project::{NodeAsItsProjectNamesIt, RowOfANodeInRecordings};
 use super::saved_performance_recordings::WhatARecordingIsOf;
 use crate::core::Error;
 use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::core::execution::continuous_schedule::{TickOfARun, WhatTheTickCounts, run_on_a_tick};
 use crate::iceoryx2::a_loss_count_board_and_its_helpers_writer_for_this_test_process;
-use crate::iceoryx2::{HelperProcessLossCountBoardWriter, Iceoryx2Node, ProjectClockBoardReader};
+use crate::iceoryx2::{
+    HelperProcessLossCountBoardWriter, Iceoryx2Node, ProjectClockBoardReader, WhoseBlockItIs,
+};
 
 /// One field of a protobuf message as its bytes hold it.
 #[derive(Debug, Clone)]
@@ -478,7 +480,10 @@ fn a_node_renamed_since_it_was_made_is_recorded_under_its_name_now() {
     let gone = recorder.row_of_the_node(&"blur-1".into(), Some(Uuid::new_v4()), "blur");
     let started = recordings
         .start_a_recording_of_the_project(the_show("show"), None, |node_run_id| {
-            (node_run_id == "camera-1").then(|| "cam-left".to_owned())
+            (node_run_id == "camera-1").then(|| NodeAsItsProjectNamesIt {
+                node_name: "cam-left".to_owned(),
+                shader_nodes_joined_on_it: None,
+            })
         })
         .unwrap();
     for row in [renamed, gone] {
@@ -492,6 +497,82 @@ fn a_node_renamed_since_it_was_made_is_recorded_under_its_name_now() {
         .map(|slice| slice.track_name)
         .collect();
     assert_eq!(tracks, ["cam-left", "blur", "The Show"]);
+}
+
+/// A function node has no row: each call of it is in the run of the node that reads it, under its
+/// name as the recording began.
+#[test]
+fn a_function_nodes_calls_are_in_its_readers_run_under_its_name_now() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    let (project_clock, _clock_read_by_a_helper) = a_project_clock_on_a_board_its_helpers_read();
+    let reader = recorder.row_of_the_node(&"glow-1".into(), Some(Uuid::new_v4()), "glow");
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let board = Arc::new(board);
+    recorder.take_the_work_of_the_node_off(reader, &board);
+    recorder.name_a_function_node("wave-1".into(), "wave");
+    recorder.name_a_function_node("gone-1".into(), "gone");
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, |node_run_id| {
+            (node_run_id == "wave-1").then(|| NodeAsItsProjectNamesIt {
+                node_name: "slow wave".to_owned(),
+                shader_nodes_joined_on_it: None,
+            })
+        })
+        .unwrap();
+    recorder.name_a_function_node("added-1".into(), "added");
+    run_on_a_tick(beat_tick(1), || {
+        writer.record_a_run_of_its_node(&*project_clock, || {
+            for function_node in ["wave-1", "added-1"] {
+                let call = writer.begin_a_block_of_its_node(
+                    function_node.into(),
+                    WhoseBlockItIs::AFunctionNodeItCalls,
+                    None,
+                    &*project_clock,
+                    true,
+                );
+                writer.finish_a_block_of_its_node(call, false);
+            }
+        });
+    });
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+    let mut slices: Vec<_> = slices_of_the_file_at(&saved.path)
+        .into_iter()
+        .map(|slice| (slice.track_name, slice.name))
+        .filter(|(track_name, _)| track_name != "The Show")
+        .collect();
+    slices.sort_unstable();
+    assert_eq!(
+        slices,
+        [
+            ("blocks", "added"),
+            ("blocks", "slow wave"),
+            ("glow", "glow")
+        ]
+        .map(|(track_name, name)| (track_name.to_owned(), name.to_owned()))
+    );
+}
+
+#[test]
+fn a_node_that_evaluates_others_joined_into_it_has_one_row_named_for_all_of_them() {
+    let recorder = PerformanceRecordingsOfThisRuntime::default().recorder_of_the_project("show");
+    let host = Some(Uuid::new_v4());
+    let row = recorder.row_of_the_node(&"swap-1".into(), host, "swap");
+    recorder.name_the_row_after_the_shader_nodes_joined_on_it(row, Some("tint + swap".into()));
+    let row_name = || recorder.node_of_the_row(row).unwrap().row_name().to_owned();
+    assert_eq!(row_name(), "tint + swap");
+    assert_eq!(
+        recorder.row_of_the_node(&"swap-2".into(), host, "swap"),
+        row,
+        "made anew, it is the same node"
+    );
+    recorder.name_the_row_after_the_shader_nodes_joined_on_it(row, None);
+    assert_eq!(row_name(), "swap");
 }
 
 #[test]

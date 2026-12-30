@@ -255,7 +255,7 @@ fn track_of_the_node_written<'written>(
             node_uuid: node
                 .as_ref()
                 .and_then(|node| Some(node.node_uuid?.to_string())),
-            node_name: node.map_or_else(|| "unknown".to_owned(), |node| node.node_name),
+            node_name: node.map_or_else(|| "unknown".to_owned(), |node| node.row_name().to_owned()),
         };
         append_a_track(
             file_bytes,

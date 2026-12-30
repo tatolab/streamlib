@@ -16,6 +16,7 @@ use crate::core::compiler::NodeThreadKind;
 use crate::core::compiler::compiler_ops::open_iceoryx2_service_op::{
     insert_loss_counts_on_graph_node_once, node_timings_reported_in_this_process_on_graph_node,
 };
+use crate::core::compiler::compiler_ops::shader_node_island::the_names_of_the_shader_nodes_joined_on;
 use crate::core::compiler::scheduling::{SchedulingStrategy, scheduling_strategy_for_node};
 
 use crate::core::context::{GpuContext, IsolationTier, RuntimeContext, RuntimeContextFullAccess};
@@ -261,8 +262,17 @@ fn spawn_dedicated_thread(
             }
 
             // === PHASE 3: Extract components for setup and loop ===
-            let (state_arc, shutdown_rx, shutdown_wake_fd, node_display_name, node_uuid) = {
+            let (
+                state_arc,
+                shutdown_rx,
+                shutdown_wake_fd,
+                node_display_name,
+                node_uuid,
+                shader_nodes_joined_on_it,
+            ) = {
                 let mut graph = graph_arc_clone.write();
+                let shader_nodes_joined_on_it =
+                    the_names_of_the_shader_nodes_joined_on(&graph, &proc_id_clone);
                 let node = match graph.traversal_mut().v(&proc_id_clone).first_mut() {
                     Some(n) => n,
                     None => {
@@ -313,6 +323,7 @@ fn spawn_dedicated_thread(
                     shutdown_wake_fd,
                     node_display_name,
                     node_uuid,
+                    shader_nodes_joined_on_it,
                 )
             }; // Lock released here
 
@@ -350,7 +361,7 @@ fn spawn_dedicated_thread(
                         .with_node_timings_reported_in_this_process(
                             node_timings_reported_in_this_process.clone(),
                         )
-                        .with_a_row_for_its_node_in_recordings();
+                        .with_a_row_for_its_node_in_recordings(shader_nodes_joined_on_it);
                     record_the_messages_of_the_node(&node_context, &node_arc_clone.lock());
                     node_context.show_the_lines_this_thread_logs_on_its_node();
                     let input_mailboxes = {

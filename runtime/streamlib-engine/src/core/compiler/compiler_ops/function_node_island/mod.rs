@@ -442,6 +442,22 @@ fn the_function_nodes_upstream_of(graph: &Graph, node_id: &NodeRunId) -> Vec<Nod
     function_nodes_upstream
 }
 
+/// Name each of `function_node_ids` for the project's recordings, whose calls a helper times by run id.
+fn name_the_function_nodes_in_recordings(graph: &Graph, function_node_ids: &[NodeRunId]) {
+    let Some(recorder) = graph
+        .values_wires_carry_into_settings()
+        .performance_recorder()
+    else {
+        return;
+    };
+    for function_node in function_node_ids
+        .iter()
+        .filter_map(|function_node_id| graph.traversal().v(function_node_id).first())
+    {
+        recorder.name_a_function_node(function_node.id.clone(), &function_node.display_name);
+    }
+}
+
 /// Wire `link_id`, from a function node into a helper's input port: record the
 /// island upstream of it for the helper, hand it over if the helper already
 /// runs, and mark the link wired, or pending until that helper answers.
@@ -473,6 +489,7 @@ pub(crate) fn wire_a_link_from_a_function_node_island_into_its_reader(
         ));
     }
     let function_node_ids = the_function_node_ids_an_island_calls(&island);
+    name_the_function_nodes_in_recordings(graph, &function_node_ids);
     open_the_reads_an_island_link_needs_at_its_reader(graph, link_id, iceoryx2_node)?;
     let answer_awaited_from_the_reader = reader_link_wiring
         .record_a_function_node_island_and_hand_it_to_a_far_side_past_its_setup_command(island)?;
@@ -626,6 +643,7 @@ fn hand_a_reader_its_island_again_when_it_changed(
          changed it"
     );
     let function_node_ids = the_function_node_ids_an_island_calls(&island_as_it_is_now);
+    name_the_function_nodes_in_recordings(graph, &function_node_ids);
     let answer_awaited_from_the_reader = reader_link_wiring
         .record_a_function_node_island_and_hand_it_to_a_far_side_past_its_setup_command(
             island_as_it_is_now,

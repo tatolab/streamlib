@@ -28,6 +28,7 @@ use crate::core::graph::{
 /// evaluator, once running, takes the island placed on it anew.
 pub(crate) struct ShaderNodeIslandHostedHereComponent {
     pub(crate) island: ShaderNodeIslandProgram,
+    pub(crate) member_nodes_in_evaluation_order: Vec<NodeRunId>,
     pub(crate) fused_group: Arc<ShaderNodeFusedGroupOfAnIsland>,
     pub(crate) handed_to_its_evaluator: Arc<ShaderNodeIslandHandedToItsEvaluator>,
 }
@@ -331,6 +332,24 @@ pub(crate) fn where_a_link_into_a_fused_shader_node_is_read(
     ))
 }
 
+/// The names of the shader nodes fused into the island `host_id` evaluates, in evaluation order and
+/// its own among them; `None` for a node that evaluates no other.
+pub(crate) fn the_names_of_the_shader_nodes_joined_on(
+    graph: &Graph,
+    host_id: &NodeRunId,
+) -> Option<String> {
+    let host = graph.traversal().v(host_id).first()?;
+    let members = &host
+        .get::<ShaderNodeIslandHostedHereComponent>()?
+        .member_nodes_in_evaluation_order;
+    let names: Vec<&str> = members
+        .iter()
+        .filter_map(|member| graph.traversal().v(member).first())
+        .map(|member| member.display_name.as_str())
+        .collect();
+    (names.len() > 1).then(|| names.join(" + "))
+}
+
 /// Read the island hosted by `host_id`, members in evaluation order, each
 /// member's inputs in signature order, with the node each member is.
 pub(crate) fn the_shader_node_island_hosted_by(
@@ -520,12 +539,12 @@ pub(crate) fn place_each_shader_node_island_on_its_host(
             host_name,
             member_names,
         ));
-        for member_id in member_ids {
-            let Some(member) = graph.traversal_mut().v(&member_id).first_mut() else {
+        for member_id in &member_ids {
+            let Some(member) = graph.traversal_mut().v(member_id).first_mut() else {
                 continue;
             };
             member.insert(ShaderNodeFusedGroupComponent(Arc::clone(&fused_group)));
-            if member_id != host_id {
+            if *member_id != host_id {
                 member.insert_component_without_rendering_it(
                     ShaderNodeFusedIntoTheIslandOfAnotherComponent,
                 );
@@ -538,6 +557,7 @@ pub(crate) fn place_each_shader_node_island_on_its_host(
                 .unwrap_or_default();
             host.insert_component_without_rendering_it(ShaderNodeIslandHostedHereComponent {
                 island,
+                member_nodes_in_evaluation_order: member_ids,
                 fused_group,
                 handed_to_its_evaluator,
             });

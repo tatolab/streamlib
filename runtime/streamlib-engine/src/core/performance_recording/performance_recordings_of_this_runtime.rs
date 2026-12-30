@@ -14,7 +14,9 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     WhyARecordingEndedOnTheWire,
 };
 
-use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
+use super::performance_recorder_of_one_project::{
+    NodeAsItsProjectNamesIt, PerformanceRecorderOfOneProject,
+};
 use super::performance_recording_written_to_its_file::PerformanceRecordingWrittenToItsFile;
 use super::questions_of_a_saved_recording::TraceProcessorFound;
 use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
@@ -87,7 +89,7 @@ impl PerformanceRecordingsOfThisRuntime {
         &self,
         what_it_is_of: WhatARecordingIsOf,
         at_most: Option<Duration>,
-        name_of_the_node: impl Fn(&NodeRunId) -> Option<String>,
+        name_of_the_node: impl Fn(&NodeRunId) -> Option<NodeAsItsProjectNamesIt>,
     ) -> Result<StartRecordingToolResult> {
         let saved = self.saved()?;
         let longest = Duration::from_secs(saved.limits().longest_seconds.into());

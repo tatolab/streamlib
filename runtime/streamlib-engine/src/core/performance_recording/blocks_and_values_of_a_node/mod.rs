@@ -78,6 +78,8 @@ pub(crate) enum HowABlockEnded {
 pub enum WhoseBlockItIs {
     /// One the node's own code timed, averaged among the node's timings too.
     TheNodesOwnCode,
+    /// The call of a function node that runs inside the node's, going by that node's run id.
+    AFunctionNodeItCalls,
     /// One of the interpreter running the node, such as a garbage collection.
     ItsInterpreter,
 }

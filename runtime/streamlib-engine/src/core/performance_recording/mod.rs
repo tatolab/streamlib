@@ -62,8 +62,8 @@ pub(crate) use moments_of_a_recording::{
     LineLogged, for_the_node_this_thread_runs, this_thread_runs_the_node_of,
 };
 pub(crate) use performance_recorder_of_one_project::{
-    PerformanceRecorderOfOneProject, RowOfANodeInRecordings, TakesTheBlocksAndValuesOfARow,
-    TakesTheMarkedMessagesOfARow,
+    NodeAsItsProjectNamesIt, PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
+    TakesTheBlocksAndValuesOfARow, TakesTheMarkedMessagesOfARow,
 };
 pub(crate) use performance_recordings_of_this_runtime::PerformanceRecordingsOfThisRuntime;
 pub(crate) use saved_performance_recordings::WhatARecordingIsOf;

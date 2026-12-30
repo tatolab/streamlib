@@ -11,7 +11,10 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 
 use super::*;
-use crate::core::performance_recording::{SavedPerformanceRecordings, WhatARecordingIsOf};
+use crate::core::compiler::compiler_ops::shader_node_island::the_names_of_the_shader_nodes_joined_on;
+use crate::core::performance_recording::{
+    NodeAsItsProjectNamesIt, SavedPerformanceRecordings, WhatARecordingIsOf,
+};
 
 impl Runner {
     /// Record the loaded project `project_id` from now on into a new file in the directory
@@ -45,7 +48,15 @@ impl Runner {
                 .traversal()
                 .v(())
                 .iter()
-                .map(|node| (node.id.clone(), node.display_name.clone()))
+                .map(|node| {
+                    let named = NodeAsItsProjectNamesIt {
+                        node_name: node.display_name.clone(),
+                        shader_nodes_joined_on_it: the_names_of_the_shader_nodes_joined_on(
+                            graph, &node.id,
+                        ),
+                    };
+                    (node.id.clone(), named)
+                })
                 .collect()
         });
         loaded.log_route().run_entered(|| {
