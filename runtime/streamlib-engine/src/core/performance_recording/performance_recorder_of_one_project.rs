@@ -24,6 +24,7 @@ use super::messages_of_a_node::{
 };
 use super::work_read_off_helper_boards::{WhatAHelperWrote, WorkReadOffHelperBoards};
 use crate::core::context::ProjectClock;
+use crate::core::execution::continuous_schedule::tick_of_the_run_in_progress;
 use crate::core::graph::NodeRunId;
 use crate::iceoryx2::{
     CHANNEL_CHUNK_SEPARATOR, HelperProcessLossCountBoard, output_a_channel_of_the_node_is_of,
@@ -287,6 +288,26 @@ impl PerformanceRecorderOfOneProject {
             .map(|(index, project_clock)| {
                 TickOfARecordedRun::of_the_beat_of(&*project_clock, index)
             });
+        Some(RecordedRunGraphicsWorkIsFor {
+            finished_events,
+            row,
+            tick,
+        })
+    }
+
+    /// The run of the node of `row` in progress on this thread, which is about to do graphics work
+    /// for it, or what the thread does between its runs. `None` while the project is not recorded.
+    pub(super) fn run_in_progress_on_this_thread_of_the_node_of(
+        &self,
+        row: RowOfANodeInRecordings,
+    ) -> Option<RecordedRunGraphicsWorkIsFor> {
+        if !self.a_recording_is_under_way() {
+            return None;
+        }
+        let finished_events = Arc::clone(self.finished_events_of_the_recording.read().as_ref()?);
+        let tick = tick_of_the_run_in_progress()
+            .zip(self.project_clock_its_helpers_read.lock().upgrade())
+            .map(|(tick, project_clock)| TickOfARecordedRun::of_a_run_on(tick, &*project_clock));
         Some(RecordedRunGraphicsWorkIsFor {
             finished_events,
             row,

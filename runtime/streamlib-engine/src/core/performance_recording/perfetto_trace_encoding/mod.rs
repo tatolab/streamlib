@@ -65,6 +65,7 @@ const FIRST_TRACK_OF_ENGINE_WORK: u64 = 0x3_0000_0000;
 const FIRST_TRACK_OF_BLOCKS_AND_VALUES: u64 = 0x4_0000_0000;
 const FIRST_TRACK_OF_MESSAGES: u64 = 0x5_0000_0000;
 const FIRST_TRACK_OF_MOMENTS: u64 = 0x6_0000_0000;
+const FIRST_TRACK_OF_A_NODES_TRANSFERS: u64 = 0x7_0000_0000;
 
 /// The names of a run's facts, in Perfetto's query language read as `debug.<name>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -391,6 +392,10 @@ impl PerfettoTraceEncoder {
             QueueARecordedPassRanOn::Compute => (
                 FIRST_TRACK_OF_A_NODES_COMPUTE_PASSES,
                 "graphics card, compute queue",
+            ),
+            QueueARecordedPassRanOn::Transfer => (
+                FIRST_TRACK_OF_A_NODES_TRANSFERS,
+                "graphics card, transfer queue",
             ),
         };
         let track = first_track + u64::from(passes.row.0);

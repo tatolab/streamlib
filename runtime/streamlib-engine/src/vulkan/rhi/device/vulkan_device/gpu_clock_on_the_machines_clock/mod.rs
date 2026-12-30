@@ -152,6 +152,29 @@ impl HostVulkanDevice {
         self.extension_reading_the_gpu_clock.is_some()
     }
 
+    /// What the timestamps of a queue of the family are worth; `None` where it writes none.
+    pub(crate) fn ticks_of_a_queue_family(
+        &self,
+        queue_family_index: u32,
+    ) -> Option<TicksOfAQueuesTimestamps> {
+        let instance = self.instance();
+        // SAFETY: the physical device is one of the instance's.
+        let (properties, queue_families) = unsafe {
+            (
+                instance.get_physical_device_properties(self.physical_device),
+                instance.get_physical_device_queue_family_properties(self.physical_device),
+            )
+        };
+        let nanoseconds_per_tick = f64::from(properties.limits.timestamp_period);
+        let valid_bits = queue_families
+            .get(queue_family_index as usize)
+            .map_or(0, |family| family.timestamp_valid_bits);
+        (valid_bits > 0 && nanoseconds_per_tick > 0.0).then(|| TicksOfAQueuesTimestamps {
+            nanoseconds_per_tick,
+            valid_bits_mask: u64::MAX >> (64 - valid_bits.min(64)),
+        })
+    }
+
     /// When the GPU wrote each of `timestamps`, `ticks` of one of the device's queues, on the
     /// machine's monotonic clock, all of them `written_within` that long. `None` on a device that
     /// does not read its GPU's clock, and where the ticks may have wrapped past telling since.

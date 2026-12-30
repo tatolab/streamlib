@@ -646,7 +646,7 @@ impl VulkanTextureReadback {
                 .build();
 
             self.vulkan_device
-                .submit_to_queue(self.queue, &[submit], vk::Fence::null())
+                .submit_to_queue_as("texture readback", self.queue, &[submit], vk::Fence::null())
                 .map_err(|e| TextureReadbackError::Submit {
                     label: self.label.clone(),
                     what: "queue submit",

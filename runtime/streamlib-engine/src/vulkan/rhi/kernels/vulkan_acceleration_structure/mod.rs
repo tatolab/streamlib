@@ -554,7 +554,7 @@ impl VulkanAccelerationStructureInner {
                 .build();
 
             let submit_then_wait: Result<()> = unsafe {
-                HostVulkanDevice::submit_to_queue(vulkan_device, queue, &[submit], fence)
+                HostVulkanDevice::submit_to_queue_as(vulkan_device, label, queue, &[submit], fence)
             }
             .and_then(|_| {
                 unsafe { device.wait_for_every_fence_timed(&[fence], u64::MAX) }

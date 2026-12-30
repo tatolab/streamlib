@@ -2,14 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::sync::{OnceLock, Weak};
+use std::time::{Duration, Instant};
 
 use crossbeam_queue::ArrayQueue;
 use parking_lot::{Condvar, Mutex};
 
 use super::blocks_and_values_of_a_node::FinishedBlockOrValueOfANode;
 use super::finished_engine_work::FinishedEngineWork;
-use super::finished_graphics_passes::FinishedGraphicsPasses;
+use super::finished_graphics_passes::{
+    FinishedGraphicsPasses, ReadsTheGraphicsWorkItTimedForARecording,
+};
 use super::finished_node_run::FinishedNodeRun;
 use super::messages_of_a_node::MarkedMessageOfANode;
 use super::moments_of_a_recording::MomentOfARecording;
@@ -67,6 +70,8 @@ pub(super) struct FinishedEventsAwaitingTheirFile {
     finished: ArrayQueue<FinishedEventOfARecording>,
     submissions_to_the_card: Mutex<SubmissionsToTheCard>,
     no_submission_is_on_the_card: Condvar,
+    /// What times the submissions whoever made them does not, once it timed one.
+    reads_the_submissions_it_timed: OnceLock<Weak<dyn ReadsTheGraphicsWorkItTimedForARecording>>,
     lost: AtomicU64,
     /// Whether the recording ended, and waits for the last graphics passes alone.
     holds_graphics_passes_alone: AtomicBool,
@@ -87,6 +92,7 @@ impl FinishedEventsAwaitingTheirFile {
             finished: ArrayQueue::new(most_held),
             submissions_to_the_card: Mutex::default(),
             no_submission_is_on_the_card: Condvar::new(),
+            reads_the_submissions_it_timed: OnceLock::new(),
             lost: AtomicU64::new(0),
             holds_graphics_passes_alone: AtomicBool::new(false),
         }
@@ -130,6 +136,14 @@ impl FinishedEventsAwaitingTheirFile {
         true
     }
 
+    /// Have the device `timed_by` answers read the submissions it timed as the recording ends.
+    pub(super) fn have_the_last_submissions_read_by(
+        &self,
+        timed_by: impl FnOnce() -> Weak<dyn ReadsTheGraphicsWorkItTimedForARecording>,
+    ) {
+        self.reads_the_submissions_it_timed.get_or_init(timed_by);
+    }
+
     /// Wait for one of the submissions no longer, and count it lost where `it_was_lost` and it was
     /// not already.
     pub(super) fn await_no_longer_a_submission_to_the_card(&self, it_was_lost: bool) {
@@ -148,11 +162,19 @@ impl FinishedEventsAwaitingTheirFile {
     pub(super) fn end_once_the_submissions_on_the_card_are_read(&self, at_most: Duration) {
         self.holds_graphics_passes_alone
             .store(true, Ordering::Relaxed);
+        let ended_at = Instant::now();
+        if let Some(device) = self
+            .reads_the_submissions_it_timed
+            .get()
+            .and_then(Weak::upgrade)
+        {
+            device.read_what_completes_within(at_most);
+        }
         let mut submissions = self.submissions_to_the_card.lock();
         self.no_submission_is_on_the_card.wait_while_for(
             &mut submissions,
             |submissions| submissions.not_read > 0,
-            at_most,
+            at_most.saturating_sub(ended_at.elapsed()),
         );
         submissions.the_rest_are_counted_lost = true;
         self.count_lost(submissions.not_read);

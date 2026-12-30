@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::super::tests::{SliceOfAFile, recordings_saved_in, slices_of_the_file_at, the_show};
+use super::super::this_thread_runs_the_node_of;
 use super::*;
 use crate::core::logging::one_project_log_file_written_on_a_test_thread::OneProjectLogFileWrittenOnThisTestThread;
 use crate::core::logging::{
@@ -70,7 +71,7 @@ fn a_line_logged_is_on_the_rows_of_the_node_it_names_or_that_its_thread_runs() {
         let the_pathway = tracing::dispatcher::get_default(Clone::clone);
         std::thread::scope(|scope| {
             scope.spawn(|| {
-                this_thread_runs_the_node_of(blur);
+                this_thread_runs_the_node_of(Arc::clone(recorder), blur);
                 tracing::dispatcher::with_default(&the_pathway, || {
                     log_route_entry.run_entered(|| {
                         tracing::error!("the blur is late");

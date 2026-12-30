@@ -4,7 +4,6 @@
 //! What happened at a moment of a recording: a line logged, an edit made to the project, and a
 //! marker a person or an agent added.
 
-use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -14,6 +13,7 @@ use streamlib_runtime_client_contract::runtime_log_event::LogLevel;
 use super::finished_events_awaiting_their_file::{
     FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
 };
+use super::node_this_thread_runs::row_of_the_node_this_thread_runs;
 use super::performance_recorder_of_one_project::{
     PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
 };
@@ -63,37 +63,6 @@ pub(super) struct MomentOfARecording {
     pub(super) words: String,
 }
 
-thread_local! {
-    static ROW_OF_THE_NODE_THIS_THREAD_RUNS: Cell<Option<RowOfANodeInRecordings>> =
-        const { Cell::new(None) };
-}
-
-/// Have the lines this thread logs from now on, one that runs the node of `row` alone, shown on
-/// that node's rows.
-pub(crate) fn this_thread_runs_the_node_of(row: RowOfANodeInRecordings) {
-    ROW_OF_THE_NODE_THIS_THREAD_RUNS.set(Some(row));
-}
-
-/// `work`, made to run with the lines its thread logs shown on the rows of the node the calling
-/// thread runs, where it runs one: for a thread that works for that node.
-pub(crate) fn for_the_node_this_thread_runs<R>(work: impl FnOnce() -> R) -> impl FnOnce() -> R {
-    let row = ROW_OF_THE_NODE_THIS_THREAD_RUNS.get();
-    move || {
-        let _until_the_work_ends =
-            RowThisThreadHadBefore(ROW_OF_THE_NODE_THIS_THREAD_RUNS.replace(row));
-        work()
-    }
-}
-
-/// Put back as it drops, a panic included.
-struct RowThisThreadHadBefore(Option<RowOfANodeInRecordings>);
-
-impl Drop for RowThisThreadHadBefore {
-    fn drop(&mut self) {
-        ROW_OF_THE_NODE_THIS_THREAD_RUNS.set(self.0);
-    }
-}
-
 /// A line of a project's log, as its recording takes it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LineLogged<'a> {
@@ -115,7 +84,7 @@ impl PerformanceRecorderOfOneProject {
         let row = line
             .node_run_id
             .and_then(|node_run_id| self.row_of_the_node_running_as(node_run_id))
-            .or_else(|| ROW_OF_THE_NODE_THIS_THREAD_RUNS.get());
+            .or_else(row_of_the_node_this_thread_runs);
         self.hold_for_the_recording(|| {
             a_moment(MomentOfARecording {
                 at_ns: line.at_ns,

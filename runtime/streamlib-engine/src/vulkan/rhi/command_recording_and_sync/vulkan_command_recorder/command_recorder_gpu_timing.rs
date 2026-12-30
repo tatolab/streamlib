@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::vulkan::rhi::device::vulkan_device::{
-    GpuMomentsOnTheMachinesClock, TicksOfAQueuesTimestamps,
+    GpuMomentsOnTheMachinesClock, HowARecordingTimesASubmission, TicksOfAQueuesTimestamps,
 };
 
 /// A timestamp pool and what one of its ticks is worth.
@@ -68,20 +68,12 @@ impl RhiCommandRecorderInner {
                 )));
             }
         }
-        let instance = self.vulkan_device.instance();
-        let physical_device = self.vulkan_device.physical_device();
-        let nanoseconds_per_tick = f64::from(
-            unsafe { instance.get_physical_device_properties(physical_device) }
-                .limits
-                .timestamp_period,
-        );
-        let valid_bits =
-            unsafe { instance.get_physical_device_queue_family_properties(physical_device) }
-                .get(self.queue_family_index as usize)
-                .map_or(0, |family| family.timestamp_valid_bits);
-        if valid_bits == 0 || nanoseconds_per_tick <= 0.0 {
+        let Some(ticks) = self
+            .vulkan_device
+            .ticks_of_a_queue_family(self.queue_family_index)
+        else {
             return Ok(false);
-        }
+        };
         let most_marks = marks
             .max(FEWEST_MARKS_A_POOL_IS_MADE_FOR)
             .next_power_of_two();
@@ -100,14 +92,7 @@ impl RhiCommandRecorderInner {
         self.gpu_timestamps = Some(RecorderGpuTimestamps {
             query_pool,
             most_marks,
-            ticks: TicksOfAQueuesTimestamps {
-                nanoseconds_per_tick,
-                valid_bits_mask: if valid_bits >= 64 {
-                    u64::MAX
-                } else {
-                    (1u64 << valid_bits) - 1
-                },
-            },
+            ticks,
             written_in_this_recording: 0,
             written_by_the_latest_submission: 0,
         });
@@ -197,6 +182,20 @@ impl RhiCommandRecorderInner {
             if written > 0 {
                 timestamps.written_by_the_latest_submission = written;
             }
+        }
+    }
+
+    /// How a recording times the submission of the recording just ended: from its marks where it
+    /// wrote any, which whoever submits it records, or whole.
+    pub(super) fn how_a_recording_times_its_submission(&self) -> HowARecordingTimesASubmission<'_> {
+        let wrote_marks = self
+            .gpu_timestamps
+            .as_ref()
+            .is_some_and(|timestamps| timestamps.written_in_this_recording > 2);
+        if wrote_marks {
+            HowARecordingTimesASubmission::ByTimestampsOfItsOwn
+        } else {
+            HowARecordingTimesASubmission::AsOneSliceNamed(&self.label)
         }
     }
 

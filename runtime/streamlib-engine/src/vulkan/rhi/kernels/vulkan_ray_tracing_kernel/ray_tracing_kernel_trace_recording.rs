@@ -193,8 +193,9 @@ impl VulkanRayTracingKernelInner {
                     self.label
                 )));
             }
-            let this_submission = HostVulkanDevice::submit_to_queue_naming_its_completion(
+            let this_submission = HostVulkanDevice::submit_to_queue_as(
                 &self.vulkan_device,
+                &self.label,
                 self.queue,
                 &[submit],
                 self.fence,

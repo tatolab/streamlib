@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::borrow::Cow;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use super::finished_engine_work::{EngineWork, FinishedEngineWork};
@@ -17,6 +17,7 @@ use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 pub(crate) enum QueueARecordedPassRanOn {
     Graphics,
     Compute,
+    Transfer,
 }
 
 /// One bar of a node's graphics work: a pass, or passes the card timed as one.
@@ -96,7 +97,8 @@ impl WhenGraphicsPassesRan<'_> {
     }
 }
 
-/// The run graphics work is about to be submitted for, in a project that is recorded.
+/// The run of a node graphics work is about to be submitted for, or what a thread does for the node
+/// between its runs, in a project that is recorded.
 #[derive(Debug, Clone)]
 pub(crate) struct RecordedRunGraphicsWorkIsFor {
     pub(super) finished_events: Arc<FinishedEventsAwaitingTheirFile>,
@@ -113,6 +115,17 @@ impl RecordedRunGraphicsWorkIsFor {
             )));
     }
 
+    /// [`Self::about_to_submit`], of a submission `timed_by` times, which the recording has read it
+    /// as it ends.
+    pub(crate) fn about_to_submit_timed_by(
+        self,
+        timed_by: &Weak<impl ReadsTheGraphicsWorkItTimedForARecording + 'static>,
+    ) -> Option<SubmissionForARecordedRun> {
+        self.finished_events
+            .have_the_last_submissions_read_by(|| Weak::clone(timed_by) as Weak<_>);
+        self.about_to_submit()
+    }
+
     /// The same run, about to submit its work to the graphics card: its recording waits for that
     /// as it ends. `None` once it ended.
     pub(crate) fn about_to_submit(self) -> Option<SubmissionForARecordedRun> {
@@ -123,6 +136,12 @@ impl RecordedRunGraphicsWorkIsFor {
                 is_lost: false,
             })
     }
+}
+
+/// Times submissions made for the runs of a recording, and reads the times once they completed.
+pub(crate) trait ReadsTheGraphicsWorkItTimedForARecording: Send + Sync {
+    /// Record each submission it timed that completes within `at_most`.
+    fn read_what_completes_within(&self, at_most: Duration);
 }
 
 /// A submission to the graphics card made for a run that is recorded. The recording, as it ends,
