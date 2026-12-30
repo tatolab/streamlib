@@ -129,6 +129,10 @@ def test_each_frame_reports_its_whole_time_and_each_drawn_parts_time(tmp_path: P
         "take_up", "cards", "view and index buffer", "frame passes", "gpu wait", "whole frame",
     ], "a frame's passes are timed once a later frame's submission carries their GPU times"
     assert set(first) - {"whole frame"} <= set(SCENE_RENDER_TIMED_PARTS)
+    assert ctx.blocks[-5:] == [
+        *((part, ("whole frame",)) for part in ("take_up", "cards", "view and index buffer", "frame passes")),
+        ("whole frame", ()),
+    ], "each part is drawn inside the frame"
     assert all(milliseconds >= 0.0 for _, milliseconds in ctx.timings)
 
     ctx.timings.clear()

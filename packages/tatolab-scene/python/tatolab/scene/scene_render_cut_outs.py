@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from .scene_render_frame_passes import DEPTH_ATTACHMENT, HDR_COLOR, HDR_COLOR_FORMAT, FramePass
+from .scene_render_pass_names import SOLID_PARTS_OF_CUT_OUTS_PASS
 from .scene_render_images import CLAMPED_IMAGES_BINDING, IMAGE_SAMPLERS, IMAGES_BINDING
 from .scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH
 from .scene_render_shaders import SCENE_RENDER_SHARED_SLANG
@@ -76,7 +77,7 @@ class CutOuts:
         kept = [targets[HDR_COLOR], targets[DEPTH_ATTACHMENT]]
         return [
             FramePass(
-                "materialx",
+                SOLID_PARTS_OF_CUT_OUTS_PASS,
                 self.kernel,
                 {
                     **arguments,

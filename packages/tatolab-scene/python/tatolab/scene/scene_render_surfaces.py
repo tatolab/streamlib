@@ -59,6 +59,7 @@ from .scene_render_instances import DRAWS_OF_ONE_KERNEL_IN_A_BATCH, CopiesOfAnOb
 from .scene_render_laid_over import MOST_PLACES, MeshLaidOver, Place, PlacesLaidOver, copies_of, in_parts
 from .scene_render_matte import MatteKernels
 from .scene_render_own_shadows import OwnShadowsOfMaterials
+from .scene_render_pass_names import names_of_materials, pass_drawing
 from .scene_render_same_from_frame_to_frame import contents_of, is_the_same, with_images
 from .scene_render_see_through import (
     INDEX_BYTES,
@@ -169,6 +170,8 @@ class Surfaces:
         # Each surface as the drawing holds it, and as the live pictures feed it.
         self._from_the_files: "list[dict[str, Any]]" = []
         self._from_the_pictures: "list[dict[str, Any]]" = []
+        #: What each one's material is called, by its path.
+        self.called: "dict[str, str]" = {}
         #: The drawing's see-through meshes, as `DrawingTextures.see_through` lists them anew each time.
         self.see_through: "list[Any]" = []
         #: Each surface as this frame draws it.
@@ -204,6 +207,7 @@ class Surfaces:
                 for row in self._from_the_files
             ]
             self._kinds_of_rows = {**_kinds_of(self._from_the_files), **_kinds_of(self._from_the_pictures)}
+            self.called = names_of_materials(row["path"] for row in self._from_the_files)
             self._settled = False
             self.values_changed += 1
         if self._settled:
@@ -426,7 +430,7 @@ class SurfacesSeen:
         self._corners_held: "list[tuple[int, int]]" = []
         # The ranges of it the view sees, and the meshes and the view they are of.
         # The scene's own see-through ones, ordered anew for nearly every view, are drawn whatever it sees.
-        self._in_view, self._runs_in_view = RangesInView(), list[tuple[int, int]]()
+        self.ranges_in_view, self._runs_in_view = RangesInView(), list[tuple[int, int]]()
         self._seen_of: "tuple[MeshesShown, Any] | None" = None
         # The draws whose corners hold whatever the eye does, then those of each place the scene's
         # see-through surfaces are laid over in, by the place.
@@ -664,7 +668,7 @@ class SurfacesSeen:
             self._corners_written = True
         assert self._seen_of is not None
         if self._draws:
-            self._in_view.take_up(gpu, self._seen_of[0], self._runs_in_view, self._seen_of[1])
+            self.ranges_in_view.take_up(gpu, self._seen_of[0], self._runs_in_view, self._seen_of[1])
         first_index = 0
         opaque: "list[FramePass]" = []
         cut_out: "list[tuple[int | None, dict[str, Any]]]" = []
@@ -730,7 +734,7 @@ class SurfacesSeen:
         index_count = sum(count for _, count in draw.corners)
         # A copy stands elsewhere than its object's mesh, so what the view sees of that says nothing.
         always_drawn = draw.copies_of is not None or draw.place is not None
-        in_view = None if always_drawn else self._in_view.drawn_from(first_index, index_count)
+        in_view = None if always_drawn else self.ranges_in_view.drawn_from(first_index, index_count)
         made_with = (
             taken, self._surfaces.kernel(gpu, draw), self._index_buffer, (first_index, index_count), in_view, self._values_from
         )
@@ -838,9 +842,10 @@ class SurfacesSeen:
         elif draw.place is not None:
             arguments["draw_counts"] = draw.place.counts
         cut_out = draw.place is None and draw.kind.see_through and any(map(may_be_cut_out, draw.rows.values()))
+        name = pass_drawing([self._surfaces.called[row["path"]] for row in draw.rows.values()])
         return _Drawn(
             made_with,
-            FramePass("materialx", kernel, arguments, None if draw.place is None else draw.place.flag),
+            FramePass(name, kernel, arguments, None if draw.place is None else draw.place.flag),
             {**arguments, "bindings": bound} if cut_out else None,
             held_by,
         )
@@ -960,9 +965,7 @@ def _drawn_matte(draws: "list[_Draw]") -> "list[_Draw]":
     """The corners of `draws` in one matte draw of the scene itself, and one of each object's copies."""
     matte: "dict[int | None, _Draw]" = {}
     for draw in draws:
-        joined = matte.setdefault(
-            draw.copies_of, _Draw(SurfaceKind(Matte(), False), copies_of=draw.copies_of)
-        )
+        joined = matte.setdefault(draw.copies_of, _Draw(SurfaceKind(Matte(), False), copies_of=draw.copies_of))
         joined.corners.extend(draw.corners)
     return list(matte.values())
 

@@ -42,6 +42,7 @@ from .scene_render_frame_passes import (
 )
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_color_pass_bindings import BOUNCED_LIGHT_BINDING_NUMBER, SCENE_REFLECTIONS_NEARNESS_BINDING_NUMBER
+from .scene_render_pass_names import LIGHT_BEHIND_THE_GLASS_PASS
 
 #: The bindings a see-through surface reads the light behind it, the nearness of what the picture
 #: holds and the share of it shown as it arrives through.
@@ -525,7 +526,7 @@ class LightBehindTheGlass:
     def copied(self, targets: Any, extent: Any) -> FramePass:
         """The pass copying `targets`' light, as drawn so far, for the glass drawn next."""
         return FramePass(
-            "materialx",
+            LIGHT_BEHIND_THE_GLASS_PASS,
             self._request.kernel(),
             {
                 "bindings": {_COPIED_BINDING: targets[HDR_COLOR], _COPIED_SHOWN_BINDING: targets[SHOWN_AS_IT_ARRIVES]},
