@@ -4,8 +4,6 @@
 //! A recording of a running project, read back by Perfetto's own `trace_processor_shell`: it
 //! loads with no error, and holds every run each node counted, named by node, with its tick.
 
-#![cfg(target_os = "linux")]
-
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -79,12 +77,12 @@ fn rows_trace_processor_answers(recording: &std::path::Path, query: &str) -> Vec
 fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> Result<()> {
     NODE_REGISTRY.register::<RecordedBeatSource::Node>();
     NODE_REGISTRY.register::<RecordedSink::Node>();
-    let state_home = a_temporary_directory_at_owner_only_mode().expect("a state directory");
-    // SAFETY: this is the process's one test, and no other thread has started yet.
-    unsafe { std::env::set_var("XDG_STATE_HOME", state_home.path()) };
+    let recordings_directory =
+        a_temporary_directory_at_owner_only_mode().expect("a recordings directory");
     let project_directory =
         a_temporary_directory_at_owner_only_mode().expect("a project directory");
     let runner = Runner::new()?;
+    runner.set_performance_recordings_directory(recordings_directory.path().to_path_buf())?;
     let project = runner.load_comp_from_graph_snapshot(
         &GraphSnapshot::from_graph_document(serde_json::json!({
             "project_id": "recorded",

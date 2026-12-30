@@ -64,6 +64,8 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     /// Where the host keeps the history of the core project the runtime unit carries, outside
     /// the unit, which may be read-only.
     pub(crate) core_project_history_directory: RuntimeUnitPathTheHostHandsTheEngineOnce,
+    /// Where the host keeps each performance recording's file.
+    pub(crate) performance_recordings_directory: RuntimeUnitPathTheHostHandsTheEngineOnce,
     /// What the host commits a created project's files with, as its history's first commit.
     pub(crate) created_project_first_commit: OnceLock<CreatedProjectFirstCommit>,
     /// The project history the host records each move of a project's first-party packages
