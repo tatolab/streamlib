@@ -57,7 +57,6 @@ __all__ = [
     "feed_an_input_port_from_a_function_node_island",
     "hand_an_unread_message_on",
     "limited_access_view_of_runtime_context_for_helper_process",
-    "monotonic_now_ns",
     "not_ready_report_on_runtime_context",
     "contents_report_on_runtime_context",
     "contents_editor_on_runtime_context",
@@ -584,10 +583,6 @@ def capture_this_helper_processes_engine_log_records() -> None:
     parent is up and before it opens anything, and by nothing else. Raises on a
     second call and on a process that already has a `tracing` subscriber.
     """
-
-def monotonic_now_ns() -> int:
-    """The time now on the machine's monotonic clock, in nanoseconds, comparable with every stamp
-    the engine takes on this machine."""
 
 def drain_the_engine_log_records_this_helper_captured(
     wait_seconds: float,
