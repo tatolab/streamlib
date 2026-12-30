@@ -114,9 +114,12 @@ pub use kernels::vulkan_graphics_kernel::{
     StagedGraphicsDrawBindings, VulkanGraphicsKernel,
 };
 
-pub(crate) use kernels::vulkan_acceleration_structure::geometry_instance_flags_from_raw_bitmask;
 pub use kernels::vulkan_acceleration_structure::{
     AccelerationStructureKind, IDENTITY_TRANSFORM, TlasInstanceDesc, VulkanAccelerationStructure,
+};
+pub(crate) use kernels::vulkan_acceleration_structure::{
+    CornersOfAScene, MeshPlacedInAScene, TriangleMeshOfAScene,
+    geometry_instance_flags_from_raw_bitmask,
 };
 pub use vulkanalia::vk::GeometryInstanceFlagsKHR;
 

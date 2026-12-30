@@ -83,6 +83,9 @@ pub(crate) enum EscalateRequest {
     #[serde(rename = "convert_surface_into")]
     ConvertSurfaceInto(EscalateRequestConvertSurfaceInto),
 
+    #[serde(rename = "build_scene_of_triangle_meshes")]
+    BuildSceneOfTriangleMeshes(EscalateRequestBuildSceneOfTriangleMeshes),
+
     #[serde(rename = "create_geometry_buffer")]
     CreateGeometryBuffer(EscalateRequestCreateGeometryBuffer),
 
@@ -127,6 +130,9 @@ pub(crate) enum EscalateRequest {
 
     #[serde(rename = "register_acceleration_structure_blas")]
     RegisterAccelerationStructureBlas(EscalateRequestRegisterAccelerationStructureBlas),
+
+    #[serde(rename = "place_the_meshes_of_a_scene")]
+    PlaceTheMeshesOfAScene(EscalateRequestPlaceTheMeshesOfAScene),
 
     #[serde(rename = "register_acceleration_structure_tlas")]
     RegisterAccelerationStructureTlas(EscalateRequestRegisterAccelerationStructureTlas),

@@ -302,6 +302,9 @@ pub(in super::super) fn what_a_binding_of_the_kind_takes(
         SurfaceBoundKernelBindingKind::SampledTexture => WhatASelectorsPlaceTakes::SampledTexture,
         SurfaceBoundKernelBindingKind::StorageImage => WhatASelectorsPlaceTakes::StorageImage,
         SurfaceBoundKernelBindingKind::StorageBuffer => WhatASelectorsPlaceTakes::StorageBuffer,
+        SurfaceBoundKernelBindingKind::AccelerationStructure => {
+            WhatASelectorsPlaceTakes::AccelerationStructure
+        }
     }
 }
 
@@ -851,6 +854,13 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
                 },
                 SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER,
             ),
+            SurfaceBoundKernelBindingResource::AccelerationStructure(_) => {
+                return Err(Error::GpuError(format!(
+                    "binding `{}` is an acceleration structure, which a draw does not bind; trace \
+                     rays from a dispatch",
+                    input.name
+                )));
+            }
         };
         accesses.push(ResourceAccess::of(resource, usage, stages).of_subresources(subresources));
     }

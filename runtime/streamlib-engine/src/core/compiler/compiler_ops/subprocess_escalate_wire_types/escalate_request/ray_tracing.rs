@@ -78,6 +78,53 @@ pub(crate) struct EscalateRequestRegisterAccelerationStructureTlas {
     pub(crate) request_id: String,
 }
 
+/// Build a scene over the meshes of a geometry buffer the helper holds, without
+/// waiting for the GPU. The answer's `handle_id` names it as a
+/// `register_acceleration_structure_tlas` answer's does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestBuildSceneOfTriangleMeshes {
+    /// Human-readable label the host gives the structure.
+    pub(crate) label: String,
+
+    /// Each mesh's first corner and how many it has, lowercase hex-encoded
+    /// little-endian u32 pairs.
+    pub(crate) meshes_hex: String,
+
+    /// The meshes placed, as `place_the_meshes_of_a_scene` takes them.
+    pub(crate) placed_hex: String,
+
+    /// Where in each corner its position, three f32s, starts, in bytes.
+    pub(crate) position_offset: u32,
+
+    /// Correlates request with response. UUID string.
+    pub(crate) request_id: String,
+
+    /// The bytes from one corner to the next.
+    pub(crate) stride: u32,
+
+    /// The surface id of the geometry buffer the corners lie in, created with
+    /// `acceleration_structure_input` among its usages.
+    pub(crate) surface_id: String,
+}
+
+/// Place the meshes of a scene `build_scene_of_triangle_meshes` answered with
+/// again, no more of them than it was built with, without waiting for the GPU.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestPlaceTheMeshesOfAScene {
+    /// The scene's `handle_id`.
+    pub(crate) acceleration_structure_id: String,
+
+    /// The meshes placed, each 56 lowercase hex-encoded bytes: a row-major 3×4
+    /// transform as twelve little-endian f32s, then the mesh's place among the
+    /// scene's and its 8-bit mask, each a little-endian u32.
+    pub(crate) placed_hex: String,
+
+    /// Correlates request with response. UUID string.
+    pub(crate) request_id: String,
+}
+
 /// Resource kind for a ray-tracing binding slot.
 ///
 /// One enum for the register array, the dispatch array and the register

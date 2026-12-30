@@ -22,6 +22,7 @@ it is a capability the `requires_gpu` marker does not cover.
 
 import json
 import os
+import struct
 import traceback
 from collections.abc import Sequence
 
@@ -518,5 +519,159 @@ def RayTracingTierAbsentRefusalProbe(
         if not refusals:
             return {"tier_present": True}
         return {"refusals": refusals}
+
+    _report(observe)
+
+
+# One ray per element of the tensor, side by side across a square that covers
+# the left half of them: 1 where the ray hit, 0 where it missed.
+RAYS_FROM_A_DISPATCH_SHAPE = [64]
+RAYS_FROM_A_DISPATCH_BINDINGS = {
+    SCENE_BINDING: "acceleration_structure",
+    "rays_that_hit": "storage_buffer",
+}
+RAYS_FROM_A_DISPATCH_SLANG = """\
+[[vk::binding(0, 0)]] RaytracingAccelerationStructure scene_structure;
+[[vk::binding(1, 0)]] RWStructuredBuffer<float> rays_that_hit;
+[numthreads(64, 1, 1)]
+void main(uint3 invocation : SV_DispatchThreadID) {
+    RayDesc ray;
+    ray.Origin = float3((float(invocation.x) + 0.5) / 32.0 - 1.0, 0.0, 1.0);
+    ray.TMin = 0.001;
+    ray.Direction = float3(0.0, 0.0, -1.0);
+    ray.TMax = 10.0;
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+    query.TraceRayInline(scene_structure, RAY_FLAG_NONE, 0xff, ray);
+    query.Proceed();
+    rays_that_hit[invocation.x] = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 1.0 : 0.0;
+}
+"""
+LEFT_HALF_VERTICES = [-1.0, -1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, -1.0, 1.0, 0.0]
+LEFT_HALF_INDICES = [0, 1, 2, 0, 2, 3]
+
+# What a device without ray queries says of a shader tracing rays inline.
+RAY_QUERIES_UNAVAILABLE = "RayQueryKHR"
+
+
+def _read_back(hits) -> list[float]:
+    """What the shader wrote into the storage buffer `hits`."""
+    hits.lock(read_only=True)
+    try:
+        return hits.as_numpy().tolist()
+    finally:
+        hits.unlock()
+
+
+@node.meta(description="A dispatch, alone, in a pass list and in a frame program, traces rays inline")
+@node(execution="manual")
+def RaysTracedFromADispatchProbe(*, ctx: RuntimeContextFullAccess) -> None:
+    """Traces one row of rays through a scene from an ordinary compute kernel,
+    each of the three ways a node runs one, and reports which rays hit."""
+
+    def observe() -> dict:
+        gpu = ctx.gpu_full_access
+        try:
+            left_half = gpu.build_triangles_blas(
+                vertices=LEFT_HALF_VERTICES, indices=LEFT_HALF_INDICES
+            )
+            scene = gpu.build_tlas(instances=[{"blas": left_half}])
+            kernel = ctx.gpu_limited_access.create_compute_kernel(
+                source=RAYS_FROM_A_DISPATCH_SLANG, bindings=RAYS_FROM_A_DISPATCH_BINDINGS
+            )
+        except Exception as refusal:  # noqa: BLE001 — reported, then skipped on
+            if RAY_TRACING_UNAVAILABLE in str(refusal) or RAY_QUERIES_UNAVAILABLE in str(refusal):
+                return {"ray_tracing_unavailable": str(refusal)}
+            raise
+
+        def rays_that_hit(run_the_dispatch) -> list[float]:
+            with gpu.acquire_storage_buffer(RAYS_FROM_A_DISPATCH_SHAPE, "float32") as hits:
+                run_the_dispatch({SCENE_BINDING: scene, "rays_that_hit": hits})
+                return _read_back(hits)
+
+        def in_a_pass_list(bindings) -> None:
+            with gpu.pass_list() as frame:
+                frame.dispatch(kernel, bindings, group_count=(1, 1, 1))
+
+        def in_a_frame_program(bindings) -> None:
+            program = gpu.frame_program("rays-from-a-dispatch")
+            with program.declare() as declaration:
+                declaration.dispatch(kernel, bindings, group_count=(1, 1, 1))
+            for _ in range(3):
+                with program.frame():
+                    pass
+
+        return {
+            "alone": rays_that_hit(
+                lambda bindings: kernel.dispatch(bindings, group_count=(1, 1, 1))
+            ),
+            "in_a_pass_list": rays_that_hit(in_a_pass_list),
+            "in_a_frame_program": rays_that_hit(in_a_frame_program),
+            "a_bottom_level_structure": _refusal_of(
+                lambda: rays_that_hit(
+                    lambda bindings: kernel.dispatch(
+                        {**bindings, SCENE_BINDING: left_half}, group_count=(1, 1, 1)
+                    )
+                )
+            ),
+        }
+
+    _report(observe)
+
+
+# The left half's two triangles as corners of six floats, the position in the
+# last three, which is what a geometry buffer of a drawing looks like.
+CORNER_FLOATS = 6
+CORNERS_OF_THE_LEFT_HALF = [
+    value
+    for index in LEFT_HALF_INDICES
+    for value in (0.0, 0.0, 1.0, *LEFT_HALF_VERTICES[3 * index : 3 * index + 3])
+]
+
+
+def _the_left_half_moved(across: float) -> bytes:
+    transform = [1.0, 0.0, 0.0, across, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    return struct.pack("<12f2I", *transform, 0, 0xFF)
+
+
+@node.meta(description="A scene of a geometry buffer's meshes, moved between a frame program's frames")
+@node(execution="manual")
+def SceneOfMeshesMovedProbe(*, ctx: RuntimeContextFullAccess) -> None:
+    """Builds a scene over a geometry buffer, and moves
+    its one mesh between the frames of a program that never names it again."""
+
+    def observe() -> dict:
+        gpu = ctx.gpu_full_access
+        corners = struct.pack(f"<{len(CORNERS_OF_THE_LEFT_HALF)}f", *CORNERS_OF_THE_LEFT_HALF)
+        try:
+            vertices = gpu.create_geometry_buffer(corners, ["vertex", "acceleration_structure_input"])
+            kernel = ctx.gpu_limited_access.create_compute_kernel(
+                source=RAYS_FROM_A_DISPATCH_SLANG, bindings=RAYS_FROM_A_DISPATCH_BINDINGS
+            )
+        except Exception as refusal:  # noqa: BLE001 — reported, then skipped on
+            if RAY_TRACING_UNAVAILABLE in str(refusal) or RAY_QUERIES_UNAVAILABLE in str(refusal):
+                return {"ray_tracing_unavailable": str(refusal)}
+            raise
+        scene = gpu.build_scene_of_triangle_meshes(
+            vertices, 4 * CORNER_FLOATS, [(0, 6)], _the_left_half_moved(0.0), position_offset=12
+        )
+        vertices = None
+        hit_in_each_frame = []
+        with gpu.acquire_storage_buffer(RAYS_FROM_A_DISPATCH_SHAPE, "float32") as hits:
+            program = gpu.frame_program("a-scene-moved")
+            with program.declare() as declaration:
+                declaration.dispatch(
+                    kernel, {SCENE_BINDING: scene, "rays_that_hit": hits}, group_count=(1, 1, 1)
+                )
+            for across in (0.0, 0.5, 1.0):
+                scene.place(_the_left_half_moved(across))
+                with program.frame():
+                    pass
+                hit = [place for place, value in enumerate(_read_back(hits)) if value == 1.0]
+                hit_in_each_frame.append([hit[0], hit[-1], len(hit)] if hit else [])
+        return {
+            "hit_in_each_frame": hit_in_each_frame,
+            "more_than_it_holds": _refusal_of(lambda: scene.place(2 * _the_left_half_moved(0.0))),
+            "half_a_record": _refusal_of(lambda: scene.place(b"half")),
+        }
 
     _report(observe)

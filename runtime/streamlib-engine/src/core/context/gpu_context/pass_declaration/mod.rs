@@ -36,9 +36,9 @@ pub(crate) use kernel_interface::{
     KernelBindingKind, KernelInterface, storage_access_of_a_graphics_binding,
 };
 pub(crate) use pass::{
-    AccessUsage, ClearValue, ComputePass, DeclaredKernel, LoadOp, NamedResource, PassDeclaration,
-    PassKind, PassStages, RasterDraw, RasterPass, ResourceAccess, StorageAccess, StoreOp,
-    SubresourceRange, UniformBufferFill,
+    AccelerationStructureTraced, AccessUsage, ClearValue, ComputePass, DeclaredKernel, LoadOp,
+    NamedResource, PassDeclaration, PassKind, PassStages, RasterDraw, RasterPass, ResourceAccess,
+    StorageAccess, StoreOp, SubresourceRange, UniformBufferFill,
 };
 pub(crate) use pass_declaration_refused::{PassDeclarationRefused, PassNamed};
 

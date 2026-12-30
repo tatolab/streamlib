@@ -233,6 +233,11 @@ def test_a_cuda_method_call_is_named():
         ("ctx.gpu_full_access.create_ray_tracing_kernel(stages, groups)", "create_ray_tracing_kernel", None),
         ("ctx.gpu_full_access.build_triangles_blas(vertices, indices)", "build_triangles_blas", None),
         ("ctx.gpu_full_access.build_tlas(instances)", "build_tlas", None),
+        (
+            "ctx.gpu_limited_access.build_scene_of_triangle_meshes(corners, 48, meshes, placed)",
+            "build_scene_of_triangle_meshes",
+            None,
+        ),
         ("ctx.gpu_full_access.export_dma_buf(surface)", "export_dma_buf", "export_iosurface"),
         ("ctx.gpu_full_access.export_opaque_fd(surface)", "export_opaque_fd", "export_iosurface"),
         ("ctx.gpu_full_access.import_dma_buf(fd, 64, 64)", "import_dma_buf", None),

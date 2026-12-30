@@ -62,6 +62,7 @@ pub(super) fn a_square_picture_whose_writes_signal(
                 &TexturePoolDescriptor::new(side, side, TextureFormat::Rgba8Unorm).with_usage(
                     TextureUsages::RENDER_ATTACHMENT
                         | TextureUsages::TEXTURE_BINDING
+                        | TextureUsages::STORAGE_BINDING
                         | TextureUsages::COPY_SRC
                         | TextureUsages::COPY_DST,
                 ),

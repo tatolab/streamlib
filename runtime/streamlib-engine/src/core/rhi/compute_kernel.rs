@@ -41,10 +41,13 @@ pub enum ComputeBindingKind {
     SampledImage,
     /// Storage image — read/write, no filtering, exact pixel access.
     StorageImage,
+    /// Top-level acceleration structure, which the shader traces rays through
+    /// inline: a Slang `RaytracingAccelerationStructure` read by a `RayQuery`.
+    AccelerationStructure,
 }
 
 /// The subset of any kernel's binding kinds that a dispatch, draw or trace
-/// can name a surface for.
+/// can name a surface, or an acceleration structure, for.
 ///
 /// Narrower than its parent on purpose: a caller holding this has already
 /// refused the uniform-buffer and samplerless kinds, so every match on it is
@@ -58,6 +61,10 @@ pub enum SurfaceBoundKernelBindingKind {
     SampledTexture,
     /// A tensor storage buffer, read and written as an SSBO; it has no layout.
     StorageBuffer,
+    /// A top-level acceleration structure a dispatch traces rays through,
+    /// named by the id its build answered; it has no layout, and nothing
+    /// writes it once it is built.
+    AccelerationStructure,
 }
 
 /// One binding declaration: (binding index, resource kind, the shader's own
@@ -198,6 +205,16 @@ impl ComputeBindingSpec {
         }
     }
 
+    pub const fn acceleration_structure(binding: u32) -> Self {
+        Self {
+            binding,
+            kind: ComputeBindingKind::AccelerationStructure,
+            name: None,
+            sampler: None,
+            written_by_the_shader: false,
+        }
+    }
+
     /// Assert the shader's spelling of this binding as well as its slot.
     #[must_use]
     pub fn with_name(mut self, name: impl Into<Cow<'static, str>>) -> Self {
@@ -321,6 +338,9 @@ fn spirv_type_to_kind(ty: RDescriptorType) -> Option<ComputeBindingKind> {
         RDescriptorType::COMBINED_IMAGE_SAMPLER => Some(ComputeBindingKind::SampledTexture),
         RDescriptorType::SAMPLED_IMAGE => Some(ComputeBindingKind::SampledImage),
         RDescriptorType::STORAGE_IMAGE => Some(ComputeBindingKind::StorageImage),
+        RDescriptorType::ACCELERATION_STRUCTURE_KHR => {
+            Some(ComputeBindingKind::AccelerationStructure)
+        }
         _ => None,
     }
 }

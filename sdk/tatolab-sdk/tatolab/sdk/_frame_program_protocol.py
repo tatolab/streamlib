@@ -15,7 +15,7 @@ from ._pass_list_protocol import PassListTexture
 from ._runtime_lend import runtime_backed_protocol
 
 if TYPE_CHECKING:
-    from ._gpu_protocols import ComputeKernel, GeometryBuffer, GraphicsKernel
+    from ._gpu_protocols import AccelerationStructureHandle, ComputeKernel, GeometryBuffer, GraphicsKernel
     from .array_frame import TensorGpuAttribute
     from .node_output_texture_ring import NodeOutputTextureRing
 
@@ -262,7 +262,9 @@ class FrameProgramDeclaration(Protocol):
     def dispatch(
         self,
         kernel: ComputeKernel,
-        bindings: dict[str, GpuSurfaceHandle | PassListTexture | FrameProgramSelector | str],
+        bindings: dict[
+            str, GpuSurfaceHandle | AccelerationStructureHandle | PassListTexture | FrameProgramSelector | str
+        ],
         group_count: tuple[int, int, int] | FrameProgramValue,
         push_constants: bytes | FrameProgramValue | None = None,
         name: str | None = None,
@@ -270,7 +272,8 @@ class FrameProgramDeclaration(Protocol):
     ) -> None:
         """A dispatch, as `PassList.dispatch` records it: `push_constants` may be a per-frame
         value of bytes and `group_count` a per-frame value of group counts, and a binding a
-        selector; run only in a frame that enables `enabled_by` where it names an enable flag."""
+        selector; the node keeps an acceleration structure it binds for as long as it runs the
+        program; run only in a frame that enables `enabled_by` where it names an enable flag."""
         ...
 
     def draw(
