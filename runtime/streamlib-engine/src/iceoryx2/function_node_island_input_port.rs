@@ -8,6 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::core::error::Result;
+use crate::core::performance_recording::{
+    MessagesReadAheadOfARun, hold_the_messages_read_ahead_of_a_run,
+};
 use crate::core::pin_value_packing::{PackedPinValue, control_message_of_channel_values};
 use crate::iceoryx2::{InputPortMessagePayload, MessageGroupBoundary, MessageReadFromInputPort};
 use streamlib_ipc_types::DataChannelPayloadDescriptor;
@@ -144,6 +147,12 @@ impl FunctionNodeIslandEvaluatedAtEachRead for PinValueReadByAnUnlinkedInputPort
     }
 }
 
+/// The output a readiness judgment evaluated, and the messages the island read for it.
+struct OutputEvaluatedByAReadinessJudgment {
+    output: FunctionNodeIslandOutputForOneRead,
+    messages_read: MessagesReadAheadOfARun,
+}
+
 /// One input port an island feeds, how many reads it has answered, and the
 /// output a readiness judgment evaluated that no read has taken yet.
 pub(crate) struct InputPortFedByAFunctionNodeIsland {
@@ -152,7 +161,7 @@ pub(crate) struct InputPortFedByAFunctionNodeIsland {
     /// Held for the next read, so judging readiness neither steps a stateful
     /// node a second time nor drops a message the island hands on unread.
     output_evaluated_by_a_readiness_judgment:
-        parking_lot::Mutex<Option<FunctionNodeIslandOutputForOneRead>>,
+        parking_lot::Mutex<Option<OutputEvaluatedByAReadinessJudgment>>,
 }
 
 impl InputPortFedByAFunctionNodeIsland {
@@ -206,14 +215,28 @@ impl InputPortFedByAFunctionNodeIsland {
         let judged_output = match output_evaluated_by_a_readiness_judgment.take() {
             Some(judged_output)
                 if judged_output
+                    .output
                     .still_stands_for_the_next_read(a_message_waits_at_a_reader_input_port) =>
             {
                 judged_output
             }
-            _ => self.island.evaluate_the_island_output_for_this_read()?,
+            superseded => {
+                if let Some(superseded) = superseded {
+                    superseded.messages_read.record_as_read();
+                }
+                let (output, messages_read) = hold_the_messages_read_ahead_of_a_run(|| {
+                    self.island.evaluate_the_island_output_for_this_read()
+                });
+                OutputEvaluatedByAReadinessJudgment {
+                    output: output?,
+                    messages_read,
+                }
+            }
         };
-        let a_read_would_return_something =
-            !matches!(judged_output.value, FunctionNodeIslandOutputValue::Nothing);
+        let a_read_would_return_something = !matches!(
+            judged_output.output.value,
+            FunctionNodeIslandOutputValue::Nothing
+        );
         *output_evaluated_by_a_readiness_judgment = Some(judged_output);
         Ok(a_read_would_return_something)
     }
@@ -225,7 +248,7 @@ impl InputPortFedByAFunctionNodeIsland {
         self.output_evaluated_by_a_readiness_judgment
             .lock()
             .as_ref()
-            .is_some_and(|judged_output| match &judged_output.value {
+            .is_some_and(|judged_output| match &judged_output.output.value {
                 FunctionNodeIslandOutputValue::MessageHandedOnUnread(message) => message
                     .beat_tick
                     .is_some_and(|beat_tick| beat_tick > newest_beat_tick),
@@ -250,7 +273,7 @@ impl InputPortFedByAFunctionNodeIsland {
             .as_ref()
             .is_some_and(|judged_output| {
                 matches!(
-                    judged_output.value,
+                    judged_output.output.value,
                     FunctionNodeIslandOutputValue::MessageHandedOnUnread(_)
                 )
             }))
@@ -270,8 +293,12 @@ impl InputPortFedByAFunctionNodeIsland {
             .output_evaluated_by_a_readiness_judgment
             .lock()
             .take()
-            .filter(|judged_output| {
-                judged_output.still_stands_for_the_next_read(a_message_waits_at_a_reader_input_port)
+            .and_then(|judged_output| {
+                judged_output.messages_read.record_as_read();
+                judged_output
+                    .output
+                    .still_stands_for_the_next_read(a_message_waits_at_a_reader_input_port)
+                    .then_some(judged_output.output)
             });
         let output = match judged_output {
             Some(judged_output) => judged_output,

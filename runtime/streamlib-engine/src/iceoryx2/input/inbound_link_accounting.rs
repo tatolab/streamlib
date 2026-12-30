@@ -59,7 +59,7 @@ impl InputMailboxesInner {
             .subscribers
             .push(PortBoundSubscriber {
                 link_id: link_id.to_string(),
-                local_port: local_port.to_string(),
+                local_port: local_port.into(),
                 inbound_link_name: inbound_link_name.clone(),
                 subscriber,
                 bundle_members_at_the_read,
@@ -206,10 +206,10 @@ impl InputMailboxesInner {
         self.dropped_bag_counts.forget_inbound_link(link_id);
         self.discarded_sample_counts.forget_inbound_link(link_id);
         if !subscribers_and_listener.local_port_still_bound(&local_port) {
-            self.ports.lock().remove(&local_port);
+            self.ports.lock().remove(&*local_port);
         } else if let Some(put_into_its_input) =
             removed.bundle_members_at_the_read.put_into_its_input
-            && let Some(port) = self.ports.lock().get_mut(&local_port)
+            && let Some(port) = self.ports.lock().get_mut(&*local_port)
         {
             port.newest_of_each_member_put_at_the_read
                 .forget_the_member(&put_into_its_input.member.name);

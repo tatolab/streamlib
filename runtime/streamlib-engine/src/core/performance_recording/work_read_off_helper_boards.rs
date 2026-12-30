@@ -177,9 +177,9 @@ impl WorkReadOffHelperBoards {
             .retain(|helper| helper.board.strong_count() > 0);
     }
 
-    /// Hand `take` every run, block, value and message the helpers wrote since this last did, and answer how
-    /// many were overwritten first. The board of a helper that ended is let go of once its last are
-    /// taken, among them the blocks it died in.
+    /// Hand `take` every run, block, value and message the helpers wrote since this last did, and
+    /// answer how many were overwritten first. The board of a helper that ended is let go of once
+    /// its last are taken, among them the blocks it died in.
     pub(super) fn take_all_that_waits(
         &self,
         mut take: impl FnMut(RowOfANodeInRecordings, WhatAHelperWrote<'_>),
@@ -219,13 +219,12 @@ impl WorkReadOffHelperBoards {
             });
             overwritten +=
                 board.take_the_finished_node_runs_after(runs_taken, runs_written, |written| {
-                    let later = messages_of_runs_to_come
-                        .split_off(&written.began_at_monotonic_ns.saturating_add(1));
+                    // Those of earlier runs are of ones overwritten before they were taken.
+                    *messages_of_runs_to_come =
+                        messages_of_runs_to_come.split_off(&written.began_at_monotonic_ns);
                     let messages = messages_of_runs_to_come
                         .remove(&written.began_at_monotonic_ns)
                         .unwrap_or_default();
-                    // What is left is of runs overwritten before they were taken.
-                    *messages_of_runs_to_come = later;
                     take(*row, WhatAHelperWrote::Run(&written, messages));
                 });
             overwritten +=

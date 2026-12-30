@@ -52,8 +52,9 @@ struct PortMailboxQueuedFrame {
     /// This frame's share of [`PortMailbox::queued_frame_measure_total`], taken
     /// when it was pushed. Zero on a mailbox with no measure installed.
     measure: u64,
-    /// The message as a recording follows it; `None` for one sent while none was under way.
-    recorded: Option<RecordedMessageAtAnInput>,
+    /// The messages it carries the values of, as a recording follows them: one, or one for each
+    /// member of a bundle; none sent while no recording was under way.
+    recorded: Vec<Arc<RecordedMessageAtAnInput>>,
 }
 
 impl PortMailboxQueuedFrame {
@@ -62,18 +63,12 @@ impl PortMailboxQueuedFrame {
         if let Some(counter) = self.dropped_bag_counter {
             counter.record_one_bag_evicted_from_the_mailbox();
         }
-        if let Some(recorded) = self.recorded {
-            recorded.is_lost();
-        }
     }
 
     /// Count this frame as passed over by a port that may pass bags over.
     fn record_eviction_as_passed_over(self) {
         if let Some(counter) = self.dropped_bag_counter {
             counter.record_one_bag_passed_over_on_eviction();
-        }
-        if let Some(recorded) = self.recorded {
-            recorded.is_passed_over();
         }
     }
 
@@ -106,18 +101,9 @@ pub struct PortMailboxDeliveredBag {
     /// The dropped-bag count of the link it arrived on, which has noted this
     /// bag as taken.
     pub dropped_bag_counter: Option<InboundLinkDroppedBagCounter>,
-    /// The message as a recording follows it, still to be told that it is read.
-    pub(crate) recorded: Option<RecordedMessageAtAnInput>,
-}
-
-impl PortMailboxDeliveredBag {
-    /// `newer` in place of `latest`, which is passed over.
-    fn passing_over(latest: Option<Self>, newer: Self) -> Option<Self> {
-        if let Some(recorded) = latest.and_then(|passed_over| passed_over.recorded) {
-            recorded.is_passed_over();
-        }
-        Some(newer)
-    }
+    /// The messages it carries the values of, as a recording follows them, still to be recorded as
+    /// read.
+    pub(crate) recorded: Vec<Arc<RecordedMessageAtAnInput>>,
 }
 
 /// Per-port mailbox with configurable history depth.
@@ -210,7 +196,7 @@ impl PortMailbox {
         channel_user_header: DataChannelSampleUserHeader,
         dropped_bag_counter: &InboundLinkDroppedBagCounter,
         inbound_link_name: &InboundLinkName,
-        recorded: Option<RecordedMessageAtAnInput>,
+        recorded: Vec<Arc<RecordedMessageAtAnInput>>,
     ) {
         let measure = self.measure_of(&channel_user_header.payload_descriptor);
         self.push_frame(PortMailboxQueuedFrame {
@@ -301,7 +287,7 @@ impl PortMailbox {
     pub fn pop_latest(&self) -> Option<PortMailboxDeliveredBag> {
         let mut latest = None;
         while let Some(frame) = self.pop_frame() {
-            latest = PortMailboxDeliveredBag::passing_over(latest, frame.taken_by_a_reader());
+            latest = Some(frame.taken_by_a_reader());
         }
         latest
     }
@@ -328,7 +314,7 @@ impl PortMailbox {
             {
                 written_on_a_later_tick.push(frame);
             } else {
-                latest = PortMailboxDeliveredBag::passing_over(latest, frame.taken_by_a_reader());
+                latest = Some(frame.taken_by_a_reader());
             }
         }
         for frame in written_on_a_later_tick {
@@ -444,7 +430,7 @@ mod tests {
             channel_user_header,
             dropped_bag_counter,
             inbound_link_name,
-            None,
+            Vec::new(),
         );
     }
 
@@ -654,7 +640,7 @@ mod tests {
                 })),
                 &counter,
                 &any_inbound_link_name(),
-                None,
+                Vec::new(),
             );
         }
 

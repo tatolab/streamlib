@@ -8,6 +8,7 @@
 //! read by a run that began before it was sent, passed over for a newer one, or lost.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use iceoryx2::identifiers::UniquePublisherId;
@@ -19,11 +20,11 @@ use streamlib_ipc_types::{
 
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use crate::core::media_clock::MediaClock;
-use crate::core::stable_short_id::fnv1a_64_hash_of;
-use crate::iceoryx2::HelperProcessLossCountBoardWriter;
+use crate::core::stable_short_id::fnv1a_64_hash_of_each_in_turn;
+use crate::iceoryx2::{HelperProcessLossCountBoardWriter, InboundLinkName};
 
 /// The most messages one run is recorded to send, and to read.
-pub(super) const MOST_MESSAGES_RECORDED_OF_A_RUN: usize = 256;
+pub(crate) const MOST_MESSAGES_RECORDED_OF_A_RUN: usize = 256;
 
 /// What one message is known by on one link, the same to the node that sends it and the one that
 /// reads it.
@@ -33,11 +34,11 @@ pub(crate) struct MessageOnItsLink(pub(super) u64);
 impl MessageOnItsLink {
     /// The message `publisher` numbered `sequence_number`, on the link `link_id`.
     pub(crate) fn of(publisher: UniquePublisherId, sequence_number: u64, link_id: &str) -> Self {
-        let mut known_by = Vec::with_capacity(24 + link_id.len());
-        known_by.extend_from_slice(&publisher.value().to_le_bytes());
-        known_by.extend_from_slice(link_id.as_bytes());
-        known_by.extend_from_slice(&sequence_number.to_le_bytes());
-        Self(fnv1a_64_hash_of(&known_by))
+        Self(fnv1a_64_hash_of_each_in_turn([
+            &publisher.value().to_le_bytes(),
+            link_id.as_bytes(),
+            &sequence_number.to_le_bytes(),
+        ]))
     }
 }
 
@@ -230,6 +231,8 @@ pub(crate) trait TakesTheMarkedMessagesOfANode: Send + Sync {
 
 /// Takes the marked messages of a node a helper runs onto the helper's board.
 struct TakesTheMarkedMessagesOfAHelpersNode {
+    /// The helper's process: one it forks has a copy of what it holds, and marks nothing.
+    helper_process_id: u32,
     board: Arc<HelperProcessLossCountBoardWriter>,
     its_project_is_recorded: fn() -> bool,
 }
@@ -240,8 +243,10 @@ impl TakesTheMarkedMessagesOfANode for TakesTheMarkedMessagesOfAHelpersNode {
     }
 
     fn take(&self, marked: MarkedMessage) {
-        self.board
-            .write_a_message_of_its_node(marked.as_a_helper_writes_it());
+        if std::process::id() == self.helper_process_id {
+            self.board
+                .write_a_message_of_its_node(marked.as_a_helper_writes_it());
+        }
     }
 }
 
@@ -261,6 +266,7 @@ impl RecordsTheMessagesOfANode {
         its_project_is_recorded: fn() -> bool,
     ) {
         self.hand_the_marked_ones_to(Arc::new(TakesTheMarkedMessagesOfAHelpersNode {
+            helper_process_id: std::process::id(),
             board,
             its_project_is_recorded,
         }));
@@ -309,33 +315,73 @@ pub(crate) fn record_a_message_sent(
 /// Mark that `what_became_of_them` became of messages on `channel` for `input` just now.
 pub(crate) fn mark_messages_never_read(
     takes: &dyn TakesTheMarkedMessagesOfANode,
-    channel: &str,
-    input: &str,
+    channel: &InboundLinkName,
+    input: &Arc<str>,
     what_became_of_them: WhatBecameOfAMessage,
 ) {
     takes.take(MarkedMessage {
         at_ns: MediaClock::now().as_nanos() as u64,
         what_became_of_it: what_became_of_them,
-        channel: channel.into(),
-        input: Some(input.into()),
+        channel: channel.shared(),
+        input: Some(Arc::clone(input)),
     });
 }
 
-/// A message sent while its project was recorded, from its arrival at an input until it is read,
-/// passed over or lost.
+/// A message sent while its project was recorded, from its arrival at an input until it is read or
+/// lost, shared by whatever holds what it carried: the message queued, and each bundle its value
+/// went into. One the last of them lets go of unread was passed over, or lost where its input
+/// reads each.
 pub(crate) struct RecordedMessageAtAnInput {
-    pub(crate) takes: Arc<dyn TakesTheMarkedMessagesOfANode>,
-    pub(crate) message: MessageOnItsLink,
+    takes: Arc<dyn TakesTheMarkedMessagesOfANode>,
+    message: MessageOnItsLink,
     /// When it was sent, on the machine's monotonic clock.
-    pub(crate) sent_at_ns: u64,
-    pub(crate) channel: Arc<str>,
-    pub(crate) input: Arc<str>,
+    sent_at_ns: u64,
+    channel: InboundLinkName,
+    input: Arc<str>,
+    one_never_read_is_lost: bool,
+    what_became_of_it_is_recorded: AtomicBool,
+}
+
+thread_local! {
+    /// The messages this thread read since it began to judge whether a run has something to read.
+    static READ_AHEAD_OF_A_RUN: RefCell<Option<Vec<Arc<RecordedMessageAtAnInput>>>> =
+        const { RefCell::new(None) };
 }
 
 impl RecordedMessageAtAnInput {
-    /// Record that this thread reads it: into the run it is in, where that began no earlier than
-    /// the message was sent, so an arrow never points back in time.
-    pub(crate) fn is_read(self) {
+    /// `message`, sent at `sent_at_ns` on `channel` and arrived for `input`, for `takes` to take
+    /// what becomes of it.
+    pub(crate) fn arrived(
+        takes: &Arc<dyn TakesTheMarkedMessagesOfANode>,
+        message: MessageOnItsLink,
+        sent_at_ns: u64,
+        channel: &InboundLinkName,
+        input: &Arc<str>,
+        one_never_read_is_lost: bool,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            takes: Arc::clone(takes),
+            message,
+            sent_at_ns,
+            channel: channel.clone(),
+            input: Arc::clone(input),
+            one_never_read_is_lost,
+            what_became_of_it_is_recorded: AtomicBool::new(false),
+        })
+    }
+
+    /// Record that this thread reads it, unless it was read before: into the run it is in, where
+    /// that began no earlier than the message was sent, so an arrow never points back in time.
+    pub(crate) fn record_as_read(self: &Arc<Self>) {
+        let is_read_ahead = READ_AHEAD_OF_A_RUN.with_borrow_mut(|read_ahead| {
+            read_ahead
+                .as_mut()
+                .map(|read_ahead| read_ahead.push(Arc::clone(self)))
+                .is_some()
+        });
+        if is_read_ahead || self.what_became_of_it_was_recorded_before() {
+            return;
+        }
         let is_part_of_the_run = THE_RECORDED_RUN_IN_PROGRESS.with_borrow_mut(|in_progress| {
             in_progress
                 .as_mut()
@@ -344,27 +390,86 @@ impl RecordedMessageAtAnInput {
                 .is_some()
         });
         if !is_part_of_the_run {
-            let what_became_of_it = WhatBecameOfAMessage::Read(self.message);
-            self.is_marked(what_became_of_it);
+            self.mark(WhatBecameOfAMessage::Read(self.message));
         }
     }
 
-    pub(crate) fn is_passed_over(self) {
-        self.is_marked(WhatBecameOfAMessage::PassedOver(1));
+    /// Record that it never reached a reader.
+    pub(crate) fn record_as_lost(&self) {
+        if !self.what_became_of_it_was_recorded_before() {
+            self.mark(WhatBecameOfAMessage::Lost(1));
+        }
     }
 
-    pub(crate) fn is_lost(self) {
-        self.is_marked(WhatBecameOfAMessage::Lost(1));
+    /// Record that what it names was gone when its reader, which had taken it, came to read that:
+    /// it is lost, and no part of the run this thread is in.
+    pub(crate) fn record_as_lost_after_it_was_taken(&self) {
+        THE_RECORDED_RUN_IN_PROGRESS.with_borrow_mut(|in_progress| {
+            if let Some(run) = in_progress {
+                run.messages.read.retain(|read| *read != self.message);
+            }
+        });
+        self.what_became_of_it_was_recorded_before();
+        self.mark(WhatBecameOfAMessage::Lost(1));
     }
 
-    fn is_marked(self, what_became_of_it: WhatBecameOfAMessage) {
+    fn what_became_of_it_was_recorded_before(&self) -> bool {
+        self.what_became_of_it_is_recorded
+            .swap(true, Ordering::Relaxed)
+    }
+
+    fn mark(&self, what_became_of_it: WhatBecameOfAMessage) {
         self.takes.take(MarkedMessage {
             at_ns: MediaClock::now().as_nanos() as u64,
             what_became_of_it,
-            channel: self.channel,
-            input: Some(self.input),
+            channel: self.channel.shared(),
+            input: Some(Arc::clone(&self.input)),
         });
     }
+}
+
+impl Drop for RecordedMessageAtAnInput {
+    fn drop(&mut self) {
+        if !*self.what_became_of_it_is_recorded.get_mut() {
+            self.mark(if self.one_never_read_is_lost {
+                WhatBecameOfAMessage::Lost(1)
+            } else {
+                WhatBecameOfAMessage::PassedOver(1)
+            });
+        }
+    }
+}
+
+/// The messages read while judging whether a run has something to read, for the run that takes
+/// what the judgment read.
+#[derive(Default)]
+pub(crate) struct MessagesReadAheadOfARun(Vec<Arc<RecordedMessageAtAnInput>>);
+
+impl MessagesReadAheadOfARun {
+    /// Record that this thread reads them now.
+    pub(crate) fn record_as_read(self) {
+        for message in self.0 {
+            message.record_as_read();
+        }
+    }
+}
+
+/// Run `judge`, and answer what it answered beside the messages it read on this thread, none of
+/// them recorded as read yet.
+pub(crate) fn hold_the_messages_read_ahead_of_a_run<R>(
+    judge: impl FnOnce() -> R,
+) -> (R, MessagesReadAheadOfARun) {
+    /// Puts back what was held however the judgment ends.
+    struct PutsBack(Option<Vec<Arc<RecordedMessageAtAnInput>>>);
+    impl Drop for PutsBack {
+        fn drop(&mut self) {
+            let _ = READ_AHEAD_OF_A_RUN.replace(self.0.take());
+        }
+    }
+    let _puts_back = PutsBack(READ_AHEAD_OF_A_RUN.replace(Some(Vec::new())));
+    let judged = judge();
+    let read_ahead = READ_AHEAD_OF_A_RUN.take().unwrap_or_default();
+    (judged, MessagesReadAheadOfARun(read_ahead))
 }
 
 #[cfg(test)]

@@ -324,10 +324,10 @@ impl ChannelEgress {
                 self.messages_lost_upstream_before_the_next_send = 0;
             }
         }
-        send_outcome.map_err(|e| Error::Link(format!("Failed to send sample: {:?}", e)))?;
-        self.bag_counters.record_one_written_bag();
         // One sent again is the message it was, already recorded as sent.
-        if let Some((takes, sent_at_ns)) = recorded.filter(|_| takes_the_next_number) {
+        if let Some((takes, sent_at_ns)) =
+            recorded.filter(|_| takes_the_next_number && may_have_delivered)
+        {
             let publisher = self.publisher.id();
             record_a_message_sent(
                 &*takes,
@@ -338,6 +338,9 @@ impl ChannelEgress {
                     .map(|link| MessageOnItsLink::of(publisher, sequence_number, &link.link_id)),
             );
         }
+
+        send_outcome.map_err(|e| Error::Link(format!("Failed to send sample: {:?}", e)))?;
+        self.bag_counters.record_one_written_bag();
 
         // Wake every downstream listener fd. notify() may transiently fail
         // (e.g. a listener not yet created) — log and continue rather than

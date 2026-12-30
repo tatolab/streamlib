@@ -47,9 +47,12 @@ pub(crate) use finished_graphics_passes::{
     WhenGraphicsPassesRan,
 };
 pub(crate) use finished_node_run::measure_a_node_run;
+#[cfg(test)]
+pub(crate) use messages_of_a_node::MOST_MESSAGES_RECORDED_OF_A_RUN;
 pub(crate) use messages_of_a_node::{
-    MessageOnItsLink, RecordedMessageAtAnInput, RecordsTheMessagesOfANode, WhatBecameOfAMessage,
-    mark_messages_never_read, record_a_message_sent, when_a_recorded_send_begins_ns,
+    MessageOnItsLink, MessagesReadAheadOfARun, RecordedMessageAtAnInput, RecordsTheMessagesOfANode,
+    WhatBecameOfAMessage, hold_the_messages_read_ahead_of_a_run, mark_messages_never_read,
+    record_a_message_sent, when_a_recorded_send_begins_ns,
 };
 pub(crate) use performance_recorder_of_one_project::{
     PerformanceRecorderOfOneProject, RowOfANodeInRecordings, TakesTheBlocksAndValuesOfARow,

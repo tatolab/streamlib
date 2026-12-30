@@ -7,18 +7,21 @@
 //! it is handed a value set on the setting.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::core::graph::{Graph, LinkUniqueId};
+use crate::core::performance_recording::PerformanceRecorderOfOneProject;
 
 /// The values the Value wires into one project's settings carry.
 #[derive(Debug, Default)]
 pub(crate) struct ValuesWiresCarryIntoSettings {
     held: Mutex<ValuesHeld>,
     arrival: tokio::sync::Notify,
+    performance_recorder: OnceLock<Arc<PerformanceRecorderOfOneProject>>,
 }
 
 #[derive(Debug, Default)]
@@ -31,6 +34,19 @@ struct ValuesHeld {
 }
 
 impl ValuesWiresCarryIntoSettings {
+    /// Record the messages these wires carry with `performance_recorder`, the project's.
+    pub(crate) fn record_the_messages_with(
+        &self,
+        performance_recorder: Arc<PerformanceRecorderOfOneProject>,
+    ) {
+        let _ = self.performance_recorder.set(performance_recorder);
+    }
+
+    /// The project's performance recorder, once it has one.
+    pub(crate) fn performance_recorder(&self) -> Option<&Arc<PerformanceRecorderOfOneProject>> {
+        self.performance_recorder.get()
+    }
+
     /// Hold `value`, which the wire into setting `setting` of `node` carried, as what the setting
     /// reads, and leave `node` to be handed it; a value equal to the one the wire last carried
     /// changes nothing.

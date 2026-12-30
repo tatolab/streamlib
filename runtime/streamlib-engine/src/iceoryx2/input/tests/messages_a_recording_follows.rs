@@ -9,15 +9,13 @@ use crate::core::performance_recording::tests::{
     SliceOfAFile, recordings_saved_in, slices_of_the_file_at, the_show,
 };
 use crate::core::performance_recording::{
-    PerformanceRecorderOfOneProject, PerformanceRecordingsOfThisRuntime, RowOfANodeInRecordings,
-    TakesTheMarkedMessagesOfARow,
+    MOST_MESSAGES_RECORDED_OF_A_RUN, PerformanceRecorderOfOneProject,
+    PerformanceRecordingsOfThisRuntime, RowOfANodeInRecordings, TakesTheMarkedMessagesOfARow,
 };
 use crate::iceoryx2::{
     HelperProcessLossCountBoardWriter, Iceoryx2Service, OutputWriterInner,
     a_loss_count_board_and_its_helpers_writer_for_this_test_process,
 };
-
-const MOST_MESSAGES_OF_A_RUN: usize = 256;
 
 /// What the node `camera` sends on `out`, and nodes that each read it over a link of their own, in a
 /// project that is recorded.
@@ -328,18 +326,189 @@ fn a_message_sent_again_to_a_late_reader_is_sent_once_and_read_by_each() {
     assert_eq!(recorded.runs_of("late")[0].arrows_in, sent[1..]);
 }
 
+/// Fail-without-fix: a frame its producer handed out again before the reader reached it is drawn as
+/// read by a run that never had it, while the graph counts it lost.
+#[test]
+fn a_message_its_reader_found_gone_is_lost_and_no_arrow_ends_at_its_run() {
+    let recorded = RecordedMessages::over_links(&["L-screen"]);
+    let (screen, mailboxes) = recorded.a_reader("screen", "L-screen", ReadMode::SkipToLatest);
+    recorded.run(recorded.camera, || recorded.send(1));
+    recorded.run(screen, || {
+        assert!(mailboxes.read_raw("in").unwrap().is_some());
+        mailboxes.count_the_message_last_read_as_lost("in").unwrap();
+    });
+
+    let recorded = recorded.stopped();
+    assert!(recorded.runs_of("screen")[0].arrows_in.is_empty());
+    assert_eq!(recorded.marks_of("screen", "messages lost").len(), 1);
+}
+
+/// Fail-without-fix: the first message of one member is marked as passed over for the bundle the
+/// second member's completed, though the run read both.
+#[test]
+fn a_run_reading_a_bundle_ends_the_arrow_of_the_message_behind_each_member_once() {
+    let recorded = RecordedMessages::over_links(&["L-x", "L-y"]);
+    let row = recorded
+        .recorder
+        .row_of_the_node(&"place-1".into(), None, "place");
+    let mailboxes = InputMailboxesInner::new();
+    mailboxes.add_port("in", 16, ReadMode::SkipToLatest);
+    mailboxes
+        .records_messages()
+        .hand_the_marked_ones_to(recorded.takes_the_marked_messages_of(row));
+    let place = crate::core::descriptors::PinType::Bundle {
+        name: None,
+        members: vec![
+            a_bundle_member(
+                "x",
+                crate::core::descriptors::PinType::Float { exact_size: None },
+                None,
+            ),
+            a_bundle_member(
+                "y",
+                crate::core::descriptors::PinType::Float { exact_size: None },
+                None,
+            ),
+        ],
+    };
+    for (link_id, member) in [("L-x", "x"), ("L-y", "y")] {
+        mailboxes.add_channel_subscriber(
+            "in",
+            link_id,
+            &InboundLinkName::from("camera-1/out"),
+            recorded.channel.create_subscriber(16).unwrap(),
+            crate::iceoryx2::BundleMembersAtTheRead {
+                put_into_its_input: Some(super::super::MemberPutAtTheRead {
+                    bundle: place.clone(),
+                    member: a_bundle_member(
+                        member,
+                        crate::core::descriptors::PinType::Float { exact_size: None },
+                        None,
+                    ),
+                    put_into: super::super::WhatTheMembersArePutInto::TheWholeBundle,
+                }),
+                ..Default::default()
+            },
+        );
+    }
+    let send_a_number = |number: i64| {
+        let packed = crate::core::pin_value_packing::pack_pin_value(
+            &crate::core::descriptors::PinType::Float { exact_size: None },
+            &serde_json::json!(number),
+            0,
+        )
+        .unwrap();
+        recorded
+            .output_writer
+            .write_bytes_described_by(
+                "out",
+                &packed.payload,
+                number,
+                MessageGroupBoundary::StartsGroup,
+                packed.payload_descriptor,
+            )
+            .unwrap();
+    };
+    for number in 1..=2 {
+        recorded.run(recorded.camera, || send_a_number(number));
+        recorded.run(row, || assert!(read_all(&mailboxes) > 0));
+    }
+
+    let recorded = recorded.stopped();
+    let sent = recorded.runs_of("camera");
+    let read = recorded.runs_of("place");
+    for (sent, read) in sent.iter().zip(&read) {
+        assert_eq!(
+            sent.arrows_out.iter().collect::<BTreeSet<_>>(),
+            read.arrows_in.iter().collect::<BTreeSet<_>>()
+        );
+        assert_eq!(read.arrows_in.len(), 2);
+    }
+    assert!(
+        recorded
+            .marks_of("place", "messages passed over")
+            .is_empty()
+    );
+}
+
+/// An island of one function node that hands on what it reads at `from_outside`.
+struct IslandHandingOnWhatItReads {
+    mailboxes: std::sync::Weak<InputMailboxesInner>,
+    reads_at: [String; 1],
+}
+
+impl crate::iceoryx2::FunctionNodeIslandEvaluatedAtEachRead for IslandHandingOnWhatItReads {
+    fn evaluate_the_island_output_for_this_read(
+        &self,
+    ) -> Result<crate::iceoryx2::FunctionNodeIslandOutputForOneRead> {
+        let read = self
+            .mailboxes
+            .upgrade()
+            .expect("the reader outlives its island")
+            .read_raw(&self.reads_at[0])?;
+        Ok(crate::iceoryx2::FunctionNodeIslandOutputForOneRead {
+            value: match read {
+                Some(_) => crate::iceoryx2::FunctionNodeIslandOutputValue::ControlValue(vec![1.0]),
+                None => crate::iceoryx2::FunctionNodeIslandOutputValue::Nothing,
+            },
+            evaluated_at_ns: 0,
+        })
+    }
+
+    fn the_first_function_node_it_runs_as_python(&self) -> Option<&str> {
+        None
+    }
+
+    fn the_reader_input_ports_its_links_from_outside_it_arrive_at(&self) -> &[String] {
+        &self.reads_at
+    }
+}
+
+/// Fail-without-fix: a function node between the two leaves the reader's run with no arrow, the
+/// message read while the run was still being judged worth starting.
+#[test]
+fn a_message_a_function_node_read_ahead_of_the_run_ends_its_arrow_at_that_run() {
+    let recorded = RecordedMessages::over_links(&["L-in"]);
+    let row = recorded
+        .recorder
+        .row_of_the_node(&"screen-1".into(), None, "screen");
+    let mailboxes = Arc::new(recorded.an_input_fed_over("L-in", ReadMode::SkipToLatest));
+    mailboxes
+        .records_messages()
+        .hand_the_marked_ones_to(recorded.takes_the_marked_messages_of(row));
+    mailboxes.feed_an_input_port_from_a_function_node_island(
+        "picture",
+        Arc::new(IslandHandingOnWhatItReads {
+            mailboxes: Arc::downgrade(&mailboxes),
+            reads_at: ["in".to_owned()],
+        }),
+    );
+    recorded.run(recorded.camera, || recorded.send(1));
+    assert!(mailboxes.any_port_has_data());
+    recorded.run(row, || {
+        assert!(mailboxes.read_raw("picture").unwrap().is_some());
+    });
+
+    let recorded = recorded.stopped();
+    assert_eq!(
+        recorded.runs_of("screen")[0].arrows_in,
+        recorded.runs_of("camera")[0].arrows_out
+    );
+    assert!(recorded.marks_of("screen", "message read").is_empty());
+}
+
 /// Fail-without-fix: a node that sends without end in one run fills the recorder's memory.
 #[test]
 fn messages_past_the_most_recorded_of_a_run_are_counted_lost() {
     let recorded = RecordedMessages::over_links(&["L-file"]);
     recorded.run(recorded.camera, || {
-        recorded.send(MOST_MESSAGES_OF_A_RUN + 44);
+        recorded.send(MOST_MESSAGES_RECORDED_OF_A_RUN + 44);
     });
 
     let recorded = recorded.stopped();
     assert_eq!(
         recorded.runs_of("camera")[0].arrows_out.len(),
-        MOST_MESSAGES_OF_A_RUN
+        MOST_MESSAGES_RECORDED_OF_A_RUN
     );
     assert_eq!(recorded.events_lost, 44);
 }

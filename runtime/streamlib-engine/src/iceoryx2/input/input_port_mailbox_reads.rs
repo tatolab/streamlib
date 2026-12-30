@@ -20,10 +20,23 @@ use crate::iceoryx2::read_mode::ReadMode;
 
 use super::queued_trigger_fires::QueuedTriggerFire;
 use super::{
-    BagBodyForTheReader, DataChannelPayloadDescriptorKind, InputMailboxesInner,
-    InstalledInputPortAudioWindowing, MessageReadFromInputPort, SharedAudioWindowStage,
-    WindowedPortStageInstallation, deserialize_msgpack_payload, unknown_input_port,
+    BagBodyForTheReader, BagLastHandedToTheReader, DataChannelPayloadDescriptorKind,
+    InputMailboxesInner, InstalledInputPortAudioWindowing, MessageReadFromInputPort,
+    SharedAudioWindowStage, WindowedPortStageInstallation, deserialize_msgpack_payload,
+    unknown_input_port,
 };
+
+/// Count a message that arrived on the link of `dropped_bag_counter` as dropped there, in a
+/// recording too where `recorded` follows it.
+fn count_an_arrival_dropped(
+    dropped_bag_counter: &InboundLinkDroppedBagCounter,
+    recorded: Option<&RecordedMessageAtAnInput>,
+) {
+    dropped_bag_counter.record_one_dropped_bag();
+    if let Some(recorded) = recorded {
+        recorded.record_as_lost();
+    }
+}
 
 /// Where a bag taken off a port's mailbox goes.
 #[derive(Clone, Copy)]
@@ -115,32 +128,36 @@ impl InputMailboxesInner {
                         sample.origin(),
                         channel_user_header.sequence_number,
                     );
-                let recorded = takes_marked_messages
-                    .filter(|_| channel_user_header.sent_while_recorded_at_monotonic_ns != 0)
-                    .map(|takes| RecordedMessageAtAnInput {
-                        takes: Arc::clone(takes),
-                        message: MessageOnItsLink::of(
-                            sample.origin(),
-                            channel_user_header.sequence_number,
-                            &bound.link_id,
-                        ),
-                        sent_at_ns: channel_user_header.sent_while_recorded_at_monotonic_ns,
-                        channel: bound.inbound_link_name.as_str().into(),
-                        input: bound.local_port.as_str().into(),
-                    });
+                let publisher = sample.origin();
                 let borrowed =
                     BorrowedChannelSample::holding(sample, &bound.samples_this_link_holds);
                 let mut ports = self.ports.lock();
-                let port_config = ports.get_mut(&bound.local_port);
+                let port_config = ports.get_mut(&*bound.local_port);
                 let a_bag_passed_over_is_lost = port_config
                     .as_ref()
                     .is_some_and(|port| port.mailbox.read_mode().a_bag_passed_over_is_lost());
+                let mut recorded = takes_marked_messages
+                    .filter(|_| channel_user_header.sent_while_recorded_at_monotonic_ns != 0)
+                    .map(|takes| {
+                        RecordedMessageAtAnInput::arrived(
+                            takes,
+                            MessageOnItsLink::of(
+                                publisher,
+                                channel_user_header.sequence_number,
+                                &bound.link_id,
+                            ),
+                            channel_user_header.sent_while_recorded_at_monotonic_ns,
+                            &bound.inbound_link_name,
+                            &bound.local_port,
+                            a_bag_passed_over_is_lost,
+                        )
+                    });
                 if let Some(takes) = takes_marked_messages
                     && bags_the_ring_overwrote > 0
                 {
                     mark_messages_never_read(
                         &**takes,
-                        bound.inbound_link_name.as_str(),
+                        &bound.inbound_link_name,
                         &bound.local_port,
                         if a_bag_passed_over_is_lost {
                             WhatBecameOfAMessage::Lost(bags_the_ring_overwrote)
@@ -164,10 +181,7 @@ impl InputMailboxesInner {
                     }
                 }
                 let Some(port_config) = port_config else {
-                    bound.dropped_bag_counter.record_one_dropped_bag();
-                    if let Some(recorded) = recorded {
-                        recorded.is_lost();
-                    }
+                    count_an_arrival_dropped(&bound.dropped_bag_counter, recorded.as_deref());
                     tracing::warn!(
                         port = %bound.local_port,
                         link = %bound.inbound_link_name,
@@ -177,16 +191,17 @@ impl InputMailboxesInner {
                     continue;
                 };
                 let members_at_the_read = &bound.bundle_members_at_the_read;
+                let mut recorded_of_the_members = Vec::new();
                 let payload = if members_at_the_read.reads_a_member() {
                     let whole_payload = match channel_user_header
                         .payload_within(borrowed.sample_payload_area_bytes())
                     {
                         Ok(whole_payload) => whole_payload,
                         Err(refusal) => {
-                            bound.dropped_bag_counter.record_one_dropped_bag();
-                            if let Some(recorded) = recorded {
-                                recorded.is_lost();
-                            }
+                            count_an_arrival_dropped(
+                                &bound.dropped_bag_counter,
+                                recorded.as_deref(),
+                            );
                             tracing::warn!(
                                 port = %bound.local_port,
                                 link = %bound.inbound_link_name,
@@ -202,27 +217,38 @@ impl InputMailboxesInner {
                         &channel_user_header,
                         whole_payload,
                         &mut port_config.newest_of_each_member_put_at_the_read,
-                        set_on_the_input.get(&bound.local_port),
+                        set_on_the_input.get(&*bound.local_port),
                         self.claim_of_the_pooled_gpu_frames_its_bundles_hold.get(),
                     ) {
-                        Ok(Some((member_header, member_payload))) => {
-                            channel_user_header = member_header;
-                            InputPortMessagePayload::OwnedBytes(member_payload)
-                        }
-                        Ok(None) => {
-                            tracing::trace!(
-                                port = %bound.local_port,
-                                link = %bound.inbound_link_name,
-                                "InputMailboxes: the bundle this port reads still lacks a member \
-                                 that declares no default, so it hands its reader nothing yet"
-                            );
-                            continue;
+                        Ok(built) => {
+                            if let Some(put_into_its_input) =
+                                &members_at_the_read.put_into_its_input
+                            {
+                                recorded_of_the_members = port_config
+                                    .newest_of_each_member_put_at_the_read
+                                    .the_recorded_messages_with_the_members(
+                                        &put_into_its_input.member.name,
+                                        recorded.take(),
+                                    );
+                            }
+                            if let Some((member_header, member_payload)) = built {
+                                channel_user_header = member_header;
+                                InputPortMessagePayload::OwnedBytes(member_payload)
+                            } else {
+                                tracing::trace!(
+                                    port = %bound.local_port,
+                                    link = %bound.inbound_link_name,
+                                    "InputMailboxes: the bundle this port reads still lacks a member \
+                                     that declares no default, so it hands its reader nothing yet"
+                                );
+                                continue;
+                            }
                         }
                         Err(refusal) => {
-                            bound.dropped_bag_counter.record_one_dropped_bag();
-                            if let Some(recorded) = recorded {
-                                recorded.is_lost();
-                            }
+                            count_an_arrival_dropped(
+                                &bound.dropped_bag_counter,
+                                recorded.as_deref(),
+                            );
                             tracing::warn!(
                                 port = %bound.local_port,
                                 link = %bound.inbound_link_name,
@@ -247,10 +273,7 @@ impl InputMailboxesInner {
                     if bound.samples_this_link_holds.held_sample_count()
                         > most_samples_the_link_may_hold
                     {
-                        bound.dropped_bag_counter.record_one_dropped_bag();
-                        if let Some(recorded) = recorded {
-                            recorded.is_lost();
-                        }
+                        count_an_arrival_dropped(&bound.dropped_bag_counter, recorded.as_deref());
                         tracing::trace!(
                             port = %bound.local_port,
                             link = %bound.inbound_link_name,
@@ -267,7 +290,10 @@ impl InputMailboxesInner {
                     channel_user_header,
                     &bound.dropped_bag_counter,
                     &bound.inbound_link_name,
-                    recorded,
+                    recorded_of_the_members
+                        .into_iter()
+                        .chain(recorded)
+                        .collect(),
                 );
             }
         }
@@ -344,8 +370,13 @@ impl InputMailboxesInner {
             };
             let lost_since_last_read = match where_the_bag_goes {
                 WhereABagTakenOffTheMailboxGoes::ToTheReader => {
-                    port_config.dropped_bag_counter_of_the_bag_last_handed_to_the_reader =
-                        delivered.dropped_bag_counter.clone();
+                    port_config.bag_last_handed_to_the_reader = delivered
+                        .dropped_bag_counter
+                        .clone()
+                        .map(|dropped_bag_counter| BagLastHandedToTheReader {
+                            dropped_bag_counter,
+                            recorded: delivered.recorded.clone(),
+                        });
                     delivered.dropped_bag_counter.as_ref().map_or(
                         0,
                         InboundLinkDroppedBagCounter::take_lost_messages_the_reader_has_not_been_told_of,
@@ -355,8 +386,8 @@ impl InputMailboxesInner {
             };
             (delivered, lost_since_last_read)
         };
-        if let Some(recorded) = delivered.recorded {
-            recorded.is_read();
+        for recorded in &delivered.recorded {
+            recorded.record_as_read();
         }
         let inbound_link_name = delivered.inbound_link_name;
         let channel_user_header = delivered.channel_user_header;
@@ -575,12 +606,12 @@ impl InputMailboxesInner {
     /// no read yet, that message already counted, a bag no link delivered, or a
     /// window.
     pub fn count_the_message_last_read_as_lost(&self, port: &str) -> Result<()> {
-        let dropped_bag_counter = self
+        let bag_last_handed_to_the_reader = self
             .ports
             .lock()
             .get_mut(port)
             .ok_or_else(|| unknown_input_port(port))?
-            .dropped_bag_counter_of_the_bag_last_handed_to_the_reader
+            .bag_last_handed_to_the_reader
             .take()
             .ok_or_else(|| {
                 Error::Link(format!(
@@ -589,7 +620,12 @@ impl InputMailboxesInner {
                      the message was already counted, no link delivered it, or it was a window"
                 ))
             })?;
-        dropped_bag_counter.record_one_bag_its_reader_counted_lost_after_taking_it();
+        bag_last_handed_to_the_reader
+            .dropped_bag_counter
+            .record_one_bag_its_reader_counted_lost_after_taking_it();
+        for recorded in &bag_last_handed_to_the_reader.recorded {
+            recorded.record_as_lost_after_it_was_taken();
+        }
         Ok(())
     }
 }
