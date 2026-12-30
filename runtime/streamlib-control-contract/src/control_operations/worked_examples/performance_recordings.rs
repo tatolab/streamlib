@@ -125,3 +125,64 @@ pub(in crate::control_operations) const CHANGE_RECORDING_LIMITS: ControlOperatio
         }),
         refusal: None,
     };
+
+const NODE_ID: &str = "9b2f6c1e-4a53-4d0b-8f39-1c7e5a2d6b84";
+
+pub(in crate::control_operations) const LIST_RECORDED_RUNS: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "recording_id": RECORDING, "at_most": 1 }),
+        answer: Some(|| {
+            json!({
+                "runs": [{
+                    "node": "scene_render",
+                    "node_id": NODE_ID,
+                    "tick": 214,
+                    "tick_counts": "beat",
+                    "beat_epoch": 1,
+                    "began_after_ns": 3_566_912_004_u64,
+                    "lasted_ns": 21_480_113,
+                    "thread_processor_time_ns": 2_310_442,
+                }],
+                "more": true,
+            })
+        }),
+        refusal: None,
+    };
+
+pub(in crate::control_operations) const TOTAL_RECORDED_RUNS_BY_NODE: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "recording_id": RECORDING }),
+        answer: Some(|| {
+            json!({
+                "nodes": [{
+                    "node": "scene_render",
+                    "node_id": NODE_ID,
+                    "runs": 301,
+                    "lasted_ns_in_all": 1_204_331_870,
+                    "mean_lasted_ns": 4_001_102,
+                    "longest_lasted_ns": 21_480_113,
+                    "thread_processor_time_ns_in_all": 402_118_365,
+                }],
+                "more": false,
+            })
+        }),
+        refusal: None,
+    };
+
+pub(in crate::control_operations) const QUERY_RECORDING: ControlOperationExample =
+    ControlOperationExample {
+        params: || {
+            json!({
+                "recording_id": RECORDING,
+                "sql": "SELECT name, count(*) AS runs_over_16_ms FROM slice WHERE dur > 16000000 AND track_id IN (SELECT id FROM track WHERE parent_id IS NOT NULL) GROUP BY name",
+            })
+        },
+        answer: Some(|| {
+            json!({
+                "columns": ["name", "runs_over_16_ms"],
+                "rows": [["scene_render", 4]],
+                "more": false,
+            })
+        }),
+        refusal: None,
+    };

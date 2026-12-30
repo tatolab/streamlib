@@ -329,7 +329,10 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
             .record_projects_in_the_state_directory(&projects_directory)
             .expect("the engine records its projects there");
         engine
-            .set_performance_recordings_directory(state_directory.path().join("recordings"))
+            .set_performance_recordings_directory(
+                state_directory.path().join("recordings"),
+                Err("this engine was handed no program".to_owned()),
+            )
             .expect("the engine saves its recordings there");
         Self {
             engine,

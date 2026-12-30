@@ -94,6 +94,23 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
     .await;
     assert_eq!(changed["recording"]["name"], "Before the fix");
     assert_eq!(changed["recording"]["is_kept"], true);
+    for (question, params) in [
+        ("list_recorded_runs", json!({ "recording_id": recording })),
+        (
+            "total_recorded_runs_by_node",
+            json!({ "recording_id": recording }),
+        ),
+        (
+            "query_recording",
+            json!({ "recording_id": recording, "sql": "SELECT 1" }),
+        ),
+    ] {
+        let answer = served.control_call(question, params).await.to_string();
+        assert!(
+            answer.contains("this engine was handed no program"),
+            "{question}: {answer}"
+        );
+    }
     let copy = project.path().join("copy.pftrace");
     let exported = call(
         "export_recording",

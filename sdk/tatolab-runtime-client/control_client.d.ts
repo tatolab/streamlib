@@ -76,6 +76,18 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   delete_recording(params: ControlOperations["delete_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["delete_recording"]["result"]>;
   /**
+   * List the runs of a recording, the longest first, or those of one tick in order.
+   */
+  list_recorded_runs(params: ControlOperations["list_recorded_runs"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_recorded_runs"]["result"]>;
+  /**
+   * Total each node's runs in a recording, the node that ran longest in all first.
+   */
+  total_recorded_runs_by_node(params: ControlOperations["total_recorded_runs_by_node"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_runs_by_node"]["result"]>;
+  /**
+   * Answer an SQL query that only reads over a recording.
+   */
+  query_recording(params: ControlOperations["query_recording"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["query_recording"]["result"]>;
+  /**
    * Change what every recording is held to.
    */
   change_recording_limits(params?: ControlOperations["change_recording_limits"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["change_recording_limits"]["result"]>;

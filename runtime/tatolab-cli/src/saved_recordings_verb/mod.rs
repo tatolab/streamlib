@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! `tatolab recordings`: the performance recordings the machine's runtime saved, listed, and one
-//! of them renamed, kept, exported or deleted.
+//! of them renamed, kept, exported, deleted, or asked what is in it.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -13,8 +13,10 @@ use jiff::tz::TimeZone;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
-    ExportRecordingToolResult, ListRecordingsToolResult, RecordingLimits, SavedRecordingOnTheWire,
+    CellOfARecordingQuery, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
+    DeleteRecordingToolResult, ExportRecordingToolResult, ListRecordedRunsToolResult,
+    ListRecordingsToolResult, MOST_ROWS_A_RECORDING_ANSWERS, QueryRecordingToolResult,
+    RecordingLimits, SavedRecordingOnTheWire, TotalRecordedRunsByNodeToolResult,
     WhyARecordingEndedOnTheWire,
 };
 
@@ -28,6 +30,9 @@ const BYTES_PER_GIGABYTE: f64 = 1e9;
 
 /// The runtime answers an export once the whole copy is on its disk.
 const LONGEST_EXPORT: Duration = Duration::from_secs(600);
+
+/// The runtime kills a question of a recording before this.
+const LONGEST_QUESTION: Duration = Duration::from_secs(90);
 
 /// What `tatolab recordings` does but list them.
 #[derive(Subcommand)]
@@ -61,6 +66,38 @@ pub(crate) enum SavedRecordingsSubcommand {
         /// The recording's id, as `tatolab recordings` lists it.
         recording: String,
     },
+    /// Print the longest runs in a recording, or every node's in one tick.
+    Slowest {
+        /// The recording's id, as `tatolab recordings` lists it.
+        recording: String,
+        /// Only the runs of this node, by its path of names or its id.
+        #[arg(long)]
+        node: Option<String>,
+        /// Only the runs of this tick, in the order they began.
+        #[arg(long)]
+        tick: Option<i64>,
+        /// The most to print.
+        #[arg(long, value_name = "ROWS", default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=i64::from(MOST_ROWS_A_RECORDING_ANSWERS)))]
+        at_most: u32,
+    },
+    /// Print how long each node ran in a recording in all, on average and at the longest.
+    Totals {
+        /// The recording's id, as `tatolab recordings` lists it.
+        recording: String,
+        /// The most nodes to print.
+        #[arg(long, value_name = "ROWS", default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..=i64::from(MOST_ROWS_A_RECORDING_ANSWERS)))]
+        at_most: u32,
+    },
+    /// Print what an SQL query answers over a recording, which it only reads.
+    Query {
+        /// The recording's id, as `tatolab recordings` lists it.
+        recording: String,
+        /// The query, in the SQL of Perfetto's trace processor.
+        sql: String,
+        /// The most rows to print.
+        #[arg(long, value_name = "ROWS", default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..=i64::from(MOST_ROWS_A_RECORDING_ANSWERS)))]
+        at_most: u32,
+    },
     /// Print what every recording is held to, once changed to the limits given.
     Limits {
         /// The most gigabytes all of them take: past it, a new one deletes the oldest not kept.
@@ -79,8 +116,9 @@ fn bytes_of_a_gigabytes_argument(gigabytes: &str) -> Result<u64, String> {
     gigabytes
         .parse()
         .ok()
-        .filter(|gigabytes: &f64| gigabytes.is_finite() && *gigabytes >= 0.0)
-        .map(|gigabytes| (gigabytes * BYTES_PER_GIGABYTE) as u64)
+        .map(|gigabytes: f64| gigabytes * BYTES_PER_GIGABYTE)
+        .filter(|bytes| (0.0..u64::MAX as f64).contains(bytes))
+        .map(|bytes| bytes as u64)
         .ok_or_else(|| format!("`{gigabytes}` is not a number of gigabytes"))
 }
 
@@ -134,6 +172,44 @@ pub(crate) fn list_or_change_the_saved_recordings(
                 call("delete_recording", [("recording_id", recording.into())])?;
             format!("Deleted {}\n", deleted.recording_id)
         }
+        Some(SavedRecordingsSubcommand::Slowest {
+            recording,
+            node,
+            tick,
+            at_most,
+        }) => rendered_runs(&call_answered_within(
+            LONGEST_QUESTION,
+            "list_recorded_runs",
+            [
+                ("recording_id", recording.into()),
+                ("node", node.into()),
+                ("tick", tick.into()),
+                ("at_most", at_most.into()),
+            ],
+        )?),
+        Some(SavedRecordingsSubcommand::Totals { recording, at_most }) => {
+            rendered_totals(&call_answered_within(
+                LONGEST_QUESTION,
+                "total_recorded_runs_by_node",
+                [
+                    ("recording_id", recording.into()),
+                    ("at_most", at_most.into()),
+                ],
+            )?)
+        }
+        Some(SavedRecordingsSubcommand::Query {
+            recording,
+            sql,
+            at_most,
+        }) => rendered_answer(call_answered_within(
+            LONGEST_QUESTION,
+            "query_recording",
+            [
+                ("recording_id", recording.into()),
+                ("sql", sql.into()),
+                ("at_most", at_most.into()),
+            ],
+        )?),
         Some(SavedRecordingsSubcommand::Limits {
             most_bytes_in_all: None,
             longest_seconds: None,
@@ -158,7 +234,7 @@ pub(crate) fn list_or_change_the_saved_recordings(
     write_verb_standard_output(&printed)
 }
 
-fn every_recording() -> Result<ListRecordingsToolResult, TatolabCommandFailure> {
+pub(crate) fn every_recording() -> Result<ListRecordingsToolResult, TatolabCommandFailure> {
     call("list_recordings", [])
 }
 
@@ -275,6 +351,94 @@ fn row_of_a_recording(recording: &SavedRecordingOnTheWire, time_zone: &TimeZone)
         state,
         recording.recording_id.clone(),
     ]
+}
+
+fn rendered_runs(listed: &ListRecordedRunsToolResult) -> String {
+    let header = [
+        "NODE",
+        "TICK",
+        "BEGAN AFTER",
+        "LASTED",
+        "PROCESSOR TIME",
+        "NODE ID",
+    ]
+    .map(str::to_owned);
+    let rows = listed.runs.iter().map(|run| {
+        [
+            printable(&run.node),
+            match (run.tick, run.tick_counts) {
+                (Some(tick), Some(counts)) => format!("{} {tick}", counts.as_str()),
+                _ => String::new(),
+            },
+            rendered_milliseconds(run.began_after_ns),
+            rendered_milliseconds(run.lasted_ns),
+            run.thread_processor_time_ns
+                .map_or_else(String::new, rendered_milliseconds),
+            run.node_id.clone().unwrap_or_default(),
+        ]
+    });
+    rendered_rows_answered(header, rows, listed.more)
+}
+
+fn rendered_totals(listed: &TotalRecordedRunsByNodeToolResult) -> String {
+    let header = [
+        "NODE",
+        "RUNS",
+        "IN ALL",
+        "ON AVERAGE",
+        "LONGEST",
+        "PROCESSOR TIME",
+        "NODE ID",
+    ]
+    .map(str::to_owned);
+    let rows = listed.nodes.iter().map(|node| {
+        [
+            printable(&node.node),
+            node.runs.to_string(),
+            rendered_milliseconds(node.lasted_ns_in_all),
+            rendered_milliseconds(node.mean_lasted_ns),
+            rendered_milliseconds(node.longest_lasted_ns),
+            node.thread_processor_time_ns_in_all
+                .map_or_else(String::new, rendered_milliseconds),
+            node.node_id.clone().unwrap_or_default(),
+        ]
+    });
+    rendered_rows_answered(header, rows, listed.more)
+}
+
+fn rendered_answer(answered: QueryRecordingToolResult) -> String {
+    let header = answered.columns.iter().map(|column| printable(column));
+    let rows = answered.rows.iter().map(|row| {
+        row.iter()
+            .map(|cell| match cell {
+                None => "null".to_owned(),
+                Some(CellOfARecordingQuery::Integer(integer)) => integer.to_string(),
+                Some(CellOfARecordingQuery::Number(number)) => number.to_string(),
+                Some(CellOfARecordingQuery::Text(text)) => printable(text),
+            })
+            .collect::<Vec<_>>()
+    });
+    rendered_rows_answered(header.collect(), rows, answered.more)
+}
+
+/// The table of `rows` under `header`, and a line when there are more.
+fn rendered_rows_answered<Row: AsRef<[String]>>(
+    header: Row,
+    rows: impl Iterator<Item = Row>,
+    more: bool,
+) -> String {
+    let rows: Vec<_> = std::iter::once(header).chain(rows).collect();
+    let mut rendered = rendered_padded_table(&rows);
+    if more {
+        rendered.push_str(&format!(
+            "There are more. `--at-most` prints up to {MOST_ROWS_A_RECORDING_ANSWERS}.\n"
+        ));
+    }
+    rendered
+}
+
+fn rendered_milliseconds(nanoseconds: u64) -> String {
+    format!("{:.3} ms", nanoseconds as f64 / 1e6)
 }
 
 fn rendered_limits(limits: &RecordingLimits) -> String {

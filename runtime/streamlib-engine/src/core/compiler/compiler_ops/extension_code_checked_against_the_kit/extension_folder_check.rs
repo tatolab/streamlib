@@ -6,7 +6,6 @@
 //! the linter, each within its bound.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -25,12 +24,9 @@ use super::{
     ExtensionCodeCheckKind, ExtensionCodeFinding, ExtensionCodeFindingSeverity,
     ExtensionCodeNotChecked, ExtensionCodeNotCheckedCode, ExtensionFileChecked,
 };
-use crate::core::child_process_lifetime::{
-    detach_child_from_the_terminal_and_bind_its_lifetime_to_ours,
-    give_the_child_no_descriptor_beyond_stdio,
-};
 use crate::core::compiler::compiler_ops::entry_run_in_the_projects_interpreter::{
-    EntryRunBounds, EntryRunInTheProjectsInterpreter, run_an_entry_in_the_projects_interpreter,
+    EntryRunBounds, EntryRunInTheProjectsInterpreter,
+    command_of_a_program_the_runtime_unit_carries, run_an_entry_in_the_projects_interpreter,
 };
 
 /// How long the compiler or the linter may run over one folder before it is killed.
@@ -574,26 +570,6 @@ fn link_the_kit(kit_directory: &Path, link: &Path) -> Result<(), String> {
     })
 }
 
-/// The command that runs `program` with `arguments` in `check_folder`, with none of our
-/// variables, every standard stream piped and its lifetime bound to ours.
-fn checker_command(
-    program: &Path,
-    check_folder: &Path,
-    arguments: &[impl AsRef<std::ffi::OsStr>],
-) -> Command {
-    let mut command = Command::new(program);
-    command
-        .current_dir(check_folder)
-        .env_clear()
-        .args(arguments)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    detach_child_from_the_terminal_and_bind_its_lifetime_to_ours(&mut command);
-    give_the_child_no_descriptor_beyond_stdio(&mut command);
-    command
-}
-
 /// `program` run over `check_folder` within its bound, or why it could not be started.
 fn run_a_checker(
     program: &Path,
@@ -602,7 +578,7 @@ fn run_a_checker(
     what_runs: &'static str,
 ) -> Result<EntryRunInTheProjectsInterpreter, String> {
     run_an_entry_in_the_projects_interpreter(
-        &mut checker_command(program, check_folder, arguments),
+        &mut command_of_a_program_the_runtime_unit_carries(program, check_folder, arguments),
         Vec::new(),
         &EntryRunBounds {
             bound: CHECKER_RUN_BOUND,
@@ -621,7 +597,11 @@ pub(super) fn the_version_a_program_reports(program: &Path) -> Result<String, St
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| program.display().to_string());
     let run = run_an_entry_in_the_projects_interpreter(
-        &mut checker_command(program, &std::env::temp_dir(), &["--version"]),
+        &mut command_of_a_program_the_runtime_unit_carries(
+            program,
+            &std::env::temp_dir(),
+            &["--version"],
+        ),
         Vec::new(),
         &EntryRunBounds {
             bound: VERSION_RUN_BOUND,

@@ -355,6 +355,18 @@ impl ControlOperationDispatcher {
                 .delete_recording(request)
                 .await
                 .map(ControlOperationAnswer::DeleteRecording),
+            ControlOperationCall::ListRecordedRuns(request) => self
+                .list_recorded_runs(request)
+                .await
+                .map(ControlOperationAnswer::ListRecordedRuns),
+            ControlOperationCall::TotalRecordedRunsByNode(request) => self
+                .total_recorded_runs_by_node(request)
+                .await
+                .map(ControlOperationAnswer::TotalRecordedRunsByNode),
+            ControlOperationCall::QueryRecording(request) => self
+                .query_recording(request)
+                .await
+                .map(ControlOperationAnswer::QueryRecording),
             ControlOperationCall::ChangeRecordingLimits(request) => self
                 .change_recording_limits(request)
                 .await

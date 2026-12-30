@@ -298,7 +298,8 @@ enum TatolabVerb {
         )]
         seconds: u32,
     },
-    /// List the performance recordings the runtime saved, or rename, keep, export or delete one.
+    /// List the performance recordings the runtime saved, or rename, keep, export,
+    /// delete or question one.
     #[command(
         long_about = "Without a subcommand, lists every recording `tatolab record`, Studio or an \
                       agent made, the latest first: its name, project, when it began, how long it \

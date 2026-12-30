@@ -140,15 +140,17 @@ impl Runner {
     }
 
     /// Hand this runtime the directory it saves each performance recording in, made as the first
-    /// one starts. The host calls it once; a second call is refused. A runtime never handed one
-    /// refuses to record.
+    /// one starts, and Perfetto's `trace_processor_shell`, which answers questions of a saved one,
+    /// or why there is none. The host calls it once; a second call is refused. A runtime never
+    /// handed one refuses to record.
     pub fn set_performance_recordings_directory(
         &self,
         performance_recordings_directory: PathBuf,
+        trace_processor: std::result::Result<PathBuf, String>,
     ) -> Result<()> {
         self.engine_resources_shared_by_every_project
             .performance_recordings
-            .save_each_in(performance_recordings_directory)
+            .save_each_in(performance_recordings_directory, trace_processor)
     }
 
     /// Hand this runtime the programs and the kit it checks a project's views and controls

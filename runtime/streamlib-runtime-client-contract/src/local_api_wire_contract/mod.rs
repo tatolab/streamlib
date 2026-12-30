@@ -109,10 +109,13 @@ pub use pending_change_wire_types::{
     PendingChangeOnTheWire, PendingChangeValueOnTheWire,
 };
 pub use performance_recording_wire_types::{
-    ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
-    EndOfASavedRecording, EventsOfASavedRecording, ExportRecordingToolResult,
-    GraphicsDeviceOfARecording, ListRecordingsToolResult, RecordingLimits, SavedRecordingOnTheWire,
-    StartRecordingToolResult, StopRecordingToolResult, WhyARecordingEndedOnTheWire,
+    CellOfARecordingQuery, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
+    DeleteRecordingToolResult, EndOfASavedRecording, EventsOfASavedRecording,
+    ExportRecordingToolResult, GraphicsDeviceOfARecording, ListRecordedRunsToolResult,
+    ListRecordingsToolResult, MOST_ROWS_A_RECORDING_ANSWERS, QueryRecordingToolResult, RecordedRun,
+    RecordedRunsOfANode, RecordingLimits, SavedRecordingOnTheWire, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedRunsByNodeToolResult, WhatARecordedTickCountsOnTheWire,
+    WhyARecordingEndedOnTheWire,
 };
 pub use project_beat::{
     AnchoredProjectBeat, ProjectBeat, ProjectBeatAnchor, ProjectBeatTick, ticks_passed_over_between,

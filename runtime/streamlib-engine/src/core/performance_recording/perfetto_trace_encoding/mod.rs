@@ -6,17 +6,18 @@
 //! Each packet stands alone in the file, so a file cut short still opens with every packet before the cut.
 
 mod perfetto_field_numbers;
-mod protobuf_message;
 
 use std::collections::HashMap;
 
+use super::protobuf_message::ProtobufMessage;
 use perfetto_field_numbers::{
     clock_field, clock_snapshot_field, debug_annotation_field, interned_data_field,
     interned_name_field, trace_field, trace_packet_defaults_field, trace_packet_field,
     track_descriptor_field, track_event_field,
 };
-use protobuf_message::ProtobufMessage;
-use streamlib_runtime_client_contract::local_api_wire_contract::WhyARecordingEndedOnTheWire;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    WhatARecordedTickCountsOnTheWire, WhyARecordingEndedOnTheWire,
+};
 
 use super::finished_node_run::{FinishedNodeRun, MeasuredNodeRun, WhatARecordedTickCounts};
 use super::performance_recorder_of_one_project::{NodeOfARow, RowOfANodeInRecordings};
@@ -207,10 +208,13 @@ impl PerfettoTraceEncoder {
         let mut facts = Vec::with_capacity(5);
         if let Some(tick) = tick {
             let tick_counts = match tick.counts {
-                WhatARecordedTickCounts::AnIntervalOfItsOwn => "interval",
-                WhatARecordedTickCounts::TheProjectsBeat => "beat",
-                WhatARecordedTickCounts::TheProjectsSteps => "step",
-            };
+                WhatARecordedTickCounts::AnIntervalOfItsOwn => {
+                    WhatARecordedTickCountsOnTheWire::Interval
+                }
+                WhatARecordedTickCounts::TheProjectsBeat => WhatARecordedTickCountsOnTheWire::Beat,
+                WhatARecordedTickCounts::TheProjectsSteps => WhatARecordedTickCountsOnTheWire::Step,
+            }
+            .as_str();
             facts.extend([
                 (FactName::Tick, FactValue::Signed(tick.index)),
                 (FactName::TickCounts, FactValue::Text(tick_counts)),

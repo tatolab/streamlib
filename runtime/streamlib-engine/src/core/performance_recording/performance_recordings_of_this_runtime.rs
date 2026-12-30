@@ -14,6 +14,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 
 use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
 use super::performance_recording_written_to_its_file::PerformanceRecordingWrittenToItsFile;
+use super::questions_of_a_saved_recording::TraceProcessorFound;
 use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
 use crate::core::graph::NodeRunId;
 use crate::core::{Error, Result};
@@ -35,11 +36,17 @@ struct RecordingsMadeByThisRuntime {
 }
 
 impl PerformanceRecordingsOfThisRuntime {
-    /// Save each recording in `directory`; a second call is refused.
-    pub(crate) fn save_each_in(&self, directory: PathBuf) -> Result<()> {
+    /// Save each recording in `directory`, and have `trace_processor` answer questions of it; a
+    /// second call is refused.
+    pub(crate) fn save_each_in(
+        &self,
+        directory: PathBuf,
+        trace_processor: TraceProcessorFound,
+    ) -> Result<()> {
         self.saved
             .set(Arc::new(SavedPerformanceRecordings::in_the_directory(
                 directory,
+                trace_processor,
             )))
             .map_err(|_| {
                 Error::Configuration(

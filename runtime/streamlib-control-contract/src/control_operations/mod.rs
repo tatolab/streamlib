@@ -22,20 +22,21 @@ use crate::control_operation_requests::{
     ImportProjectRequest, ListAssetsRequest, ListAudioCaptureDevicesRequest, ListCompsRequest,
     ListDependenciesRequest, ListNodeTypesRequest, ListOpenProjectsRequest, ListPinTypesRequest,
     ListProjectFilesRequest, ListProjectNodeUiElementsRequest, ListProjectViewsRequest,
-    ListRecordingsRequest, ListSamplesRequest, ListVideoCaptureDevicesRequest, LogsRequest,
-    OneLinkGraphEditRequest, OneNodeGraphEditRequest, OneProjectActionRequest,
-    OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest, OpenViewerRequest,
-    PutBackChangeValuesRequest, ReadAssetPreviewRequest, ReadProjectFileRequest,
-    RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest,
-    RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest,
-    ReportPresentationRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
-    SetGroupFieldsRequest, SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
-    SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
-    SetProjectOcioRequest, SetProjectTimeHeldRequest, SetStudioFieldsRequest,
-    StartRecordingRequest, StopRecordingRequest, SubscribeGraphChangesRequest,
-    SubscribeInputValueChangesRequest, SubscribeProjectActionChangesRequest,
-    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
-    SubscribeRecordingChangesRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
+    ListRecordedRunsRequest, ListRecordingsRequest, ListSamplesRequest,
+    ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest, OneNodeGraphEditRequest,
+    OneProjectActionRequest, OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest,
+    OpenViewerRequest, PutBackChangeValuesRequest, QueryRecordingRequest, ReadAssetPreviewRequest,
+    ReadProjectFileRequest, RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest,
+    RemoveGroupRequest, RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest,
+    ReplaceAssetRequest, ReportPresentationRequest, SetAssetSettingsRequest,
+    SetCompDisplayNameRequest, SetGroupFieldsRequest, SetNodeInputValueRequest,
+    SetNodeTypeGroupRequest, SetNoteFieldsRequest, SetProjectClockScaleRequest,
+    SetProjectCoverRequest, SetProjectDescriptionRequest, SetProjectOcioRequest,
+    SetProjectTimeHeldRequest, SetStudioFieldsRequest, StartRecordingRequest, StopRecordingRequest,
+    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
+    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest, SubscribeRecordingChangesRequest,
+    TotalRecordedRunsByNodeRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
     UpdateDependencyRequest, UseDependencyCompRequest, WriteProjectFileRequest,
 };
 
@@ -76,8 +77,9 @@ pub use pending_changes::{
     AcceptChange, DuplicateProjectBeforeChange, ListPendingChanges, PutBackChangeValues, UndoChange,
 };
 pub use performance_recordings::{
-    ChangeRecording, ChangeRecordingLimits, DeleteRecording, ExportRecording, ListRecordings,
-    StartRecording, StopRecording, SubscribeRecordingChanges,
+    ChangeRecording, ChangeRecordingLimits, DeleteRecording, ExportRecording, ListRecordedRuns,
+    ListRecordings, QueryRecording, StartRecording, StopRecording, SubscribeRecordingChanges,
+    TotalRecordedRunsByNode,
 };
 pub use project_actions::{
     CancelProjectAction, DescribeProjectAction, ReportPresentation, SetProjectClockScale,
@@ -98,7 +100,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 17;
+pub const CONTROL_CONTRACT_REVISION: u32 = 18;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -128,6 +130,9 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<ChangeRecording>(),
     ControlOperationDeclaration::of::<ExportRecording>(),
     ControlOperationDeclaration::of::<DeleteRecording>(),
+    ControlOperationDeclaration::of::<ListRecordedRuns>(),
+    ControlOperationDeclaration::of::<TotalRecordedRunsByNode>(),
+    ControlOperationDeclaration::of::<QueryRecording>(),
     ControlOperationDeclaration::of::<ChangeRecordingLimits>(),
     ControlOperationDeclaration::of::<SubscribeRecordingChanges>(),
     ControlOperationDeclaration::of::<ListOpenProjects>(),
@@ -247,6 +252,12 @@ pub enum ControlOperationCall {
     ExportRecording(ExportRecordingRequest),
     /// A `delete_recording` call.
     DeleteRecording(DeleteRecordingRequest),
+    /// A `list_recorded_runs` call.
+    ListRecordedRuns(ListRecordedRunsRequest),
+    /// A `total_recorded_runs_by_node` call.
+    TotalRecordedRunsByNode(TotalRecordedRunsByNodeRequest),
+    /// A `query_recording` call.
+    QueryRecording(QueryRecordingRequest),
     /// A `change_recording_limits` call.
     ChangeRecordingLimits(ChangeRecordingLimitsRequest),
     /// A `subscribe_recording_changes` call.
@@ -509,6 +520,15 @@ impl ControlOperationCall {
             DeleteRecording::METHOD_NAME => {
                 the_request_of::<DeleteRecording>(params).map(Self::DeleteRecording)
             }
+            ListRecordedRuns::METHOD_NAME => {
+                the_request_of::<ListRecordedRuns>(params).map(Self::ListRecordedRuns)
+            }
+            TotalRecordedRunsByNode::METHOD_NAME => {
+                the_request_of::<TotalRecordedRunsByNode>(params).map(Self::TotalRecordedRunsByNode)
+            }
+            QueryRecording::METHOD_NAME => {
+                the_request_of::<QueryRecording>(params).map(Self::QueryRecording)
+            }
             ChangeRecordingLimits::METHOD_NAME => {
                 the_request_of::<ChangeRecordingLimits>(params).map(Self::ChangeRecordingLimits)
             }
@@ -746,6 +766,9 @@ impl ControlOperationCall {
             Self::ChangeRecording(_) => ChangeRecording::METHOD_NAME,
             Self::ExportRecording(_) => ExportRecording::METHOD_NAME,
             Self::DeleteRecording(_) => DeleteRecording::METHOD_NAME,
+            Self::ListRecordedRuns(_) => ListRecordedRuns::METHOD_NAME,
+            Self::TotalRecordedRunsByNode(_) => TotalRecordedRunsByNode::METHOD_NAME,
+            Self::QueryRecording(_) => QueryRecording::METHOD_NAME,
             Self::ChangeRecordingLimits(_) => ChangeRecordingLimits::METHOD_NAME,
             Self::SubscribeRecordingChanges(_) => SubscribeRecordingChanges::METHOD_NAME,
             Self::ListOpenProjects(_) => ListOpenProjects::METHOD_NAME,

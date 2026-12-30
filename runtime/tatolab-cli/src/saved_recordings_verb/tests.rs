@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    EndOfASavedRecording, EventsOfASavedRecording,
+    EndOfASavedRecording, EventsOfASavedRecording, RecordedRun, RecordedRunsOfANode,
+    WhatARecordedTickCountsOnTheWire,
 };
 
 use super::*;
@@ -71,7 +72,84 @@ Before the fix  Tour[2J  2026-12-30 03:06:40  0.2 s   48.2 kB  kept, interrupted
 fn gigabytes_are_read_as_bytes_and_anything_else_is_refused() {
     assert_eq!(bytes_of_a_gigabytes_argument("2.5"), Ok(2_500_000_000));
     assert_eq!(bytes_of_a_gigabytes_argument("0"), Ok(0));
-    for refused in ["-1", "inf", "NaN", "ten"] {
+    for refused in ["-1", "inf", "NaN", "ten", "18446744074", "1e300"] {
         assert!(bytes_of_a_gigabytes_argument(refused).is_err(), "{refused}");
     }
+}
+
+#[test]
+fn each_run_and_total_is_a_row_and_a_line_says_when_there_are_more() {
+    let runs = ListRecordedRunsToolResult {
+        runs: vec![
+            RecordedRun {
+                node: "blur\u{1b}[2J".to_owned(),
+                node_id: Some("id-1".to_owned()),
+                tick: Some(7),
+                tick_counts: Some(WhatARecordedTickCountsOnTheWire::Beat),
+                beat_epoch: Some(1),
+                began_after_ns: 2_000_000,
+                lasted_ns: 1_234_567,
+                thread_processor_time_ns: Some(1_000),
+            },
+            RecordedRun {
+                node: "log".to_owned(),
+                node_id: None,
+                tick: None,
+                tick_counts: None,
+                beat_epoch: None,
+                began_after_ns: 0,
+                lasted_ns: 10,
+                thread_processor_time_ns: None,
+            },
+        ],
+        more: true,
+    };
+    assert_eq!(
+        rendered_runs(&runs),
+        "\
+NODE     TICK    BEGAN AFTER  LASTED    PROCESSOR TIME  NODE ID
+blur[2J  beat 7  2.000 ms     1.235 ms  0.001 ms        id-1
+log              0.000 ms     0.000 ms
+There are more. `--at-most` prints up to 1000.
+"
+    );
+    let totals = TotalRecordedRunsByNodeToolResult {
+        nodes: vec![RecordedRunsOfANode {
+            node: "blur".to_owned(),
+            node_id: Some("id-1".to_owned()),
+            runs: 2,
+            lasted_ns_in_all: 3_000_000,
+            mean_lasted_ns: 1_500_000,
+            longest_lasted_ns: 2_000_000,
+            thread_processor_time_ns_in_all: None,
+        }],
+        more: false,
+    };
+    assert_eq!(
+        rendered_totals(&totals),
+        "\
+NODE  RUNS  IN ALL    ON AVERAGE  LONGEST   PROCESSOR TIME  NODE ID
+blur  2     3.000 ms  1.500 ms    2.000 ms                  id-1
+"
+    );
+}
+
+#[test]
+fn a_querys_answer_is_a_table_of_its_columns() {
+    let answered = QueryRecordingToolResult {
+        columns: vec!["name".to_owned(), "runs".to_owned(), "share".to_owned()],
+        rows: vec![
+            vec![
+                Some(CellOfARecordingQuery::Text("blur".to_owned())),
+                Some(CellOfARecordingQuery::Integer(3)),
+                Some(CellOfARecordingQuery::Number(0.5)),
+            ],
+            vec![None, Some(CellOfARecordingQuery::Integer(1)), None],
+        ],
+        more: false,
+    };
+    assert_eq!(
+        rendered_answer(answered),
+        "name  runs  share\nblur  3     0.5\nnull  1     null\n"
+    );
 }

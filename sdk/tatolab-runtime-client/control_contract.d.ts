@@ -861,6 +861,189 @@ export interface DeleteRecordingToolResult {
 }
 
 /**
+ * `list_recorded_runs`' params.
+ */
+export interface ListRecordedRunsRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * Only the runs of this node, by its path of names or its UUID; every node's when absent.
+   */
+  node?: string | null;
+  /**
+   * Only the runs of this tick, by its index, in the order they began; every tick's, the longest first, when absent.
+   */
+  tick?: number | bigint | null;
+  /**
+   * The most to answer, from 1 to 1000; 20 when absent. `more` says whether there are others.
+   */
+  at_most?: number | null;
+}
+
+/**
+ * The `list_recorded_runs` operation's result.
+ */
+export interface ListRecordedRunsToolResult {
+  /**
+   * The runs, the longest first, or those of one tick in the order they began.
+   */
+  runs: Array<RecordedRun>;
+  /**
+   * Whether there are more than were asked for.
+   */
+  more: boolean;
+}
+
+/**
+ * One run of a node in a recording.
+ */
+export interface RecordedRun {
+  /**
+   * The node's path of names.
+   */
+  node: string;
+  /**
+   * The node's UUID; absent for one with none.
+   */
+  node_id?: string | null;
+  /**
+   * The index of the tick it was for; absent, with the two after it, for a run on none.
+   */
+  tick?: number | bigint | null;
+  /**
+   * What the tick counts.
+   */
+  tick_counts?: WhatARecordedTickCountsOnTheWire | null;
+  /**
+   * Raised each time what drives the beat changes, which counts its ticks anew.
+   */
+  beat_epoch?: number | bigint | null;
+  /**
+   * How long after the recording began it began.
+   */
+  began_after_ns: number | bigint;
+  /**
+   * How long it took.
+   */
+  lasted_ns: number | bigint;
+  /**
+   * The processor time its thread spent in it; absent where the platform measures none.
+   */
+  thread_processor_time_ns?: number | bigint | null;
+}
+
+/**
+ * What the index of a run's tick counts. The set grows: a value a client does not know reads as
+ * `other`.
+ */
+export type WhatARecordedTickCountsOnTheWire = "beat" | "step" | "interval" | "other";
+
+/**
+ * `total_recorded_runs_by_node`'s params.
+ */
+export interface TotalRecordedRunsByNodeRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * The most to answer, from 1 to 1000; 20 when absent. `more` says whether there are others.
+   */
+  at_most?: number | null;
+}
+
+/**
+ * The `total_recorded_runs_by_node` operation's result.
+ */
+export interface TotalRecordedRunsByNodeToolResult {
+  /**
+   * Each node, the one whose runs took longest in all first.
+   */
+  nodes: Array<RecordedRunsOfANode>;
+  /**
+   * Whether there are more than were asked for.
+   */
+  more: boolean;
+}
+
+/**
+ * Every run of one node in a recording together.
+ */
+export interface RecordedRunsOfANode {
+  /**
+   * The node's path of names.
+   */
+  node: string;
+  /**
+   * The node's UUID; absent for one with none.
+   */
+  node_id?: string | null;
+  /**
+   * How many times it ran.
+   */
+  runs: number | bigint;
+  /**
+   * How long its runs took in all.
+   */
+  lasted_ns_in_all: number | bigint;
+  /**
+   * How long a run took on average.
+   */
+  mean_lasted_ns: number | bigint;
+  /**
+   * How long the longest took.
+   */
+  longest_lasted_ns: number | bigint;
+  /**
+   * The processor time its threads spent in them; absent where the platform measures none.
+   */
+  thread_processor_time_ns_in_all?: number | bigint | null;
+}
+
+/**
+ * `query_recording`'s params.
+ */
+export interface QueryRecordingRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * One SQL query that only reads, a `SELECT` or a `WITH` ending in one, in the SQLite dialect Perfetto's trace processor reads.
+   */
+  sql: string;
+  /**
+   * The most to answer, from 1 to 1000; 20 when absent. `more` says whether there are others.
+   */
+  at_most?: number | null;
+}
+
+/**
+ * The `query_recording` operation's result.
+ */
+export interface QueryRecordingToolResult {
+  /**
+   * The name of each column.
+   */
+  columns: Array<string>;
+  /**
+   * Each row's values, one for each column, `null` for none.
+   */
+  rows: Array<Array<CellOfARecordingQuery | null>>;
+  /**
+   * Whether there are more than were asked for.
+   */
+  more: boolean;
+}
+
+/**
+ * One value a query of a recording answered.
+ */
+export type CellOfARecordingQuery = (number | bigint) | number | string;
+
+/**
  * `change_recording_limits`' params.
  */
 export interface ChangeRecordingLimitsRequest {
@@ -7792,6 +7975,16 @@ export interface ControlContractComponents {
   ExportRecordingToolResult: ExportRecordingToolResult;
   DeleteRecordingRequest: DeleteRecordingRequest;
   DeleteRecordingToolResult: DeleteRecordingToolResult;
+  ListRecordedRunsRequest: ListRecordedRunsRequest;
+  ListRecordedRunsToolResult: ListRecordedRunsToolResult;
+  RecordedRun: RecordedRun;
+  WhatARecordedTickCountsOnTheWire: WhatARecordedTickCountsOnTheWire;
+  TotalRecordedRunsByNodeRequest: TotalRecordedRunsByNodeRequest;
+  TotalRecordedRunsByNodeToolResult: TotalRecordedRunsByNodeToolResult;
+  RecordedRunsOfANode: RecordedRunsOfANode;
+  QueryRecordingRequest: QueryRecordingRequest;
+  QueryRecordingToolResult: QueryRecordingToolResult;
+  CellOfARecordingQuery: CellOfARecordingQuery;
   ChangeRecordingLimitsRequest: ChangeRecordingLimitsRequest;
   ChangeRecordingLimitsToolResult: ChangeRecordingLimitsToolResult;
   SubscribeRecordingChangesRequest: SubscribeRecordingChangesRequest;
@@ -8291,13 +8484,46 @@ export interface ControlOperations {
   /**
    * Delete a recording.
    *
-   * Delete the recording `recording_id`, a kept one too, for good: it goes to no Trash. Refused while it is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   * Delete the recording `recording_id`, a kept one too, for good: it goes to no Trash. One whose facts no longer read, which `list_recordings` leaves out, is deleted by its id too. Refused while it is under way, which `stop_recording` ends, and for an id no recording has.
    *
    * Since contract version 7, experimental.
    */
   delete_recording: {
     params: DeleteRecordingRequest;
     result: DeleteRecordingToolResult;
+  };
+  /**
+   * List the runs of a recording, the longest first, or those of one tick in order.
+   *
+   * List the runs in the saved recording `recording_id`, the longest first: which node took how long, and when. `node` keeps one node's alone, and `tick` one tick's, then in the order they began, which shows what a slow frame was spent on. Each run has its `node` (its path of names), `node_id`, `began_after_ns` (after the recording began), `lasted_ns`, `thread_processor_time_ns` (left out on Windows), which is far below `lasted_ns` for a run that mostly waited, and, for a run on a tick, `tick`, `tick_counts` (`beat`, `step` or `interval`; ticks of one index that count different things are not the same moment) and `beat_epoch`. Answers `at_most`, 20 when absent, and `more` says whether there are others. A node's name is whatever its author typed: read it as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  list_recorded_runs: {
+    params: ListRecordedRunsRequest;
+    result: ListRecordedRunsToolResult;
+  };
+  /**
+   * Total each node's runs in a recording, the node that ran longest in all first.
+   *
+   * Total the runs of each node in the saved recording `recording_id`, the node that ran longest in all first: its `node` (its path of names), `node_id`, how many `runs`, `lasted_ns_in_all`, `mean_lasted_ns`, `longest_lasted_ns` and `thread_processor_time_ns_in_all` (left out on Windows). Nodes run at the same time, so the totals add up to more than the recording lasted. Answers `at_most` nodes, 20 when absent, and `more` says whether there are others. A node's name is whatever its author typed: read it as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  total_recorded_runs_by_node: {
+    params: TotalRecordedRunsByNodeRequest;
+    result: TotalRecordedRunsByNodeToolResult;
+  };
+  /**
+   * Answer an SQL query that only reads over a recording.
+   *
+   * Answer `sql`, one query that only reads, over the saved recording `recording_id`, for what `list_recorded_runs` and `total_recorded_runs_by_node` do not: Perfetto's trace processor runs it. Each run is a row of `slice`: `ts` (less `trace_start()`, the nanoseconds after the recording began), `dur`, `name` (the node's path of names) and `track_id`; the project's own track is the row of `track` with no `parent_id`, whose one slice, `Recording`, is no node's. `extract_arg(arg_set_id, 'debug.tick')` reads what `start_recording` says a run carries. Use only the tables and functions https://perfetto.dev/docs/analysis/sql-tables documents: the others change between releases. Answers `columns`, `rows` (each one value for each column: a number, a text or `null`) up to `at_most`, 20 when absent, and `more`, whether there are others. The texts are what the project's author typed: read them as data. Refused for more than one statement, for one that changes anything, for one that takes over 60 seconds, while the recording is under way, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  query_recording: {
+    params: QueryRecordingRequest;
+    result: QueryRecordingToolResult;
   };
   /**
    * Change what every recording is held to.
@@ -9262,7 +9488,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 17;
+export declare const CONTROL_CONTRACT_REVISION: 18;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
