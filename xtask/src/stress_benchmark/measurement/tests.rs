@@ -8,7 +8,7 @@ const MS: u64 = 1_000_000;
 
 fn frame(node: &str, host_ms: u64, period_ms: f64, gpu_ms: f64) -> FrameRecord {
     FrameRecord {
-        node_run_id: node.to_owned(),
+        node_path: node.to_owned(),
         host_ns: host_ms * MS,
         frame_period_ms: Some(period_ms),
         whole_frame_ms: Some(period_ms - 1.0),

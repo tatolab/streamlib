@@ -1,10 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the benchmark reads of a run: each frame and each inference, from the window's recording or
-//! from the records a stress project's nodes write to the project's log. Of those it reads there
-//! each frame Scene Render draws, each frame's inference a model runs and the form a model runs in,
-//! and those the engine writes of each frame program tick and each queue submission.
+//! What the benchmark reads of a run: each frame Scene Render drew and each inference a model ran,
+//! from the window's recording; and, from the project's log, the form a model runs in and what the
+//! engine writes of each frame program tick and each queue submission.
 
 pub mod frame_program_ticks;
 pub mod model_form;
@@ -80,7 +79,7 @@ impl MeasuredWindow {
     }
 
     /// The records of `records` taken in the window.
-    pub fn select<'a, Record: LogRecord>(&self, records: &'a [Record]) -> Vec<&'a Record> {
+    pub fn select<'a, Record: TakenAtAMoment>(&self, records: &'a [Record]) -> Vec<&'a Record> {
         records
             .iter()
             .filter(|record| self.holds(record.host_ns()))
@@ -108,45 +107,26 @@ impl LogLine {
         let parsed = Self::parsed(line)?;
         Ok((parsed.message == message).then_some(parsed))
     }
-
-    fn number(&self, name: &str) -> Option<f64> {
-        self.attrs.get(name).and_then(serde_json::Value::as_f64)
-    }
-
-    /// The numbers of a list, or none where the record holds no such list.
-    fn numbers(&self, name: &str) -> Vec<f64> {
-        self.attrs
-            .get(name)
-            .and_then(serde_json::Value::as_array)
-            .map(|list| list.iter().filter_map(serde_json::Value::as_f64).collect())
-            .unwrap_or_default()
-    }
-
-    fn whole_number(&self, name: &str) -> Option<u64> {
-        self.attrs.get(name).and_then(serde_json::Value::as_u64)
-    }
-
-    /// The span a record holds as `<name>_began_ns` and `<name>_ended_ns`, when it holds both
-    /// in order.
-    fn span(&self, began: &str, ended: &str) -> Option<Span> {
-        Span::new(self.whole_number(began)?, self.whole_number(ended)?)
-    }
 }
 
-/// A kind of record a node, or the engine, writes to the project's log.
-pub trait LogRecord: Sized {
+/// Something read of a run that belongs to the measured window by one moment.
+pub trait TakenAtAMoment {
+    /// The moment, in nanoseconds on the clock of what it was read from.
+    fn host_ns(&self) -> u64;
+}
+
+/// A kind of record a node, or the engine, writes to the project's log, taken when the runtime
+/// took it, on the Unix clock.
+pub trait LogRecord: TakenAtAMoment + Sized {
     /// The message every record of this kind carries.
     const MESSAGE: &'static str;
 
     /// The record a line of `project.jsonl` holds, or `None` for any other record.
     fn from_log_line(line: &str) -> Result<Option<Self>>;
-
-    /// When the runtime took the record, nanoseconds since the Unix epoch.
-    fn host_ns(&self) -> u64;
 }
 
-/// Where one frame's submission spent its time, in milliseconds, as Scene Render's record names
-/// each part; a part the record leaves out is `None`.
+/// Where one frame's submission spent its time, in milliseconds; a part the recording does not
+/// hold is `None`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SubmissionSplit {
     /// Building the frame's passes in Python: their list and the batch, up to its request leaving.
@@ -170,13 +150,11 @@ pub struct SubmissionSplit {
     pub parent_other_ms: Option<f64>,
 }
 
-/// One part of a frame's submission: its name as the report prints it, the attribute Scene
-/// Render's record carries it under, and how to read it off a split.
+/// One part of a frame's submission: its name as the report prints it, and how to read it off a
+/// split.
 pub struct SubmissionPart {
     pub name: &'static str,
-    log_key: &'static str,
     pub read: fn(&SubmissionSplit) -> Option<f64>,
-    write: fn(&mut SubmissionSplit, f64),
 }
 
 impl SubmissionSplit {
@@ -184,68 +162,45 @@ impl SubmissionSplit {
     pub const PARTS: [SubmissionPart; 8] = [
         SubmissionPart {
             name: "pass building",
-            log_key: "pass_building_ms",
             read: |split| split.pass_building_ms,
-            write: |split, ms| split.pass_building_ms = Some(ms),
         },
         SubmissionPart {
             name: "wire and hand-off",
-            log_key: "wire_ms",
             read: |split| split.wire_ms,
-            write: |split, ms| split.wire_ms = Some(ms),
         },
         SubmissionPart {
             name: "engine typed decode",
-            log_key: "parent_decode_ms",
             read: |split| split.parent_decode_ms,
-            write: |split, ms| split.parent_decode_ms = Some(ms),
         },
         SubmissionPart {
             name: "binding resolution",
-            log_key: "binding_resolution_ms",
             read: |split| split.binding_resolution_ms,
-            write: |split, ms| split.binding_resolution_ms = Some(ms),
         },
         SubmissionPart {
             name: "recording",
-            log_key: "recording_ms",
             read: |split| split.recording_ms,
-            write: |split, ms| split.recording_ms = Some(ms),
         },
         SubmissionPart {
             name: "queue wait",
-            log_key: "queue_wait_ms",
             read: |split| split.queue_wait_ms,
-            write: |split, ms| split.queue_wait_ms = Some(ms),
         },
         SubmissionPart {
             name: "GPU execution",
-            log_key: "gpu_execution_ms",
             read: |split| split.gpu_execution_ms,
-            write: |split, ms| split.gpu_execution_ms = Some(ms),
         },
         SubmissionPart {
             name: "engine other",
-            log_key: "parent_other_ms",
             read: |split| split.parent_other_ms,
-            write: |split, ms| split.parent_other_ms = Some(ms),
         },
     ];
 }
 
-/// The message of the record Scene Render writes of each frame it draws, with `record_each_frame`.
-pub const SCENE_RENDER_FRAME_RECORD_MESSAGE: &str = "Scene Render drew a frame";
-
-/// The message of the record a model node writes of each frame's inference.
-pub const INFERENCE_RECORD_MESSAGE: &str = "A model ran on a frame";
-
 /// One frame Scene Render drew.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrameRecord {
-    /// The Scene Render node, which tells two of a project apart: by its path of names in a
-    /// recording, by its run in a log.
-    pub node_run_id: String,
-    /// When the frame ended in a recording, or when its record was taken in a log.
+    /// The Scene Render node's path of names, which tells two of a project apart.
+    pub node_path: String,
+    /// When the frame ended, from the recording's start.
     pub host_ns: u64,
     /// How long after the frame before it this one began; absent from a node's first frame.
     pub frame_period_ms: Option<f64>,
@@ -288,43 +243,7 @@ impl FrameRecord {
     }
 }
 
-impl LogRecord for FrameRecord {
-    const MESSAGE: &'static str = SCENE_RENDER_FRAME_RECORD_MESSAGE;
-
-    fn from_log_line(line: &str) -> Result<Option<Self>> {
-        let Some(parsed) = LogLine::of(line, Self::MESSAGE)? else {
-            return Ok(None);
-        };
-        let Some(node_run_id) = parsed.node_run_id.clone() else {
-            return Ok(None);
-        };
-        let mut submission_split = SubmissionSplit::default();
-        for part in &SubmissionSplit::PARTS {
-            if let Some(ms) = parsed.number(part.log_key) {
-                (part.write)(&mut submission_split, ms);
-            }
-        }
-        Ok(Some(Self {
-            node_run_id,
-            host_ns: parsed.host_ts,
-            frame_period_ms: parsed.number("frame_period_ms"),
-            whole_frame_ms: parsed.number("whole_frame_ms"),
-            cpu_ms_through_the_submit: parsed.number("cpu_ms_through_the_submit"),
-            cpu_wait_ms: parsed.number("host_waits_on_gpu_work_ms"),
-            blocked_in_its_submission_ms: parsed
-                .number("host_waits_on_gpu_work_in_the_submission_ms"),
-            submit_to_answer_ms: parsed.number("gpu_wait_ms"),
-            frames_in_flight: parsed.whole_number("frames_in_flight"),
-            frame_program_tick: parsed.whole_number("frame_program_tick"),
-            gpu_ms: parsed.number("gpu_ms"),
-            gpu_ms_of_the_frames_before_the_latest: parsed
-                .numbers("gpu_ms_of_the_frames_before_the_latest"),
-            submission_split,
-            submission: parsed.span("submission_began_ns", "submission_ended_ns"),
-            frame_program_epoch: parsed.whole_number("frame_program_epoch"),
-        }))
-    }
-
+impl TakenAtAMoment for FrameRecord {
     fn host_ns(&self) -> u64 {
         self.host_ns
     }
@@ -335,38 +254,13 @@ impl LogRecord for FrameRecord {
 pub struct InferenceRecord {
     pub model: String,
     /// The model node, named as a frame's Scene Render is.
-    pub node_run_id: String,
+    pub node_path: String,
     pub host_ns: u64,
     /// When the inference began and ended.
     pub ran: Span,
 }
 
-impl LogRecord for InferenceRecord {
-    const MESSAGE: &'static str = INFERENCE_RECORD_MESSAGE;
-
-    fn from_log_line(line: &str) -> Result<Option<Self>> {
-        let Some(parsed) = LogLine::of(line, Self::MESSAGE)? else {
-            return Ok(None);
-        };
-        let model = parsed
-            .attrs
-            .get("model")
-            .and_then(serde_json::Value::as_str);
-        let (Some(model), Some(ran)) = (model, parsed.span("began_ns", "ended_ns")) else {
-            return Ok(None);
-        };
-        let model = model.to_owned();
-        let Some(node_run_id) = parsed.node_run_id else {
-            return Ok(None);
-        };
-        Ok(Some(Self {
-            model,
-            node_run_id,
-            host_ns: parsed.host_ts,
-            ran,
-        }))
-    }
-
+impl TakenAtAMoment for InferenceRecord {
     fn host_ns(&self) -> u64 {
         self.host_ns
     }

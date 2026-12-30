@@ -80,7 +80,7 @@ fn a_frame_is_read_with_its_waits_its_values_and_the_earlier_frames_gpu_times() 
     let [first, second] = &frames[..] else {
         panic!("two frames are drawn: {frames:?}");
     };
-    assert_eq!(first.node_run_id, "set/render");
+    assert_eq!(first.node_path, "set/render");
     assert_eq!(first.host_ns, 110 * MS, "a frame is of when it ended");
     assert_eq!(first.frame_period_ms, None, "none is before it");
     assert_eq!(first.whole_frame_ms, Some(10.0));
@@ -165,7 +165,7 @@ fn two_scene_renders_frames_are_told_apart_in_the_order_they_ended() {
     let read: Vec<_> = rows
         .frames()
         .into_iter()
-        .map(|frame| (frame.node_run_id, frame.frame_period_ms))
+        .map(|frame| (frame.node_path, frame.frame_period_ms))
         .collect();
     assert_eq!(
         read,
@@ -192,7 +192,7 @@ fn an_inference_is_the_block_its_model_is_timed_as() {
     let read: Vec<_> = rows
         .inferences()
         .into_iter()
-        .map(|inference| (inference.model, inference.node_run_id, inference.ran))
+        .map(|inference| (inference.model, inference.node_path, inference.ran))
         .collect();
     assert_eq!(
         read,

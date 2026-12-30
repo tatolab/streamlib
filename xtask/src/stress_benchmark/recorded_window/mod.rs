@@ -373,7 +373,7 @@ impl RowsOfARecording {
                 waited_ns += wait.lasted_ns;
             }
             let mut record = FrameRecord {
-                node_run_id: node.to_owned(),
+                node_path: node.to_owned(),
                 host_ns: frame.ended_ns(),
                 frame_period_ms: began_before_ns
                     .map(|before| milliseconds(frame.began_ns - before)),
@@ -428,7 +428,7 @@ impl RowsOfARecording {
             .filter_map(|block| {
                 Some(InferenceRecord {
                     model: block.name.clone(),
-                    node_run_id: block.node.clone(),
+                    node_path: block.node.clone(),
                     host_ns: block.ended_ns(),
                     ran: Span::new(block.began_ns, block.ended_ns())?,
                 })

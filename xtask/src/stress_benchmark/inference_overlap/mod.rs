@@ -38,9 +38,9 @@ pub struct InferenceOverlap {
 /// names they are recorded by: the same from run to run.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NodePlaces {
-    /// Each Scene Render's place, by its run id.
+    /// Each Scene Render's place, by its path.
     scene_renders: BTreeMap<String, usize>,
-    /// Each model node's place among the nodes of its model, by model, then run id.
+    /// Each model node's place among the nodes of its model, by model, then path.
     model_nodes: BTreeMap<String, BTreeMap<String, usize>>,
 }
 
@@ -52,12 +52,12 @@ impl NodePlaces {
             nodes_of_each_model
                 .entry(&inference.model)
                 .or_default()
-                .insert(&inference.node_run_id);
+                .insert(&inference.node_path);
         }
         let scene_renders = each_node_s_place(
             frames
                 .iter()
-                .map(|frame| frame.node_run_id.as_str())
+                .map(|frame| frame.node_path.as_str())
                 .collect(),
         );
         let model_nodes = nodes_of_each_model
@@ -70,14 +70,14 @@ impl NodePlaces {
         }
     }
 
-    /// The place of the Scene Render `node_run_id`; `None` for one that wrote no record.
-    pub fn scene_render(&self, node_run_id: &str) -> Option<usize> {
-        self.scene_renders.get(node_run_id).copied()
+    /// The place of the Scene Render `node_path`; `None` for one that wrote no record.
+    pub fn scene_render(&self, node_path: &str) -> Option<usize> {
+        self.scene_renders.get(node_path).copied()
     }
 
-    /// The place of `model`'s node `node_run_id`; `None` for one that recorded no inference.
-    pub fn model_node(&self, model: &str, node_run_id: &str) -> Option<usize> {
-        self.model_nodes.get(model)?.get(node_run_id).copied()
+    /// The place of `model`'s node `node_path`; `None` for one that recorded no inference.
+    pub fn model_node(&self, model: &str, node_path: &str) -> Option<usize> {
+        self.model_nodes.get(model)?.get(node_path).copied()
     }
 }
 
@@ -90,30 +90,13 @@ fn each_node_s_place(nodes: BTreeSet<&str>) -> BTreeMap<String, usize> {
         .collect()
 }
 
-/// A row of the inference trace: a Scene Render's submissions, or a model node's inferences,
-/// each named by its place.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum TraceRow {
-    SceneRender(usize),
-    ModelNode { model: String, place: usize },
-}
-
-impl std::fmt::Display for TraceRow {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::SceneRender(place) => write!(formatter, "Scene Render {place}"),
-            Self::ModelNode { model, place } => write!(formatter, "{model} {place}"),
-        }
-    }
-}
-
 fn milliseconds_of_ns(ns: u64) -> f64 {
     ns as f64 / 1e6
 }
 
-/// The `inferences` of the measured `window`: each logged in it, and each that ran during one
-/// of its `frames`' submissions wherever its record was logged, as one that ended after the
-/// window did still overlaps the submissions in it.
+/// The `inferences` of the measured `window`: each that ended in it, and each that ran during one
+/// of its `frames`' submissions, as one that ended after the window did still overlaps the
+/// submissions in it.
 pub fn inferences_of_the_window<'record>(
     window: &MeasuredWindow,
     frames: &[&FrameRecord],
@@ -143,7 +126,7 @@ pub fn inference_overlaps(
     for frame in frames {
         if let Some(submission) = frame.submission {
             submissions_by_render
-                .entry(places.scene_render(&frame.node_run_id).unwrap_or_default())
+                .entry(places.scene_render(&frame.node_path).unwrap_or_default())
                 .or_default()
                 .push(submission);
         }
@@ -154,7 +137,7 @@ pub fn inference_overlaps(
             .entry((
                 &inference.model,
                 places
-                    .model_node(&inference.model, &inference.node_run_id)
+                    .model_node(&inference.model, &inference.node_path)
                     .unwrap_or_default(),
             ))
             .or_default()
@@ -199,58 +182,6 @@ pub fn inference_overlaps(
         }
     }
     Ok(overlaps)
-}
-
-/// The window's Scene Render submissions and model inferences as a Chrome trace event file,
-/// which Perfetto and `chrome://tracing` open: one row for each Scene Render and each model
-/// node, in microseconds from the first span, each node named by its place in `places`.
-pub fn chrome_trace(
-    frames: &[&FrameRecord],
-    inferences: &[&InferenceRecord],
-    places: &NodePlaces,
-) -> serde_json::Value {
-    let mut rows: BTreeMap<TraceRow, Vec<Span>> = BTreeMap::new();
-    for frame in frames {
-        if let Some(submission) = frame.submission {
-            rows.entry(TraceRow::SceneRender(
-                places.scene_render(&frame.node_run_id).unwrap_or_default(),
-            ))
-            .or_default()
-            .push(submission);
-        }
-    }
-    for inference in inferences {
-        rows.entry(TraceRow::ModelNode {
-            model: inference.model.clone(),
-            place: places
-                .model_node(&inference.model, &inference.node_run_id)
-                .unwrap_or_default(),
-        })
-        .or_default()
-        .push(inference.ran);
-    }
-    let first_ns = rows
-        .values()
-        .flatten()
-        .map(Span::began_ns)
-        .min()
-        .unwrap_or_default();
-    let mut events = Vec::new();
-    for (thread, (row, spans)) in rows.iter().enumerate() {
-        let row = row.to_string();
-        events.push(serde_json::json!({
-            "name": "thread_name", "ph": "M", "pid": 1, "tid": thread,
-            "args": {"name": row},
-        }));
-        for span in spans {
-            events.push(serde_json::json!({
-                "name": row, "ph": "X", "pid": 1, "tid": thread,
-                "ts": (span.began_ns() - first_ns) as f64 / 1e3,
-                "dur": span.duration_ns() as f64 / 1e3,
-            }));
-        }
-    }
-    serde_json::json!({ "traceEvents": events, "displayTimeUnit": "ms" })
 }
 
 #[cfg(test)]

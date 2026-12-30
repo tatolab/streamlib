@@ -16,6 +16,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use streamlib_runtime_client_contract::runtime_log_file_paths::LOG_ROTATE_BYTES_ENVIRONMENT_VARIABLE;
 
+use super::staging::SCENE_RENDER_NODE_TYPE_ENDS;
+
 /// The lines `tatolab projects` heads its listing with.
 pub(super) const PROJECTS_HEADER_LINES: usize = 1;
 
@@ -225,27 +227,67 @@ impl RuntimeUnderItsOwnRoot {
     }
 
     /// The first node of the project, as `listing` lists it, that is not running, ready, healthy
-    /// and done with its background work, as `tatolab graph` shows it, or `None` once every node
-    /// is.
+    /// and done with its background work, or `None` once every node is.
     pub(super) fn a_node_not_ready(
         &self,
         listing: &ProjectListing,
     ) -> Result<Option<NodeNotReady>> {
+        Ok(self.nodes_of_the_project(listing)?.not_ready)
+    }
+
+    /// The nodes of the project `listing` lists, as `tatolab graph` shows them.
+    pub(super) fn nodes_of_the_project(&self, listing: &ProjectListing) -> Result<NodesOfAProject> {
+        let not_answered = |why: String| NodesOfAProject {
+            not_ready: Some(NodeNotReady::StillStarting(why)),
+            scene_renders_drawing: 0,
+        };
         let Some(project_id) = listing.project_id() else {
-            return Ok(Some(NodeNotReady::StillStarting(
-                "the project is not listed yet".to_owned(),
-            )));
+            return Ok(not_answered("the project is not listed yet".to_owned()));
         };
         let answered = self.tatolab(&["graph", "--project", project_id])?;
         if !answered.status.success() {
-            return Ok(Some(NodeNotReady::StillStarting(format!(
+            return Ok(not_answered(format!(
                 "its graph is not answered yet: {}",
                 String::from_utf8_lossy(&answered.stderr).trim()
-            ))));
+            )));
         }
         let graph: serde_json::Value =
             serde_json::from_slice(&answered.stdout).context("tatolab graph's answer")?;
-        first_node_not_ready(&graph)
+        NodesOfAProject::of(&graph)
+    }
+}
+
+/// What a wait on a project reads of its nodes.
+#[derive(Debug, PartialEq)]
+pub(super) struct NodesOfAProject {
+    /// The first node not running, ready, healthy and done with its background work.
+    pub(super) not_ready: Option<NodeNotReady>,
+    /// How many Scene Renders have drawn a frame.
+    pub(super) scene_renders_drawing: usize,
+}
+
+/// The timing Scene Render reports of each frame it drew.
+const WHOLE_FRAME_TIMING: &str = "whole frame";
+
+impl NodesOfAProject {
+    /// What `graph`, as `tatolab graph` answers it, says of its nodes.
+    pub(super) fn of(graph: &serde_json::Value) -> Result<Self> {
+        let has_drawn = |node: &&serde_json::Value| {
+            node["type"]
+                .as_str()
+                .is_some_and(|node_type| node_type.ends_with(SCENE_RENDER_NODE_TYPE_ENDS))
+                && node["components"]["metrics"]["timings"]
+                    .as_array()
+                    .is_some_and(|timings| {
+                        timings
+                            .iter()
+                            .any(|timing| timing["name"] == WHOLE_FRAME_TIMING)
+                    })
+        };
+        Ok(Self {
+            not_ready: first_node_not_ready(graph)?,
+            scene_renders_drawing: every_node_of(graph)?.into_iter().filter(has_drawn).count(),
+        })
     }
 }
 
@@ -411,3 +453,6 @@ impl Drop for RuntimeUnderItsOwnRoot {
         let _ = self.tatolabd.wait();
     }
 }
+
+#[cfg(test)]
+mod tests;
