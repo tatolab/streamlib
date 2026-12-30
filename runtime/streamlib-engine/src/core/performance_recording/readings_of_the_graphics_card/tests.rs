@@ -1,6 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use streamlib_runtime_client_contract::local_api_wire_contract::KindOfARecordedRow;
@@ -83,6 +85,53 @@ fn each_figure_of_the_card_is_a_line_and_the_recording_says_its_clock_and_temper
             }),
         })
     );
+}
+
+/// Takes a while over each reading, and says when it is let go of.
+struct ReadsSlowly {
+    began_reading: mpsc::Sender<()>,
+    let_go_of: Arc<AtomicBool>,
+}
+
+impl ReadsTheGraphicsCard for ReadsSlowly {
+    fn read(&mut self) -> Vec<(FigureOfTheGraphicsCard, f64)> {
+        self.began_reading.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        Vec::new()
+    }
+}
+
+impl Drop for ReadsSlowly {
+    fn drop(&mut self) {
+        self.let_go_of.store(true, Ordering::Release);
+    }
+}
+
+/// Fail-without-fix: a reading under way as the runtime ends is with a driver whose device is being
+/// destroyed.
+#[test]
+fn nothing_reads_the_card_once_its_recording_has_ended() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let (began_reading, it_began) = mpsc::channel();
+    let let_go_of = Arc::new(AtomicBool::new(false));
+    let started = recordings
+        .start_a_recording_of_the_project(
+            the_show("show"),
+            Some(Box::new(ReadsSlowly {
+                began_reading,
+                let_go_of: Arc::clone(&let_go_of),
+            })),
+            None,
+            |_| None,
+        )
+        .unwrap();
+    it_began.recv_timeout(Duration::from_secs(10)).unwrap();
+    recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+    assert!(let_go_of.load(Ordering::Acquire));
 }
 
 struct OnlyKnowsItsMemory;

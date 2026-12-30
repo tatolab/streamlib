@@ -25,7 +25,7 @@ unsafe extern "C" fn finds_two_cards(count: *mut c_uint) -> c_int {
 
 unsafe extern "C" fn gives_the_card_at(index: c_uint, device: *mut NvmlDevice) -> c_int {
     // SAFETY: as above.
-    unsafe { *device = without_provenance_mut(THE_CARD + index as usize) };
+    unsafe { *device = NvmlDevice(without_provenance_mut(THE_CARD + index as usize)) };
     NVML_SUCCESS
 }
 
@@ -35,7 +35,7 @@ unsafe extern "C" fn says_the_compute_capability_of_the_first(
     major: *mut c_int,
     minor: *mut c_int,
 ) -> c_int {
-    if device.addr() != THE_CARD {
+    if device.0.addr() != THE_CARD {
         return NVML_ERROR_NOT_SUPPORTED;
     }
     // SAFETY: as above.
@@ -55,7 +55,7 @@ unsafe extern "C" fn gives_the_card_of_its_uuid(
         if CStr::from_ptr(name) != c"GPU-1e6250b5-3f8f-2ac1-7944-952f015c610d" {
             return NVML_ERROR_NOT_FOUND;
         }
-        *device = without_provenance_mut(THE_CARD);
+        *device = NvmlDevice(without_provenance_mut(THE_CARD));
     }
     NVML_SUCCESS
 }
@@ -64,7 +64,7 @@ unsafe extern "C" fn is_97_percent_busy(
     device: NvmlDevice,
     utilization: *mut NvmlUtilization,
 ) -> c_int {
-    assert_eq!(device.addr(), THE_CARD);
+    assert_eq!(device.0.addr(), THE_CARD);
     // SAFETY: as above.
     unsafe {
         *utilization = NvmlUtilization {
@@ -118,12 +118,12 @@ fn entry_points_of_a_machine_with_two_cards() -> NvmlEntryPoints {
         device_count: finds_two_cards,
         device_at: gives_the_card_at,
         compute_capability_of: says_the_compute_capability_of_the_first,
-        device_of_uuid: gives_the_card_of_its_uuid,
-        utilization_of: is_97_percent_busy,
-        clock_of: runs_at_1905_mhz,
-        temperature_of: is_at_71_degrees,
-        power_of: does_not_say_its_power,
-        memory_of: has_6_gb_in_use,
+        device_of_uuid: Some(gives_the_card_of_its_uuid),
+        utilization_of: Some(is_97_percent_busy),
+        clock_of: Some(runs_at_1905_mhz),
+        temperature_of: Some(is_at_71_degrees),
+        power_of: Some(does_not_say_its_power),
+        memory_of: Some(has_6_gb_in_use),
     }
 }
 
@@ -138,19 +138,30 @@ fn a_card_is_found_by_the_uuid_vulkan_gives_and_a_figure_it_does_not_give_is_abs
     let library = the_library(entry_points_of_a_machine_with_two_cards());
     assert_eq!(
         library.readings_of_the_card(UUID_OF_THE_CARD),
-        ReadingsOfAnNvidiaCard {
+        Some(ReadingsOfAnNvidiaCard {
             busy_percent: Some(97),
             clock_mhz: Some(1905),
             temperature_celsius: Some(71),
             power_milliwatts: None,
             memory_used_bytes: Some(6_000_000_000),
-        }
+        })
     );
     assert_eq!(
         library.readings_of_the_card([7; 16]),
-        ReadingsOfAnNvidiaCard::default(),
+        None,
         "a card of another maker is none the library knows"
     );
+}
+
+#[test]
+fn a_driver_without_one_of_the_figures_leaves_out_that_figure_alone() {
+    let library = the_library(NvmlEntryPoints {
+        temperature_of: None,
+        ..entry_points_of_a_machine_with_two_cards()
+    });
+    let readings = library.readings_of_the_card(UUID_OF_THE_CARD).unwrap();
+    assert_eq!(readings.temperature_celsius, None);
+    assert_eq!(readings.clock_mhz, Some(1905));
 }
 
 #[test]

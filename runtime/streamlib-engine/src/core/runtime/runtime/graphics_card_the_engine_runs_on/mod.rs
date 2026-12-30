@@ -1,49 +1,70 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::sync::Arc;
+use std::cell::OnceCell;
+use std::sync::Weak;
 
+use super::EngineResourcesSharedByEveryProject;
 use crate::core::nvidia_management_library::{NvidiaManagementLibrary, ReadingsOfAnNvidiaCard};
 use crate::core::performance_recording::{FigureOfTheGraphicsCard, ReadsTheGraphicsCard};
-use crate::vulkan::rhi::HostVulkanDevice;
 
 /// The graphics card the engine runs on, read for a recording: every program's work on it where it
-/// is NVIDIA's, and the memory this process holds on any.
+/// is NVIDIA's, and the memory this process holds on any. It has no figures until a project has
+/// started on the card.
 pub(super) struct GraphicsCardTheEngineRunsOn {
-    device: Arc<HostVulkanDevice>,
-    /// Opened at the first reading, on the thread that reads.
-    management_library: Option<Option<NvidiaManagementLibrary>>,
+    engine: Weak<EngineResourcesSharedByEveryProject>,
+    /// Opened at the first reading, on the thread that reads; `None` where it does not know the card.
+    management_library: OnceCell<Option<NvidiaManagementLibrary>>,
 }
 
 impl GraphicsCardTheEngineRunsOn {
-    pub(super) fn of(device: Arc<HostVulkanDevice>) -> Self {
+    pub(super) fn of(engine: Weak<EngineResourcesSharedByEveryProject>) -> Self {
         Self {
-            device,
-            management_library: None,
+            engine,
+            management_library: OnceCell::new(),
         }
     }
 }
 
+/// The library, open, where this machine has one that knows the card of `uuid`.
+fn library_that_knows_the_card(uuid: [u8; 16]) -> Option<NvidiaManagementLibrary> {
+    let library = NvidiaManagementLibrary::open().unwrap_or_else(|no_answer| {
+        tracing::warn!(
+            %no_answer,
+            "The NVIDIA driver does not say how busy or hot its card is, so recordings leave that \
+             out"
+        );
+        None
+    })?;
+    let it_knows_the_card = library.readings_of_the_card(uuid).is_some();
+    if !it_knows_the_card {
+        tracing::info!(
+            "The NVIDIA driver does not know the graphics card in use, so recordings leave out how \
+             busy and hot it is"
+        );
+    }
+    it_knows_the_card.then_some(library)
+}
+
 impl ReadsTheGraphicsCard for GraphicsCardTheEngineRunsOn {
     fn read(&mut self) -> Vec<(FigureOfTheGraphicsCard, f64)> {
+        let Some(device) = self
+            .engine
+            .upgrade()
+            .and_then(|engine| engine.graphics_device_in_use())
+        else {
+            return Vec::new();
+        };
+        let uuid = device.physical_device_uuid();
         let readings = self
             .management_library
-            .get_or_insert_with(|| {
-                NvidiaManagementLibrary::open().unwrap_or_else(|no_answer| {
-                    tracing::warn!(
-                        %no_answer,
-                        "The NVIDIA driver does not say how busy or hot its card is, so \
-                         recordings leave that out"
-                    );
-                    None
-                })
-            })
+            .get_or_init(|| library_that_knows_the_card(uuid))
             .as_ref()
-            .map(|library| library.readings_of_the_card(self.device.physical_device_uuid()))
+            .and_then(|library| library.readings_of_the_card(uuid))
             .unwrap_or_default();
         figures_of(
             readings,
-            self.device
+            device
                 .bytes_this_process_holds_on_the_card()
                 .inspect_err(|failure| tracing::debug!("{failure}"))
                 .ok(),

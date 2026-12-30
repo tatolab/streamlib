@@ -28,6 +28,7 @@ use crate::core::runtime::projects_loaded_in_this_runtime::loaded_project::{
 };
 use crate::core::{Error, Result};
 use crate::iceoryx2::Iceoryx2Node;
+use crate::vulkan::rhi::HostVulkanDevice;
 
 use super::graphics_card_the_engine_runs_on::GraphicsCardTheEngineRunsOn;
 use super::{CreatedProjectFirstCommit, SetupHooksOfTheEngine, TokioRuntimeVariant};
@@ -246,18 +247,20 @@ impl EngineResourcesSharedByEveryProject {
             })
     }
 
-    /// What reads the graphics card for a recording, once a project has started on it.
+    /// What reads the graphics card for a recording.
     pub(crate) fn reads_the_graphics_card_for_a_recording(
-        &self,
-    ) -> Option<Box<dyn ReadsTheGraphicsCard>> {
+        self: &Arc<Self>,
+    ) -> Box<dyn ReadsTheGraphicsCard> {
+        Box::new(GraphicsCardTheEngineRunsOn::of(Arc::downgrade(self)))
+    }
+
+    /// The graphics device the engine runs on, once a project has started on it; `None` too while
+    /// one is starting.
+    pub(super) fn graphics_device_in_use(&self) -> Option<Arc<HostVulkanDevice>> {
         self.gpu_context_created_by_the_first_project_start
-            .lock()
+            .try_lock()?
             .as_ref()
-            .map(|engine_gpu_context| {
-                Box::new(GraphicsCardTheEngineRunsOn::of(Arc::clone(
-                    &engine_gpu_context.device().inner,
-                ))) as Box<dyn ReadsTheGraphicsCard>
-            })
+            .map(|engine_gpu_context| Arc::clone(&engine_gpu_context.device().inner))
     }
 
     /// Hold the surface-sharing service's checkouts back and serve viewers'

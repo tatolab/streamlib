@@ -5,6 +5,7 @@
 //! thread of its own, as a reading may take the driver a while.
 
 use std::sync::{Arc, Weak};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
@@ -51,11 +52,13 @@ pub(crate) trait ReadsTheGraphicsCard: Send {
     fn read(&mut self) -> Vec<(FigureOfTheGraphicsCard, f64)>;
 }
 
-/// The thread that reads the graphics card for one recording, until this is let go of.
+/// The thread that reads the graphics card for one recording, which has ended once this is let go
+/// of.
 #[derive(Debug)]
 pub(super) struct GraphicsCardReadForARecording {
     /// Never sent on: the thread ends as it is dropped.
-    _until_dropped: Sender<std::convert::Infallible>,
+    until_dropped: Option<Sender<std::convert::Infallible>>,
+    thread: Option<JoinHandle<()>>,
 }
 
 impl GraphicsCardReadForARecording {
@@ -77,9 +80,20 @@ impl GraphicsCardReadForARecording {
                 tracing::warn!("A recording has no line of the graphics card's figures: {failure}");
             })
             .ok()
-            .map(|_| Self {
-                _until_dropped: until_dropped,
+            .map(|thread| Self {
+                until_dropped: Some(until_dropped),
+                thread: Some(thread),
             })
+    }
+}
+
+impl Drop for GraphicsCardReadForARecording {
+    /// Waits for a reading under way, so that none is with the driver as the engine ends.
+    fn drop(&mut self) {
+        self.until_dropped = None;
+        if let Some(Err(_)) = self.thread.take().map(JoinHandle::join) {
+            tracing::warn!("Reading the graphics card for a recording ended early");
+        }
     }
 }
 

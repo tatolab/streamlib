@@ -16,7 +16,16 @@ const CLOCK_OF_THE_GRAPHICS_CORES: c_uint = 0;
 /// `NVML_TEMPERATURE_GPU`.
 const TEMPERATURE_OF_THE_CARD: c_uint = 0;
 
-type NvmlDevice = *mut c_void;
+/// `nvmlDevice_t`, the library's own handle of a card.
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+struct NvmlDevice(*mut c_void);
+
+impl Default for NvmlDevice {
+    fn default() -> Self {
+        Self(std::ptr::null_mut())
+    }
+}
 
 /// `nvmlUtilization_t`.
 #[repr(C)]
@@ -54,12 +63,13 @@ struct NvmlEntryPoints {
         expect(dead_code, reason = "only Windows picks a PyTorch build")
     )]
     compute_capability_of: unsafe extern "C" fn(NvmlDevice, *mut c_int, *mut c_int) -> c_int,
-    device_of_uuid: unsafe extern "C" fn(*const c_char, *mut NvmlDevice) -> c_int,
-    utilization_of: unsafe extern "C" fn(NvmlDevice, *mut NvmlUtilization) -> c_int,
-    clock_of: unsafe extern "C" fn(NvmlDevice, c_uint, *mut c_uint) -> c_int,
-    temperature_of: unsafe extern "C" fn(NvmlDevice, c_uint, *mut c_uint) -> c_int,
-    power_of: unsafe extern "C" fn(NvmlDevice, *mut c_uint) -> c_int,
-    memory_of: unsafe extern "C" fn(NvmlDevice, *mut NvmlMemory) -> c_int,
+    // One a driver lacks leaves out its figure alone.
+    device_of_uuid: Option<unsafe extern "C" fn(*const c_char, *mut NvmlDevice) -> c_int>,
+    utilization_of: Option<unsafe extern "C" fn(NvmlDevice, *mut NvmlUtilization) -> c_int>,
+    clock_of: Option<unsafe extern "C" fn(NvmlDevice, c_uint, *mut c_uint) -> c_int>,
+    temperature_of: Option<unsafe extern "C" fn(NvmlDevice, c_uint, *mut c_uint) -> c_int>,
+    power_of: Option<unsafe extern "C" fn(NvmlDevice, *mut c_uint) -> c_int>,
+    memory_of: Option<unsafe extern "C" fn(NvmlDevice, *mut NvmlMemory) -> c_int>,
 }
 
 impl NvmlEntryPoints {
@@ -72,18 +82,26 @@ impl NvmlEntryPoints {
                     .map_err(|not_there| format!("NVIDIA's management library: {not_there}"))?
             };
         }
+        macro_rules! figure_entry_point {
+            ($name:literal) => {
+                // SAFETY: as above.
+                unsafe { library.get($name) }
+                    .ok()
+                    .map(|entry_point| *entry_point)
+            };
+        }
         Ok(Self {
             init: entry_point!(b"nvmlInit_v2\0"),
             shutdown: entry_point!(b"nvmlShutdown\0"),
             device_count: entry_point!(b"nvmlDeviceGetCount_v2\0"),
             device_at: entry_point!(b"nvmlDeviceGetHandleByIndex_v2\0"),
             compute_capability_of: entry_point!(b"nvmlDeviceGetCudaComputeCapability\0"),
-            device_of_uuid: entry_point!(b"nvmlDeviceGetHandleByUUID\0"),
-            utilization_of: entry_point!(b"nvmlDeviceGetUtilizationRates\0"),
-            clock_of: entry_point!(b"nvmlDeviceGetClockInfo\0"),
-            temperature_of: entry_point!(b"nvmlDeviceGetTemperature\0"),
-            power_of: entry_point!(b"nvmlDeviceGetPowerUsage\0"),
-            memory_of: entry_point!(b"nvmlDeviceGetMemoryInfo\0"),
+            device_of_uuid: figure_entry_point!(b"nvmlDeviceGetHandleByUUID\0"),
+            utilization_of: figure_entry_point!(b"nvmlDeviceGetUtilizationRates\0"),
+            clock_of: figure_entry_point!(b"nvmlDeviceGetClockInfo\0"),
+            temperature_of: figure_entry_point!(b"nvmlDeviceGetTemperature\0"),
+            power_of: figure_entry_point!(b"nvmlDeviceGetPowerUsage\0"),
+            memory_of: figure_entry_point!(b"nvmlDeviceGetMemoryInfo\0"),
         })
     }
 }
@@ -143,7 +161,7 @@ impl NvidiaManagementLibrary {
         })?;
         let (answered, refused): (Vec<_>, Vec<_>) = (0..count)
             .map(|index| {
-                let mut device: NvmlDevice = std::ptr::null_mut();
+                let mut device = NvmlDevice::default();
                 let (mut major, mut minor): (c_int, c_int) = (0, 0);
                 // SAFETY: as above.
                 refusal_of("nvmlDeviceGetHandleByIndex", unsafe {
@@ -162,40 +180,39 @@ impl NvidiaManagementLibrary {
         }
     }
 
-    /// What the card of `uuid`, as Vulkan and CUDA give it too, says of itself now; nothing where
-    /// the library knows no such card.
-    pub(crate) fn readings_of_the_card(&self, uuid: [u8; 16]) -> ReadingsOfAnNvidiaCard {
-        let Ok(name) = CString::new(format!("GPU-{}", uuid::Uuid::from_bytes(uuid))) else {
-            return ReadingsOfAnNvidiaCard::default();
-        };
-        let mut device: NvmlDevice = std::ptr::null_mut();
-        // SAFETY: `name` ends in a zero byte and outlives the call, which writes to a live local.
-        if unsafe { (self.entry_points.device_of_uuid)(name.as_ptr(), &mut device) } != NVML_SUCCESS
-        {
-            return ReadingsOfAnNvidiaCard::default();
-        }
-        let NvmlEntryPoints {
-            utilization_of,
-            clock_of,
-            temperature_of,
-            power_of,
-            memory_of,
-            ..
-        } = self.entry_points;
-        // SAFETY: the library just gave the device, and each call writes to the live local
-        // `answered` hands it.
+    /// What the card of `uuid`, as Vulkan and CUDA give it too, says of itself now; `None` where the
+    /// library knows no such card.
+    pub(crate) fn readings_of_the_card(&self, uuid: [u8; 16]) -> Option<ReadingsOfAnNvidiaCard> {
+        let name = CString::new(format!("GPU-{}", uuid::Uuid::from_bytes(uuid))).ok()?;
+        let entry_points = &self.entry_points;
+        // SAFETY: `name` ends in a zero byte and outlives the call, which writes to the live local
+        // `answered` hands it, here and below.
+        let device = unsafe {
+            answered(entry_points.device_of_uuid, |of_uuid, device| {
+                of_uuid(name.as_ptr(), device)
+            })
+        }?;
+        // SAFETY: as above, and the library just gave the device.
         unsafe {
-            ReadingsOfAnNvidiaCard {
-                busy_percent: answered(|utilization| utilization_of(device, utilization))
-                    .map(|utilization: NvmlUtilization| utilization.percent_of_the_time_busy),
-                clock_mhz: answered(|mhz| clock_of(device, CLOCK_OF_THE_GRAPHICS_CORES, mhz)),
-                temperature_celsius: answered(|celsius| {
-                    temperature_of(device, TEMPERATURE_OF_THE_CARD, celsius)
+            Some(ReadingsOfAnNvidiaCard {
+                busy_percent: answered(entry_points.utilization_of, |of, utilization| {
+                    of(device, utilization)
+                })
+                .map(|utilization: NvmlUtilization| utilization.percent_of_the_time_busy),
+                clock_mhz: answered(entry_points.clock_of, |of, mhz| {
+                    of(device, CLOCK_OF_THE_GRAPHICS_CORES, mhz)
                 }),
-                power_milliwatts: answered(|milliwatts| power_of(device, milliwatts)),
-                memory_used_bytes: answered(|memory| memory_of(device, memory))
-                    .map(|memory: NvmlMemory| memory.used_bytes),
-            }
+                temperature_celsius: answered(entry_points.temperature_of, |of, celsius| {
+                    of(device, TEMPERATURE_OF_THE_CARD, celsius)
+                }),
+                power_milliwatts: answered(entry_points.power_of, |of, milliwatts| {
+                    of(device, milliwatts)
+                }),
+                memory_used_bytes: answered(entry_points.memory_of, |of, memory| {
+                    of(device, memory)
+                })
+                .map(|memory: NvmlMemory| memory.used_bytes),
+            })
         }
     }
 }
@@ -207,10 +224,13 @@ impl Drop for NvidiaManagementLibrary {
     }
 }
 
-/// What `ask` wrote, where it succeeded.
-fn answered<Answer: Default>(ask: impl FnOnce(*mut Answer) -> c_int) -> Option<Answer> {
+/// What `ask` had `entry_point` write, where the driver has it and it succeeded.
+fn answered<EntryPoint, Answer: Default>(
+    entry_point: Option<EntryPoint>,
+    ask: impl FnOnce(EntryPoint, *mut Answer) -> c_int,
+) -> Option<Answer> {
     let mut answer = Answer::default();
-    (ask(&mut answer) == NVML_SUCCESS).then_some(answer)
+    (ask(entry_point?, &mut answer) == NVML_SUCCESS).then_some(answer)
 }
 
 fn refusal_of(call: &str, answer: c_int) -> Result<(), String> {

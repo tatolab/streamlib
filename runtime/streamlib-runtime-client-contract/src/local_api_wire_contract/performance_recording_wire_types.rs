@@ -184,8 +184,8 @@ pub struct EndOfASavedRecording {
     pub events: Option<EventsOfASavedRecording>,
     /// Why it ended.
     pub because: WhyARecordingEndedOnTheWire,
-    /// What the graphics card said of itself in it, read about once a second; absent for a card
-    /// that says nothing.
+    /// What the graphics card said of itself in it, read about once a second; absent where it said
+    /// nothing, for one interrupted, and for one an earlier version made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graphics_card: Option<GraphicsCardDuringARecording>,
 }

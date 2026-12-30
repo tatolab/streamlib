@@ -64,7 +64,7 @@ impl Runner {
                 .performance_recordings
                 .start_a_recording_of_the_project(
                     what_it_is_of,
-                    engine.reads_the_graphics_card_for_a_recording(),
+                    Some(engine.reads_the_graphics_card_for_a_recording()),
                     seconds.map(|seconds| Duration::from_secs(seconds.into())),
                     |node_run_id| name_of_each_node.get(node_run_id).cloned(),
                 )
