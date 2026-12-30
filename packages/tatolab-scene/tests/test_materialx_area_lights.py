@@ -92,8 +92,11 @@ struct LightsInTheTexture : LightRecords {
 struct Constant {
     float4 texel;
     float4 SampleLevel(float2 at, float level) { return texel; }
-    // The third slot's mark names the live material.
-    float4 Load(int3 at) { return all(at == int3(66, 0, 0)) ? float4(477.0, 1.0, 0.0, 0.0) : float4(0.0, 0.0, 0.0, 0.0); }
+    // The third slot's mark names the live material, and the first two others.
+    float4 Load(int3 at) {
+        if (all(at == int3(66, 0, 0))) return float4(477.0, 1.0, 0.0, 0.0);
+        return at.x < 66 && at.y == 0 ? float4(3.0, 0.0, 0.0, 0.0) : float4(0.0, 0.0, 0.0, 0.0);
+    }
 };
 static Constant area_light_table;
 float3 light_image_color(float3 c, float3 a, float3 u, uint image, bool srgb) { return float3(0.5, 0.25, 0.125); }
