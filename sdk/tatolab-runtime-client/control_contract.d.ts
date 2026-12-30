@@ -2530,6 +2530,11 @@ export interface NodeMetricsOnTheWire {
    * the last second, in the order the node first reported each; absent when it reports none.
    */
   timings?: Array<NodeTimingOnTheWire>;
+  /**
+   * How long the graphics card took over what the node submitted, as the engine measures it;
+   * absent for a node with no work there in the last ten seconds.
+   */
+  graphics_time?: NodeGraphicsTimeOnTheWire | null;
 }
 
 /**
@@ -2562,6 +2567,52 @@ export interface NodeTimingOnTheWire {
    * The average time it took over the last second, in milliseconds.
    */
   average_ms: number;
+}
+
+/**
+ * How long the graphics card took over what a node submitted: the time that went by there, with
+ * its waits and the work it ran beside it, so nodes sharing the card may add up to more than all
+ * of it.
+ */
+export interface NodeGraphicsTimeOnTheWire {
+  /**
+   * Of everything one frame of the node submitted.
+   */
+  each_frame: ElapsedTimesOnTheWire;
+  /**
+   * Of each pass, in the order the node first ran each; those of one name in a frame are added
+   * together, and those past 64 names go by `other passes`.
+   */
+  passes: Array<NodeGraphicsPassOnTheWire>;
+}
+
+/**
+ * How long something took over the last seconds, in milliseconds.
+ */
+export interface ElapsedTimesOnTheWire {
+  /**
+   * The average over the last whole second it ran in.
+   */
+  average_ms: number;
+  /**
+   * The time half of those of the last ten seconds were within, to a sixteenth of it.
+   */
+  median_ms: number;
+  /**
+   * The time 99 in 100 of those of the last ten seconds were within, to a sixteenth of it.
+   */
+  ninety_ninth_percentile_ms: number;
+}
+
+/**
+ * How long the graphics card took over one pass of a node.
+ */
+export interface NodeGraphicsPassOnTheWire {
+  /**
+   * The name the node gave it, or `pass 2` for the second of those it left unnamed.
+   */
+  name: string;
+  times: ElapsedTimesOnTheWire;
 }
 
 /**
@@ -8731,6 +8782,9 @@ export interface ControlContractComponents {
   NodeMetricsOnTheWire: NodeMetricsOnTheWire;
   FunctionNodePromotionOnTheWire: FunctionNodePromotionOnTheWire;
   NodeTimingOnTheWire: NodeTimingOnTheWire;
+  NodeGraphicsTimeOnTheWire: NodeGraphicsTimeOnTheWire;
+  ElapsedTimesOnTheWire: ElapsedTimesOnTheWire;
+  NodeGraphicsPassOnTheWire: NodeGraphicsPassOnTheWire;
   NodeReadyBarrierOnTheWire: NodeReadyBarrierOnTheWire;
   NodeShutdownChannelOnTheWire: NodeShutdownChannelOnTheWire;
   NodeThreadHandleOnTheWire: NodeThreadHandleOnTheWire;
@@ -10251,7 +10305,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 33;
+export declare const CONTROL_CONTRACT_REVISION: 34;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
