@@ -8,23 +8,24 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as STANDARD_BASE64;
 use streamlib::sdk::runtime::{
     BlockOfARecordingAskedFor, PicturesOfARecording, SavedPerformanceRecordings, StretchAskedFor,
-    StretchOfARecording,
+    StretchOfARecording, WhichBlockFound,
 };
 use streamlib_control_contract::{
     AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
-    DeleteRecordingRequest, ExportRecordingRequest, ListRecordedLogLinesRequest,
-    ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
-    ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
-    StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
-    SubscribeRecordingChangesResult, TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
+    DeleteRecordingRequest, ExportRecordingRequest, FindRecordedBlockRequest,
+    ListRecordedLogLinesRequest, ListRecordedRunsRequest, ListRecordingsRequest,
+    QueryRecordingRequest, ReadRecordedBlockRequest, ReadRecordingPicturesRequest,
+    ReadRecordingStretchRequest, StartRecordingRequest, StopRecordingRequest,
+    SubscribeRecordingChangesRequest, SubscribeRecordingChangesResult, TotalRecordedBlocksRequest,
+    TotalRecordedRunsByNodeRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
-    DeleteRecordingToolResult, ExportRecordingToolResult, ListRecordedLogLinesToolResult,
-    ListRecordedRunsToolResult, ListRecordingsToolResult, QueryRecordingToolResult,
-    ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
-    RecordingLimits, StartRecordingToolResult, StopRecordingToolResult,
-    TotalRecordedBlocksToolResult, TotalRecordedRunsByNodeToolResult,
+    DeleteRecordingToolResult, ExportRecordingToolResult, FindRecordedBlockToolResult,
+    ListRecordedLogLinesToolResult, ListRecordedRunsToolResult, ListRecordingsToolResult,
+    QueryRecordingToolResult, ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult,
+    ReadRecordingStretchToolResult, RecordingLimits, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedBlocksToolResult, TotalRecordedRunsByNodeToolResult,
 };
 
 use crate::control_operation_dispatcher::{
@@ -156,6 +157,25 @@ impl ControlOperationDispatcher {
         .await
     }
 
+    pub(crate) async fn find_recorded_block(
+        &self,
+        FindRecordedBlockRequest {
+            recording_id,
+            words,
+            number,
+            from_ns,
+        }: FindRecordedBlockRequest,
+    ) -> Result<FindRecordedBlockToolResult, ControlOperationRefusal> {
+        let which = match number {
+            Some(number) => WhichBlockFound::OfTheNumber(number),
+            None => WhichBlockFound::FromTheMoment(from_ns.unwrap_or(0)),
+        };
+        self.on_the_saved_recordings(move |saved| {
+            saved.block_named_in(&recording_id, &words, which)
+        })
+        .await
+    }
+
     pub(crate) async fn list_recorded_log_lines(
         &self,
         ListRecordedLogLinesRequest {
@@ -260,6 +280,8 @@ impl ControlOperationDispatcher {
                 of_its_name_count: read.of_its_name_count,
                 of_its_name_base64: STANDARD_BASE64.encode(read.of_its_name),
                 running_at_the_same_time: read.running_at_the_same_time,
+                read_messages_of: read.read_messages_of,
+                sent_messages_to: read.sent_messages_to,
             })
         })
         .await

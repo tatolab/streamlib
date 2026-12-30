@@ -14,9 +14,9 @@ use streamlib::sdk::graph_snapshot::GraphSnapshot;
 use streamlib::sdk::iceoryx2::{InputMailboxes, OutputWriter};
 use streamlib::sdk::nodes::NODE_REGISTRY;
 use streamlib::sdk::runtime::Runner;
-use streamlib::sdk::runtime::StretchAskedFor;
 use streamlib::sdk::runtime::a_project_on_disk_for_a_test::options_loading_a_comp_of_the_test_project_at;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib::sdk::runtime::{BlockOfARecordingAskedFor, StretchAskedFor, WhichBlockFound};
 use streamlib_engine::core::{Result, RuntimeContextLimitedAccess};
 use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -388,6 +388,36 @@ fn the_runtime_answers_questions_of_the_recording(
     };
     assert_eq!(around(rest).name, "sink a tick");
     assert_eq!(around(around(rest)).name, "sink");
+
+    let source = recordings
+        .block_named_in(recording, "source", WhichBlockFound::FromTheMoment(0))?
+        .block
+        .expect("the source ran");
+    let its_run = recordings.block_of(
+        recording,
+        BlockOfARecordingAskedFor {
+            row: source.row,
+            depth: source.depth,
+            began_after_ns: source.began_after_ns..=source.began_after_ns,
+        },
+    )?;
+    let read_by = recordings.query(
+        recording,
+        "SELECT read.name, read.ts - trace_start(), read.dur FROM flow \
+         JOIN slice sent ON flow.slice_out = sent.id JOIN slice read ON flow.slice_in = read.id \
+         WHERE sent.id = (SELECT id FROM slice WHERE name = 'source' ORDER BY ts LIMIT 1);",
+        None,
+    )?;
+    let sent_to: Vec<_> = its_run
+        .sent_messages_to
+        .iter()
+        .map(|reader| serde_json::json!([reader.name, reader.began_after_ns, reader.lasted_ns]))
+        .collect();
+    assert_eq!(sent_to.len(), 1, "the source sends one message in a run");
+    assert_eq!(
+        serde_json::to_value(&read_by.rows).unwrap(),
+        serde_json::json!(sent_to)
+    );
 
     let answered = recordings.query(
         recording,

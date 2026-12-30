@@ -17,6 +17,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use streamlib_runtime_client_contract::runtime_log_event::LogLevel;
 
+use messages_between_blocks::{BlockByItsPlace, EndsOfAMessage, MessagesBetweenBlocks};
+
 use super::perfetto_trace_encoding::perfetto_field_numbers::{
     debug_annotation_field, interned_data_field, interned_name_field, trace_field,
     trace_packet_field, track_descriptor_field, track_event_field,
@@ -30,10 +32,13 @@ use super::protobuf_message::{
     tag_of_a_length_delimited_field, text_without_control_characters_of,
 };
 
+pub(super) mod messages_between_blocks;
+
 /// The byte before the length of each packet in a recording's file.
 const BYTE_BEFORE_EACH_PACKET: u8 = tag_of_a_length_delimited_field(trace_field::PACKET) as u8;
 
-/// The largest file read. What is held of it takes no more, 48 bytes for each block.
+/// The largest file read. What is held of it takes about as much: 48 bytes for each block
+/// and 16 for each end of a message, which take about 60 and 10 of it.
 const MOST_BYTES_READ: u64 = 1_000_000_000;
 
 /// The facts a block keeps, of all its packet states.
@@ -66,6 +71,7 @@ pub(super) struct RecordingInMemory {
     pub(super) rows: Vec<RowInMemory>,
     /// The names its blocks refer to by index.
     pub(super) names: Vec<String>,
+    pub(super) messages: MessagesBetweenBlocks,
 }
 
 #[derive(Debug)]
@@ -273,6 +279,7 @@ struct EventInAPacket<'a> {
     number: Option<f64>,
     block: BlockInMemory,
     node_id: Option<String>,
+    messages: EndsOfAMessage<Vec<u64>>,
 }
 
 impl RecordingBeingRead {
@@ -406,6 +413,12 @@ impl RecordingBeingRead {
                 (track_event_field::DOUBLE_COUNTER_VALUE, ProtobufFieldValue::Fixed64(bits)) => {
                     event.number = Some(f64::from_bits(bits));
                 }
+                (track_event_field::FLOW_IDS, ProtobufFieldValue::Fixed64(message)) => {
+                    event.messages.sent.push(message);
+                }
+                (track_event_field::TERMINATING_FLOW_IDS, ProtobufFieldValue::Fixed64(message)) => {
+                    event.messages.read.push(message);
+                }
                 (track_event_field::DEBUG_ANNOTATIONS, ProtobufFieldValue::Bytes(fact)) => {
                     self.keep_a_fact(fact, &mut event)?;
                 }
@@ -490,6 +503,12 @@ impl RecordingBeingRead {
                 .ok_or(AN_EVENT_OF_NO_NAME)?,
             (None, None) => return Err(AN_EVENT_OF_NO_NAME),
         };
+        // The next written on its row, once a block that begins here ends.
+        let written = BlockByItsPlace {
+            row,
+            place: self.blocks_of_each_row[row as usize].len() as u32,
+        };
+        self.recording.messages.keep(event.messages, written);
         let mut block = BlockInMemory {
             began_after_ns: at_ns,
             name,
@@ -530,10 +549,14 @@ impl RecordingBeingRead {
 
     fn sorted(self) -> RecordingInMemory {
         let mut recording = self.recording;
+        let mut place_of_each_written = Vec::with_capacity(recording.rows.len());
         for (row, blocks) in recording.rows.iter_mut().zip(self.blocks_of_each_row) {
-            row.blocks_by_depth = sorted_by_depth(blocks);
+            let (blocks_by_depth, places) = sorted_by_depth(blocks);
+            row.blocks_by_depth = blocks_by_depth;
             row.numbers.sort_by_key(|(at_ns, _)| *at_ns);
+            place_of_each_written.push(places);
         }
+        recording.messages.sort_with(&place_of_each_written);
         recording
     }
 }
@@ -552,13 +575,15 @@ impl RecordingInMemory {
     }
 }
 
-/// `blocks` of one row by how many others each is inside of. One that ends after another it began
-/// in counts as inside of it.
-fn sorted_by_depth(mut blocks: Vec<BlockInMemory>) -> Vec<Vec<BlockInMemory>> {
-    blocks.sort_by_key(|block| (block.began_after_ns, std::cmp::Reverse(block.lasted_ns)));
+/// `blocks` of one row by how many others each is inside of, and the place of each of `blocks` among
+/// those. One that ends after another it began in counts as inside of it.
+fn sorted_by_depth(blocks: Vec<BlockInMemory>) -> (Vec<Vec<BlockInMemory>>, Vec<u32>) {
+    let mut depth_and_index_of_each = vec![(0, 0); blocks.len()];
+    let mut blocks: Vec<_> = blocks.into_iter().enumerate().collect();
+    blocks.sort_by_key(|(_, block)| (block.began_after_ns, std::cmp::Reverse(block.lasted_ns)));
     let mut by_depth: Vec<Vec<BlockInMemory>> = Vec::new();
     let mut ends_of_those_around = Vec::new();
-    for block in blocks {
+    for (written, block) in blocks {
         while ends_of_those_around
             .last()
             .is_some_and(|ended_after_ns| *ended_after_ns <= block.began_after_ns)
@@ -570,9 +595,22 @@ fn sorted_by_depth(mut blocks: Vec<BlockInMemory>) -> Vec<Vec<BlockInMemory>> {
         if by_depth.len() == depth {
             by_depth.push(Vec::new());
         }
+        depth_and_index_of_each[written] = (depth, by_depth[depth].len());
         by_depth[depth].push(block);
     }
-    by_depth
+    let place_of_the_first_of_each_depth: Vec<_> = by_depth
+        .iter()
+        .scan(0, |place, of_one_depth: &Vec<_>| {
+            let first = *place;
+            *place += of_one_depth.len();
+            Some(first)
+        })
+        .collect();
+    let places = depth_and_index_of_each
+        .into_iter()
+        .map(|(depth, index)| (place_of_the_first_of_each_depth[depth] + index) as u32)
+        .collect();
+    (by_depth, places)
 }
 
 #[cfg(test)]
