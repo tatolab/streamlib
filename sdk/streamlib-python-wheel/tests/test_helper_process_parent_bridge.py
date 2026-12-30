@@ -32,6 +32,7 @@ from tatolab.runtime._node_interpreter_bootstrap import (
     ParentProcessLogSink,
     load_node_class,
 )
+from tatolab.sdk import monotonic_now_ns
 
 pytestmark = pytest.mark.usefixtures(
     "private_iceoryx2_domain_for_this_test_process",
@@ -89,9 +90,9 @@ def test_a_log_record_rides_the_escalate_log_op_to_the_parent(stand_in_parent):
     one — it travels to the parent's pipeline as a fire-and-forget escalate op."""
     bridge = ParentProcessBridge(stand_in_parent.child_end)
     sink = ParentProcessLogSink(bridge, "P-helper-test")
-    before = _engine.monotonic_now_ns()
+    before = monotonic_now_ns()
     sink("info", "a frame arrived", {"width": 1920})
-    after = _engine.monotonic_now_ns()
+    after = monotonic_now_ns()
 
     record = stand_in_parent.receive()
     assert record["rpc"] == "escalate_request"
