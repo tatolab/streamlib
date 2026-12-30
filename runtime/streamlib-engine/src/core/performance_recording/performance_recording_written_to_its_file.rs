@@ -14,7 +14,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     WhyARecordingEndedOnTheWire,
 };
 
-use super::finished_node_run::FinishedNodeRunsAwaitingTheirFile;
+use super::finished_events_awaiting_their_file::FinishedEventsAwaitingTheirFile;
 use super::machine_clocks_a_recording_reads::time_since_boot_ns;
 use super::perfetto_trace_encoding::{
     ClocksAsARecordingBegan, EndOfARecording, PerfettoTraceEncoder,
@@ -26,6 +26,10 @@ use crate::core::{Error, Result};
 
 /// How often a recording's thread takes the finished runs out and writes them.
 const TIME_BETWEEN_WRITES: Duration = Duration::from_millis(100);
+
+/// How long a recording that ends waits for the graphics passes of its last runs, which a node reads
+/// as it next draws: a few frames of a slow project.
+const LONGEST_WAIT_FOR_THE_LAST_PASSES: Duration = Duration::from_millis(250);
 
 /// One recording, under way on its own thread until it ends and answering how it ended after.
 #[derive(Debug)]
@@ -64,10 +68,10 @@ impl PerformanceRecordingWrittenToItsFile {
             // Perfetto times a file on this clock, so one always reads it.
             since_boot_ns: time_since_boot_ns().unwrap_or(monotonic_ns),
         };
-        let finished_node_runs = Arc::new(
-            FinishedNodeRunsAwaitingTheirFile::of_a_recording_begun_at(monotonic_ns),
-        );
-        recorder.hand_each_finished_run_to(Arc::clone(&finished_node_runs));
+        let finished_events = Arc::new(FinishedEventsAwaitingTheirFile::of_a_recording_begun_at(
+            monotonic_ns,
+        ));
+        recorder.hand_each_finished_run_to(Arc::clone(&finished_events));
         let answered_as_its_thread_ends = AnsweredAsTheRecordingsThreadEnds {
             recording_id: recording_id.clone(),
             recorder: Arc::clone(&recorder),
@@ -79,7 +83,7 @@ impl PerformanceRecordingWrittenToItsFile {
             file,
             recorder,
             saved: Arc::clone(&saved),
-            finished_node_runs,
+            finished_events,
             asked_to_end,
             began_at: Duration::from_nanos(monotonic_ns),
             at_most,
@@ -115,7 +119,7 @@ impl PerformanceRecordingWrittenToItsFile {
                         });
                     match &outcome {
                         Ok(saved) => tracing::info!(
-                            "Saved the recording {} to {}: {} node runs, {} lost",
+                            "Saved the recording {} to {}: {} events, {} lost",
                             saved.recording_id,
                             saved.path.display(),
                             saved.events_recorded,
@@ -201,7 +205,7 @@ struct RecordingThread {
     file: std::fs::File,
     recorder: Arc<PerformanceRecorderOfOneProject>,
     saved: Arc<SavedPerformanceRecordings>,
-    finished_node_runs: Arc<FinishedNodeRunsAwaitingTheirFile>,
+    finished_events: Arc<FinishedEventsAwaitingTheirFile>,
     asked_to_end: Receiver<WhyARecordingEndedOnTheWire>,
     /// On the machine's monotonic clock.
     began_at: Duration,
@@ -224,13 +228,17 @@ impl RecordingThread {
                 self.recorder.hand_no_more_finished_runs();
             }
             let recorded_for = MediaClock::now().saturating_sub(self.began_at);
+            if ended_because.is_some() {
+                self.finished_events
+                    .wait_for_the_submissions_on_the_card(LONGEST_WAIT_FOR_THE_LAST_PASSES);
+            }
             self.recorder
-                .hand_the_runs_of_every_helper_to(&self.finished_node_runs);
-            events_recorded += self.encode_the_runs_waiting(&mut encoder, &mut encoded);
+                .hand_the_runs_of_every_helper_to(&self.finished_events);
+            events_recorded += self.encode_what_waits(&mut encoder, &mut encoded);
             let end = ended_because.map(|ended_because| EndOfARecording {
                 recorded_for_ns: recorded_for.as_nanos() as u64,
                 events_recorded,
-                events_lost: self.finished_node_runs.lost(),
+                events_lost: self.finished_events.lost(),
                 ended_because,
             });
             if let Some(end) = end {
@@ -269,22 +277,15 @@ impl RecordingThread {
         }
     }
 
-    /// Append the runs waiting to `encoded`, no more than the queue holds, since one filled as
-    /// fast as it is emptied would never end this, and answer how many.
-    fn encode_the_runs_waiting(
-        &self,
-        encoder: &mut PerfettoTraceEncoder,
-        encoded: &mut Vec<u8>,
-    ) -> u64 {
-        std::iter::from_fn(|| self.finished_node_runs.take_the_oldest())
-            .take(FinishedNodeRunsAwaitingTheirFile::MOST_HELD)
-            .map(|finished_node_run| {
-                encoder.append_a_node_run(
-                    &finished_node_run,
-                    || self.recorder.node_of_the_row(finished_node_run.row),
-                    encoded,
-                );
+    /// Append what waits to `encoded`, no more than the queue holds, since one filled as fast as
+    /// it is emptied would never end this, and answer how many bars that was.
+    fn encode_what_waits(&self, encoder: &mut PerfettoTraceEncoder, encoded: &mut Vec<u8>) -> u64 {
+        std::iter::from_fn(|| self.finished_events.take_the_oldest())
+            .take(FinishedEventsAwaitingTheirFile::MOST_HELD)
+            .map(|event| {
+                encoder.append_an_event(&event, |row| self.recorder.node_of_the_row(row), encoded);
+                event.bars()
             })
-            .count() as u64
+            .sum()
     }
 }

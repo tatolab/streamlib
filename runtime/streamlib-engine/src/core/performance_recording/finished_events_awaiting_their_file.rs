@@ -1,0 +1,115 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use crossbeam_queue::ArrayQueue;
+use parking_lot::{Condvar, Mutex};
+
+use super::finished_graphics_passes::FinishedGraphicsPasses;
+use super::finished_node_run::FinishedNodeRun;
+
+/// Something a recording holds, handed to it once it finished.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum FinishedEventOfARecording {
+    NodeRun(FinishedNodeRun),
+    GraphicsPasses(Box<FinishedGraphicsPasses>),
+}
+
+impl FinishedEventOfARecording {
+    fn began_at_ns(&self) -> u64 {
+        match self {
+            Self::NodeRun(run) => run.measured.began_at_ns,
+            Self::GraphicsPasses(passes) => passes.began_at_ns(),
+        }
+    }
+
+    /// How many bars of the recording it is.
+    pub(super) fn bars(&self) -> u64 {
+        match self {
+            Self::NodeRun(_) => 1,
+            Self::GraphicsPasses(passes) => passes.passes.len() as u64,
+        }
+    }
+}
+
+/// What finished in a recording under way that its thread has not written yet.
+#[derive(Debug)]
+pub(super) struct FinishedEventsAwaitingTheirFile {
+    /// When the recording began, on the machine's monotonic clock.
+    recording_began_at_ns: u64,
+    finished: ArrayQueue<FinishedEventOfARecording>,
+    /// How many submissions made for its runs the graphics card has, or were not read since.
+    submissions_on_the_card: Mutex<u64>,
+    no_submission_is_on_the_card: Condvar,
+    lost: AtomicU64,
+}
+
+impl FinishedEventsAwaitingTheirFile {
+    /// The most held for a recording's thread to take: over a second of the runs of a project of
+    /// 500 nodes at 60 a second.
+    pub(super) const MOST_HELD: usize = 32 * 1024;
+
+    pub(super) fn of_a_recording_begun_at(recording_began_at_ns: u64) -> Self {
+        Self::holding_at_most(Self::MOST_HELD, recording_began_at_ns)
+    }
+
+    pub(super) fn holding_at_most(most_held: usize, recording_began_at_ns: u64) -> Self {
+        Self {
+            recording_began_at_ns,
+            finished: ArrayQueue::new(most_held),
+            submissions_on_the_card: Mutex::new(0),
+            no_submission_is_on_the_card: Condvar::new(),
+            lost: AtomicU64::new(0),
+        }
+    }
+
+    /// Hold `event` for the recording's thread, or count it lost when that is behind. One that
+    /// began before the recording is none of it.
+    pub(super) fn hold(&self, event: FinishedEventOfARecording) {
+        if event.began_at_ns() < self.recording_began_at_ns {
+            return;
+        }
+        if let Err(not_held) = self.finished.push(event) {
+            self.count_lost(not_held.bars());
+        }
+    }
+
+    /// Count `bars` that were lost before they reached this.
+    pub(super) fn count_lost(&self, bars: u64) {
+        self.lost.fetch_add(bars, Ordering::Relaxed);
+    }
+
+    pub(super) fn await_a_submission_on_the_card(&self) {
+        *self.submissions_on_the_card.lock() += 1;
+    }
+
+    pub(super) fn await_no_longer_a_submission_on_the_card(&self) {
+        let mut submissions_on_the_card = self.submissions_on_the_card.lock();
+        *submissions_on_the_card -= 1;
+        if *submissions_on_the_card == 0 {
+            self.no_submission_is_on_the_card.notify_all();
+        }
+    }
+
+    /// Wait `at_most` for every submission made for the recording's runs to be read, and count
+    /// each that was not as one event lost.
+    pub(super) fn wait_for_the_submissions_on_the_card(&self, at_most: Duration) {
+        let mut submissions_on_the_card = self.submissions_on_the_card.lock();
+        self.no_submission_is_on_the_card.wait_while_for(
+            &mut submissions_on_the_card,
+            |on_the_card| *on_the_card > 0,
+            at_most,
+        );
+        self.count_lost(*submissions_on_the_card);
+    }
+
+    pub(super) fn take_the_oldest(&self) -> Option<FinishedEventOfARecording> {
+        self.finished.pop()
+    }
+
+    pub(super) fn lost(&self) -> u64 {
+        self.lost.load(Ordering::Relaxed)
+    }
+}

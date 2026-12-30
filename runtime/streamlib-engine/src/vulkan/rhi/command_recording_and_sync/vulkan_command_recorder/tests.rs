@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::core::media_clock::MediaClock;
 use crate::core::rhi::{ComputeBindingSpec, ComputeKernelDescriptor, PixelBuffer};
 use crate::vulkan::rhi::HostVulkanBuffer;
 
@@ -384,8 +385,24 @@ fn a_timed_recorder_reads_one_gpu_time_per_mark() {
                 .expect("barrier");
             timed.record_a_gpu_timestamp_mark();
         }
+        let submitted_at_ns = MediaClock::now().as_nanos() as u64;
         timed.submit().expect("submit");
         timed.wait_for_completion().expect("wait");
+        let completed_at_ns = MediaClock::now().as_nanos() as u64;
+        if let Some(ran) = timed
+            .host_inner()
+            .start_and_marks_of_the_latest_submission_on_the_machines_clock()
+        {
+            assert_eq!(ran.at_ns.len(), marks + 1, "its start, then one per mark");
+            assert!(ran.at_ns.is_sorted(), "{ran:?}");
+            assert!(
+                ran.at_ns[0] + ran.off_by_at_most_ns >= submitted_at_ns
+                    && ran.at_ns[marks] <= completed_at_ns + ran.off_by_at_most_ns,
+                "it ran between {submitted_at_ns} and {completed_at_ns}: {ran:?}"
+            );
+        } else {
+            println!("this device does not read its GPU's clock");
+        }
         let parts = timed
             .gpu_times_between_the_latest_submissions_marks()
             .expect("a completed timed submission has its marks' times");

@@ -145,6 +145,7 @@ impl GpuWorkOfOneNativeNode {
             None => Ok(()),
         };
         naming_whose_work_this_thread_submits(
+            self.gpu().who_reads_the_nodes_named(),
             || vec![(self.node_run_id.clone(), beat_tick)],
             || {
                 let at_the_compile_point = self

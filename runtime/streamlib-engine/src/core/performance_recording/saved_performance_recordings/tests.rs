@@ -310,7 +310,7 @@ fn a_recording_ends_saved_as_the_disk_is_nearly_full_and_none_starts_then() {
             ..limits
         })
         .unwrap();
-    while recorder.is_recorded() {
+    while recorder.a_recording_is_under_way() {
         std::thread::yield_now();
     }
 

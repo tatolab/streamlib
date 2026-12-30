@@ -7,8 +7,12 @@ use std::sync::{Arc, Weak};
 use parking_lot::{Mutex, RwLock};
 use uuid::Uuid;
 
+use super::finished_events_awaiting_their_file::{
+    FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
+};
+use super::finished_graphics_passes::RecordedRunGraphicsWorkIsFor;
 use super::finished_node_run::{
-    FinishedNodeRun, FinishedNodeRunsAwaitingTheirFile, MeasuredNodeRun, measure_a_node_run,
+    FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, measure_a_node_run,
 };
 use super::node_runs_read_off_helper_boards::NodeRunsReadOffHelperBoards;
 use crate::core::context::ProjectClock;
@@ -33,10 +37,10 @@ pub(super) struct NodeOfARow {
 /// project's loads so a recording goes on through a reload.
 #[derive(Debug, Default)]
 pub(crate) struct PerformanceRecorderOfOneProject {
-    /// Whether `finished_node_runs_of_the_recording` holds a recording's, read before anything
+    /// Whether `finished_events_of_the_recording` holds a recording's, read before anything
     /// is measured.
     a_recording_is_under_way: AtomicBool,
-    finished_node_runs_of_the_recording: RwLock<Option<Arc<FinishedNodeRunsAwaitingTheirFile>>>,
+    finished_events_of_the_recording: RwLock<Option<Arc<FinishedEventsAwaitingTheirFile>>>,
     /// The node of each row, a row's number its place here.
     node_of_each_row: Mutex<Vec<NodeOfARow>>,
     node_runs_read_off_helper_boards: NodeRunsReadOffHelperBoards,
@@ -93,14 +97,50 @@ impl PerformanceRecorderOfOneProject {
         project_clock: &ProjectClock,
         run: impl FnOnce() -> R,
     ) -> R {
-        if !self.a_recording_is_under_way.load(Ordering::Relaxed) {
+        if !self.a_recording_is_under_way() {
             return run();
         }
         let (outcome, measured) = measure_a_node_run(project_clock, run);
-        if let Some(finished_node_runs) = self.finished_node_runs_of_the_recording.read().as_ref() {
-            finished_node_runs.hold_a_run_of_the_recording(FinishedNodeRun { row, measured });
+        if let Some(finished_events) = self.finished_events_of_the_recording.read().as_ref() {
+            finished_events.hold(FinishedEventOfARecording::NodeRun(FinishedNodeRun {
+                row,
+                measured,
+            }));
         }
         outcome
+    }
+
+    /// The run of the node `node_run_id` on the tick `beat_tick` of the project's beat, whose
+    /// graphics work this thread is about to submit. `None` while the project is not recorded.
+    pub(crate) fn recorded_run_graphics_work_is_for(
+        &self,
+        node_run_id: &str,
+        beat_tick: Option<i64>,
+    ) -> Option<RecordedRunGraphicsWorkIsFor> {
+        if !self.a_recording_is_under_way() {
+            return None;
+        }
+        let finished_events = Arc::clone(self.finished_events_of_the_recording.read().as_ref()?);
+        let its_place = self
+            .node_of_each_row
+            .lock()
+            .iter()
+            .position(|node| node.node_run_id == node_run_id)?;
+        let tick = beat_tick
+            .zip(self.project_clock_its_helpers_read.lock().upgrade())
+            .map(|(index, project_clock)| {
+                TickOfARecordedRun::of_the_beat_of(&*project_clock, index)
+            });
+        Some(RecordedRunGraphicsWorkIsFor {
+            finished_events,
+            row: RowOfANodeInRecordings(its_place as u32),
+            tick,
+        })
+    }
+
+    /// Whether the project is recorded now.
+    pub(crate) fn a_recording_is_under_way(&self) -> bool {
+        self.a_recording_is_under_way.load(Ordering::Relaxed)
     }
 
     /// Tell the helpers reading `project_clock`, the clock of a load of the project that starts
@@ -122,20 +162,20 @@ impl PerformanceRecorderOfOneProject {
             .take_the_runs_of_a_row_off(row, board, &self.a_recording_is_under_way);
     }
 
-    /// Hand `finished_node_runs` every run the project's helpers wrote since this last did.
+    /// Hand `finished_events` every run the project's helpers wrote since this last did.
     pub(super) fn hand_the_runs_of_every_helper_to(
         &self,
-        finished_node_runs: &FinishedNodeRunsAwaitingTheirFile,
+        finished_events: &FinishedEventsAwaitingTheirFile,
     ) {
         let overwritten = self
             .node_runs_read_off_helper_boards
             .take_every_run_waiting(|row, written| {
-                finished_node_runs.hold_a_run_of_the_recording(FinishedNodeRun {
+                finished_events.hold(FinishedEventOfARecording::NodeRun(FinishedNodeRun {
                     row,
                     measured: MeasuredNodeRun::as_a_helper_wrote_it(written),
-                });
+                }));
             });
-        finished_node_runs.count_lost(overwritten);
+        finished_events.count_lost(overwritten);
     }
 
     /// Keep no helper's board for a recording any longer.
@@ -163,17 +203,12 @@ impl PerformanceRecorderOfOneProject {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn is_recorded(&self) -> bool {
-        self.a_recording_is_under_way.load(Ordering::Relaxed)
-    }
-
-    /// Hand every run that begins from now on to `finished_node_runs` as it finishes.
+    /// Hand every run that begins from now on to `finished_events` as it finishes.
     pub(super) fn hand_each_finished_run_to(
         &self,
-        finished_node_runs: Arc<FinishedNodeRunsAwaitingTheirFile>,
+        finished_events: Arc<FinishedEventsAwaitingTheirFile>,
     ) {
-        *self.finished_node_runs_of_the_recording.write() = Some(finished_node_runs);
+        *self.finished_events_of_the_recording.write() = Some(finished_events);
         self.node_runs_read_off_helper_boards
             .hold_every_board_as_a_recording_begins(&self.a_recording_is_under_way);
         self.tell_the_helpers_whether_a_recording_is_under_way();
@@ -184,6 +219,6 @@ impl PerformanceRecorderOfOneProject {
         self.a_recording_is_under_way
             .store(false, Ordering::Relaxed);
         self.tell_the_helpers_whether_a_recording_is_under_way();
-        *self.finished_node_runs_of_the_recording.write() = None;
+        *self.finished_events_of_the_recording.write() = None;
     }
 }

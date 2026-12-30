@@ -56,6 +56,10 @@ mod export_pool_sentinels;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod external_handle_device_extensions;
 mod frame_allocation_within_the_device_memory_budget;
+mod gpu_clock_on_the_machines_clock;
+pub(crate) use gpu_clock_on_the_machines_clock::{
+    GpuMomentsOnTheMachinesClock, TicksOfAQueuesTimestamps,
+};
 mod memory_import;
 #[cfg(target_os = "macos")]
 mod metal_objects_interop_and_iosurface_backed_images;
@@ -154,6 +158,10 @@ pub struct HostVulkanDevice {
     /// is true; a page on every driver seen so far. Zero when the
     /// extension is absent.
     min_imported_host_pointer_alignment: u64,
+    /// The extension the device reads its GPU's clock through; `None` where it has none.
+    extension_reading_the_gpu_clock:
+        Option<gpu_clock_on_the_machines_clock::ExtensionReadingTheGpuClock>,
+    latest_reading_of_both_clocks: gpu_clock_on_the_machines_clock::LatestReadingOfBothClocks,
     /// Whether the `VK_KHR_ray_tracing_pipeline` extension chain
     /// (acceleration_structure + ray_tracing_pipeline +
     /// deferred_host_operations + pipeline_library) was enabled at

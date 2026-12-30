@@ -8,6 +8,9 @@
 use std::time::Duration;
 
 use super::*;
+use crate::vulkan::rhi::device::vulkan_device::{
+    GpuMomentsOnTheMachinesClock, TicksOfAQueuesTimestamps,
+};
 
 /// A timestamp pool and what one of its ticks is worth.
 pub(super) struct RecorderGpuTimestamps {
@@ -15,9 +18,7 @@ pub(super) struct RecorderGpuTimestamps {
     /// The most marks one recording writes; a mark past them writes nothing.
     /// The pool holds an opening and a closing timestamp beside them.
     most_marks: u32,
-    nanoseconds_per_tick: f64,
-    /// The bits of a timestamp the queue writes; the rest are undefined.
-    valid_bits_mask: u64,
+    ticks: TicksOfAQueuesTimestamps,
     /// How many timestamps the recording in progress has written: its opening
     /// one, then one per mark. 0 when it wrote no opening timestamp, as when
     /// timing turned on mid-recording, so it writes nothing until the next.
@@ -99,11 +100,13 @@ impl RhiCommandRecorderInner {
         self.gpu_timestamps = Some(RecorderGpuTimestamps {
             query_pool,
             most_marks,
-            nanoseconds_per_tick,
-            valid_bits_mask: if valid_bits >= 64 {
-                u64::MAX
-            } else {
-                (1u64 << valid_bits) - 1
+            ticks: TicksOfAQueuesTimestamps {
+                nanoseconds_per_tick,
+                valid_bits_mask: if valid_bits >= 64 {
+                    u64::MAX
+                } else {
+                    (1u64 << valid_bits) - 1
+                },
             },
             written_in_this_recording: 0,
             written_by_the_latest_submission: 0,
@@ -222,6 +225,20 @@ impl RhiCommandRecorderInner {
         )
     }
 
+    /// When, on the machine's monotonic clock, the latest submission started and then wrote each
+    /// of its marks. `None` when [`Self::gpu_time_of_the_latest_submission`] is, and on a device
+    /// that does not read its GPU's clock.
+    pub(crate) fn start_and_marks_of_the_latest_submission_on_the_machines_clock(
+        &self,
+    ) -> Option<GpuMomentsOnTheMachinesClock> {
+        let written = self.timestamps_of_the_latest_submission()?;
+        // The last timestamp is the closing one, which no mark wrote.
+        self.vulkan_device.gpu_timestamps_on_the_machines_clock(
+            &written[..written.len() - 1],
+            self.gpu_timestamps.as_ref()?.ticks,
+        )
+    }
+
     /// Every timestamp the latest submission wrote, in order and masked to
     /// the bits the queue writes, once it has completed.
     fn timestamps_of_the_latest_submission(&self) -> Option<Vec<u64>> {
@@ -254,7 +271,7 @@ impl RhiCommandRecorderInner {
             return None;
         }
         for tick in &mut ticks {
-            *tick &= timestamps.valid_bits_mask;
+            *tick &= timestamps.ticks.valid_bits_mask;
         }
         Some(ticks)
     }
@@ -265,8 +282,8 @@ impl RhiCommandRecorderInner {
         let Some(timestamps) = &self.gpu_timestamps else {
             return Duration::ZERO;
         };
-        let elapsed_ticks = to.wrapping_sub(from) & timestamps.valid_bits_mask;
-        Duration::from_secs_f64(elapsed_ticks as f64 * timestamps.nanoseconds_per_tick / 1e9)
+        let elapsed_ticks = to.wrapping_sub(from) & timestamps.ticks.valid_bits_mask;
+        Duration::from_secs_f64(elapsed_ticks as f64 * timestamps.ticks.nanoseconds_per_tick / 1e9)
     }
 
     /// Free the timestamp pool, if there is one, once the recorder's work has

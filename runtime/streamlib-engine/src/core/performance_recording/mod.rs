@@ -10,9 +10,15 @@
 //! a node in a process of its own are written by that process on the board its parent made it,
 //! which outlives it, and the recording's thread takes them off there.
 //!
+//! A node's graphics passes are handed over by whichever thread finds their submission complete,
+//! each placed on the machine's clock from the card's own timestamps, under the run that made the
+//! submission. A recording that ends waits a little for those the card still has.
+//!
 //! A run of a project that is not recorded pays one relaxed load, or in a process of its own one
 //! read of the project's clock board.
 
+mod finished_events_awaiting_their_file;
+mod finished_graphics_passes;
 mod finished_node_run;
 mod machine_clocks_a_recording_reads;
 mod node_runs_read_off_helper_boards;
@@ -24,6 +30,10 @@ mod protobuf_message;
 mod questions_of_a_saved_recording;
 mod saved_performance_recordings;
 
+pub(crate) use finished_graphics_passes::{
+    PassesOfARecordedRunOnTheCard, QueueARecordedPassRanOn, RecordedRunGraphicsWorkIsFor,
+    WhenGraphicsPassesRan,
+};
 pub(crate) use finished_node_run::measure_a_node_run;
 pub(crate) use performance_recorder_of_one_project::{
     PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
@@ -33,4 +43,4 @@ pub(crate) use saved_performance_recordings::WhatARecordingIsOf;
 pub use saved_performance_recordings::{ChangeOfTheSavedRecordings, SavedPerformanceRecordings};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

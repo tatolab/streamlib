@@ -11,6 +11,7 @@
 //! target resized, none is freed while the GPU still reads it.
 
 mod gpu_times_of_a_pass_list;
+mod passes_of_a_recorded_run;
 
 pub(crate) use gpu_times_of_a_pass_list::PassListGpuTimes;
 
@@ -29,6 +30,9 @@ use crate::core::context::held_until_queue_submissions_complete::{
 };
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, SurfaceCompletionTimeline, a_value_signaled_is_reached,
+};
+use crate::core::performance_recording::{
+    PassesOfARecordedRunOnTheCard, RecordedRunGraphicsWorkIsFor,
 };
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 use crate::vulkan::rhi::{RhiCommandRecorder, timing_this_threads_host_waits_on_gpu_work};
@@ -390,6 +394,8 @@ pub(crate) struct PassListInFlight {
     /// The name of each pass the list recorded timed on its own, in its
     /// order.
     names_of_the_timed_passes: Vec<String>,
+    /// The run the list was submitted for, in a project that is recorded.
+    recorded_for: Option<PassesOfARecordedRunOnTheCard>,
     holds: Arc<PassListHolds>,
 }
 
@@ -556,30 +562,36 @@ impl GpuContext {
         self.submit_the_lowered_passes_past_what_is_reserved(
             passes,
             compiles_kept,
+            self.recorded_run_this_thread_submits_for(),
             ReservedAheadOfALoneSubmission::default(),
         )
     }
 
     /// [`Self::submit_the_lowered_passes`] of a list left out of its
-    /// compile's submission, whose compile and itself reserved `reserved`.
+    /// compile's submission, made for the run `recorded_for`, whose compile
+    /// and itself reserved `reserved`.
     pub(super) fn submit_the_lowered_passes_past_what_is_reserved(
         &self,
         passes: &[LoweredPassNamed],
         compiles_kept: Option<&RenderGraphCompilesKept>,
+        recorded_for: Option<RecordedRunGraphicsWorkIsFor>,
         reserved: ReservedAheadOfALoneSubmission<'_>,
     ) -> Result<PassListInFlight> {
         self.let_go_of_pass_list_holds_whose_submission_completed();
         let started = Instant::now();
         if passes.is_empty() {
-            return Ok(self.pass_list_in_flight(passes, started, None));
+            return Ok(self.pass_list_in_flight(passes, started, None, None));
         }
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
 
         let mut recorder = self.an_idle_recorder_for_a_pass_list_submitted_alone(passes)?;
         match self.record_and_submit_the_passes(&mut recorder, passes, compiles_kept, reserved) {
-            Ok(submitted) => {
-                Ok(self.pass_list_in_flight(passes, started, Some((recorder, submitted))))
-            }
+            Ok(submitted) => Ok(self.pass_list_in_flight(
+                passes,
+                started,
+                recorded_for,
+                Some((recorder, submitted)),
+            )),
             // Nothing was submitted, so the recorder is free for the next batch.
             Err(refusal) => {
                 self.hand_a_pass_list_recorder_that_submitted_nothing_back(recorder);
@@ -588,13 +600,14 @@ impl GpuContext {
         }
     }
 
-    /// The list of `passes`, started at `started`, in flight: submitted
+    /// The list of `passes`, started at `started` for the run `recorded_for`, in flight: submitted
     /// through `submitted_through`'s recorder, as it says, or a list of
     /// nothing where it is `None`.
     pub(super) fn pass_list_in_flight(
         &self,
         passes: &[LoweredPassNamed],
         started: Instant,
+        recorded_for: Option<RecordedRunGraphicsWorkIsFor>,
         submitted_through: Option<(RhiCommandRecorder, PassListSubmitted)>,
     ) -> PassListInFlight {
         PassListInFlight {
@@ -614,6 +627,7 @@ impl GpuContext {
                 .filter(|named| named.pass.is_timed_on_its_own())
                 .map(|named| named.name.clone())
                 .collect(),
+            recorded_for: recorded_for.map(RecordedRunGraphicsWorkIsFor::submitted),
             holds: Arc::clone(&self.pass_list_holds),
         }
     }
@@ -666,11 +680,7 @@ impl GpuContext {
         // GPU clocks down, so a short batch's execution stretches with the
         // clock and not with what it draws; a wait close to its execution is
         // that, not a stall.
-        let gpu_times = PassListGpuTimes::read_off_the_recorder(
-            &mut recorder,
-            &in_flight.names_of_the_timed_passes,
-            &submitted.timed_passes_in_the_order_marked,
-        );
+        let gpu_times = in_flight.gpu_times_read_off(&mut recorder, &submitted);
         let times = PassListTimes {
             cpu_time_until_the_submit: submitted.submitting.duration_since(in_flight.started),
             gpu_wait: submitted.submitting.elapsed(),
@@ -784,11 +794,7 @@ impl GpuContext {
                 return Err(refusal);
             }
         };
-        let gpu_times = PassListGpuTimes::read_off_the_recorder(
-            &mut recorder,
-            &in_flight.names_of_the_timed_passes,
-            &submitted.timed_passes_in_the_order_marked,
-        );
+        let gpu_times = in_flight.gpu_times_read_off(&mut recorder, &submitted);
         self.hand_a_pass_list_recorder_whose_submission_completed_back(recorder);
         self.let_go_of_pass_list_holds_whose_submission_completed();
         Ok(PassListCompletionRead::Completed(gpu_times))
@@ -886,7 +892,9 @@ impl GpuContext {
                 continue;
             };
             match self.whether_a_pass_list_completed(submitted_through) {
-                Ok(true) => {}
+                Ok(true) => whose_reader_went_away
+                    .in_flight
+                    .record_its_passes(&submitted_through.recorder, &submitted_through.submitted),
                 Ok(false) => still_running.push(whose_reader_went_away),
                 Err(failed_on_the_gpu) => {
                     (whose_reader_went_away.tell_its_node_it_failed)(format!(
