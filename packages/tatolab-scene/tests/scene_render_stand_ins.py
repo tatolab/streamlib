@@ -9,7 +9,6 @@ from __future__ import annotations
 import re
 import time
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Callable
 
 import numpy
@@ -184,16 +183,11 @@ class GeometryBufferStandIn:
 
 class PassListStandIn:
     """A pass list that runs its copies and draws, in order, when its `with` block ends without
-    raising, and records the kernels it drew; then each pass took the GPU `DRAW_MS` and the whole submission
-    `GPU_EXECUTION_MS`, which arrive with the next batch's reply as the engine's do, the engine's
-    CPU took `THROUGH_THE_SUBMIT_MS` up to the submission and waited `GPU_WAIT_MS` on the GPU,
+    raising, and records the kernels it drew; then the engine's CPU took `THROUGH_THE_SUBMIT_MS` up to the submission and waited `GPU_WAIT_MS` on the GPU,
     and the rest of the split took the times below."""
 
-    DRAW_MS = 0.25
     THROUGH_THE_SUBMIT_MS = 0.125
     GPU_WAIT_MS = 2.5
-    GPU_EXECUTION_MS = 2.0
-    PASSES_WITHOUT_A_TIME = 0
     BUILDING_MS = 0.5
     WIRE_MS = 0.75
     PARENT_DECODE_MS = 0.0625
@@ -212,8 +206,6 @@ class PassListStandIn:
         # Each pass in call order: a draw's kernel and arguments, or a copy's source and
         # destination, by the name it was given.
         self.passes: "list[tuple[str, Any, Any, str | None]]" = []
-        self.batch_number: "int | None" = None
-        self.gpu_times_of_completed_batches: "list[SimpleNamespace]" = []
         self.cpu_ms_through_the_submit: "float | None" = None
         self.gpu_wait_ms: "float | None" = None
         self.building_ms: "float | None" = None
@@ -226,10 +218,6 @@ class PassListStandIn:
 
     def __enter__(self) -> "PassListStandIn":
         return self
-
-    def gpu_time_of_each_pass(self, names: "list[str]") -> "list[tuple[str, float]] | None":
-        """The GPU's time on each pass of `names`, by name, as a later list's reply carries it."""
-        return [(name, self.DRAW_MS) for name in names]
 
     def draw(self, kernel: Any, name: "str | None" = None, **arguments: Any) -> None:
         drawn_before = sum(kernel is drawn for drawn, _ in self.recorded)
@@ -271,17 +259,6 @@ class PassListStandIn:
             else:
                 first.draw(**second)
         self.batches.append([kernel for kernel, _ in self.recorded])
-        self.batch_number = len(self.batches)
-        self.gpu_times_of_completed_batches = self.gpu.times_no_reply_carried
-        self.gpu.times_no_reply_carried = [
-            SimpleNamespace(
-                batch_number=self.batch_number,
-                gpu_time_of_each_pass=self.gpu_time_of_each_pass(
-                    [name or f"{kind} {index} of this batch" for index, (kind, _, _, name) in enumerate(self.passes)]
-                ),
-                gpu_execution_ms=self.GPU_EXECUTION_MS,
-            )
-        ]
         self.cpu_ms_through_the_submit = self.THROUGH_THE_SUBMIT_MS
         self.gpu_wait_ms = self.GPU_WAIT_MS
         self.building_ms = self.BUILDING_MS
@@ -309,7 +286,6 @@ class GpuStandIn:
         # Each batch of draws submitted, as the kernels it drew in order.
         self.batches: "list[list[Any]]" = []
         # The GPU times of the latest batch, which the next batch's reply carries.
-        self.times_no_reply_carried: "list[SimpleNamespace]" = []
         # Each kernel asked for off the frame.
         self.requested: "list[RequestedKernelStandIn]" = []
         # Each frame program, by its name, as a node keeps one per name.
@@ -559,10 +535,10 @@ class ContextStandIn:
         self.tick: Any = None
         self.contents_reports: "list[Any]" = []
         self.timings: "list[tuple[str, float]]" = []
-        # The blocks timed by name, those under way when each finished, and each value's latest.
+        # The blocks timed by name, those under way when each finished, and what each value was reported as.
         self.blocks: "list[tuple[str, tuple[str, ...]]]" = []
         self.under_way: "list[str]" = []
-        self.values: "dict[str, float]" = {}
+        self.values: "dict[str, list[float]]" = {}
         # A Scene Render's `scene_linear` picture, as each frame writes it.
         self.scene_linear = RecordingOutputPin()
         # Its `video_mask` picture, likewise.
@@ -599,7 +575,7 @@ class ContextStandIn:
         self.timings.append((name, (time.perf_counter() - began) * 1000.0))
 
     def report_a_value(self, name: object, value: float) -> None:
-        self.values[str(name)] = value
+        self.values.setdefault(str(name), []).append(value)
 
     def keeping_its_blocks(self, function: "Callable[..., Any]") -> "Callable[..., Any]":
         """`function`, its blocks and values kept here while it runs, as the helper process does."""
@@ -647,7 +623,6 @@ def a_scene_render(
     drawn_size: "ValueInput | None" = None,
     light_wrap: "ValueInput | None" = None,
     shown_through_view: "ValueInput | None" = None,
-    record_each_frame: "ValueInput | None" = None,
     traces_rays: bool = False,
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
     ctx, states, render, depth = ContextStandIn(), StatesArriving(), RecordingOutputPin(), RecordingOutputPin()
@@ -660,7 +635,6 @@ def a_scene_render(
         exposure=exposure if isinstance(exposure, ValueInput) else ValueInput(exposure),
         camera=camera or ValueInput(""),
         play_camera_time_samples=play_camera_time_samples or ValueInput(False),
-        record_each_frame=record_each_frame or ValueInput(False),
         ambient_occlusion=ambient_occlusion or ValueInput(True),
         reflections=reflections or ValueInput(True),
         # Off but where a test is of it, so a frame's passes are the ones each test names.

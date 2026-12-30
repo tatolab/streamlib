@@ -36,10 +36,7 @@ from tatolab.scene.scene_render_frame_passes import (
     VIDEO_LIGHT_BINDING,
     TONE_MAP_PUSH_CONSTANT_FORMAT,
     Backdrop,
-    FramePass,
     PassTargets,
-    PassTimesArrivingLater,
-    draw_the_passes,
     tone_map_push_constants,
 )
 
@@ -191,97 +188,6 @@ def test_pass_targets_refused_at_a_new_size_keep_what_they_held():
     assert targets.held == held and targets.size == (8, 4)
     assert gpu.handed_out[-1].closed, "the texture acquired before the refusal is let go"
     assert not any(texture.closed for texture in held.values())
-
-
-def test_a_batch_whose_queue_writes_no_timestamps_reports_no_pass_times():
-    class UntimedBatch(PassListStandIn):
-        def gpu_time_of_each_pass(self, names: "list[str]") -> "list[tuple[str, float]] | None":
-            return None
-
-    class UntimedGpu:
-        batches: "list[list[object]]" = []
-        times_no_reply_carried: "list[object]" = []
-        refusing = None
-
-        def pass_list(self) -> UntimedBatch:
-            return UntimedBatch(self)
-
-    class Kernel:
-        def draw(self, **arguments: object) -> None:
-            pass
-
-    gpu = UntimedGpu()
-    pass_times = PassTimesArrivingLater()
-    draw_the_passes(gpu, [FramePass("one", Kernel(), {"bindings": {}})], pass_times=pass_times)
-    drawn = draw_the_passes(gpu, [FramePass("one", Kernel(), {"bindings": {}})], pass_times=pass_times)
-    assert drawn.gpu_time_of_each_pass == []
-    assert drawn.gpu_execution_ms == PassListStandIn.GPU_EXECUTION_MS, "the batch's times did arrive"
-    assert drawn.gpu_wait_ms == PassListStandIn.GPU_WAIT_MS, "the wait is the engine's own clock's"
-
-
-
-def test_a_batch_the_engine_waited_on_reports_its_own_times_and_awaits_none_after():
-    """A batch the engine waited on, as one binding a storage buffer another process may import
-    is, carries its own GPU times, by its passes' names, in its own reply, and no batch is
-    awaited once times of a batch after it arrived."""
-
-    class WaitedOnBatch(PassListStandIn):
-        def __exit__(self, *raised: object) -> None:
-            super().__exit__(*raised)
-            self.gpu_times_of_completed_batches = [
-                *self.gpu_times_of_completed_batches,
-                *self.gpu.times_no_reply_carried,
-            ]
-            self.gpu.times_no_reply_carried = []
-
-    class WaitingGpu:
-        batches: "list[list[object]]" = []
-        times_no_reply_carried: "list[object]" = []
-        refusing = None
-
-        def pass_list(self) -> WaitedOnBatch:
-            return WaitedOnBatch(self)
-
-    class Kernel:
-        def draw(self, **arguments: object) -> None:
-            pass
-
-    gpu = WaitingGpu()
-    pass_times = PassTimesArrivingLater()
-    drawn = draw_the_passes(gpu, [FramePass("one", Kernel(), {"bindings": {}})], pass_times=pass_times)
-    assert drawn.gpu_time_of_each_pass == [("one", PassListStandIn.DRAW_MS)], (
-        "a batch waited on is timed in its own reply"
-    )
-    for _ in range(10):
-        draw_the_passes(gpu, [FramePass("unreported", Kernel(), {"bindings": {}})], pass_times=pass_times, times_reported=False)
-        draw_the_passes(gpu, [FramePass("one", Kernel(), {"bindings": {}})], pass_times=pass_times)
-    assert pass_times._awaiting == set(), "batches already timed are no longer awaited"
-
-
-def test_a_submission_handed_off_then_one_waited_on_are_each_timed_whichever_reply_carries_them():
-    """Submission 0 is handed off and still running when submission 1 is waited on: whether 0's
-    times come with 1's reply or with a later one, each is timed by its own passes' names."""
-    def a_frame(batch_number: int, completed: "list[tuple[int, list[tuple[str, float]]]]") -> SimpleNamespace:
-        return SimpleNamespace(
-            batch_number=batch_number,
-            gpu_times_of_completed_batches=[
-                SimpleNamespace(
-                    batch_number=number,
-                    gpu_time_of_each_pass=times,
-                    gpu_execution_ms=sum(milliseconds for _, milliseconds in times),
-                )
-                for number, times in completed
-            ],
-        )
-
-    pass_times = PassTimesArrivingLater()
-    pass_times.hand_over(a_frame(0, []), True)
-    pass_times.hand_over(a_frame(1, [(1, [("waited on", 2.0)])]), True)
-    assert pass_times.take_the_arrived() == ([("waited on", 2.0)], 2.0)
-    pass_times.hand_over(a_frame(2, [(0, [("handed off", 0.5)])]), False)
-    assert pass_times.take_the_arrived() == ([("handed off", 0.5)], 0.5), (
-        "the submission handed off before one waited on is still timed"
-    )
 
 
 def test_each_frame_also_hands_on_its_picture_scene_linear_named_as_linear_rec_709(tmp_path: Path):

@@ -13,7 +13,6 @@ name.
 from __future__ import annotations
 
 import struct
-import time
 from dataclasses import dataclass
 from typing import Any, Sequence
 
@@ -414,210 +413,24 @@ def scene_linear_tone_map_pass(
 GPU_WAIT_TIMING = "gpu wait"
 
 
-@dataclass(frozen=True)
-class PassesDrawn:
-    """How one submission of a frame's passes went: how long the batch took to build here and
-    spent on the wire; the engine's decode, resolution and CPU time up to the submission, its
-    wait on the GPU after it and the rest of its handling. A submission returns once the
-    engine's queue has it, so the GPU's times are those of the latest earlier submission of
-    reported passes whose times arrived with it: the GPU's time on each of its passes, by its
-    name, empty where none arrived or the GPU's queue writes no timestamps, and on its whole
-    submission. A time the engine did not say is `None`."""
-
-    gpu_time_of_each_pass: "list[tuple[str, float]]"
-    cpu_ms_through_the_submit: "float | None" = None
-    gpu_wait_ms: "float | None" = None
-    building_ms: "float | None" = None
-    wire_ms: "float | None" = None
-    parent_decode_ms: "float | None" = None
-    binding_resolution_ms: "float | None" = None
-    gpu_execution_ms: "float | None" = None
-    parent_other_ms: "float | None" = None
-    #: When the batch's request left for the engine and its reply came back, on the engine's
-    #: monotonic clock.
-    submission_began_ns: "int | None" = None
-    submission_ended_ns: "int | None" = None
-    #: When the batch was opened, a `time.perf_counter()`.
-    opened_at: "float | None" = None
-    #: A diagnostic: the bytes the engine had read from this node's socket when it answered a
-    #: frame of the frame program, counted from the node's start; `None` for a pass list.
-    bytes_the_engine_read_from_this_helper: "int | None" = None
-    #: Of those, the bytes of the requests the node waited on an answer to, its log records
-    #: left out.
-    bytes_of_the_requests_the_engine_read_from_this_helper: "int | None" = None
-    #: How long the engine blocked on the GPU's work for this node since the frame before, this
-    #: frame's submission and every other request among it; `None` for a pass list.
-    host_waits_on_gpu_work_ms: "float | None" = None
-    #: Of that, how long it blocked on this frame's own submission; `None` for a pass list.
-    host_waits_on_gpu_work_in_the_submission_ms: "float | None" = None
-    #: How many of the node's frames were on the GPU when this one was answered; `None` for a
-    #: pass list.
-    frames_in_flight: "int | None" = None
-    #: The frame program's count of this frame, which a frame dropped or refused takes one of too;
-    #: `None` for a pass list.
-    frame_program_tick: "int | None" = None
-    #: A diagnostic: the epoch of the frame program the frame ran, which rises by one each time
-    #: the program is declared again; `None` for a pass list.
-    frame_program_epoch: "int | None" = None
-    #: A diagnostic: the bytes of the per-frame values the frame laid out in its delta's arena;
-    #: `None` for a pass list.
-    frame_program_value_bytes: "int | None" = None
-    #: How many passes of the submission the GPU's times are of have none, so the times of its
-    #: passes add up to less than the whole.
-    passes_without_a_gpu_time: int = 0
-    #: The GPU's time on each other earlier frame of the frame program whose times arrived with
-    #: this one, the older ones, which come together when frames complete faster than one an
-    #: answer; empty for a pass list.
-    gpu_ms_of_the_frames_before_the_latest: "tuple[float, ...]" = ()
-
-    @property
-    def gpu_ms_of_the_latest_frame(self) -> "float | None":
-        """The GPU's time on the passes the times are of."""
-        return gpu_ms_of_the_passes(
-            self.gpu_time_of_each_pass, self.passes_without_a_gpu_time, self.gpu_execution_ms
-        )
-
-
-def gpu_ms_of_the_passes(
-    gpu_time_of_each_pass: "list[tuple[str, float]]",
-    passes_without_a_time: int,
-    gpu_execution_ms: "float | None",
-) -> "float | None":
-    """The GPU's time on a submission's passes added up, or on its whole submission where some
-    of them have no time; `None` where none arrived."""
-    if passes_without_a_time and gpu_execution_ms is not None:
-        return gpu_execution_ms
-    if not gpu_time_of_each_pass:
-        return None
-    return sum(milliseconds for _, milliseconds in gpu_time_of_each_pass)
-
-
-#: The most submissions a `PassTimesArrivingLater` awaits the GPU times of.
-MOST_SUBMISSIONS_AWAITING_THEIR_GPU_TIMES = 16
-
 #: The name of the copy landing a card's video ahead of the frame's passes, and of the copy
 #: carrying a frame's picture out after them, each timed as a pass of its own.
 CARD_LANDING_COPY = "card landing"
 COPY_OUT = "copy out"
 
 
-class PassTimesArrivingLater:
-    """The batch numbers of the submissions whose GPU times are reported, until a later
-    submission's reply carries their times, each pass's by its name; and the latest times arrived
-    since they were last taken. A batch's GPU times arrive with a later batch's reply, which may
-    be one whose own passes are not reported, so every submission of a node hands over what
-    arrived with it."""
-
-    def __init__(self) -> None:
-        self._awaiting: "set[int]" = set()
-        self._arrived: "tuple[list[tuple[str, float]], float | None] | None" = None
-
-    def hand_over(self, frame: Any, reported: bool) -> None:
-        """Await `frame`'s own times where they are `reported`, then keep the times `frame`'s
-        reply carries for a submission of reported passes: a submission the engine waited on
-        carries its own times in its own reply. At most `MOST_SUBMISSIONS_AWAITING_THEIR_GPU_TIMES`
-        are awaited, the oldest let go of first, as one whose times never arrive."""
-        if reported and frame.batch_number is not None:
-            self._awaiting.add(frame.batch_number)
-        while len(self._awaiting) > MOST_SUBMISSIONS_AWAITING_THEIR_GPU_TIMES:
-            self._awaiting.discard(min(self._awaiting))
-        for completed in frame.gpu_times_of_completed_batches:
-            if completed.batch_number not in self._awaiting:
-                continue
-            self._awaiting.discard(completed.batch_number)
-            times = completed.gpu_time_of_each_pass
-            self._arrived = ([] if times is None else list(times), completed.gpu_execution_ms)
-
-    def take_the_arrived(self) -> "tuple[list[tuple[str, float]], float | None]":
-        """The GPU's time on each pass of the latest submission of reported passes whose times
-        arrived since the last take, by name, and on its whole submission; nothing when none
-        did."""
-        arrived, self._arrived = self._arrived, None
-        return ([], None) if arrived is None else arrived
-
-
-def draw_the_passes(
-    gpu: Any,
-    passes: Sequence[FramePass],
-    pass_times: "PassTimesArrivingLater | None" = None,
-    *,
-    times_reported: bool = True,
-) -> PassesDrawn:
-    """Draw `passes` in order as one pass list, handing back how it went. The GPU times its reply
-    carries, each pass's by its name, are handed over to `pass_times`; unless `times_reported` is
-    false, it hands back the times of reported passes arrived so far."""
-    opened_at = time.perf_counter()
+def draw_the_passes(gpu: Any, passes: Sequence[FramePass]) -> None:
+    """Draw `passes` in order as one pass list, each named as a recording names it."""
     with gpu.pass_list() as frame:
         for each in passes:
             frame.draw(each.kernel, **plainly(each.arguments), name=each.name)
-    gpu_time_of_each_pass: "list[tuple[str, float]]" = []
-    gpu_execution_ms: "float | None" = None
-    if pass_times is not None:
-        pass_times.hand_over(frame, times_reported)
-        if times_reported:
-            gpu_time_of_each_pass, gpu_execution_ms = pass_times.take_the_arrived()
-    return PassesDrawn(
-        gpu_time_of_each_pass,
-        frame.cpu_ms_through_the_submit,
-        frame.gpu_wait_ms,
-        frame.building_ms,
-        frame.wire_ms,
-        frame.parent_decode_ms,
-        frame.binding_resolution_ms,
-        gpu_execution_ms,
-        frame.parent_other_ms,
-        frame.sent_ns,
-        frame.returned_ns,
-        opened_at,
-    )
 
 
-def passes_drawn_of_a_frame(
-    frame: Any, opened_at: float, epoch: "int | None" = None, value_bytes: "int | None" = None
-) -> PassesDrawn:
-    """How one frame of the frame program went, as `draw_the_passes` answers a pass list: its
-    split, as the frame answers it, and the GPU's times on the latest earlier frame whose times
-    arrived with it, each pass's by its name, and on its whole submission; the frame was opened
-    at `opened_at`, a `time.perf_counter()`, and ran the program's declaration of `epoch` from
-    `value_bytes` of per-frame values. The times of the frames before that latest one are kept
-    too, each frame's as one figure."""
-    arrived = list(frame.gpu_times_of_completed_ticks)
-    latest = arrived[-1] if arrived else None
-    before_the_latest = (
-        gpu_ms_of_the_passes(list(tick.gpu_time_of_each_pass), tick.passes_without_a_time, tick.gpu_execution_ms)
-        for tick in arrived[:-1]
-    )
-    return PassesDrawn(
-        [] if latest is None else list(latest.gpu_time_of_each_pass),
-        frame.cpu_ms_through_the_submit,
-        frame.gpu_wait_ms,
-        frame.building_ms,
-        frame.wire_ms,
-        frame.parent_decode_ms,
-        frame.binding_resolution_ms,
-        None if latest is None else latest.gpu_execution_ms,
-        frame.parent_other_ms,
-        frame.sent_ns,
-        frame.returned_ns,
-        opened_at,
-        frame.bytes_the_engine_read_from_this_helper,
-        frame.bytes_of_the_requests_the_engine_read_from_this_helper,
-        host_waits_on_gpu_work_ms=frame.host_waits_on_gpu_work_ms,
-        host_waits_on_gpu_work_in_the_submission_ms=frame.host_waits_on_gpu_work_in_the_submission_ms,
-        frames_in_flight=frame.frames_in_flight,
-        frame_program_tick=frame.tick,
-        frame_program_epoch=epoch,
-        frame_program_value_bytes=value_bytes,
-        passes_without_a_gpu_time=0 if latest is None else latest.passes_without_a_time,
-        gpu_ms_of_the_frames_before_the_latest=tuple(ms for ms in before_the_latest if ms is not None),
-    )
-
-
-def report_the_wait_on_the_gpu(ctx: RuntimeContextLimitedAccess, drawn: PassesDrawn) -> None:
-    """Report how long the submission waited on the GPU as `GPU_WAIT_TIMING`. How long the GPU took
-    over each pass, the engine measures."""
-    if drawn.gpu_wait_ms is not None:
-        ctx.report_timing(GPU_WAIT_TIMING, drawn.gpu_wait_ms)
+def report_the_wait_on_the_gpu(ctx: RuntimeContextLimitedAccess, frame: Any) -> None:
+    """Report how long the submission of `frame`, the frame program's, waited on the GPU as
+    `GPU_WAIT_TIMING`. How long the GPU took over each pass, the engine measures."""
+    if frame.gpu_wait_ms is not None:
+        ctx.report_timing(GPU_WAIT_TIMING, frame.gpu_wait_ms)
 
 
 #: The names `PassTargets` holds its textures under.

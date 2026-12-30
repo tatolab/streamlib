@@ -61,7 +61,6 @@ def the_stand_in_scene_drawn(comp_builder: CompBuilder, width: int, **input_valu
             "height": HEIGHT,
             "anti_aliasing": False,
             "reflections": False,
-            "record_each_frame": True,
             **input_values,
         },
     )
@@ -173,7 +172,7 @@ def the_overrides_of_the_fifty_materials() -> str:
 @graph_generator
 def the_fifty_materials_from_an_orbiting_camera(comp_builder: CompBuilder) -> None:
     """The virtual set with 50 cubes of Preview Surfaces of their own, drawn by Scene Render from
-    its camera orbiting the desk, a new time code each frame, each frame recorded."""
+    its camera orbiting the desk, a new time code each frame."""
     scene = comp_builder.add(
         Scene,
         name="scene",
@@ -186,7 +185,6 @@ def the_fifty_materials_from_an_orbiting_camera(comp_builder: CompBuilder) -> No
             "width": ORBITING_WIDTH,
             "height": ORBITING_HEIGHT,
             "play_camera_time_samples": True,
-            "record_each_frame": True,
         },
     )
     comp_builder.connect(scene.output("stage"), scene_render.input("scene"))

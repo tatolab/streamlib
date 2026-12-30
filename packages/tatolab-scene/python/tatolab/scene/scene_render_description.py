@@ -13,6 +13,7 @@ SCENE_RENDER_REMOVED_INPUTS = {
     "bloom": _A_BLOOM_NODE_GLOWS_INSTEAD,
     "bloom_strength": _A_BLOOM_NODE_GLOWS_INSTEAD,
     "bloom_threshold": _A_BLOOM_NODE_GLOWS_INSTEAD,
+    "record_each_frame": "Record the project's performance instead: a recording holds every frame.",
 }
 
 SCENE_RENDER_DESCRIPTION = (

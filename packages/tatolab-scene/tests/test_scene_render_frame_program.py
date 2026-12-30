@@ -417,32 +417,29 @@ def test_values_that_fit_the_arena_changing_each_frame_never_warn(monkeypatch: p
     assert warned == []
 
 
-def test_each_frame_s_record_carries_the_epoch_of_the_program_it_ran(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    import tatolab.scene.scene_render_timings as timings_module
-
-    records: "list[dict[str, Any]]" = []
-    monkeypatch.setattr(
-        timings_module.log, "debug", lambda message, **attrs: records.append(attrs) if message == "Scene Render drew a frame" else None
-    )
+def test_each_frame_reports_the_program_it_ran_and_what_the_engine_answered_of_it(tmp_path: Path):
     anti_aliasing = ValueInput(False)
-    each_frame, ctx, states, _, _ = a_scene_render(anti_aliasing=anti_aliasing, record_each_frame=ValueInput(True))
+    each_frame, ctx, states, _, _ = a_scene_render(anti_aliasing=anti_aliasing)
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     each_frame(ctx)
     anti_aliasing.value = True
     each_frame(ctx)
 
-    assert [record.get("frame_program_epoch") for record in records] == [1, 1, 2]
     for name, as_the_frames_answered in (
-        ("host_waits_on_gpu_work_ms", [0.25] * 3),
-        ("host_waits_on_gpu_work_in_the_submission_ms", [0.125] * 3),
-        ("frames_in_flight", [2] * 3),
-        ("frame_program_tick", [1, 2, 3]),
+        ("frame program declarations", [1, 1, 2]),
+        ("frame program ticks", [1, 2, 3]),
+        ("bytes of requests to the engine", [1, 1, 2]),
+        ("blocked on the GPU since the last frame ms", [0.25] * 3),
+        ("submission, blocked on the GPU ms", [0.125] * 3),
+        ("frames on the GPU", [2] * 3),
+        ("face points", [0] * 3),
     ):
-        assert [record.get(name) for record in records] == as_the_frames_answered, name
-    value_bytes = [record.get("frame_program_value_bytes") for record in records]
-    assert all(isinstance(count, int) and 0 < count <= ARENA_BYTES_FOR_VALUES for count in value_bytes), (
-        f"each record names the bytes of the per-frame values its program lays out: {value_bytes}"
+        assert ctx.values[name] == as_the_frames_answered, name
+    value_bytes = ctx.values["frame program value bytes"]
+    assert len(value_bytes) == 3
+    assert all(0 < count <= ARENA_BYTES_FOR_VALUES for count in value_bytes), (
+        f"each frame names the bytes of the per-frame values its program lays out: {value_bytes}"
     )
 
 
