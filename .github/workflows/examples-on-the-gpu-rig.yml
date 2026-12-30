@@ -287,9 +287,6 @@ jobs:
       - name: Remove what an earlier run left untracked, keeping the ignored build
         run: git clean -ffd
 
-      - name: Give the rig a uv cache of its own, kept small
-        run: bash scripts/ci/give_the_rig_its_own_uv_cache.sh
-
       - name: Install the Rust toolchain rust-toolchain.toml pins
         run: rustup toolchain install
 
