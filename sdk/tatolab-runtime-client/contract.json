@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 32
+    "x-contract-revision": 33
   },
   "methods": [
     {
@@ -879,7 +879,7 @@
     {
       "name": "list_recordings",
       "summary": "List every performance recording and the limits they are held to.",
-      "description": "List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `so_far`, only while it is under way, says `recorded_for_ms` and `events` `recorded` and `lost` as of its latest write, each 0 before the first. `ended`, once it ended, says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.",
+      "description": "List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `so_far`, only while it is under way, says `recorded_for_ms` and `events` `recorded` and `lost` as of its latest write, each 0 before the first. `ended`, once it ended, says `recorded_for_ms`, `because`, `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then, and `graphics_card`, the `lowest` and `highest` `clock_mhz` and `temperature_celsius` an NVIDIA card was read at, left out for a card that gives neither. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1001,7 +1001,17 @@
                       "recorded": 602,
                       "lost": 0
                     },
-                    "because": "stopped"
+                    "because": "stopped",
+                    "graphics_card": {
+                      "clock_mhz": {
+                        "lowest": 1695,
+                        "highest": 1905
+                      },
+                      "temperature_celsius": {
+                        "lowest": 64,
+                        "highest": 71
+                      }
+                    }
                   }
                 }
               ],
@@ -1116,7 +1126,17 @@
                     "recorded": 602,
                     "lost": 0
                   },
-                  "because": "stopped"
+                  "because": "stopped",
+                  "graphics_card": {
+                    "clock_mhz": {
+                      "lowest": 1695,
+                      "highest": 1905
+                    },
+                    "temperature_celsius": {
+                      "lowest": 64,
+                      "highest": 71
+                    }
+                  }
                 }
               }
             }
@@ -11089,6 +11109,17 @@
           "because": {
             "$ref": "#/components/schemas/WhyARecordingEndedOnTheWire",
             "description": "Why it ended."
+          },
+          "graphics_card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphicsCardDuringARecording"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the graphics card said of itself in it, read about once a second; absent for a card\nthat says nothing."
           }
         },
         "required": [
@@ -11096,6 +11127,56 @@
           "because"
         ],
         "description": "How a recording ended."
+      },
+      "GraphicsCardDuringARecording": {
+        "type": "object",
+        "properties": {
+          "clock_mhz": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LowestAndHighestReading"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The clock of its graphics cores, in MHz; absent for a card that does not give it."
+          },
+          "temperature_celsius": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LowestAndHighestReading"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its temperature, in degrees Celsius; absent for a card that does not give it."
+          }
+        },
+        "description": "What a graphics card said of itself in a recording, every program's work on it together."
+      },
+      "LowestAndHighestReading": {
+        "type": "object",
+        "properties": {
+          "lowest": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The lowest."
+          },
+          "highest": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The highest."
+          }
+        },
+        "required": [
+          "lowest",
+          "highest"
+        ],
+        "description": "The lowest and the highest something was read as."
       },
       "RecordingLimits": {
         "type": "object",
@@ -11738,6 +11819,16 @@
             "type": "string",
             "const": "events_lost",
             "description": "Stretches of the recording in which events of it were lost."
+          },
+          {
+            "type": "string",
+            "const": "graphics_card",
+            "description": "What the graphics card's figures are under."
+          },
+          {
+            "type": "string",
+            "const": "figure_of_the_graphics_card",
+            "description": "One figure the graphics card gave of itself, read about once a second."
           },
           {
             "type": "string",

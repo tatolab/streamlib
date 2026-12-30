@@ -845,6 +845,39 @@ export interface EndOfASavedRecording {
    * Why it ended.
    */
   because: WhyARecordingEndedOnTheWire;
+  /**
+   * What the graphics card said of itself in it, read about once a second; absent for a card
+   * that says nothing.
+   */
+  graphics_card?: GraphicsCardDuringARecording | null;
+}
+
+/**
+ * What a graphics card said of itself in a recording, every program's work on it together.
+ */
+export interface GraphicsCardDuringARecording {
+  /**
+   * The clock of its graphics cores, in MHz; absent for a card that does not give it.
+   */
+  clock_mhz?: LowestAndHighestReading | null;
+  /**
+   * Its temperature, in degrees Celsius; absent for a card that does not give it.
+   */
+  temperature_celsius?: LowestAndHighestReading | null;
+}
+
+/**
+ * The lowest and the highest something was read as.
+ */
+export interface LowestAndHighestReading {
+  /**
+   * The lowest.
+   */
+  lowest: number;
+  /**
+   * The highest.
+   */
+  highest: number;
 }
 
 /**
@@ -1180,7 +1213,7 @@ export interface TotalOfRecordedBlocks {
 /**
  * What the events on a row of a recording are.
  */
-export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "other";
+export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "graphics_card" | "figure_of_the_graphics_card" | "other";
 
 /**
  * `find_recorded_block`'s params.
@@ -8601,6 +8634,8 @@ export interface ControlContractComponents {
   RecordingUnderWaySoFar: RecordingUnderWaySoFar;
   EventsOfASavedRecording: EventsOfASavedRecording;
   EndOfASavedRecording: EndOfASavedRecording;
+  GraphicsCardDuringARecording: GraphicsCardDuringARecording;
+  LowestAndHighestReading: LowestAndHighestReading;
   RecordingLimits: RecordingLimits;
   ChangeRecordingRequest: ChangeRecordingRequest;
   ChangeRecordingToolResult: ChangeRecordingToolResult;
@@ -9113,7 +9148,7 @@ export interface ControlOperations {
   /**
    * List every performance recording and the limits they are held to.
    *
-   * List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `so_far`, only while it is under way, says `recorded_for_ms` and `events` `recorded` and `lost` as of its latest write, each 0 before the first. `ended`, once it ended, says `recorded_for_ms`, `because`, and `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.
+   * List every recording the runtime holds, the latest first, those made before it last started among them: each one's `recording_id`, `name`, `is_kept`, the `project_id`, `project_name` and `comp_name` it is of, the `beat` and `graphics_device` the project ran on, the `runtime_version` that made it, `began_at_unix_ms` (milliseconds since 1970 began, UTC), its `path` on the runtime's machine and its `bytes`. `so_far`, only while it is under way, says `recorded_for_ms` and `events` `recorded` and `lost` as of its latest write, each 0 before the first. `ended`, once it ended, says `recorded_for_ms`, `because`, `events` `recorded` and `lost`, left out for one `interrupted` as its runtime died, whose file holds what was written until then, and `graphics_card`, the `lowest` and `highest` `clock_mhz` and `temperature_celsius` an NVIDIA card was read at, left out for a card that gives neither. `limits` is what they are held to: as one is saved past `most_bytes_in_all`, the oldest that are not kept are deleted; one ends by itself after `longest_seconds`; and with less than `least_free_bytes` free on the disk none starts and one under way ends.
    *
    * Since contract version 7, experimental.
    */
@@ -10216,7 +10251,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 32;
+export declare const CONTROL_CONTRACT_REVISION: 33;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
