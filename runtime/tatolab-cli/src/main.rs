@@ -279,7 +279,7 @@ enum TatolabVerb {
         long_about = "The runtime records the project for --seconds and saves the recording \
                       outside the project's folder, as a .pftrace file https://ui.perfetto.dev \
                       opens: one track for each node that ran, one slice for each of its runs, \
-                      with the tick it was for and the processor time its thread spent, left out \
+                      with the tick it was for, if any, and the processor time its thread spent, left out \
                       on Windows. Waits until it is saved, then prints the file, how many \
                       events it holds and how many were lost. Ctrl-C leaves the recording to end \
                       by itself at --seconds, saved in the file printed as it began. Refused while the \

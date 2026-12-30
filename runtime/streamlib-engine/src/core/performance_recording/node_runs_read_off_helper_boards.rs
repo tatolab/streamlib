@@ -59,14 +59,21 @@ impl NodeRunsReadOffHelperBoards {
     }
 
     /// Hold every helper's board for a recording that begins now, passing over the runs an earlier
-    /// one left on it.
-    pub(super) fn hold_every_board(&self) {
-        for helper in self.board_of_each_helper.lock().iter_mut() {
+    /// one left on it, and set `a_recording_is_under_way`.
+    pub(super) fn hold_every_board_as_a_recording_begins(
+        &self,
+        a_recording_is_under_way: &AtomicBool,
+    ) {
+        let mut board_of_each_helper = self.board_of_each_helper.lock();
+        for helper in board_of_each_helper.iter_mut() {
             helper.held_for_the_recording = helper.board.upgrade();
             if let Some(board) = &helper.held_for_the_recording {
                 helper.runs_taken = board.finished_node_runs_written();
             }
         }
+        // Once each board's place is noted, so no run a helper writes on being told is passed
+        // over, and under the lock, so a board added meanwhile is held.
+        a_recording_is_under_way.store(true, Ordering::Relaxed);
     }
 
     /// Let go of every board, the recording over.

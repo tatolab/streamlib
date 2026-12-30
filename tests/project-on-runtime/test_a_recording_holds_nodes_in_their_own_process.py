@@ -24,15 +24,15 @@ from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
 
 pytestmark = pytest.mark.requires_gpu
 
-#: Long enough that the recording writes its file several times over.
-RECORDED_FOR_SECONDS = 1.0
+#: Enough that the recording writes its file several times over.
+RUNS_WAITED_FOR = 60
 
-#: The beat a project naming none runs on.
-TICKS_A_SECOND = 60
+LONGEST_WAIT_FOR_RUNS_SECONDS = 30.0
 
 #: Written into `nodes/ticking.py`, given the directory the nodes write their process ids in.
 TICKING_NODES_SOURCE = '''\
-"""Two nodes on the project's beat, each writing its process id where a test reads it."""
+"""Two nodes on the project's beat, each writing its process id and a byte for each run where a
+test reads them."""
 
 from typing import Callable
 import os
@@ -41,26 +41,30 @@ from pathlib import Path
 from tatolab.sdk import OutputPin, RuntimeContextLimitedAccess, Trigger, node
 
 
-def _note_the_process_id_of(name: str) -> None:
-    Path({process_ids_directory!r}, name).write_text(str(os.getpid()))
+def _noting_each_run_of(name: str) -> Callable[[RuntimeContextLimitedAccess], None]:
+    Path({noted_directory!r}, name + ".process-id").write_text(str(os.getpid()))
+    runs = Path({noted_directory!r}, name + ".runs").open("ab", buffering=0)
+
+    def note_a_run(ctx: RuntimeContextLimitedAccess) -> None:
+        runs.write(b".")
+
+    return note_a_run
 
 
 @node(execution="continuous")
 def KilledWhileRecorded(
     *, nothing_to_downstream: OutputPin[Trigger]
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Does nothing each tick."""
-    _note_the_process_id_of("killed-while-recorded")
-    return lambda ctx: None
+    """Notes each run."""
+    return _noting_each_run_of("killed-while-recorded")
 
 
 @node(execution="continuous")
 def RunsThroughout(
     *, nothing_to_downstream: OutputPin[Trigger]
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
-    """Does nothing each tick."""
-    _note_the_process_id_of("runs-throughout")
-    return lambda ctx: None
+    """Notes each run."""
+    return _noting_each_run_of("runs-throughout")
 '''
 
 TICKING_PROJECT_SOURCE = '''\
@@ -86,14 +90,12 @@ def test_a_recording_holds_each_nodes_runs_and_those_of_one_killed_partway(
 
     Fail-without-fix: only nodes in the runtime's own process are recorded, so neither has a track.
     """
-    process_ids = tmp_path / "process-ids"
-    process_ids.mkdir()
+    noted = tmp_path / "noted"
+    noted.mkdir()
     project_directory = make_tatolab_project(
         {
             "nodes/__init__.py": "",
-            "nodes/ticking.py": TICKING_NODES_SOURCE.format(
-                process_ids_directory=str(process_ids)
-            ),
+            "nodes/ticking.py": TICKING_NODES_SOURCE.format(noted_directory=str(noted)),
             "comps.py": TICKING_PROJECT_SOURCE,
         }
     )
@@ -105,14 +107,27 @@ def test_a_recording_holds_each_nodes_runs_and_those_of_one_killed_partway(
     local_api = tatolabd.local_api_client()
     local_api.await_every_node_running(project=project_id)
 
+    def runs_noted_by(node: str) -> int:
+        return (noted / f"{node}.runs").stat().st_size
+
+    def await_more_runs_of(node: str) -> int:
+        """Wait until `node` ran `RUNS_WAITED_FOR` times more; answers how many more it ran."""
+        runs_before = runs_noted_by(node)
+        deadline = time.monotonic() + LONGEST_WAIT_FOR_RUNS_SECONDS
+        while (more := runs_noted_by(node) - runs_before) < RUNS_WAITED_FOR:
+            assert time.monotonic() < deadline, f"{node} ran {more} times"
+            time.sleep(0.05)
+        return more
+
     started = local_api.call_tool("start_recording", {"project_id": project_id, "seconds": 60})
-    time.sleep(RECORDED_FOR_SECONDS)
-    kill_process_at_once(int((process_ids / "killed-while-recorded").read_text()))
-    time.sleep(RECORDED_FOR_SECONDS)
+    ran_before_the_kill = await_more_runs_of("killed-while-recorded")
+    kill_process_at_once(int((noted / "killed-while-recorded.process-id").read_text()))
+    ran_after_the_kill = await_more_runs_of("runs-throughout")
     saved = local_api.call_tool("stop_recording", {"recording_id": started["recording_id"]})
 
     runs_of = runs_on_each_track(Path(saved["path"]).read_bytes()).runs_on_a_tick
     killed_partway = runs_of["main-killed-while-recorded"]
-    assert killed_partway > TICKS_A_SECOND * RECORDED_FOR_SECONDS / 2, runs_of
-    assert runs_of["main-runs-throughout"] > killed_partway, runs_of
+    # One run may have been under way as the recording began, and one as it ended.
+    assert killed_partway >= ran_before_the_kill - 1, runs_of
+    assert runs_of["main-runs-throughout"] >= ran_after_the_kill - 1, runs_of
     assert saved["events_lost"] == 0, saved

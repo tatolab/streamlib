@@ -174,9 +174,8 @@ impl PerformanceRecorderOfOneProject {
         finished_node_runs: Arc<FinishedNodeRunsAwaitingTheirFile>,
     ) {
         *self.finished_node_runs_of_the_recording.write() = Some(finished_node_runs);
-        self.a_recording_is_under_way.store(true, Ordering::Relaxed);
-        self.node_runs_read_off_helper_boards.hold_every_board();
-        // After the boards are held, so no run a helper writes for this recording is passed over.
+        self.node_runs_read_off_helper_boards
+            .hold_every_board_as_a_recording_begins(&self.a_recording_is_under_way);
         self.tell_the_helpers_whether_a_recording_is_under_way();
     }
 
