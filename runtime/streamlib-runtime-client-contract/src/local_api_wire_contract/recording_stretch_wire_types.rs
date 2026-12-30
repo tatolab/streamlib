@@ -170,7 +170,7 @@ pub struct ReadRecordedBlockToolResult {
     pub of_its_name_count: u32,
     /// Every block of its name on its row, itself too, by when it began, laid out as a stretch's
     /// blocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no
-    /// tick), then as uint32 `beat_epoch`.
+    /// tick), then as uint32 `beat_epoch`, then as uint16 `depth`.
     pub of_its_name_base64: String,
     /// What ran while it did, by row, the row that did for the longest first: each other node's
     /// runs, every node's passes on the graphics card and the shaders compiled. A wait is not

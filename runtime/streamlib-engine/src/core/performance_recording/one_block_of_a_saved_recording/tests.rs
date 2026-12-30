@@ -54,7 +54,7 @@ fn a_slow_run_is_answered_beside_its_usual_time_and_every_other_of_its_name() {
     );
     assert_eq!(slow.began_after_its_tick_ns, Some(5));
     assert_eq!(slow.of_its_name_count, 5);
-    let (numbers, epochs) = slow.of_its_name.split_at(5 * 3 * 8);
+    let (numbers, whole_numbers) = slow.of_its_name.split_at(5 * 3 * 8);
     let (numbers, _) = numbers.as_chunks();
     let numbers: Vec<_> = numbers
         .iter()
@@ -63,7 +63,9 @@ fn a_slow_run_is_answered_beside_its_usual_time_and_every_other_of_its_name() {
     assert_eq!(numbers[5..10], [40.0, 40.0, 900.0, 40.0, 40.0]);
     assert_eq!(numbers[10..], [100.0, 101.0, 102.0, 103.0, 104.0]);
     assert_eq!(slow.beat_epoch, 2);
+    let (epochs, depths) = whole_numbers.split_at(5 * 4);
     assert_eq!(epochs, [2, 0, 0, 0].repeat(5));
+    assert_eq!(depths, [0; 5 * 2]);
     assert_eq!(
         slow.processor_time_ns, None,
         "none was measured of a run here"
@@ -106,6 +108,7 @@ fn a_wait_and_what_is_of_its_own_node_do_not_run_at_the_same_time() {
             a_block_or_value("sort", on, 10, lasting(80, HowABlockEnded::Finished)),
             engine_work(EngineWork::WaitOnTheGraphicsCard, 20, 5),
             engine_work(EngineWork::ShaderCompile("bloom.slang".to_owned()), 20, 5),
+            a_block_or_value("sort", on, 30, lasting(10, HowABlockEnded::Finished)),
             messages_lost(4, 40),
         ],
         1_000,
@@ -117,12 +120,18 @@ fn a_wait_and_what_is_of_its_own_node_do_not_run_at_the_same_time() {
             .position(|row| row.kind == kind)
             .unwrap() as u32
     };
+    let its_depths = |block: &BlockOfARecording| block.of_its_name[2 * (3 * 8 + 4)..].to_vec();
     let sort = block_in(
         &recording,
         the_run_beginning_at(10, row_of(KindOfARecordedRow::Blocks)),
     )
     .unwrap();
     assert_eq!(sort.processor_time_ns, Some(1));
+    assert_eq!(
+        its_depths(&sort),
+        [0, 0, 1, 0],
+        "one sort is inside of the other"
+    );
     let ran: Vec<_> = sort
         .running_at_the_same_time
         .iter()

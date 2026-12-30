@@ -11745,7 +11745,7 @@
           },
           "of_its_name_base64": {
             "type": "string",
-            "description": "Every block of its name on its row, itself too, by when it began, laid out as a stretch's\nblocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no\ntick), then as uint32 `beat_epoch`."
+            "description": "Every block of its name on its row, itself too, by when it began, laid out as a stretch's\nblocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no\ntick), then as uint32 `beat_epoch`, then as uint16 `depth`."
           },
           "running_at_the_same_time": {
             "type": "array",

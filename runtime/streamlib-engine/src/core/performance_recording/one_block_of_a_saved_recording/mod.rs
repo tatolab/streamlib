@@ -131,28 +131,32 @@ fn block_in(
     })
 }
 
+/// A block, and how many blocks of its row it is inside of.
+type BlockAndItsDepth<'a> = (&'a BlockInMemory, u16);
+
 /// Every block of `on_row` with the name of `block`, itself too, by when it began.
 fn blocks_named_as<'a>(
     block: &BlockInMemory,
     on_row: &'a RowInMemory,
     recording: &RecordingInMemory,
-) -> Vec<&'a BlockInMemory> {
+) -> Vec<BlockAndItsDepth<'a>> {
     let its_name = &recording.names[block.name as usize];
     let mut named: Vec<_> = on_row
         .blocks_by_depth
         .iter()
-        .flatten()
+        .zip(0..)
+        .flat_map(|(of_one_depth, depth)| of_one_depth.iter().map(move |block| (block, depth)))
         // Most share the number of their name; one named in the event itself has one of its own.
-        .filter(|other| {
+        .filter(|(other, _)| {
             other.name == block.name || recording.names[other.name as usize] == *its_name
         })
         .collect();
-    named.sort_by_key(|block| block.began_after_ns);
+    named.sort_by_key(|(block, _)| block.began_after_ns);
     named
 }
 
-fn median_time_of(blocks: &[&BlockInMemory]) -> u64 {
-    let mut times: Vec<_> = blocks.iter().map(|block| block.lasted_ns).collect();
+fn median_time_of(blocks: &[BlockAndItsDepth<'_>]) -> u64 {
+    let mut times: Vec<_> = blocks.iter().map(|(block, _)| block.lasted_ns).collect();
     let middle = times.len().saturating_sub(1) / 2;
     times.select_nth_unstable(middle).1.to_owned()
 }
@@ -218,21 +222,22 @@ fn what_ran_of_a_row_during(
     })
 }
 
-fn bytes_of_the_blocks_of_a_name(blocks: &[&BlockInMemory]) -> Vec<u8> {
+fn bytes_of_the_blocks_of_a_name(blocks: &[BlockAndItsDepth<'_>]) -> Vec<u8> {
     let mut bytes = Vec::new();
     let mut append = AppendsOneFactOfEach {
         of: blocks,
         to: &mut bytes,
     };
-    append.fact(|block| (block.began_after_ns as f64).to_le_bytes());
-    append.fact(|block| (block.lasted_ns as f64).to_le_bytes());
-    append.fact(|block| {
+    append.fact(|(block, _)| (block.began_after_ns as f64).to_le_bytes());
+    append.fact(|(block, _)| (block.lasted_ns as f64).to_le_bytes());
+    append.fact(|(block, _)| {
         block
             .tick()
             .map_or(f64::NAN, |tick| tick as f64)
             .to_le_bytes()
     });
-    append.fact(|block| block.beat_epoch.to_le_bytes());
+    append.fact(|(block, _)| block.beat_epoch.to_le_bytes());
+    append.fact(|(_, depth)| depth.to_le_bytes());
     bytes
 }
 

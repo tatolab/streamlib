@@ -1362,7 +1362,7 @@ export interface ReadRecordedBlockToolResult {
   /**
    * Every block of its name on its row, itself too, by when it began, laid out as a stretch's
    * blocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no
-   * tick), then as uint32 `beat_epoch`.
+   * tick), then as uint32 `beat_epoch`, then as uint16 `depth`.
    */
   of_its_name_base64: string;
   /**
