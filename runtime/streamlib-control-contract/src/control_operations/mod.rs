@@ -30,10 +30,11 @@ use crate::control_operation_requests::{
     SetGroupFieldsRequest, SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
     SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
     SetProjectOcioRequest, SetProjectTimeHeldRequest, SetStudioFieldsRequest,
-    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
-    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
-    SubscribeProjectLogRecordsRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
-    UpdateDependencyRequest, UseDependencyCompRequest, WriteProjectFileRequest,
+    StartRecordingRequest, StopRecordingRequest, SubscribeGraphChangesRequest,
+    SubscribeInputValueChangesRequest, SubscribeProjectActionChangesRequest,
+    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest, TransactRequest,
+    UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest, UseDependencyCompRequest,
+    WriteProjectFileRequest,
 };
 
 mod assets_and_comps;
@@ -42,6 +43,7 @@ mod discovery_and_subscriptions;
 mod graph_edits;
 mod node_types;
 mod pending_changes;
+mod performance_recordings;
 mod project_actions;
 mod project_files_and_views;
 mod project_lifecycle;
@@ -71,6 +73,7 @@ pub use node_types::{DescribeNodeTypes, ListNodeTypes, ListPinTypes, SetNodeType
 pub use pending_changes::{
     AcceptChange, DuplicateProjectBeforeChange, ListPendingChanges, PutBackChangeValues, UndoChange,
 };
+pub use performance_recordings::{StartRecording, StopRecording};
 pub use project_actions::{
     CancelProjectAction, DescribeProjectAction, ReportPresentation, SetProjectClockScale,
     SetProjectTimeHeld,
@@ -90,7 +93,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 14;
+pub const CONTROL_CONTRACT_REVISION: u32 = 15;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -114,6 +117,8 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<DescribeRuntime>(),
     ControlOperationDeclaration::of::<ListAudioCaptureDevices>(),
     ControlOperationDeclaration::of::<ListVideoCaptureDevices>(),
+    ControlOperationDeclaration::of::<StartRecording>(),
+    ControlOperationDeclaration::of::<StopRecording>(),
     ControlOperationDeclaration::of::<ListOpenProjects>(),
     ControlOperationDeclaration::of::<Graph>(),
     ControlOperationDeclaration::of::<Transact>(),
@@ -219,6 +224,10 @@ pub enum ControlOperationCall {
     ListAudioCaptureDevices(ListAudioCaptureDevicesRequest),
     /// A `list_video_capture_devices` call.
     ListVideoCaptureDevices(ListVideoCaptureDevicesRequest),
+    /// A `start_recording` call.
+    StartRecording(StartRecordingRequest),
+    /// A `stop_recording` call.
+    StopRecording(StopRecordingRequest),
     /// A `list_open_projects` call.
     ListOpenProjects(ListOpenProjectsRequest),
     /// A `graph` call.
@@ -459,6 +468,12 @@ impl ControlOperationCall {
             ListVideoCaptureDevices::METHOD_NAME => {
                 the_request_of::<ListVideoCaptureDevices>(params).map(Self::ListVideoCaptureDevices)
             }
+            StartRecording::METHOD_NAME => {
+                the_request_of::<StartRecording>(params).map(Self::StartRecording)
+            }
+            StopRecording::METHOD_NAME => {
+                the_request_of::<StopRecording>(params).map(Self::StopRecording)
+            }
             ListOpenProjects::METHOD_NAME => {
                 the_request_of::<ListOpenProjects>(params).map(Self::ListOpenProjects)
             }
@@ -683,6 +698,8 @@ impl ControlOperationCall {
             Self::DescribeRuntime(_) => DescribeRuntime::METHOD_NAME,
             Self::ListAudioCaptureDevices(_) => ListAudioCaptureDevices::METHOD_NAME,
             Self::ListVideoCaptureDevices(_) => ListVideoCaptureDevices::METHOD_NAME,
+            Self::StartRecording(_) => StartRecording::METHOD_NAME,
+            Self::StopRecording(_) => StopRecording::METHOD_NAME,
             Self::ListOpenProjects(_) => ListOpenProjects::METHOD_NAME,
             Self::Graph(_) => Graph::METHOD_NAME,
             Self::Transact(_) => Transact::METHOD_NAME,

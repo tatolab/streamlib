@@ -64,6 +64,8 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     /// Where the host keeps the history of the core project the runtime unit carries, outside
     /// the unit, which may be read-only.
     pub(crate) core_project_history_directory: RuntimeUnitPathTheHostHandsTheEngineOnce,
+    /// Where the host keeps each performance recording's file.
+    pub(crate) performance_recordings_directory: RuntimeUnitPathTheHostHandsTheEngineOnce,
     /// What the host commits a created project's files with, as its history's first commit.
     pub(crate) created_project_first_commit: OnceLock<CreatedProjectFirstCommit>,
     /// The project history the host records each move of a project's first-party packages
@@ -79,6 +81,9 @@ pub(crate) struct EngineResourcesSharedByEveryProject {
     /// The store of each project a comp of this runtime opened, one per project.
     pub(crate) project_stores_open_in_this_runtime:
         Arc<crate::core::context::ProjectStoresOpenInThisRuntime>,
+    /// Each project's performance recorder and the recordings made with them.
+    pub(crate) performance_recordings:
+        crate::core::performance_recording::PerformanceRecordingsOfThisRuntime,
     /// Whether [`Runner::shut_down`](super::Runner::shut_down) has run.
     pub(super) shut_down: AtomicBool,
     /// Whether this engine holds the machine's shutdown signals now, and so

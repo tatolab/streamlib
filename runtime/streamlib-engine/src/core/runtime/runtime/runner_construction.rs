@@ -155,6 +155,9 @@ impl Runner {
                 core_project_history_directory: RuntimeUnitPathTheHostHandsTheEngineOnce::naming(
                     "the core project's history directory",
                 ),
+                performance_recordings_directory: RuntimeUnitPathTheHostHandsTheEngineOnce::naming(
+                    "the performance recordings' directory",
+                ),
                 created_project_first_commit: OnceLock::new(),
                 project_history_recording_first_party_package_moves: Mutex::new(None),
                 shared_native_services:
@@ -163,6 +166,7 @@ impl Runner {
                     ),
                 function_node_states_carried_for_every_project: Default::default(),
                 project_stores_open_in_this_runtime: Default::default(),
+                performance_recordings: Default::default(),
                 shut_down: AtomicBool::new(false),
                 owns_the_machine_shutdown_signals: AtomicBool::new(false),
                 #[cfg(any(target_os = "linux", target_os = "windows"))]

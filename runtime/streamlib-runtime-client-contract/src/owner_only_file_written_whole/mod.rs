@@ -38,8 +38,9 @@ pub fn write_an_owner_only_file_whole(path: &Path, contents: &[u8]) -> std::io::
     Ok(())
 }
 
+/// Make `path` a new empty file only its owner reads or writes, refusing one that is there.
 #[cfg(unix)]
-fn create_an_owner_only_file(path: &Path) -> std::io::Result<std::fs::File> {
+pub fn create_an_owner_only_file(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
 
     std::fs::OpenOptions::new()
@@ -50,7 +51,7 @@ fn create_an_owner_only_file(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 #[cfg(windows)]
-use crate::windows_user::create_a_file_only_this_user_reaches as create_an_owner_only_file;
+pub use crate::windows_user::create_a_file_only_this_user_reaches as create_an_owner_only_file;
 
 fn a_temporary_path_beside(path: &Path) -> PathBuf {
     static TEMPORARY_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);

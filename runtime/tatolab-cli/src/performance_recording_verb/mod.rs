@@ -1,0 +1,60 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! `tatolab record`: an open project recorded for some seconds by the machine's runtime, and the
+//! file it saved printed.
+
+use std::time::Duration;
+
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    StartRecordingToolResult, StopRecordingToolResult,
+};
+
+use crate::TatolabCommandFailure;
+use crate::local_api_mcp_tool_client::ONE_SHOT_VERB_TOOL_CALL_TIMEOUT;
+use crate::project_actions_on_the_runtime::{
+    call_one_tool_reading_its_result, project_tool_arguments,
+};
+use crate::project_argument_resolution_through_the_listing::project_id_the_project_argument_names_on_the_running_runtime;
+use crate::verb_standard_output::write_verb_standard_output;
+
+/// `tatolab record [PROJECT] --seconds SECONDS`: record the project for `seconds`, wait for as
+/// long, and print where the runtime saved the recording and what it holds.
+pub(crate) fn record_an_open_project(
+    project_argument: Option<&str>,
+    seconds: u32,
+) -> Result<u8, TatolabCommandFailure> {
+    let project = project_id_the_project_argument_names_on_the_running_runtime(project_argument)?;
+    let mut start_arguments = project_tool_arguments(&project);
+    start_arguments.insert("seconds".to_owned(), seconds.into());
+    let started: StartRecordingToolResult = call_one_tool_reading_its_result(
+        "start_recording",
+        start_arguments,
+        ONE_SHOT_VERB_TOOL_CALL_TIMEOUT,
+    )?;
+    write_verb_standard_output(&format!(
+        "Recording {} for {seconds} seconds into {}\n",
+        started.project_id,
+        started.path.display()
+    ))?;
+    std::thread::sleep(Duration::from_secs(seconds.into()));
+    let saved: StopRecordingToolResult = call_one_tool_reading_its_result(
+        "stop_recording",
+        serde_json::Map::from_iter([("recording_id".to_owned(), started.recording_id.into())]),
+        ONE_SHOT_VERB_TOOL_CALL_TIMEOUT,
+    )?;
+    write_verb_standard_output(&rendered_saved_recording_lines(&saved))
+}
+
+fn rendered_saved_recording_lines(saved: &StopRecordingToolResult) -> String {
+    format!(
+        "Saved {}\n{:.1} seconds, {} events, {} lost. Open it at https://ui.perfetto.dev\n",
+        saved.path.display(),
+        saved.recorded_for_ms as f64 / 1000.0,
+        saved.events_recorded,
+        saved.events_lost
+    )
+}
+
+#[cfg(test)]
+mod tests;

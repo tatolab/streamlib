@@ -341,6 +341,9 @@ impl LoadedProjectInThisRuntime {
                 project_stores: Arc::clone(
                     &engine_resources_shared_by_every_project.project_stores_open_in_this_runtime,
                 ),
+                performance_recorder: engine_resources_shared_by_every_project
+                    .performance_recordings
+                    .recorder_of_the_project(&project_id),
             }),
             node_interpreter_launch_record: Arc::new(NodeInterpreterLaunchRecordOfOneProject::new(
                 loaded_project_identity.clone(),

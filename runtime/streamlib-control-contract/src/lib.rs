@@ -84,10 +84,11 @@ pub use control_operation_requests::{
     SetGroupFieldsRequest, SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
     SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
     SetProjectOcioRequest, SetProjectTimeHeldRequest, SetStudioFieldsRequest,
-    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
-    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
-    SubscribeProjectLogRecordsRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
-    UpdateDependencyRequest, UseDependencyCompRequest, WriteProjectFileRequest,
+    StartRecordingRequest, StopRecordingRequest, SubscribeGraphChangesRequest,
+    SubscribeInputValueChangesRequest, SubscribeProjectActionChangesRequest,
+    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest, TransactRequest,
+    UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest, UseDependencyCompRequest,
+    WriteProjectFileRequest,
 };
 pub use control_operation_results::{
     ControlContractVersionMismatch, DiscoverResult, OlderSide, SubscribeGraphChangesResult,
@@ -111,9 +112,9 @@ pub use control_operations::{
     RenameProject, ReplaceAsset, ReportPresentation, SetAssetSettings, SetCompDisplayName,
     SetGroupFields, SetNodeInputValue, SetNodeTypeGroup, SetNoteFields, SetProjectClockScale,
     SetProjectCover, SetProjectDescription, SetProjectOcio, SetProjectTimeHeld, SetStudioFields,
-    SubscribeGraphChanges, SubscribeInputValueChanges, SubscribeProjectActionChanges,
-    SubscribeProjectChanges, SubscribeProjectLogRecords, Transact, Undo, UndoChange,
-    UnlockSubgraph, UpdateDependency, UseDependencyComp, WriteProjectFile,
+    StartRecording, StopRecording, SubscribeGraphChanges, SubscribeInputValueChanges,
+    SubscribeProjectActionChanges, SubscribeProjectChanges, SubscribeProjectLogRecords, Transact,
+    Undo, UndoChange, UnlockSubgraph, UpdateDependency, UseDependencyComp, WriteProjectFile,
 };
 pub use control_rest_openapi_document::{
     OPENAPI_DOCUMENT_VERSION, control_rest_openapi_document, the_http_status_of_a_control_error,

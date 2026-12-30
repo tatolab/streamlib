@@ -188,6 +188,14 @@ pub(crate) fn host_the_machines_projects_until_a_machine_shutdown(
              {history_refusal}"
         ));
     }
+    if let Err(recordings_refusal) =
+        engine.set_performance_recordings_directory(tatolab_state_directory.recordings_directory())
+    {
+        return write_refusal_to_standard_error(&format!(
+            "the engine could not be handed where performance recordings are saved: \
+             {recordings_refusal}"
+        ));
+    }
     let extension_code_checkers =
         crate::runtime_unit_executable_beside_tatolabd::extension_code_checkers_beside_this_one();
     for no_code_checker in [

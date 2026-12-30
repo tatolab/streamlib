@@ -625,7 +625,7 @@ fn dispatch_process(
 ) {
     let limited_ctx = RuntimeContextLimitedAccess::new(runtime_ctx);
     let mut guard = node.lock();
-    match guard.process(&limited_ctx) {
+    match runtime_ctx.record_a_run_of_its_node(|| guard.process(&limited_ctx)) {
         Ok(()) => state.note_that_process_ran_cleanly(),
         Err(e) => {
             tracing::warn!("[{}] process() failed: {}", id, e);

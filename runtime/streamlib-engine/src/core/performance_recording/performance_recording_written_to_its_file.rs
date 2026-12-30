@@ -1,0 +1,267 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
+use parking_lot::{Condvar, Mutex};
+
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    StopRecordingToolResult, WhyARecordingEndedOnTheWire,
+};
+use streamlib_runtime_client_contract::owner_only_file_written_whole::create_an_owner_only_file;
+
+use super::finished_node_run::FinishedNodeRunsAwaitingTheirFile;
+use super::machine_clocks_a_recording_reads::time_since_boot_ns;
+use super::perfetto_trace_encoding::{
+    ClocksAsARecordingBegan, EndOfARecording, PerfettoTraceEncoder, ProjectNamedInItsRecording,
+};
+use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
+use crate::core::media_clock::MediaClock;
+use crate::core::{Error, Result};
+
+/// How often a recording's thread takes the finished runs out and writes them.
+const TIME_BETWEEN_WRITES: Duration = Duration::from_millis(100);
+
+/// One recording, under way on its own thread until it ends and answering how it ended after.
+#[derive(Debug)]
+pub(super) struct PerformanceRecordingWrittenToItsFile {
+    pub(super) recording_id: String,
+    pub(super) project_id: String,
+    pub(super) path: PathBuf,
+    ask_it_to_end: Sender<WhyARecordingEndedOnTheWire>,
+    how_it_ended: Arc<HowARecordingEnded>,
+}
+
+#[derive(Debug, Default)]
+struct HowARecordingEnded {
+    /// The saved recording, or the words of the failure its thread ended with.
+    outcome: Mutex<Option<std::result::Result<StopRecordingToolResult, String>>>,
+    it_ended: Condvar,
+}
+
+impl PerformanceRecordingWrittenToItsFile {
+    /// Record `project`, whose nodes hand their runs to `recorder`, into a new file at `path`
+    /// for `at_most`.
+    pub(super) fn start(
+        recording_id: String,
+        project: ProjectNamedInItsRecording,
+        recorder: Arc<PerformanceRecorderOfOneProject>,
+        path: PathBuf,
+        at_most: Duration,
+    ) -> Result<Arc<Self>> {
+        let file = create_an_owner_only_file(&path).map_err(|failure| {
+            Error::Runtime(format!(
+                "the recording's file {} could not be made: {failure}",
+                path.display()
+            ))
+        })?;
+        let (ask_it_to_end, asked_to_end) = crossbeam_channel::bounded(1);
+        let how_it_ended = Arc::new(HowARecordingEnded::default());
+        let project_id = project.project_id.clone();
+        let monotonic_ns = MediaClock::now().as_nanos() as u64;
+        let clocks = ClocksAsARecordingBegan {
+            monotonic_ns,
+            // Perfetto times a file on this clock, so one always reads it.
+            since_boot_ns: time_since_boot_ns().unwrap_or(monotonic_ns),
+        };
+        let finished_node_runs = Arc::new(
+            FinishedNodeRunsAwaitingTheirFile::of_a_recording_begun_at(monotonic_ns),
+        );
+        recorder.hand_each_finished_run_to(Arc::clone(&finished_node_runs));
+        let answered_as_its_thread_ends = AnsweredAsTheRecordingsThreadEnds {
+            recorder: Arc::clone(&recorder),
+            how_it_ended: Arc::clone(&how_it_ended),
+            outcome: Err("the recording's thread ended before its file was whole".to_owned()),
+        };
+        let its_thread = RecordingThread {
+            file,
+            recorder,
+            finished_node_runs,
+            asked_to_end,
+            began_at: Duration::from_nanos(monotonic_ns),
+            at_most,
+        };
+        let saved_as = {
+            let (recording_id, project_id, path) =
+                (recording_id.clone(), project_id.clone(), path.clone());
+            move |end: EndOfARecording| StopRecordingToolResult {
+                recording_id,
+                project_id,
+                path,
+                recorded_for_ms: end.recorded_for_ns / 1_000_000,
+                events_recorded: end.events_recorded,
+                events_lost: end.events_lost,
+                ended_because: end.ended_because,
+            }
+        };
+        std::thread::Builder::new()
+            .name("performance-recording".to_owned())
+            .spawn({
+                let path = path.clone();
+                move || {
+                    // The closure takes the whole of it, dropped as the thread ends.
+                    let mut answered_as_its_thread_ends = answered_as_its_thread_ends;
+                    let outcome = its_thread
+                        .record_until_it_ends(project, clocks)
+                        .map(saved_as)
+                        .map_err(|failure| {
+                            format!(
+                                "the recording's file {} could not be written: {failure}",
+                                path.display()
+                            )
+                        });
+                    match &outcome {
+                        Ok(saved) => tracing::info!(
+                            "Saved the recording {} to {}: {} node runs, {} lost",
+                            saved.recording_id,
+                            saved.path.display(),
+                            saved.events_recorded,
+                            saved.events_lost
+                        ),
+                        Err(words) => tracing::error!("{words}"),
+                    }
+                    answered_as_its_thread_ends.outcome = outcome;
+                }
+            })
+            .map_err(|failure| {
+                // The recording that never began is refused below either way.
+                let _ = std::fs::remove_file(&path);
+                Error::Runtime(format!("a recording's thread did not start: {failure}"))
+            })?;
+        Ok(Arc::new(Self {
+            recording_id,
+            project_id,
+            path,
+            ask_it_to_end,
+            how_it_ended,
+        }))
+    }
+
+    /// Whether its thread is still recording.
+    pub(super) fn is_under_way(&self) -> bool {
+        self.how_it_ended.outcome.lock().is_none()
+    }
+
+    /// End it, for the reason `because` when nothing ended it before, and answer the recording
+    /// once its file is whole.
+    pub(super) fn end_and_wait_until_it_is_saved(
+        &self,
+        because: WhyARecordingEndedOnTheWire,
+    ) -> Result<StopRecordingToolResult> {
+        // Refused when it was asked before or its thread has ended: it ends either way.
+        let _ = self.ask_it_to_end.try_send(because);
+        let mut outcome = self.how_it_ended.outcome.lock();
+        loop {
+            if let Some(outcome) = outcome.as_ref() {
+                return outcome.clone().map_err(Error::Runtime);
+            }
+            self.how_it_ended.it_ended.wait(&mut outcome);
+        }
+    }
+}
+
+/// Ends the recording of a project however the recording's thread ends, a panic included, and
+/// answers `outcome` to whoever waits for it.
+struct AnsweredAsTheRecordingsThreadEnds {
+    recorder: Arc<PerformanceRecorderOfOneProject>,
+    how_it_ended: Arc<HowARecordingEnded>,
+    outcome: std::result::Result<StopRecordingToolResult, String>,
+}
+
+impl Drop for AnsweredAsTheRecordingsThreadEnds {
+    fn drop(&mut self) {
+        // Before the answer: another recording may start as soon as this one has ended.
+        self.recorder.hand_no_more_finished_runs();
+        *self.how_it_ended.outcome.lock() = Some(self.outcome.clone());
+        self.how_it_ended.it_ended.notify_all();
+    }
+}
+
+struct RecordingThread {
+    file: std::fs::File,
+    recorder: Arc<PerformanceRecorderOfOneProject>,
+    finished_node_runs: Arc<FinishedNodeRunsAwaitingTheirFile>,
+    asked_to_end: Receiver<WhyARecordingEndedOnTheWire>,
+    /// On the machine's monotonic clock.
+    began_at: Duration,
+    at_most: Duration,
+}
+
+impl RecordingThread {
+    fn record_until_it_ends(
+        mut self,
+        project: ProjectNamedInItsRecording,
+        clocks: ClocksAsARecordingBegan,
+    ) -> std::io::Result<EndOfARecording> {
+        let mut encoded = Vec::new();
+        let mut encoder = PerfettoTraceEncoder::opening_the_file(project, clocks, &mut encoded);
+        let mut events_recorded = 0;
+        loop {
+            let ended_because = self.why_it_ended_by_the_next_write();
+            if ended_because.is_some() {
+                self.recorder.hand_no_more_finished_runs();
+            }
+            let recorded_for = MediaClock::now().saturating_sub(self.began_at);
+            events_recorded += self.encode_the_runs_waiting(&mut encoder, &mut encoded);
+            let end = ended_because.map(|ended_because| EndOfARecording {
+                recorded_for_ns: recorded_for.as_nanos() as u64,
+                events_recorded,
+                events_lost: self.finished_node_runs.lost(),
+                ended_because,
+            });
+            if let Some(end) = end {
+                encoder.append_the_end(end, &mut encoded);
+            }
+            self.file.write_all(&encoded)?;
+            encoded.clear();
+            if let Some(end) = end {
+                self.file.sync_all()?;
+                return Ok(end);
+            }
+        }
+    }
+
+    /// Wait until the next write is due, or less when the recording ends before it, and answer
+    /// why it ended when it did.
+    fn why_it_ended_by_the_next_write(&self) -> Option<WhyARecordingEndedOnTheWire> {
+        let left = self
+            .at_most
+            .saturating_sub(MediaClock::now().saturating_sub(self.began_at));
+        match self
+            .asked_to_end
+            .recv_timeout(left.min(TIME_BETWEEN_WRITES))
+        {
+            Ok(because) => Some(because),
+            Err(RecvTimeoutError::Timeout) if left <= TIME_BETWEEN_WRITES => {
+                Some(WhyARecordingEndedOnTheWire::ReachedItsLimit)
+            }
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => {
+                Some(WhyARecordingEndedOnTheWire::RuntimeShutDown)
+            }
+        }
+    }
+
+    /// Append the runs waiting to `encoded`, no more than the queue holds, since one filled as
+    /// fast as it is emptied would never end this, and answer how many.
+    fn encode_the_runs_waiting(
+        &self,
+        encoder: &mut PerfettoTraceEncoder,
+        encoded: &mut Vec<u8>,
+    ) -> u64 {
+        std::iter::from_fn(|| self.finished_node_runs.take_the_oldest())
+            .take(FinishedNodeRunsAwaitingTheirFile::MOST_HELD)
+            .map(|finished_node_run| {
+                encoder.append_a_node_run(
+                    &finished_node_run,
+                    || self.recorder.node_of_the_row(finished_node_run.row),
+                    encoded,
+                );
+            })
+            .count() as u64
+    }
+}
