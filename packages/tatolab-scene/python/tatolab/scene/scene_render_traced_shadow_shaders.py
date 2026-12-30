@@ -395,7 +395,9 @@ AVERAGE_FRAGMENT_SLANG = (
 float3 near_the_rays(float3 share, float middle, float apart) {{
     float now = brightness(share);
     float held = clamp(now, middle - 1.5 * apart - 0.1, middle + 1.5 * apart + 0.1);
-    return max(share + (held - now), 0.0);
+    // Less by its share, which keeps its color: taking as much off every channel of a warm share
+    // leaves its red alone.
+    return held < now ? share * (held / now) : share + (held - now);
 }}
 
 Found main(float4 position : SV_Position) {{
