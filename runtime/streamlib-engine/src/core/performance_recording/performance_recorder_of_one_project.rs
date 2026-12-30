@@ -33,7 +33,7 @@ use crate::iceoryx2::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct RowOfANodeInRecordings(pub(super) u32);
 
-/// What a project calls one of its nodes, as a recording starts.
+/// What a project calls one of its nodes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NodeAsItsProjectNamesIt {
     /// Its path of names from the project's root.
@@ -168,8 +168,8 @@ impl PerformanceRecorderOfOneProject {
             .insert(node_run_id, node_name.into());
     }
 
-    /// Name each row's node as `name_of_the_node` answers now, one it does not know kept as it was,
-    /// and each function node, one it does not know forgotten.
+    /// Name each row's node and each function node as `name_of_the_node` answers now,
+    /// one it does not know kept as it was.
     pub(super) fn name_each_node_anew(
         &self,
         name_of_the_node: impl Fn(&NodeRunId) -> Option<NodeAsItsProjectNamesIt>,
@@ -179,13 +179,11 @@ impl PerformanceRecorderOfOneProject {
                 node.named = named;
             }
         }
-        self.name_of_each_function_node
-            .lock()
-            .retain(|node_run_id, node_name| {
-                name_of_the_node(node_run_id)
-                    .map(|named| *node_name = named.node_name.into())
-                    .is_some()
-            });
+        for (node_run_id, node_name) in self.name_of_each_function_node.lock().iter_mut() {
+            if let Some(named) = name_of_the_node(node_run_id) {
+                *node_name = named.node_name.into();
+            }
+        }
     }
 
     /// Name `block_or_value` after its function node, where it is one a helper timed, which it goes

@@ -119,7 +119,7 @@ pub struct ListRecordedRunsRequest {
     /// The one node whose runs to list.
     #[serde(default)]
     #[schemars(
-        description = "Only the runs of this node, by its path of names or its UUID; every node's when absent."
+        description = "Only the runs of this node, by its `node` or its `node_id` as a run answers them; every node's when absent."
     )]
     pub node: Option<String>,
     /// The one tick whose runs to list.

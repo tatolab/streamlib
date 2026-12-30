@@ -514,7 +514,7 @@ fn a_function_nodes_calls_are_in_its_readers_run_under_its_name_now() {
     let board = Arc::new(board);
     recorder.take_the_work_of_the_node_off(reader, &board);
     recorder.name_a_function_node("wave-1".into(), "wave");
-    recorder.name_a_function_node("gone-1".into(), "gone");
+    recorder.name_a_function_node("unknown-1".into(), "kept as it was");
     let started = recordings
         .start_a_recording_of_the_project(the_show("show"), None, |node_run_id| {
             (node_run_id == "wave-1").then(|| NodeAsItsProjectNamesIt {
@@ -526,7 +526,7 @@ fn a_function_nodes_calls_are_in_its_readers_run_under_its_name_now() {
     recorder.name_a_function_node("added-1".into(), "added");
     run_on_a_tick(beat_tick(1), || {
         writer.record_a_run_of_its_node(&*project_clock, || {
-            for function_node in ["wave-1", "added-1"] {
+            for function_node in ["wave-1", "unknown-1", "added-1"] {
                 let call = writer.begin_a_block_of_its_node(
                     function_node.into(),
                     WhoseBlockItIs::AFunctionNodeItCalls,
@@ -551,6 +551,7 @@ fn a_function_nodes_calls_are_in_its_readers_run_under_its_name_now() {
         slices,
         [
             ("blocks", "added"),
+            ("blocks", "kept as it was"),
             ("blocks", "slow wave"),
             ("glow", "glow")
         ]
