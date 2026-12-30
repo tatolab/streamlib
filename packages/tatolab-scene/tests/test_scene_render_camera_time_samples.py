@@ -182,11 +182,12 @@ def test_each_frame_reports_how_it_was_handed_over_without_being_asked_to_record
         "submission, resolving bindings ms": PassListStandIn.BINDING_RESOLUTION_MS,
         "submission, recording commands ms": PassListStandIn.THROUGH_THE_SUBMIT_MS,
         "submission, other work ms": PassListStandIn.PARENT_OTHER_MS,
+        "submission, blocked on the GPU ms": 0.125,
     }
-    assert ctx.values["frame program declarations"] == 1
+    assert (ctx.values["frame program ticks"], ctx.values["frame program declarations"]) == (1, 1)
     anti_aliasing.value = True
     each_frame(ctx)
-    assert ctx.values["frame program declarations"] == 2
+    assert (ctx.values["frame program ticks"], ctx.values["frame program declarations"]) == (2, 2)
 
 
 def test_a_frame_of_more_passes_than_the_engine_times_records_its_whole_gpu_time(
