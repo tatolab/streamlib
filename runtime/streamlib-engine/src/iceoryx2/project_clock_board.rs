@@ -7,10 +7,11 @@
 //! One board per project start: the engine creates it before any helper of the
 //! project spawns and is its one writer; every helper opens it by the service
 //! name its `setup` command carries and reads each of its entries whole: the
-//! clock, and the GPU submissions of the project's renders. Each publish of the
+//! clock, the GPU submissions of the project's renders, and whether the project
+//! is recorded. Each publish of the
 //! clock also notifies an event service beside the board, so a helper waiting
 //! on a stepped project's next step wakes as it opens; a render submission
-//! wakes no one.
+//! or a recording wakes no one.
 
 use iceoryx2::port::listener::Listener;
 use iceoryx2::port::notifier::Notifier;
@@ -21,7 +22,8 @@ use iceoryx2::service::port_factory::blackboard::PortFactory as BlackboardPortFa
 use iceoryx2::service::port_factory::event::PortFactory as EventPortFactory;
 use parking_lot::Mutex;
 use streamlib_ipc_types::{
-    ProjectClockBoardEntry, ProjectClockBoardKey, ProjectRenderSubmissionsBoardEntry,
+    ProjectClockBoardEntry, ProjectClockBoardKey, ProjectPerformanceRecordingBoardEntry,
+    ProjectRenderSubmissionsBoardEntry,
 };
 
 use super::listener_waited_descriptor::ListenerAThreadCanWaitOn;
@@ -60,6 +62,11 @@ struct ProjectClockBoardWriteHandles {
         ipc_threadsafe::Service,
         ProjectClockBoardKey,
         ProjectRenderSubmissionsBoardEntry,
+    >,
+    performance_recording_entry: EntryHandleMut<
+        ipc_threadsafe::Service,
+        ProjectClockBoardKey,
+        ProjectPerformanceRecordingBoardEntry,
     >,
     render_submissions_published: ProjectRenderSubmissionsBoardEntry,
     _writer: Writer<ipc_threadsafe::Service, ProjectClockBoardKey>,
@@ -110,6 +117,16 @@ impl ProjectClockBoard {
                      submissions entry: {refusal:?}"
                 ))
             })?;
+        let performance_recording_entry = writer
+            .entry::<ProjectPerformanceRecordingBoardEntry>(
+                &ProjectClockBoardKey::PERFORMANCE_RECORDING,
+            )
+            .map_err(|refusal| {
+                Error::Runtime(format!(
+                    "the project clock board '{service_name}' was created without its performance \
+                     recording entry: {refusal:?}"
+                ))
+            })?;
         let each_publish_notifier =
             publish_event_service
                 .notifier_builder()
@@ -125,6 +142,7 @@ impl ProjectClockBoard {
             board_write_handles: Mutex::new(ProjectClockBoardWriteHandles {
                 entry,
                 render_submissions_entry,
+                performance_recording_entry,
                 render_submissions_published: ProjectRenderSubmissionsBoardEntry::default(),
                 _writer: writer,
                 each_publish_notifier,
@@ -174,6 +192,16 @@ impl ProjectClockBoard {
             .update_with_copy(published);
     }
 
+    /// Publish whether the project is recorded to every reader, waking no helper.
+    pub(crate) fn publish_whether_the_project_is_recorded(&self, it_is_recorded: bool) {
+        self.board_write_handles
+            .lock()
+            .performance_recording_entry
+            .update_with_copy(ProjectPerformanceRecordingBoardEntry {
+                a_recording_is_under_way: u32::from(it_is_recorded),
+            });
+    }
+
     /// Mark `entry`, which must be the entry this board last published, as about to be
     /// replaced, without waking any helper: a reader waits for the replacement from here on.
     /// The engine marks it before it reads the machine time the replacement is taken at.
@@ -207,6 +235,11 @@ struct ProjectClockBoardReadHandles {
         ipc_threadsafe::Service,
         ProjectClockBoardKey,
         ProjectRenderSubmissionsBoardEntry,
+    >,
+    performance_recording_entry: EntryHandle<
+        ipc_threadsafe::Service,
+        ProjectClockBoardKey,
+        ProjectPerformanceRecordingBoardEntry,
     >,
     _reader: Reader<ipc_threadsafe::Service, ProjectClockBoardKey>,
     _service: ProjectClockBoardService,
@@ -243,11 +276,22 @@ impl ProjectClockBoardReader {
                      entry: {refusal:?}"
                 ))
             })?;
+        let performance_recording_entry = reader
+            .entry::<ProjectPerformanceRecordingBoardEntry>(
+                &ProjectClockBoardKey::PERFORMANCE_RECORDING,
+            )
+            .map_err(|refusal| {
+                Error::Runtime(format!(
+                    "the project clock board '{service_name}' carries no performance recording \
+                     entry: {refusal:?}"
+                ))
+            })?;
         Ok(Self {
             service_name,
             board_read_handles: ProjectClockBoardReadHandles {
                 entry,
                 render_submissions_entry,
+                performance_recording_entry,
                 _reader: reader,
                 _service: service,
             },
@@ -267,6 +311,15 @@ impl ProjectClockBoardReader {
     /// The GPU submissions of the project's renders as its engine last published them.
     pub fn read_the_render_submissions(&self) -> ProjectRenderSubmissionsBoardEntry {
         *self.board_read_handles.render_submissions_entry.get()
+    }
+
+    /// Whether the project is recorded, as its engine last published it.
+    pub fn read_whether_the_project_is_recorded(&self) -> bool {
+        self.board_read_handles
+            .performance_recording_entry
+            .get()
+            .a_recording_is_under_way
+            != 0
     }
 
     /// `on_the_clock` of the project's clock at the machine time `machine_ns` reads, read between

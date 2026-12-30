@@ -31,7 +31,14 @@ const RECORDING_FILE_EXTENSION: &str = "pftrace";
 #[derive(Debug, Default)]
 pub(crate) struct PerformanceRecordingsOfThisRuntime {
     recorder_of_each_project: Mutex<BTreeMap<String, Arc<PerformanceRecorderOfOneProject>>>,
-    recordings_by_id: Mutex<BTreeMap<String, Arc<PerformanceRecordingWrittenToItsFile>>>,
+    recordings_made: Mutex<RecordingsMadeByThisRuntime>,
+}
+
+#[derive(Debug, Default)]
+struct RecordingsMadeByThisRuntime {
+    by_id: BTreeMap<String, Arc<PerformanceRecordingWrittenToItsFile>>,
+    /// Set as the runtime ends the recordings under way, so none starts after that.
+    the_runtime_is_shutting_down: bool,
 }
 
 impl PerformanceRecordingsOfThisRuntime {
@@ -68,8 +75,14 @@ impl PerformanceRecordingsOfThisRuntime {
                 at_most.as_secs()
             )));
         }
-        let mut recordings_by_id = self.recordings_by_id.lock();
-        if let Some(under_way) = recordings_by_id
+        let mut recordings_made = self.recordings_made.lock();
+        if recordings_made.the_runtime_is_shutting_down {
+            return Err(Error::Runtime(format!(
+                "the project `{project_id}` is not recorded: this runtime is shutting down"
+            )));
+        }
+        if let Some(under_way) = recordings_made
+            .by_id
             .values()
             .find(|recording| recording.project_id == project_id && recording.is_under_way())
         {
@@ -109,7 +122,7 @@ impl PerformanceRecordingsOfThisRuntime {
             path: recording.path.clone(),
             ends_by_itself_after_seconds: at_most.as_secs() as u32,
         };
-        recordings_by_id.insert(recording_id, recording);
+        recordings_made.by_id.insert(recording_id, recording);
         Ok(started)
     }
 
@@ -117,8 +130,9 @@ impl PerformanceRecordingsOfThisRuntime {
     /// same answer for one that ended by itself.
     pub(crate) fn stop_the_recording(&self, recording_id: &str) -> Result<StopRecordingToolResult> {
         let recording = self
-            .recordings_by_id
+            .recordings_made
             .lock()
+            .by_id
             .get(recording_id)
             .cloned()
             .ok_or_else(|| {
@@ -129,9 +143,13 @@ impl PerformanceRecordingsOfThisRuntime {
         recording.end_and_wait_until_it_is_saved(WhyARecordingEndedOnTheWire::Stopped)
     }
 
-    /// End every recording still under way as the runtime shuts down, each saved.
+    /// End every recording still under way as the runtime shuts down, each saved, and start no more.
     pub(crate) fn end_every_recording_as_the_runtime_shuts_down(&self) {
-        let recordings: Vec<_> = self.recordings_by_id.lock().values().cloned().collect();
+        let recordings: Vec<_> = {
+            let mut recordings_made = self.recordings_made.lock();
+            recordings_made.the_runtime_is_shutting_down = true;
+            recordings_made.by_id.values().cloned().collect()
+        };
         for recording in recordings {
             // A recording's own thread logs why it could not be saved.
             let _ = recording

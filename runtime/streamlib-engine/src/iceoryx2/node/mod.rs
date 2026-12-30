@@ -20,8 +20,8 @@ use iceoryx2::service::builder::publish_subscribe::{
 };
 
 use super::helper_process_loss_count_board::{
-    HelperProcessLossCountBoard, HelperProcessLossCountBoardWriter, inbound_link_slot_keys,
-    output_port_keys,
+    HelperProcessLossCountBoard, HelperProcessLossCountBoardWriter, finished_node_runs_page_keys,
+    inbound_link_slot_keys, output_port_keys,
 };
 use super::project_clock_board::{
     ProjectClockBoard, ProjectClockBoardPublishListener, ProjectClockBoardReader,
@@ -52,11 +52,12 @@ use streamlib_ipc_types::{
     create_the_reserved_slot_subscriber_of,
 };
 use streamlib_ipc_types::{
-    HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
-    HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry, ProjectClockBoardEntry,
-    ProjectClockBoardKey, ProjectRenderSubmissionsBoardEntry,
+    HelperProcessFinishedNodeRunsPageBoardEntry, HelperProcessFunctionNodeCallBreadcrumbBoardEntry,
+    HelperProcessFunctionNodeOverrunBoardEntry, HelperProcessFunctionNodeStateBoardEntry,
+    HelperProcessLossCountBoardKey, HelperProcessNodeTimingsBoardEntry,
+    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
+    OutputPortBagCountBoardEntry, ProjectClockBoardEntry, ProjectClockBoardKey,
+    ProjectPerformanceRecordingBoardEntry, ProjectRenderSubmissionsBoardEntry,
 };
 
 /// Nodes a channel or notify service admits per subscriber or notifier slot.
@@ -400,8 +401,8 @@ impl Iceoryx2Node {
     }
     /// Create the loss-count board a helper spawn writes on: every inbound-link
     /// slot, an entry per declared output port, the step-progress entry, the
-    /// call breadcrumb, the overrun entry and a state entry per stateful
-    /// function node the helper calls, all zero.
+    /// call breadcrumb, the overrun entry, a state entry per stateful function
+    /// node the helper calls and the pages of its node's finished runs, all zero.
     pub fn create_helper_process_loss_count_board(
         &self,
         service_name: &str,
@@ -439,6 +440,10 @@ impl Iceoryx2Node {
                 creator = creator.add_with_default::<HelperProcessFunctionNodeStateBoardEntry>(
                     HelperProcessLossCountBoardKey::function_node_state(breadcrumb_number),
                 );
+            }
+            for key in finished_node_runs_page_keys() {
+                creator =
+                    creator.add_with_default::<HelperProcessFinishedNodeRunsPageBoardEntry>(key);
             }
             creator.create().map_err(|refusal| {
                 Error::Runtime(format!(
@@ -500,6 +505,9 @@ impl Iceoryx2Node {
                 .add::<ProjectClockBoardEntry>(ProjectClockBoardKey::PROJECT_CLOCK, initial)
                 .add_with_default::<ProjectRenderSubmissionsBoardEntry>(
                     ProjectClockBoardKey::RENDER_SUBMISSIONS,
+                )
+                .add_with_default::<ProjectPerformanceRecordingBoardEntry>(
+                    ProjectClockBoardKey::PERFORMANCE_RECORDING,
                 )
                 .create()
                 .map_err(|refusal| {

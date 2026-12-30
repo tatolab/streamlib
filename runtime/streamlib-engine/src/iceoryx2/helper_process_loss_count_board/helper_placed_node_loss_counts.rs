@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use parking_lot::Mutex;
 use streamlib_ipc_types::{
@@ -101,7 +102,7 @@ impl HelperPlacedNodeLossCountWiring {
 #[derive(Default)]
 pub struct HelperPlacedNodeLossCounts {
     wiring: Mutex<HelperPlacedNodeLossCountWiring>,
-    board: Mutex<Option<HelperProcessLossCountBoard>>,
+    board: Mutex<Option<Arc<HelperProcessLossCountBoard>>>,
     counts_earlier_spawns_left: Mutex<NodeLossCountSnapshot>,
 }
 
@@ -114,7 +115,7 @@ impl std::fmt::Debug for HelperPlacedNodeLossCounts {
                 &self
                     .board
                     .lock()
-                    .as_ref()
+                    .as_deref()
                     .map(HelperProcessLossCountBoard::service_name),
             )
             .finish_non_exhaustive()
@@ -292,7 +293,12 @@ impl HelperPlacedNodeLossCounts {
                 .lock()
                 .add(&counts_the_earlier_board_left);
         }
-        *held_board = Some(board);
+        *held_board = Some(Arc::new(board));
+    }
+
+    /// The board the latest spawn's helper writes on; `None` before any spawn.
+    pub(crate) fn board_of_the_latest_spawn(&self) -> Option<Arc<HelperProcessLossCountBoard>> {
+        self.board.lock().clone()
     }
 
     /// Every count as it stands, each read only for the wiring it belongs to,
@@ -300,7 +306,7 @@ impl HelperPlacedNodeLossCounts {
     pub fn loss_count_snapshot(&self) -> NodeLossCountSnapshot {
         let wiring = self.wiring.lock();
         let held_board = self.board.lock();
-        let mut snapshot = Self::loss_count_snapshot_read_off(&wiring, held_board.as_ref());
+        let mut snapshot = Self::loss_count_snapshot_read_off(&wiring, held_board.as_deref());
         snapshot.add(&self.counts_earlier_spawns_left.lock());
         snapshot
     }
@@ -351,7 +357,7 @@ impl HelperPlacedNodeLossCounts {
     pub fn step_progress_its_helper_wrote(&self) -> Option<HelperProcessStepProgressBoardEntry> {
         self.board
             .lock()
-            .as_ref()
+            .as_deref()
             .map(HelperProcessLossCountBoard::step_progress_entry)
     }
 
@@ -368,7 +374,7 @@ impl HelperPlacedNodeLossCounts {
         let Some(entry) = self
             .board
             .lock()
-            .as_ref()
+            .as_deref()
             .map(HelperProcessLossCountBoard::node_timings_entry)
         else {
             return Vec::new();
@@ -386,7 +392,7 @@ impl HelperPlacedNodeLossCounts {
     ) -> Option<HelperProcessFunctionNodeOverrunBoardEntry> {
         self.board
             .lock()
-            .as_ref()
+            .as_deref()
             .map(HelperProcessLossCountBoard::function_node_overrun_entry)
     }
 
@@ -398,7 +404,7 @@ impl HelperPlacedNodeLossCounts {
     ) -> Option<HelperProcessFunctionNodeCallBreadcrumbBoardEntry> {
         self.board
             .lock()
-            .as_ref()
+            .as_deref()
             .map(HelperProcessLossCountBoard::function_node_call_breadcrumb_entry)
     }
 

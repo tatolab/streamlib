@@ -18,7 +18,7 @@ use perfetto_field_numbers::{
 use protobuf_message::ProtobufMessage;
 use streamlib_runtime_client_contract::local_api_wire_contract::WhyARecordingEndedOnTheWire;
 
-use super::finished_node_run::{FinishedNodeRun, WhatARecordedTickCounts};
+use super::finished_node_run::{FinishedNodeRun, MeasuredNodeRun, WhatARecordedTickCounts};
 use super::performance_recorder_of_one_project::{NodeOfARow, RowOfANodeInRecordings};
 
 /// Perfetto's `BuiltinClock` numbers.
@@ -170,10 +170,13 @@ impl PerfettoTraceEncoder {
     ) {
         let FinishedNodeRun {
             row,
-            began_at_ns,
-            elapsed_ns,
-            thread_processor_time_ns,
-            tick,
+            measured:
+                MeasuredNodeRun {
+                    began_at_ns,
+                    elapsed_ns,
+                    thread_processor_time_ns,
+                    tick,
+                },
         } = *finished_node_run;
         let track = FIRST_TRACK_OF_A_NODE + u64::from(row.0);
         let node = self

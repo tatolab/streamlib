@@ -176,6 +176,7 @@ impl Drop for AnsweredAsTheRecordingsThreadEnds {
     fn drop(&mut self) {
         // Before the answer: another recording may start as soon as this one has ended.
         self.recorder.hand_no_more_finished_runs();
+        self.recorder.let_go_of_every_helper_board();
         *self.how_it_ended.outcome.lock() = Some(self.outcome.clone());
         self.how_it_ended.it_ended.notify_all();
     }
@@ -206,6 +207,8 @@ impl RecordingThread {
                 self.recorder.hand_no_more_finished_runs();
             }
             let recorded_for = MediaClock::now().saturating_sub(self.began_at);
+            self.recorder
+                .hand_the_runs_of_every_helper_to(&self.finished_node_runs);
             events_recorded += self.encode_the_runs_waiting(&mut encoder, &mut encoded);
             let end = ended_because.map(|ended_because| EndOfARecording {
                 recorded_for_ns: recorded_for.as_nanos() as u64,

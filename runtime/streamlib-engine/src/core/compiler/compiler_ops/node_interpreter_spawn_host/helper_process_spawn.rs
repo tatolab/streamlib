@@ -386,6 +386,13 @@ impl NodeInterpreterSpawnHost {
                     self.node_display_name
                 ))
             })?;
+        if let Some(board) = self
+            .link_wiring
+            .helper_placed_node_loss_counts()
+            .board_of_the_latest_spawn()
+        {
+            ctx.host_base().record_the_runs_its_helper_writes_on(&board);
+        }
         if let (Some(frame_interval), Some(board_named_to_the_helper)) = (
             self.frame_interval_its_helper_times_function_node_calls_against(),
             loss_count_board.as_object_mut(),

@@ -25,11 +25,15 @@ const HELPER_PROCESS_LOSS_COUNT_BOARD_FUNCTION_NODE_OVERRUN_SECTION: u32 = 5;
 /// The board section holding the named timings the helper's node last reported.
 const HELPER_PROCESS_LOSS_COUNT_BOARD_NODE_TIMINGS_SECTION: u32 = 6;
 
+/// The board section holding the pages of the helper's node's finished runs.
+const HELPER_PROCESS_LOSS_COUNT_BOARD_FINISHED_NODE_RUNS_SECTION: u32 = 7;
+
 /// The key of one entry on a helper process's loss-count blackboard: an
 /// inbound-link slot, a declared output port by its index, the helper's step
 /// progress, its function-node call breadcrumb, the state of one stateful
 /// function node it calls, the function node that overran its frame
-/// interval, or the named timings its node reported.
+/// interval, the named timings its node reported, or a page of its node's
+/// finished runs.
 ///
 /// The iceoryx2 type name is pinned for the reason
 /// [`DataChannelSampleUserHeader`](crate::DataChannelSampleUserHeader)'s is: the parent creates the board
@@ -82,6 +86,14 @@ impl HelperProcessLossCountBoardKey {
         section: HELPER_PROCESS_LOSS_COUNT_BOARD_NODE_TIMINGS_SECTION,
         index_within_section: 0,
     };
+
+    /// The key of page `page` of the runs the helper's node finished.
+    pub const fn finished_node_runs_page(page: u32) -> Self {
+        Self {
+            section: HELPER_PROCESS_LOSS_COUNT_BOARD_FINISHED_NODE_RUNS_SECTION,
+            index_within_section: page,
+        }
+    }
 
     /// The key of the state entry of the stateful function node numbered
     /// `function_node_breadcrumb_number` on the helper's setup command.
@@ -351,6 +363,64 @@ impl HelperProcessFunctionNodeCallBreadcrumbBoardEntry {
     pub fn function_node_whose_call_is_under_way(&self) -> Option<u32> {
         (self.call_started_at_monotonic_ns != 0).then_some(self.function_node_breadcrumb_number)
     }
+}
+
+/// The pages of finished runs one board holds: with [`FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS`],
+/// more than a node running 5,000 times a second finishes between two of a recording's writes.
+pub const FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS: usize = 32;
+
+/// The finished runs one page holds.
+pub const FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS: usize = 32;
+
+/// [`HelperProcessFinishedNodeRun::what_its_tick_counts`] for a run on no tick.
+pub const FINISHED_NODE_RUN_ON_NO_TICK: u32 = 0;
+
+/// [`HelperProcessFinishedNodeRun::what_its_tick_counts`] for a tick of an interval of the node's
+/// own.
+pub const FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN: u32 = 1;
+
+/// [`HelperProcessFinishedNodeRun::what_its_tick_counts`] for a tick of the project's beat.
+pub const FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT: u32 = 2;
+
+/// [`HelperProcessFinishedNodeRun::what_its_tick_counts`] for a step of the project.
+pub const FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS: u32 = 3;
+
+/// One run of a helper's node, as the helper wrote it once the run finished.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
+#[type_name("HelperProcessFinishedNodeRun")]
+#[repr(C)]
+pub struct HelperProcessFinishedNodeRun {
+    /// When it began, on the machine's monotonic clock.
+    pub began_at_monotonic_ns: u64,
+    pub elapsed_ns: u64,
+    /// The processor time its thread spent in it; zero unless measured.
+    pub thread_processor_time_ns: u64,
+    /// The index of the tick it was for; zero on no tick.
+    pub tick_index: i64,
+    /// Which of the ways the project's beat was driven as it began; zero on no tick.
+    pub beat_epoch: u64,
+    /// One of the `FINISHED_NODE_RUN_ON_*` values.
+    pub what_its_tick_counts: u32,
+    /// One when `thread_processor_time_ns` was measured, zero otherwise.
+    pub its_thread_processor_time_was_measured: u32,
+}
+
+/// One page of the runs a helper's node finished while its project was recorded: the helper fills
+/// its pages in turn, over and over, and writes the page being filled whole at each run.
+///
+/// Pinned under a type name of its own, so a helper and an engine that disagree about its bytes
+/// are refused the entry rather than share it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
+#[type_name("HelperProcessFinishedNodeRunsPageBoardEntry")]
+#[repr(C)]
+pub struct HelperProcessFinishedNodeRunsPageBoardEntry {
+    /// How many runs the helper wrote before the first of this page.
+    pub runs_written_before_this_page: u64,
+    /// How many of `finished_node_runs` are written, the oldest first.
+    pub runs_on_this_page: u32,
+    /// Zero; keeps the entry free of padding.
+    pub reserved: u32,
+    pub finished_node_runs: [HelperProcessFinishedNodeRun; FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS],
 }
 
 #[cfg(test)]

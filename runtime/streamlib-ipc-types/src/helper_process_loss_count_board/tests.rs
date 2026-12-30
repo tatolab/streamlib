@@ -375,3 +375,69 @@ fn a_node_timings_entry_refuses_what_it_cannot_hold() {
         .is_none()
     );
 }
+
+#[test]
+fn a_finished_node_run_is_five_eight_byte_fields_then_two_u32s_under_its_pinned_name() {
+    assert_eq!(std::mem::size_of::<HelperProcessFinishedNodeRun>(), 48);
+    assert_eq!(std::mem::align_of::<HelperProcessFinishedNodeRun>(), 8);
+    assert_eq!(
+        [
+            std::mem::offset_of!(HelperProcessFinishedNodeRun, began_at_monotonic_ns),
+            std::mem::offset_of!(HelperProcessFinishedNodeRun, elapsed_ns),
+            std::mem::offset_of!(HelperProcessFinishedNodeRun, thread_processor_time_ns),
+            std::mem::offset_of!(HelperProcessFinishedNodeRun, tick_index),
+            std::mem::offset_of!(HelperProcessFinishedNodeRun, beat_epoch),
+            std::mem::offset_of!(HelperProcessFinishedNodeRun, what_its_tick_counts),
+            std::mem::offset_of!(
+                HelperProcessFinishedNodeRun,
+                its_thread_processor_time_was_measured
+            ),
+        ],
+        [0, 8, 16, 24, 32, 40, 44]
+    );
+    assert_eq!(
+        // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
+        unsafe { <HelperProcessFinishedNodeRun as ZeroCopySend>::type_name() },
+        "HelperProcessFinishedNodeRun"
+    );
+}
+
+#[test]
+fn a_page_of_finished_node_runs_is_its_counts_then_its_runs_under_its_pinned_name() {
+    assert_eq!(
+        std::mem::size_of::<HelperProcessFinishedNodeRunsPageBoardEntry>(),
+        16 + 48 * FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS
+    );
+    assert_eq!(
+        std::mem::align_of::<HelperProcessFinishedNodeRunsPageBoardEntry>(),
+        8
+    );
+    assert_eq!(
+        [
+            std::mem::offset_of!(
+                HelperProcessFinishedNodeRunsPageBoardEntry,
+                runs_written_before_this_page
+            ),
+            std::mem::offset_of!(
+                HelperProcessFinishedNodeRunsPageBoardEntry,
+                runs_on_this_page
+            ),
+            std::mem::offset_of!(HelperProcessFinishedNodeRunsPageBoardEntry, reserved),
+            std::mem::offset_of!(
+                HelperProcessFinishedNodeRunsPageBoardEntry,
+                finished_node_runs
+            ),
+        ],
+        [0, 8, 12, 16]
+    );
+    assert_ne!(
+        HelperProcessLossCountBoardKey::finished_node_runs_page(0),
+        HelperProcessLossCountBoardKey::NODE_TIMINGS,
+        "the finished runs are in a section of their own"
+    );
+    assert_eq!(
+        // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
+        unsafe { <HelperProcessFinishedNodeRunsPageBoardEntry as ZeroCopySend>::type_name() },
+        "HelperProcessFinishedNodeRunsPageBoardEntry"
+    );
+}

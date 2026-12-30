@@ -27,7 +27,7 @@ use streamlib::sdk::iceoryx2::{InputMailboxesInner, OutputWriterInner};
 use crate::python_helper_project_clock::{
     HelperProcessProjectClock, beat_inbound_links_of_this_helpers_node,
     depth_of_this_helpers_node_in_each_step, helper_project_clock_beat_tick_published_after,
-    helper_project_clock_step_open_to_its_node,
+    helper_project_clock_step_open_to_its_node, this_helpers_project_is_recorded,
 };
 use crate::python_node_link_data_access::PythonNodeLinkDataAccess;
 
@@ -304,22 +304,27 @@ impl NodeSchedulingLoopHostInThisHelper {
 
 impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
     fn process(&mut self, counted_on_the_step_ledger: bool) {
-        let step_ledger = (counted_on_the_step_ledger && self.project_clock_may_step)
-            .then(|| {
-                self.link_data_access()
-                    .loss_count_board_writer_of_this_helper()
-            })
-            .flatten();
+        let board = self
+            .link_data_access()
+            .loss_count_board_writer_of_this_helper();
+        let step_ledger =
+            board.filter(|_| counted_on_the_step_ledger && self.project_clock_may_step);
         if let Some(step_ledger) = step_ledger {
             step_ledger.note_a_callback_started();
         }
-        let called = run_as_the_next_call_of_the_per_frame_function(|| {
-            Python::attach(|python| {
-                self.node_interpreter
-                    .call_method0(python, PROCESS_FROM_THE_SCHEDULING_LOOP_METHOD)
-                    .map(drop)
+        let call = || {
+            run_as_the_next_call_of_the_per_frame_function(|| {
+                Python::attach(|python| {
+                    self.node_interpreter
+                        .call_method0(python, PROCESS_FROM_THE_SCHEDULING_LOOP_METHOD)
+                        .map(drop)
+                })
             })
-        });
+        };
+        let called = match board.filter(|_| this_helpers_project_is_recorded()) {
+            Some(board) => board.record_a_run_of_its_node(&HelperProcessProjectClock, call),
+            None => call(),
+        };
         if let Some(step_ledger) = step_ledger {
             step_ledger.note_a_callback_returned(None);
         }

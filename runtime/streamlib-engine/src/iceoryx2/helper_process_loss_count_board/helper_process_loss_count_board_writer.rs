@@ -11,18 +11,21 @@ use iceoryx2::prelude::*;
 use parking_lot::Mutex;
 use streamlib_ipc_types::{
     FUNCTION_NODE_CALLS_OVERRUNNING_THE_FRAME_INTERVAL_BEFORE_IT_IS_NAMED,
-    HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
-    HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry,
-    STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
+    HelperProcessFinishedNodeRun, HelperProcessFunctionNodeCallBreadcrumbBoardEntry,
+    HelperProcessFunctionNodeOverrunBoardEntry, HelperProcessFunctionNodeStateBoardEntry,
+    HelperProcessLossCountBoardKey, HelperProcessNodeTimingsBoardEntry,
+    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
+    OutputPortBagCountBoardEntry, STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
 };
 
 use crate::core::error::{Error, Result};
+use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
 use crate::core::graph::NodeTimingsAveragedOverASecond;
 use crate::core::media_clock::MediaClock;
+use crate::core::performance_recording::measure_a_node_run;
 use crate::iceoryx2::ProjectStepProgressNotifier;
 
+use super::finished_node_runs_pages::FinishedNodeRunsPagesBeingWritten;
 use super::{
     HelperProcessLossCountBoardService, INBOUND_LINK_SLOTS_PER_LOSS_COUNT_BOARD,
     InboundLinkLossCountBoardSlotAndWiringGeneration, inbound_link_slot_keys, output_port_keys,
@@ -107,6 +110,7 @@ struct HelperProcessLossCountBoardWriteHandles {
         u32,
         Mutex<HelperProcessFunctionNodeStateBoardEntryBeingWritten>,
     )>,
+    finished_node_runs: Mutex<FinishedNodeRunsPagesBeingWritten>,
     _writer: Writer<ipc_threadsafe::Service, HelperProcessLossCountBoardKey>,
     _service: HelperProcessLossCountBoardService,
 }
@@ -211,6 +215,8 @@ impl HelperProcessLossCountBoardWriter {
             })
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unwritable_entry)?;
+        let finished_node_runs =
+            Mutex::new(FinishedNodeRunsPagesBeingWritten::of(&writer).map_err(unwritable_entry)?);
         Ok(Self {
             service_name,
             board_write_handles: HelperProcessLossCountBoardWriteHandles {
@@ -220,6 +226,7 @@ impl HelperProcessLossCountBoardWriter {
                 function_node_call_breadcrumb,
                 node_timings,
                 function_node_states,
+                finished_node_runs,
                 _writer: writer,
                 _service: service,
             },
@@ -311,6 +318,28 @@ impl HelperProcessLossCountBoardWriter {
         if let Some(step_progress_notifier) = self.step_progress_notifier.get() {
             step_progress_notifier.note_step_progress();
         }
+    }
+
+    /// Run `run`, one run of the helper's node pacing on `project_clock`, and write when it ran
+    /// and for how long for the recording its project is under.
+    pub fn record_a_run_of_its_node<R>(
+        &self,
+        project_clock: &impl ClockANodeSchedulingLoopPacesOn,
+        run: impl FnOnce() -> R,
+    ) -> R {
+        let (outcome, measured) = measure_a_node_run(project_clock, run);
+        self.write_a_finished_node_run(measured.as_a_helper_writes_it());
+        outcome
+    }
+
+    pub(super) fn write_a_finished_node_run(
+        &self,
+        finished_node_run: HelperProcessFinishedNodeRun,
+    ) {
+        self.board_write_handles
+            .finished_node_runs
+            .lock()
+            .write(finished_node_run);
     }
 
     /// Note a callback of the helper's node started; a step cannot close until
