@@ -5,6 +5,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 use streamlib_runtime_client_contract::once_no_program_holds_it::{
     move_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
 };
@@ -260,23 +261,16 @@ fn applied_transaction_read_from_its_trailer(
         transaction,
         commit: history_commit.commit,
         applied_at_unix_seconds: history_commit.committed_at_unix_seconds,
+        took_effect_at: None,
     })
 }
 
 fn transaction_commit_message(
     transaction: &ProjectTransaction,
 ) -> Result<String, ProjectRepositoryRefusal> {
-    let summary = match &transaction.accepts_change {
-        Some(change) => format!("accept_change {change:?}"),
-        None => transaction
-            .operations
-            .iter()
-            .map(ProjectOperation::summary)
-            .collect::<Vec<_>>()
-            .join("; "),
-    };
     Ok(format!(
-        "{summary}\n\n{PROJECT_TRANSACTION_COMMIT_TRAILER}: {}\n",
+        "{}\n\n{PROJECT_TRANSACTION_COMMIT_TRAILER}: {}\n",
+        transaction.summary(),
         serde_json::to_string(transaction)?
     ))
 }

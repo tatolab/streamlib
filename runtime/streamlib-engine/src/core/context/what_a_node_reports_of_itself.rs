@@ -15,7 +15,7 @@ use super::{RuntimeContext, RuntimeContextFullAccess, RuntimeContextLimitedAcces
 use crate::core::error::Result;
 use crate::core::performance_recording::{
     BlockUnderWay, RecordsTheMessagesOfANode, TakesTheBlocksAndValuesOfARow,
-    TakesTheMarkedMessagesOfARow, WhoseBlockItIs,
+    TakesTheMarkedMessagesOfARow, WhoseBlockItIs, this_thread_runs_the_node_of,
 };
 
 /// A block of a node's being timed on this thread, over as it is dropped. See
@@ -61,6 +61,17 @@ impl RuntimeContext {
                 recorder: Arc::clone(&self.loaded_project.performance_recorder),
                 row,
             }));
+        }
+    }
+
+    /// Have a recording show the lines this thread logs and the graphics work it does, which runs
+    /// the node alone, on its rows.
+    pub(crate) fn show_what_this_thread_does_on_its_node(&self) {
+        if let Some(row) = self.row_of_the_node_in_recordings {
+            this_thread_runs_the_node_of(
+                Arc::clone(&self.loaded_project.performance_recorder),
+                row,
+            );
         }
     }
 

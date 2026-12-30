@@ -275,7 +275,7 @@ fn a_helpers_blocks_and_values_are_recorded_and_the_one_it_died_in_is_marked() {
     let outer = begin("find people");
     std::thread::sleep(A_MILLISECOND);
     let inner = begin("run the model");
-    writer.finish_a_block_of_its_node(inner, true);
+    writer.finish_a_block_of_its_node(inner, true, &*project_clock);
     writer.write_a_value_of_its_node("people", 2.5, &*project_clock);
     let _never_finished = begin("crash");
     std::thread::sleep(A_MILLISECOND);
@@ -366,7 +366,7 @@ fn blocks_under_way_past_the_most_a_board_holds_are_still_timed() {
         );
         let written_before = board.blocks_and_values_written();
         while let Some(innermost) = under_way.pop() {
-            writer.finish_a_block_of_its_node(innermost, false);
+            writer.finish_a_block_of_its_node(innermost, false, &project_clock);
         }
         assert_eq!(
             board.blocks_and_values_written() - written_before,
@@ -386,7 +386,7 @@ fn a_tight_loop_of_blocks_waits_for_nothing_and_those_the_recording_missed_are_c
         let whose = WhoseBlockItIs::TheNodesOwnCode;
         let block =
             writer.begin_a_block_of_its_node("step".into(), whose, None, &project_clock, true);
-        writer.finish_a_block_of_its_node(block, false);
+        writer.finish_a_block_of_its_node(block, false, &project_clock);
     }
     assert_eq!(board.blocks_and_values_written(), written);
     let (mut taken, mut read) = (0, 0);

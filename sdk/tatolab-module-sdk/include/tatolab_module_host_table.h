@@ -31,7 +31,8 @@
  * 16 adds, and the device frame write of minor 18 asks the parent for its tick.
  * The import of memory behind an opaque Windows handle minor 19 adds reaches the
  * surface-share service, as the DMA-BUF import does, and so does the import of a
- * Direct3D 11 texture minor 20 adds.
+ * Direct3D 11 texture minor 20 adds. The marks of a recording minor 21 adds never
+ * lock, allocate or wait, so a device's callback makes them too.
  */
 #ifndef TATOLAB_MODULE_HOST_TABLE_H
 #define TATOLAB_MODULE_HOST_TABLE_H
@@ -52,7 +53,7 @@ extern "C" {
  * The table minor this SDK was built against; a runtime lending an older
  * minor is refused, a newer one accepted.
  */
-#define MODULE_HOST_TABLE_ABI_MINOR UINT32_C(20)
+#define MODULE_HOST_TABLE_ABI_MINOR UINT32_C(21)
 
 /**
  * The name of the capsule a node's context hands its Python half the table in.
@@ -697,6 +698,14 @@ typedef struct ModuleHostTableComputedValueEndHandle {
 } ModuleHostTableComputedValueEndHandle;
 
 /**
+ * A block of the node's native code under way, until
+ * `ModuleHostTable.block_end`; `0` names none. Minor 21.
+ */
+typedef struct ModuleHostTableTimedBlockHandle {
+    uint64_t value;
+} ModuleHostTableTimedBlockHandle;
+
+/**
  * The verbs a node's native code reaches its node through, and the node host
  * they act on. Every verb's first argument is `ModuleHostTable.node_host`.
  */
@@ -1036,6 +1045,20 @@ typedef struct ModuleHostTable {
      * hand back its handle; refused by name off Windows.
      */
     ModuleHostTableStatus (*surface_import_d3d11_texture)(void *node_host, const ModuleHostTableD3D11TextureImport *d3d11_texture_import, ModuleHostTableSurfaceHandle *imported_surface, ModuleHostTableErrorMessage *error_message);
+    /**
+     * Minor 21: begin timing what this thread does as the block `name`, cut to 64 bytes, for a
+     * recording of the project and the node's timings, until its one `ModuleHostTable.block_end`.
+     */
+    ModuleHostTableTimedBlockHandle (*block_begin)(void *node_host, ModuleHostTableUtf8 name);
+    /**
+     * Minor 21: end the block, once and on the thread it began on; `failed` is non-zero for one
+     * that did. Ending it again may cost another block its end.
+     */
+    void (*block_end)(void *node_host, ModuleHostTableTimedBlockHandle block, uint32_t failed);
+    /**
+     * Minor 21: report that what `name` names is `value` now, for a recording of the project.
+     */
+    void (*report_value)(void *node_host, ModuleHostTableUtf8 name, double value);
 } ModuleHostTable;
 
 #ifdef __cplusplus

@@ -19,6 +19,7 @@ from typing import Any
 from .materialx_shaders import SceneRenderBindings
 from .preview_surface_materialx import is_textured
 from .scene_render_frame_passes import HDR_COLOR_FORMAT, FramePass, ProgramTargets
+from .scene_render_pass_names import FAR_SIDES_OF_THE_GLASS_PASS
 from .scene_render_frame_program import ExtentOf
 from .scene_render_glass import (
     FAR_SIDES_BINDING,
@@ -146,7 +147,7 @@ class FarSidesOfTheGlass:
         kernel = self._request.kernel()
         left_out = {"depth_target", "keep"}
         return FramePass(
-            "materialx",
+            FAR_SIDES_OF_THE_GLASS_PASS,
             kernel,
             {
                 **{name: value for name, value in arguments.items() if name not in left_out},

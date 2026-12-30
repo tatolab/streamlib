@@ -335,6 +335,10 @@ impl ControlOperationDispatcher {
                 .start_recording(request)
                 .await
                 .map(ControlOperationAnswer::StartRecording),
+            ControlOperationCall::AddRecordingMarker(request) => self
+                .add_recording_marker(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::AddRecordingMarker),
             ControlOperationCall::StopRecording(request) => self
                 .stop_recording(request)
                 .await
@@ -363,10 +367,30 @@ impl ControlOperationDispatcher {
                 .total_recorded_runs_by_node(request)
                 .await
                 .map(ControlOperationAnswer::TotalRecordedRunsByNode),
+            ControlOperationCall::TotalRecordedBlocks(request) => self
+                .total_recorded_blocks(request)
+                .await
+                .map(ControlOperationAnswer::TotalRecordedBlocks),
+            ControlOperationCall::ListRecordedLogLines(request) => self
+                .list_recorded_log_lines(request)
+                .await
+                .map(ControlOperationAnswer::ListRecordedLogLines),
             ControlOperationCall::QueryRecording(request) => self
                 .query_recording(request)
                 .await
                 .map(ControlOperationAnswer::QueryRecording),
+            ControlOperationCall::ReadRecordingPictures(request) => self
+                .read_recording_pictures(request)
+                .await
+                .map(ControlOperationAnswer::ReadRecordingPictures),
+            ControlOperationCall::ReadRecordedBlock(request) => self
+                .read_recorded_block(request)
+                .await
+                .map(ControlOperationAnswer::ReadRecordedBlock),
+            ControlOperationCall::ReadRecordingStretch(request) => self
+                .read_recording_stretch(request)
+                .await
+                .map(ControlOperationAnswer::ReadRecordingStretch),
             ControlOperationCall::ChangeRecordingLimits(request) => self
                 .change_recording_limits(request)
                 .await

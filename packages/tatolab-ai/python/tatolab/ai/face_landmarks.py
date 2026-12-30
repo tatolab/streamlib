@@ -33,6 +33,7 @@ from tatolab.sdk import (
     computed,
     log,
     node,
+    performance,
 )
 
 from .face_landmark_values import (
@@ -84,6 +85,7 @@ void main(uint3 invocation : SV_DispatchThreadID) {{
 """
 
 
+@performance.timed_block("load: Face Landmarker")
 def loaded_face_landmarker() -> Any:
     """Face Landmarker in video mode, for one face, answering blendshapes and the head's
     transformation matrix beside the points."""
@@ -219,19 +221,24 @@ def FaceLandmarks(
                 )
 
     def each_frame(frame_ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal last_detection_ms
         frame = video.read()
-        if frame is None:
-            return
+        if frame is not None:
+            find_and_hand_on_a_face(frame_ctx, frame)
+
+    @performance.timed_block("find the face")
+    def find_and_hand_on_a_face(frame_ctx: RuntimeContextLimitedAccess, frame: Any) -> None:
+        nonlocal last_detection_ms
         import mediapipe
 
         detection_ms = next_detection_ms(frame.timestamp_ns, last_detection_ms)
         last_detection_ms = detection_ms
         frame_rgba = numpy.ascontiguousarray(numpy.from_dlpack(frame, device="cpu"))
-        face_landmarker_result = face_landmarker.get().detect_for_video(
-            mediapipe.Image(image_format=mediapipe.ImageFormat.SRGBA, data=frame_rgba),
-            detection_ms,
-        )
+        face_landmarker_now = face_landmarker.get()
+        with performance.timed_block("run on the processor: Face Landmarker"):
+            face_landmarker_result = face_landmarker_now.detect_for_video(
+                mediapipe.Image(image_format=mediapipe.ImageFormat.SRGBA, data=frame_rgba),
+                detection_ms,
+            )
         if not face_landmarker_result.face_landmarks:
             return
         if face_landmarker_result.face_blendshapes:

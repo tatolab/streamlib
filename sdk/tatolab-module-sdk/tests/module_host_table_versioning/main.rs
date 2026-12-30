@@ -30,7 +30,8 @@ use tatolab_module_sdk::module_host_table_abi::{
     ModuleHostTableOpenedAudioPlaybackStream, ModuleHostTablePayloadDescriptor,
     ModuleHostTablePortHandle, ModuleHostTableReadMessage, ModuleHostTableSharedNativeServiceLease,
     ModuleHostTableSharedNativeServiceLeaseHandle, ModuleHostTableStatus,
-    ModuleHostTableSurfaceHandle, ModuleHostTableUtf8, ModuleHostTableVirtualCameraStreamHandle,
+    ModuleHostTableSurfaceHandle, ModuleHostTableTimedBlockHandle, ModuleHostTableUtf8,
+    ModuleHostTableVirtualCameraStreamHandle,
 };
 use tatolab_module_sdk::{
     MODULE_HOST_TABLE_ABI_MAJOR, MODULE_HOST_TABLE_ABI_MINOR, ModuleHost,
@@ -46,6 +47,7 @@ use tatolab_module_sdk::{
 };
 
 mod audio_and_virtual_camera_stream_tests;
+mod blocks_and_values_tests;
 mod port_surface_and_node_host_verb_tests;
 mod stood_up_audio_and_virtual_camera_streams;
 mod table_loading_tests;
@@ -81,6 +83,7 @@ struct StoodUpNodeHost {
     calls_asked_about_in_a_frame: Mutex<Vec<(u32, String)>>,
     computed_value_ends: Mutex<Vec<String>>,
     device_frames_written: Mutex<Vec<(u64, i64, ModuleHostTableStatus)>>,
+    marks: Mutex<Vec<String>>,
 }
 
 /// What the stood-up host knows of the one playback stream it opens.
@@ -704,15 +707,47 @@ unsafe extern "C" fn refuse_a_device_opened_in_a_frame(
     MODULE_HOST_TABLE_STATUS_OK
 }
 
-unsafe extern "C" fn a_verb_added_at_minor_21(_node_host: *mut c_void) -> u32 {
-    21
+fn record_a_mark(node_host: *mut c_void, mark: String) {
+    node_host_of(node_host).marks.lock().unwrap().push(mark);
 }
 
-/// v1.20's fields, then one verb a later minor appended.
+unsafe extern "C" fn record_a_block_begun_as_block_12(
+    node_host: *mut c_void,
+    name: ModuleHostTableUtf8,
+) -> ModuleHostTableTimedBlockHandle {
+    // SAFETY: the SDK passes a live view.
+    let name = unsafe { name.as_str() }.unwrap();
+    record_a_mark(node_host, format!("begin {name}"));
+    ModuleHostTableTimedBlockHandle { value: 12 }
+}
+
+unsafe extern "C" fn record_a_block_ended(
+    node_host: *mut c_void,
+    block: ModuleHostTableTimedBlockHandle,
+    failed: u32,
+) {
+    record_a_mark(node_host, format!("end {} failed={failed}", block.value));
+}
+
+unsafe extern "C" fn record_a_value_reported(
+    node_host: *mut c_void,
+    name: ModuleHostTableUtf8,
+    value: f64,
+) {
+    // SAFETY: the SDK passes a live view.
+    let name = unsafe { name.as_str() }.unwrap();
+    record_a_mark(node_host, format!("{name} is {value}"));
+}
+
+unsafe extern "C" fn a_verb_added_at_minor_22(_node_host: *mut c_void) -> u32 {
+    22
+}
+
+/// v1.21's fields, then one verb a later minor appended.
 #[repr(C)]
-struct ModuleHostTableAtMinor21 {
-    fields_of_minor_20: ModuleHostTable,
-    a_verb_added_at_minor_21: unsafe extern "C" fn(*mut c_void) -> u32,
+struct ModuleHostTableAtMinor22 {
+    fields_of_minor_21: ModuleHostTable,
+    a_verb_added_at_minor_22: unsafe extern "C" fn(*mut c_void) -> u32,
 }
 
 /// The stood-up host's write of a device frame: it calls the write, then records the frame's
@@ -809,10 +844,10 @@ fn stood_up_node_host() -> &'static StoodUpNodeHost {
     Box::leak(Box::new(StoodUpNodeHost::default()))
 }
 
-fn v1_20_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
+fn v1_21_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
     ModuleHostTable {
         abi_major: 1,
-        abi_minor: 20,
+        abi_minor: 21,
         table_size_bytes: std::mem::size_of::<ModuleHostTable>() as u64,
         node_host: std::ptr::from_ref(node_host).cast_mut().cast(),
         node_host_retain: retain,
@@ -871,5 +906,8 @@ fn v1_20_table_over(node_host: &'static StoodUpNodeHost) -> ModuleHostTable {
         device_frame_write_on_the_projects_beat: record_a_device_frame_then_write_it,
         surface_import_opaque_win32_handle: import_opaque_win32_handle_as_surface_10,
         surface_import_d3d11_texture: import_d3d11_texture_as_surface_11,
+        block_begin: record_a_block_begun_as_block_12,
+        block_end: record_a_block_ended,
+        report_value: record_a_value_reported,
     }
 }

@@ -21,6 +21,7 @@
 mod blocks_and_values_a_helper_writes;
 mod helper_placed_node_loss_counts;
 mod helper_process_loss_count_board_writer;
+mod marks_a_helper_makes_without_waiting;
 mod messages_a_helper_writes;
 mod pages_a_helper_fills_in_turn;
 

@@ -1,29 +1,34 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::cell::Cell;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use super::finished_node_run::TickOfARecordedRun;
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use crate::core::media_clock::MediaClock;
 
-/// A thread of this process, numbered as it first did work a recording holds.
+/// A thread of this process as the operating system tells it from the others that run, which gives
+/// one that ended to a later one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct ThreadOfThisProcess(u32);
+pub(super) struct ThreadOfThisProcess(u64);
 
 impl ThreadOfThisProcess {
+    /// This thread, asked of the operating system: a thread local of a library loaded while the
+    /// process runs is allocated as each thread first touches it.
     pub(super) fn this_one() -> Self {
-        static NUMBERED_SO_FAR: AtomicU32 = AtomicU32::new(0);
-        thread_local! {
-            static ITS_NUMBER: Cell<Option<u32>> = const { Cell::new(None) };
-        }
-        Self(ITS_NUMBER.get().unwrap_or_else(|| {
-            let number = NUMBERED_SO_FAR.fetch_add(1, Ordering::Relaxed);
-            ITS_NUMBER.set(Some(number));
-            number
-        }))
+        #[cfg(unix)]
+        // SAFETY: takes nothing and always answers.
+        let thread = unsafe { libc::pthread_self() } as u64;
+        #[cfg(windows)]
+        // SAFETY: takes nothing and always answers.
+        let thread =
+            u64::from(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() });
+        Self(thread)
+    }
+
+    /// Its number, which is never zero.
+    pub(super) fn number(self) -> u64 {
+        self.0
     }
 }
 

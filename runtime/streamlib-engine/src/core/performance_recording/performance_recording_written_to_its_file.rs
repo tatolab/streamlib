@@ -3,14 +3,15 @@
 
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use parking_lot::{Condvar, Mutex};
 
+use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    EndOfASavedRecording, EventsOfASavedRecording, StopRecordingToolResult,
+    EndOfASavedRecording, EventsOfASavedRecording, RecordingUnderWaySoFar, StopRecordingToolResult,
     WhyARecordingEndedOnTheWire,
 };
 
@@ -39,6 +40,10 @@ pub(super) struct PerformanceRecordingWrittenToItsFile {
     pub(super) recording_id: String,
     pub(super) project_id: String,
     pub(super) path: PathBuf,
+    pub(super) began_at_monotonic_ns: u64,
+    recorder: Arc<PerformanceRecorderOfOneProject>,
+    /// Its thread's own, let go of with it.
+    finished_events: Weak<FinishedEventsAwaitingTheirFile>,
     ask_it_to_end: Sender<WhyARecordingEndedOnTheWire>,
     how_it_ended: Arc<HowARecordingEnded>,
 }
@@ -74,6 +79,8 @@ impl PerformanceRecordingWrittenToItsFile {
             monotonic_ns,
         ));
         recorder.hand_each_finished_run_to(Arc::clone(&finished_events));
+        let recorder_a_marker_is_added_through = Arc::clone(&recorder);
+        let finished_events_a_marker_joins = Arc::downgrade(&finished_events);
         let answered_as_its_thread_ends = AnsweredAsTheRecordingsThreadEnds {
             recording_id: recording_id.clone(),
             recorder: Arc::clone(&recorder),
@@ -82,6 +89,7 @@ impl PerformanceRecordingWrittenToItsFile {
             outcome: Err("the recording's thread ended before its file was whole".to_owned()),
         };
         let its_thread = RecordingThread {
+            recording_id: recording_id.clone(),
             file,
             recorder,
             saved: Arc::clone(&saved),
@@ -141,9 +149,26 @@ impl PerformanceRecordingWrittenToItsFile {
             recording_id,
             project_id,
             path,
+            began_at_monotonic_ns: monotonic_ns,
+            recorder: recorder_a_marker_is_added_through,
+            finished_events: finished_events_a_marker_joins,
             ask_it_to_end,
             how_it_ended,
         }))
+    }
+
+    /// Add the marker `name`, by `author`, as of now, and answer how many nanoseconds after it
+    /// began that is; `None` once it ended, or while its thread is too far behind to take one.
+    pub(super) fn add_a_marker(
+        &self,
+        name: &str,
+        author: &ProjectTransactionAuthor,
+    ) -> Option<u64> {
+        let finished_events = self.finished_events.upgrade()?;
+        let at_ns = MediaClock::now().as_nanos() as u64;
+        self.recorder
+            .record_a_marker(&finished_events, name, author, at_ns)
+            .then(|| at_ns.saturating_sub(self.began_at_monotonic_ns))
     }
 
     /// Whether its thread is still recording.
@@ -204,6 +229,7 @@ impl Drop for AnsweredAsTheRecordingsThreadEnds {
 }
 
 struct RecordingThread {
+    recording_id: String,
     file: std::fs::File,
     recorder: Arc<PerformanceRecorderOfOneProject>,
     saved: Arc<SavedPerformanceRecordings>,
@@ -224,6 +250,8 @@ impl RecordingThread {
         let mut encoder =
             PerfettoTraceEncoder::opening_the_file(what_it_is_of, clocks, &mut encoded);
         let mut events_recorded = 0;
+        let mut lost_by_the_last_write = 0;
+        let mut lost_at_the_earliest_ns = 0;
         loop {
             let ended_because = self.why_it_ended_by_the_next_write();
             if ended_because.is_some() {
@@ -239,10 +267,26 @@ impl RecordingThread {
             self.recorder
                 .hand_what_every_helper_wrote_to(&self.finished_events);
             events_recorded += self.encode_what_waits(&mut encoder, &mut encoded);
+            let recorded_for_ns = recorded_for.as_nanos() as u64;
+            let events_lost = self.finished_events.lost();
+            let lost_by_ns = if ended_because.is_some() {
+                recorded_for_ns
+            } else {
+                MediaClock::now().saturating_sub(self.began_at).as_nanos() as u64
+            };
+            if events_lost > lost_by_the_last_write {
+                encoder.append_events_lost(
+                    events_lost - lost_by_the_last_write,
+                    lost_at_the_earliest_ns..lost_by_ns,
+                    &mut encoded,
+                );
+            }
+            lost_by_the_last_write = events_lost;
+            lost_at_the_earliest_ns = lost_by_ns;
             let end = ended_because.map(|ended_because| EndOfARecording {
-                recorded_for_ns: recorded_for.as_nanos() as u64,
+                recorded_for_ns,
                 events_recorded,
-                events_lost: self.finished_events.lost(),
+                events_lost,
                 ended_because,
             });
             if let Some(end) = end {
@@ -254,6 +298,16 @@ impl RecordingThread {
                 self.file.sync_all()?;
                 return Ok(end);
             }
+            self.saved.note_what_it_holds_so_far(
+                &self.recording_id,
+                RecordingUnderWaySoFar {
+                    recorded_for_ms: recorded_for.as_millis() as u64,
+                    events: EventsOfASavedRecording {
+                        recorded: events_recorded,
+                        lost: events_lost,
+                    },
+                },
+            );
         }
     }
 

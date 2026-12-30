@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
@@ -75,6 +75,8 @@ pub(crate) use ownership_transfer_and_uploads::OneShotSubmissionInFlight;
 mod pipeline_prewarm;
 mod queue_submission;
 pub(crate) use queue_submission::{OwesATimelineSignal, WhetherToAskForWhatIsOwedAgain};
+mod queue_submissions_timed_for_a_recording;
+pub(crate) use queue_submissions_timed_for_a_recording::HowARecordingTimesASubmission;
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod ray_tracing_device_extensions;
 mod texture_creation;
@@ -162,6 +164,12 @@ pub struct HostVulkanDevice {
     extension_reading_the_gpu_clock:
         Option<gpu_clock_on_the_machines_clock::ExtensionReadingTheGpuClock>,
     latest_reading_of_both_clocks: gpu_clock_on_the_machines_clock::LatestReadingOfBothClocks,
+    /// Whether the device resets a query with no command buffer.
+    resets_queries_from_the_host: bool,
+    queue_submissions_timed_for_a_recording:
+        queue_submissions_timed_for_a_recording::QueueSubmissionsTimedForARecording,
+    /// The device itself, once it is made.
+    itself: OnceLock<Weak<HostVulkanDevice>>,
     /// Whether the `VK_KHR_ray_tracing_pipeline` extension chain
     /// (acceleration_structure + ray_tracing_pipeline +
     /// deferred_host_operations + pipeline_library) was enabled at
@@ -622,6 +630,8 @@ impl Drop for HostVulkanDevice {
         // Queue-mutex-guarded wait (drains every queue before teardown);
         // uncontended at Drop but keeps the single discipline everywhere.
         let _ = self.wait_idle();
+        self.queue_submissions_timed_for_a_recording
+            .destroy(&self.device);
         drop(self.queue_submission_completion_timelines.take());
         // Each holds a semaphore of the device.
         self.timeline_signals_owed

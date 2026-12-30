@@ -320,7 +320,13 @@ impl HostVulkanTexture {
             .map_err(|e| Error::GpuError(format!("transition_to_general: create_fence: {e}")))?;
         let submits = [submit];
         let submit_result = unsafe {
-            HostVulkanDevice::submit_to_queue(vulkan_device, vulkan_device.queue(), &submits, fence)
+            HostVulkanDevice::submit_to_queue_as(
+                vulkan_device,
+                "image layout transition",
+                vulkan_device.queue(),
+                &submits,
+                fence,
+            )
         };
         if let Err(e) = submit_result {
             unsafe {

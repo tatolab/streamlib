@@ -9,25 +9,27 @@ use streamlib_control_contract::{
     SubscribeProjectLogRecordsResult, SubscribeRecordingChangesResult,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    AssetTransactionToolResult, CancelProjectActionToolResult, ChangeRecordingLimitsToolResult,
-    ChangeRecordingToolResult, CloseViewerToolResult, CreateNodeFileToolResult,
-    CreateNodeUiElementToolResult, CreateProjectToolResult, DeleteProjectToolResult,
-    DeleteRecordingToolResult, DependencyTransactionToolResult, DescribeAssetToolResult,
-    DescribeNodeTypesToolResult, DescribeProjectActionToolResult, DescribeRuntimeToolResult,
-    DuplicateProjectToolResult, ExportRecordingToolResult, GraphTransactionToolResult,
-    ImportProjectToolResult, LinkCandidatesCheckResult, LinkCheckResult, ListAssetsToolResult,
-    ListAudioCaptureDevicesToolResult, ListColorSpacesToolResult, ListCompsToolResult,
-    ListDependenciesToolResult, ListNodeTypesToolResult, ListOpenProjectsToolResult,
-    ListPendingChangesToolResult, ListPinTypesToolResult, ListProjectFilesToolResult,
-    ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult, ListRecordedRunsToolResult,
+    AddRecordingMarkerToolResult, AssetTransactionToolResult, CancelProjectActionToolResult,
+    ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, CloseViewerToolResult,
+    CreateNodeFileToolResult, CreateNodeUiElementToolResult, CreateProjectToolResult,
+    DeleteProjectToolResult, DeleteRecordingToolResult, DependencyTransactionToolResult,
+    DescribeAssetToolResult, DescribeNodeTypesToolResult, DescribeProjectActionToolResult,
+    DescribeRuntimeToolResult, DuplicateProjectToolResult, ExportRecordingToolResult,
+    GraphTransactionToolResult, ImportProjectToolResult, LinkCandidatesCheckResult,
+    LinkCheckResult, ListAssetsToolResult, ListAudioCaptureDevicesToolResult,
+    ListColorSpacesToolResult, ListCompsToolResult, ListDependenciesToolResult,
+    ListNodeTypesToolResult, ListOpenProjectsToolResult, ListPendingChangesToolResult,
+    ListPinTypesToolResult, ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult,
+    ListProjectViewsToolResult, ListRecordedLogLinesToolResult, ListRecordedRunsToolResult,
     ListRecordingsToolResult, ListSamplesToolResult, ListVideoCaptureDevicesToolResult,
     LogsToolResult, OpenViewerToolResult, ProjectActionQueuedToolResult, ProjectCodeCheckResult,
     ProjectFileTransactionToolResult, ProjectSettingsTransactionToolResult,
     ProjectTransactionOnTheWire, ProjectTransactionsResourceContents, QueryRecordingToolResult,
-    ReadAssetPreviewToolResult, ReadProjectFileToolResult, RemoveProjectToolResult,
+    ReadAssetPreviewToolResult, ReadProjectFileToolResult, ReadRecordedBlockToolResult,
+    ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult, RemoveProjectToolResult,
     ReportPresentationToolResult, SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult,
     SetProjectTimeHeldToolResult, StartRecordingToolResult, StopRecordingToolResult,
-    TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
+    TotalRecordedBlocksToolResult, TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
 };
 
 /// What a registered operation answers when it is not refused; it serializes as the result it
@@ -57,6 +59,8 @@ pub(crate) enum ControlOperationAnswer {
     StartRecording(StartRecordingToolResult),
     /// `stop_recording`'s.
     StopRecording(StopRecordingToolResult),
+    /// `add_recording_marker`'s.
+    AddRecordingMarker(AddRecordingMarkerToolResult),
     /// `list_recordings`'.
     ListRecordings(ListRecordingsToolResult),
     /// `change_recording`'s.
@@ -69,8 +73,18 @@ pub(crate) enum ControlOperationAnswer {
     ListRecordedRuns(ListRecordedRunsToolResult),
     /// `total_recorded_runs_by_node`'s.
     TotalRecordedRunsByNode(TotalRecordedRunsByNodeToolResult),
+    /// `total_recorded_blocks`'s.
+    TotalRecordedBlocks(TotalRecordedBlocksToolResult),
+    /// `list_recorded_log_lines`'s.
+    ListRecordedLogLines(ListRecordedLogLinesToolResult),
     /// `query_recording`'s.
     QueryRecording(QueryRecordingToolResult),
+    /// `read_recording_stretch`'s.
+    ReadRecordingStretch(ReadRecordingStretchToolResult),
+    /// `read_recording_pictures`'.
+    ReadRecordingPictures(ReadRecordingPicturesToolResult),
+    /// `read_recorded_block`'s.
+    ReadRecordedBlock(ReadRecordedBlockToolResult),
     /// `change_recording_limits`'.
     ChangeRecordingLimits(ChangeRecordingLimitsToolResult),
     /// `subscribe_recording_changes`'.

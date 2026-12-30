@@ -16,6 +16,9 @@ crate-type = ["cdylib"]
 pyo3 = { version = "0.29.2", features = ["abi3-py312"] }
 tatolab-module-sdk = { path = "../../../sdk/tatolab-module-sdk", version = "1.12.0", features = ["pyo3", "function-node"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 # Not a member of the engine workspace: a module is built exactly as a third
 # party would build one, with its own root, its own lockfile and no engine crate.
 [workspace]

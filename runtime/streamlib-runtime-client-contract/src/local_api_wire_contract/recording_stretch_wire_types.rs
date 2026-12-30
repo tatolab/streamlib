@@ -1,0 +1,266 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What a stretch of a saved recording is answered as: its rows, and what is drawn on them as
+//! bytes a client reads in place.
+
+use serde::{Deserialize, Serialize};
+
+use super::performance_recording_wire_types::WhatARecordedTickCountsOnTheWire;
+use crate::runtime_log_event::LogLevel;
+
+/// What the events on a row of a recording are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", schemars(extend("x-may-grow" = true)))]
+#[serde(rename_all = "snake_case")]
+pub enum KindOfARecordedRow {
+    /// The project, which every other row is under.
+    Project,
+    /// The runs of a node.
+    Node,
+    /// A node's passes on the graphics card's graphics queue.
+    GraphicsPasses,
+    /// A node's passes on its compute queue.
+    ComputePasses,
+    /// A node's passes on its transfer queue.
+    TransferPasses,
+    /// A node's waits on the graphics card.
+    Waits,
+    /// Shaders compiled for a node.
+    ShaderCompiles,
+    /// Points at which work was handed to the graphics card for a node.
+    Submissions,
+    /// How many frames of a node's the graphics card had in hand.
+    FramesInFlight,
+    /// The blocks a node's own code timed.
+    Blocks,
+    /// What every value a node reported is under.
+    Values,
+    /// One value a node reported.
+    Value,
+    /// Points at which messages of a node were sent, read, passed over or lost outside its runs.
+    Messages,
+    /// What the moments of no node are under.
+    MomentsOfTheProject,
+    /// Lines logged.
+    LogLines,
+    /// Edits made to the project.
+    Edits,
+    /// Markers added to the recording.
+    Markers,
+    /// Stretches of the recording in which events of it were lost.
+    EventsLost,
+    /// Something this client does not know; the runtime never sends it.
+    // `#[serde(other)]` holds only on the last variant, so a new one goes above this one.
+    #[serde(other)]
+    Other,
+}
+
+/// One row of a recording.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct RowOfARecording {
+    /// Its name: a node's path of names, a value's name, or what its events are.
+    pub name: String,
+    /// What its events are.
+    pub kind: KindOfARecordedRow,
+    /// The index in `rows` of the row it is under, always one before it; absent for the project's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under: Option<u32>,
+    /// The UUID of the node whose runs it holds; absent for any other row, a node with none, and in
+    /// an older recording a node none of whose runs ended in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_id: Option<String>,
+}
+
+/// Set in `marks` of a block that ended by raising.
+pub const MARK_OF_A_BLOCK_THAT_RAISED: u8 = 1;
+/// Set in `marks` of a block whose process died in it.
+pub const MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED: u8 = 2;
+/// Set in `marks` of a point, which is at a moment and takes no time.
+pub const MARK_OF_A_POINT: u8 = 4;
+
+/// The `read_recording_stretch` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ReadRecordingStretchToolResult {
+    /// How long the recording is.
+    pub recording_lasted_ns: u64,
+    /// Where the stretch answered begins, after the recording did.
+    pub from_ns: u64,
+    /// Where it ends.
+    pub to_ns: u64,
+    /// Every row of the recording, those with nothing in the stretch too, so each keeps its index
+    /// from one stretch to the next.
+    pub rows: Vec<RowOfARecording>,
+    /// The names the blocks refer to by index.
+    pub names: Vec<String>,
+    /// How many blocks `blocks_base64` holds.
+    pub block_count: u32,
+    /// The blocks and points, by row, then depth, then time, as standard base64 with padding of
+    /// one array for each fact, one after another with nothing between, each of `block_count`
+    /// little-endian numbers: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number
+    /// for a block on no tick); as uint32 `row`, `name`, `stands_for` (how many blocks it is; one
+    /// of several is as long as all of them and has the name and tick of the longest), `messages`
+    /// (how many were passed over or lost, on an `events_lost` row how many events were, 0 for any
+    /// other block) and `beat_epoch`; as uint16
+    /// `depth` (how many blocks of its row it is inside of); as uint8 `tick_counts` (0 no tick, 1
+    /// the project's beat, 2 its steps, 3 the node's own interval) and `marks` (1 raised, 2 its
+    /// process died, 4 a point, added together).
+    pub blocks_base64: String,
+    /// How many stretches of a line `lines_base64` holds.
+    pub line_count: u32,
+    /// The lines of the rows that hold numbers, by row, then time, laid out as the blocks are: as
+    /// float64 `after_ns`, `lowest`, `highest` and `last`; as uint32 `row` and `stands_for` (how
+    /// many numbers it is). A number stands until the next; the first of a row may be from before
+    /// the stretch.
+    pub lines_base64: String,
+}
+
+/// The `read_recording_pictures` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ReadRecordingPicturesToolResult {
+    /// The index in `read_recording_stretch`'s `rows` of the node whose pictures these are; absent
+    /// when no node ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<u32>,
+    /// How many pictures `pictures_base64` holds.
+    pub picture_count: u32,
+    /// Each picture the node finished, in that order, laid out as a stretch's blocks are: as
+    /// float64 `finished_after_ns` and `tick` (not a number for one on no tick); as uint32
+    /// `beat_epoch`; as uint8 `tick_counts`.
+    pub pictures_base64: String,
+    /// How many ticks `ticks_base64` holds.
+    pub tick_count: u32,
+    /// Each tick of the project's beat, or step of it, a node ran on, in that order, laid out so
+    /// too: as float64 `began_after_ns` (when the first run on it began) and `tick`; as uint32
+    /// `beat_epoch`.
+    pub ticks_base64: String,
+}
+
+/// The `read_recorded_block` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ReadRecordedBlockToolResult {
+    /// The block's name.
+    pub name: String,
+    /// When it began, after the recording did.
+    pub began_after_ns: u64,
+    /// How long it took; 0 for a point.
+    pub lasted_ns: u64,
+    /// The tick it was on; absent for one on none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick: Option<i64>,
+    /// What `tick` counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick_counts: Option<WhatARecordedTickCountsOnTheWire>,
+    /// How many times the project's beat had changed by it: ticks count anew from each change.
+    pub beat_epoch: u32,
+    /// How long after the first run on its tick it began; absent for one on no tick of the
+    /// project's, or that began before any run recorded on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub began_after_its_tick_ns: Option<u64>,
+    /// The processor time its thread spent in it, where that was measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processor_time_ns: Option<u64>,
+    /// The time half of the blocks in `of_its_name_base64` took no longer than.
+    pub median_lasted_ns: u64,
+    /// How many blocks `of_its_name_base64` holds.
+    pub of_its_name_count: u32,
+    /// Every block of its name on its row, itself too, by when it began, laid out as a stretch's
+    /// blocks are: as float64 `began_after_ns`, `lasted_ns` and `tick` (not a number for one on no
+    /// tick), then as uint32 `beat_epoch`, then as uint16 `depth`.
+    pub of_its_name_base64: String,
+    /// What ran while it did, by row, the row that did for the longest first: each other node's
+    /// runs, every node's passes on the graphics card and the shaders compiled. A wait is not
+    /// running, so none is here. Empty for a point.
+    pub running_at_the_same_time: Vec<RanAtTheSameTime>,
+}
+
+/// The blocks of one row of a recording that ran while another block did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct RanAtTheSameTime {
+    /// The index of the row in `read_recording_stretch`'s `rows`.
+    pub row: u32,
+    /// How long they ran while it did, together.
+    pub overlap_ns: u64,
+    /// How many they are.
+    pub block_count: u32,
+    /// The name of the one that did for the longest.
+    pub name: String,
+    /// When that one began, after the recording did.
+    pub began_after_ns: u64,
+    /// How long that one took.
+    pub lasted_ns: u64,
+}
+
+/// The blocks of one name, node and kind of a recording, inside of the same others, together,
+/// whichever threads they ran on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct TotalOfRecordedBlocks {
+    /// Their name: the node's path of names for its runs.
+    pub name: String,
+    /// What they are.
+    pub kind: KindOfARecordedRow,
+    /// The index of the first row any of them is on, in `read_recording_stretch`'s `rows`.
+    pub row: u32,
+    /// The path of names of the node they are of; absent for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// The index in `totals` of those they are inside of, which is before them: a step's are its
+    /// node's runs, or another step. Absent for those inside of none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inside_of: Option<u32>,
+    /// How many they are.
+    pub block_count: u32,
+    /// How long they took in all, the time before and after the stretch left out.
+    pub lasted_ns_in_all: u64,
+    /// How much of that no block inside of them was running.
+    pub lasted_ns_outside_of_those_inside: u64,
+    /// The time half of them took no longer than, each whole.
+    pub median_lasted_ns: u64,
+    /// How long the longest took, whole.
+    pub longest_lasted_ns: u64,
+}
+
+/// The `total_recorded_blocks` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct TotalRecordedBlocksToolResult {
+    /// Those that took the longest in all, each after those it is inside of.
+    pub totals: Vec<TotalOfRecordedBlocks>,
+    /// Whether there are more than were asked for.
+    pub more: bool,
+}
+
+/// One line of the project's log, in a recording.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct RecordedLogLine {
+    /// When it was written, after the recording began.
+    pub written_after_ns: u64,
+    /// How severe it is; absent when the recording does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<LogLevel>,
+    /// What it says.
+    pub words: String,
+    /// The path of names of the node that wrote it; absent for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// The index of its row in `read_recording_stretch`'s `rows`.
+    pub row: u32,
+}
+
+/// The `list_recorded_log_lines` operation's result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ListRecordedLogLinesToolResult {
+    /// The lines, in the order they were written.
+    pub log_lines: Vec<RecordedLogLine>,
+    /// Whether there are more than were asked for.
+    pub more: bool,
+}

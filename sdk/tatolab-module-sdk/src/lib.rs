@@ -4,7 +4,7 @@
 //! The module host table a Tatolab module's native half reaches its node
 //! through: the node's lent ports, its log, the engine's monotonic clock, its
 //! stop flag, the host's capabilities, the engine's audio capture and playback
-//! devices, surface import, output textures, color conversion, host-memory
+//! devices, marks of a recording, surface import, output textures, color conversion, host-memory
 //! pixel writes, leases on the runtime's shared native services and a PipeWire
 //! virtual camera, from any thread, without Python.
 //!
@@ -24,6 +24,7 @@ mod function_node_python_declaration;
 pub mod module_host;
 pub mod module_host_audio_capture;
 pub mod module_host_audio_playback;
+pub mod module_host_blocks_and_values;
 pub mod module_host_call_refused_in_a_frame;
 pub mod module_host_computed_value_end;
 pub mod module_host_device_frame_on_the_beat;
@@ -54,6 +55,7 @@ pub use module_host_audio_playback::{
     ModuleHostAudioPlaybackStream, ModuleHostAudioPlaybackStreamLiveness,
     ModuleHostAudioPlaybackStreamRequest,
 };
+pub use module_host_blocks_and_values::ModuleHostTimedBlock;
 pub use module_host_call_refused_in_a_frame::ModuleHostCallTooSlowForAFrame;
 pub use module_host_computed_value_end::{
     ModuleHostComputedValueEnd, ModuleHostDeviceStoppedServing, ModuleHostDeviceStreamEnded,

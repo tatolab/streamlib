@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use super::ProjectTransactionAuthorArgument;
+
 /// `start_recording`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -32,6 +34,28 @@ pub struct StopRecordingRequest {
         description = "The recording, by the `recording_id` `start_recording` answered; one that ended by itself answers the same."
     )]
     pub recording_id: String,
+}
+
+/// `add_recording_marker`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AddRecordingMarkerRequest {
+    /// The recording, by the id `start_recording` answered.
+    #[schemars(
+        description = "The recording, by the `recording_id` `start_recording` answered; it is under way."
+    )]
+    pub recording_id: String,
+    /// What the marker is called.
+    #[schemars(
+        description = "What the marker is called, not blank; the file holds its first 4,096 bytes."
+    )]
+    pub name: String,
+    /// Who the marker is by.
+    #[serde(default)]
+    #[schemars(
+        description = "Who the marker is by, as the file holds it. Omit it to be the agent the MCP client named in its `clientInfo`."
+    )]
+    pub author: Option<ProjectTransactionAuthorArgument>,
 }
 
 const RECORDING_ARGUMENT_DESCRIPTION: &str =
@@ -99,7 +123,7 @@ pub struct ListRecordedRunsRequest {
     /// The one node whose runs to list.
     #[serde(default)]
     #[schemars(
-        description = "Only the runs of this node, by its path of names or its UUID; every node's when absent."
+        description = "Only the runs of this node, by its `node` or its `node_id` as a run answers them; every node's when absent."
     )]
     pub node: Option<String>,
     /// The one tick whose runs to list.
@@ -127,6 +151,56 @@ pub struct TotalRecordedRunsByNodeRequest {
     pub at_most: Option<u32>,
 }
 
+/// `total_recorded_blocks`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TotalRecordedBlocksRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// Where the stretch begins.
+    #[serde(default)]
+    #[schemars(
+        description = "Where the stretch begins, in nanoseconds after the recording did; its start when absent."
+    )]
+    pub from_ns: Option<u64>,
+    /// Where it ends.
+    #[serde(default)]
+    #[schemars(
+        description = "Where the stretch ends, in nanoseconds after the recording began; the recording's end when absent."
+    )]
+    pub to_ns: Option<u64>,
+    /// The most totals to answer.
+    #[serde(default)]
+    #[schemars(range(min = 1), description = ROWS_ARGUMENT_DESCRIPTION)]
+    pub at_most: Option<u32>,
+}
+
+/// `list_recorded_log_lines`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListRecordedLogLinesRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// Where the stretch begins.
+    #[serde(default)]
+    #[schemars(
+        description = "Where the stretch begins, in nanoseconds after the recording did; its start when absent."
+    )]
+    pub from_ns: Option<u64>,
+    /// Where it ends.
+    #[serde(default)]
+    #[schemars(
+        description = "Where the stretch ends, in nanoseconds after the recording began; the recording's end when absent."
+    )]
+    pub to_ns: Option<u64>,
+    /// The most lines to answer.
+    #[serde(default)]
+    #[schemars(range(min = 1), description = ROWS_ARGUMENT_DESCRIPTION)]
+    pub at_most: Option<u32>,
+}
+
 /// `query_recording`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -143,6 +217,85 @@ pub struct QueryRecordingRequest {
     #[serde(default)]
     #[schemars(range(min = 1), description = ROWS_ARGUMENT_DESCRIPTION)]
     pub at_most: Option<u32>,
+}
+
+/// `read_recording_stretch`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadRecordingStretchRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// Where the stretch begins.
+    #[serde(default)]
+    #[schemars(
+        description = "Where the stretch begins, in nanoseconds after the recording did; its start when absent."
+    )]
+    pub from_ns: Option<u64>,
+    /// Where it ends.
+    #[serde(default)]
+    #[schemars(
+        description = "Where the stretch ends, in nanoseconds after the recording began; the recording's end when absent."
+    )]
+    pub to_ns: Option<u64>,
+    /// The one tick whose blocks to answer.
+    #[serde(default)]
+    #[schemars(
+        description = "Only the blocks and points on a tick of this index, and no lines; everything when absent. The beat, the steps and a node's own interval may each have one: `tick_counts` and `beat_epoch` tell them apart."
+    )]
+    pub tick: Option<i64>,
+    /// How many pixels wide the stretch is drawn.
+    #[serde(default)]
+    #[schemars(
+        range(min = 1),
+        description = "How many pixels wide the stretch is drawn: blocks thinner than one that begin in the same one are answered as one. Each by itself when absent."
+    )]
+    pub pixels: Option<u32>,
+}
+
+/// `read_recording_pictures`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadRecordingPicturesRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// The row of the node whose pictures to answer.
+    #[serde(default)]
+    #[schemars(
+        description = "The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one that finished its graphics passes last on the most ticks when absent."
+    )]
+    pub row: Option<u32>,
+}
+
+/// `read_recorded_block`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadRecordedBlockRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// The row the block is on.
+    #[schemars(
+        description = "The block's row, by its index in `read_recording_stretch`'s `rows`."
+    )]
+    pub row: u32,
+    /// How many blocks of its row it is inside of.
+    #[serde(default)]
+    #[schemars(
+        description = "How many blocks of its row the block is inside of, as `read_recording_stretch` answers it; none when absent."
+    )]
+    pub depth: u32,
+    /// The first moment it may have begun at.
+    #[schemars(
+        description = "The earliest the block began, in nanoseconds after the recording did."
+    )]
+    pub from_ns: u64,
+    /// The last moment it may have begun at.
+    #[schemars(
+        description = "The latest it began, so; the longest block that began from `from_ns` to then is answered."
+    )]
+    pub to_ns: u64,
 }
 
 /// `change_recording_limits`' params.

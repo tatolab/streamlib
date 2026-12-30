@@ -6,8 +6,6 @@
 from __future__ import annotations
 
 import time
-from contextlib import contextmanager
-from typing import Iterator
 
 from tatolab.sdk import RuntimeContextLimitedAccess, log
 
@@ -18,6 +16,7 @@ from .scene_render_frame_passes import (
     PassesDrawn,
     PassTimesArrivingLater,
 )
+from .scene_render_pass_names import SURFACES_TIMING
 
 
 SCENE_RENDER_TIMED_PARTS = (
@@ -39,7 +38,7 @@ SCENE_RENDER_TIMED_PARTS = (
     "tone map",
     "labels",
     "editor view",
-    "materialx",
+    SURFACES_TIMING,
     CARD_LANDING_COPY,
     COPY_OUT,
     GPU_WAIT_TIMING,
@@ -51,7 +50,7 @@ one submission as the CPU waits on it, the
 time the GPU spent on each of those passes by its name (the shadows only in a frame that draws
 them again, and each pass's draws of the instanced objects' copies with it) and on the copies
 landing the cards' pictures ahead of them and carrying the frame's pictures out after them, and
-laying the labels of those copies over the pictures, drawing the editor view, the MaterialX pass's GPU time, and how long the frame's submission waited on the
+laying the labels of those copies over the pictures, drawing the editor view, the GPU's time on the passes drawing the surfaces, and how long the frame's submission waited on the
 GPU. A node reports at most 24 named timings, `whole frame` among them."""
 
 
@@ -59,14 +58,6 @@ def time_the_frame_is_for(ctx: RuntimeContextLimitedAccess) -> int:
     """The project time a frame's pictures are stamped with: its tick's, however late the run
     started, as the scene is drawn as it is at that tick."""
     return ctx.time if ctx.tick is None else ctx.tick.time_ns
-
-
-@contextmanager
-def timed(ctx: RuntimeContextLimitedAccess, part: str) -> Iterator[None]:
-    """Report the time the `with` block takes as the timing `part`, unless it raises."""
-    began = time.perf_counter()
-    yield
-    ctx.report_timing(part, (time.perf_counter() - began) * 1000.0)
 
 
 #: What Scene Render's `record_each_frame` input does.

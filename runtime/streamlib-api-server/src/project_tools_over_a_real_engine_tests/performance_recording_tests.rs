@@ -111,6 +111,51 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
             "{question}: {answer}"
         );
     }
+    let stretch = call(
+        "read_recording_stretch",
+        json!({ "recording_id": recording, "to_ns": 1_000, "pixels": 100 }),
+    )
+    .await;
+    assert_eq!(
+        stretch["rows"],
+        json!([{ "name": "rig", "kind": "project" }]),
+        "{stretch}"
+    );
+    assert_eq!(stretch["to_ns"], 1_000);
+    assert_eq!(stretch["block_count"], 0);
+    assert_eq!(stretch["blocks_base64"], "");
+    assert_eq!(
+        call(
+            "read_recording_pictures",
+            json!({ "recording_id": recording })
+        )
+        .await,
+        json!({ "picture_count": 0, "pictures_base64": "", "tick_count": 0, "ticks_base64": "" })
+    );
+    assert_eq!(
+        call(
+            "total_recorded_blocks",
+            json!({ "recording_id": recording })
+        )
+        .await,
+        json!({ "totals": [], "more": false })
+    );
+    assert_eq!(
+        call(
+            "list_recorded_log_lines",
+            json!({ "recording_id": recording })
+        )
+        .await,
+        json!({ "log_lines": [], "more": false })
+    );
+    let no_block = served
+        .control_call(
+            "read_recorded_block",
+            json!({ "recording_id": recording, "row": 0, "from_ns": 0, "to_ns": 1_000 }),
+        )
+        .await
+        .to_string();
+    assert!(no_block.contains("no block of row 0"), "{no_block}");
     let copy = project.path().join("copy.pftrace");
     let exported = call(
         "export_recording",
@@ -138,4 +183,103 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
         assert_eq!(told["params"]["change"], "changed");
         assert_eq!(&told["params"]["recording_id"], changed_recording, "{told}");
     }
+}
+
+/// Fail-without-fix: a recording says nothing of the edit that made its runs slow.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_edit_and_a_marker_are_in_the_recording_with_who_made_them() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_one_source();
+    let project_id = engine.a_comp_loaded_from_its_graph_document(&project, "main");
+    let comp_asset = project.comp_asset_of("main");
+    let call = |name: &'static str, arguments: Value| {
+        let operations = engine.operations_on_the_loaded_projects();
+        async move { tool_answer(&tool_call_result(operations, name, arguments).await) }
+    };
+    let rename = |to: &'static str, mode: &'static str| {
+        json!({ "comp": comp_asset, "node": SOURCE_NODE_UUID, "name": to, "mode": mode,
+                "author": an_agent_named("alice") })
+    };
+
+    let started = call("start_recording", json!({ "project_id": project_id }))
+        .await
+        .expect("a loaded project is recorded");
+    let recording_id = started["recording_id"].clone();
+    call(
+        "rename_node",
+        rename("renamed-as-it-was-recorded", "commit"),
+    )
+    .await
+    .expect("the edit applies");
+    call("rename_node", rename("renamed-live-alone", "live"))
+        .await
+        .expect("the live edit applies");
+    let recorded_directory = project.resolved_project_directory.clone();
+    for (project_directory, words) in [
+        (
+            recorded_directory.join("imports/look"),
+            "an-edit-of-its-import",
+        ),
+        (
+            recorded_directory.with_extension("other"),
+            "an-edit-of-another",
+        ),
+    ] {
+        engine
+            .operations_on_the_loaded_projects()
+            .record_an_edit_of_the_project_in(
+                &project_directory,
+                words,
+                &streamlib_project_repository::ProjectTransactionAuthor::the_runtime(),
+                std::time::Instant::now(),
+            );
+    }
+    let marked = call(
+        "add_recording_marker",
+        json!({ "recording_id": recording_id, "name": "  the frame that froze  " }),
+    )
+    .await
+    .expect("a recording under way is marked");
+    assert_eq!(marked["name"], "the frame that froze");
+    assert!(marked["after_ns"].as_u64().expect("a time") > 0);
+    let blank = call(
+        "add_recording_marker",
+        json!({ "recording_id": recording_id, "name": " " }),
+    )
+    .await
+    .expect_err("a marker has a name");
+    assert!(blank.contains("not blank"), "{blank}");
+    let saved = call("stop_recording", json!({ "recording_id": recording_id }))
+        .await
+        .expect("a recording under way stops");
+    let ended = call(
+        "add_recording_marker",
+        json!({ "recording_id": recording_id, "name": "late" }),
+    )
+    .await
+    .expect_err("a recording that ended is not marked");
+    assert!(ended.contains("ended already"), "{ended}");
+    call("rename_node", rename("renamed-after-it", "commit"))
+        .await
+        .expect("the edit applies");
+
+    let file = std::fs::read(saved["path"].as_str().expect("a path")).expect("the file is there");
+    let file = String::from_utf8_lossy(&file);
+    for held in [
+        "renamed-as-it-was-recorded",
+        "the frame that froze",
+        "an-edit-of-its-import",
+        "edits",
+        "markers",
+    ] {
+        assert!(file.contains(held), "{held}");
+    }
+    for not_held in ["an-edit-of-another", "renamed-after-it"] {
+        assert!(!file.contains(not_held), "{not_held}");
+    }
+    assert_eq!(
+        file.matches("alice").count(),
+        1,
+        "the saved edit is marked once, and the live one is not"
+    );
 }

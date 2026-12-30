@@ -326,8 +326,13 @@ fn row_of_a_recording(recording: &SavedRecordingOnTheWire, time_zone: &TimeZone)
                     .to_string()
             },
         );
-    let length = recording.ended.as_ref().map_or_else(String::new, |ended| {
-        format!("{:.1} s", ended.recorded_for_ms as f64 / 1000.0)
+    let recorded_for_ms = recording
+        .ended
+        .as_ref()
+        .map(|ended| ended.recorded_for_ms)
+        .or(recording.so_far.map(|so_far| so_far.recorded_for_ms));
+    let length = recorded_for_ms.map_or_else(String::new, |recorded_for_ms| {
+        format!("{:.1} s", recorded_for_ms as f64 / 1000.0)
     });
     let state = [
         recording.is_kept.then_some("kept"),

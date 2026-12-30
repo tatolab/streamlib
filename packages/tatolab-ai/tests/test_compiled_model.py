@@ -18,6 +18,7 @@ from typing import Any
 import compiler_under_test
 import pytest
 import torch
+from blocks_kept import BlocksKept
 from tatolab.sdk import CompiledModel, _compiled_model, compiled_model
 
 #: A cold interpreter that imports torch, on a loaded machine.
@@ -159,6 +160,68 @@ def test_it_answers_in_pytorch_at_once_then_compiled_and_builds_once(machine: Ma
     called_until(other_weights, lambda: other_weights.runs_compiled)
     assert len(machine.build_process_ids) == 2, "other weights ran another model's build"
     assert [path.name for path in machine.kept.iterdir() if path.is_dir()] == []
+
+
+def test_its_calls_its_build_and_where_its_compiled_form_came_from_are_timed(
+    machine: Machine, blocks: BlocksKept
+) -> None:
+    model = machine.compiled(TimesItsWeight(1.0).eval())
+    called_until(model, lambda: model.runs_compiled)
+    model(torch.ones(3))
+    timed = blocks.take_each_once()
+    assert set(timed) == {
+        ("run in PyTorch: Times its weight", False),
+        ("compile: Times its weight", False),
+        ("load compiled, just built: Times its weight", False),
+        ("check compiled: Times its weight", False),
+        ("run compiled: Times its weight", False),
+    }
+    assert timed[-1] == ("run compiled: Times its weight", False)
+
+    again = machine.compiled(TimesItsWeight(1.0).eval())
+    called_until(again, lambda: again.runs_compiled)
+    assert set(blocks.take_each_once()) == {
+        ("run in PyTorch: Times its weight", False),
+        ("load compiled, kept: Times its weight", False),
+        ("check compiled: Times its weight", False),
+    }
+
+
+def test_a_build_stopped_as_its_model_is_closed_did_not_raise(
+    machine: Machine, blocks: BlocksKept
+) -> None:
+    machine.each_build("hang")
+    model = machine.compiled(TimesItsWeight(1.0).eval())
+    called_until(model, lambda: machine.build_process_ids != [])
+    blocks.finished.clear()
+    model.close()
+    deadline = time.monotonic() + BUILT_TIMEOUT_SECONDS
+    while not blocks.finished:
+        assert time.monotonic() < deadline, "its build went on"
+        time.sleep(0.01)
+    assert blocks.finished == [("compile: Times its weight", False)]
+
+
+def test_a_recording_calls_it_what_it_was_told_to(blocks: BlocksKept) -> None:
+    model = compiled_model(
+        ReportsKept(),
+        TimesItsWeight(1.0).train(),
+        (torch.ones(3),),
+        name="Times its weight at 3",
+        name_in_recordings="Times its weight",
+    )
+    model(torch.ones(3))
+    model.close()
+    assert blocks.finished == [("run in PyTorch: Times its weight", False)]
+
+
+def test_a_build_that_fails_is_timed_as_one_that_raised(
+    machine: Machine, blocks: BlocksKept
+) -> None:
+    machine.each_build("fail")
+    model = machine.compiled(TimesItsWeight(1.0).eval())
+    called_until(model, lambda: model.stays_on_pytorch_because is not None)
+    assert ("compile: Times its weight", True) in blocks.finished
 
 
 def times_one_with_a_hook() -> TimesItsWeight:

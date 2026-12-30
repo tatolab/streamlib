@@ -7,6 +7,7 @@
 use std::ops::Range;
 
 use super::*;
+use crate::vulkan::rhi::device::vulkan_device::HowARecordingTimesASubmission;
 
 /// One recording handed to the queue with others: its recorder, ended
 /// through [`RhiCommandRecorder::end_to_submit_with_others`], the value of a
@@ -139,6 +140,14 @@ pub(crate) fn submit_each_recording_with_the_others(
                 .into(),
         ));
     }
+    let any_wrote_marks = recordings
+        .iter()
+        .any(|recording| recording.recorder.host_inner().wrote_marks_of_its_own());
+    let how_a_recording_times_them = if any_wrote_marks {
+        HowARecordingTimesASubmission::ByTimestampsOfItsOwn
+    } else {
+        HowARecordingTimesASubmission::AsOneSliceNamed(&first.label)
+    };
     let submitted = unsafe {
         vulkan_device.submit_to_queue_beside_the_other_queues(
             queue,
@@ -147,6 +156,7 @@ pub(crate) fn submit_each_recording_with_the_others(
             WhatASubmissionUses::NotedOnEachResource {
                 used_before_by: &HostVulkanQueueSubmissionsSnapshot::default(),
             },
+            how_a_recording_times_them,
         )
     };
     match submitted {

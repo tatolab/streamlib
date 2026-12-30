@@ -65,6 +65,7 @@ pub struct EngineLogRecordForTheParentProcess {
     pub rhi_op: Option<String>,
     pub attrs: std::collections::BTreeMap<String, serde_json::Value>,
     pub emitted_at_wall_clock_nanoseconds: u64,
+    pub emitted_at_monotonic_nanoseconds: u64,
 }
 
 /// What one drain of the ring found: the records in the order they were
@@ -169,6 +170,7 @@ impl From<LogRecord> for EngineLogRecordForTheParentProcess {
             rhi_op: record.rhi_op,
             attrs: record.attrs,
             emitted_at_wall_clock_nanoseconds: record.host_ts,
+            emitted_at_monotonic_nanoseconds: record.emitted_at_monotonic_ns,
         }
     }
 }
@@ -211,6 +213,7 @@ mod tests {
     fn a_record_saying(message: &str) -> LogRecord {
         LogRecord {
             host_ts: now_ns(),
+            emitted_at_monotonic_ns: 0,
             level: LogLevel::Warn,
             target: "iceoryx2".to_string(),
             message: message.to_string(),

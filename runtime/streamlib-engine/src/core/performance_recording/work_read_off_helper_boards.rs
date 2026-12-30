@@ -34,6 +34,8 @@ struct HelperBoardOfARow {
     held_for_the_recording: Option<Arc<HelperProcessLossCountBoard>>,
     runs_taken: u64,
     blocks_and_values_taken: u64,
+    /// How many the helper had left out as this last asked.
+    blocks_and_values_left_out: u32,
     messages_taken: u64,
     /// The messages taken of each run that is not taken yet, by when it began.
     messages_of_runs_to_come: BTreeMap<u64, MessagesOfARun>,
@@ -135,6 +137,7 @@ impl WorkReadOffHelperBoards {
                 .then(|| Arc::clone(board)),
             runs_taken: 0,
             blocks_and_values_taken: 0,
+            blocks_and_values_left_out: 0,
             messages_taken: 0,
             messages_of_runs_to_come: BTreeMap::new(),
             blocks_and_values_named: BlocksAndValuesOfOneHelper {
@@ -157,6 +160,7 @@ impl WorkReadOffHelperBoards {
             if let Some(board) = &helper.held_for_the_recording {
                 helper.runs_taken = board.finished_node_runs_written();
                 helper.blocks_and_values_taken = board.blocks_and_values_written();
+                helper.blocks_and_values_left_out = board.blocks_and_values_left_out();
                 helper.messages_taken = board.messages_written();
                 helper.messages_of_runs_to_come.clear();
             }
@@ -178,19 +182,20 @@ impl WorkReadOffHelperBoards {
     }
 
     /// Hand `take` every run, block, value and message the helpers wrote since this last did, and
-    /// answer how many were overwritten first. The board of a helper that ended is let go of once
+    /// answer how many were lost, overwritten first or left out by the helper. The board of a helper that ended is let go of once
     /// its last are taken, among them the blocks it died in.
     pub(super) fn take_all_that_waits(
         &self,
         mut take: impl FnMut(RowOfANodeInRecordings, WhatAHelperWrote<'_>),
     ) -> u64 {
-        let mut overwritten = 0;
+        let mut lost = 0;
         self.helpers.lock().boards.retain_mut(|helper| {
             let HelperBoardOfARow {
                 row,
                 held_for_the_recording: Some(board),
                 runs_taken,
                 blocks_and_values_taken,
+                blocks_and_values_left_out,
                 messages_taken,
                 messages_of_runs_to_come,
                 blocks_and_values_named,
@@ -206,7 +211,7 @@ impl WorkReadOffHelperBoards {
             // Read before the messages, which a helper writes ahead of their run, so each run
             // taken below comes with all of its own.
             let runs_written = board.finished_node_runs_written();
-            overwritten += board.take_the_messages_after(messages_taken, |written| {
+            lost += board.take_the_messages_after(messages_taken, |written| {
                 if written.its_run_began_at_monotonic_ns == 0 {
                     let marked = MarkedMessage::as_a_helper_wrote_it(&written);
                     take(*row, WhatAHelperWrote::MarkedMessage(marked));
@@ -217,25 +222,28 @@ impl WorkReadOffHelperBoards {
                         .note_what_a_helper_wrote(&written);
                 }
             });
-            overwritten +=
-                board.take_the_finished_node_runs_after(runs_taken, runs_written, |written| {
-                    // Those of earlier runs are of ones overwritten before they were taken.
-                    *messages_of_runs_to_come =
-                        messages_of_runs_to_come.split_off(&written.began_at_monotonic_ns);
-                    let messages = messages_of_runs_to_come
-                        .remove(&written.began_at_monotonic_ns)
-                        .unwrap_or_default();
-                    take(*row, WhatAHelperWrote::Run(&written, messages));
-                });
-            overwritten +=
-                board.take_the_blocks_and_values_after(blocks_and_values_taken, |written| {
-                    take(
-                        *row,
-                        WhatAHelperWrote::BlockOrValue(
-                            blocks_and_values_named.of_the_node(board, &written),
-                        ),
-                    );
-                });
+            lost += board.take_the_finished_node_runs_after(runs_taken, runs_written, |written| {
+                // Those of earlier runs are of ones overwritten before they were taken.
+                *messages_of_runs_to_come =
+                    messages_of_runs_to_come.split_off(&written.began_at_monotonic_ns);
+                let messages = messages_of_runs_to_come
+                    .remove(&written.began_at_monotonic_ns)
+                    .unwrap_or_default();
+                take(*row, WhatAHelperWrote::Run(&written, messages));
+            });
+            lost += board.take_the_blocks_and_values_after(blocks_and_values_taken, |written| {
+                take(
+                    *row,
+                    WhatAHelperWrote::BlockOrValue(
+                        blocks_and_values_named.of_the_node(board, &written),
+                    ),
+                );
+            });
+            let left_out_before = std::mem::replace(
+                blocks_and_values_left_out,
+                board.blocks_and_values_left_out(),
+            );
+            lost += u64::from(blocks_and_values_left_out.saturating_sub(left_out_before));
             let Some(helper_ended_at_ns) = helper_ended_at_ns else {
                 return true;
             };
@@ -251,6 +259,6 @@ impl WorkReadOffHelperBoards {
             }
             false
         });
-        overwritten
+        lost
     }
 }

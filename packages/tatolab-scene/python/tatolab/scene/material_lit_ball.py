@@ -19,7 +19,7 @@ import weakref
 from pathlib import Path
 from typing import Any
 
-from tatolab.sdk import Input, RuntimeContextFullAccess, RuntimeContextLimitedAccess
+from tatolab.sdk import Input, RuntimeContextFullAccess, RuntimeContextLimitedAccess, performance
 
 from .scene_render import SceneRender
 from .scene_state import AddedObject, MaterialState, SceneState
@@ -155,8 +155,9 @@ class _ArrivingBall:
 
 
 class _OfTheMaterial:
-    """The Material's context as the ball's Scene Render is handed it: its reports, which are of
-    a Scene Render's scene and passes, stay off the Material."""
+    """The Material's context as the ball's Scene Render is handed it: its reports through it, which
+    are of a Scene Render's scene and passes, stay off the Material. The blocks it times are drawn
+    inside the ball's in a recording."""
 
     def __init__(self, ctx: RuntimeContextLimitedAccess) -> None:
         self._ctx = ctx
@@ -200,5 +201,5 @@ class LitBall:
         self._drawn_at, self._drawn = now, material
         ball = AddedObject("Ball", "", None, part=BALL, material=material.name)
         self._scene.state = SceneState(str(self._stage), added=(ball,)).holding(material)
-        self._draw(_OfTheMaterial(ctx))
-        ctx.report_timing(LIT_BALL_TIMING, (time.monotonic() - now) * 1000.0)
+        with performance.timed_block(LIT_BALL_TIMING):
+            self._draw(_OfTheMaterial(ctx))

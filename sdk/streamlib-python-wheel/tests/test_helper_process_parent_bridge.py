@@ -32,6 +32,7 @@ from tatolab.runtime._node_interpreter_bootstrap import (
     ParentProcessLogSink,
     load_node_class,
 )
+from tatolab.sdk import monotonic_now_ns
 
 pytestmark = pytest.mark.usefixtures(
     "private_iceoryx2_domain_for_this_test_process",
@@ -89,7 +90,9 @@ def test_a_log_record_rides_the_escalate_log_op_to_the_parent(stand_in_parent):
     one — it travels to the parent's pipeline as a fire-and-forget escalate op."""
     bridge = ParentProcessBridge(stand_in_parent.child_end)
     sink = ParentProcessLogSink(bridge, "P-helper-test")
+    before = monotonic_now_ns()
     sink("info", "a frame arrived", {"width": 1920})
+    after = monotonic_now_ns()
 
     record = stand_in_parent.receive()
     assert record["rpc"] == "escalate_request"
@@ -100,6 +103,7 @@ def test_a_log_record_rides_the_escalate_log_op_to_the_parent(stand_in_parent):
     assert record["node_run_id"] == "P-helper-test"
     assert record["attrs"] == {"width": 1920}
     assert record["intercepted"] is False
+    assert before <= int(record["emitted_at_monotonic_ns"]) <= after
 
 
 def test_log_sequence_numbers_are_per_process_monotonic(stand_in_parent):
@@ -170,6 +174,7 @@ def test_a_record_goes_out_under_the_lock_that_numbered_it(stand_in_parent):
                     "rhi_op": None,
                     "attrs": {},
                     "emitted_at_wall_clock_nanoseconds": 1_700_000_000_000_000_000,
+                    "emitted_at_monotonic_nanoseconds": 1_000,
                 }
             )
 

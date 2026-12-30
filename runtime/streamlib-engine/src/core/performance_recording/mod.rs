@@ -12,11 +12,16 @@
 //!
 //! A node's graphics passes are handed over by whichever thread finds their submission complete,
 //! each placed on the machine's clock from the card's own timestamps, under the run that made the
-//! submission. A recording that ends waits a little for those the card still has. The engine's own
-//! work for a run, such as a wait on the card, is handed over by the thread that did it.
+//! submission. What else is submitted for a node, such as an upload or a conversion of a picture's
+//! color, is timed around the submission by the device. A recording that ends waits a little for
+//! those the card still has. The engine's own work for a run, such as a wait on the card, is handed
+//! over by the thread that did it.
 //!
 //! The blocks a node's own code times and the values it reports go the way its runs do. The messages
 //! a run sent and read go with the run, and what became of any other goes the same way by itself.
+//!
+//! A line logged for the project, an edit made to it and a marker added are each handed over by the
+//! thread that logged, made or added it.
 //!
 //! A run of a project that is not recorded pays one relaxed load, or in a process of its own one
 //! read of the project's clock board.
@@ -26,15 +31,25 @@ mod finished_engine_work;
 mod finished_events_awaiting_their_file;
 mod finished_graphics_passes;
 mod finished_node_run;
+mod log_lines_of_a_saved_recording;
 mod machine_clocks_a_recording_reads;
+mod marks_made_without_waiting;
 mod messages_of_a_node;
+mod moments_of_a_recording;
+mod node_this_thread_runs;
+mod one_block_of_a_saved_recording;
 mod perfetto_trace_encoding;
 mod performance_recorder_of_one_project;
 mod performance_recording_written_to_its_file;
 mod performance_recordings_of_this_runtime;
+mod pictures_of_a_saved_recording;
 mod protobuf_message;
 mod questions_of_a_saved_recording;
+mod recording_read_into_memory;
+mod recordings_held_in_memory;
 mod saved_performance_recordings;
+mod stretch_of_a_saved_recording;
+mod totals_of_a_saved_recording;
 mod work_read_off_helper_boards;
 
 pub use blocks_and_values_of_a_node::{BlockUnderWay, WhoseBlockItIs};
@@ -43,10 +58,11 @@ pub(crate) use blocks_and_values_of_a_node::{
 };
 pub(crate) use finished_engine_work::EngineWork;
 pub(crate) use finished_graphics_passes::{
-    QueueARecordedPassRanOn, RecordedRunGraphicsWorkIsFor, SubmissionForARecordedRun,
-    WhenGraphicsPassesRan,
+    QueueARecordedPassRanOn, ReadsTheGraphicsWorkItTimedForARecording,
+    RecordedRunGraphicsWorkIsFor, SubmissionForARecordedRun, WhenGraphicsPassesRan,
 };
 pub(crate) use finished_node_run::measure_a_node_run;
+pub(crate) use marks_made_without_waiting::MarksMadeWithoutWaiting;
 #[cfg(test)]
 pub(crate) use messages_of_a_node::MOST_MESSAGES_RECORDED_OF_A_RUN;
 pub(crate) use messages_of_a_node::{
@@ -54,13 +70,21 @@ pub(crate) use messages_of_a_node::{
     WhatBecameOfAMessage, hold_the_messages_read_ahead_of_a_run, mark_messages_never_read,
     record_a_message_sent, when_a_recorded_send_begins_ns,
 };
+pub(crate) use moments_of_a_recording::LineLogged;
+pub(crate) use node_this_thread_runs::{
+    for_the_node_this_thread_runs, the_recorded_run_of_the_node_this_thread_runs,
+    this_thread_runs_the_node_of,
+};
+pub use one_block_of_a_saved_recording::{BlockOfARecording, BlockOfARecordingAskedFor};
 pub(crate) use performance_recorder_of_one_project::{
-    PerformanceRecorderOfOneProject, RowOfANodeInRecordings, TakesTheBlocksAndValuesOfARow,
-    TakesTheMarkedMessagesOfARow,
+    NodeAsItsProjectNamesIt, PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
+    TakesTheBlocksAndValuesOfARow, TakesTheMarkedMessagesOfARow,
 };
 pub(crate) use performance_recordings_of_this_runtime::PerformanceRecordingsOfThisRuntime;
+pub use pictures_of_a_saved_recording::PicturesOfARecording;
 pub(crate) use saved_performance_recordings::WhatARecordingIsOf;
 pub use saved_performance_recordings::{ChangeOfTheSavedRecordings, SavedPerformanceRecordings};
+pub use stretch_of_a_saved_recording::{StretchAskedFor, StretchOfARecording};
 
 #[cfg(test)]
 pub(crate) mod tests;
