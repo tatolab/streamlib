@@ -92,6 +92,7 @@ impl VulkanComputeKernelInner {
             bindings: self.bindings.clone(),
             push_constant_size: self.push_constant_size,
             shared_pipeline: Arc::clone(&self.shared_pipeline),
+            counting_rays: self.counting_rays.clone(),
             descriptor_pool,
             record_descriptor_set,
             batch_descriptor_sets,

@@ -32,7 +32,14 @@ impl RhiCommandRecorderInner {
     ) -> Result<()> {
         self.expect_recording("record_dispatch")?;
         self.keep_a_kernel_recorded(AKernelBeingRecorded::Compute(kernel));
-        kernel.record(self.command_buffer, group_x, group_y, group_z)
+        let counting_its_rays = self.count_the_rays_of_the_pass_being_counted(kernel);
+        kernel.record(
+            self.command_buffer,
+            counting_its_rays,
+            group_x,
+            group_y,
+            group_z,
+        )
     }
 
     /// Record one staged dispatch into the recorder's command buffer, through
@@ -48,9 +55,11 @@ impl RhiCommandRecorderInner {
     ) -> Result<()> {
         self.expect_recording("record_staged_dispatch")?;
         self.keep_a_kernel_recorded(AKernelBeingRecorded::Compute(dispatch.kernel()));
+        let counting_its_rays = self.count_the_rays_of_the_pass_being_counted(dispatch.kernel());
         dispatch.record_into_batch_descriptor_set(
             self.command_buffer,
             batch_descriptor_set,
+            counting_its_rays,
             group_x,
             group_y,
             group_z,
@@ -418,6 +427,7 @@ impl RhiCommandRecorderInner {
             *state = ended_as;
         }
         self.record_the_closing_gpu_timestamp();
+        self.close_the_work_counts();
         unsafe { self.device.end_command_buffer(self.command_buffer) }.map_err(|e| {
             Error::GpuError(format!(
                 "RhiCommandRecorder '{}': end_command_buffer: {e}",

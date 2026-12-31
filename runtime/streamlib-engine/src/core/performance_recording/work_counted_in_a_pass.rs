@@ -21,6 +21,7 @@ pub(super) enum CountOfAPass {
     Dispatches,
     Workgroups,
     ComputeShaderRuns,
+    RaysTraced,
     BytesUploaded,
     TrianglesBuiltForRays,
     TrianglesRefittedForRays,
@@ -28,7 +29,7 @@ pub(super) enum CountOfAPass {
 }
 
 impl CountOfAPass {
-    pub(super) const ALL: [Self; 15] = [
+    pub(super) const ALL: [Self; 16] = [
         Self::Draws,
         Self::Instances,
         Self::PictureWidth,
@@ -40,6 +41,7 @@ impl CountOfAPass {
         Self::Dispatches,
         Self::Workgroups,
         Self::ComputeShaderRuns,
+        Self::RaysTraced,
         Self::BytesUploaded,
         Self::TrianglesBuiltForRays,
         Self::TrianglesRefittedForRays,
@@ -60,6 +62,7 @@ impl CountOfAPass {
             Self::Dispatches => "dispatches",
             Self::Workgroups => "workgroups",
             Self::ComputeShaderRuns => "compute_shader_runs",
+            Self::RaysTraced => "rays_traced",
             Self::BytesUploaded => "bytes_uploaded",
             Self::TrianglesBuiltForRays => "triangles_built_for_rays",
             Self::TrianglesRefittedForRays => "triangles_refitted_for_rays",
@@ -85,6 +88,7 @@ impl CountOfAPass {
             Self::Dispatches => &mut work.dispatches,
             Self::Workgroups => &mut work.workgroups,
             Self::ComputeShaderRuns => &mut work.compute_shader_runs,
+            Self::RaysTraced => &mut work.rays_traced,
             Self::BytesUploaded => &mut work.bytes_uploaded,
             Self::TrianglesBuiltForRays => &mut work.triangles_built_for_rays,
             Self::TrianglesRefittedForRays => &mut work.triangles_refitted_for_rays,

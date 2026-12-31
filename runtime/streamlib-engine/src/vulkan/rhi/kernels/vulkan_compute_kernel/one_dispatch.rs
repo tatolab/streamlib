@@ -9,7 +9,7 @@ use crate::core::rhi::Texture;
 use crate::vulkan::rhi::{SampledImageReadLayout, VulkanAccelerationStructure, VulkanBufferLike};
 use vulkanalia::vk;
 
-use super::{PendingState, VulkanComputeKernel, VulkanComputeKernelInner};
+use super::{PassCountingItsRays, PendingState, VulkanComputeKernel, VulkanComputeKernelInner};
 
 /// The bindings and push constants of one dispatch, staged apart from the
 /// kernel's own, so threads sharing a kernel never bind into each other's
@@ -143,6 +143,7 @@ impl<'kernel> ComputeKernelDispatch<'kernel> {
         self,
         command_buffer: vk::CommandBuffer,
         batch_descriptor_set: usize,
+        counting_its_rays: Option<PassCountingItsRays>,
         group_count_x: u32,
         group_count_y: u32,
         group_count_z: u32,
@@ -151,6 +152,7 @@ impl<'kernel> ComputeKernelDispatch<'kernel> {
             command_buffer,
             batch_descriptor_set,
             &self.staged,
+            counting_its_rays,
             group_count_x,
             group_count_y,
             group_count_z,

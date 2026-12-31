@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What the GPU counted in each pass of a recorder's latest submission, read from a query around
-//! each: how many vertices and triangles it drew and how often its shaders ran.
+//! each: how many vertices and triangles it drew and how often its shaders ran, and from its own
+//! shader how many rays it traced.
 
+use super::command_recorder_ray_counts::RayCountsOfARecorder;
 use super::*;
 use streamlib_runtime_client_contract::local_api_wire_contract::WorkOfAGraphicsPass;
 
@@ -41,6 +43,13 @@ pub(crate) enum WhatAPassWasGiven {
     NothingCounted,
 }
 
+/// A pass of a recording that is counted.
+#[derive(Clone, Copy)]
+struct PassCounted {
+    given: WhatAPassWasGiven,
+    counts_its_rays: bool,
+}
+
 /// A pass whose query is open.
 #[must_use = "a query begun is ended before its recording is"]
 pub(crate) struct PassBeingCounted {
@@ -57,9 +66,12 @@ pub(super) struct WorkCountsOfARecorder {
     counts_the_next_recording: bool,
     counts_the_open_recording: bool,
     /// What each pass of the open recording was given, whose place is its query's.
-    passes_of_the_open_recording: Vec<WhatAPassWasGiven>,
+    passes_of_the_open_recording: Vec<PassCounted>,
     /// Those of the latest submission the queue accepted.
-    passes_of_the_latest_submission: Vec<WhatAPassWasGiven>,
+    passes_of_the_latest_submission: Vec<PassCounted>,
+    /// Whether the last pass of the open recording is still being counted.
+    counts_a_pass: bool,
+    ray_counts: RayCountsOfARecorder,
 }
 
 impl RhiCommandRecorderInner {
@@ -100,6 +112,7 @@ impl RhiCommandRecorderInner {
             .query_count(most_passes)
             .pipeline_statistics(counts.iter().copied().collect())
             .build();
+        let ray_counts = RayCountsOfARecorder::for_passes(&self.vulkan_device, most_passes)?;
         let query_pool =
             unsafe { self.device.create_query_pool(&pool_info, None) }.map_err(|e| {
                 Error::GpuError(format!(
@@ -116,6 +129,8 @@ impl RhiCommandRecorderInner {
             counts_the_open_recording: false,
             passes_of_the_open_recording: Vec::new(),
             passes_of_the_latest_submission: Vec::new(),
+            counts_a_pass: false,
+            ray_counts,
         });
         Ok(())
     }
@@ -126,6 +141,7 @@ impl RhiCommandRecorderInner {
             return;
         };
         counts.passes_of_the_open_recording.clear();
+        counts.counts_a_pass = false;
         counts.counts_the_open_recording = counts.counts_the_next_recording;
         if counts.counts_the_open_recording {
             unsafe {
@@ -136,6 +152,19 @@ impl RhiCommandRecorderInner {
                     counts.most_passes,
                 );
             }
+            counts.ray_counts.start_from_zero(self.command_buffer);
+        }
+    }
+
+    /// Called as the recording ends, its passes all recorded.
+    pub(super) fn close_the_work_counts(&self) {
+        if let Some(counts) = &self.work_counts {
+            let counting_their_rays = (0..)
+                .zip(&counts.passes_of_the_open_recording)
+                .filter_map(|(pass, counted)| counted.counts_its_rays.then_some(pass));
+            counts
+                .ray_counts
+                .copy_to_where_the_processor_reads(self.command_buffer, counting_their_rays);
         }
     }
 
@@ -143,6 +172,7 @@ impl RhiCommandRecorderInner {
     pub(super) fn forget_the_passes_counted_in_the_recording(&mut self) {
         if let Some(counts) = &mut self.work_counts {
             counts.passes_of_the_open_recording.clear();
+            counts.counts_a_pass = false;
         }
     }
 
@@ -161,7 +191,11 @@ impl RhiCommandRecorderInner {
         if query >= counts.most_passes {
             return None;
         }
-        counts.passes_of_the_open_recording.push(given());
+        counts.passes_of_the_open_recording.push(PassCounted {
+            given: given(),
+            counts_its_rays: false,
+        });
+        counts.counts_a_pass = true;
         unsafe {
             self.device.cmd_begin_query(
                 self.command_buffer,
@@ -183,7 +217,29 @@ impl RhiCommandRecorderInner {
                 self.device
                     .cmd_end_query(self.command_buffer, query_pool, query);
             }
+            if let Some(counts) = &mut self.work_counts {
+                counts.counts_a_pass = false;
+            }
         }
+    }
+
+    /// `kernel` recorded so that the rays it traces are counted in the pass being counted. `None`
+    /// where none is, and for a kernel whose rays are not counted.
+    pub(super) fn count_the_rays_of_the_pass_being_counted(
+        &mut self,
+        kernel: &VulkanComputeKernel,
+    ) -> Option<PassCountingItsRays> {
+        let counts = self
+            .work_counts
+            .as_mut()
+            .filter(|counts| counts.counts_a_pass)?;
+        let pass = counts.passes_of_the_open_recording.len() as u32 - 1;
+        let counting = counts.ray_counts.counting_the_rays_of(kernel, pass)?;
+        counts
+            .passes_of_the_open_recording
+            .last_mut()?
+            .counts_its_rays = true;
+        Some(counting)
     }
 
     /// Called once the queue has accepted a submission: the GPU counts each pass it recorded.
@@ -215,10 +271,15 @@ impl RhiCommandRecorderInner {
         ) else {
             return Vec::new();
         };
-        passes
-            .iter()
+        (0..)
+            .zip(passes)
             .zip(read.chunks_exact(of_each_pass))
-            .map(|(given, counted)| work_of_a_pass(*given, counted))
+            .map(|((pass, recorded), counted)| WorkOfAGraphicsPass {
+                rays_traced: recorded
+                    .counts_its_rays
+                    .then(|| counts.ray_counts.traced_by(pass)),
+                ..work_of_a_pass(recorded.given, counted)
+            })
             .collect()
     }
 
