@@ -13,6 +13,9 @@ use crate::scene_drawing::{MaterialInput, SceneDrawing, TextureRead};
 pub struct ImagesRead {
     pub by_material: Vec<Vec<usize>>,
     pub by_lights: Vec<usize>,
+    /// Those saying what shape the surfaces are: the images of their opacity and of their heights,
+    /// all that a draw casting their shadows reads.
+    pub by_shapes: Vec<usize>,
 }
 
 impl ImagesRead {
@@ -43,7 +46,19 @@ impl ImagesRead {
             let inputs = inputs.into_iter().flatten().map(|read| read.texture);
             those_the_shaders_read(inputs.chain(heights))
         });
+        let by_shapes = drawing.materials.iter().flat_map(|material| {
+            let cuts = [
+                read(&material.opacity),
+                cut_away_glass(material).and_then(|glass| read(&glass.alpha)),
+            ];
+            let heights = material.heights().map(|heights| heights.texture);
+            cuts.into_iter()
+                .flatten()
+                .map(|read| read.texture)
+                .chain(heights)
+        });
         Self {
+            by_shapes: those_the_shaders_read(by_shapes),
             by_material: by_material.collect(),
             by_lights: those_the_shaders_read(
                 drawing.lights.iter().filter_map(|light| light.texture),

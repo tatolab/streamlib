@@ -753,6 +753,12 @@ impl PyDrawingTextures {
         self.textures.images_read.indices()
     }
 
+    /// The images saying what shape the surfaces are, all that a draw of their shadows reads.
+    #[getter]
+    fn images_of_the_shapes(&self) -> Vec<usize> {
+        self.textures.images_read.by_shapes.clone()
+    }
+
     /// Image `index` of `image_paths` as `(width, height, format)`, its format `rgba8_unorm`
     /// or `rgba16_float`. Raises `IndexError` for an index past the images.
     fn image(&self, index: usize) -> PyResult<(u32, u32, &'static str)> {

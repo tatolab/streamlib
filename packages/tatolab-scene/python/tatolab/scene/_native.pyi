@@ -355,6 +355,10 @@ class DrawingTextures:
     def images_read(self) -> "tuple[list[list[int]], list[int]]":
         """The indices of the images each material's record names, by the material's index, then
         those the lights' records name."""
+    @property
+    def images_of_the_shapes(self) -> "list[int]":
+        """The indices of the images saying what shape the surfaces are, their opacity and their
+        heights: all that a draw of their shadows reads."""
     def image(self, index: int) -> "tuple[int, int, str]":
         """Image `index` of `image_paths` as `(width, height, format)`, its format
         `rgba8_unorm` or `rgba16_float`. Raises `IndexError` for an index past the images."""

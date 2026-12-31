@@ -264,6 +264,25 @@ fn the_images_read_are_those_the_records_name_once_each() {
 }
 
 #[test]
+fn a_shadow_reads_the_images_of_the_opacity_alone() {
+    let mut drawing = a_drawing();
+    let read = |drawing: &SceneDrawing| {
+        DrawingTextures::of(drawing, EarlierLayout::default())
+            .images_read
+            .by_shapes
+    };
+    drawing.materials[0].opacity = MaterialInput::Value(1.0);
+    assert_eq!(read(&drawing), Vec::<usize>::new());
+
+    let MaterialInput::Texture(color) = drawing.materials[0].base_color.clone() else {
+        panic!("the drawing's color is an image")
+    };
+    let its_image = color.texture;
+    drawing.materials[0].opacity = MaterialInput::Texture(color);
+    assert_eq!(read(&drawing), [its_image]);
+}
+
+#[test]
 fn an_image_keeps_its_full_resolution() {
     let mut drawing = a_drawing();
     drawing.textures[1] = DrawnTexture {
