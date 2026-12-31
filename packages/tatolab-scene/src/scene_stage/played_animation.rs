@@ -1,9 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A stage's files' animation played: the transform operations, `SkelAnimation`s and blend shape
-//! weights that hold time samples, each set in the wired layer to its value at a time, so
-//! everything that reads the stage reads it as the animation has it then.
+//! A stage's files' animation played: the transform operations, `SkelAnimation`s, blend shape
+//! weights and cameras' lenses that hold time samples, each set in the wired layer to its value at a
+//! time, so everything that reads the stage reads it as the animation has it then.
 //!
 //! They are written into the stage once something reads that, which most pictures of a scene playing
 //! never do: the prims that move are placed, posed and weighed from the values themselves.
@@ -16,8 +16,10 @@ use openusd::gf::Mat4d;
 use openusd::{usd, vt};
 
 use super::SceneStage;
+use super::moved_lenses::is_a_camera;
 use crate::gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE;
 use crate::scene_drawing::blend_shapes::ANIMATED_WEIGHTS;
+use crate::scene_drawing::lights_and_camera::LENS_ATTRIBUTES;
 use crate::scene_drawing::skinning::JOINTS_ANIMATED_BY;
 use crate::scene_drawing::{is_a_transform_operation, matrix_with_the_value, order_of};
 use crate::scene_refusal::SceneRefusal;
@@ -152,6 +154,9 @@ impl SceneStage {
             let type_name = prim.type_name().map_err(SceneRefusal::stage)?;
             if type_name.is_some_and(|type_name| type_name.as_str() == SKEL_ANIMATION) {
                 names.extend(ANIMATED_BY_A_SKEL_ANIMATION.map(str::to_owned));
+            }
+            if is_a_camera(&prim)? {
+                names.extend(LENS_ATTRIBUTES.map(|(name, _)| name.to_owned()));
             }
             names.extend(
                 prim.attributes_in_namespace(&format!("{BLEND_SHAPE_WEIGHT_NAMESPACE}:"))

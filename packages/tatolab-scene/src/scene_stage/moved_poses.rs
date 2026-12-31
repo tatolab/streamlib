@@ -58,7 +58,7 @@ impl WhatMoves<'_> {
 }
 
 /// An attribute's value.
-enum ValueRead {
+pub(super) enum ValueRead {
     /// It does not move.
     Held(Option<vt::Value>),
     /// What an animation has played it to, else what the stage says.
@@ -69,7 +69,11 @@ enum ValueRead {
 }
 
 impl ValueRead {
-    fn of(prim: &usd::Prim, name: &str, what_moves: &WhatMoves) -> Result<Self, SceneRefusal> {
+    pub(super) fn of(
+        prim: &usd::Prim,
+        name: &str,
+        what_moves: &WhatMoves,
+    ) -> Result<Self, SceneRefusal> {
         let attribute = prim.attribute(name);
         Ok(if what_moves.holds(prim, name) {
             let played = what_moves.played.get(&(prim.path().as_str(), name));
@@ -82,7 +86,7 @@ impl ValueRead {
         })
     }
 
-    fn now(&self) -> Result<Option<vt::Value>, SceneRefusal> {
+    pub(super) fn now(&self) -> Result<Option<vt::Value>, SceneRefusal> {
         match self {
             Self::Held(value) => Ok(value.clone()),
             Self::Moves { attribute, played } => {
@@ -261,7 +265,7 @@ impl MovedSkeleton {
 }
 
 /// `value` as one number, authored as a double or a float.
-fn number_in(value: vt::Value) -> Option<f32> {
+pub(super) fn number_in(value: vt::Value) -> Option<f32> {
     match value {
         vt::Value::Double(double) => Some(double as f32),
         vt::Value::Float(float) => Some(float),

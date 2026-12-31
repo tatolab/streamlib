@@ -982,6 +982,7 @@ mod added_by_nodes;
 mod driven_value;
 mod kept_geometry;
 mod materialx_inputs;
+mod moved_lenses;
 mod moved_meshes;
 mod moved_poses;
 mod played_animation;

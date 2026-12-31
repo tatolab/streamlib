@@ -17,6 +17,7 @@ use super::light_records::{
 use super::posed_meshes::{PoseHeld, write_the_pose};
 use super::{DrawingTextures, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels};
 use crate::scene_drawing::is_at_or_under;
+use crate::scene_drawing::lights_and_camera::LENS_ATTRIBUTES;
 
 /// What of a drawing moved, each by its prim's path.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -27,6 +28,8 @@ pub struct PrimsMoved {
     pub joints: HashMap<String, Vec<Mat4d>>,
     /// The weight of each blend shape of a mesh.
     pub weights: HashMap<String, Vec<f32>>,
+    /// Each of `LENS_ATTRIBUTES` of a camera.
+    pub lenses: HashMap<String, [f32; LENS_ATTRIBUTES.len()]>,
 }
 
 /// Where a draw of the scene shows a mesh record's grid.
@@ -182,7 +185,7 @@ impl DrawingTextures {
     }
 
     /// This drawing with each mesh, light and camera `prims` moves at its world transform there, and
-    /// each mesh in the pose there: its records' transforms, joints and weights, the bounds and the
+    /// each mesh in the pose and each camera with the lens there: its records' transforms, joints and weights, the bounds and the
     /// see-through middles as a drawing of the stage lays them out. `None` where a record of one of those meshes does
     /// not move with its prim alone, one of those lights changes size, or what a face anchor holds
     /// moves with a camera.
@@ -191,18 +194,23 @@ impl DrawingTextures {
             worlds,
             joints,
             weights,
+            lenses,
         } = prims;
         if self.mesh_paths.len() != self.placed_records.len() {
             return None;
         }
         let mut moved = self.clone();
         for (index, camera) in moved.cameras.iter_mut().enumerate() {
-            if let Some(world) = worlds.get(&camera.path) {
-                // What a face anchor holds stands where the first camera sees the face.
-                if index == 0 && self.holds_a_face_anchor {
-                    return None;
-                }
+            let (world, lens) = (worlds.get(&camera.path), lenses.get(&camera.path));
+            // What a face anchor holds stands where the first camera sees the face.
+            if index == 0 && self.holds_a_face_anchor && (world.is_some() || lens.is_some()) {
+                return None;
+            }
+            if let Some(world) = world {
                 camera.world = *world;
+            }
+            if let Some(lens) = lens {
+                [camera.focal_length, camera.f_stop, camera.focus_distance] = *lens;
             }
         }
         let mut bounds = Range3d::EMPTY;

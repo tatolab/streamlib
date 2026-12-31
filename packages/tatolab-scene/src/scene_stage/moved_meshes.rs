@@ -11,6 +11,7 @@ use openusd::gf::Mat4d;
 use openusd::{tf, usd};
 
 use super::SceneStage;
+use super::moved_lenses::{MovedLenses, can_be_of_a_lens, only_changes_a_lens};
 use super::moved_poses::{MovedPoses, WhatMoves, can_pose, only_poses};
 use super::played_animation::{MatrixPlayed, PlayedAnimations};
 use crate::drawing_textures::PrimsMoved;
@@ -47,6 +48,8 @@ pub(super) struct MovedPrims {
     skinned: Vec<(String, usize)>,
     /// The skeletons and blend shapes they pose and weigh.
     poses: MovedPoses,
+    /// The cameras' lenses they change.
+    lenses: MovedLenses,
 }
 
 struct PrimToPlace {
@@ -170,13 +173,22 @@ impl MovedPrims {
         let mut skeletons: HashMap<String, usize> = HashMap::new();
         let mut placed = Vec::new();
         let mut waiting = Vec::new();
+        let mut cameras_whose_lens_moves = Vec::new();
         let places = |names: &Vec<String>| names.iter().any(|name| is_a_transform_operation(name));
         for (path, attributes) in &moved {
             let prim = defined_prim(stage, path)?;
+            let mut changes_a_lens = false;
             for attribute in attributes {
-                if !is_a_transform_operation(attribute) && !only_poses(&prim, attribute)? {
+                if is_a_transform_operation(attribute) || only_poses(&prim, attribute)? {
+                    continue;
+                }
+                if !only_changes_a_lens(&prim, attribute)? {
                     return Ok(None);
                 }
+                changes_a_lens = true;
+            }
+            if changes_a_lens {
+                cameras_whose_lens_moves.push(prim.clone());
             }
             if !places(attributes) {
                 continue;
@@ -238,11 +250,13 @@ impl MovedPrims {
             played: &played.values(),
         };
         let poses = MovedPoses::of(stage, bound, &what_moves)?;
+        let lenses = MovedLenses::of(&cameras_whose_lens_moves, &what_moves)?;
         Ok(Some(Self {
             moved,
             placed,
             skinned,
             poses,
+            lenses,
         }))
     }
 
@@ -278,7 +292,8 @@ impl SceneStage {
     /// Where each mesh, light and camera at or under a prim whose transform operation `driven`
     /// names, as `(prim, attribute)`, stands now, a skinned mesh where its skeleton does; how each
     /// skeleton a joint or an animation `driven` names moves poses its meshes; and how much each
-    /// blend shape weighs of the meshes `driven` weighs any of. Those that moved with these before
+    /// blend shape weighs of the meshes `driven` weighs any of; and the lens of each camera `driven`
+    /// changes it of. Those that moved with these before
     /// may be among them. `None` where one of those attributes does something else, or one of those
     /// prims is or holds a dome light, a face anchor or another prim a drawing reads, which only a
     /// drawing of the stage places.
@@ -286,9 +301,11 @@ impl SceneStage {
         &self,
         driven: &[(String, String)],
     ) -> Result<Option<PrimsMoved>, SceneRefusal> {
-        if !(driven.iter())
-            .all(|(_, attribute)| is_a_transform_operation(attribute) || can_pose(attribute))
-        {
+        if !(driven.iter()).all(|(_, attribute)| {
+            is_a_transform_operation(attribute)
+                || can_pose(attribute)
+                || can_be_of_a_lens(attribute)
+        }) {
             return Ok(None);
         }
         let mut kept = self.moved_prims.borrow_mut();
@@ -308,6 +325,7 @@ impl SceneStage {
             worlds: moved.worlds()?,
             joints: moved.poses.joints()?,
             weights: moved.poses.weights()?,
+            lenses: moved.lenses.now()?,
         }))
     }
 
@@ -321,7 +339,8 @@ impl SceneStage {
     pub(super) fn note_a_value_set(&self, prim_path: &str, attribute: &str) {
         let moves = is_a_transform_operation(attribute)
             || attribute == HEAD_TRANSFORM
-            || can_pose(attribute);
+            || can_pose(attribute)
+            || can_be_of_a_lens(attribute);
         let is_read_again = |kept: &MovedPrims| kept.are_moved_by(prim_path, attribute);
         if moves
             && !self

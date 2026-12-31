@@ -194,6 +194,7 @@ fn a_posed_mesh_is_drawn_as_a_layout_of_its_pose_and_lies_within_its_box() {
         worlds: HashMap::from([("/World/Floor".to_owned(), world)]),
         joints: HashMap::from(posed(&joints)),
         weights: HashMap::from([("/World/Floor".to_owned(), vec![0.5, -1.5])]),
+        ..PrimsMoved::default()
     };
 
     let moved = first.with_prims_moved(&prims).expect("nothing else moved");
