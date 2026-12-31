@@ -149,11 +149,16 @@ fn a_pass_says_what_it_was_given_and_what_the_card_counted_in_it() {
     let Some(passes) = passes_recorded(true) else {
         return;
     };
-    let [drawn, copied, computed] = &passes[..] else {
-        panic!("a draw, a copy and a dispatch, each timed on its own: {passes:?}");
+    let (drawn, computed) = match &passes[..] {
+        [drawn, copied, computed] => {
+            assert_eq!(counts_of(copied), [], "the card counts nothing in a copy");
+            (drawn, computed)
+        }
+        // A copy finished within one step of the card's clock is one pass with the draw before it.
+        [drawn_and_copied, computed] => (drawn_and_copied, computed),
+        _ => panic!("a draw, a copy and a dispatch: {passes:?}"),
     };
-    let [drawn, copied, computed] = [drawn, copied, computed].map(counts_of);
-    assert_eq!(copied, [], "the card counts nothing in a copy: {passes:?}");
+    let [drawn, computed] = [drawn, computed].map(counts_of);
     let instances = u64::from(INSTANCES);
     assert_eq!(
         drawn[..6],
