@@ -148,6 +148,8 @@ fn a_moved_camera_is_placed_unless_a_face_anchor_stands_where_the_first_sees_the
                 horizontal_aperture: 36.0,
                 vertical_aperture: 24.0,
                 clipping_range: [0.1, 1000.0],
+                f_stop: 0.0,
+                focus_distance: 0.0,
             })
             .to_vec(),
         holds_a_face_anchor,

@@ -124,7 +124,7 @@ def test_its_field_of_view_is_what_the_picture_s_shorter_side_shows(tmp_path: Pa
     opened.follow(scene)
     drawing: Any = opened.stage.drawing_textures()
 
-    ((_, *wide, _orthographic),), ((_, *tall, _),) = drawing.cameras(200, 100), drawing.cameras(100, 200)
+    ((_, *wide, _, _, _),), ((_, *tall, _, _, _),) = drawing.cameras(200, 100), drawing.cameras(100, 200)
 
     assert wide == pytest.approx([2.0, 1.0]) and tall == pytest.approx([1.0, 2.0])
     with pytest.raises(ValueError, match="the camera Square.*not between 0 and 180"):

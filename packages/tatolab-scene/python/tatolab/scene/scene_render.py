@@ -145,7 +145,7 @@ from .scene_render_shaders import (
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
 from .scene_render_card_images import CameraCardImages, CardImages, card_slots_of, cards_not_drawn
 from .scene_render_instances import CopiesDrawn, mesh_and_copy_drawn_at
-from .scene_render_cameras import CAMERA_DESCRIPTION, CamerasOfTheScene
+from .scene_render_cameras import CAMERA_DESCRIPTION, DEPTH_IN_FOCUS_DESCRIPTION, FOCUS_DISTANCE_DESCRIPTION, LENS_BLUR_DESCRIPTION, CamerasOfTheScene
 from .scene_render_lights_seen import LightsSeen
 from .scene_render_picked import PickedInTheView
 from .scene_render_push_constants import push_constants
@@ -263,6 +263,7 @@ def SceneRender(
     ] = Input(0.5),
     haze: Input[Annotated[float, FinishOff(0.0), NumberRange(minimum=0.0), Description(HAZE_DESCRIPTION), Label("Haze")]] = Input(0.0),
     haze_color: Input[Annotated[Color, Description(HAZE_COLOR_DESCRIPTION), Label("Haze color")]] = Input(Color(1.0, 1.0, 1.0)),
+    focus_distance: Input[Annotated[float, NumberRange(minimum=0.0), Description(FOCUS_DISTANCE_DESCRIPTION), Label("Focus distance")] | None] = Input(None),
     shown_on_display: Input[
         Annotated[
             str,
@@ -408,6 +409,8 @@ def SceneRender(
             Label("Motion"),
         ]
     ],
+    depth_in_focus: OutputPin[Annotated[float, Description(DEPTH_IN_FOCUS_DESCRIPTION), Label("Depth in focus")]],
+    lens_blur: OutputPin[Annotated[float, Description(LENS_BLUR_DESCRIPTION), Label("Lens blur")]],
     editor_view: OutputPin[
         Annotated[
             Texture,
@@ -976,6 +979,9 @@ def SceneRender(
         )
         depth.write(TextureToWrite.of_texture(frame_program.exported(depth_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
         motion.write(TextureToWrite.of_texture(frame_program.exported(scene_motion.ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
+        in_focus, blur = scene_cameras.focus(drawing_textures, picture_extent, through, view, focus_distance.get())
+        depth_in_focus.write(in_focus)
+        lens_blur.write(blur)
         if seen_from is None:
             return True
         with performance.timed_block("editor view"):

@@ -23,6 +23,7 @@ NODE_MODULES = (
     "color_transform",
     "combine_and_separate",
     "composite",
+    "depth_of_field",
     "depth_to_points",
     "every_and_after",
     "filters",
@@ -72,7 +73,7 @@ DECLARED_NODES = every_declared_node()
 
 
 def test_the_project_declares_every_node_it_is_meant_to():
-    assert len(DECLARED_NODES) == 84
+    assert len(DECLARED_NODES) == 85
 
 
 def test_no_constant_is_declared_beside_the_runtimes_own():

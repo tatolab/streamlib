@@ -17,6 +17,8 @@ fn a_camera(orthographic: bool) -> DrawnCamera {
         horizontal_aperture: 32.0,
         vertical_aperture: 18.0,
         clipping_range: [0.1, 100.0],
+        f_stop: 0.0,
+        focus_distance: 0.0,
     }
 }
 
