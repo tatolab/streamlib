@@ -3,6 +3,9 @@
 
 //! What the graphics card did in each pass of a tick, in a recording that counts it.
 
+use super::a_pixel_buffer_written_once_the_gpu_read_it_tests::{
+    APictureFilledFromAPixelBuffer, SIDE as PIXEL_BUFFER_SIDE,
+};
 use super::a_retained_program_s_batches_tests::read_until_no_list_runs;
 use super::a_retained_program_s_imported_storage_buffer_tests::{
     DOUBLE_THE_POINTS_SLANG, ELEMENTS, a_dispatch, a_doubled_tensor,
@@ -146,11 +149,16 @@ fn a_pass_says_what_it_was_given_and_what_the_card_counted_in_it() {
     let Some(passes) = passes_recorded(true) else {
         return;
     };
-    let [drawn, copied, computed] = &passes[..] else {
-        panic!("a draw, a copy and a dispatch, each timed on its own: {passes:?}");
+    let (drawn, computed) = match &passes[..] {
+        [drawn, copied, computed] => {
+            assert_eq!(counts_of(copied), [], "the card counts nothing in a copy");
+            (drawn, computed)
+        }
+        // A copy finished within one step of the card's clock is one pass with the draw before it.
+        [drawn_and_copied, computed] => (drawn_and_copied, computed),
+        _ => panic!("a draw, a copy and a dispatch: {passes:?}"),
     };
-    let [drawn, copied, computed] = [drawn, copied, computed].map(counts_of);
-    assert_eq!(copied, [], "the card counts nothing in a copy: {passes:?}");
+    let [drawn, computed] = [drawn, computed].map(counts_of);
     let instances = u64::from(INSTANCES);
     assert_eq!(
         drawn[..6],
@@ -255,4 +263,38 @@ fn each_of_many_draws_keeps_its_own_counts_in_the_recordings_that_ask() {
         drawn.sort_unstable();
         assert!(drawn.into_iter().eq(0..draws));
     }
+}
+
+/// Fail-without-fix: a pass list that writes a mark for each pass is timed by those, and what its
+/// copies upload is said by none.
+#[test]
+fn a_copy_out_of_a_pixel_buffer_says_what_it_uploads_in_a_recording_that_does_not_count() {
+    let directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().expect("a directory");
+    let (recordings, helper, _project_clock) = recordings_and_the_helper_of(NODE, directory.path());
+    if !super::the_card_tells_when_a_pass_ran(&helper.sandbox) {
+        println!("Skipping - this card does not tell when a pass ran");
+        return;
+    }
+    let filled = APictureFilledFromAPixelBuffer::registered(&helper.sandbox, "uploaded");
+    let _copied = a_registered_texture(&helper.sandbox, "copied-on-the-card", PIXEL_BUFFER_SIDE);
+    let kept = helper.declare_ok(a_program(
+        "an upload",
+        [
+            &filled.pixel_buffer_surface_id,
+            "uploaded",
+            "copied-on-the-card",
+        ]
+        .map(a_surface)
+        .to_vec(),
+        vec![a_copy(0, 1, None), a_copy(1, 2, None)],
+        Vec::new(),
+    ));
+    let passes = passes_of_a_recorded_tick(&recordings, &helper, (&kept, 1), false);
+    let uploaded: Vec<_> = passes
+        .iter()
+        .map(|pass| pass.fact("bytes_uploaded").map(str::to_owned))
+        .collect();
+    let bytes = (PIXEL_BUFFER_SIDE * PIXEL_BUFFER_SIDE * 4).to_string();
+    assert_eq!(uploaded, [Some(bytes), None], "{passes:?}");
 }

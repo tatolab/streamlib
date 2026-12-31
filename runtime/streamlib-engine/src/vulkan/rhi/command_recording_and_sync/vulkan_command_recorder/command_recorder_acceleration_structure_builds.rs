@@ -42,7 +42,7 @@ impl RhiCommandRecorderInner {
     /// Record `builds` as [`Self::record_acceleration_structure_builds`] does,
     /// behind only what the caller recorded. The command buffer is recording.
     fn record_acceleration_structure_builds_behind_no_barrier(
-        &self,
+        &mut self,
         builds: &[AccelerationStructureBuildToRecord],
     ) {
         let geometry_infos: Vec<vk::AccelerationStructureBuildGeometryInfoKHR> = builds
@@ -79,6 +79,13 @@ impl RhiCommandRecorderInner {
                     range_of_each.as_ptr(),
                 );
             }
+        }
+        for build in builds {
+            self.work_known
+                .add(WorkKnownWhileRecording::acceleration_structure_build_of(
+                    &build.geometry_info,
+                    build.primitive_count,
+                ));
         }
     }
 

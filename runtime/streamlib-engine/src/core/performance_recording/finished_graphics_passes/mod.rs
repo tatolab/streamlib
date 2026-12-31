@@ -32,7 +32,7 @@ pub(super) struct FinishedGraphicsPass {
     /// On the machine's monotonic clock.
     pub(super) began_at_ns: u64,
     pub(super) elapsed_ns: u64,
-    /// What the card counted in it, where the recording asked and the card counts that.
+    /// What it did, where the recording knows.
     pub(super) work_counted: Option<WorkOfAGraphicsPass>,
 }
 
@@ -75,7 +75,7 @@ pub(crate) struct WhenGraphicsPassesRan<'names> {
     /// When the first began and then when each finished, on the machine's monotonic clock.
     pub(crate) started_then_finished_at_ns: Vec<u64>,
     pub(crate) clocks_off_by_at_most_ns: u64,
-    /// What the card counted in each pass; empty where it was not asked.
+    /// What each pass did; empty where nothing is known of any.
     pub(crate) work_counted: Vec<WorkOfAGraphicsPass>,
 }
 

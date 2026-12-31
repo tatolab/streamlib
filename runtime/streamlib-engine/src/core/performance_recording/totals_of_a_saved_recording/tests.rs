@@ -268,3 +268,25 @@ fn passes_of_one_name_are_answered_with_the_middle_one_of_each_count() {
     assert_eq!(counted("lighting").compute_shader_runs, None);
     assert_eq!(counted("particles").compute_shader_runs, Some(64));
 }
+
+/// Fail-without-fix: the middle one of uneven uploads, times how many there were, is not what the
+/// node uploaded.
+#[test]
+fn what_uploads_of_one_name_carried_is_added_up() {
+    let uploads = [(100, 1_000), (200, 5), (300, 10)].map(|(from_ns, bytes)| {
+        let mut upload = passes_of(0, beat(1), &[(from_ns, 10)]);
+        if let FinishedEventOfARecording::GraphicsPasses(upload) = &mut upload {
+            upload.passes[0].name = "texture upload".to_owned();
+            upload.passes[0].work_counted = Some(WorkOfAGraphicsPass {
+                bytes_uploaded: Some(bytes),
+                ..WorkOfAGraphicsPass::default()
+            });
+        }
+        upload
+    });
+    let and_a_pass = [&uploads[..], &[counted_passes(beat(1), 400, 7, 64)]].concat();
+    let totals = totals(&a_recording_of(&and_a_pass, 1_000), 0, 1_000);
+    let uploaded = |name| named(&totals, name).bytes_uploaded_in_all;
+    assert_eq!(uploaded("texture upload"), Some(1_015));
+    assert_eq!(uploaded("lighting"), None);
+}

@@ -5,7 +5,7 @@
 
 export const CONTROL_CONTRACT_VERSION = 7;
 
-export const CONTROL_CONTRACT_REVISION = 44;
+export const CONTROL_CONTRACT_REVISION = 46;
 
 export const CONTROL_OPERATION_METHOD_NAMES = Object.freeze([
   "discover",

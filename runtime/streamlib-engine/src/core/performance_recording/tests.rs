@@ -19,7 +19,9 @@ use super::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts, WhereARunRan,
 };
 use super::messages_of_a_node::MessagesOfARun;
-use super::performance_recorder_of_one_project::{NodeAsItsProjectNamesIt, RowOfANodeInRecordings};
+use super::performance_recorder_of_one_project::{
+    NodeAsItsProjectNamesIt, PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
+};
 use super::recording_read_into_memory::{WhereAFileMayStop, read_a_recording_into_memory};
 use super::saved_performance_recordings::WhatARecordingIsOf;
 use crate::core::Error;
@@ -261,6 +263,30 @@ fn each_saved_in(
         )
         .unwrap();
     recordings
+}
+
+/// The slices of a recording of "render", which the thread that `works` for it runs, and how many
+/// of its events were lost.
+pub(crate) fn a_recording_while(
+    works: impl FnOnce(&Arc<PerformanceRecorderOfOneProject>),
+) -> (Vec<SliceOfAFile>, u64) {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::real()));
+    recorder.tell_the_helpers_reading(&project_clock);
+    let row = recorder.row_of_the_node(&"render-1".into(), None, "render");
+    recorder.row_of_the_node(&"blur-1".into(), None, "blur");
+    super::this_thread_runs_the_node_of(Arc::clone(&recorder), row);
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
+        .unwrap();
+    works(&recorder);
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+    (slices_of_the_file_at(&saved.path), saved.events_lost)
 }
 
 pub(crate) fn an_agent() -> ProjectTransactionAuthor {

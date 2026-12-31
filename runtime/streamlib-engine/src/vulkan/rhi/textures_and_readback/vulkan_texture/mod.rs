@@ -223,6 +223,20 @@ impl Clone for HostVulkanTexture {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+impl HostVulkanTexture {
+    /// The texture, whose memory the runtime had the system's own graphics allocate, noted among
+    /// what the runtime holds on the card.
+    fn noted_as_the_runtimes_own(self) -> Self {
+        if let (Some(vulkan_device), Some(memory)) = (&self.vulkan_device, self.imported_memory) {
+            vulkan_device
+                .allocator()
+                .note_the_memory_of_a_picture(memory, self.imported_memory_size);
+        }
+        self
+    }
+}
+
 impl Drop for HostVulkanTexture {
     fn drop(&mut self) {
         // Destroy the cached image views before the image they reference.

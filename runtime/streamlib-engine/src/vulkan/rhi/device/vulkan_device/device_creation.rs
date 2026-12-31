@@ -48,8 +48,8 @@ use super::ray_tracing_device_extensions::{
     enable_the_ray_tracing_pipeline_extensions_if_all_are_present,
 };
 use super::{
-    HostVulkanDevice, HostVulkanQueueFamilySelection, RayTracingPipelineProperties,
-    VulkanLogicalDeviceDestroyedUnlessTaken,
+    AllocatorNotingWhatItHolds, HostVulkanDevice, HostVulkanQueueFamilySelection,
+    RayTracingPipelineProperties, VulkanLogicalDeviceDestroyedUnlessTaken,
 };
 
 impl HostVulkanDevice {
@@ -803,7 +803,7 @@ impl HostVulkanDevice {
             submissions_every_compute_pass_list_waits_for: Default::default(),
             submissions_beside_each_other: Mutex::default(),
             compute_submission_waited_for_on_each_queue: Default::default(),
-            allocator: Some(allocator),
+            allocator: Some(Arc::new(AllocatorNotingWhatItHolds::over(allocator))),
             #[cfg(target_os = "linux")]
             dma_buf_export_pools,
             #[cfg(any(target_os = "linux", target_os = "windows"))]

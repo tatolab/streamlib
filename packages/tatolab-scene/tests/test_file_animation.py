@@ -97,6 +97,31 @@ def test_a_time_given_drives_the_animation_in_place_of_the_clock():
     assert animation.look(0, True, 1.0, True, 1.0) is None and animation.length == 0.0
 
 
+def test_how_far_in_it_is_goes_into_a_recording_and_given_again_draws_the_file_there_again(
+    tile: Path, monkeypatch: pytest.MonkeyPatch
+):
+    recorded: "list[tuple[str, float]]" = []
+    monkeypatch.setattr(file_animation.performance, "report_value", lambda name, value: recorded.append((name, value)))
+    ctx, stage, pins = ProjectContext({ROOM_ASSET.asset: tile}), RecordingOutputPin(), the_animation_pins()
+    each_frame, *_ = a_scene_node(ROOM_ASSET, stage=stage, **pins)
+    look(each_frame, ctx, 100.0)
+    assert recorded == [], "at rest"
+
+    pins["play"].value = True
+    look(each_frame, ctx, 100.0)
+    look(each_frame, ctx, 101.25)
+    (_, (name, seconds)), shown = recorded, stage.writes[-1]
+    assert (name, seconds, shown.animated_at) == ("animation time", 1.25, 2.25), "the file starts at its first second"
+
+    pins["play"].value = False
+    pins["time"].value = 0.0
+    look(each_frame, ctx, 102.0)
+    assert stage.writes[-1] != shown
+    pins["time"].value = seconds
+    look(each_frame, ctx, 103.0)
+    assert stage.writes[-1] == shown
+
+
 def test_where_it_is_and_its_length_are_sent_again_while_neither_changes_so_a_late_reader_has_them(
     tile: Path, monkeypatch: pytest.MonkeyPatch
 ):

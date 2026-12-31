@@ -9,6 +9,8 @@ use crate::vulkan::rhi::device::vulkan_device::export_pool_sentinels::{
 };
 #[cfg(target_os = "linux")]
 use vma::Alloc as _;
+#[cfg(target_os = "linux")]
+use vulkanalia_vma as vma;
 
 /// Every export pool the device created holds a tiny sentinel for the
 /// device's life — the anchor NVIDIA's per-handle-type export state needs

@@ -5,8 +5,6 @@
 
 use super::*;
 
-use vma::Alloc as _;
-
 #[cfg_attr(
     not(feature = "hardware-tests"),
     ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"

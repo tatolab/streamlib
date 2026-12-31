@@ -135,6 +135,7 @@ impl RhiCommandRecorderInner {
             return;
         }
         timestamps.written_in_this_recording = written + 1;
+        self.work_known.mark();
         unsafe {
             self.device.cmd_write_timestamp2(
                 self.command_buffer,
@@ -198,7 +199,10 @@ impl RhiCommandRecorderInner {
         if self.wrote_marks_of_its_own() {
             HowARecordingTimesASubmission::ByTimestampsOfItsOwn
         } else {
-            HowARecordingTimesASubmission::AsOneSliceNamed(&self.label)
+            HowARecordingTimesASubmission::AsOneSlice {
+                named: &self.label,
+                work_known: self.work_known.of_the_recording(),
+            }
         }
     }
 

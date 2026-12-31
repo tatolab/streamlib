@@ -15,6 +15,10 @@ impl FigureOfTheGraphicsCard {
             Self::Power => "power, W",
             Self::MemoryOfEveryProgram => "memory, all programs, GB",
             Self::MemoryOfTheRuntime => "memory, runtime only, GB",
+            Self::MemoryOfPictures => "memory, runtime's pictures, GB",
+            Self::MemoryOfMeshes => "memory, runtime's meshes, GB",
+            Self::MemoryOfRayTracingStructures => "memory, runtime's ray tracing structures, GB",
+            Self::MemoryOfOtherBuffers => "memory, runtime's other buffers, GB",
         }
     }
 }

@@ -37,6 +37,15 @@ pub(crate) enum FigureOfTheGraphicsCard {
     MemoryOfEveryProgram,
     /// The memory the runtime's own process holds on it, in billions of bytes.
     MemoryOfTheRuntime,
+    /// What of that its textures, targets and frames take, in billions of bytes.
+    MemoryOfPictures,
+    /// What of it the vertices and indices of meshes take, and what ray tracing structures are
+    /// built from.
+    MemoryOfMeshes,
+    /// What of it the structures rays are traced through take.
+    MemoryOfRayTracingStructures,
+    /// What of it every other buffer the runtime made takes.
+    MemoryOfOtherBuffers,
 }
 
 /// What the graphics card said of itself at one moment. A figure it does not give is left out.

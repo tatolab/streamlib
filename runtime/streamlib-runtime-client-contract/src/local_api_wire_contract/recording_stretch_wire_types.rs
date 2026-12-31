@@ -279,10 +279,13 @@ pub struct TotalOfRecordedBlocks {
     pub median_lasted_ns: u64,
     /// How long the longest took, whole.
     pub longest_lasted_ns: u64,
-    /// The middle one of each count of what the graphics card did in them, for passes of a recording
-    /// that counts that.
+    /// The middle one of each count of what the graphics card did in them, where the recording has
+    /// any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub median_graphics_work: Option<WorkOfAGraphicsPass>,
+    /// How many bytes they uploaded to the graphics card in all; absent for those that upload none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_uploaded_in_all: Option<u64>,
 }
 
 /// The `total_recorded_blocks` operation's result.
