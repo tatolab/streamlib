@@ -14,7 +14,7 @@ from tatolab.scene.scene_render_frame_passes import FramePass
 from tatolab.scene.scene_render_frame_program import Counts, FramePlan
 from tatolab.scene.scene_render_in_view import RangesInView
 from tatolab.scene.scene_render_what_a_frame_draws import draw_calls_and_triangles
-from tatolab.scene.scene_state import SceneState
+from tatolab.scene.scene_state import AddedLight, SceneState
 from test_scene_render_in_view import ALONG_MINUS_Z, IN_ITS_BOX, StandInGpu, meshes_of
 
 
@@ -66,3 +66,21 @@ def test_each_frame_reports_what_it_drew_beside_its_passes(tmp_path: Path):
     assert ctx.values["triangles"][-1] == 3 * 2 + drawn_over_the_whole_picture, (
         "the floor's two in its depth, color and material passes, and one covering the picture in each other"
     )
+
+
+def test_each_frame_reports_the_lights_of_each_kind_and_the_scene_s_time(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    lights = (AddedLight("Key", "rect"), AddedLight("Fill", "rect"), AddedLight("Sun", "distant"))
+    states.waiting.append(SceneState(room, lights=lights, animated_at=1.25))
+    each_frame(ctx)
+    reported = {name: values[-1] for name, values in ctx.values.items()}
+    assert {name: count for name, count in reported.items() if name.endswith(" lights")} == {
+        "distant lights": 1, "sphere lights": 0, "spot lights": 0, "rect lights": 2, "disk lights": 0, "dome lights": 0,
+    }
+    assert reported["lights"] == reported["lights each lit pixel goes through"] == 3
+    assert reported["scene time"] == 1.25
+
+    states.waiting.append(SceneState(room))
+    each_frame(ctx)
+    assert ctx.values["scene time"] == [1.25], "a scene as its file rests has no time"

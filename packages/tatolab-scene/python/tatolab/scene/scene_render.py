@@ -961,7 +961,9 @@ def SceneRender(
         frame_parts.drawn(drawn_with, extent)
         uploaded.drawn()
         report_the_wait_on_the_gpu(ctx, ran)
-        report_what_the_frame_drew(plan, len(drawing_textures.lights), [uploaded.ranges_in_view("indices"), materialx.in_the_picture.ranges_in_view, scene_shadows.in_turns])
+        report_what_the_frame_drew(
+            plan, drawing_textures.lights, [uploaded.ranges_in_view("indices"), materialx.in_the_picture.ranges_in_view, scene_shadows.in_turns], opened.state.animated_at,
+        )
         report_how_the_frame_was_handed_over(
             ran,
             (opened_at - passes_began) * 1000.0,
