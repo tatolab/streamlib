@@ -297,13 +297,15 @@ fn an_upload_says_how_many_bytes_it_carried() {
     .expect("a geometry buffer");
     let (slices, lost) = a_recording_while(|_| {
         let pixels = host_buffer_of(8 * 4 * 8);
-        unsafe { device.upload_buffer_to_image(pixels.buffer(), &picture, 8, 4) }.unwrap();
+        let _left_in =
+            unsafe { device.upload_buffer_to_image(pixels.buffer(), &picture, 8, 4) }.unwrap();
         mesh.copy_in_from_host_bytes_on_the_gpu(16, &[7; 300])
             .unwrap();
         let mut recorder = RhiCommandRecorder::new(&device, "between host buffers").unwrap();
         recorder.begin().unwrap();
+        let (from, into) = (host_buffer_of(64), host_buffer_of(64));
         recorder
-            .record_copy_buffer_to_buffer(&host_buffer_of(64), &host_buffer_of(64), 64)
+            .record_copy_buffer_to_buffer(&from, &into, 64)
             .unwrap();
         recorder.submit_and_wait().unwrap();
     });
