@@ -36,7 +36,7 @@ from .preview_surface_materialx import (
     shape_of,
     values_of,
 )
-from .preview_surfaces_read_alike import read_as
+from .preview_surfaces_read_alike import read_as, shapes_read_alike
 from .scene_render_color_pass_outputs import laid_over_the_video
 from .scene_render_environment import SPECULAR_LEVELS
 from .scene_render_glass import GLASS_SLANG, showing_what_is_behind_it
@@ -83,6 +83,30 @@ class SurfaceKind(NamedTuple):
 def shader_of(row: "dict[str, Any]") -> "SurfaceShape | MaterialXDocument":
     """What the shader of the surface `row` is written from."""
     return MaterialXDocument(row["document"], row["material"]) if "document" in row else shape_of(row)
+
+
+def kinds_of(rows: "list[dict[str, Any]]") -> "dict[int, list[SurfaceKind]]":
+    """The kinds of shader each surface of `rows` draws through, by its row: one for its opaque
+    meshes, one for its see-through ones, which shares its shader with as many others as it can."""
+    drawn = {id(row): _drawn_opaque_and_see_through(row) for row in rows}
+    laid_over = [row for row in rows if drawn[id(row)][1]]
+    alike = shapes_read_alike(shape_of(row) for row in laid_over if "document" not in row)
+    kinds = {}
+    for row in rows:
+        shader = shader_of(row)
+        laid_over_by = alike.get(shader, shader) if isinstance(shader, SurfaceShape) else shader
+        kinds[id(row)] = [
+            SurfaceKind(laid_over_by if see_through else shader, see_through)
+            for see_through, is_drawn in zip((False, True), drawn[id(row)])
+            if is_drawn
+        ]
+    return kinds
+
+
+def _drawn_opaque_and_see_through(row: "dict[str, Any]") -> "tuple[bool, bool]":
+    """Whether the surface `row` has opaque meshes, and see-through ones, instanced ones among them."""
+    copied = {shows_through for _object, _first, _count, shows_through in row["copied"]}
+    return bool(row["opaque"]) or False in copied, bool(row["see_through"]) or True in copied
 
 
 def generated_shader(kind: SurfaceKind) -> GeneratedMaterialShader:
