@@ -14,6 +14,7 @@ import numpy
 from materialx_stand_ins import StandInGpu
 from scene_render_stand_ins import a_scene_render, driving, kernel_labeled
 from tatolab.scene import SceneState
+from tatolab.scene.scene_render_shadows import _on_a_grid
 from tatolab.scene.scene_render_shadow_tiles import TILES_IN_A_TURN, TilesInTurns
 from test_scene_render_in_view import IN_ITS_BOX, corners_drawn, meshes_of
 
@@ -201,3 +202,15 @@ def test_without_rays_the_whole_atlas_is_drawn_by_one_pass(tmp_path: Path):
     (draw,) = kernel_labeled(ctx, DRAWN).draws
     assert draw["instance_count"] > 1 and "index_ranges" not in draw
     assert not kernel_labeled(ctx, EMPTIED).draws
+
+
+def test_the_views_stay_as_they_are_while_something_at_the_scenes_edge_moves_a_little():
+    lowest, highest = numpy.array([-8.5, 0.0, -60.2]), numpy.array([8.4, 24.0, 4.1])
+
+    held = _on_a_grid(lowest, highest)
+    moved = _on_a_grid(lowest, highest + (0.0, 0.1, 0.0))
+
+    assert (held[0] <= lowest).all() and (held[1] >= highest).all()
+    assert numpy.array_equal(held, moved)
+    # Not so much wider that a tile's texels are spent beside the scene.
+    assert (held[1] - held[0] - (highest - lowest)).max() <= 2.0 * numpy.linalg.norm(highest - lowest) / 16.0
