@@ -21,9 +21,9 @@ from typing import Any, Mapping
 import numpy
 
 from .scene_render_frame_passes import FramePass
-from .scene_render_frame_program import PerFrame
 from .scene_render_copies_shadows import NEAREST_CASTER_BLEND, TILE_FRAGMENT_SLANG, TILE_VERTEX_SLANG, VERTICES_PER_TILE
 from .scene_render_in_view import MeshesShown
+from .scene_render_passes_handed_on import PassesHandedOn
 from .scene_render_shadows import (
     SHADOW_ATLAS_BINDING,
     SHADOW_ATLAS_FORMAT,
@@ -66,20 +66,6 @@ def _planes_of(tiles: "numpy.ndarray") -> "numpy.ndarray":
     one where the plane times it is not negative: its four sides, then what lies ahead of the light."""
     across, up, far, ahead = tiles[:, 0], tiles[:, 1], tiles[:, 3], tiles[:, 4]
     return numpy.stack([far + across, far - across, far + up, far - up, ahead], axis=1).astype(numpy.float64)
-
-
-def _are_alike(held: Any, now: Any) -> bool:
-    """Whether a pass drawn with `now` is declared as with `held`: the same objects and plain values, in
-    whichever dicts and lists hold them."""
-    if held is now:
-        return True
-    if type(held) is not type(now):
-        return False
-    if isinstance(now, dict):
-        return held.keys() == now.keys() and all(_are_alike(held[name], each) for name, each in now.items())
-    if isinstance(now, (list, tuple)):
-        return len(held) == len(now) and all(map(_are_alike, held, now))
-    return isinstance(now, (int, float, str)) and held == now
 
 
 class TilesInTurns:
@@ -143,10 +129,7 @@ class TilesInTurns:
         self._kept_moved = numpy.zeros(0, bool)
         self._kept_through = self._laid_out
         self.stilled: "list[int]" = []
-        # The passes last made, what they were made from, and the constants they take, whose bytes alone
-        # change from frame to frame.
-        self._made: "tuple[Any, list[FramePass]] | None" = None
-        self._constants = PerFrame(b"")
+        self._passes = PassesHandedOn()
 
     @property
     def tiles(self) -> int:
@@ -231,18 +214,12 @@ class TilesInTurns:
     def passes(self, kernel: Any, arguments: "Mapping[str, Any]") -> "list[FramePass]":
         """The passes drawing each tile, those `chosen` run: two drawing what stands still into the still
         atlas through `kernel` with `arguments`, where that changed, then one laying it in, and one
-        drawing what moves over it. The same are handed back while they are drawn with the same, so a
-        frame's program takes them as it did."""
-        constants = arguments.get("push_constants")
-        if isinstance(constants, PerFrame):
-            self._constants.data = constants.data
-            arguments = {**arguments, "push_constants": self._constants}
-        made_from = kernel, arguments, self.still, self.buffer, self.tiles, len(self._counts), len(self._constants.data)
-        if self._made is None or not _are_alike(self._made[0], made_from):
-            self._made = made_from, self._made_anew(kernel, arguments)
-        return self._made[1]
+        drawing what moves over it."""
+        ranges = self.buffer, self.tiles, len(self._counts)
+        return self._passes.of((kernel, dict(arguments), self.still, ranges), self._made_anew)
 
-    def _made_anew(self, kernel: Any, arguments: "Mapping[str, Any]") -> "list[FramePass]":
+    def _made_anew(self, drawn_with: Any) -> "list[FramePass]":
+        kernel, arguments, _, _ = drawn_with
         atlas, still, size = arguments["color_targets"], [self.still], arguments["extent"]
         over = {name: value for name, value in arguments.items() if name != "depth_target"}
         a_quad = {"extent": size, "vertex_count": VERTICES_PER_TILE}
