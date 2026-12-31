@@ -19,7 +19,7 @@ use crate::project_argument_resolution_through_the_listing::project_id_the_proje
 use crate::saved_recordings_verb::every_recording;
 use crate::verb_standard_output::{
     standard_output_closed_or_failed, write_and_flush_verb_standard_output,
-    write_verb_standard_output,
+    write_verb_standard_error, write_verb_standard_output,
 };
 
 const BETWEEN_TWO_LOOKS_AT_WHETHER_IT_ENDED: Duration = Duration::from_secs(2);
@@ -50,7 +50,9 @@ pub(crate) fn record_an_open_project(
         return standard_output_closed_or_failed(write_failure);
     }
     if count_graphics_work && !started.counts_graphics_work {
-        eprintln!("This graphics card does not count its work, so the recording holds no counts.");
+        write_verb_standard_error(
+            "This graphics card does not count its work, so the recording holds no counts.\n",
+        );
     }
     wait_until_it_ends_or_was_recorded_for(
         &started.recording_id,
