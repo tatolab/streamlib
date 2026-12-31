@@ -23,7 +23,7 @@ const SPARSE_IN_ITS_BOX: f64 = 0.25;
 
 /// The most triangles of a mesh told: its parts are found again with each drawing, and a larger
 /// one would hold that up.
-const MOST_TRIANGLES_TOLD: usize = 200_000;
+pub(super) const MOST_TRIANGLES_TOLD: usize = 200_000;
 
 /// How many floats `floats_of_the_glowing_parts` gives for each part.
 pub const FLOATS_PER_GLOWING_PART: usize = 16;

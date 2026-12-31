@@ -178,6 +178,7 @@ impl SceneStage {
                 continue;
             }
             if let Some(value) = &value {
+                self.note_a_value_set(&animated.path, &animated.name);
                 animated
                     .prim
                     .create_attribute(animated.name.as_str(), animated.type_name.as_str())

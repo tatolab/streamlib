@@ -40,8 +40,10 @@ mod surface_corners;
 
 pub use deformations::Deformations;
 pub(crate) use deformations::{deformation_texel_count, deformation_texels_of};
+use glow_a_light_stands_on::is_a_glow_to_stand_on;
 pub use glowing_objects::GlowingPart;
 use glowing_objects::glowing_parts_of;
+pub use light_records::PlacedLight;
 pub use materialx_corners::MaterialXCorners;
 use materialx_corners::note_the_materialx_corners;
 pub use moved_meshes::{PlacedRecord, ShownWhere};
@@ -254,6 +256,8 @@ pub struct DrawingTextures {
     pub glowing_parts: Vec<GlowingPart>,
     /// Where each mesh record's grid stands, by its index, as `with_prims_moved` places it.
     pub placed_records: Vec<PlacedRecord>,
+    /// Where each light the records texture holds stands, by its index in `lights`.
+    pub placed_lights: Vec<PlacedLight>,
     /// The box the camera cards reach in the stage's space, which `bounds` takes in.
     pub reached_by_the_cards: Range3d,
     /// The cameras the stage holds, one of which the view looks through.
@@ -743,6 +747,10 @@ impl DrawingTextures {
                     _ => ShownWhere::Anywhere,
                 },
                 see_through: None,
+                is_a_glow_to_stand_on: matches!(
+                    grid_kind,
+                    DrawnGridKind::Mesh | DrawnGridKind::Instanced { .. }
+                ) && is_a_glow_to_stand_on(drawing, mesh),
             };
             bounds = bounds.union(placed.framed_bounds());
             if matches!(grid_kind, DrawnGridKind::Shadow { .. }) {
@@ -870,6 +878,7 @@ impl DrawingTextures {
             bounds: (!bounds.is_empty()).then_some(bounds),
             glowing_parts,
             placed_records,
+            placed_lights: drawing.lights.iter().map(PlacedLight::of).collect(),
             reached_by_the_cards,
             cameras: drawing.cameras.clone(),
             holds_a_face_anchor: drawing.holds_a_face_anchor,

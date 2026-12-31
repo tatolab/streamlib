@@ -34,6 +34,7 @@ pub(crate) use drawn_materials::{
     IOR, METALLIC, NORMAL, OCCLUSION, OPACITY, ROUGHNESS, SPECULAR_COLOR, TRANSLATED_FROM,
     TRANSLATED_FROM_GLTF, bound_material_path, bound_preview_surface, texture_feeding,
 };
+pub(crate) use face_filter::FACE_ANCHOR;
 pub(crate) use face_filter::is_face_anchor;
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
 pub use materialx_source::{DrawnMaterialX, GivenMaterialXValue, MaterialXImage, MaterialXSource};
@@ -43,7 +44,8 @@ pub use meshes_in_instances::LeftOutOfInstances;
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{
     RESET_XFORM_STACK, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, is_a_transform_operation,
-    order_of, prim_pose, transform_time_span, world_transform, world_transform_at,
+    local_transform_in_order, order_of, prim_pose, transform_time_span, world_transform,
+    world_transform_at,
 };
 pub(crate) use skinning::joint_poses_of;
 pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
@@ -56,7 +58,7 @@ use mesh_parts::MeshParts;
 const DEFAULT_TEXTURE_COORDINATES_PRIMVAR: &str = "st";
 
 /// `path` and each of its ancestors, nearest first, short of the absolute root.
-fn ancestors_and_self(path: &sdf::Path) -> impl Iterator<Item = sdf::Path> {
+pub(crate) fn ancestors_and_self(path: &sdf::Path) -> impl Iterator<Item = sdf::Path> {
     std::iter::successors(Some(path.clone()), sdf::Path::parent).take_while(|at| !at.is_abs_root())
 }
 
@@ -814,7 +816,7 @@ pub(crate) fn drawing_of_the_stage(
             .map_err(SceneRefusal::stage)?
             .map(|token| token.as_str().to_owned())
             .unwrap_or_default();
-        drawing.holds_a_face_anchor |= type_name == face_filter::FACE_ANCHOR;
+        drawing.holds_a_face_anchor |= type_name == FACE_ANCHOR;
         // A prim of a type nothing draws, such as a character's many blend shapes, is passed
         // over before its visibility is looked up through every prim above it.
         if !DRAWN_TYPES.contains(&type_name.as_str()) || drawn_meshes::is_invisible(stage, &path)? {

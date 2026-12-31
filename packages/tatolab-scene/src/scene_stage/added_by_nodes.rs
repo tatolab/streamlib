@@ -24,6 +24,7 @@ impl SceneStage {
         objects: &[AddedObject],
         parts: &[DrivenPart],
     ) -> Result<Vec<String>, SceneRefusal> {
+        self.forget_the_moved_prims();
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
         let added = {
             let mut converted = self.added_files.borrow_mut();
@@ -60,6 +61,7 @@ impl SceneStage {
     /// `/AddedLights`, without reading anything else of the stage again. Hands back the path of
     /// each light's prim, in order.
     pub fn replace_added_lights(&self, lights: &[AddedLight]) -> Result<Vec<String>, SceneRefusal> {
+        self.forget_the_moved_prims();
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
         let (usda, paths) = usda_of_the_added_lights(lights)?;
         self.layers_in_memory
@@ -74,6 +76,7 @@ impl SceneStage {
         &self,
         cameras: &[AddedCamera],
     ) -> Result<Vec<String>, SceneRefusal> {
+        self.forget_the_moved_prims();
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
         let (usda, paths) = usda_of_the_added_cameras(cameras)?;
         self.layers_in_memory
@@ -88,6 +91,7 @@ impl SceneStage {
         &self,
         materials: &[AddedMaterial],
     ) -> Result<Vec<String>, SceneRefusal> {
+        self.forget_the_moved_prims();
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
         let (usda, paths) = {
             let mut converted = self.added_files.borrow_mut();

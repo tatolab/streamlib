@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A drawing whose meshes only moved, placed again from the one before without laying the stage
+//! A drawing whose meshes, lights and cameras only moved, placed again from the one before without laying the stage
 //! out again: each moved mesh's records take its new transforms, and the bounds and the
 //! see-through meshes' middles, the Preview Surface copies included, follow it.
 
@@ -9,7 +9,13 @@ use std::collections::HashMap;
 
 use openusd::gf::{Mat4d, Range3d, Vec3d};
 
-use super::{DrawingTextures, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels};
+use super::glow_a_light_stands_on::stands_on_the_grid;
+use super::light_records::{
+    FIRST_PLACED_LIGHT_TEXEL, PLACED_LIGHT_TEXELS, TEXELS_PER_LIGHT, placed_light_texels,
+};
+use super::{
+    DrawingTextures, FLOATS_PER_CORNER, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels,
+};
 use crate::scene_drawing::is_at_or_under;
 
 /// Where a draw of the scene shows a mesh record's grid.
@@ -46,12 +52,14 @@ pub struct PlacedRecord {
     pub shown: ShownWhere,
     /// Its index among the see-through meshes, for one drawn see-through.
     pub see_through: Option<usize>,
+    /// Whether it glows, so that a light laid over it stands in for its glow.
+    pub is_a_glow_to_stand_on: bool,
 }
 
 /// How much of its size a move may take from a mesh or give it and leave it as large.
 const AS_LARGE_WITHIN: f64 = 1e-6;
 
-/// Whether a mesh placed at `one` is as large along each of its axes as at `other`.
+/// Whether what is placed at `one` is as large along each of its axes as at `other`.
 fn is_as_large(one: &Mat4d, other: &Mat4d) -> bool {
     let along = |world: &Mat4d, axis: usize| {
         let at = |column: usize| world[(axis, column)];
@@ -158,10 +166,38 @@ impl DrawingTextures {
             })
     }
 
-    /// This drawing with each mesh and camera `worlds` names, by its prim path, at its world transform
-    /// there: its records' transforms, the bounds and the see-through middles as a drawing of
-    /// the stage lays them out. `None` where a record of one of those meshes does not move
-    /// with its prim alone, or what a face anchor holds moves with a camera.
+    /// Whether each rect and disk light stands on the glowing surfaces it stood on in `before`,
+    /// which this drawing placed again.
+    fn lights_stand_where_they_did(&self, before: &Self) -> bool {
+        let lights = || self.placed_lights.iter().zip(&before.placed_lights);
+        if !lights().any(|(light, _)| light.half_sides[0] > 0.0) {
+            return true;
+        }
+        self.placed_records
+            .iter()
+            .zip(&before.placed_records)
+            .zip(&self.vertices.grids)
+            .filter(|((now, _), _)| now.is_a_glow_to_stand_on)
+            .all(|((now, was), grid)| {
+                let floats =
+                    grid.corners.start * FLOATS_PER_CORNER..grid.corners.end * FLOATS_PER_CORNER;
+                let corners = self.vertices.floats.get(floats).unwrap_or_default();
+                let is_on = |light, record: &PlacedRecord| {
+                    record.placed_bounds().is_some_and(|placed| {
+                        stands_on_the_grid(light, corners, &record.world, placed)
+                    })
+                };
+                lights()
+                    .filter(|(light, before)| light.world != before.world || now.world != was.world)
+                    .all(|(light, before)| is_on(light, now) == is_on(before, was))
+            })
+    }
+
+    /// This drawing with each mesh, light and camera `worlds` names, by its prim path, at its
+    /// world transform there: its records' transforms, the bounds and the see-through middles as
+    /// a drawing of the stage lays them out. `None` where a record of one of those meshes does
+    /// not move with its prim alone, one of those lights changes size, a light comes to stand on
+    /// a glowing surface or leaves one, or what a face anchor holds moves with a camera.
     pub fn with_prims_moved(&self, worlds: &HashMap<String, Mat4d>) -> Option<Self> {
         if self.mesh_paths.len() != self.placed_records.len() {
             return None;
@@ -178,6 +214,21 @@ impl DrawingTextures {
         }
         let mut bounds = Range3d::EMPTY;
         let (records, _) = moved.records.texels.as_chunks_mut::<4>();
+        for (index, ((path, _), placed)) in
+            (self.lights.iter().zip(&mut moved.placed_lights)).enumerate()
+        {
+            if let Some(world) = worlds.get(path) {
+                if !is_as_large(&placed.world, world) {
+                    return None;
+                }
+                placed.world = *world;
+                let first =
+                    self.first_light_texel + index * TEXELS_PER_LIGHT + FIRST_PLACED_LIGHT_TEXEL;
+                let written = records.get_mut(first..first + PLACED_LIGHT_TEXELS)?;
+                let beside = std::array::from_fn(|texel| written[texel][3]);
+                written.copy_from_slice(&placed_light_texels(placed, beside));
+            }
+        }
         for (record, (path, placed)) in self
             .mesh_paths
             .iter()
@@ -222,6 +273,6 @@ impl DrawingTextures {
         }
         bounds = bounds.union(self.reached_by_the_cards);
         moved.bounds = (!bounds.is_empty()).then_some(bounds);
-        Some(moved)
+        moved.lights_stand_where_they_did(self).then_some(moved)
     }
 }
