@@ -254,12 +254,12 @@ impl PerformanceRecorderOfOneProject {
     /// begins and still is as it finishes, and answer what it answered beside how it ran.
     pub(crate) fn record_a_run_of_the_node<R>(
         &self,
-        row: impl Into<Option<RowOfANodeInRecordings>>,
+        row: Option<RowOfANodeInRecordings>,
         project_clock: &ProjectClock,
         run: impl FnOnce() -> R,
     ) -> (R, MeasuredNodeRun) {
-        let Some(row) = row.into().filter(|_| self.a_recording_is_under_way()) else {
-            return measure_when_a_node_ran(project_clock, |_| run());
+        let Some(row) = row.filter(|_| self.a_recording_is_under_way()) else {
+            return measure_when_a_node_ran(|_| run());
         };
         let (outcome, measured, messages) = measure_a_node_run(project_clock, run);
         self.hold_for_the_recording(|| {

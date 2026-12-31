@@ -27,7 +27,7 @@ impl<List> Default for ListsSecondsName<List> {
     }
 }
 
-impl<List: Clone> ListsSecondsName<List> {
+impl<List> ListsSecondsName<List> {
     /// The number a second that lists `listed` names it by: the last list's while it is the same,
     /// one more from then on.
     pub(super) fn number_of(&mut self, listed: impl WhatASecondLists<List = List>) -> u64 {

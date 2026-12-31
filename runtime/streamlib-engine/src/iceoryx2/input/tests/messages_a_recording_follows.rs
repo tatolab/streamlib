@@ -129,7 +129,7 @@ impl RecordedMessages {
 
     fn run<R>(&self, row: RowOfANodeInRecordings, run: impl FnOnce() -> R) -> R {
         self.recorder
-            .record_a_run_of_the_node(row, &self.project_clock, run)
+            .record_a_run_of_the_node(Some(row), &self.project_clock, run)
             .0
     }
 

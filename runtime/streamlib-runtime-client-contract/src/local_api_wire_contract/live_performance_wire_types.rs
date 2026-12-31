@@ -114,7 +114,8 @@ pub struct MeasuredNodeOnTheWire {
 pub enum HowAMeasuredNodeRunsOnTheWire {
     /// It is run on each tick or message, and each run is timed.
     OnEachTickOrMessage,
-    /// It is worked out inside the runs of the nodes it feeds, so its time is in theirs.
+    /// It is worked out inside the runs of the nodes it feeds, so its time is in theirs; for one
+    /// that cannot work it out, in a helper the runtime runs for it, whose time is not given.
     InsideTheRunsOfOthers,
     /// It paces itself, as a camera does, so it has no runs.
     OnItsOwn,
@@ -138,12 +139,13 @@ pub struct NodesOfOneSecondOnTheWire {
     /// The longest run; null where none finished.
     pub longest_ms: Vec<Option<f64>>,
     /// The processor time the node's thread spent on the runs; null where none finished, or where
-    /// it was not measured.
+    /// it was not measured. On Windows, what it spent between them is counted too.
     pub processor_ms: Vec<Option<f64>>,
-    /// The ticks of the beat the runs went past.
+    /// The ticks of the project's beat the runs went past; 0 for a node run on an interval of its
+    /// own or as messages arrive, which has none to skip.
     pub ticks_skipped: Vec<Option<u64>>,
     /// How long the graphics card took over the node's work that completed in the second; null
-    /// where none did.
+    /// where none did, or where the card tells no times.
     pub graphics_ms: Vec<Option<f64>>,
 }
 

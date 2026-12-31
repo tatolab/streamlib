@@ -256,7 +256,7 @@ fn spawn_dedicated_thread(
                 note_the_execution_on_graph_node(
                     &mut graph,
                     &proc_id_clone,
-                    execution_the_node_runs_in.clone(),
+                    execution_the_node_runs_in,
                 );
                 (
                     node_timings_reported_in_this_process,

@@ -383,7 +383,7 @@ impl HelperProcessLossCountBoardWriter {
         run: impl FnOnce() -> R,
     ) -> R {
         if !its_project_is_recorded {
-            let (outcome, measured) = measure_when_a_node_ran(project_clock, |_| run());
+            let (outcome, measured) = measure_when_a_node_ran(|_| run());
             self.count_a_run_of_its_node(&measured);
             return outcome;
         }
@@ -391,11 +391,11 @@ impl HelperProcessLossCountBoardWriter {
             marks.note_this_thread_runs_the_node();
         }
         let (outcome, measured, messages) = measure_a_node_run(project_clock, run);
+        self.count_a_run_of_its_node(&measured);
         messages.write_as_a_helper(measured.began_at_ns(), |message| {
             self.write_a_message_of_its_node(message);
         });
         self.write_a_finished_node_run(measured.as_a_helper_writes_it());
-        self.count_a_run_of_its_node(&measured);
         outcome
     }
 

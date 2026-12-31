@@ -63,7 +63,8 @@ pub(crate) struct MeasuredOfOneSecond {
     pub(crate) ticks_skipped_for_the_graphics_card_so_far: u64,
 }
 
-/// The last second, list of wires and list of nodes a viewer was sent, of the project as it was loaded then.
+/// The last second, list of wires and list of nodes a viewer was sent, of the project as it was
+/// loaded then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LivePerformanceLastSent {
     project_tag: LoadedProjectTag,

@@ -306,23 +306,23 @@ fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
     let camera_row = recorder.row_of_the_node(&"camera-1".into(), Some(camera), "camera");
     let blur_row =
         recorder.row_of_the_node(&"blur-1".into(), Some(Uuid::new_v4()), "look/soft/blur");
-    recorder.record_a_run_of_the_node(camera_row, &project_clock, || ());
+    recorder.record_a_run_of_the_node(Some(camera_row), &project_clock, || ());
 
     let started = recordings
         .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     for index in [-1, 0, 1] {
         run_on_a_tick(beat_tick(index), || {
-            recorder.record_a_run_of_the_node(camera_row, &project_clock, || {
+            recorder.record_a_run_of_the_node(Some(camera_row), &project_clock, || {
                 std::thread::sleep(Duration::from_millis(2));
             });
         });
     }
-    recorder.record_a_run_of_the_node(blur_row, &project_clock, || ());
+    recorder.record_a_run_of_the_node(Some(blur_row), &project_clock, || ());
     let saved = recordings
         .stop_the_recording(&started.recording_id)
         .unwrap();
-    recorder.record_a_run_of_the_node(camera_row, &project_clock, || ());
+    recorder.record_a_run_of_the_node(Some(camera_row), &project_clock, || ());
 
     assert_eq!(saved.path, started.path);
     assert_eq!((saved.events_recorded, saved.events_lost), (4, 0));
@@ -499,7 +499,7 @@ fn a_node_renamed_since_it_was_made_is_recorded_under_its_name_now() {
         })
         .unwrap();
     for row in [renamed, gone] {
-        recorder.record_a_run_of_the_node(row, &project_clock, || ());
+        recorder.record_a_run_of_the_node(Some(row), &project_clock, || ());
     }
     let saved = recordings
         .stop_the_recording(&started.recording_id)
@@ -602,7 +602,7 @@ fn a_run_begun_in_one_recording_is_not_in_the_next() {
             .unwrap()
     };
     let first = start();
-    let (second, _) = recorder.record_a_run_of_the_node(row, &project_clock, || {
+    let (second, _) = recorder.record_a_run_of_the_node(Some(row), &project_clock, || {
         recordings.stop_the_recording(&first.recording_id).unwrap();
         start()
     });

@@ -432,7 +432,7 @@ impl HelperPlacedNodeLossCounts {
     }
 
     /// The runs of the node in each of the last seconds, as the current spawn's helper counts them;
-    /// `None` before any spawn's board exists.
+    /// `None` before any spawn's board exists. Those of a spawn before it are gone with its board.
     pub fn runs_its_helper_counted_by_second(&self) -> Option<RunsOfANodeBySecondBoardEntry> {
         self.board
             .lock()

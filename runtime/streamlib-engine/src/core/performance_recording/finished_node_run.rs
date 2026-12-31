@@ -98,20 +98,16 @@ pub(crate) struct MeasuredNodeRun {
     pub(super) elapsed_ns: u64,
     /// The processor time its thread spent in it, where the platform measures one run.
     pub(super) thread_processor_time_ns: Option<u64>,
-    /// The tick it was for, for a run that had one.
+    /// The tick it was for, for a recorded run that had one.
     pub(super) tick: Option<TickOfARecordedRun>,
     /// The ticks skipped just before it, which a recording tells by its ticks' own numbers.
     pub(super) ticks_skipped: u64,
 }
 
-/// Run `run`, one run of a node pacing on `project_clock`, handing it when it began, and answer
-/// what it answered beside how it ran.
-pub(crate) fn measure_when_a_node_ran<R>(
-    project_clock: &impl ClockANodeSchedulingLoopPacesOn,
-    run: impl FnOnce(u64) -> R,
-) -> (R, MeasuredNodeRun) {
-    let tick_in_progress = tick_of_the_run_in_progress();
-    let tick = tick_in_progress.map(|tick| TickOfARecordedRun::of_a_run_on(tick, project_clock));
+/// Run `run`, one run of a node, handing it when it began, and answer what it answered beside how
+/// it ran, its tick left out.
+pub(crate) fn measure_when_a_node_ran<R>(run: impl FnOnce(u64) -> R) -> (R, MeasuredNodeRun) {
+    let ticks_skipped = tick_of_the_run_in_progress().map_or(0, |tick| tick.ticks_skipped);
     let processor_time_before_ns = processor_time_of_this_thread_ns();
     let began_at_ns = MediaClock::now().as_nanos() as u64;
     let outcome = run(began_at_ns);
@@ -123,21 +119,23 @@ pub(crate) fn measure_when_a_node_ran<R>(
         began_at_ns,
         elapsed_ns,
         thread_processor_time_ns,
-        tick,
-        ticks_skipped: tick_in_progress.map_or(0, |tick| tick.ticks_skipped),
+        tick: None,
+        ticks_skipped,
     };
     (outcome, measured)
 }
 
-/// [`measure_when_a_node_ran`], beside the messages the run sent and read.
+/// [`measure_when_a_node_ran`] of a node pacing on `project_clock`, with its tick, beside the
+/// messages the run sent and read.
 pub(crate) fn measure_a_node_run<R>(
     project_clock: &impl ClockANodeSchedulingLoopPacesOn,
     run: impl FnOnce() -> R,
 ) -> (R, MeasuredNodeRun, MessagesOfARun) {
-    let ((outcome, messages), measured) = measure_when_a_node_ran(project_clock, |began_at_ns| {
-        gather_the_messages_of_a_run(began_at_ns, run)
-    });
-    (outcome, measured, messages)
+    let tick = tick_of_the_run_in_progress()
+        .map(|tick| TickOfARecordedRun::of_a_run_on(tick, project_clock));
+    let ((outcome, messages), measured) =
+        measure_when_a_node_ran(|began_at_ns| gather_the_messages_of_a_run(began_at_ns, run));
+    (outcome, MeasuredNodeRun { tick, ..measured }, messages)
 }
 
 impl MeasuredNodeRun {

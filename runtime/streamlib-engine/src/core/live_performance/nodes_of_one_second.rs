@@ -72,7 +72,7 @@ impl NodesOfOneSecond {
                     .graphics_time
                     .in_the_second_that_ended_at(second_end_ns)
             });
-            nodes.did.add_a_node(runs.as_ref(), graphics_time);
+            add_a_node(&mut nodes.did, runs.as_ref(), graphics_time);
             let (name, comp) = the_name_and_comp_of(graph, node);
             nodes.listed.0.push(MeasuredNodeOnTheWire {
                 node_id: node.node_uuid.to_string(),
@@ -102,41 +102,34 @@ fn how_it_runs(
     }
 }
 
-/// Adds one node to the columns.
-trait NodeAddedToItsColumns {
-    fn add_a_node(
-        &mut self,
-        runs: Option<&RunsOfANodeInOneSecond>,
-        graphics_time: Option<Duration>,
+/// Add to `columns` a node that made `runs`, `None` for one with no runs of its own.
+fn add_a_node(
+    columns: &mut NodesOfOneSecondOnTheWire,
+    runs: Option<&RunsOfANodeInOneSecond>,
+    graphics_time: Option<Duration>,
+) {
+    let finished = runs.filter(|runs| runs.runs > 0);
+    let as_many_were_within =
+        |percent| finished.map(|runs| milliseconds(runs.nanoseconds_as_many_were_within(percent)));
+    columns.runs.push(runs.map(|runs| runs.runs));
+    columns.median_ms.push(as_many_were_within(50));
+    columns
+        .ninety_ninth_percentile_ms
+        .push(as_many_were_within(99));
+    columns
+        .longest_ms
+        .push(finished.map(|runs| milliseconds(runs.longest_ns)));
+    columns.processor_ms.push(
+        finished
+            .and_then(RunsOfANodeInOneSecond::processor_time_ns)
+            .map(milliseconds),
     );
-}
-
-impl NodeAddedToItsColumns for NodesOfOneSecondOnTheWire {
-    /// Add a node that made `runs`, `None` for one with no runs of its own.
-    fn add_a_node(
-        &mut self,
-        runs: Option<&RunsOfANodeInOneSecond>,
-        graphics_time: Option<Duration>,
-    ) {
-        let finished = runs.filter(|runs| runs.runs > 0);
-        let as_many_were_within = |percent| {
-            finished.map(|runs| milliseconds(runs.nanoseconds_as_many_were_within(percent)))
-        };
-        self.runs.push(runs.map(|runs| runs.runs));
-        self.median_ms.push(as_many_were_within(50));
-        self.ninety_ninth_percentile_ms
-            .push(as_many_were_within(99));
-        self.longest_ms
-            .push(finished.map(|runs| milliseconds(runs.longest_ns)));
-        self.processor_ms.push(
-            finished
-                .and_then(RunsOfANodeInOneSecond::processor_time_ns)
-                .map(milliseconds),
-        );
-        self.ticks_skipped.push(runs.map(|runs| runs.ticks_skipped));
-        self.graphics_ms
-            .push(graphics_time.map(|took| milliseconds(took.as_nanos() as u64)));
-    }
+    columns
+        .ticks_skipped
+        .push(runs.map(|runs| runs.ticks_skipped));
+    columns
+        .graphics_ms
+        .push(graphics_time.map(|took| milliseconds(took.as_nanos() as u64)));
 }
 
 /// `ns` in milliseconds, to a microsecond.
