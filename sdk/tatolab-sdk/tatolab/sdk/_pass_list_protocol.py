@@ -293,6 +293,7 @@ class PassList(Protocol):
         bindings: dict[
             str,
             GpuSurfaceHandle
+            | GeometryBuffer
             | PassListTexture
             | str
             | Sequence[GpuSurfaceHandle | PassListTexture | str]

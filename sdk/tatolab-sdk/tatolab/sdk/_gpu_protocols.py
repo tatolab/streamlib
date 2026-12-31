@@ -249,16 +249,12 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
     ) -> GeometryBuffer:
         """A buffer a graphics draw pulls vertices or indices from: `byte_size` bytes, or `data`'s length, with `data` at its start and every other byte zero.
 
-        `usage` is some of `vertex` and `index`, the roles a draw binds the
-        buffer in, `acceleration_structure_input`, which
-        `build_scene_of_triangle_meshes` reads and a device without ray tracing
-        refuses, and `storage`, a storage buffer binding a kernel reads or
-        writes, named beside another and never beside `index`; any other use is
-        refused. Allowed while a frame runs, so
-        a node can make one when what it draws changes; it lives as long as the
-        returned object does, `write` fills it again, and the engine frees it
-        once no draw still reads it. A draw binds only the buffers its own node
-        made.
+        `usage` is some of `vertex` and `index`, the roles a draw binds the buffer in,
+        `acceleration_structure_input`, which `build_scene_of_triangle_meshes` reads and a device
+        without ray tracing refuses, and `storage`, a storage buffer a kernel reads or writes, beside
+        another and never beside `index`; any other is refused. Allowed while a frame runs; it lives
+        as long as the returned object does, `write` fills it again, and the engine frees it once no
+        draw still reads it. A draw binds only the buffers its own node made.
         """
         ...
 
@@ -284,9 +280,8 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         twelve `float32`s, then its place in `meshes` and its 8-bit mask, each a
         `uint32`. Allowed while a frame runs, and waits for none: what runs
         after it traces the scene built. The scene keeps nothing of `vertices`,
-        and its handle's `place` moves its meshes. Those whose places
-        `built_again` holds may be built again by a pass list's
-        `build_meshes_again` as their corners move.
+        and its handle's `place` moves its meshes. A pass list's `build_meshes_again`
+        builds those `built_again` names again as their corners move.
         """
         ...
 
@@ -823,7 +818,7 @@ class GraphicsKernel(Protocol):
         self,
         bindings: dict[
             str,
-            GpuSurfaceHandle | str | Sequence[GpuSurfaceHandle | str] | dict[int, GpuSurfaceHandle | str] | bytes,
+            GpuSurfaceHandle | GeometryBuffer | Sequence[GpuSurfaceHandle | str] | dict[int, GpuSurfaceHandle | str] | bytes | str,
         ],
         color_targets: Sequence[GpuSurfaceHandle | str],
         extent: tuple[int, int],
@@ -920,8 +915,7 @@ class GraphicsKernel(Protocol):
 
 @runtime_backed_protocol
 class GeometryBuffer(Protocol):
-    """A vertex or index buffer the engine holds, which its node fills and fills again, or a kernel
-    writes."""
+    """A vertex or index buffer the engine holds, which its node fills again, or a kernel writes."""
 
     @property
     def byte_size(self) -> int:

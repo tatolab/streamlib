@@ -303,6 +303,7 @@ class FrameProgramDeclaration(Protocol):
         bindings: dict[
             str,
             GpuSurfaceHandle
+            | GeometryBuffer
             | PassListTexture
             | FrameProgramSelector
             | FrameProgramValue
