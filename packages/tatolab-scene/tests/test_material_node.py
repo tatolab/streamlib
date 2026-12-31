@@ -282,7 +282,6 @@ def test_a_lit_ball_is_drawn_as_its_material_changes_and_not_at_every_frame(
     assert (picture.writes[0].width, picture.writes[0].height) == (LIT_BALL_SIZE, LIT_BALL_SIZE)
     assert ctx.not_ready == [], "nothing about the ball's own scene is said on the Material"
     assert ctx.blocks[-2:] == [("whole frame", (LIT_BALL_TIMING,)), (LIT_BALL_TIMING, ())]
-    assert "color" not in dict(ctx.timings), "the times of the ball's passes stay off the Material"
 
     ball.show(ctx, replace(red, values=(("Surface", "inputs:roughness", (0.1,)),)))
     assert len(picture.writes) == 2, "a value edited shows at once"

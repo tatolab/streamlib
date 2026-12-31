@@ -47,6 +47,7 @@ fn every_registration_cell_naming_one_image_learns_the_landed_layout() {
                 TextureAccessLeft::never_written(),
             );
             let recording = [BatchedComputeKernelDispatch {
+                name: None,
                 kernel,
                 bindings: vec![
                     BatchedComputeKernelDispatchBinding {

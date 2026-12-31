@@ -527,6 +527,21 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
                 )?;
                 Ok($crate::control_plane_stub_support::the_stub_projects_loaded_identity())
             }
+            fn live_performance_of_the_project_since(
+                &self,
+                project_id: &str,
+                _last_sent: Option<::streamlib::sdk::runtime::LivePerformanceLastSent>,
+            ) -> ::streamlib::sdk::error::Result<
+                Option<(
+                    ::streamlib_runtime_client_contract::local_api_wire_contract::LivePerformanceMeasuredOnTheWire,
+                    ::streamlib::sdk::runtime::LivePerformanceLastSent,
+                )>,
+            >{
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
+                    project_id,
+                )?;
+                Ok(None)
+            }
             fn node_catalog_of_the_comp_a_call_names(
                 &self,
                 project_id: &str,

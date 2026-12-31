@@ -983,7 +983,7 @@ pub struct ModuleHostTable {
         block: ModuleHostTableTimedBlockHandle,
         failed: u32,
     ),
-    /// Minor 21: report that what `name` names is `value` now, for a recording of the project.
+    /// Minor 21: report that what `name` names is `value` now.
     pub report_value:
         unsafe extern "C" fn(node_host: *mut c_void, name: ModuleHostTableUtf8, value: f64),
 }

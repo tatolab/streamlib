@@ -36,8 +36,8 @@ pub use discovery_and_subscription_requests::{
     DescribeRuntimeRequest, DiscoverRequest, GRAPH_COMP_ARGUMENT_DESCRIPTION, GraphRequest,
     ListAudioCaptureDevicesRequest, ListOpenProjectsRequest, ListVideoCaptureDevicesRequest,
     LogsRequest, SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
-    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
-    SubscribeProjectLogRecordsRequest,
+    SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
+    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
 };
 pub use graph_edit_requests::{
     AddGroupRequest, AddNodeRequest, AddNoteRequest, CheckLinkCandidatesRequest, CheckLinkRequest,
@@ -56,11 +56,12 @@ pub use pending_change_requests::{
 };
 pub use performance_recording_requests::{
     AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
-    DeleteRecordingRequest, ExportRecordingRequest, FindRecordedBlockRequest,
-    ListRecordedLogLinesRequest, ListRecordedRunsRequest, ListRecordingsRequest,
-    QueryRecordingRequest, ReadRecordedBlockRequest, ReadRecordingPicturesRequest,
-    ReadRecordingStretchRequest, StartRecordingRequest, StopRecordingRequest,
-    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
+    CompareRecordingsRequest, DeleteRecordingRequest, ExportRecordingRequest,
+    FindRecordedBlockRequest, ListRecordedLogLinesRequest, ListRecordedRunsRequest,
+    ListRecordingsRequest, QueryRecordingRequest, ReadRecordedBlockRequest,
+    ReadRecordingPicturesRequest, ReadRecordingStretchRequest, StartRecordingRequest,
+    StopRecordingRequest, SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest,
+    TotalRecordedRunsByNodeRequest,
 };
 pub use project_action_requests::{
     OneProjectActionRequest, PROJECT_ACTION_ARGUMENT_DESCRIPTION,

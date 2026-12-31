@@ -55,11 +55,17 @@ def host_cpu_model() -> str:
     return platform.processor() or platform.machine()
 
 
-def pictures_hashed_once_the_camera_moves(tatolabd: TatolabdUnderTest) -> "list[dict]":
-    """Start the camera of a run of `the_stand_in_scene_drawn_on_a_stepped_clock` once it draws every
-    surface through its shader, and answer the pictures hashed from there on, the run ended."""
+def await_every_surface_drawn_through_its_shader(tatolabd: TatolabdUnderTest) -> str:
+    """The id of a run's project of `the_stand_in_scene_drawn_on_a_stepped_clock`, once it draws
+    every surface through its shader, its camera standing still."""
     project_id = tatolabd.await_the_latest_project_loaded()
     await_a_steady_picture_drawn_through_every_kernel(tatolabd, PICTURES_REPORTED_TIMEOUT_SECONDS)
+    return project_id
+
+
+def pictures_hashed_once_the_camera_moves(tatolabd: TatolabdUnderTest, project_id: str) -> "list[dict]":
+    """Start the camera of the project `project_id`, which draws every surface through its shader,
+    and answer the pictures hashed from there on."""
     set_input_values_while_playing(
         tatolabd.local_api_client(),
         project_id,
@@ -67,8 +73,6 @@ def pictures_hashed_once_the_camera_moves(tatolabd: TatolabdUnderTest) -> "list[
         each_node_takes_its_own_at_once=True,
     )
     reported = tatolabd.await_marker("PROBE_RESULT", timeout=PICTURES_REPORTED_TIMEOUT_SECONDS)
-    tatolabd.interrupt()
-    tatolabd.await_clean_exit()
     assert "failure" not in reported, reported["failure"]
     return reported["pictures"]
 
@@ -84,7 +88,10 @@ def pictures_of_one_run(
     )
     write_the_stand_in_scene(project_directory)
     tatolabd = start_tatolabd_running_project(run)
-    pictures = pictures_hashed_once_the_camera_moves(tatolabd)
+    project_id = await_every_surface_drawn_through_its_shader(tatolabd)
+    pictures = pictures_hashed_once_the_camera_moves(tatolabd, project_id)
+    tatolabd.interrupt()
+    tatolabd.await_clean_exit()
     devices = set(SELECTED_DEVICE_LOG_LINE.findall(tatolabd.stderr_text))
     assert len(devices) == 1, f"one run draws on one device, and this one named {sorted(devices)}"
     first_project_time_ns = pictures[0]["project_time_ns"]

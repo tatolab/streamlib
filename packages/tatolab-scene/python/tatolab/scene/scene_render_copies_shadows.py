@@ -167,7 +167,7 @@ class CopiesShadows:
         scene holds no instanced object."""
         if shadows.with_copies is None or shadows.of_the_scene is None or not shadows.tiles:
             return
-        # Timed with the scene's shadows: a node reports at most 24 named timings.
+        # Timed with the scene's shadows.
         yield FramePass(
             "shadows",
             self.lay_in,

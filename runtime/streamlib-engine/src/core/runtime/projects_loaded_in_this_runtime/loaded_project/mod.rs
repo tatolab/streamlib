@@ -23,6 +23,7 @@ use crate::core::graph::input_values::{
     LiveInputValuesKeptInTheProjectStore, LiveInputValuesOfAProject,
 };
 use crate::core::json_schema::ConfigNodeReferenceEdgeOnTheWire;
+use crate::core::live_performance::LivePerformanceOfOneProject;
 use crate::core::logging::{ProjectLogRouteEntry, the_project_log_route_entry_of_this_thread};
 use crate::core::nodes::NodeTypesOneProjectResolves;
 use crate::core::performance_recording::PerformanceRecorderOfOneProject;
@@ -45,6 +46,7 @@ mod input_values_set_live;
 mod live_graph_edits;
 pub(crate) use live_graph_edits::InputValueSetOnANode;
 mod live_input_values_at_load;
+mod live_performance_measured;
 mod project_time_hold;
 mod shutdown_and_teardown;
 mod start_and_stop;
@@ -173,6 +175,9 @@ pub struct LoadedProjectInThisRuntime {
     /// the setting's own value once its wire is taken off, while the project is started.
     pub(in crate::core::runtime) hand_over_of_what_wires_into_settings_carry:
         Mutex<Option<tokio::task::JoinHandle<()>>>,
+    live_performance: LivePerformanceOfOneProject,
+    /// The task that measures `live_performance` as each second ends, while the project is started.
+    measuring_its_live_performance: Mutex<Option<EndedWhenLetGo>>,
 }
 
 /// What a loaded project is keyed by and shown as: its id, its display name,
@@ -365,6 +370,8 @@ impl LoadedProjectInThisRuntime {
             is_held_from_its_document: AtomicBool::new(false),
             start_again_after_its_refusal: Mutex::new(None),
             hand_over_of_what_wires_into_settings_carry: Mutex::new(None),
+            live_performance: LivePerformanceOfOneProject::default(),
+            measuring_its_live_performance: Mutex::new(None),
             engine_resources_shared_by_every_project,
             compiler,
             runtime_context,

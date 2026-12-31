@@ -240,9 +240,9 @@ impl InboundLinkDroppedBagCounter {
         self.0.messages.count_one_passed_over();
     }
 
-    /// Count one message as read.
-    pub(super) fn count_one_read(&self) {
-        self.0.messages.count_one_read();
+    /// Count one message, whose content is stamped `content_time_ns`, as read now.
+    pub(super) fn count_one_read(&self, content_time_ns: i64) {
+        self.0.messages.count_one_read(content_time_ns);
     }
 
     /// Record `lost_message_count` messages the link's writer declared lost

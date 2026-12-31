@@ -3,15 +3,23 @@
 
 use std::sync::Arc;
 
-use streamlib_ipc_types::HelperProcessStepProgressBoardEntry;
+use streamlib_ipc_types::{
+    BlocksAndValuesOfOneNameBoardEntry, HelperProcessStepProgressBoardEntry,
+    RunsOfANodeBySecondBoardEntry,
+};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
+    ElapsedTimesOnTheWire, NodeGraphicsPassOnTheWire, NodeGraphicsTimeOnTheWire,
     NodeMetricsOnTheWire, NodeTimingOnTheWire,
 };
 
+use super::node_timings::average_of_each_name_in_the_newest_second_ended_by;
 use super::{
-    FunctionNodePromotionOutOfItsReadersIslands, GraphRenders, NodeTimingsReportedInThisProcess,
+    FunctionNodePromotionOutOfItsReadersIslands, GraphRenders, GraphicsTimeMeasuredOfANode,
+    GraphicsTimeOfANode, NodeTimingsReportedInThisProcess, TimesOverTheLastSeconds,
 };
+use crate::core::execution::ProcessExecution;
 use crate::core::json_schema::GraphNodeComponentsOnTheWire;
+use crate::core::media_clock::MediaClock;
 use crate::iceoryx2::{
     BagCountsByOutputPort, DiscardedSampleCountsByInboundLink, DroppedBagCountsByInboundLink,
     HelperPlacedNodeLossCounts, NodeLossCountSnapshot,
@@ -34,6 +42,11 @@ pub struct NodeMetrics {
     /// The timings a node in this process reports onto; `None` for a node its
     /// helper process hosts, whose timings are read off its helper's board.
     pub timings_reported_in_this_process: Option<Arc<NodeTimingsReportedInThisProcess>>,
+    /// How long the graphics card took over what the node submits.
+    pub graphics_time: Arc<GraphicsTimeMeasuredOfANode>,
+    /// How its thread runs it: by a scheduling loop, which times each run, or on its own; `None`
+    /// before its thread started.
+    pub execution: Option<ProcessExecution>,
     /// What moved this function node out of its readers' islands into a
     /// process of its own; `None` for every node never moved.
     pub promotion_out_of_its_readers_islands: Option<FunctionNodePromotionOutOfItsReadersIslands>,
@@ -122,20 +135,41 @@ impl NodeMetrics {
         self.loss_counts.total_dropped_bag_count()
     }
 
-    /// The named timings the node reported over the last second, each
-    /// averaged, in the order it first reported each; empty once it stops
-    /// reporting.
-    pub fn node_timings(&self) -> Vec<(String, f64)> {
+    /// The node's runs in each of the last seconds; `None` before its thread or its helper runs it.
+    pub(crate) fn runs_by_second(&self) -> Option<RunsOfANodeBySecondBoardEntry> {
         match &self.loss_counts {
             NodeLossCounts::CountedInItsHelperProcess(helper_placed) => {
-                helper_placed.node_timings_its_helper_wrote()
+                helper_placed.runs_its_helper_counted_by_second()
             }
             NodeLossCounts::CountedByPortsInThisProcess(_) => self
                 .timings_reported_in_this_process
                 .as_ref()
-                .map(|timings| timings.node_timings())
+                .map(|timings| timings.runs_by_second()),
+        }
+    }
+
+    /// What the node's blocks, timings and values of each name came to, in the order it first gave
+    /// each name.
+    pub(crate) fn blocks_and_values_of_each_name(&self) -> Vec<BlocksAndValuesOfOneNameBoardEntry> {
+        match &self.loss_counts {
+            NodeLossCounts::CountedInItsHelperProcess(helper_placed) => {
+                helper_placed.blocks_and_values_of_each_name()
+            }
+            NodeLossCounts::CountedByPortsInThisProcess(_) => self
+                .timings_reported_in_this_process
+                .as_ref()
+                .map(|timings| timings.blocks_and_values.of_each_name())
                 .unwrap_or_default(),
         }
+    }
+
+    /// The average of each name the node timed blocks or reported timings under over the last
+    /// second, in the order it first gave each; empty once it stops.
+    pub fn node_timings(&self) -> Vec<(String, f64)> {
+        average_of_each_name_in_the_newest_second_ended_by(
+            MediaClock::now().as_nanos() as u64,
+            &self.blocks_and_values_of_each_name(),
+        )
     }
 }
 
@@ -169,13 +203,38 @@ impl GraphRenders<GraphNodeComponentsOnTheWire> for NodeMetrics {
                 .into_iter()
                 .map(|(name, average_ms)| NodeTimingOnTheWire { name, average_ms })
                 .collect(),
+            graphics_time: self.graphics_time.graphics_time().map(on_the_wire),
         });
+    }
+}
+
+fn on_the_wire(graphics_time: GraphicsTimeOfANode) -> NodeGraphicsTimeOnTheWire {
+    NodeGraphicsTimeOnTheWire {
+        each_frame: elapsed_times_on_the_wire(graphics_time.each_frame),
+        passes: graphics_time
+            .passes
+            .into_iter()
+            .map(|(name, times)| NodeGraphicsPassOnTheWire {
+                name,
+                times: elapsed_times_on_the_wire(times),
+            })
+            .collect(),
+    }
+}
+
+fn elapsed_times_on_the_wire(times: TimesOverTheLastSeconds) -> ElapsedTimesOnTheWire {
+    ElapsedTimesOnTheWire {
+        average_ms: times.average.as_secs_f64() * 1000.0,
+        median_ms: times.median.as_secs_f64() * 1000.0,
+        ninety_ninth_percentile_ms: times.ninety_ninth_percentile.as_secs_f64() * 1000.0,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::context::{GpuTimeOfAPass, PassListGpuTimes};
+    use crate::core::performance_recording::tests::KeepsNothing;
 
     trait RenderedAsGraphAnswersIt {
         /// The node's `metrics`, as `graph` answers it.
@@ -370,15 +429,14 @@ mod tests {
         let helper_placed = Arc::new(HelperPlacedNodeLossCounts::default());
         helper_placed.hold_the_board_of_this_spawn(board);
         let now = crate::core::media_clock::MediaClock::now().as_nanos() as u64;
-        writer.note_a_node_timing_at("frame", 8.5, now).unwrap();
-        writer.note_a_node_timing_at("color", 4.25, now).unwrap();
+        let a_second_ago = now - 1_000_000_000;
         writer
-            .note_a_node_timing_at(
-                "frame",
-                8.5,
-                now + super::super::NODE_TIMINGS_AVERAGED_OVER_NS,
-            )
+            .note_a_node_timing_at("frame", 8.5, a_second_ago)
             .unwrap();
+        writer
+            .note_a_node_timing_at("color", 4.25, a_second_ago)
+            .unwrap();
+        writer.write_what_each_name_came_to();
 
         let rendered = NodeMetrics {
             loss_counts: NodeLossCounts::CountedInItsHelperProcess(helper_placed),
@@ -395,20 +453,48 @@ mod tests {
         );
     }
 
+    /// Fail-without-fix: leave the graphics time off the rendering, and a node that reports nothing
+    /// shows none.
+    #[test]
+    fn a_nodes_metrics_render_the_graphics_time_the_engine_measured() {
+        let metrics = NodeMetrics::default();
+        let two_milliseconds = std::time::Duration::from_millis(2);
+        metrics.graphics_time.note_a_completed_list(
+            None,
+            &PassListGpuTimes {
+                gpu_time_of_each_pass: Some(vec![GpuTimeOfAPass {
+                    place: 0,
+                    name: "layers 0 to 3".to_owned(),
+                    time: two_milliseconds,
+                }]),
+                gpu_execution: Some(two_milliseconds * 2),
+            },
+        );
+
+        let graphics_time = &metrics.rendered_as_graph_answers_it()["graphics_time"];
+
+        assert_eq!(graphics_time["each_frame"]["average_ms"], 4.0);
+        assert_eq!(graphics_time["passes"][0]["name"], "layers 0 to 3");
+        assert_eq!(graphics_time["passes"][0]["times"]["average_ms"], 2.0);
+    }
+
     /// Fail-without-fix: render only a helper's timings, and a node in this
     /// process reports into nothing `graph` shows.
     #[test]
     fn a_node_in_this_process_renders_the_timings_it_reported() {
         let timings = Arc::new(NodeTimingsReportedInThisProcess::default());
         let now = crate::core::media_clock::MediaClock::now().as_nanos() as u64;
-        timings.note_a_node_timing_at("frame", 2.0, now).unwrap();
-        timings
-            .note_a_node_timing_at(
-                "frame",
-                4.0,
-                now + super::super::NODE_TIMINGS_AVERAGED_OVER_NS,
-            )
-            .unwrap();
+        for milliseconds in [2.0, 4.0] {
+            timings
+                .blocks_and_values
+                .add_a_time_the_node_reports(
+                    "frame",
+                    milliseconds,
+                    now - 1_000_000_000,
+                    &KeepsNothing,
+                )
+                .unwrap();
+        }
 
         let rendered = NodeMetrics {
             timings_reported_in_this_process: Some(timings),

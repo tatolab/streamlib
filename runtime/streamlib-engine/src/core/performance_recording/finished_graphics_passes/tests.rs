@@ -63,7 +63,7 @@ fn a_recording_of_a_node_submitting(
         .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     let now_ns = MediaClock::now().as_nanos() as u64;
-    recorder.record_a_run_of_the_node(row, &project_clock, || ());
+    recorder.record_a_run_of_the_node(Some(row), &project_clock, || ());
     let its_run = recorder
         .recorded_run_graphics_work_is_for("render-1", Some(7))
         .expect("the project is recorded");

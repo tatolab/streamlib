@@ -64,6 +64,7 @@ pub use function_node_island_input_port::{
     FunctionNodeIslandEvaluatedAtEachRead, FunctionNodeIslandOutputForOneRead,
     FunctionNodeIslandOutputValue, MessageAFunctionNodeIslandHandsOnUnread,
 };
+pub(crate) use helper_process_loss_count_board::NAMES_ARE_WRITTEN_AFTER_A_SECOND_ENDED;
 #[cfg(test)]
 pub(crate) use helper_process_loss_count_board::a_loss_count_board_and_its_helpers_writer_for_this_test_process;
 pub use helper_process_loss_count_board::{

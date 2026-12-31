@@ -56,8 +56,6 @@ MASK_FORMATS = ("r8_unorm", "rgba8_unorm")
 GLOW_FORMAT = "rgba16_float"
 _DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
 _SAMPLED_USAGE = ["texture_binding"]
-#: What the node reports the GPU's time on a frame's passes as.
-BLOOM_TIMING = "bloom"
 
 #: How many times bloom halves the picture.
 BLOOM_LEVELS = 4
@@ -362,10 +360,6 @@ class _BloomProgram:
                 # A program the engine invalidated is refused every frame until it is declared again.
                 self._declared = None
             raise
-        for completed in this_frame.gpu_times_of_completed_ticks:
-            frame_ctx.report_timing(
-                BLOOM_TIMING, sum(milliseconds for _, milliseconds in completed.gpu_time_of_each_pass)
-            )
         read = self.pictures.picture_read_by(this_frame, declared.picture)
         return None if read.is_read_again else (self._program.exported(declared.output_ring), read)
 

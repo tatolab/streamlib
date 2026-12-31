@@ -18,13 +18,14 @@ use crate::control_operation_requests::{
     DescribeRuntimeRequest, DiscoverRequest, GraphRequest, ListAudioCaptureDevicesRequest,
     ListOpenProjectsRequest, ListVideoCaptureDevicesRequest, LogsRequest,
     OneProjectByItsDirectoryRequest, SubscribeGraphChangesRequest,
-    SubscribeInputValueChangesRequest, SubscribeProjectActionChangesRequest,
-    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
+    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
+    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest,
 };
 use crate::control_operation_results::{
     DiscoverResult, SubscribeGraphChangesResult, SubscribeInputValueChangesResult,
-    SubscribeProjectActionChangesResult, SubscribeProjectChangesResult,
-    SubscribeProjectLogRecordsResult,
+    SubscribeLivePerformanceResult, SubscribeProjectActionChangesResult,
+    SubscribeProjectChangesResult, SubscribeProjectLogRecordsResult,
 };
 
 /// `discover`: the contract a runtime serves, which a client checks before any other call.
@@ -113,6 +114,25 @@ impl ControlOperation for SubscribeGraphChanges {
     const NEEDS_A_CONNECTION_THAT_STAYS_OPEN: bool = true;
     const ONE_LINE_DOC: &'static str = "Send this connection a `graph_changed` notification for each change in the named open projects' live graphs.";
     const AGENT_USAGE_NOTE: &'static str = "Subscribe the connection to the live graphs of `projects`, by project id, each open: from then on, each edit of one's graph is sent as a `graph_changed` notification with `change` `edited`, each change of a node's state with `node_state_changed`, its `node` by graph `id` and its `node_state`, and each start of the project, refusal of its start, or end of it with `started_or_ended`, until the connection closes. A connection that falls behind, and a project loaded again or unloaded, is sent `missed`, and the client reads the project's `graph` again; the subscription follows the project id across a reload. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE_BUT_THE_AGENT_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+}
+
+/// `subscribe_live_performance`: the connection is sent what some open projects do in each second.
+pub struct SubscribeLivePerformance;
+
+impl ControlOperation for SubscribeLivePerformance {
+    type Request = SubscribeLivePerformanceRequest;
+    type Result = SubscribeLivePerformanceResult;
+    const METHOD_NAME: &'static str = "subscribe_live_performance";
+    const NEEDS_A_CONNECTION_THAT_STAYS_OPEN: bool = true;
+    const ONE_LINE_DOC: &'static str = "Send this connection what the named open projects do in each second, the last minute at once and then as each second ends.";
+    const AGENT_USAGE_NOTE: &'static str = "Subscribe the connection to the live performance of `projects`, by project id, each open: a `live_performance_measured` notification with the seconds of the last minute follows at once, on every call, then one with each second as it ends, until the connection closes. The runtime measures once a second while the project runs, however many connections are subscribed. A second gives the counts of each wire in columns, in the order of the list of wires its `wire_list` names, which is sent in `wire_lists` once, before the first second that names it: `sent`, `read`, `passed_over` for a newer one, and `dropped`. Each is a total, so a rate is the difference of two seconds' totals over the difference of their `measured_at_us`, and a second never sent loses nothing; where a wire's `made` changed or a total went down, the two are not subtracted. Beside them is how old the content read was as it was read, absent while the project's time is held or it runs on any clock but real time. A wire carried in or out of a comp is given once, between the nodes it runs between, with the type of what it `carries` where that is settled, and one no message is sent on, as its value is worked out again at each read, is listed apart with no counts. A second gives what each node did in the last whole second in columns too, in the order of the list of nodes its `node_list` names, sent in `node_lists` the same way: the `runs` that finished, their `median_ms`, `ninety_ninth_percentile_ms` and `longest_ms`, the `processor_ms` its thread spent on them, the `ticks_skipped` of the project's beat between them, and the `graphics_ms` the graphics card took over its work that completed. These are the second's own, not totals, so those of a second not sent are lost. A node with no runs of its own, as a camera, has null for each but the last, and its `runs` in the list says why. What each step a node times, with `timed_block` or `report_timing`, came to in that same second is in `steps_and_values`, in the order of the `steps` of the list its `step_and_value_list` names, sent in `step_and_value_lists` the same way: how many `times` it finished, their `median_ms` and `longest_ms`, and their `total_ms`, of which `own_ms` was not spent in other steps inside them, though a time given with `report_timing` is not taken off the step it was spent in; `last_value` is the last value reported under each of the list's `values`. A function node worked out inside another node's runs has its steps and values under that node. `ticks_skipped_for_the_graphics_card` is how many ticks the whole project skipped as the graphics card was behind. `starts_over` says to let go of all that was sent before: on the first notification after each call, and after a reload, which the subscription follows. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;

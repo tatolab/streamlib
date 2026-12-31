@@ -5,32 +5,28 @@ use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Duration;
 
+use streamlib_ipc_types::{BlocksAndValuesOfOneNameBoardEntry, BlocksOfOneNameInOneSecond};
 use streamlib_runtime_client_contract::local_api_wire_contract::KindOfARecordedRow;
 
 use super::*;
 use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::core::execution::continuous_schedule::{WhatTheTickCounts, run_on_a_tick};
-use crate::core::performance_recording::FinishedBlockOrValue;
+use crate::core::live_performance::{NANOSECONDS_IN_A_SECOND, the_end_of_the_second_last_ended_by};
+use crate::core::media_clock::MediaClock;
 use crate::core::performance_recording::recording_read_into_memory::{
     WhereAFileMayStop, read_a_recording_into_memory,
 };
 use crate::core::performance_recording::tests::{
-    SliceOfAFile, a_project_clock_on_a_board_its_helpers_read, recordings_saved_in,
+    KeepsNothing, SliceOfAFile, a_project_clock_on_a_board_its_helpers_read, recordings_saved_in,
     slices_of_the_file_at, the_show,
 };
 use crate::iceoryx2::{
-    HelperProcessLossCountBoardWriter,
+    HelperProcessLossCountBoardWriter, WhoseBlockItIs,
     a_loss_count_board_and_its_helpers_writer_for_this_test_process,
 };
 
 const RECORDED: bool = true;
 const A_MILLISECOND: Duration = Duration::from_millis(1);
-
-struct KeepsNothing;
-
-impl TakesTheBlocksAndValuesOfANode for KeepsNothing {
-    fn take(&self, _name_number: u32, _name: &Arc<str>, _finished: FinishedBlockOrValue) {}
-}
 
 /// A recording of the node "speaker", which has a process of its own, during which `marked` marked
 /// on its board, and where it is kept.
@@ -102,8 +98,8 @@ fn blocks_and_a_value_marked_on_a_thread_of_its_own_are_drawn_under_the_node_as_
                 let outer = writer.begin_a_block_without_waiting(b"fill the device", true);
                 std::thread::sleep(A_MILLISECOND);
                 let inner = writer.begin_a_block_without_waiting(b"convert", true);
-                writer.write_a_value_without_waiting(b"samples waiting", 480.5);
-                writer.write_a_value_without_waiting(b"samples waiting", f64::NAN);
+                writer.write_a_value_without_waiting(b"samples waiting", 480.5, RECORDED);
+                writer.write_a_value_without_waiting(b"samples waiting", f64::NAN, RECORDED);
                 std::thread::sleep(2 * A_MILLISECOND);
                 writer.finish_a_block_without_waiting(inner.unwrap(), true, RECORDED);
                 writer.finish_a_block_without_waiting(outer.unwrap(), false, RECORDED);
@@ -165,6 +161,23 @@ fn a_block_marked_inside_one_begun_any_other_way_on_its_thread_is_drawn_inside_i
     }
 }
 
+/// The blocks of `of_each_name` that finished in the second under way or the one before it.
+fn blocks_timed(
+    of_each_name: &[BlocksAndValuesOfOneNameBoardEntry],
+) -> Vec<BlocksOfOneNameInOneSecond> {
+    let last_ended_at_ns = the_end_of_the_second_last_ended_by(MediaClock::now().as_nanos() as u64);
+    [last_ended_at_ns, last_ended_at_ns + NANOSECONDS_IN_A_SECOND]
+        .into_iter()
+        .flat_map(|second_end_ns| {
+            of_each_name.iter().filter_map(move |of_one_name| {
+                of_one_name
+                    .in_the_second_that_ended_at(second_end_ns)
+                    .copied()
+            })
+        })
+        .collect()
+}
+
 #[test]
 fn a_block_of_a_project_that_is_not_recorded_is_a_timing_of_the_node_alone() {
     let (board, writer, _helper_node) =
@@ -173,16 +186,21 @@ fn a_block_of_a_project_that_is_not_recorded_is_a_timing_of_the_node_alone() {
         ProjectClockSpec::real(),
     ));
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    while board.node_timings_entry().timings_written().is_empty() {
-        assert!(std::time::Instant::now() < deadline, "no timing was noted");
+    while blocks_timed(&board.blocks_and_values_of_each_name()).is_empty() {
+        assert!(std::time::Instant::now() < deadline, "no block was timed");
         let block = writer.begin_a_block_without_waiting(b"fill the device", false);
         std::thread::sleep(A_MILLISECOND);
         writer.finish_a_block_without_waiting(block.unwrap(), false, RECORDED);
+        writer.write_what_each_name_came_to();
     }
 
-    let (name, average_ms) = board.node_timings_entry().timings_written().remove(0);
-    assert_eq!(name, "fill the device");
-    assert!(average_ms >= 1.0, "{average_ms}");
+    let of_each_name = board.blocks_and_values_of_each_name();
+    assert_eq!(
+        of_each_name[0].name_written().as_deref(),
+        Some("fill the device")
+    );
+    let timed = blocks_timed(&of_each_name)[0];
+    assert!(timed.longest_ns >= 1_000_000, "{timed:?}");
     assert_eq!(board.blocks_and_values_written(), 0);
 }
 
@@ -200,7 +218,7 @@ fn a_thread_marking_without_pause_keeps_no_other_from_beginning_and_finishing_a_
         for _ in 0..4 {
             scope.spawn(|| {
                 while !finished.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
-                    writer.write_a_value_without_waiting(b"samples waiting", 480.0);
+                    writer.write_a_value_without_waiting(b"samples waiting", 480.0, RECORDED);
                 }
             });
         }
@@ -265,7 +283,7 @@ fn a_mark_has_the_tick_of_the_run_on_the_thread_that_runs_the_node_alone() {
         counts: WhatTheTickCounts::TheProjectsBeat,
     };
     let tick_of_a_value_reported = || {
-        marks.report_a_value(b"samples waiting", 480.0);
+        marks.report_a_value(b"samples waiting", 480.0, RECORDED);
         match marks.waiting.pop() {
             Some(Mark::Value { tick, .. }) => tick,
             other => panic!("a value is waiting, not {other:?}"),
@@ -286,7 +304,7 @@ fn a_mark_is_made_while_others_are_being_taken() {
     let _being_taken = marks.under_way.lock();
 
     let block = marks.begin_a_block(b"fill the device", true).unwrap();
-    marks.report_a_value(b"samples waiting", 480.0);
+    marks.report_a_value(b"samples waiting", 480.0, RECORDED);
     marks.finish_a_block(block, false, RECORDED);
 
     assert_eq!(marks.waiting.len(), 3);
@@ -298,9 +316,9 @@ fn marks_past_the_room_there_is_are_left_out_and_every_block_begun_still_finishe
     let blocks_and_values = BlocksAndValuesOfANode::default();
     let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
     let blocks_there_is_room_for = MARKS_THERE_IS_ROOM_FOR / 2;
-    for _ in 0..2 {
+    for round in 1..=2 {
         let begun: Vec<_> = std::iter::from_fn(|| marks.begin_a_block(b"step", true)).collect();
-        marks.report_a_value(b"left out", 1.0);
+        marks.report_a_value(b"left out", 1.0, RECORDED);
         for block in begun.iter().rev() {
             marks.finish_a_block(*block, false, RECORDED);
         }
@@ -309,15 +327,14 @@ fn marks_past_the_room_there_is_are_left_out_and_every_block_begun_still_finishe
         assert_eq!(begun.len(), blocks_there_is_room_for);
         assert_eq!(marks.take_how_many_were_left_out(), 2);
         assert_eq!(marks.waiting.len(), MARKS_THERE_IS_ROOM_FOR);
-        let timed = Cell::new(0);
-        let note_a_timing = |_: &str, _| timed.set(timed.get() + 1);
-        assert!(marks.take_those_waiting(
-            &blocks_and_values,
-            &project_clock,
-            &KeepsNothing,
-            note_a_timing
-        ));
-        assert_eq!(timed.get(), blocks_there_is_room_for);
+        assert!(marks.take_those_waiting(&blocks_and_values, &project_clock, &KeepsNothing));
+        assert_eq!(
+            blocks_timed(&blocks_and_values.of_each_name())
+                .iter()
+                .map(|timed| timed.blocks)
+                .sum::<u64>(),
+            (round * blocks_there_is_room_for) as u64
+        );
         assert!(marks.under_way.lock().is_empty());
         assert_eq!(marks.places_spoken_for.load(Ordering::Relaxed), 0);
     }

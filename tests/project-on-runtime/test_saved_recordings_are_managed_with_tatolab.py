@@ -126,3 +126,114 @@ def test_recordings_are_listed_renamed_kept_exported_deleted_and_held_to_their_l
         time.sleep(0.1)
     assert ended["recorded_for_ms"] == pytest.approx(1000, abs=500), ended
     assert ended["events"]["lost"] == 0 and ended["events"]["recorded"] > 0, ended
+
+
+STEPPING_NODE_SOURCE = '''\
+import time
+from typing import Callable
+
+from tatolab.sdk import Input, RuntimeContextLimitedAccess, node, performance
+
+
+@node(execution="continuous")
+def Stepping(
+    *, step_seconds: Input[float] = Input(0.001), polishes: Input[bool] = Input(False)
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Takes a step as long as it is told, and another when it polishes."""
+
+    def step(ctx: RuntimeContextLimitedAccess) -> None:
+        with performance.timed_block("sort"):
+            time.sleep(step_seconds.get())
+        if polishes.get():
+            with performance.timed_block("polish"):
+                pass
+
+    return step
+'''
+
+STEPPING_PROJECT_SOURCE = '''\
+from tatolab.sdk import CompBuilder, graph_generator
+
+from nodes.stepping import Stepping
+
+
+@graph_generator
+def main(comp_builder: CompBuilder) -> None:
+    comp_builder.add(Stepping, name="stepping")
+'''
+
+
+def test_two_recordings_are_compared_with_the_inputs_that_differed(
+    make_tatolab_project: "Callable[..., Any]",
+    start_tatolabd: "Callable[..., TatolabdUnderTest]",
+    run_tatolab: "Callable[..., Any]",
+):
+    project_directory = make_tatolab_project(
+        {
+            "nodes/__init__.py": "",
+            "nodes/stepping.py": STEPPING_NODE_SOURCE,
+            "comps.py": STEPPING_PROJECT_SOURCE,
+        }
+    )
+    tatolabd = start_tatolabd()
+    project_id = tatolabd.run_project(
+        TatolabRunOfAProject(working_directory=project_directory)
+    ).await_loaded()["project_id"]
+    local_api = tatolabd.local_api_client()
+    [stepping] = local_api.await_every_node_running(project=project_id)["nodes"]
+
+    def record() -> str:
+        started = local_api.call_tool("start_recording", {"project_id": project_id})
+        time.sleep(RECORDED_FOR_SECONDS)
+        local_api.call_tool("stop_recording", {"recording_id": started["recording_id"]})
+        return started["recording_id"]
+
+    def compare(recording_a: str, recording_b: str) -> "dict[str, Any]":
+        return local_api.call_tool(
+            "compare_recordings",
+            {"recording_id_a": recording_a, "recording_id_b": recording_b},
+        )
+
+    before = record()
+    for changed_input, value in (("step_seconds", 0.004), ("polishes", True)):
+        local_api.call_tool(
+            "set_node_input_value",
+            {
+                "comp": local_api.the_comp_placed_alone(project_id),
+                "node": stepping["id"],
+                "input": changed_input,
+                "value": value,
+                "mode": "live",
+            },
+        )
+    after = record()
+
+    with_itself = compare(before, before)
+    assert with_itself["pictures"]["per_second_difference"] == 0, with_itself
+    assert len(with_itself["times"]) >= 2, with_itself
+    for row in with_itself["times"]:
+        assert row["a"] == row["b"], row
+        assert row["median_lasted_ns_difference"] == 0, row
+        assert row["ninety_ninth_lasted_ns_difference"] == 0, row
+    assert with_itself["input_values"]["that_differ"] == []
+
+    compared = compare(before, after)
+    print(compared)
+    rows = {row["name"]: row for row in compared["times"]}
+    node_name = compared["pictures"]["a"]["node"]
+    assert rows["sort"]["median_lasted_ns_difference"] > 2_000_000, rows["sort"]
+    assert compared["times"][rows["sort"]["inside_of"]] == rows[node_name]
+    assert "a" not in rows["polish"] and rows["polish"]["b"]["block_count"] > 0, rows["polish"]
+    differ = {
+        differs["input"]: (differs["a"], differs["b"])
+        for differs in compared["input_values"]["that_differ"]
+    }
+    assert differ == {"step_seconds": ("0.001", "0.004"), "polishes": ("false", "true")}
+
+    printed = run_tatolab(
+        "recordings", "compare", before, after, working_directory=project_directory
+    )
+    assert printed.returncode == 0, printed.stderr
+    print(printed.stdout)
+    assert "step_seconds  0.001  0.004" in printed.stdout
+    assert "Pictures a second" in printed.stdout and "  polish" in printed.stdout

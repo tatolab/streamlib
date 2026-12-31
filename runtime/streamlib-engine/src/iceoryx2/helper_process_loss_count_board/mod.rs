@@ -3,9 +3,8 @@
 
 //! The blackboard a helper process mirrors its loss counts, its step progress,
 //! its function-node call breadcrumb, its stateful function nodes' state, its
-//! node's named timings and the runs, blocks and values its node finished while
-//! recorded onto, and
-//! what its parent reads `graph`'s `metrics`, the step ledger, each function
+//! node's runs, and the blocks it timed and values it reported onto, and what
+//! its parent reads `graph`'s `metrics`, the step ledger, each function
 //! node's state and a recording's runs off.
 //!
 //! One board per helper spawn: the parent creates it before the child starts
@@ -25,7 +24,9 @@ mod marks_a_helper_makes_without_waiting;
 mod messages_a_helper_writes;
 mod pages_a_helper_fills_in_turn;
 
-pub(crate) use blocks_and_values_a_helper_writes::add_the_entries_of_blocks_and_values;
+pub(crate) use blocks_and_values_a_helper_writes::{
+    NAMES_ARE_WRITTEN_AFTER_A_SECOND_ENDED, add_the_entries_of_blocks_and_values,
+};
 pub use helper_placed_node_loss_counts::{HelperPlacedNodeLossCounts, NodeLossCountSnapshot};
 pub use helper_process_loss_count_board_writer::{
     FunctionNodeCallUnderWayInThisHelper, HelperProcessLossCountBoardWriter,
@@ -44,10 +45,9 @@ use streamlib_ipc_types::{
     HelperProcessFinishedNodeRun, HelperProcessFinishedNodeRunsPageBoardEntry,
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessMessagesPageBoardEntry, HelperProcessNodeTimingsBoardEntry,
-    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
-    MAX_INBOUND_LINKS_PER_DESTINATION, OutputPortBagCountBoardEntry,
-    ReadersOfAnOutputPortBoardEntry,
+    HelperProcessMessagesPageBoardEntry, HelperProcessStepProgressBoardEntry,
+    InboundLinkLossCountBoardSlot, MAX_INBOUND_LINKS_PER_DESTINATION, OutputPortBagCountBoardEntry,
+    ReadersOfAnOutputPortBoardEntry, RunsOfANodeBySecondBoardEntry,
 };
 
 use self::blocks_and_values_a_helper_writes::BlocksAndValuesReadHandles;
@@ -152,11 +152,6 @@ struct HelperProcessLossCountBoardReadHandles {
         HelperProcessLossCountBoardKey,
         HelperProcessFunctionNodeOverrunBoardEntry,
     >,
-    node_timings: EntryHandle<
-        ipc_threadsafe::Service,
-        HelperProcessLossCountBoardKey,
-        HelperProcessNodeTimingsBoardEntry,
-    >,
     function_node_states: Vec<(
         u32,
         EntryHandle<
@@ -165,6 +160,11 @@ struct HelperProcessLossCountBoardReadHandles {
             HelperProcessFunctionNodeStateBoardEntry,
         >,
     )>,
+    runs_of_the_node_by_second: EntryHandle<
+        ipc_threadsafe::Service,
+        HelperProcessLossCountBoardKey,
+        RunsOfANodeBySecondBoardEntry,
+    >,
     finished_node_runs: PagesRead<HelperProcessFinishedNodeRunsPageBoardEntry>,
     blocks_and_values: BlocksAndValuesReadHandles,
     messages: PagesRead<HelperProcessMessagesPageBoardEntry>,
@@ -214,9 +214,6 @@ impl HelperProcessLossCountBoard {
         let function_node_overrun = reader
             .entry(&HelperProcessLossCountBoardKey::FUNCTION_NODE_OVERRUN)
             .map_err(unreadable_entry)?;
-        let node_timings = reader
-            .entry(&HelperProcessLossCountBoardKey::NODE_TIMINGS)
-            .map_err(unreadable_entry)?;
         let function_node_states = stateful_function_node_breadcrumb_numbers
             .into_iter()
             .map(|breadcrumb_number| {
@@ -227,6 +224,9 @@ impl HelperProcessLossCountBoard {
                     .map(|entry| (breadcrumb_number, entry))
             })
             .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(unreadable_entry)?;
+        let runs_of_the_node_by_second = reader
+            .entry(&HelperProcessLossCountBoardKey::RUNS_OF_THE_NODE_BY_SECOND)
             .map_err(unreadable_entry)?;
         let finished_node_runs = PagesRead::of(&reader).map_err(unreadable_entry)?;
         let blocks_and_values =
@@ -242,8 +242,8 @@ impl HelperProcessLossCountBoard {
                 step_progress,
                 function_node_call_breadcrumb,
                 function_node_overrun,
-                node_timings,
                 function_node_states,
+                runs_of_the_node_by_second,
                 finished_node_runs,
                 blocks_and_values,
                 messages,
@@ -327,10 +327,9 @@ impl HelperProcessLossCountBoard {
         *self.board_read_handles.function_node_overrun.get()
     }
 
-    /// The named timings the helper's node last reported, each averaged over
-    /// a second, in the order the node first reported each.
-    pub fn node_timings_entry(&self) -> HelperProcessNodeTimingsBoardEntry {
-        *self.board_read_handles.node_timings.get()
+    /// The runs of the helper's node in each of the last seconds.
+    pub fn runs_of_the_node_by_second(&self) -> RunsOfANodeBySecondBoardEntry {
+        *self.board_read_handles.runs_of_the_node_by_second.get()
     }
 
     /// What the helper last wrote of the state of the function node numbered

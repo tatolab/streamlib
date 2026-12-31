@@ -551,7 +551,13 @@ impl ShaderNodeNativeEvaluator {
                 .iter()
                 .any(|kept| kept.binding == binding.binding)
         });
+        let shaders_it_evaluates: Vec<&str> = kernel
+            .members
+            .iter()
+            .map(|&member| self.island.members()[member].node_name.as_str())
+            .collect();
         Ok(BatchedComputeKernelDispatch {
+            name: Some(shaders_it_evaluates.join(", ")),
             kernel: compiled_kernel,
             bindings,
             push_constants: kernel.push_constants(
@@ -708,6 +714,7 @@ impl DynGeneratedNode for ShaderNodeNativeEvaluator {
             ctx.gpu_limited_access().clone(),
             Arc::clone(&ctx.host_base().project_clock),
             output_frames_kept_by_its_output_links,
+            ctx.host_base().graphics_time_of_the_node(),
         )));
         Ok(())
     }

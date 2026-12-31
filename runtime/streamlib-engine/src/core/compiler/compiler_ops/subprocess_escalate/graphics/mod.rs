@@ -29,7 +29,7 @@ pub(super) use one_graphics_draw::{
     resolve_one_graphics_draw, what_a_binding_of_the_kind_takes,
 };
 pub(super) use pass_lists_of_one_helper::{
-    GpuTimesKeptFor, PassListAdmission, PassListsOfOneHelper,
+    GpuTimesKeptFor, PassListAdmission, PassListNumbered, PassListsOfOneHelper,
 };
 pub(super) use textures_the_draws_sample::TexturesSampledByPlace;
 pub(super) use viewport_and_scissor_checked::why_a_viewport_and_scissor_are_refused;

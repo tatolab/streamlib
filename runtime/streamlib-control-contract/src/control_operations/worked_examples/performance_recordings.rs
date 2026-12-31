@@ -217,6 +217,104 @@ pub(in crate::control_operations) const TOTAL_RECORDED_BLOCKS: ControlOperationE
         refusal: None,
     };
 
+/// The id of a recording [`RECORDING`] is compared with.
+const RECORDING_AFTER_A_CHANGE: &str = "night-show-ck3f9b2c3d4e5f6g7h8i9j0k";
+
+pub(in crate::control_operations) const COMPARE_RECORDINGS: ControlOperationExample =
+    ControlOperationExample {
+        params: || {
+            json!({
+                "recording_id_a": RECORDING,
+                "recording_id_b": RECORDING_AFTER_A_CHANGE,
+                "at_most": 2,
+            })
+        },
+        answer: Some(|| {
+            let mut after_a_change = the_recording("Draw scale 0.67", false);
+            after_a_change["recording_id"] = RECORDING_AFTER_A_CHANGE.into();
+            after_a_change["path"] = RECORDING_FILE
+                .replace(RECORDING, RECORDING_AFTER_A_CHANGE)
+                .into();
+            json!({
+                "a": the_recording("main", false),
+                "b": after_a_change,
+                "pictures": {
+                    "a": {
+                        "node": "scene_render",
+                        "row": 2,
+                        "picture_count": 151,
+                        "per_second": 30.0,
+                        "median_gap_ns": 33_335_120,
+                        "ninety_ninth_gap_ns": 50_012_004,
+                        "longest_gap_ns": 66_700_310,
+                    },
+                    "b": {
+                        "node": "scene_render",
+                        "row": 2,
+                        "picture_count": 301,
+                        "per_second": 60.0,
+                        "median_gap_ns": 16_667_020,
+                        "ninety_ninth_gap_ns": 17_104_880,
+                        "longest_gap_ns": 33_340_016,
+                    },
+                    "per_second_difference": 30.0,
+                    "median_gap_ns_difference": -16_668_100,
+                    "ninety_ninth_gap_ns_difference": -32_907_124,
+                },
+                "times": [
+                    {
+                        "name": "scene_render",
+                        "kind": "node",
+                        "node": "scene_render",
+                        "a": {
+                            "block_count": 151,
+                            "lasted_ns_in_all": 604_002_310_u64,
+                            "median_lasted_ns": 3_998_310,
+                            "ninety_ninth_lasted_ns": 6_120_400,
+                            "longest_lasted_ns": 21_480_113,
+                        },
+                        "b": {
+                            "block_count": 301,
+                            "lasted_ns_in_all": 1_201_880_002_u64,
+                            "median_lasted_ns": 3_991_204,
+                            "ninety_ninth_lasted_ns": 5_980_117,
+                            "longest_lasted_ns": 9_402_118,
+                        },
+                        "median_lasted_ns_difference": -7_106,
+                        "ninety_ninth_lasted_ns_difference": -140_283,
+                    },
+                    {
+                        "name": "upscale",
+                        "kind": "graphics_passes",
+                        "node": "scene_render",
+                        "b": {
+                            "block_count": 301,
+                            "lasted_ns_in_all": 270_900_000_u64,
+                            "median_lasted_ns": 899_840,
+                            "ninety_ninth_lasted_ns": 911_020,
+                            "longest_lasted_ns": 940_118,
+                        },
+                    },
+                ],
+                "more_times": true,
+                "input_values": {
+                    "that_differ": [
+                        {
+                            "node": "scene_render",
+                            "input": "draw_scale",
+                            "a": "1.0",
+                            "b": "0.67",
+                        },
+                    ],
+                    "nodes_only_in_a": [],
+                    "nodes_only_in_b": [],
+                    "more": false,
+                },
+            })
+        }),
+        refusal: None,
+    };
+
 pub(in crate::control_operations) const FIND_RECORDED_BLOCK: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "recording_id": RECORDING, "words": "find people", "number": 2 }),

@@ -75,7 +75,6 @@ class RecordingFrame:
         self.named: "dict[str, str]" = {}
         self.settings: "dict[str, bytes]" = {}
         self.enabled: "dict[str, bool]" = {}
-        self.gpu_times_of_completed_ticks = [SimpleNamespace(gpu_time_of_each_pass=[("bloom", 0.25), ("bloom", 0.5)])]
 
     def __enter__(self) -> "RecordingFrame":
         return self
@@ -133,7 +132,6 @@ def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     picture, mask, bloomed = PictureInputPin(), PictureInputPin(), RecordingOutputPin()
     strength, threshold = ValueInput(0.4), ValueInput(3.0)
     streaks, halation = ValueInput(0.0), ValueInput(0.0)
-    timings: "list[tuple[str, float]]" = []
     each_frame = Bloom.__wrapped__(
         ctx=SimpleNamespace(gpu_full_access=gpu),
         picture=picture,
@@ -153,7 +151,7 @@ def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         if mask_format is not None:
             mask.next_frame = SimpleNamespace(surface_id="covered", format=mask_format)
         each_frame(
-            SimpleNamespace(gpu_limited_access=gpu, report_timing=lambda name, ms: timings.append((name, ms)))
+            SimpleNamespace(gpu_limited_access=gpu)
         )
 
     return SimpleNamespace(
@@ -164,7 +162,6 @@ def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         threshold=threshold,
         streaks=streaks,
         halation=halation,
-        timings=timings,
     )
 
 
@@ -175,6 +172,7 @@ def test_the_chain_halves_the_picture_level_by_level_and_adds_each_back_on_the_w
     chain = [drawn for drawn in declared.draws[:-1] if drawn[1]["enabled_by"] == GLOWS]
     last, add_glow = declared.draws[-1]
     assert [arguments["extent"] for _, arguments in chain] == [1, 2, 3, 4, 3, 2, 1]
+    assert {arguments["name"] for _, arguments in declared.draws} == {"bloom"}
     for _, arguments in chain:
         (target,) = arguments["color_targets"]
         assert declared.shift_by_transient[target] == arguments["extent"]
@@ -197,7 +195,6 @@ def test_a_frame_names_its_picture_size_and_settings_and_declares_nothing_again(
     assert second.settings["bright light settings"] == bloom._BRIGHT_LIGHT_SETTINGS.pack(1.5, 0, 0)
     assert second.settings["add glow settings"] == the_glow_added(0.8, 0)
     assert running_node.bloomed.writes == [(("bloomed in rgba16_float", COLOR), 7)] * 2
-    assert running_node.timings == [("bloom", 0.75)] * 2
 
 
 def test_no_strength_draws_no_glow(running_node):

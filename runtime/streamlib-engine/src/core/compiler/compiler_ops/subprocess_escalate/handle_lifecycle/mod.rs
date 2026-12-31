@@ -354,12 +354,14 @@ impl EscalateHandleRegistry {
 
     /// The registry of a helper whose node's output links keep
     /// `output_frames_kept_by_its_output_links`, and whose node is failed
-    /// through `failure_the_node_reported_of_itself`.
+    /// through `failure_the_node_reported_of_itself`, how long the GPU took
+    /// over its pass lists noted on `graphics_time_of_the_node`.
     pub(crate) fn for_a_helper_whose_output_links_keep(
         output_frames_kept_by_its_output_links: Arc<
             crate::core::context::texture_pools_and_rings::node_output_surface_pool::OutputFramesKeptByTheOutputLinksOfOneNode,
         >,
         failure_the_node_reported_of_itself: Arc<FailureTheNodeReportedOfItself>,
+        graphics_time_of_the_node: Arc<crate::core::graph::GraphicsTimeMeasuredOfANode>,
     ) -> Arc<Self> {
         Arc::new(Self {
             node_output_pools: Arc::new(Mutex::new(
@@ -368,6 +370,11 @@ impl EscalateHandleRegistry {
                 ),
             )),
             failure_the_node_reported_of_itself,
+            pass_lists_of_the_helper: Mutex::new(
+                super::graphics::PassListsOfOneHelper::of_the_node_measured_on(
+                    graphics_time_of_the_node,
+                ),
+            ),
             ..Self::default()
         })
     }

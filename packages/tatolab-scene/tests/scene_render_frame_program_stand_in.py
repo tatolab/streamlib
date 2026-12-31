@@ -9,16 +9,14 @@ first time a frame needs it and again when its shape changes, in the order the d
 declared them, and lets go of every name a new declaration no longer names at that declaration's
 first frame. A frame whose texture it cannot hold raises, naming the texture; where it held that
 texture at another shape, as at a resize, it lets go of what that frame allocated too. A frame
-runs its copies and draws in order, skipping those whose flag is off, as one batch, whose GPU
-times arrive with the next frame's answer; each import reads the frame that frame names, or where
-its GPU still writes that one, the frame the import read before or awaited since; and a
-frame that runs a pass reading an import it names no frame for is refused, running nothing. While
+runs its copies and draws in order, skipping those whose flag is off, as one batch;
+each import reads the frame that frame names, or where its GPU still writes that one, the frame
+the import read before or awaited since; and a frame that runs a pass reading an import it names no frame for is refused, running nothing. While
 its GPU refuses declarations, each declaration sent is refused, and the program keeps the one it
 had; one raising for a bug in what the node declares raises a `ValueError`."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 
 from tatolab.sdk import FrameProgramRefused
@@ -212,8 +210,6 @@ class FrameStandIn:
         self.imported: "dict[int, str]" = {}
         self.read_by_import: "dict[int, str]" = {}
         self.tick: "int | None" = None
-        self.batch_number: "int | None" = None
-        self.gpu_times_of_completed_ticks: "list[SimpleNamespace]" = []
         self.cpu_ms_through_the_submit: "float | None" = None
         self.gpu_wait_ms: "float | None" = None
         self.binding_resolution_ms: "float | None" = None
@@ -223,7 +219,6 @@ class FrameStandIn:
         self.parent_other_ms: "float | None" = None
         self.sent_ns: "int | None" = None
         self.returned_ns: "int | None" = None
-        self.bytes_the_engine_read_from_this_helper: "int | None" = None
         self.bytes_of_the_requests_the_engine_read_from_this_helper: "int | None" = None
         self.host_waits_on_gpu_work_ms: "float | None" = None
         self.host_waits_on_gpu_work_in_the_submission_ms: "float | None" = None
@@ -279,7 +274,6 @@ class FrameProgramStandIn:
         # What each import read last, and the frame it awaits, while consecutive frames name one.
         self.leased: "dict[int, tuple[str, str | None]]" = {}
         self.ticks = 0
-        self.times_no_answer_carried: "list[SimpleNamespace]" = []
         self.declarations: "list[DeclarationStandIn]" = []
         # Every declaration sent, those refused counted too.
         self.declarations_sent = 0
@@ -452,11 +446,9 @@ class FrameProgramStandIn:
             )
 
         drawn: "list[Any]" = []
-        names: "list[str]" = []
-        for index, (kind, kernel, arguments, name, enabled_by) in enumerate(declaration.entries):
+        for kind, kernel, arguments, _, enabled_by in declaration.entries:
             if enabled_by is not None and not flags.get(enabled_by, True):
                 continue
-            names.append(name or f"{kind} {index} of this program")
             if kind == "copy":
                 source = concrete(arguments["source"])
                 self.gpu.copy_surface_to_surface(getattr(source, "surface_id", source), concrete(arguments["destination"]))
@@ -484,16 +476,6 @@ class FrameProgramStandIn:
         self.gpu.batches.append(drawn)
         self.ticks += 1
         frame.tick = self.ticks
-        frame.batch_number = len(self.gpu.batches)
-        frame.gpu_times_of_completed_ticks = self.times_no_answer_carried
-        self.times_no_answer_carried = [
-            SimpleNamespace(
-                tick=self.ticks,
-                gpu_time_of_each_pass=[(name, self.times.DRAW_MS) for name in names],
-                passes_without_a_time=self.times.PASSES_WITHOUT_A_TIME,
-                gpu_execution_ms=self.times.GPU_EXECUTION_MS,
-            )
-        ]
         frame.cpu_ms_through_the_submit = self.times.THROUGH_THE_SUBMIT_MS
         frame.gpu_wait_ms = self.times.GPU_WAIT_MS
         frame.binding_resolution_ms = self.times.BINDING_RESOLUTION_MS
@@ -504,7 +486,6 @@ class FrameProgramStandIn:
         frame.sent_ns = self.times.SENT_NS
         frame.returned_ns = self.times.RETURNED_NS
         # Each declaration is all the node sends over its socket; a frame sends nothing there.
-        frame.bytes_the_engine_read_from_this_helper = len(self.declarations)
         frame.bytes_of_the_requests_the_engine_read_from_this_helper = len(self.declarations)
         frame.host_waits_on_gpu_work_ms = 0.25
         frame.host_waits_on_gpu_work_in_the_submission_ms = 0.125

@@ -60,9 +60,9 @@ def test_each_frame_reports_what_it_drew_beside_its_passes(tmp_path: Path):
     states.waiting.append(SceneState(str(the_room(tmp_path))))
     each_frame(ctx)
     (passes,) = ctx.gpu_limited_access.batches
-    assert ctx.values["draw calls"] == len(passes)
-    assert ctx.values["lights"] == 0
-    drawn_over_the_whole_picture = ctx.values["draw calls"] - 3
-    assert ctx.values["triangles"] == 3 * 2 + drawn_over_the_whole_picture, (
+    assert ctx.values["draw calls"][-1] == len(passes)
+    assert ctx.values["lights"][-1] == 0
+    drawn_over_the_whole_picture = ctx.values["draw calls"][-1] - 3
+    assert ctx.values["triangles"][-1] == 3 * 2 + drawn_over_the_whole_picture, (
         "the floor's two in its depth, color and material passes, and one covering the picture in each other"
     )

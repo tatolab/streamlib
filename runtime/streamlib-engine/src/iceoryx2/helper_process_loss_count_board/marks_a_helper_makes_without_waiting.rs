@@ -74,9 +74,14 @@ impl HelperProcessLossCountBoardWriter {
     }
 
     /// [`Self::write_a_value_of_its_node`] as [`Self::begin_a_block_without_waiting`] begins a block.
-    pub fn write_a_value_without_waiting(&self, name: &[u8], value: f64) {
+    pub fn write_a_value_without_waiting(
+        &self,
+        name: &[u8],
+        value: f64,
+        its_project_is_recorded: bool,
+    ) {
         if let Some(marks) = self.marks_made_without_waiting() {
-            marks.report_a_value(name, value);
+            marks.report_a_value(name, value, its_project_is_recorded);
         }
     }
 
@@ -91,7 +96,6 @@ impl HelperProcessLossCountBoardWriter {
                 self.blocks_and_values_of_its_node(),
                 project_clock,
                 self.blocks_and_values_write_handles(),
-                |name, elapsed_ms| self.note_the_time_of_a_block(name, elapsed_ms),
             )
         })
     }

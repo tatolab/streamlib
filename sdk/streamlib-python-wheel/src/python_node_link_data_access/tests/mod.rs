@@ -43,7 +43,7 @@ fn unique_channel_names(label: &str) -> (String, String) {
     )
 }
 
-fn helper_plane() -> PythonNodeLinkDataAccess {
+pub(super) fn helper_plane() -> PythonNodeLinkDataAccess {
     PythonNodeLinkDataAccess::over_helper_process_iceoryx2_node(
         Iceoryx2Node::for_this_test_process(),
     )

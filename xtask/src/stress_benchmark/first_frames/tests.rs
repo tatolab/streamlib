@@ -128,52 +128,22 @@ fn a_give_up_quotes_the_end_of_the_log_after_why() {
     );
     assert_eq!(
         with_the_log("scene_render cannot start", &QuotedLog::default()),
-        "scene_render cannot start; the project log holds no record of a node not drawing"
+        "scene_render cannot start; the project log holds no record"
     );
 }
 
 #[test]
-fn the_end_of_the_log_quoted_is_of_the_nodes_not_drawing() {
-    let line = |node: &str, level: &str, message: &str| {
-        format!(
-            r#"{{"host_ts":1,"level":"{level}","message":"{message}","node_run_id":"{node}","attrs":{{}}}}"#
-        )
-    };
+fn the_end_of_the_log_quoted_is_of_the_nodes() {
     let project_log = [
-        line("Pdrawing", "debug", "Scene Render drew a frame"),
-        line("Pbroken", "info", "helper process started"),
-        r#"{"host_ts":2,"level":"info","message":"a record of the runtime's own","attrs":{}}"#
-            .to_owned(),
-        line("Pbroken", "error", "ImportError: no DrawingTextures"),
-        line("Pdrawing", "error", "a drawing node's error"),
-        line("Pdrawing", "debug", "Scene Render drew a frame"),
-        "a line the runtime is still writing".to_owned(),
+        r#"{"level":"info","message":"helper process started","node_run_id":"P1"}"#,
+        r#"{"level":"error","message":"ImportError: no DrawingTextures","node_run_id":"P1"}"#,
+        r#"{"level":"info","message":"a record of the runtime's own"}"#,
+        "a line the runtime is still writing",
     ]
     .join("\n");
-    let drawing = BTreeSet::from(["Pdrawing".to_owned()]);
-    assert_eq!(
-        quoted_log(&project_log, &drawing, 1).end,
-        ["[error] ImportError: no DrawingTextures"]
-    );
-    let quoted = quoted_log(&project_log, &drawing, 5);
-    assert_eq!(
-        quoted.end,
-        [
-            "[info] helper process started",
-            "[error] ImportError: no DrawingTextures"
-        ]
-    );
-    assert_eq!(
-        quoted.errors,
-        ["[error] ImportError: no DrawingTextures"],
-        "a drawing node's errors are left out"
-    );
-    let everything_drawing = BTreeSet::from(["Pdrawing".to_owned(), "Pbroken".to_owned()]);
-    assert_eq!(
-        quoted_log(&project_log, &everything_drawing, 1).end,
-        ["[debug] Scene Render drew a frame"],
-        "with no node outside the drawing ones, the log's own end"
-    );
+    let quoted = quoted_log(&project_log, 1);
+    assert_eq!(quoted.end, ["[error] ImportError: no DrawingTextures"]);
+    assert_eq!(quoted.errors, quoted.end);
 }
 
 /// A project that fails while its venv syncs ends its log on the sync's own lines; the
@@ -194,11 +164,7 @@ fn a_give_up_quotes_the_runtime_s_errors_before_the_end_of_the_log() {
         line("ERROR", "the project failed"),
     ];
     project_log.extend((0..30).map(|index| line("info", &format!(" + package-{index}==1.0"))));
-    let quoted = quoted_log(
-        &project_log.join("\n"),
-        &BTreeSet::new(),
-        LOG_RECORDS_QUOTED,
-    );
+    let quoted = quoted_log(&project_log.join("\n"), LOG_RECORDS_QUOTED);
     let why = with_the_log("the project failed: 6d0a… failed", &quoted);
     let errors_at = why
         .find("[error] the node tatolab.scene:SceneRender failed to load: ImportError")

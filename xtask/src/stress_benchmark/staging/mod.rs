@@ -92,6 +92,9 @@ pub struct StagedStressProject {
     pub scene_render_count: usize,
 }
 
+/// What the node type of every Scene Render ends in.
+pub(super) const SCENE_RENDER_NODE_TYPE_ENDS: &str = ":SceneRender";
+
 /// The folder under the cargo target directory each package the stress projects take from the
 /// checkout is built in, one target directory for them all.
 const PACKAGE_BUILDS_FOLDER: &str = "stress-benchmark-package-builds";
@@ -193,7 +196,7 @@ pub fn stage_the_stress_project(
     Ok(StagedStressProject {
         scene_render_count: node_types
             .iter()
-            .filter(|node_type| node_type.ends_with(":SceneRender"))
+            .filter(|node_type| node_type.ends_with(SCENE_RENDER_NODE_TYPE_ENDS))
             .count(),
     })
 }

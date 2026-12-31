@@ -508,6 +508,7 @@ impl SubprocessBridge {
         let registry = EscalateHandleRegistry::for_a_helper_whose_output_links_keep(
             Arc::clone(&what_the_node_reaches.output_frames_kept_by_its_output_links),
             Arc::clone(&what_the_node_reaches.failure_the_node_reported_of_itself),
+            Arc::clone(&what_the_node_reaches.graphics_time_of_the_node),
         );
         let (lifecycle_tx, lifecycle_rx) = mpsc::channel();
 

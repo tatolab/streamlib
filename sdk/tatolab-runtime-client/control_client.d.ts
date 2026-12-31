@@ -32,6 +32,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   subscribe_input_value_changes(params: ControlOperations["subscribe_input_value_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_input_value_changes"]["result"]>;
   /**
+   * Send this connection what the named open projects do in each second, the last minute at once and then as each second ends.
+   */
+  subscribe_live_performance(params: ControlOperations["subscribe_live_performance"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_live_performance"]["result"]>;
+  /**
    * Send this connection a `project_action_changed` notification each time a project action changes.
    */
   subscribe_project_action_changes(params?: ControlOperations["subscribe_project_action_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_project_action_changes"]["result"]>;
@@ -91,6 +95,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    * Total what a recording's time went to: each node's runs, steps, passes on the graphics card and waits.
    */
   total_recorded_blocks(params: ControlOperations["total_recorded_blocks"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_blocks"]["result"]>;
+  /**
+   * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs whose value differed.
+   */
+  compare_recordings(params: ControlOperations["compare_recordings"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["compare_recordings"]["result"]>;
   /**
    * Count the blocks of a recording whose name holds some words, and answer one of them.
    */
@@ -459,6 +467,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    * Hear each `input_value_changed` the connection is sent, checked against the contract; the returned function stops it. The value an input of an open project the connection subscribed to reads changed, set live or saved, with the `value` and `value_comes_from` `graph` renders for it; sent at most once each 33 ms for one input, ending on the last value.
    */
   on_input_value_changed(listener: (params: ControlNotifications["input_value_changed"]) => void): () => void;
+  /**
+   * Hear each `live_performance_measured` the connection is sent, checked against the contract; the returned function stops it. What an open project the connection subscribed to did in each second not sent before: the last minute at once, then one second as each ends.
+   */
+  on_live_performance_measured(listener: (params: ControlNotifications["live_performance_measured"]) => void): () => void;
   /**
    * Hear each `project_action_changed` the connection is sent, checked against the contract; the returned function stops it. A project action changed, which `describe_project_action` describes, or `missed`.
    */

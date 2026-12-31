@@ -97,6 +97,21 @@ fn pictures_in(recording: &RecordingInMemory, row: Option<u32>) -> Result<Pictur
     })
 }
 
+/// The row of the node of `row`, of the one that finishes last when `None`, and when each of its
+/// pictures was finished, in that order. `None` when no node ran.
+pub(super) fn when_a_node_finished_its_pictures(
+    recording: &RecordingInMemory,
+    row: Option<u32>,
+) -> Option<(u32, Vec<u64>)> {
+    let passes_of_each_node = passes_of_each_node(recording);
+    let row = row.or_else(|| node_that_finishes_last(recording, &passes_of_each_node))?;
+    let finished_after_ns = pictures_of_the_node(recording, row, &passes_of_each_node)
+        .into_iter()
+        .map(|picture| picture.finished_after_ns)
+        .collect();
+    Some((row, finished_after_ns))
+}
+
 /// A picture a node finished.
 #[derive(Debug, Clone, Copy)]
 struct PictureFinished {
