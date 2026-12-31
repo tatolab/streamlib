@@ -240,11 +240,8 @@ impl VulkanComputeKernelInner {
         );
 
         unsafe {
-            self.device.cmd_bind_pipeline(
-                command_buffer,
-                vk::PipelineBindPoint::COMPUTE,
-                pipeline,
-            );
+            self.device
+                .cmd_bind_pipeline(command_buffer, vk::PipelineBindPoint::COMPUTE, pipeline);
 
             self.device.cmd_bind_descriptor_sets(
                 command_buffer,

@@ -160,7 +160,8 @@ fn a_dispatch_traces_rays_through_the_structure_it_binds_by_name() {
 
 /// Traces three rays for each pixel of the picture's left half and none for the rest.
 fn three_rays_for_each_pixel_on_the_left() -> String {
-    let once = "query.TraceRayInline(scene_geometry, RAY_FLAG_NONE, 0xff, ray);\n    query.Proceed();";
+    let once =
+        "query.TraceRayInline(scene_geometry, RAY_FLAG_NONE, 0xff, ray);\n    query.Proceed();";
     let three_times = format!("for (uint n = 0; n < 3 && invocation.x < 32; n++) {{ {once} }}");
     TRACE_ONE_INLINE_RAY_PER_PIXEL_SLANG
         .replace(once, &three_times)
@@ -191,6 +192,11 @@ fn a_pass_counts_the_rays_its_shader_traced_in_the_recordings_that_ask() {
     let structure = context
         .acceleration_structure_by_id(&scene.top_level_id)
         .unwrap();
+    // Leaves the picture in the layout a dispatch writes it in.
+    scene.trace_through(
+        &scene.top_level_id,
+        EscalateComputeBindingKind::AccelerationStructure,
+    );
     let mut recorder = RhiCommandRecorder::new(vulkan_device, "counting rays").unwrap();
     let mut rays_of = |counts: bool, passes: &[(&VulkanComputeKernel, [u32; 2])]| {
         recorder
@@ -222,10 +228,7 @@ fn a_pass_counts_the_rays_its_shader_traced_in_the_recordings_that_ask() {
             .collect::<Vec<_>>()
     };
 
-    let whole = [
-        (&*one_for_each, [8, 8]),
-        (&*three_on_the_left, [8, 8]),
-    ];
+    let whole = [(&*one_for_each, [8, 8]), (&*three_on_the_left, [8, 8])];
     assert_eq!(rays_of(true, &whole), [Some(64 * 64), Some(32 * 64 * 3)]);
     assert_eq!(rays_of(false, &whole), []);
     assert_eq!(rays_of(true, &[(&*one_for_each, [2, 1])]), [Some(128)]);

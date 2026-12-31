@@ -34,11 +34,11 @@ mod shader_specialization_constants;
 #[cfg(test)]
 mod shader_specialization_constants_tests;
 mod slang_shader_source_compiler;
-#[cfg(test)]
-pub(crate) mod spirv_module_rewriting_for_tests;
 mod spirv_counting_the_rays_it_traces;
 #[cfg(test)]
 mod spirv_counting_the_rays_it_traces_tests;
+#[cfg(test)]
+pub(crate) mod spirv_module_rewriting_for_tests;
 mod spirv_set_0_variables;
 mod storage_buffers_no_shader_writes;
 #[cfg(test)]

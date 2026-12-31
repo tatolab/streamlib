@@ -128,10 +128,9 @@ impl RayCountsOfARecorder {
         kernel: &VulkanComputeKernel,
         pass: u32,
     ) -> Option<PassCountingItsRays> {
-        kernel.host_inner().counting_its_rays_in(
-            self.descriptor_set,
-            pass * self.bytes_between_counts as u32,
-        )
+        kernel
+            .host_inner()
+            .counting_its_rays_in(self.descriptor_set, pass * self.bytes_between_counts as u32)
     }
 
     /// The rays pass `pass` of the latest submission traced. Read once that submission has
@@ -176,8 +175,9 @@ fn a_descriptor_set_over(
     device: &vulkanalia::Device,
     counts: &HostVulkanBuffer,
 ) -> Result<(vk::DescriptorPool, vk::DescriptorSet)> {
-    let refused =
-        |what: &str, e: vk::ErrorCode| Error::GpuError(format!("ray counts of passes: {what}: {e}"));
+    let refused = |what: &str, e: vk::ErrorCode| {
+        Error::GpuError(format!("ray counts of passes: {what}: {e}"))
+    };
     let pool_sizes = [vk::DescriptorPoolSize {
         type_: vk::DescriptorType::STORAGE_BUFFER_DYNAMIC,
         descriptor_count: 1,

@@ -17,8 +17,8 @@ use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, HostVulkanQueueSubmissionsUsingAResource,
-    HostVulkanTimelineSemaphore, PassCountingItsRays, VulkanAccess, VulkanBufferLike, VulkanComputeKernel,
-    VulkanGraphicsKernel, VulkanStage, WhatASubmissionUses,
+    HostVulkanTimelineSemaphore, PassCountingItsRays, VulkanAccess, VulkanBufferLike,
+    VulkanComputeKernel, VulkanGraphicsKernel, VulkanStage, WhatASubmissionUses,
 };
 
 mod command_recorder_acceleration_structure_builds;
