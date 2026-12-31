@@ -14,6 +14,7 @@ use streamlib::sdk::runtime::{
 use streamlib_control_contract::PicturesFinished;
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
+use uuid::Uuid;
 
 use super::send_a_notification;
 
@@ -21,7 +22,7 @@ const SENT_EVERY: Duration = Duration::from_millis(250);
 
 /// The node of a project whose pictures a connection is sent, and how far it was sent them.
 struct NodeFollowed {
-    node: String,
+    node: Uuid,
     last_sent: Option<FinishedPicturesLastSent>,
 }
 
@@ -43,7 +44,7 @@ impl FinishedPicturesFollowed {
 
     /// Follow `node` of the project `project_id` from its first picture kept, in place of any other
     /// node of it, its first batch due now.
-    pub(super) fn follow(&mut self, project_id: String, node: String) {
+    pub(super) fn follow(&mut self, project_id: String, node: Uuid) {
         self.by_project.insert(
             project_id,
             NodeFollowed {
@@ -72,11 +73,11 @@ impl FinishedPicturesFollowed {
         for (project_id, followed) in &mut self.by_project {
             let operations_on_the_loaded_projects = Arc::clone(operations_on_the_loaded_projects);
             let asked_for = project_id.clone();
-            let node = followed.node.clone();
+            let node = followed.node;
             let last_sent = followed.last_sent;
             let finished = tokio::task::spawn_blocking(move || {
                 operations_on_the_loaded_projects
-                    .pictures_finished_since(&asked_for, &node, last_sent)
+                    .pictures_finished_since(&asked_for, node, last_sent)
             })
             .await;
             match finished {

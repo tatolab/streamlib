@@ -85,7 +85,7 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
     fn pictures_finished_since(
         &self,
         project_id: &str,
-        node: &str,
+        node: Uuid,
         last_sent: Option<streamlib::sdk::runtime::FinishedPicturesLastSent>,
     ) -> Result<
         Option<(

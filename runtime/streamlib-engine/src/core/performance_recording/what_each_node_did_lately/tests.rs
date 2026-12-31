@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use uuid::Uuid;
+
 use super::{HowASubmissionEnded, MOST_RUNS_KEPT, ProjectTickOfARun, WhatEachNodeDidLately};
 use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::core::execution::continuous_schedule::run_on_a_tick;
@@ -272,9 +274,10 @@ fn what_is_a_minute_old_is_let_go_of_and_the_rest_told_once() {
 #[test]
 fn a_helpers_run_and_its_graphics_work_are_kept_though_the_project_is_not_recorded() {
     let recorder = PerformanceRecorderOfOneProject::default();
+    let node_uuid = Uuid::new_v4();
     let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::real()));
     recorder.tell_the_helpers_reading(&project_clock);
-    let row = recorder.row_of_the_node(&"render-1".into(), None, "main/render");
+    let row = recorder.row_of_the_node(&"render-1".into(), Some(node_uuid), "main/render");
     let (board, writer, _helper_node) =
         a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
     let board = Arc::new(board);
@@ -303,11 +306,8 @@ fn a_helpers_run_and_its_graphics_work_are_kept_though_the_project_is_not_record
     assert_eq!(of_its_tick.index, 41);
     let ran = recorder.what_ran_lately_in(of_its_tick);
     assert_eq!(ran.len(), 1);
-    let (did, node_run_id, node) = &ran[0];
-    assert_eq!(
-        (node_run_id.as_str(), node.as_str()),
-        ("render-1", "main/render")
-    );
+    let (did, ran_uuid, node) = &ran[0];
+    assert_eq!((*ran_uuid, node.as_str()), (node_uuid, "main/render"));
     assert_eq!(did.graphics_time_ns, Some(5 * MS));
 
     recorder.tell_the_helpers_reading(&project_clock);

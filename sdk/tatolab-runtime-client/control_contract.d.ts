@@ -9069,7 +9069,7 @@ export interface PicturesFinishedOnTheWire {
   node: string;
   /**
    * Whether every picture sent before is let go of: on the first sent after each
-   * `subscribe_finished_pictures`, and after the project started again.
+   * `subscribe_finished_pictures`, and after the project started again or the node was renamed.
    */
   starts_over: boolean;
   /**
@@ -9878,7 +9878,7 @@ export interface ControlOperations {
   /**
    * Send this connection when a node of an open project finished each picture, those of the last minute at once and then as they come.
    *
-   * Subscribe the connection to the pictures the node `node`, by its graph `id`, of the open project `project_id` finishes, to draw the time between them. A `pictures_finished` notification with those of the last minute follows at once, on every call, then up to four a second with those finished since, until the connection closes. A picture is what the node did on one tick, and is finished once the last of its graphics work on it is done on the graphics card, not as it is sent on; a run with no graphics work is one too, finished as it ends. `tick_ms` is how long one tick of the project's clock is, absent for a clock that steps as fast as it can or faster than real time. `untimed` counts pictures the graphics card told no times of. A project whose time is held runs its nodes on, so its pictures keep coming, with `while_held` true. `read_project_tick` tells what every node did in a picture's tick. A connection is sent the pictures of one node of each project: another call for the project replaces the node. `starts_over` says to let go of all that was sent before: on the first notification after each call, and after the project started again, which the subscription follows. Served only on a connection that stays open; refused for a project not open. A node that has no runs of its own, as a camera, or is not in the project, finishes no pictures.
+   * Subscribe the connection to the pictures the node `node`, by its graph `id`, of the open project `project_id` finishes, to draw the time between them. A `pictures_finished` notification with those of the last minute follows at once, on every call, then up to four a second with those finished since, until the connection closes. A picture is what the node did on one tick, and is finished once the last of its graphics work on it is done on the graphics card, not as it is sent on; a run with no graphics work is one too, finished as it ends. `tick_ms` is how long one tick of the project's clock is, absent for a clock that steps as fast as it can or faster than real time. `untimed` counts pictures the graphics card told no times of. A project whose time is held runs its nodes on, so its pictures keep coming, with `while_held` true. `read_project_tick` tells what every node did in a picture's tick. A connection is sent the pictures of one node of each project: another call for the project replaces the node. `starts_over` says to let go of all that was sent before: on the first notification after each call, and after the project started again or the node was renamed, which the subscription follows. Served only on a connection that stays open; refused for a project not open. A node that has no runs of its own, as a camera, or is not in the project, finishes no pictures.
    *
    * Since contract version 7, experimental.
    */

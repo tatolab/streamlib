@@ -8,6 +8,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ReadProjectTickToolResult,
 };
 
+use uuid::Uuid;
+
 use super::LoadedProjectInThisRuntime;
 use crate::core::live_performance::milliseconds;
 use crate::core::performance_recording::{ProjectTickOfARun, RowOfANodeInRecordings};
@@ -15,7 +17,7 @@ use crate::core::performance_recording::{ProjectTickOfARun, RowOfANodeInRecordin
 /// How far a viewer of a node's pictures was sent them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FinishedPicturesLastSent {
-    /// The node, kept as the project is loaded again; `None` for one that has not run yet.
+    /// The node's, another once it was renamed; `None` for one that has not run yet.
     row: Option<RowOfANodeInRecordings>,
     of_its_first_runs: u64,
     /// Which start of the project they were of.
@@ -24,11 +26,11 @@ pub struct FinishedPicturesLastSent {
 }
 
 impl LoadedProjectInThisRuntime {
-    /// The pictures the node `node`, by its run id, finished that a viewer last sent `last_sent`
+    /// The pictures the node of the UUID `node` finished that a viewer last sent `last_sent`
     /// was not sent, beside what it is then last sent; `None` where nothing is new.
     pub(crate) fn pictures_finished_since(
         &self,
-        node: &str,
+        node: Uuid,
         last_sent: Option<FinishedPicturesLastSent>,
     ) -> Option<(PicturesFinishedOnTheWire, FinishedPicturesLastSent)> {
         let recorder = self.performance_recorder();
@@ -38,14 +40,13 @@ impl LoadedProjectInThisRuntime {
             .as_ref()
             .map(|runtime_context| runtime_context.project_clock.clone());
         let start = recorder.starts_so_far();
-        let sent_of_this_start = last_sent.filter(|last_sent| last_sent.start == start);
-        let row = last_sent
-            .and_then(|last_sent| last_sent.row)
-            .or_else(|| recorder.row_of_the_node_running_as(node));
+        let row = recorder.row_of_the_node_of(node);
+        let sent_so_far =
+            last_sent.filter(|last_sent| last_sent.start == start && last_sent.row == row);
         let finished = row.map(|row| {
             recorder.pictures_finished_lately_by(
                 row,
-                sent_of_this_start.map_or(0, |last_sent| last_sent.of_its_first_runs),
+                sent_so_far.map_or(0, |last_sent| last_sent.of_its_first_runs),
             )
         });
         let finished = finished.unwrap_or_default();
@@ -61,7 +62,7 @@ impl LoadedProjectInThisRuntime {
         };
         let nothing_is_new = finished.pictures.is_empty()
             && finished.untimed == 0
-            && sent_of_this_start.is_some_and(|last_sent| last_sent.tick_ms == tick_ms);
+            && sent_so_far.is_some_and(|last_sent| last_sent.tick_ms == tick_ms);
         if nothing_is_new {
             return None;
         }
@@ -81,8 +82,8 @@ impl LoadedProjectInThisRuntime {
         Some((
             PicturesFinishedOnTheWire {
                 project_id: self.project_id().to_owned(),
-                node: node.to_owned(),
-                starts_over: sent_of_this_start.is_none(),
+                node: node.to_string(),
+                starts_over: sent_so_far.is_none(),
                 tick_ms,
                 pictures,
                 untimed: finished.untimed,
@@ -105,8 +106,8 @@ impl LoadedProjectInThisRuntime {
                 beat_epoch,
             })
             .into_iter()
-            .map(|(did, node_run_id, node)| NodeOfOneTickOnTheWire {
-                node_id: node_run_id.to_string(),
+            .map(|(did, node_uuid, node)| NodeOfOneTickOnTheWire {
+                node_id: node_uuid.to_string(),
                 node,
                 runs: did.runs,
                 began_at_us: did.began_at_ns / 1_000,

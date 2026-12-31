@@ -114,17 +114,10 @@ fn a_test_source_on_the_beat() -> impl FnMut(
     }
 }
 
-/// Fail-without-fix: a node the runtime runs on each tick is timed with nothing in its code, and
-/// one that paces itself is said to have no runs, which is not a count of zero.
-#[tokio::test(flavor = "multi_thread")]
-#[cfg_attr(
-    not(feature = "hardware-tests"),
-    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
-)]
-async fn each_node_a_project_runs_is_timed_and_one_that_paces_itself_is_said_to_have_no_runs() {
+/// A project whose main comp also runs [`ATestSourceOnTheBeat`], as `beat`.
+fn a_project_with_a_node_on_the_beat() -> ProjectWithGraphDocuments {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED.call_once(|| NODE_REGISTRY.register::<ATestSourceOnTheBeat::Node>());
-    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let mut graph = the_graph_of_a_comp_named("main");
     graph["nodes"]
         .as_array_mut()
@@ -134,7 +127,19 @@ async fn each_node_a_project_runs_is_timed_and_one_that_paces_itself_is_said_to_
             "name": "beat",
             "type": ATestSourceOnTheBeat::node_class_import_path().as_str(),
         }));
-    let project = ProjectWithGraphDocuments::holding(graph);
+    ProjectWithGraphDocuments::holding(graph)
+}
+
+/// Fail-without-fix: a node the runtime runs on each tick is timed with nothing in its code, and
+/// one that paces itself is said to have no runs, which is not a count of zero.
+#[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
+)]
+async fn each_node_a_project_runs_is_timed_and_one_that_paces_itself_is_said_to_have_no_runs() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_with_a_node_on_the_beat();
     let project_id = engine.a_comp_started_from_its_graph_document(&project, "main");
     let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
         engine.operations_on_the_loaded_projects(),
@@ -252,26 +257,15 @@ async fn the_next_pictures(
     ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
 )]
 async fn a_subscriber_is_sent_each_picture_a_node_finishes_and_can_read_what_ran_in_its_tick() {
-    static REGISTERED: std::sync::Once = std::sync::Once::new();
-    REGISTERED.call_once(|| NODE_REGISTRY.register::<ATestSourceOnTheBeat::Node>());
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
-    let mut graph = the_graph_of_a_comp_named("main");
-    graph["nodes"]
-        .as_array_mut()
-        .expect("its nodes")
-        .push(json!({
-            "id": Uuid::new_v4(),
-            "name": "beat",
-            "type": ATestSourceOnTheBeat::node_class_import_path().as_str(),
-        }));
-    let project = ProjectWithGraphDocuments::holding(graph);
+    let project = a_project_with_a_node_on_the_beat();
     let project_id = engine.a_comp_started_from_its_graph_document(&project, "main");
     let live = engine.the_live_graph_of(&project_id);
     let node = live["nodes"]
         .as_array()
         .expect("nodes")
         .iter()
-        .find(|node| node.to_string().contains("beat"))
+        .find(|node| node["name"] == "beat")
         .map(|node| node["id"].clone())
         .unwrap_or_else(|| panic!("a node on the beat: {live}"));
     let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(

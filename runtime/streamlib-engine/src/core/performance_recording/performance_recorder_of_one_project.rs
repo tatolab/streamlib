@@ -206,7 +206,7 @@ impl PerformanceRecorderOfOneProject {
     }
 
     /// The row of the node whose latest run id is `node_run_id`.
-    pub(crate) fn row_of_the_node_running_as(
+    pub(super) fn row_of_the_node_running_as(
         &self,
         node_run_id: &str,
     ) -> Option<RowOfANodeInRecordings> {
@@ -214,6 +214,15 @@ impl PerformanceRecorderOfOneProject {
             .lock()
             .iter()
             .position(|node| node.node_run_id == node_run_id)
+            .map(|its_place| RowOfANodeInRecordings(its_place as u32))
+    }
+
+    /// The row of the node of the UUID `node_uuid`, its latest where it was renamed.
+    pub(crate) fn row_of_the_node_of(&self, node_uuid: Uuid) -> Option<RowOfANodeInRecordings> {
+        self.node_of_each_row
+            .lock()
+            .iter()
+            .rposition(|node| node.node_uuid == Some(node_uuid))
             .map(|its_place| RowOfANodeInRecordings(its_place as u32))
     }
 
@@ -358,19 +367,19 @@ impl PerformanceRecorderOfOneProject {
             .pictures_of(row, after_runs, MediaClock::now().as_nanos() as u64)
     }
 
-    /// What each node did in the tick `tick`, if in the last minute, by when it began, with the run
-    /// id and the path of names of each.
+    /// What each node did in the tick `tick`, if in the last minute, by when it began, with the
+    /// UUID and the path of names of each.
     pub(crate) fn what_ran_lately_in(
         &self,
         tick: ProjectTickOfARun,
-    ) -> Vec<(WhatANodeDidInATick, NodeRunId, String)> {
+    ) -> Vec<(WhatANodeDidInATick, Uuid, String)> {
         self.note_what_the_helpers_ran_lately();
         self.did_lately
             .what_ran_in(tick)
             .into_iter()
             .filter_map(|did| {
                 let node = self.node_of_the_row(did.row)?;
-                Some((did, node.node_run_id, node.named.node_name))
+                Some((did, node.node_uuid?, node.named.node_name))
             })
             .collect()
     }

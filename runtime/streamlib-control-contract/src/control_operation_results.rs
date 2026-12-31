@@ -61,7 +61,7 @@ pub struct SubscribeFinishedPicturesResult {
     /// The open project, by project id.
     pub project_id: String,
     /// The node, by the graph `id` the call named.
-    pub node: String,
+    pub node: Uuid,
 }
 
 /// What `subscribe_project_log_records` answers: the projects the connection is now told of new

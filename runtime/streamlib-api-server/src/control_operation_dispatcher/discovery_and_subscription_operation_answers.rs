@@ -354,7 +354,7 @@ impl ControlOperationDispatcher {
     pub(super) async fn subscribe_to_finished_pictures(
         &self,
         project_id: String,
-        node: String,
+        node: Uuid,
         request_origin: &ControlRequestOrigin,
     ) -> Result<SubscribeFinishedPicturesResult, ControlOperationRefusal> {
         let method_name = "subscribe_finished_pictures";
@@ -368,7 +368,7 @@ impl ControlOperationDispatcher {
         })
         .await?;
         subscriptions
-            .send_the_pictures_finished_by(project_id.clone(), node.clone())
+            .send_the_pictures_finished_by(project_id.clone(), node)
             .await;
         Ok(SubscribeFinishedPicturesResult { project_id, node })
     }

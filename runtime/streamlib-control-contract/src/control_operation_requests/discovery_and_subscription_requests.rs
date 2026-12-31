@@ -89,7 +89,7 @@ pub struct SubscribeFinishedPicturesRequest {
     /// loaded.
     pub project_id: String,
     /// The node whose pictures the connection is sent, by its graph `id`.
-    pub node: String,
+    pub node: Uuid,
 }
 
 /// `read_project_tick`'s params.

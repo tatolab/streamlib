@@ -545,7 +545,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
             fn pictures_finished_since(
                 &self,
                 project_id: &str,
-                _node: &str,
+                _node: ::uuid::Uuid,
                 _last_sent: Option<::streamlib::sdk::runtime::FinishedPicturesLastSent>,
             ) -> ::streamlib::sdk::error::Result<
                 Option<(

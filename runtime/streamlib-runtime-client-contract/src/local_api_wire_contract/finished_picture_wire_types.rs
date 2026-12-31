@@ -16,7 +16,7 @@ pub struct PicturesFinishedOnTheWire {
     /// The node, by the graph `id` the connection named.
     pub node: String,
     /// Whether every picture sent before is let go of: on the first sent after each
-    /// `subscribe_finished_pictures`, and after the project started again.
+    /// `subscribe_finished_pictures`, and after the project started again or the node was renamed.
     pub starts_over: bool,
     /// How long one tick of the project's clock is, in the machine's time; absent for a clock that
     /// steps as fast as it can or faster than real time, which no time between pictures is late

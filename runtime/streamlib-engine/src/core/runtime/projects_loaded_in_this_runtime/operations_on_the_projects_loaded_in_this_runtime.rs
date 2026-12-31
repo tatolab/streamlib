@@ -86,13 +86,13 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         last_sent: Option<LivePerformanceLastSent>,
     ) -> Result<Option<(LivePerformanceMeasuredOnTheWire, LivePerformanceLastSent)>>;
 
-    /// The pictures the node `node`, by its run id, of the loaded project `project_id` finished in
+    /// The pictures the node of the UUID `node` of the loaded project `project_id` finished in
     /// the last minute that a viewer last sent `last_sent` was not sent, beside what it is then last
     /// sent; `None` where nothing is new.
     fn pictures_finished_since(
         &self,
         project_id: &str,
-        node: &str,
+        node: Uuid,
         last_sent: Option<FinishedPicturesLastSent>,
     ) -> Result<Option<(PicturesFinishedOnTheWire, FinishedPicturesLastSent)>>;
 
@@ -360,7 +360,7 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
     fn pictures_finished_since(
         &self,
         project_id: &str,
-        node: &str,
+        node: Uuid,
         last_sent: Option<FinishedPicturesLastSent>,
     ) -> Result<Option<(PicturesFinishedOnTheWire, FinishedPicturesLastSent)>> {
         self.loaded_project_of_the_id(project_id)
