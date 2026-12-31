@@ -187,7 +187,8 @@ float3 drawn_from_the_lobe(float2 pixel, float3 n, float3 v, float alpha) {
     float3 second = cross(stretched, first);
     // The march's noise read across a swapped and a turned grid: neither number is a shift of
     // the march's offsets, nor of the other.
-    float radius = sqrt(march_offset(pixel.yx + float2(13.0, 7.0)));
+    // The lobe's outermost ways are left out: so few rays take them that each would show as a speck.
+    float radius = sqrt(0.85 * march_offset(pixel.yx + float2(13.0, 7.0)));
     float phi = 6.2831853 * march_offset(float2(pixel.x + pixel.y + 29.0, pixel.y - pixel.x + 4137.0));
     float t1 = radius * cos(phi);
     float t2 = radius * sin(phi);
