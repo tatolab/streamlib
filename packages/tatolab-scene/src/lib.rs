@@ -413,11 +413,12 @@ impl PySceneStage {
         Ok(self.stage.replace_added_materials(&materials)?)
     }
 
-    /// What a renderer draws of the stage, laid out as the vertices and textures the Scene
-    /// Render node's shaders read. Raises `ValueError` for a scene with more to draw than a
-    /// Scene Render draws.
-    fn drawing_textures(&self) -> PyResult<PyDrawingTextures> {
+    /// What a renderer draws of the stage, laid out as Scene Render's shaders read it, the materials
+    /// drawn alike as one but those at `told_apart`. Raises `ValueError` for more than it draws.
+    #[pyo3(signature = (told_apart = Vec::new()))]
+    fn drawing_textures(&self, told_apart: Vec<String>) -> PyResult<PyDrawingTextures> {
         let mut drawing = self.stage.drawing()?;
+        drawing.take_the_materials_drawn_alike_as_one(&told_apart);
         DrawingTextures::check_it_fits(
             &drawing,
             drawing_textures::MOST_TRIANGLES,

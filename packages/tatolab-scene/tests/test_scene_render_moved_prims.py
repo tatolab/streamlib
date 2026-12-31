@@ -69,9 +69,9 @@ class CountedStage:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.stage, name)
 
-    def drawing_textures(self) -> Any:
+    def drawing_textures(self, *told_apart: Any) -> Any:
         self.laid_out += 1
-        return self.stage.drawing_textures()
+        return self.stage.drawing_textures(*told_apart)
 
     def drawing_textures_with_moved_prims(self, earlier: Any, driven: "list[tuple[str, str]]") -> Any:
         textures = self.stage.drawing_textures_with_moved_prims(earlier, driven)

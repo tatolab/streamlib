@@ -129,7 +129,7 @@ from .scene_render_motion import (
 from .scene_render_occlusion import AMBIENT_OCCLUSION_DESCRIPTION, AmbientOcclusion, occlusion_radius
 from .scene_render_reflections import REFLECTIONS_DESCRIPTION, SceneReflections
 from .scene_render_bounce import BOUNCED_LIGHT_DESCRIPTION, BouncedLight
-from .scene_render_material_pictures import MaterialPicture, MaterialPictures, PicturesDownTheWire
+from .scene_render_material_pictures import MaterialPicture, MaterialPictures, PicturesDownTheWire, materials_pictured
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from .scene_render_shadows import SHADOW_ATLAS_FORMAT, Shadows
@@ -599,11 +599,11 @@ def SceneRender(
         )
         try:
             following.follow(state)
-            textures = None
-            if changed_values is not None:
+            pictured, textures = materials_pictured(material_pictures.get(), state, following.prims_of_the_materials), None
+            if changed_values is not None and pictured == following.pictured:
                 textures = following.stage.drawing_textures_with_moved_prims(drawing_textures, changed_values)
             if textures is None:
-                textures, changed_values = following.stage.drawing_textures(), None
+                textures, changed_values = following.stage.drawing_textures(pictured), None
             framed = following.framed if following.framed is not None else textures.bounds
             try:
                 environment_light.hold_what_every_scene_reads(ctx.gpu_limited_access)
@@ -642,7 +642,7 @@ def SceneRender(
         opened, drawing_textures, drawn_from = following, textures, uploaded_drawing
         lit_by = {**shadowed_by, **environment_light.bindings(ctx.gpu_limited_access, textures), **area_lit_by, **lights_at_hand.binding(textures)}
         card_shadows.taken_up(scene_shadows)
-        opened.framed = framed
+        opened.framed, opened.pictured = framed, pictured
         for missing in drawn_without(textures):
             if missing not in warned_missing:
                 warned_missing.add(missing)
@@ -846,10 +846,7 @@ def SceneRender(
         if isinstance(arrived, SceneState):
             newest = arrived
         if newest is None:
-            ctx.report_not_ready(
-                "Scene Render has no scene to draw. To fix: link a Scene node's `stage` to its "
-                "`scene`"
-            )
+            ctx.report_not_ready("Scene Render has no scene to draw. To fix: link a Scene node's `stage` to its `scene`")
             return False
         scene_shadows.casting = shadows.get()
         if newest == refused and opened is not None and scene_shadows.must_be_taken_up_again:
@@ -859,6 +856,7 @@ def SceneRender(
                 scene_shadows.left_as_taken_up()
         if newest != refused and (
             opened is None or newest != opened.state or uploaded.must_be_uploaded_again or scene_shadows.must_be_taken_up_again
+            or materials_pictured(material_pictures.get(), newest, opened.prims_of_the_materials) != opened.pictured
         ):
             try:
                 with performance.timed_block("take_up"):

@@ -6,6 +6,7 @@
 //! Preview Surface material each is bound to with its textures decoded to RGBA pixels, the
 //! lights and the first camera.
 
+mod alike_materials;
 mod blend_shapes;
 mod camera_cards;
 mod decoded_textures;
