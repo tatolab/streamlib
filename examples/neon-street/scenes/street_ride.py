@@ -62,6 +62,11 @@ def gone(t):
     return float(np.interp(t, _TIMES, _GONE))
 
 
+def paces_ridden():
+    """How fast it goes at each of `street_weight.TIMES`, in meters a second."""
+    return _PACES
+
+
 def pace(t):
     return float(np.interp(t, _TIMES, _PACES))
 

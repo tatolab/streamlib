@@ -5338,7 +5338,29 @@ def Xform "Street"
             {
                 uniform token info:id = "UsdPreviewSurface"
                 color3f inputs:diffuseColor = (0.05, 0, 0)
-                color3f inputs:emissiveColor = (34, 1.3, 0.7)
+                color3f inputs:emissiveColor = (3, 0.06, 0.03)
+                float inputs:ior = 1.5
+                float inputs:metallic = 0
+                float inputs:roughness = 0.5
+                token outputs:surface
+            }
+
+            def Shader "StReader"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "st"
+            }
+        }
+
+        def Material "BrakeLamp"
+        {
+            token outputs:surface.connect = </Street/Looks/BrakeLamp/PreviewSurface.outputs:surface>
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.05, 0, 0)
+                color3f inputs:emissiveColor = (26, 0.32, 0.16)
                 float inputs:ior = 1.5
                 float inputs:metallic = 0
                 float inputs:roughness = 0.5
@@ -5835,7 +5857,7 @@ def Xform "Street"
             {
                 uniform token info:id = "UsdUVTexture"
                 asset inputs:file = @./textures/Bike7_glow.jpg@
-                float4 inputs:scale = (40, 40, 40, 1)
+                float4 inputs:scale = (2.5, 2.5, 2.5, 1)
                 token inputs:sourceColorSpace = "sRGB"
                 float2 inputs:st.connect = </Street/Looks/Bike7/StReader.outputs:result>
                 token inputs:wrapS = "repeat"
@@ -6296,7 +6318,7 @@ def Xform "Street"
             {
                 uniform token info:id = "UsdUVTexture"
                 asset inputs:file = @./textures/SportsCar_glow.jpg@
-                float4 inputs:scale = (14, 14, 14, 1)
+                float4 inputs:scale = (4, 4, 4, 1)
                 token inputs:sourceColorSpace = "sRGB"
                 float2 inputs:st.connect = </Street/Looks/SportsCar/StReader.outputs:result>
                 token inputs:wrapS = "repeat"
@@ -30454,6 +30476,28 @@ def Xform "Street"
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
+                def Xform "Brakes" (
+                    instanceable = true
+                    prepend references = @./props/made/motorbike_brakes.usdc@
+                )
+                {
+                    float3 xformOp:rotateXYZ = (0, 0, 0)
+                    float3 xformOp:scale = (0.01, 0.01, 0.01)
+                    float3 xformOp:scale.timeSamples = {
+                        0: (0.01, 0.01, 0.01),
+                        110: (0.01, 0.01, 0.01),
+                        113: (1, 1, 1),
+                        189: (1, 1, 1),
+                        192: (0.01, 0.01, 0.01),
+                        802: (0.01, 0.01, 0.01),
+                        805: (1, 1, 1),
+                        883: (1, 1, 1),
+                        886: (0.01, 0.01, 0.01),
+                    }
+                    double3 xformOp:translate = (0, 0.945, 0.58)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+                }
+
                 def SkelRoot "Person" (
                     prepend references = @./props/made/rider.usdc@
                 )
@@ -31033,10 +31077,21 @@ def Xform "Street"
                 def SphereLight "Taillight"
                 {
                     color3f inputs:color = (1, 0.05, 0.03)
-                    float inputs:intensity = 38
+                    float inputs:intensity = 150
                     bool inputs:normalize = 0
                     float inputs:radius = 0.05
-                    double3 xformOp:translate = (0, 0.92, 0.76)
+                    double3 xformOp:translate = (0, -40, 0.78)
+                    double3 xformOp:translate.timeSamples = {
+                        0: (0, -40, 0.78),
+                        110: (0, -40, 0.78),
+                        113: (0, 0.92, 0.78),
+                        189: (0, 0.92, 0.78),
+                        192: (0, -40, 0.78),
+                        802: (0, -40, 0.78),
+                        805: (0, 0.92, 0.78),
+                        883: (0, 0.92, 0.78),
+                        886: (0, -40, 0.78),
+                    }
                     uniform token[] xformOpOrder = ["xformOp:translate"]
                 }
             }
@@ -33589,6 +33644,42 @@ def Xform "Street"
                     double3 xformOp:translate = (0, 0, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
+
+                def Xform "BrakesLeft" (
+                    instanceable = true
+                    prepend references = @./props/made/sportscar_brakes_left.usdc@
+                )
+                {
+                    float3 xformOp:rotateXYZ = (0, 0, 0)
+                    float3 xformOp:scale = (0.01, 0.01, 0.01)
+                    float3 xformOp:scale.timeSamples = {
+                        0: (0.01, 0.01, 0.01),
+                        273: (0.01, 0.01, 0.01),
+                        276: (1, 1, 1),
+                        612: (1, 1, 1),
+                        615: (0.01, 0.01, 0.01),
+                    }
+                    double3 xformOp:translate = (-0.55, 0.73, 2.099999952316284)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+                }
+
+                def Xform "BrakesRight" (
+                    instanceable = true
+                    prepend references = @./props/made/sportscar_brakes_right.usdc@
+                )
+                {
+                    float3 xformOp:rotateXYZ = (0, 0, 0)
+                    float3 xformOp:scale = (0.01, 0.01, 0.01)
+                    float3 xformOp:scale.timeSamples = {
+                        0: (0.01, 0.01, 0.01),
+                        273: (0.01, 0.01, 0.01),
+                        276: (1, 1, 1),
+                        612: (1, 1, 1),
+                        615: (0.01, 0.01, 0.01),
+                    }
+                    double3 xformOp:translate = (0.55, 0.73, 2.099999952316284)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+                }
             }
 
             def Scope "Sounds"
@@ -35010,6 +35101,42 @@ def Xform "Street"
                     float3 xformOp:rotateXYZ = (0, 0, 0)
                     double3 xformOp:translate = (0, 0, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+                }
+
+                def Xform "BrakesLeft" (
+                    instanceable = true
+                    prepend references = @./props/made/sedan_brakes_left.usdc@
+                )
+                {
+                    float3 xformOp:rotateXYZ = (0, 0, 0)
+                    float3 xformOp:scale = (0.01, 0.01, 0.01)
+                    float3 xformOp:scale.timeSamples = {
+                        0: (0.01, 0.01, 0.01),
+                        56: (0.01, 0.01, 0.01),
+                        59: (1, 1, 1),
+                        534: (1, 1, 1),
+                        537: (0.01, 0.01, 0.01),
+                    }
+                    double3 xformOp:translate = (-0.42, 0.665, 2.0000000476837156)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+                }
+
+                def Xform "BrakesRight" (
+                    instanceable = true
+                    prepend references = @./props/made/sedan_brakes_right.usdc@
+                )
+                {
+                    float3 xformOp:rotateXYZ = (0, 0, 0)
+                    float3 xformOp:scale = (0.01, 0.01, 0.01)
+                    float3 xformOp:scale.timeSamples = {
+                        0: (0.01, 0.01, 0.01),
+                        56: (0.01, 0.01, 0.01),
+                        59: (1, 1, 1),
+                        534: (1, 1, 1),
+                        537: (0.01, 0.01, 0.01),
+                    }
+                    double3 xformOp:translate = (0.42, 0.665, 2.0000000476837156)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
                 }
             }
 
@@ -37685,6 +37812,42 @@ def Xform "Street"
                     double3 xformOp:translate = (0, 0, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
+
+                def Xform "BrakesLeft" (
+                    instanceable = true
+                    prepend references = @./props/made/taxi_brakes_left.usdc@
+                )
+                {
+                    float3 xformOp:rotateXYZ = (0, 0, 0)
+                    float3 xformOp:scale = (0.01, 0.01, 0.01)
+                    float3 xformOp:scale.timeSamples = {
+                        0: (0.01, 0.01, 0.01),
+                        469: (0.01, 0.01, 0.01),
+                        472: (1, 1, 1),
+                        695: (1, 1, 1),
+                        698: (0.01, 0.01, 0.01),
+                    }
+                    double3 xformOp:translate = (-0.765, 0.79, 2.2500000476837156)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+                }
+
+                def Xform "BrakesRight" (
+                    instanceable = true
+                    prepend references = @./props/made/taxi_brakes_right.usdc@
+                )
+                {
+                    float3 xformOp:rotateXYZ = (0, 0, 0)
+                    float3 xformOp:scale = (0.01, 0.01, 0.01)
+                    float3 xformOp:scale.timeSamples = {
+                        0: (0.01, 0.01, 0.01),
+                        469: (0.01, 0.01, 0.01),
+                        472: (1, 1, 1),
+                        695: (1, 1, 1),
+                        698: (0.01, 0.01, 0.01),
+                    }
+                    double3 xformOp:translate = (0.765, 0.79, 2.2500000476837156)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+                }
             }
 
             def Xform "Wheel0" (
@@ -40358,6 +40521,42 @@ def Xform "Street"
                     float3 xformOp:rotateXYZ = (0, 0, 0)
                     double3 xformOp:translate = (0, 0, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+                }
+
+                def Xform "BrakesLeft" (
+                    instanceable = true
+                    prepend references = @./props/made/sedan_brakes_left.usdc@
+                )
+                {
+                    float3 xformOp:rotateXYZ = (0, 0, 0)
+                    float3 xformOp:scale = (0.01, 0.01, 0.01)
+                    float3 xformOp:scale.timeSamples = {
+                        0: (0.01, 0.01, 0.01),
+                        428: (0.01, 0.01, 0.01),
+                        431: (1, 1, 1),
+                        984: (1, 1, 1),
+                        987: (0.01, 0.01, 0.01),
+                    }
+                    double3 xformOp:translate = (-0.42, 0.665, 2.0000000476837156)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+                }
+
+                def Xform "BrakesRight" (
+                    instanceable = true
+                    prepend references = @./props/made/sedan_brakes_right.usdc@
+                )
+                {
+                    float3 xformOp:rotateXYZ = (0, 0, 0)
+                    float3 xformOp:scale = (0.01, 0.01, 0.01)
+                    float3 xformOp:scale.timeSamples = {
+                        0: (0.01, 0.01, 0.01),
+                        428: (0.01, 0.01, 0.01),
+                        431: (1, 1, 1),
+                        984: (1, 1, 1),
+                        987: (0.01, 0.01, 0.01),
+                    }
+                    double3 xformOp:translate = (0.42, 0.665, 2.0000000476837156)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
                 }
             }
 

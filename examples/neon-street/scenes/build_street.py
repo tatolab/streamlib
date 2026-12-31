@@ -20,7 +20,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from pxr import Gf, UsdGeom, UsdLux
 import street_ride as ride
-from street_figures import DRIVES, LAST, blown_papers, drive, flight, people_shapes, person, rides, vehicle_shapes, wheels
+from street_figures import DRIVES, LAST, blown_papers, drive, flight, people_shapes, person, rides, switched, vehicle_shapes, wheels
 from street_life import (
     BAY,
     FLOOR,
@@ -571,9 +571,14 @@ def movement(street: Street):
     it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Rider/Body/Taillight")
     it.CreateRadiusAttr(0.05)
     it.CreateNormalizeAttr(False)
-    it.CreateIntensityAttr(38.0)
+    it.CreateIntensityAttr(150.0)
     it.CreateColorAttr(Gf.Vec3f(1, .05, .03))
-    it.AddTranslateOp().Set(Gf.Vec3d(0, 0.92, 0.76))
+    # Its brake light on the road: under the street, where it lights nothing, while the brakes are off.
+    lit = it.AddTranslateOp()
+    places = switched(ride.paces_ridden(), (0, -40.0, 0.78), (0, 0.92, 0.78))
+    lit.Set(Gf.Vec3d(*places[0]))
+    for code, at in places.items():
+        lit.Set(Gf.Vec3d(*at), code)
     for name in DRIVES:
         drive(street, name)
     # Parked at the curb.

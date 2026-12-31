@@ -514,8 +514,12 @@ class Street:
             for code, value in (held or {}).items():
                 op.Set(kind(*map(float, value)), code)
 
-    def sized(self, path, size):
-        UsdGeom.Xformable(self.stage.GetPrimAtPath(f"/Street/Moving/{path}")).AddScaleOp().Set(Gf.Vec3f(size, size, size))
+    def sized(self, path, size, sizes=None):
+        """Scale the object at `path` by `size`, and by `sizes`, each by its time code."""
+        scaled = UsdGeom.Xformable(self.stage.GetPrimAtPath(f"/Street/Moving/{path}")).AddScaleOp()
+        scaled.Set(Gf.Vec3f(size, size, size))
+        for code, now in (sizes or {}).items():
+            scaled.Set(Gf.Vec3f(now, now, now), code)
 
     def rect_light(self, name, center, wide, high, facing, color, radiance, mirrored=True):
         """A light of the size of a glowing face, just ahead of it, facing along `facing` in degrees about Y. What

@@ -35,7 +35,7 @@ PEOPLE = {
     "runner": ("runner", {}), "runner_yellow": ("runner", {"RunnerJacket": "RunnerJacketYellow"}),
 }  # fmt: skip
 #: How bright the white of each look's glow picture is.
-GLOWS = {"Suit": 5.0, "Bike11": 9.0, "Bike12": 9.0, "Bike6": 14.0, "Bike7": 40.0, "RunnerMask": 5.0, "RunnerJacket": 2.0, "RunnerLegs": 3.5, "SportsCar": 14.0, "Flyer": 16.0}
+GLOWS = {"Suit": 5.0, "Bike11": 9.0, "Bike12": 9.0, "Bike6": 14.0, "Bike7": 2.5, "RunnerMask": 5.0, "RunnerJacket": 2.0, "RunnerLegs": 3.5, "SportsCar": 4.0, "Flyer": 16.0}
 
 
 class Body:
@@ -273,25 +273,78 @@ LAMPS = {
 }  # fmt: skip
 
 
+#: The brake lamps on each side of what brakes, their middles, x and y, and half their width and height: over what
+#: is lit at its tail all night, and wider and far brighter.
+BRAKE_LAMPS = {
+    "sportscar": [(0.55, 0.754, 0.14, 0.017), (0.55, 0.706, 0.14, 0.017)],
+    "sedan": [(0.42, 0.665, 0.135, 0.058)],
+    "taxi": [(0.765, 0.89, 0.04, 0.04), (0.765, 0.69, 0.04, 0.04)],
+}
+#: How long a brake lamp takes to come on, or go out, in time codes.
+COMES_ON = 3
+#: The point inside the motorbike's tail its brake light shrinks to while it is out.
+BIKE_BRAKES = (0.0, 0.945, 0.58)
+
+
+def lamp(lit: Pieces, points, end, x, y, wide, high, ahead=0.004, about=(0.0, 0.0, 0.0)):
+    """Add a lamp to `lit`, `ahead` of the bodywork `points` at that `end`, measured from `about`."""
+    near = (np.abs(points[:, 0] - x) < wide + 0.04) & (np.abs(points[:, 1] - y) < high + 0.04) & (points[:, 2] * end > 1.0)
+    out = end * float(np.max(points[near, 2] * end)) + end * ahead
+    sides = 4 if wide > high * 1.3 else 20
+    around = [2 * math.pi * (i + 0.5) / sides for i in range(sides)]
+    grown = math.sqrt(2) if sides == 4 else 1.0
+    x, y, out = x - about[0], y - about[1], out - about[2]
+    rim = [(x + grown * wide * math.cos(t), y + grown * high * math.sin(t), out) for t in around]
+    back = [(p[0], p[1], out - end * 0.05) for p in rim]
+    middle = (x, y, out)
+    for i in range(sides):
+        j = (i + 1) % sides
+        lit.face(middle, rim[i], rim[j], middle)
+        lit.face(rim[i], rim[j], back[j], back[i])
+
+
+def bodywork(name):
+    return np.concatenate([body.held[0] for body in bodies(name).values()])
+
+
 def lamps(name):
     """The lit lamps of the car `name`, just ahead of its bodywork."""
-    points = np.concatenate([body.held[0] for body in bodies(name).values()])
-    lit: dict[str, Pieces] = {}
+    points, lit = bodywork(name), {}
     for end, look, x, y, wide, high in LAMPS[name]:
         for side in (-1, 1):
-            near = (np.abs(points[:, 0] - side * x) < wide + 0.04) & (np.abs(points[:, 1] - y) < high + 0.04) & (points[:, 2] * end > 1.0)
-            out = end * float(np.max(points[near, 2] * end)) + end * 0.004
-            sides = 4 if wide > high * 1.3 else 20
-            around = [2 * math.pi * (i + 0.5) / sides for i in range(sides)]
-            grown = math.sqrt(2) if sides == 4 else 1.0
-            rim = [(side * x + grown * wide * math.cos(t), y + grown * high * math.sin(t), out) for t in around]
-            back = [(p[0], p[1], out - end * 0.05) for p in rim]
-            middle = (side * x, y, out)
-            for i in range(sides):
-                j = (i + 1) % sides
-                lit.setdefault(look, Pieces()).face(middle, rim[i], rim[j], middle)
-                lit[look].face(rim[i], rim[j], back[j], back[i])
+            lamp(lit.setdefault(look, Pieces()), points, end, side * x, y, wide, high)
     return lit
+
+
+def behind_its_brake_lamps(name, side):
+    """The point inside the bodywork of `name` its brake lamps on this `side` shrink to while they are out."""
+    points, each = bodywork(name), np.array(BRAKE_LAMPS[name])
+    return (side * float(each[0, 0]), float(each[:, 1].mean()), float(points[:, 2].max()) - 0.2)
+
+
+def braking(pace):
+    """Whether the brakes are on at each of `street_weight.TIMES`, for what goes at `pace`: while it slows down, and
+    while it is held where it stands."""
+    on = (np.gradient(pace, weight.STEP) < -0.35) | (pace <= 0.02)
+    # A foot does not leave the pedal and come back within half a second.
+    held = np.ones(2 * round(0.25 / weight.STEP) + 1)
+    return np.convolve(np.pad(np.convolve(on, held, "same") > 0, len(held) // 2, "edge"), held, "valid") > len(held) - 0.5
+
+
+def switched(pace, out, lit):
+    """What is `out` or `lit` as `braking` says, by time code."""
+    on = np.interp(np.arange(0, LAST + 1) / 60, weight.TIMES, braking(pace)) > 0.5
+    held = {0: lit if on[0] else out}
+    for c in np.flatnonzero(on[1:] != on[:-1]):
+        held[int(c)], held[int(c) + COMES_ON] = (out, lit) if on[c + 1] else (lit, out)
+    return held
+
+
+def brake_lamps(street: Street, path, shape, called, pace, at):
+    """The brake lamps `shape` at `at` on the body at `path`, shown while it brakes."""
+    sizes = switched(pace, 0.01, 1.0)
+    street.moving(f"{path}/Brakes{called}", shape, at=at)
+    street.sized(f"{path}/Brakes{called}", sizes[0], sizes)
 
 
 def lifts():
@@ -309,7 +362,8 @@ def lifts():
 
 def vehicle_shapes(street: Street):
     street.look("LiftGlow", (0.02, 0.05, 0.06), emissive=(3.0, 13.0, 22.0))
-    street.look("TailLamp", (0.05, 0.0, 0.0), emissive=(34.0, 1.3, 0.7))
+    street.look("TailLamp", (0.05, 0.0, 0.0), emissive=(3.0, 0.06, 0.03))
+    street.look("BrakeLamp", (0.05, 0.0, 0.0), emissive=(26.0, 0.32, 0.16))
     street.look("HeadLamp", (0.5, 0.5, 0.5), emissive=(20.0, 22.0, 26.0))
     street.look("CarGlass", (0.008, 0.01, 0.012), roughness=0.04, ior=1.52)
     # Its tail light, lit along the edge of its seat.
@@ -319,6 +373,18 @@ def vehicle_shapes(street: Street):
     for wheel in ("motorbike_front", "motorbike_rear", "motorbike_fork", "motorbike_bars", *(f"{car}_wheel{i}" for car in ("sedan", "taxi") for i in range(4))):
         modeled(street, wheel, wheel)
     modeled(street, "rider", "rider", {"Streetwear": "StreetwearRider"})
+    # And its brake light, over the same lens and the light under it.
+    tail = Pieces()
+    tail.tube([(x, y - BIKE_BRAKES[1], z - BIKE_BRAKES[2]) for x, y, z in ((0.078, 0.958, 0.606), (0.047, 0.943, 0.676), (-0.047, 0.943, 0.676), (-0.078, 0.958, 0.606))], 0.013, 8)
+    tail.tube([(x, 0.965 - BIKE_BRAKES[1], 0.668 - BIKE_BRAKES[2]) for x in (0.05, 0.017, -0.017, -0.05)], 0.011, 8)
+    street.shape("motorbike_brakes", {"BrakeLamp": tail})
+    for name, each in BRAKE_LAMPS.items():
+        points = bodywork(name)
+        for side, called in ((-1, "left"), (1, "right")):
+            lit = Pieces()
+            for x, y, wide, high in each:
+                lamp(lit, points, 1, side * x, y, wide, high, ahead=0.008, about=behind_its_brake_lamps(name, side))
+            street.shape(f"{name}_brakes_{called}", {"BrakeLamp": lit})
     for name in LAMPS:
         modeled(street, name, name, more={**lamps(name), **(lifts() if name == "flyer" else {})})
 
@@ -350,6 +416,7 @@ def rides(street: Street):
         offs[c] = (0, up + rear[1] - rear[1] * math.cos(a) + rear[2] * math.sin(a), rear[2] - rear[1] * math.sin(a) - rear[2] * math.cos(a))
     street.moving("Rider/Body", at=offs[0], turn=dips[0], places=offs, turns=dips)
     street.moving("Rider/Body/Shape", "motorbike")
+    brake_lamps(street, "Rider/Body", "motorbike_brakes", "", ride.paces_ridden(), BIKE_BRAKES)
     bending(street, "Rider/Body/Person", "rider", "rider", MODELS["rider@ride@turns"], MODELS["rider@ride@places"].astype("f8"), codes)
     high, back, rake = map(float, MODELS["motorbike@steering"])
     *axle, reach, off = map(float, MODELS["motorbike@front"])
@@ -400,6 +467,8 @@ def drive(street: Street, name):
     ups, tips = {c: (0, at(sprung.height, c), 0) for c in rocks}, {c: (at(sprung.nose_up, c), 0, at(sprung.right_up, c)) for c in rocks}
     street.moving(f"{name}/Body", at=ups[0], turn=tips[0], places=ups, turns=tips)
     street.moving(f"{name}/Body/Shape", shape)
+    for side, called in ((-1, "left"), (1, "right")):
+        brake_lamps(street, f"{name}/Body", f"{shape}_brakes_{called}", called.capitalize(), pace, behind_its_brake_lamps(shape, side))
     wheels(street, name, shape, {c: at(gone, c) for c in codes})
 
 
