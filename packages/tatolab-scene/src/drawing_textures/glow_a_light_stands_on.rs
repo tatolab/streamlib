@@ -81,32 +81,43 @@ pub(super) fn is_a_glow_to_stand_on(drawing: &SceneDrawing, mesh: &DrawnMesh) ->
     mesh.positions.len() / 3 <= MOST_TRIANGLES_TOLD && glow_of(drawing, mesh).is_some()
 }
 
-/// Whether `light` stands on any of the triangles whose corners' floats are `corners`, which
-/// `world` places within `placed_bounds`.
-pub(super) fn stands_on_the_grid(
+/// Whether `light`'s face may lie over anything in the box `local_bounds` of the space `world`
+/// places: within what `stands_on` takes along the way it faces and along each of its sides.
+pub(super) fn may_stand_in_the_box(
     light: &PlacedLight,
-    corners: &[f32],
+    local_bounds: &gf::Range3d,
     world: &gf::Mat4d,
-    placed_bounds: gf::Range3d,
 ) -> bool {
     let [across, up] = light.half_sides.map(f64::from);
-    if !light.shines || across <= 0.0 || up <= 0.0 {
+    if !light.shines || across <= 0.0 || up <= 0.0 || local_bounds.is_empty() {
         return false;
     }
-    // `stands_on` holds for no middle farther than this from the light.
-    let reach = light
-        .world
-        .transform_dir([across, 0.0, 0.0].into())
-        .length()
-        + light.world.transform_dir([0.0, up, 0.0].into()).length();
-    let at: [f64; 3] = light.world.transform([0.0; 3].into()).into();
-    let (lowest, highest): ([f64; 3], [f64; 3]) =
-        (placed_bounds.min().into(), placed_bounds.max().into());
-    if (0..3)
-        .any(|axis| at[axis] < lowest[axis] - 2.0 * reach || at[axis] > highest[axis] + 2.0 * reach)
-    {
-        return false;
-    }
+    let along = |way: [f64; 3]| light.world.transform_dir(way.into());
+    let (across, up) = (along([across, 0.0, 0.0]), along([0.0, up, 0.0]));
+    let reach = across.length() + up.length();
+    let middle = world.transform(local_bounds.midpoint()) - light.world.transform([0.0; 3].into());
+    let size: [f64; 3] = local_bounds.size().into();
+    let half_sides_of_the_box: [gf::Vec3d; 3] = std::array::from_fn(|axis| {
+        let mut half = [0.0; 3];
+        half[axis] = size[axis] / 2.0;
+        world.transform_dir(half.into())
+    });
+    [
+        (along([0.0, 0.0, -1.0]), 0.1 * reach),
+        (across, across.length() + 0.02 * reach),
+        (up, up.length() + 0.02 * reach),
+    ]
+    .into_iter()
+    .all(|(way, most)| {
+        let way = way.normalize();
+        let half = |side: &gf::Vec3d| side.dot(way).abs();
+        middle.dot(way).abs() <= most + half_sides_of_the_box.iter().map(half).sum::<f64>()
+    })
+}
+
+/// Whether `light` stands on any of the triangles whose corners' floats are `corners`, which
+/// `world` places.
+pub(super) fn stands_on_the_grid(light: &PlacedLight, corners: &[f32], world: &gf::Mat4d) -> bool {
     let (corners, _) = corners.as_chunks::<FLOATS_PER_CORNER>();
     let (triangles, _) = corners.as_chunks::<3>();
     triangles
