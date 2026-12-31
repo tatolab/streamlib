@@ -14,6 +14,7 @@ import numpy
 from materialx_stand_ins import StandInGpu
 from scene_render_stand_ins import a_scene_render, driving, kernel_labeled
 from tatolab.scene import SceneState
+from tatolab.scene.scene_render_frame_program import PerFrame
 from tatolab.scene.scene_render_shadows import _on_a_grid
 from tatolab.scene.scene_render_shadow_tiles import STILL_AFTER, TILES_IN_A_TURN, TilesInTurns
 from test_scene_render_in_view import IN_ITS_BOX, corners_drawn, meshes_of
@@ -274,6 +275,20 @@ def test_what_reaches_across_few_texels_is_drawn_only_where_no_ray_finds_its_sha
     tiles.lay_out(numpy.stack([looking_down_at(0.0)]), ("light 0",), numpy.array([False]))
     assert chosen(tiles, gpu, meshes, 6) == [0]
     assert tiles.draws_and_indices(0, len(tiles._counts))[1] == 6
+
+
+def test_the_passes_are_made_again_only_where_they_are_drawn_with_something_else():
+    gpu, tiles = AGpu(), tiles_over(AGpu(), 0.0, 10.0)
+    tiles.choose(gpu, boxes_at(0.0, 10.0), (0, 0), 6)
+
+    def passes(constants: bytes, target: str = "atlas") -> "list[Any]":
+        return tiles.passes("scene", {"color_targets": [target], "extent": (4, 4), "push_constants": PerFrame(constants)})
+
+    first = passes(b"one ")
+    again = passes(b"two ")
+    assert all(one is other for one, other in zip(first, again, strict=True)), "a frame's program compares none"
+    assert again[1].arguments["push_constants"].data == b"two "
+    assert passes(b"two ", "another")[2].arguments["color_targets"] == ["another"]
 
 
 def test_with_rays_a_moved_mesh_has_the_tiles_that_see_it_take_turns(tmp_path: Path):
