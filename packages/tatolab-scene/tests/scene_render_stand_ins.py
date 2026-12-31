@@ -243,20 +243,24 @@ class PassListStandIn:
     def __exit__(self, exception_type: Any, *rest: Any) -> None:
         if exception_type is not None:
             return
-        # A list of copies out of pixel buffers alone fills textures from the CPU: it is counted
-        # apart from the batches of draws, and refused only by a refused fill.
-        if self.passes and all(
-            kind == "copy" and getattr(first, "surface_id", first) in self.gpu.pixel_buffers
-            for kind, first, *_ in self.passes
-        ):
+        # A list of copies out of pixel buffers, and of what a texture held before one lands in it,
+        # fills textures from the CPU: it is counted apart from the batches of draws, and refused
+        # only by a refused fill.
+        out_of_pixel_buffers = [getattr(first, "surface_id", first) in self.gpu.pixel_buffers for _, first, *_ in self.passes]
+        if any(out_of_pixel_buffers) and all(kind == "copy" for kind, *_ in self.passes):
             if self.gpu.refusing == "fill":
                 self.gpu.refusing = None
                 raise RuntimeError("the GPU refused the fill")
             if self.gpu.refusing == "fill past the budget":
                 self.gpu.refusing = None
                 raise FrameDroppedStandIn("the fill's frame has two frames on the GPU already")
-            for _, first, second, _ in self.passes:
-                self.gpu.copy_surface_to_surface(first.surface_id, second)
+            for (_, first, second, _), out_of_a_pixel_buffer in zip(self.passes, out_of_pixel_buffers):
+                if out_of_a_pixel_buffer:
+                    self.gpu.copy_surface_to_surface(first.surface_id, second)
+                    continue
+                assert "copy_src" in first.usage and "copy_dst" in second.usage
+                assert not first.closed and not second.closed
+                second.pixels[...] = first.pixels
             self.gpu.fills.append([second for _, _, second, _ in self.passes])
             return
         # As the engine, every copy is checked before anything is recorded: a refused one, or a

@@ -55,7 +55,11 @@ from .scene_render_lights_casting_shadows import (
     meshes_measured_at,
     shadow_softness_of_the_dome,
 )
-from .scene_render_texels_copied_in_on_the_gpu import COPIED_INTO_AND_SAMPLED_USAGE, TexelsCopiedInOnTheGpu
+from .scene_render_texels_copied_in_on_the_gpu import (
+    COPIED_INTO_AND_SAMPLED_USAGE,
+    CopiesSubmittedTogether,
+    TexelsCopiedInOnTheGpu,
+)
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, FramePass
 
 if TYPE_CHECKING:
@@ -380,7 +384,11 @@ class Shadows:
     #: frame after either changed.
     COPIES_FLAG = "copies' shadows"
 
-    def __init__(self, kernel: Any, suns: DomeSuns, in_turns: "TilesInTurns") -> None:
+    def __init__(
+        self, kernel: Any, suns: DomeSuns, in_turns: "TilesInTurns", copies: "CopiesSubmittedTogether | None" = None
+    ) -> None:
+        #: The copies the frame reading the views is drawn after, once they are submitted.
+        self._copies = CopiesSubmittedTogether() if copies is None else copies
         self.kernel = kernel
         #: The tiles as they are drawn a few a frame, while `draws_in_turns` says they are.
         self.in_turns, self.draws_in_turns = in_turns, False
@@ -462,6 +470,7 @@ class Shadows:
                 replacement.close()
                 raise
             if self._views is not None:
+                self._copies.let_go_of(self._views)
                 self._views.close()
             self._views, self._views_hold = replacement, views.texels.tobytes()
             self.in_turns.forget_what_is_drawn()
@@ -516,10 +525,15 @@ class Shadows:
     def _fill_the_views(self, gpu: Any, texels: "numpy.ndarray") -> None:
         written = texels.tobytes()
         if written != self._views_hold:
-            # Not known until the copy is submitted, so one that fails is made again.
+            # One that never reaches the GPU is made again.
             self._views_hold = None
-            self._views_filled_through.fill(gpu, self._views, written, numpy.float32)
+            self._views_filled_through.fill(
+                gpu, self._views, written, numpy.float32, (self._copies, self._views_were_never_copied)
+            )
             self._views_hold = written
+
+    def _views_were_never_copied(self) -> None:
+        self._views_hold = None
 
     @property
     def of_the_scene(self) -> Any:

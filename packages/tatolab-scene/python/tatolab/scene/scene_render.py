@@ -131,6 +131,7 @@ from .scene_render_materialx import MaterialXMaterials
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from .scene_render_shadows import SHADOW_ATLAS_FORMAT, Shadows
 from .scene_render_shadow_tiles import TilesInTurns
+from .scene_render_texels_copied_in_on_the_gpu import CopiesSubmittedTogether
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_what_a_frame_draws import report_what_the_frame_drew
 from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, time_the_frame_is_for
@@ -521,7 +522,7 @@ def SceneRender(
         of_the_picture=(CARD_LIGHT,),
     )
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
-    dome_suns = DomeSuns()
+    dome_suns, copies_together = DomeSuns(), CopiesSubmittedTogether()
     scene_shadows = Shadows(
         ctx.gpu_full_access.create_graphics_kernel(
             color_attachment_formats=[SHADOW_ATLAS_FORMAT],
@@ -529,15 +530,13 @@ def SceneRender(
             label="scene-render-shadows",
             **{**kernel_arguments, "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG},
         ),
-        dome_suns,
-        TilesInTurns(ctx.gpu_full_access),
+        dome_suns, TilesInTurns(ctx.gpu_full_access), copies_together,
     )
     card_shadows = CardShadows(ctx.gpu_full_access, kernel_arguments)
     materialx = MaterialXMaterials(ctx.gpu_full_access, ctx.project_directory, kernel_arguments)
     area_light_table, lights_at_hand = AreaLightTable(ctx.gpu_full_access), LightsAtHand()
-    scene_motion = SceneMotion(ctx.gpu_full_access)
-    occlusion = AmbientOcclusion(ctx.gpu_full_access, ctx.project_directory)
-    scene_reflections, bounced = SceneReflections(ctx.gpu_full_access), BouncedLight(ctx.gpu_full_access)
+    scene_motion, occlusion = SceneMotion(ctx.gpu_full_access), AmbientOcclusion(ctx.gpu_full_access, ctx.project_directory)
+    scene_reflections, bounced = SceneReflections(ctx.gpu_full_access), BouncedLight(ctx.gpu_full_access, copies_together)
     finish = PictureFinish(ctx.gpu_full_access)
     wrap = LightWrap(ctx.gpu_full_access)
     environment_light = EnvironmentLight(EnvironmentKernels(ctx.gpu_full_access), dome_suns)
@@ -556,7 +555,7 @@ def SceneRender(
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
     traced_light = TracedLight(ctx.gpu_full_access, ctx.gpu_limited_access)
-    uploaded = UploadedDrawing(ImageKernels(ctx.gpu_full_access), traced_light.vertex_usage)
+    uploaded = UploadedDrawing(ImageKernels(ctx.gpu_full_access), traced_light.vertex_usage, copies_together)
     opened: "OpenedStage | None" = None
     drawing_textures: Any = None
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
@@ -940,6 +939,7 @@ def SceneRender(
         with performance.timed_block("frame passes"):
             while True:
                 plan, drawn_with = lay_out_the_frame(gpu, frame_kernels, frame_parts, wanted - drawn_without, frame_inputs)
+                copies_together.submit(gpu)
                 opened_at = time.perf_counter()
                 try:
                     ran = frame_program.run(gpu, plan)
