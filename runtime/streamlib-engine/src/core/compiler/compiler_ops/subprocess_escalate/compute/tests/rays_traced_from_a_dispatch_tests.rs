@@ -15,7 +15,8 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestCreateGeometryBuffer, EscalateRequestPlaceTheMeshesOfAScene,
 };
 use crate::vulkan::rhi::{
-    RhiCommandRecorder, TlasInstanceDesc, VulkanComputeKernel, WhatAPassWasGiven,
+    KernelOverASharedPipeline, RhiCommandRecorder, TlasInstanceDesc, VulkanComputeKernel,
+    WhatAPassWasGiven,
 };
 
 /// Casts one ray per pixel down `-Z` and paints what it finds: white for a
@@ -233,6 +234,23 @@ fn a_pass_counts_the_rays_its_shader_traced_in_the_recordings_that_ask() {
     assert_eq!(rays_of(false, &whole), []);
     assert_eq!(rays_of(true, &[(&*one_for_each, [2, 1])]), [Some(128)]);
     assert_eq!(rays_of(true, &whole), [Some(64 * 64), Some(32 * 64 * 3)]);
+    // More passes than there was room for, of kernels sharing one pipeline.
+    let sharing: Vec<_> = (0..70)
+        .map(|_| {
+            one_for_each
+                .sharing_the_pipeline_with_a_descriptor_ring_of_its_own()
+                .unwrap()
+        })
+        .collect();
+    let many: Vec<_> = (1..)
+        .zip(&sharing)
+        .map(|(place, kernel)| (kernel, [place % 8 + 1, 1]))
+        .collect();
+    let expected: Vec<_> = many
+        .iter()
+        .map(|(_, [across, _])| Some(64 * u64::from(*across)))
+        .collect();
+    assert_eq!(rays_of(true, &many), expected);
     assert_eq!(
         columns_painted(&scene),
         (0..64).map(|column| column < 32).collect::<Vec<_>>()

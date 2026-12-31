@@ -425,9 +425,10 @@ impl Drop for VulkanComputeKernelInner {
             format_args!("Compute kernel '{}'", self.label),
             (),
         ) else {
-            // Work that may still read the pipeline is pending, so the shared
-            // pipeline is leaked with this kernel's own objects.
+            // Work that may still read either pipeline is pending, so both are
+            // leaked with this kernel's own objects.
             std::mem::forget(Arc::clone(&self.shared_pipeline));
+            std::mem::forget(self.counting_rays.clone());
             return;
         };
         unsafe {

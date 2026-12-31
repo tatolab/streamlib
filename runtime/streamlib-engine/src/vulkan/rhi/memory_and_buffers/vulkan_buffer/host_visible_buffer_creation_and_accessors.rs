@@ -179,7 +179,6 @@ impl HostVulkanBuffer {
     /// write-combined memory with `memcpy` runs at a few hundred MB/s.
     ///
     /// Not exportable — this is private staging, never a shared surface.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn new_storage_buffer_host_cached_for_cpu_reads(
         vulkan_device: &Arc<HostVulkanDevice>,
         byte_len: u64,

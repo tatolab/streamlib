@@ -71,7 +71,9 @@ pub(super) struct WorkCountsOfARecorder {
     passes_of_the_latest_submission: Vec<PassCounted>,
     /// Whether the last pass of the open recording is still being counted.
     counts_a_pass: bool,
-    ray_counts: RayCountsOfARecorder,
+    /// `None` on the compute queue, where no pass that traces rays runs, and where there was no
+    /// memory for them.
+    ray_counts: Option<RayCountsOfARecorder>,
 }
 
 impl RhiCommandRecorderInner {
@@ -112,7 +114,15 @@ impl RhiCommandRecorderInner {
             .query_count(most_passes)
             .pipeline_statistics(counts.iter().copied().collect())
             .build();
-        let ray_counts = RayCountsOfARecorder::for_passes(&self.vulkan_device, most_passes)?;
+        let ray_counts = if self.submits_to_the_compute_queue() {
+            None
+        } else {
+            RayCountsOfARecorder::for_passes(&self.vulkan_device, most_passes)
+                .inspect_err(|refusal| {
+                    tracing::warn!(%refusal, "a recording lacks the rays the passes of a list traced");
+                })
+                .ok()
+        };
         let query_pool =
             unsafe { self.device.create_query_pool(&pool_info, None) }.map_err(|e| {
                 Error::GpuError(format!(
@@ -152,19 +162,21 @@ impl RhiCommandRecorderInner {
                     counts.most_passes,
                 );
             }
-            counts.ray_counts.start_from_zero(self.command_buffer);
+            if let Some(ray_counts) = &counts.ray_counts {
+                ray_counts.start_from_zero(self.command_buffer);
+            }
         }
     }
 
     /// Called as the recording ends, its passes all recorded.
     pub(super) fn close_the_work_counts(&self) {
-        if let Some(counts) = &self.work_counts {
+        if let Some(counts) = &self.work_counts
+            && let Some(ray_counts) = &counts.ray_counts
+        {
             let counting_their_rays = (0..)
                 .zip(&counts.passes_of_the_open_recording)
                 .filter_map(|(pass, counted)| counted.counts_its_rays.then_some(pass));
-            counts
-                .ray_counts
-                .copy_to_where_the_processor_reads(self.command_buffer, counting_their_rays);
+            ray_counts.copy_to_where_the_processor_reads(self.command_buffer, counting_their_rays);
         }
     }
 
@@ -234,7 +246,10 @@ impl RhiCommandRecorderInner {
             .as_mut()
             .filter(|counts| counts.counts_a_pass)?;
         let pass = counts.passes_of_the_open_recording.len() as u32 - 1;
-        let counting = counts.ray_counts.counting_the_rays_of(kernel, pass)?;
+        let counting = counts
+            .ray_counts
+            .as_ref()?
+            .counting_the_rays_of(kernel, pass)?;
         counts
             .passes_of_the_open_recording
             .last_mut()?
@@ -275,9 +290,11 @@ impl RhiCommandRecorderInner {
             .zip(passes)
             .zip(read.chunks_exact(of_each_pass))
             .map(|((pass, recorded), counted)| WorkOfAGraphicsPass {
-                rays_traced: recorded
-                    .counts_its_rays
-                    .then(|| counts.ray_counts.traced_by(pass)),
+                rays_traced: counts
+                    .ray_counts
+                    .as_ref()
+                    .filter(|_| recorded.counts_its_rays)
+                    .map(|ray_counts| ray_counts.traced_by(pass)),
                 ..work_of_a_pass(recorded.given, counted)
             })
             .collect()

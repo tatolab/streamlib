@@ -1,8 +1,11 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use rspirv_reflect::rspirv::dr::{Instruction, Module, Operand, load_words};
-use rspirv_reflect::spirv::{Op, StorageClass};
+use rspirv_reflect::rspirv::binary::Assemble;
+use rspirv_reflect::rspirv::dr::{Builder, Instruction, Module, Operand, load_words};
+use rspirv_reflect::spirv::{
+    AddressingModel, Decoration, ExecutionModel, FunctionControl, MemoryModel, Op, StorageClass,
+};
 
 use super::spirv_counting_the_rays_it_traces::{
     DESCRIPTOR_SET_OF_THE_RAY_COUNT, spirv_counting_the_rays_it_traces,
@@ -134,4 +137,68 @@ fn a_shader_that_traces_none_or_has_something_in_the_count_s_set_is_left_alone()
         DESCRIPTOR_SET_OF_THE_RAY_COUNT,
     ));
     assert_eq!(spirv_counting_the_rays_it_traces(&in_the_way), None);
+}
+
+/// A module that starts one ray query, declares no 32-bit unsigned type and has
+/// `memory_model`, of SPIR-V 1.`minor`.
+fn a_module_without_an_unsigned_word(minor: u8, memory_model: MemoryModel) -> Vec<u32> {
+    let mut builder = Builder::new();
+    builder.set_version(1, minor);
+    builder.memory_model(AddressingModel::Logical, memory_model);
+    let nothing = builder.type_void();
+    let scene = builder.type_acceleration_structure_khr();
+    let pointer = builder.type_pointer(None, StorageClass::UniformConstant, scene);
+    let scene = builder.variable(pointer, None, StorageClass::UniformConstant, None);
+    builder.decorate(scene, Decoration::Binding, [Operand::LiteralBit32(0)]);
+    let takes_nothing = builder.type_function(nothing, []);
+    let main = builder
+        .begin_function(nothing, None, FunctionControl::NONE, takes_nothing)
+        .unwrap();
+    builder.entry_point(ExecutionModel::GLCompute, main, "main", []);
+    builder.begin_block(None).unwrap();
+    // What the query is given is not read here, so one id stands for it all.
+    let given = scene;
+    builder
+        .ray_query_initialize_khr(given, given, given, given, given, given, given, given)
+        .unwrap();
+    builder.ret().unwrap();
+    builder.end_function().unwrap();
+    builder.module().assemble()
+}
+
+/// Fail-without-fix: name the count in an entry point before SPIR-V 1.4, or count at the device's
+/// scope under the Vulkan memory model, and a driver may refuse the module.
+#[test]
+fn the_count_follows_the_module_s_version_and_memory_model() {
+    const DEVICE_SCOPE: u32 = 1;
+    const QUEUE_FAMILY_SCOPE: u32 = 5;
+    for (minor, memory_model, named_by_the_entry_point, scope) in [
+        (3, MemoryModel::GLSL450, 0, DEVICE_SCOPE),
+        (4, MemoryModel::GLSL450, 1, DEVICE_SCOPE),
+        (6, MemoryModel::Vulkan, 1, QUEUE_FAMILY_SCOPE),
+    ] {
+        let module = a_module_without_an_unsigned_word(minor, memory_model);
+        let counting = spirv_counting_the_rays_it_traces(&module).expect("it traces rays");
+        let counting = load_words(&counting).expect("it parses");
+        let given = counting.entry_points[0].operands.len()
+            - load_words(&module).unwrap().entry_points[0].operands.len();
+        assert_eq!(given, named_by_the_entry_point, "SPIR-V 1.{minor}");
+        let add = instructions_in_the_functions_of(&counting)
+            .into_iter()
+            .find(|instruction| instruction.class.opcode == Op::AtomicIAdd)
+            .expect("the ray is counted");
+        let globals = &counting.types_global_values;
+        let defined_by = |id| globals.iter().find(|global| global.result_id == Some(id));
+        let word = defined_by(add.result_type.unwrap()).expect("the word is declared");
+        assert_eq!(word.class.opcode, Op::TypeInt);
+        let Operand::IdScope(at) = add.operands[1] else {
+            panic!("an atomic's scope is an id: {add:?}");
+        };
+        assert_eq!(
+            defined_by(at).unwrap().operands,
+            [Operand::LiteralBit32(scope)]
+        );
+    }
+    let too_old = a_module_without_an_unsigned_word(2, MemoryModel::GLSL450);
+    assert_eq!(spirv_counting_the_rays_it_traces(&too_old), None);
 }

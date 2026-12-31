@@ -13,13 +13,19 @@ const BYTES_OF_A_COUNT: u64 = std::mem::size_of::<u32>() as u64;
 
 pub(super) struct RayCountsOfARecorder {
     device: vulkanalia::Device,
-    /// A number for each pass, as far apart as a descriptor's offsets may be.
+    /// A number for each pass, as close to one another as a descriptor's offsets may be.
     on_the_card: HostVulkanBuffer,
     /// Those of the latest submission, one after another.
     read_by_the_processor: HostVulkanBuffer,
     bytes_between_counts: u64,
-    descriptor_pool: vk::DescriptorPool,
-    descriptor_set: vk::DescriptorSet,
+    through: DescriptorSetOverTheCounts,
+}
+
+/// A descriptor set over one number, at the offset it is bound with, and what it is made from.
+struct DescriptorSetOverTheCounts {
+    set_layout: vk::DescriptorSetLayout,
+    pool: vk::DescriptorPool,
+    set: vk::DescriptorSet,
 }
 
 impl RayCountsOfARecorder {
@@ -36,19 +42,17 @@ impl RayCountsOfARecorder {
             bytes_between_counts * u64::from(most_passes),
             BufferUsages::STORAGE | BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
         )?;
-        let read_by_the_processor = HostVulkanBuffer::new_host_visible_for(
+        let read_by_the_processor = HostVulkanBuffer::new_storage_buffer_host_cached_for_cpu_reads(
             vulkan_device,
             BYTES_OF_A_COUNT * u64::from(most_passes),
-            BufferUsages::COPY_DST,
         )?;
-        let (descriptor_pool, descriptor_set) = a_descriptor_set_over(&device, &on_the_card)?;
+        let through = DescriptorSetOverTheCounts::made_for(&device, &on_the_card)?;
         Ok(Self {
             device,
             on_the_card,
             read_by_the_processor,
             bytes_between_counts,
-            descriptor_pool,
-            descriptor_set,
+            through,
         })
     }
 
@@ -130,7 +134,7 @@ impl RayCountsOfARecorder {
     ) -> Option<PassCountingItsRays> {
         kernel
             .host_inner()
-            .counting_its_rays_in(self.descriptor_set, pass * self.bytes_between_counts as u32)
+            .counting_its_rays_in(self.through.set, pass * self.bytes_between_counts as u32)
     }
 
     /// The rays pass `pass` of the latest submission traced. Read once that submission has
@@ -164,16 +168,42 @@ impl RayCountsOfARecorder {
 impl Drop for RayCountsOfARecorder {
     fn drop(&mut self) {
         unsafe {
+            self.device.destroy_descriptor_pool(self.through.pool, None);
             self.device
-                .destroy_descriptor_pool(self.descriptor_pool, None);
+                .destroy_descriptor_set_layout(self.through.set_layout, None);
         }
     }
 }
 
-/// A descriptor set over one number of `counts`, at the offset it is bound with, and its pool.
-fn a_descriptor_set_over(
+impl DescriptorSetOverTheCounts {
+    fn made_for(device: &vulkanalia::Device, counts: &HostVulkanBuffer) -> Result<Self> {
+        let set_layout = create_the_set_layout_of_a_ray_count(device)?;
+        let (pool, set) = a_descriptor_set_of(device, set_layout).inspect_err(|_| unsafe {
+            device.destroy_descriptor_set_layout(set_layout, None);
+        })?;
+        let one_count = [vk::DescriptorBufferInfo {
+            buffer: counts.buffer(),
+            offset: 0,
+            range: BYTES_OF_A_COUNT,
+        }];
+        let write = vk::WriteDescriptorSet::builder()
+            .dst_set(set)
+            .dst_binding(BINDING_OF_THE_RAY_COUNT)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER_DYNAMIC)
+            .buffer_info(&one_count);
+        unsafe { device.update_descriptor_sets(&[write], &[] as &[vk::CopyDescriptorSet]) };
+        Ok(Self {
+            set_layout,
+            pool,
+            set,
+        })
+    }
+}
+
+/// The one descriptor set of a pool made for it.
+fn a_descriptor_set_of(
     device: &vulkanalia::Device,
-    counts: &HostVulkanBuffer,
+    set_layout: vk::DescriptorSetLayout,
 ) -> Result<(vk::DescriptorPool, vk::DescriptorSet)> {
     let refused = |what: &str, e: vk::ErrorCode| {
         Error::GpuError(format!("ray counts of passes: {what}: {e}"))
@@ -187,33 +217,12 @@ fn a_descriptor_set_over(
         .pool_sizes(&pool_sizes);
     let pool = unsafe { device.create_descriptor_pool(&pool_info, None) }
         .map_err(|e| refused("vkCreateDescriptorPool", e))?;
-    let allocated = create_the_set_layout_of_a_ray_count(device).and_then(|layout| {
-        let layouts = [layout];
-        let info = vk::DescriptorSetAllocateInfo::builder()
-            .descriptor_pool(pool)
-            .set_layouts(&layouts);
-        let allocated = unsafe { device.allocate_descriptor_sets(&info) }
-            .map_err(|e| refused("vkAllocateDescriptorSets", e));
-        unsafe { device.destroy_descriptor_set_layout(layout, None) };
-        allocated
-    });
-    let set = match allocated {
-        Ok(sets) => sets[0],
-        Err(refusal) => {
-            unsafe { device.destroy_descriptor_pool(pool, None) };
-            return Err(refusal);
-        }
-    };
-    let one_count = [vk::DescriptorBufferInfo {
-        buffer: counts.buffer(),
-        offset: 0,
-        range: BYTES_OF_A_COUNT,
-    }];
-    let write = vk::WriteDescriptorSet::builder()
-        .dst_set(set)
-        .dst_binding(BINDING_OF_THE_RAY_COUNT)
-        .descriptor_type(vk::DescriptorType::STORAGE_BUFFER_DYNAMIC)
-        .buffer_info(&one_count);
-    unsafe { device.update_descriptor_sets(&[write], &[] as &[vk::CopyDescriptorSet]) };
-    Ok((pool, set))
+    let set_layouts = [set_layout];
+    let info = vk::DescriptorSetAllocateInfo::builder()
+        .descriptor_pool(pool)
+        .set_layouts(&set_layouts);
+    let sets = unsafe { device.allocate_descriptor_sets(&info) }
+        .inspect_err(|_| unsafe { device.destroy_descriptor_pool(pool, None) })
+        .map_err(|e| refused("vkAllocateDescriptorSets", e))?;
+    Ok((pool, sets[0]))
 }
