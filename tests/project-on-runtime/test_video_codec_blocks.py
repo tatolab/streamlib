@@ -19,6 +19,7 @@ way a decoder reads it: each message one bare access unit, a keyframe opening a
 group, and the port's stream facts naming the codec string the SPS spells.
 """
 
+import time
 from collections.abc import Callable
 
 import pytest
@@ -42,6 +43,9 @@ from video_codec_blocks_projects import (
 )
 
 READINESS_TIMEOUT_SECONDS = 20.0
+
+# How long the round trip is recorded: a few whole seconds, for the figures told each second.
+SECONDS_RECORDED = 3.0
 
 # How much of the decoded stream has to fall inside the encoded probe's own
 # report for the cross-check to be about the stream rather than about one
@@ -327,3 +331,54 @@ def test_each_decoded_frame_carries_the_stamp_of_the_encoded_frame_it_came_from(
             "this run wrote down — either the decoder re-stamped it at "
             "publication, or the encoded probe's own link lost the bag it came on"
         )
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.parametrize("codec", sorted(CODEC_ROUND_TRIPS))
+@pytest.mark.rig_only_capability(reason="Vulkan Video")
+def test_a_recording_shows_how_long_each_picture_took_to_code_and_how_many_were_lost(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]", codec
+):
+    """Fail-without-fix: an encoder that falls behind looks like one that is keeping up."""
+    tatolabd = start_the_codec_round_trip(start_tatolabd_running_project, codec)
+    tatolabd.await_marker("DECODED_FRAMES_SEEN")
+    local_api = tatolabd.local_api_client()
+    (project,) = local_api.list_open_projects()
+    started = local_api.call_tool(
+        "start_recording", {"project_id": project["project_id"], "seconds": 30}
+    )
+    time.sleep(SECONDS_RECORDED)
+    local_api.call_tool("stop_recording", {"recording_id": started["recording_id"]})
+
+    def ask(sql: str) -> "list[list[object]]":
+        return local_api.call_tool(
+            "query_recording",
+            {"recording_id": started["recording_id"], "sql": sql, "at_most": 1000},
+        )["rows"]
+
+    pictures_by_block = {
+        name: (count, shortest_ns)
+        for name, count, shortest_ns in ask(
+            "select block.name, count(*), min(block.dur) from slice block "
+            "join track lane on block.track_id = lane.id "
+            "where block.name in ('encode a picture', 'decode a picture', 'convert and send') "
+            "group by block.name"
+        )
+    }
+    at_least = int(SECONDS_RECORDED * 30 / 2)
+    assert set(pictures_by_block) == {"encode a picture", "decode a picture", "convert and send"}
+    for name, (count, shortest_ns) in pictures_by_block.items():
+        assert count >= at_least and shortest_ns > 0, (name, pictures_by_block)
+
+    greatest = dict(
+        ask(
+            "select figure.name, max(counter.value) from counter "
+            "join track figure on counter.track_id = figure.id "
+            "where figure.name like 'pictures %' or figure.name like 'bytes %' "
+            "group by figure.name"
+        )
+    )
+    assert greatest["pictures sent"] >= at_least, greatest
+    assert greatest["bytes sent a second"] > 0, greatest
+    assert greatest["bytes received a second"] > 0, greatest
+    assert greatest["pictures being encoded"] >= 1, greatest
