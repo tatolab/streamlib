@@ -364,12 +364,12 @@ def rides(street: Street):
 
 #: How each car stands on its springs: how far apart its axles and its wheels are, how high its weight is, how often
 #: it swings on them in a second, and how soon that dies down.
-SPRUNG = {"sedan": (2.75, 1.5, 0.62, 1.05, 0.27), "taxi": (2.85, 1.55, 0.72, 0.95, 0.24), "sportscar": (2.6, 1.6, 0.42, 1.7, 0.4)}
+SPRUNG = {"sedan": (2.75, 1.5, 0.62, 1.05, 0.27), "taxi": (2.85, 1.55, 0.72, 0.95, 0.24), "sportscar": (2.6, 1.6, 0.42, 2.5, 0.4)}
 #: The parts of a car's way: its lane, where it starts, whether it goes away or comes, and its speed at these seconds.
 DRIVES = {
     "CarAhead": ("sportscar", -2.6, -21.0, -1, ((0, 2.6), (2.0, 3.9), (4.6, 4.1), (7.6, 0.0), (10.2, 0.0), (12.6, 3.6), (25, 4.2))),
     "CarFarther": ("sedan", -2.5, -44.0, -1, ((0, 3.2), (1.0, 3.2), (3.2, 0.0), (8.9, 0.0), (12.0, 4.4), (25, 4.8))),
-    "CarComing": ("taxi", 2.58, -48.0, 1, ((0, 5.4), (4.7, 5.6), (7.3, 0.0), (11.6, 0.0), (13.8, 3.8), (17.0, 5.6), (25, 6.0))),
+    "CarComing": ("taxi", 2.58, -50.0, 1, ((0, 4.0), (7.9, 4.1), (9.7, 0.0), (11.6, 0.0), (13.8, 3.8), (17.0, 5.6), (25, 6.0))),
     "CarComingLater": ("sedan", 2.62, -76.0, 1, ((0, 4.0), (7.2, 4.4), (9.9, 0.0), (16.4, 0.0), (19.2, 4.4), (25, 6.0))),
 }  # fmt: skip
 
