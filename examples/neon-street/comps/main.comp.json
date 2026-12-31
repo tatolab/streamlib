@@ -475,7 +475,9 @@
       "id": "2f0f35be-e2a1-5d2c-a1e1-44f41ff8bf3e",
       "input_values": {
         "threshold": 1.2,
-        "strength": 0.16
+        "strength": 0.16,
+        "streaks": 0.2,
+        "halation": 0.35
       },
       "name": "bloom",
       "studio": {
