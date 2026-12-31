@@ -58,6 +58,7 @@ from .scene_render_copies_shadows import CopiesShadows
 from .scene_render_shadows import Shadows
 from .scene_render_traced_light import TracedLight
 from .scene_render_traced_shadows import TracedShadows
+from .scene_render_same_from_frame_to_frame import with_images
 from .scene_render_surfaces import CardsLaidOver
 
 #: The part of the frame its own targets belong to, which it cannot be drawn without.
@@ -444,9 +445,12 @@ def lay_out_the_frame(
         )
         depths.insert(0, (targets[NEARNESS_BEHIND_THE_GLASS], PerFrame(behind)))
     # Each pass drawing the scene draws each instanced object's copies after it.
+    # A shadow is of a surface's shape, whatever its colors, and the shadows take the most draws.
+    cast_from = with_images(scene_draw_arguments["bindings"], [0, *frame.textures.images_of_the_shapes])
+    casting = {**scene_draw_arguments, "bindings": cast_from}
     passes = [
-        *parts.shadows.pass_while_stale(scene_draw_arguments, constants),
-        *parts.copies_shadows.passes(copies, parts.shadows, scene_draw_arguments, constants),
+        *parts.shadows.pass_while_stale(casting, constants),
+        *parts.copies_shadows.passes(copies, parts.shadows, casting, constants),
         *parts.card_shadows.passes(scene_draw_arguments, constants),
         *parts.area_lights.passes(frame.glowing_pictures),
         *(

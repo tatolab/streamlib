@@ -662,7 +662,10 @@ fn refuse_one_image_written_under_two_resources(
     bound: &PassListBoundForOneSubmission,
     accesses: &[ResourceAccess],
 ) -> Result<()> {
+    // A draw samples hundreds of textures and writes a few targets, and two
+    // reads never clash, so a read is compared with the writes before it alone.
     let mut images_named: Vec<(&ResourceAccess, vulkanalia::vk::Image)> = Vec::new();
+    let mut images_written: Vec<(&ResourceAccess, vulkanalia::vk::Image)> = Vec::new();
     for access in accesses {
         let BoundResource::Texture(registration) = &bound.bound_of_the_access(access)?.resource
         else {
@@ -671,12 +674,15 @@ fn refuse_one_image_written_under_two_resources(
         let Some(image) = registration.texture().vulkan_inner().image() else {
             continue;
         };
-        if let Some((earlier, _)) = images_named.iter().find(|(earlier, earlier_image)| {
+        let writes = access.usage.writes_or_is_attachment();
+        let may_clash = if writes {
+            &images_named
+        } else {
+            &images_written
+        };
+        if let Some((earlier, _)) = may_clash.iter().find(|(earlier, earlier_image)| {
             *earlier_image == image
                 && (earlier.resource, earlier.history) != (access.resource, access.history)
-                && [earlier.usage, access.usage]
-                    .into_iter()
-                    .any(AccessUsage::writes_or_is_attachment)
                 && !(matches!(earlier.usage, AccessUsage::StorageImage { .. })
                     && matches!(access.usage, AccessUsage::StorageImage { .. }))
                 && earlier.subresources.overlaps(&access.subresources)
@@ -696,6 +702,9 @@ fn refuse_one_image_written_under_two_resources(
             )));
         }
         images_named.push((access, image));
+        if writes {
+            images_written.push((access, image));
+        }
     }
     Ok(())
 }
