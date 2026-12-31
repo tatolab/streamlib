@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::core::context::{GpuTimeOfAPass, PassListGpuTimes};
-use crate::core::descriptors::{PinType, ResolvedPin};
+use crate::core::descriptors::{ImageStreamFacts, PinType, ResolvedPin};
 use crate::core::graph::{
     GraphEdgeWithComponents, InputLinkPortRef, LinkState, LinkStateComponent,
     LossCountsOfPortsInThisProcess, NodeLossCounts, NodeTimingsReportedInThisProcess,
@@ -103,8 +103,11 @@ fn each_thing_a_node_reports_and_each_link_state_makes_a_difference() {
             pin_type,
         }),
     );
-    node.stream_facts_of_output_ports()
-        .take_the_pin_types_declared_by(&[video], None);
+    let carried = node.stream_facts_of_output_ports();
+    carried.take_the_pin_types_declared_by(&[video], None);
+    carried
+        .replace_facts_of("out1", ImageStreamFacts::default().into())
+        .expect("the output carries video");
     assert!(is_told(&graph), "what an output carries");
     let ended_at_ns = MediaClock::now().as_nanos() as u64;
     let a_step_takes = |name, milliseconds| {
