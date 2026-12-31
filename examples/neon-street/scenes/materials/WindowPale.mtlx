@@ -1,0 +1,131 @@
+<?xml version="1.0"?>
+<materialx version="1.39" fileprefix="../textures/">
+  <texcoord name="color_st" type="vector2">
+  </texcoord>
+  <multiply name="color_at" type="vector2">
+    <input name="in1" type="vector2" nodename="color_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="color" type="color3">
+    <input name="file" type="filename" value="white.png" colorspace="srgb_texture" />
+    <input name="texcoord" type="vector2" nodename="color_at" />
+  </image>
+  <constant name="tint" type="color3">
+    <input name="value" type="color3" value="0.02, 0.02, 0.025" />
+  </constant>
+  <multiply name="tinted" type="color3">
+    <input name="in1" type="color3" nodename="color" />
+    <input name="in2" type="color3" nodename="tint" />
+  </multiply>
+  <texcoord name="held_st" type="vector2">
+  </texcoord>
+  <multiply name="held_at" type="vector2">
+    <input name="in1" type="vector2" nodename="held_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="held" type="vector3">
+    <input name="file" type="filename" value="white.png" />
+    <input name="texcoord" type="vector2" nodename="held_at" />
+  </image>
+  <dotproduct name="rough_of" type="float">
+    <input name="in1" type="vector3" nodename="held" />
+    <input name="in2" type="vector3" value="0.07, 0, 0" />
+  </dotproduct>
+  <dotproduct name="metal_of" type="float">
+    <input name="in1" type="vector3" nodename="held" />
+    <input name="in2" type="vector3" value="0, 0, 0" />
+  </dotproduct>
+  <texcoord name="normals_st" type="vector2">
+  </texcoord>
+  <multiply name="normals_at" type="vector2">
+    <input name="in1" type="vector2" nodename="normals_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="normals" type="vector3">
+    <input name="file" type="filename" value="flat.png" />
+    <input name="texcoord" type="vector2" nodename="normals_at" />
+  </image>
+  <texcoord name="handled_st" type="vector2">
+  </texcoord>
+  <multiply name="handled_at" type="vector2">
+    <input name="in1" type="vector2" nodename="handled_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="handled" type="color3">
+    <input name="file" type="filename" value="handled.jpg" />
+    <input name="texcoord" type="vector2" nodename="handled_at" />
+  </image>
+  <extract name="smear" type="float">
+    <input name="in" type="color3" nodename="handled" />
+    <input name="index" type="integer" value="0" />
+  </extract>
+  <texcoord name="bead_st" type="vector2">
+  </texcoord>
+  <multiply name="bead_at" type="vector2">
+    <input name="in1" type="vector2" nodename="bead_st" />
+    <input name="in2" type="vector2" value="2, 2" />
+  </multiply>
+  <image name="bead" type="vector3">
+    <input name="file" type="filename" value="beads.png" />
+    <input name="texcoord" type="vector2" nodename="bead_at" />
+  </image>
+  <max name="behind" type="float">
+    <input name="in1" type="float" nodename="rough_of" />
+    <input name="in2" type="float" value="0.4" />
+  </max>
+  <normalmap name="way" type="vector3">
+    <input name="in" type="vector3" nodename="normals" />
+  </normalmap>
+  <multiply name="smeared" type="float">
+    <input name="in1" type="float" nodename="smear" />
+    <input name="in2" type="float" value="0.16" />
+  </multiply>
+  <subtract name="beaded_off" type="vector3">
+    <input name="in1" type="vector3" nodename="bead" />
+    <input name="in2" type="vector3" value="0.5, 0.5, 1" />
+  </subtract>
+  <multiply name="beaded_part" type="vector3">
+    <input name="in1" type="vector3" nodename="beaded_off" />
+    <input name="in2" type="float" value="0.35" />
+  </multiply>
+  <add name="beaded_both" type="vector3">
+    <input name="in1" type="vector3" nodename="normals" />
+    <input name="in2" type="vector3" nodename="beaded_part" />
+  </add>
+  <normalmap name="beaded" type="vector3">
+    <input name="in" type="vector3" nodename="beaded_both" />
+  </normalmap>
+  <texcoord name="glow_picture_st" type="vector2">
+  </texcoord>
+  <multiply name="glow_picture_at" type="vector2">
+    <input name="in1" type="vector2" nodename="glow_picture_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="glow_picture" type="color3">
+    <input name="file" type="filename" value="windowpale.jpg" colorspace="srgb_texture" />
+    <input name="texcoord" type="vector2" nodename="glow_picture_at" />
+  </image>
+  <constant name="glow_tint" type="color3">
+    <input name="value" type="color3" value="1.2, 1.2, 1.2" />
+  </constant>
+  <multiply name="glow" type="color3">
+    <input name="in1" type="color3" nodename="glow_picture" />
+    <input name="in2" type="color3" nodename="glow_tint" />
+  </multiply>
+  <open_pbr_surface name="surface" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="tinted" />
+    <input name="base_metalness" type="float" nodename="metal_of" />
+    <input name="specular_roughness" type="float" nodename="behind" />
+    <input name="geometry_normal" type="vector3" nodename="way" />
+    <input name="coat_weight" type="float" value="1" />
+    <input name="coat_ior" type="float" value="1.5" />
+    <input name="coat_darkening" type="float" value="0" />
+    <input name="coat_roughness" type="float" nodename="smeared" />
+    <input name="geometry_coat_normal" type="vector3" nodename="beaded" />
+    <input name="emission_luminance" type="float" value="1" />
+    <input name="emission_color" type="color3" nodename="glow" />
+  </open_pbr_surface>
+  <surfacematerial name="look" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="surface" />
+  </surfacematerial>
+</materialx>

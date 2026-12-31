@@ -36,6 +36,7 @@ from street_life import (
     weathered_wall,
 )
 from street_life import place as at_front
+from street_materials import dress_the_street
 from street_parts import (
     CURB,
     CURB_HEIGHT,
@@ -318,6 +319,12 @@ def signs(street: Street):
     street.wall_sign("SignTicker", 1, 3.95, -14.6, 6.4, 0.64, (1, .5, .08), 2.2)
     street.lit_face("ScreenWall", "ScreenWall", (LEFT + 0.1, 2.05, -3.4), 5.4, 2.7, -90, (.3, .7, 1), 2.0)
 
+    # Lamps held out from the walls that wash the bricks and concrete above the shops in color.
+    for side, y, z, long, color, radiance in (
+        (-1, 4.75, -4.6, 4.2, (.08, .62, 1), 26), (1, 4.75, -9.4, 3.6, (1, .1, .45), 26), (-1, 5.6, -16.2, 4.0, (1, .14, .5), 28),
+        (1, 6.2, -19.8, 4.0, (.1, .75, 1), 28), (-1, 5.6, -25.5, 4.4, (.36, .16, 1), 34), (1, 6.2, -30.0, 4.4, (1, .32, .06), 28)):
+        street.wall_washer(side, y, z, long, color, 14 * radiance)
+
     # The arrow that points into the side street, its tubes three deep, over the right pavement.
     def arrow(grown):
         points = [(-2.5 - grown * 1.35, 0), (-1.45, 1.05 + grown * 1.2), (-1.45, .55 + grown), (2.6 + grown, .55 + grown), (2.6 + grown, -.55 - grown), (-1.45, -.55 - grown), (-1.45, -1.05 - grown * 1.2), (-2.5 - grown * 1.35, 0)]
@@ -589,6 +596,7 @@ def build(downloads: Path):
         place.Set(Gf.Vec3d(1.2 + shake((.05, .11, 0), (.012, .7, 1)), 0.82 + 0.3 * t / 25 + shake((.012, 1.3, 2), (.02, .23, 0)), 5.5 - 1.42 * t), code)
         turn.Set(Gf.Vec3f(6.0 - 1.5 * t / 25 + shake((.25, .37, 1), (.08, 1.1, 0)), 13.0 + shake((.5, .19, 0), (.1, .83, 2)), shake((.35, .16, 1))), code)
     street.write()
+    dress_the_street()
 
 
 if __name__ == "__main__":

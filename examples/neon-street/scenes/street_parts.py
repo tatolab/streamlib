@@ -488,6 +488,24 @@ class Street:
         it.AddTranslateOp().Set(Gf.Vec3d(*center))
         it.AddRotateXYZOp().Set(Gf.Vec3f(0, facing, 0))
 
+    def wall_washer(self, side, y, z, long, color, radiance, tilt=38.0, out=1.0):
+        """A long lamp held out from a wall, throwing color up the wall above it."""
+        wall = LEFT if side < 0 else RIGHT
+        x = wall - side * out
+        metal = self.of("Metal")
+        metal.box((x - 0.07, y - 0.1, z - long / 2 - 0.03), (x + 0.07, y - 0.02, z + long / 2 + 0.03))
+        for end in (-0.4, 0.4):
+            inner, outer = sorted((wall, x))
+            metal.box((inner, y - 0.08, z + end * long - 0.02), (outer, y - 0.04, z + end * long + 0.02))
+        it = UsdLux.RectLight.Define(self.stage, f"/Street/Lights/{self.number('WallWasher')}")
+        it.CreateWidthAttr(long)
+        it.CreateHeightAttr(0.2)
+        it.CreateNormalizeAttr(False)
+        it.CreateIntensityAttr(2.4 * radiance)
+        it.CreateColorAttr(Gf.Vec3f(*color))
+        it.AddTranslateOp().Set(Gf.Vec3d(x, y, z))
+        it.AddRotateXYZOp().Set(Gf.Vec3f(tilt, -90 * side, 0))
+
     def lit_face(self, name, look, center, wide, high, turn, color, radiance, light=True):
         """A glowing face whose front, seen from ahead, faces the way -Z turned `turn` degrees about Y does, and
         the light it gives."""

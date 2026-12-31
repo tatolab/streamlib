@@ -1,0 +1,110 @@
+<?xml version="1.0"?>
+<materialx version="1.39" fileprefix="../textures/">
+  <texcoord name="color_st" type="vector2">
+  </texcoord>
+  <multiply name="color_at" type="vector2">
+    <input name="in1" type="vector2" nodename="color_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="color" type="color3">
+    <input name="file" type="filename" value="shutter1.jpg" colorspace="srgb_texture" />
+    <input name="texcoord" type="vector2" nodename="color_at" />
+  </image>
+  <constant name="tint" type="color3">
+    <input name="value" type="color3" value="1, 1, 1" />
+  </constant>
+  <multiply name="tinted" type="color3">
+    <input name="in1" type="color3" nodename="color" />
+    <input name="in2" type="color3" nodename="tint" />
+  </multiply>
+  <texcoord name="held_st" type="vector2">
+  </texcoord>
+  <multiply name="held_at" type="vector2">
+    <input name="in1" type="vector2" nodename="held_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="held" type="vector3">
+    <input name="file" type="filename" value="shutter1_rough.jpg" />
+    <input name="texcoord" type="vector2" nodename="held_at" />
+  </image>
+  <dotproduct name="rough_of" type="float">
+    <input name="in1" type="vector3" nodename="held" />
+    <input name="in2" type="vector3" value="1, 0, 0" />
+  </dotproduct>
+  <dotproduct name="metal_of" type="float">
+    <input name="in1" type="vector3" nodename="held" />
+    <input name="in2" type="vector3" value="0, 0, 0" />
+  </dotproduct>
+  <texcoord name="normals_st" type="vector2">
+  </texcoord>
+  <multiply name="normals_at" type="vector2">
+    <input name="in1" type="vector2" nodename="normals_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="normals" type="vector3">
+    <input name="file" type="filename" value="shutter1_normal.jpg" />
+    <input name="texcoord" type="vector2" nodename="normals_at" />
+  </image>
+  <texcoord name="handled_st" type="vector2">
+  </texcoord>
+  <multiply name="handled_at" type="vector2">
+    <input name="in1" type="vector2" nodename="handled_st" />
+    <input name="in2" type="vector2" value="3, 3" />
+  </multiply>
+  <image name="handled" type="color3">
+    <input name="file" type="filename" value="handled.jpg" />
+    <input name="texcoord" type="vector2" nodename="handled_at" />
+  </image>
+  <extract name="wear" type="float">
+    <input name="in" type="color3" nodename="handled" />
+    <input name="index" type="integer" value="0" />
+  </extract>
+  <subtract name="wear_off" type="float">
+    <input name="in1" type="float" nodename="wear" />
+    <input name="in2" type="float" value="0.5" />
+  </subtract>
+  <multiply name="wear_part" type="float">
+    <input name="in1" type="float" nodename="wear_off" />
+    <input name="in2" type="float" value="0.35" />
+  </multiply>
+  <add name="uneven" type="float">
+    <input name="in1" type="float" nodename="rough_of" />
+    <input name="in2" type="float" nodename="wear_part" />
+  </add>
+  <clamp name="shine" type="float">
+    <input name="in" type="float" nodename="uneven" />
+    <input name="low" type="float" value="0.06" />
+    <input name="high" type="float" value="1" />
+  </clamp>
+  <normalmap name="way" type="vector3">
+    <input name="in" type="vector3" nodename="normals" />
+  </normalmap>
+  <texcoord name="glow_picture_st" type="vector2">
+  </texcoord>
+  <multiply name="glow_picture_at" type="vector2">
+    <input name="in1" type="vector2" nodename="glow_picture_st" />
+    <input name="in2" type="vector2" value="1, 1" />
+  </multiply>
+  <image name="glow_picture" type="color3">
+    <input name="file" type="filename" value="white.png" colorspace="srgb_texture" />
+    <input name="texcoord" type="vector2" nodename="glow_picture_at" />
+  </image>
+  <constant name="glow_tint" type="color3">
+    <input name="value" type="color3" value="0, 0, 0" />
+  </constant>
+  <multiply name="glow" type="color3">
+    <input name="in1" type="color3" nodename="glow_picture" />
+    <input name="in2" type="color3" nodename="glow_tint" />
+  </multiply>
+  <open_pbr_surface name="surface" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="tinted" />
+    <input name="base_metalness" type="float" nodename="metal_of" />
+    <input name="specular_roughness" type="float" nodename="shine" />
+    <input name="geometry_normal" type="vector3" nodename="way" />
+    <input name="emission_luminance" type="float" value="1" />
+    <input name="emission_color" type="color3" nodename="glow" />
+  </open_pbr_surface>
+  <surfacematerial name="look" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="surface" />
+  </surfacematerial>
+</materialx>
