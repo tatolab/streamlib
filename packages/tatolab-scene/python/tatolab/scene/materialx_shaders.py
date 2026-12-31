@@ -666,13 +666,14 @@ void find_the_faces_landing_on(float3 n) {
 
 // Adds to `reaching` what the rect or disk light `light`, read from `Records`, sends a closure as
 // `area_lights_reaching` says, `kept_at` the rect and disk lights before it and `without_shadows`
-// what those not worth their shadow add up to; to `traced` instead where rays found its shadow.
-void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, float3 t1, float3 t2, float4 to_the_cosine,
+// what those not worth their shadow add up to, `to_the_cosine` taking a way to the cosine's space; to `traced` instead where rays found its shadow.
+void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 to_the_cosine,
                                             inout float3 without_shadows, inout float3 reaching, inout float3 traced) {
     float4 kind_intensity_cone_size = Records::texel(light, 0u);
     float3 light_sent = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
     if (all(light_sent <= 0.0)) return;
-    light_sent *= light_off(face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position, t1, t2, n), to_the_cosine);
+    light_sent *= light_off(face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position,
+                                                to_the_cosine[0], to_the_cosine[1], to_the_cosine[2]), SCATTERED);
     bool its_shadow_is_traced = is_traced<Records>(light);
     if (its_shadow_is_traced && !SHADOWS_ITSELF) {
         traced += light_sent;
@@ -707,9 +708,11 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     uint faces = 0u;
     float3 without_shadows = float3(0.0, 0.0, 0.0);
     float3 traced = float3(0.0, 0.0, 0.0);
-    float4 to_the_cosine = roughness < 0.0 ? SCATTERED : mirrored_by(roughness, saturate(dot(n, v)));
+    float4 fitted = roughness < 0.0 ? SCATTERED : mirrored_by(roughness, saturate(dot(n, v)));
     float3 t1, t2;
     fitted_frame(n, v, t1, t2);
+    // The turn into the fitted frame and what the table does there, as one matrix for every face.
+    float3x3 to_the_cosine = float3x3(fitted.x * t1 + fitted.y * n, t2, fitted.z * t1 + fitted.w * n);
     if (any(landing_on != n)) find_the_faces_landing_on(n);
     for (uint word = 0u; word < WORDS_AT_HAND; word++) {
         uint to_add = landing_at_hand[word];
@@ -717,7 +720,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
             uint place = firstbitlow(to_add);
             to_add &= to_add - 1u;
             uint kept_at = faces + countbits(faces_at_hand[word] & ((1u << place) - 1u));
-            add_area_light<LightsAtHand>(word * 32u + place, kept_at, n, t1, t2, to_the_cosine, without_shadows, reaching, traced);
+            add_area_light<LightsAtHand>(word * 32u + place, kept_at, to_the_cosine, without_shadows, reaching, traced);
         }
         faces += countbits(faces_at_hand[word]);
     }
@@ -728,7 +731,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
             if (!shines_from_a_face(kind_intensity_cone_size)) continue;
             uint kept_at = faces++;
             if (face_cannot_land<LightsInTheTexture>(light, kind_intensity_cone_size.x > 2.5, lit_position, n)) continue;
-            add_area_light<LightsInTheTexture>(light, kept_at, n, t1, t2, to_the_cosine, without_shadows, reaching, traced);
+            add_area_light<LightsInTheTexture>(light, kept_at, to_the_cosine, without_shadows, reaching, traced);
         }
     }
     reaching += without_shadows + traced * traced_shares[roughness < 0.0 ? 0 : 1];
