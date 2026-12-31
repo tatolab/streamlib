@@ -14,7 +14,7 @@ const BYTES_OF_A_BLOCK: u64 = 512;
 
 /// What process `process_id` alone uses, and moved with the programs it started that ended since
 /// and were waited for. One that ended and is not waited for holds nothing, and tells what it
-/// moved until its parent takes that over.
+/// moved to an administrator alone: an ordinary user is told it once its parent takes it over.
 pub(crate) fn use_of_the_process(process_id: u32) -> Option<MemoryAndDiskUse> {
     let read = |file: &str| std::fs::read_to_string(format!("/proc/{process_id}/{file}")).ok();
     let status = read("status")?;
