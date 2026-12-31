@@ -86,11 +86,12 @@ pub(crate) use command_recording_and_sync::vulkan_command_recorder::RhiCommandRe
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
+pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
+    DrawsOfAPass, OffscreenPassOfARecording, WhatAPassWasGiven, WholeTextureClearedTo,
+    one_barrier_over_the_whole_of,
+};
 pub use command_recording_and_sync::vulkan_command_recorder::{
     ImageCopyRegion, RhiCommandRecorder,
-};
-pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
-    OffscreenPassOfARecording, WholeTextureClearedTo, one_barrier_over_the_whole_of,
 };
 
 pub use frame_conversion::vulkan_offscreen_compositor::{

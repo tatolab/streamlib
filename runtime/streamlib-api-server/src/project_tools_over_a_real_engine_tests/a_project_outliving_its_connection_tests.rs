@@ -340,12 +340,14 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
         &self,
         project_id: &str,
         seconds: Option<u32>,
+        count_graphics_work: bool,
     ) -> Result<streamlib_runtime_client_contract::local_api_wire_contract::StartRecordingToolResult>
     {
         OperationsOnTheProjectsLoadedInThisRuntime::start_recording(
             self.engine.as_ref(),
             project_id,
             seconds,
+            count_graphics_work,
         )
     }
     fn stop_recording(

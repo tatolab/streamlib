@@ -23,11 +23,13 @@ impl Runner {
     /// Record the loaded project `project_id` from now on into a new file in the directory
     /// [`Runner::set_performance_recordings_directory`] was handed, for `seconds` or the longest a
     /// recording may be. Refused for a project that is not loaded or is recorded already, and for
-    /// `seconds` out of range.
+    /// `seconds` out of range. Where `count_graphics_work` asks for it and the graphics device
+    /// serves it, what the card does in each pass is counted.
     pub fn start_recording(
         &self,
         project_id: &str,
         seconds: Option<u32>,
+        count_graphics_work: bool,
     ) -> Result<StartRecordingToolResult> {
         let loaded = self.loaded_project_of_the_id(project_id)?;
         let engine = &self.engine_resources_shared_by_every_project;
@@ -71,6 +73,8 @@ impl Runner {
                 .as_ref()
                 .map(|started| started.project_clock.beat()),
             graphics_device: engine.graphics_device_a_recording_names(),
+            counts_graphics_work: count_graphics_work
+                && engine.the_graphics_device_counts_the_work_of_passes(),
             nodes,
         };
         loaded.log_route().run_entered(|| {

@@ -8,7 +8,7 @@ use std::ops::RangeInclusive;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     BlockAtTheOtherEndOfMessages, KindOfARecordedRow, MARK_OF_A_POINT, RanAtTheSameTime,
-    WhatARecordedTickCountsOnTheWire,
+    WhatARecordedTickCountsOnTheWire, WorkOfAGraphicsPass,
 };
 
 use super::SavedPerformanceRecordings;
@@ -56,6 +56,8 @@ pub struct BlockOfARecording {
     pub core_it_began_on: Option<u32>,
     /// The core its thread was on as it ended.
     pub core_it_ended_on: Option<u32>,
+    /// What the graphics card did in it.
+    pub graphics_work: Option<WorkOfAGraphicsPass>,
     /// The time half of the blocks of its name took no longer than.
     pub median_lasted_ns: u64,
     /// How many blocks `of_its_name` holds.
@@ -149,6 +151,7 @@ fn block_in(
         processor_time_ns: block.processor_time.ns(),
         core_it_began_on: cores.it_began_on.map(u32::from),
         core_it_ended_on: cores.it_ended_on.map(u32::from),
+        graphics_work: recording.work_of(recording.place_of(row, depth as usize, index)),
         median_lasted_ns: median_of(
             &mut of_its_name
                 .iter()

@@ -5,8 +5,8 @@ use super::*;
 use crate::core::performance_recording::blocks_and_values_of_a_node::HowABlockEnded;
 use crate::core::performance_recording::finished_engine_work::EngineWork;
 use crate::core::performance_recording::recording_read_into_memory::tests::{
-    a_block_or_value, a_recording_of, a_run, a_run_with_messages, beat, engine_work, lasting,
-    messages_lost, passes_of, sent_outside_a_run,
+    a_block_or_value, a_recording_of, a_run, a_run_with_messages, beat, counted_passes,
+    engine_work, lasting, messages_lost, passes_of, sent_outside_a_run,
 };
 
 fn row_named(recording: &RecordingInMemory, name: &str) -> u32 {
@@ -280,4 +280,39 @@ fn a_message_stated_again_and_again_is_one_arrow() {
         ends(&recording, &reader.read_messages_of),
         [("stage/node 1".to_owned(), 10, 1)]
     );
+}
+
+#[test]
+fn a_pass_is_answered_with_what_the_card_did_in_it_alone() {
+    let recording = a_recording_of(
+        &[
+            counted_passes(beat(1), 100, 7, 64),
+            counted_passes(beat(2), 200, 9, 128),
+            passes_of(0, beat(3), &[(300, 10)]),
+        ],
+        1_000,
+    );
+    let row = row_named(&recording, "graphics card");
+    let work_at = |at_ns| {
+        block_in(&recording, the_run_beginning_at(at_ns, row))
+            .unwrap()
+            .graphics_work
+    };
+    assert_eq!(
+        work_at(200),
+        Some(WorkOfAGraphicsPass {
+            draws: Some(1),
+            picture_width: Some(1_920),
+            triangles: Some(9),
+            ..WorkOfAGraphicsPass::default()
+        })
+    );
+    assert_eq!(
+        work_at(110),
+        Some(WorkOfAGraphicsPass {
+            compute_shader_runs: Some(64),
+            ..WorkOfAGraphicsPass::default()
+        })
+    );
+    assert_eq!(work_at(300), None, "nothing was counted in it");
 }

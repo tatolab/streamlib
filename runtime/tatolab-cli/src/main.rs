@@ -297,6 +297,10 @@ enum TatolabVerb {
             value_parser = clap::value_parser!(u32).range(1..)
         )]
         seconds: u32,
+        /// Count what the graphics card does in each pass too, such as the triangles drawn and how
+        /// often its shaders ran, which slows the card a little.
+        #[arg(long = "count-graphics-work")]
+        count_graphics_work: bool,
     },
     /// List the performance recordings the runtime saved, or rename, keep, export,
     /// delete or question one.
@@ -503,9 +507,15 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
         TatolabVerb::Clock { project, scale } => {
             project_actions_on_the_runtime::set_project_clock_scale(project.as_deref(), scale)
         }
-        TatolabVerb::Record { project, seconds } => {
-            performance_recording_verb::record_an_open_project(project.as_deref(), seconds)
-        }
+        TatolabVerb::Record {
+            project,
+            seconds,
+            count_graphics_work,
+        } => performance_recording_verb::record_an_open_project(
+            project.as_deref(),
+            seconds,
+            count_graphics_work,
+        ),
         TatolabVerb::Recordings { subcommand } => {
             saved_recordings_verb::list_or_change_the_saved_recordings(subcommand)
         }

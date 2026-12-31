@@ -64,6 +64,7 @@ mod stretch_of_a_saved_recording;
 mod threads_of_the_project_on_their_cores;
 mod totals_of_a_saved_recording;
 mod what_each_node_did_lately;
+mod work_counted_in_a_pass;
 mod work_read_off_helper_boards;
 
 pub use blocks_and_values_of_a_node::{BlockUnderWay, WhoseBlockItIs};

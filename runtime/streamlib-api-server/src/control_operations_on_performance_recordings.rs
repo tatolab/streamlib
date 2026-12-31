@@ -40,10 +40,15 @@ impl ControlOperationDispatcher {
         StartRecordingRequest {
             project_id,
             seconds,
+            count_graphics_work,
         }: StartRecordingRequest,
     ) -> Result<StartRecordingToolResult, ControlOperationRefusal> {
         self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
-            operations_on_the_loaded_projects.start_recording(&project_id, seconds)
+            operations_on_the_loaded_projects.start_recording(
+                &project_id,
+                seconds,
+                count_graphics_work,
+            )
         })
         .await
     }
@@ -293,6 +298,7 @@ impl ControlOperationDispatcher {
                 processor_time_ns: read.processor_time_ns,
                 core_it_began_on: read.core_it_began_on,
                 core_it_ended_on: read.core_it_ended_on,
+                graphics_work: read.graphics_work,
                 median_lasted_ns: read.median_lasted_ns,
                 of_its_name_count: read.of_its_name_count,
                 of_its_name_base64: STANDARD_BASE64.encode(read.of_its_name),
