@@ -27,21 +27,22 @@ use crate::control_operation_requests::{
     ListSamplesRequest, ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest,
     OneNodeGraphEditRequest, OneProjectActionRequest, OneProjectByItsDirectoryRequest,
     OpenOrReloadProjectRequest, OpenViewerRequest, PutBackChangeValuesRequest,
-    QueryRecordingRequest, ReadAssetPreviewRequest, ReadProjectFileRequest,
-    ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
-    RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest,
-    RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest,
-    ReportPresentationRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
-    SetGroupFieldsRequest, SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
+    QueryRecordingRequest, ReadAssetPreviewRequest, ReadPastHourRequest, ReadProjectChangesRequest,
+    ReadProjectFileRequest, ReadProjectTickRequest, ReadRecordedBlockRequest,
+    ReadRecordingPicturesRequest, ReadRecordingStretchRequest, RefreshFragmentsRequest,
+    RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest, RemoveNoteRequest,
+    RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest, ReportPresentationRequest,
+    SetAssetSettingsRequest, SetCompDisplayNameRequest, SetGroupFieldsRequest,
+    SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
     SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
     SetProjectOcioRequest, SetProjectTimeHeldRequest, SetStudioFieldsRequest,
-    StartRecordingRequest, StopRecordingRequest, SubscribeGraphChangesRequest,
-    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
-    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
-    SubscribeProjectLogRecordsRequest, SubscribeRecordingChangesRequest,
-    TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest, TransactRequest, UndoOrRedoRequest,
-    UnlockSubgraphRequest, UpdateDependencyRequest, UseDependencyCompRequest,
-    WriteProjectFileRequest,
+    StartRecordingRequest, StopRecordingRequest, SubscribeFinishedPicturesRequest,
+    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
+    SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
+    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
+    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
+    TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest,
+    UseDependencyCompRequest, WriteProjectFileRequest,
 };
 
 mod assets_and_comps;
@@ -66,9 +67,10 @@ pub use dependencies::{
 };
 pub use discovery_and_subscriptions::{
     DescribeRuntime, Discover, Graph, ListAudioCaptureDevices, ListOpenProjects,
-    ListVideoCaptureDevices, Logs, ReadProjectChanges, SubscribeGraphChanges,
-    SubscribeInputValueChanges, SubscribeLivePerformance, SubscribeProjectActionChanges,
-    SubscribeProjectChanges, SubscribeProjectLogRecords,
+    ListVideoCaptureDevices, Logs, ReadPastHour, ReadProjectChanges, ReadProjectTick,
+    SubscribeFinishedPictures, SubscribeGraphChanges, SubscribeInputValueChanges,
+    SubscribeLivePerformance, SubscribeProjectActionChanges, SubscribeProjectChanges,
+    SubscribeProjectLogRecords,
 };
 pub use graph_edits::{
     AddGroup, AddNode, AddNote, CheckLink, CheckLinkCandidates, CollapseSelectionIntoSubgraph,
@@ -105,7 +107,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 38;
+pub const CONTROL_CONTRACT_REVISION: u32 = 43;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -125,6 +127,9 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<SubscribeGraphChanges>(),
     ControlOperationDeclaration::of::<SubscribeInputValueChanges>(),
     ControlOperationDeclaration::of::<SubscribeLivePerformance>(),
+    ControlOperationDeclaration::of::<SubscribeFinishedPictures>(),
+    ControlOperationDeclaration::of::<ReadProjectTick>(),
+    ControlOperationDeclaration::of::<ReadPastHour>(),
     ControlOperationDeclaration::of::<SubscribeProjectActionChanges>(),
     ControlOperationDeclaration::of::<SubscribeProjectLogRecords>(),
     ControlOperationDeclaration::of::<DescribeRuntime>(),
@@ -246,6 +251,12 @@ pub enum ControlOperationCall {
     SubscribeInputValueChanges(SubscribeInputValueChangesRequest),
     /// A `subscribe_live_performance` call.
     SubscribeLivePerformance(SubscribeLivePerformanceRequest),
+    /// A `subscribe_finished_pictures` call.
+    SubscribeFinishedPictures(SubscribeFinishedPicturesRequest),
+    /// A `read_project_tick` call.
+    ReadProjectTick(ReadProjectTickRequest),
+    /// A `read_past_hour` call.
+    ReadPastHour(ReadPastHourRequest),
     /// A `subscribe_project_action_changes` call.
     SubscribeProjectActionChanges(SubscribeProjectActionChangesRequest),
     /// A `subscribe_project_log_records` call.
@@ -366,7 +377,7 @@ pub enum ControlOperationCall {
     ListAssets(ListAssetsRequest),
     ListComps(ListCompsRequest),
     /// A `read_project_changes` call.
-    ReadProjectChanges(OneProjectByItsDirectoryRequest),
+    ReadProjectChanges(ReadProjectChangesRequest),
     /// A `describe_asset` call.
     DescribeAsset(DescribeAssetRequest),
     /// A `read_asset_preview` call.
@@ -516,6 +527,16 @@ impl ControlOperationCall {
             SubscribeLivePerformance::METHOD_NAME => {
                 the_request_of::<SubscribeLivePerformance>(params)
                     .map(Self::SubscribeLivePerformance)
+            }
+            SubscribeFinishedPictures::METHOD_NAME => {
+                the_request_of::<SubscribeFinishedPictures>(params)
+                    .map(Self::SubscribeFinishedPictures)
+            }
+            ReadProjectTick::METHOD_NAME => {
+                the_request_of::<ReadProjectTick>(params).map(Self::ReadProjectTick)
+            }
+            ReadPastHour::METHOD_NAME => {
+                the_request_of::<ReadPastHour>(params).map(Self::ReadPastHour)
             }
             SubscribeInputValueChanges::METHOD_NAME => {
                 the_request_of::<SubscribeInputValueChanges>(params)
@@ -815,6 +836,9 @@ impl ControlOperationCall {
             Self::SubscribeProjectChanges(_) => SubscribeProjectChanges::METHOD_NAME,
             Self::SubscribeProjectLogRecords(_) => SubscribeProjectLogRecords::METHOD_NAME,
             Self::SubscribeGraphChanges(_) => SubscribeGraphChanges::METHOD_NAME,
+            Self::SubscribeFinishedPictures(_) => SubscribeFinishedPictures::METHOD_NAME,
+            Self::ReadProjectTick(_) => ReadProjectTick::METHOD_NAME,
+            Self::ReadPastHour(_) => ReadPastHour::METHOD_NAME,
             Self::SubscribeLivePerformance(_) => SubscribeLivePerformance::METHOD_NAME,
             Self::SubscribeInputValueChanges(_) => SubscribeInputValueChanges::METHOD_NAME,
             Self::SubscribeProjectActionChanges(_) => SubscribeProjectActionChanges::METHOD_NAME,

@@ -13,9 +13,10 @@ use std::sync::{LazyLock, Mutex, MutexGuard, Once};
 use streamlib_runtime_client_contract::windows_process::open_the_process;
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
-    QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+    JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+    SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
@@ -101,6 +102,47 @@ pub(super) fn the_process_is_in_the_job_of_the_child(process_id: u32, child_id: 
         )
     };
     read != 0 && in_the_job != 0
+}
+
+/// How many processes of a job are told of besides the first.
+const MOST_PROCESSES_OF_A_JOB_AFTER_THE_FIRST: usize = 63;
+
+/// `JOBOBJECT_BASIC_PROCESS_ID_LIST`, whose list goes on past its end, with room for that.
+#[repr(C)]
+struct ProcessesOfAJob {
+    told: JOBOBJECT_BASIC_PROCESS_ID_LIST,
+    after_the_first: [usize; MOST_PROCESSES_OF_A_JOB_AFTER_THE_FIRST],
+}
+
+/// Every process in the job of child `child_id`, the child too, as far as there is room to tell.
+pub(crate) fn the_processes_in_the_job_of_the_child(child_id: u32) -> Vec<u32> {
+    let mut processes = ProcessesOfAJob {
+        told: JOBOBJECT_BASIC_PROCESS_ID_LIST::default(),
+        after_the_first: [0; MOST_PROCESSES_OF_A_JOB_AFTER_THE_FIRST],
+    };
+    let jobs = the_job_of_each_child();
+    let Some(job) = jobs.get(&child_id) else {
+        return Vec::new();
+    };
+    // Refused where the job holds more than there is room for, with those there is room for told.
+    // SAFETY: the handle is an open job, and the length passed is the structure's own.
+    unsafe {
+        QueryInformationJobObject(
+            job.as_raw_handle(),
+            JobObjectBasicProcessIdList,
+            (&raw mut processes).cast(),
+            size_of_val(&processes) as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    processes
+        .told
+        .ProcessIdList
+        .into_iter()
+        .chain(processes.after_the_first)
+        .take(processes.told.NumberOfProcessIdsInList as usize)
+        .filter_map(|process_id| process_id.try_into().ok())
+        .collect()
 }
 
 /// A job that lets no process in it leave, not even one started by a launcher whose own job does.

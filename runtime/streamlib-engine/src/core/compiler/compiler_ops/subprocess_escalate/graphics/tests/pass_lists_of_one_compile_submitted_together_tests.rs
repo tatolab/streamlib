@@ -583,7 +583,7 @@ fn lists_submitted_together_are_each_recorded_under_the_node_that_prepared_it() 
             for (node, bound) in nodes.iter().zip(&lists) {
                 let lowered = host.lower_the_pass_list(bound)?;
                 prepared.push(naming_whose_work_this_thread_submits(
-                    host.recorder_of_its_project_while_recorded(),
+                    host.recorder_of_its_project(),
                     || vec![((*node).to_owned(), None)],
                     || host.prepare_the_lowered_passes_to_submit_with_others(lowered, None),
                 ));

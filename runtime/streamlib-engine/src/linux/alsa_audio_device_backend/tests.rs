@@ -399,3 +399,41 @@ fn a_pcm_open_refused_by_its_device_says_whether_it_is_missing_busy_or_not_permi
         assert_eq!(why_alsa_refused_the_device(-errno), why, "errno {errno}");
     }
 }
+
+/// ALSA recovers an overrun or a suspend itself and the stream goes on, so the count is all an
+/// owner sees of it. ALSA's own `null` PCM needs no sound card.
+#[test]
+fn a_device_that_ran_over_and_recovered_is_counted_and_an_interrupted_call_is_not() {
+    let Ok(entry_points) = AlsaLibraryEntryPoints::resolve() else {
+        return;
+    };
+    let backend = AlsaAudioDeviceBackend {
+        entry_points: Arc::new(entry_points),
+    };
+    let stream =
+        match backend.open_alsa_playback_stream("null", RequestedAudioStreamFormat::default()) {
+            Ok(stream) => stream,
+            // A libasound installed without its configuration names no PCM at all.
+            Err(Error::DeviceRefused(refusal)) if refusal.why == WhyTheDeviceRefused::Missing => {
+                return;
+            }
+            Err(refusal) => panic!("ALSA's own `null` PCM did not open: {refusal}"),
+        };
+    let (failure_recorder, liveness_report) =
+        DeviceStreamFailureRecorder::recording_into_a_new_report_that_counts_lost_sound();
+    let times_counted_after = [-libc::EINTR, ALSA_BROKEN_PIPE, ALSA_BROKEN_PIPE].map(|error| {
+        assert_eq!(
+            recover_from_a_transfer_failure(
+                &backend.entry_points,
+                stream.opened_pcm.pcm,
+                "null",
+                error,
+                AlsaStreamDirection::Playback,
+                &failure_recorder,
+            ),
+            AlsaTransferRecovery::TransferMayContinue
+        );
+        liveness_report.times_the_device_lost_sound()
+    });
+    assert_eq!(times_counted_after, [Some(0), Some(1), Some(2)]);
+}

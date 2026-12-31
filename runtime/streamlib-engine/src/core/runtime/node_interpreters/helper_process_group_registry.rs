@@ -109,6 +109,17 @@ pub fn deregister_a_helper_process_group(process_group_id: i32) {
     }
 }
 
+/// Whether a helper's process group is registered, so that its leader's id is still its own.
+pub(crate) fn a_helper_process_group_is_registered(process_group_id: i32) -> bool {
+    REGISTERED_HELPER_PROCESS_GROUPS_TAGGED_WITH_THEIR_PROJECT
+        .iter()
+        .map(|slot| slot.load(Ordering::SeqCst))
+        .any(|slot_value| {
+            slot_value != FREE_HELPER_PROCESS_GROUP_SLOT
+                && the_process_group_id_in(slot_value) == process_group_id
+        })
+}
+
 /// `SIGKILL` every registered helper process group, returning how many were
 /// signaled.
 pub(crate) fn kill_every_registered_helper_process_group() -> usize {

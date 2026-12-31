@@ -603,6 +603,7 @@ impl SavedPerformanceRecordings {
                 events: None,
                 because: WhyARecordingEndedOnTheWire::Interrupted,
                 graphics_card: None,
+                threads_on_cores: None,
             })
         });
         let WhatARecordingIsOf {

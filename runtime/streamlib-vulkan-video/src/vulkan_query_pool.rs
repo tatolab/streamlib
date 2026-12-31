@@ -329,6 +329,54 @@ impl VulkanQueryPool {
             self.encode_feedback_layout,
         ))
     }
+
+    /// Fetch the counts two neighboring timestamp queries wrote, from `first_query` on, once the
+    /// submission that wrote them has completed. It never waits: a query the GPU did not write is
+    /// an error.
+    pub fn fetch_two_timestamps(&self, first_query: u32) -> VideoResult<[u64; 2]> {
+        let refused = |why: String| {
+            VideoError::Rhi(format!(
+                "VulkanQueryPool::fetch_two_timestamps ({}): {why}",
+                self.label
+            ))
+        };
+        if self.query_type != vk::QueryType::TIMESTAMP {
+            return Err(refused(format!(
+                "query_type is {:?}, expected TIMESTAMP",
+                self.query_type
+            )));
+        }
+        if first_query + 1 >= self.query_count {
+            return Err(refused(format!(
+                "queries {first_query} and the next are not both among its {}",
+                self.query_count
+            )));
+        }
+        const BYTES_OF_ONE_COUNT: usize = std::mem::size_of::<u64>();
+        let mut counts = [0u8; 2 * BYTES_OF_ONE_COUNT];
+        // SAFETY: the pool is live, both queries are its own, and the buffer holds both counts.
+        let fetched = unsafe {
+            self.vulkan_device.device().get_query_pool_results(
+                self.handle,
+                first_query,
+                2,
+                &mut counts,
+                BYTES_OF_ONE_COUNT as u64,
+                vk::QueryResultFlags::_64,
+            )
+        }
+        .map_err(|e| refused(format!("vkGetQueryPoolResults failed: {e}")))?;
+        if fetched == vk::SuccessCode::NOT_READY {
+            return Err(refused(format!("query {first_query} has no results")));
+        }
+        let (first, second) = counts.split_at(BYTES_OF_ONE_COUNT);
+        let count_of = |bytes: &[u8]| {
+            let mut count = [0u8; BYTES_OF_ONE_COUNT];
+            count.copy_from_slice(bytes);
+            u64::from_ne_bytes(count)
+        };
+        Ok([count_of(first), count_of(second)])
+    }
 }
 
 impl Drop for VulkanQueryPool {

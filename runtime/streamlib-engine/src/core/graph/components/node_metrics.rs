@@ -27,14 +27,6 @@ use crate::iceoryx2::{
 
 #[derive(Default, Clone)]
 pub struct NodeMetrics {
-    /// Frames per second throughput.
-    pub throughput_fps: f64,
-    /// 50th percentile latency in milliseconds.
-    pub latency_p50_ms: f64,
-    /// 99th percentile latency in milliseconds.
-    pub latency_p99_ms: f64,
-    /// Total frames processed.
-    pub frames_processed: u64,
     pub loss_counts: NodeLossCounts,
     /// Whether a link or a helper spawn has noted `loss_counts`; until one
     /// does they are the default, empty counts.

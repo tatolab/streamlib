@@ -548,6 +548,7 @@ fn test_encode_packet_clone() {
         pts: 42,
         is_keyframe: true,
         timestamp_ns: Some(1_000_000_000),
+        time_on_the_encoder: None,
     };
     let c = pkt.clone();
     assert_eq!(c.data, pkt.data);

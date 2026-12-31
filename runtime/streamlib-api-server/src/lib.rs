@@ -3,7 +3,6 @@
 
 mod asset_media_facts_reads;
 mod axum_router_served_until_stopped;
-mod comp_graph_drops_raises_and_link_states;
 mod comp_graph_transaction_executor;
 mod control_json_rpc_adapter;
 mod control_operation_dispatcher;

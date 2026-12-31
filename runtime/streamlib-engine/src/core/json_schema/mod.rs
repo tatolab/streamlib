@@ -492,13 +492,12 @@ pub(crate) fn rendered_link(
     node_names: &NodeNamesByNodeRunId,
     verdict: Option<&PinLinkVerdict>,
 ) -> LinkOutput {
-    let rendered = RenderedLinkState::of(link);
     let mut components = link.render_components();
     // `LinkStateComponent` renders under `components.state` too, and for a link waiting on a
     // helper it holds the `Pending` the op stamped. Left alone it would contradict the
     // top-level state a reader was told to check — the same disagreement the top-level state
     // reads the component to avoid, in the other direction.
-    let (state, error_reason) = rendered.into_state_and_its_reason();
+    let (state, error_reason) = the_state_of_a_link_and_why(link);
     render_the_state_component_as(&mut components, state);
     let mut rendered = LinkOutput {
         id: link.id.to_string(),
@@ -581,6 +580,13 @@ fn render_the_state_component_as(
     if let Some(rendered_state) = &mut components.state {
         *rendered_state = state.into();
     }
+}
+
+/// The state `link` reports, and its `error_reason`.
+pub(crate) fn the_state_of_a_link_and_why(
+    link: &crate::core::graph::Link,
+) -> (LinkStateOutput, Option<String>) {
+    RenderedLinkState::of(link).into_state_and_its_reason()
 }
 
 /// Why `link` is not wired, as it reports its state `error`: its two ends no longer carry types

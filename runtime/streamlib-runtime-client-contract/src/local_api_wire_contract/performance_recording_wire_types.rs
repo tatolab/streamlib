@@ -188,6 +188,42 @@ pub struct EndOfASavedRecording {
     /// nothing, for one interrupted, and for one an earlier version made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graphics_card: Option<GraphicsCardDuringARecording>,
+    /// How much it tells of when the project's threads were on a processor core; absent for one
+    /// interrupted, and for one an earlier version made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threads_on_cores: Option<HowThreadsWereSeenOnTheirCores>,
+}
+
+/// How much a recording tells of when the project's threads were on a processor core. The set
+/// grows: a value a client does not know reads as `other`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", schemars(extend("x-may-grow" = true)))]
+#[serde(rename_all = "snake_case")]
+pub enum HowThreadsWereSeenOnTheirCores {
+    /// Each time each thread that ran a node went on a core or off one.
+    AtEachSwitch,
+    /// So for some of the threads; the system refused the rest.
+    AtEachSwitchOfSome,
+    /// Only the core each run began on and the one it ended on: the system lets an ordinary user
+    /// see no more.
+    AsEachRunBeganAndEnded,
+    /// Something this client does not know; the runtime never sends it.
+    // `#[serde(other)]` holds only on the last variant, so a new one goes above this one.
+    #[serde(other)]
+    Other,
+}
+
+impl HowThreadsWereSeenOnTheirCores {
+    /// It in the words the wire and the recording's file state it in.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AtEachSwitch => "at_each_switch",
+            Self::AtEachSwitchOfSome => "at_each_switch_of_some",
+            Self::AsEachRunBeganAndEnded => "as_each_run_began_and_ended",
+            Self::Other => "other",
+        }
+    }
 }
 
 /// What a graphics card said of itself in a recording, every program's work on it together.

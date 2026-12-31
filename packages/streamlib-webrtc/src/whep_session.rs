@@ -4,6 +4,9 @@
 //! Playing encoded media back from a WHEP endpoint.
 
 use crate::error::{Result, WebRtcExtensionError};
+use crate::figures_of_a_connection::{
+    ReceivedByAPlayer, ReceivedOnATrack, SequenceNumbersOfATrack,
+};
 use crate::http_signaling::WhipWhepSignalingClient;
 use crate::received_media_assembly::{
     OpusPacketAssembler, ReceivedOpusPacket, ReceivedVideoAccessUnit, VideoAccessUnitAssembler,
@@ -65,10 +68,12 @@ pub(crate) struct WhepPlayingSession {
 }
 
 impl WhepPlayingSession {
-    /// Offer two receive-only transceivers and start draining what arrives.
+    /// Offer two receive-only transceivers and start draining what arrives, counting it in
+    /// `received`.
     pub(crate) async fn connect(
         endpoint_url: String,
         bearer_token: Option<String>,
+        received: Arc<ReceivedByAPlayer>,
     ) -> Result<Self> {
         let signaling = WhipWhepSignalingClient::new(endpoint_url, bearer_token, PROTOCOL)?;
         let peer_connection = Arc::new(build_peer_connection(played_codecs()).await?);
@@ -80,6 +85,7 @@ impl WhepPlayingSession {
             &peer_connection,
             received_media_sender,
             Arc::clone(&sender_declared_stereo),
+            received,
         );
         add_receive_only_transceivers(&peer_connection).await?;
 
@@ -175,19 +181,21 @@ async fn add_receive_only_transceivers(peer_connection: &Arc<RTCPeerConnection>)
 
 /// Each arriving track gets its own reader task and its own assembler, because
 /// each is a separate producer with its own RTP clock and its own ordering.
-fn drain_every_arriving_track(
+pub(crate) fn drain_every_arriving_track(
     peer_connection: &Arc<RTCPeerConnection>,
     received_media: mpsc::Sender<ReceivedMedia>,
     sender_declared_stereo: Arc<OnceLock<Option<bool>>>,
+    received: Arc<ReceivedByAPlayer>,
 ) {
     let already_taken = Arc::new(TrackMediumsAlreadyTaken::default());
 
-    peer_connection.on_track(Box::new(move |track, _receiver, _transceiver| {
+    peer_connection.on_track(Box::new(move |track, receiver, _transceiver| {
         let mime_type = track.codec().capability.mime_type;
         let medium = TrackMedium::from_mime_type(&mime_type);
         let received_media = received_media.clone();
         let sender_declared_stereo = Arc::clone(&sender_declared_stereo);
         let already_taken = Arc::clone(&already_taken);
+        let received = Arc::clone(&received);
 
         Box::pin(async move {
             let Some(medium) = medium else {
@@ -211,12 +219,19 @@ fn drain_every_arriving_track(
             }
             tracing::info!(mime_type, "reading a WHEP track");
 
+            // Read for the interceptors alone: the reports this session sends back tell the far
+            // end how long a round trip takes only once its own sender reports are read. The
+            // read ends when the receiver stops, which ends this task.
+            tokio::spawn(async move { while receiver.read_rtcp().await.is_ok() {} });
+
             tokio::spawn(async move {
+                let received = received.track(medium);
+                received.a_track_arrived();
                 match medium {
-                    TrackMedium::Video => read_video_track(track, received_media).await,
+                    TrackMedium::Video => read_video_track(track, received_media, received).await,
                     TrackMedium::Audio => {
                         let declared = sender_declared_stereo.get().copied().flatten();
-                        read_audio_track(track, received_media, declared).await
+                        read_audio_track(track, received_media, declared, received).await
                     }
                 }
             });
@@ -224,17 +239,31 @@ fn drain_every_arriving_track(
     }));
 }
 
-async fn read_video_track(track: Arc<TrackRemote>, received_media: mpsc::Sender<ReceivedMedia>) {
+async fn read_video_track(
+    track: Arc<TrackRemote>,
+    received_media: mpsc::Sender<ReceivedMedia>,
+    received: &ReceivedOnATrack,
+) {
     let mut assembler = VideoAccessUnitAssembler::new();
+    let mut sequence_numbers = SequenceNumbersOfATrack::default();
     'reading: while let Ok((packet, _attributes)) = track.read_rtp().await {
+        received.a_packet_arrived(
+            &mut sequence_numbers,
+            packet.header.sequence_number,
+            packet.payload.len(),
+        );
         for access_unit in assembler.accept_rtp_packet(
             packet.payload,
             packet.header.timestamp,
             packet.header.sequence_number,
             packet.header.marker,
         ) {
-            if try_forward_to_the_reading_thread(&received_media, ReceivedMedia::Video(access_unit))
-                .is_err()
+            if try_forward_to_the_reading_thread(
+                &received_media,
+                ReceivedMedia::Video(access_unit),
+                received,
+            )
+            .is_err()
             {
                 break 'reading;
             }
@@ -247,14 +276,22 @@ async fn read_audio_track(
     track: Arc<TrackRemote>,
     received_media: mpsc::Sender<ReceivedMedia>,
     sender_declared_stereo: Option<bool>,
+    received: &ReceivedOnATrack,
 ) {
     let mut assembler = OpusPacketAssembler::new(sender_declared_stereo);
+    let mut sequence_numbers = SequenceNumbersOfATrack::default();
     while let Ok((packet, _attributes)) = track.read_rtp().await {
+        received.a_packet_arrived(
+            &mut sequence_numbers,
+            packet.header.sequence_number,
+            packet.payload.len(),
+        );
         match assembler.accept_rtp_packet(packet.payload, packet.header.timestamp) {
             Ok(opus_packet) => {
                 if try_forward_to_the_reading_thread(
                     &received_media,
                     ReceivedMedia::Audio(opus_packet),
+                    received,
                 )
                 .is_err()
                 {
@@ -269,13 +306,15 @@ async fn read_audio_track(
 
 /// A full queue drops rather than blocks. `Err` means the reader is gone, which
 /// is the only condition that ends a track's task.
-fn try_forward_to_the_reading_thread(
+pub(crate) fn try_forward_to_the_reading_thread(
     received_media: &mpsc::Sender<ReceivedMedia>,
     media: ReceivedMedia,
+    received: &ReceivedOnATrack,
 ) -> Result<()> {
     match received_media.try_send(media) {
         Ok(()) => Ok(()),
         Err(mpsc::error::TrySendError::Full(_)) => {
+            received.dropped_one();
             tracing::debug!(
                 "the received-media queue is full; an access unit or packet was dropped"
             );

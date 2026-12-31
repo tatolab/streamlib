@@ -114,17 +114,10 @@ fn a_test_source_on_the_beat() -> impl FnMut(
     }
 }
 
-/// Fail-without-fix: a node the runtime runs on each tick is timed with nothing in its code, and
-/// one that paces itself is said to have no runs, which is not a count of zero.
-#[tokio::test(flavor = "multi_thread")]
-#[cfg_attr(
-    not(feature = "hardware-tests"),
-    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
-)]
-async fn each_node_a_project_runs_is_timed_and_one_that_paces_itself_is_said_to_have_no_runs() {
+/// A project whose main comp also runs [`ATestSourceOnTheBeat`], as `beat`.
+fn a_project_with_a_node_on_the_beat() -> ProjectWithGraphDocuments {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED.call_once(|| NODE_REGISTRY.register::<ATestSourceOnTheBeat::Node>());
-    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let mut graph = the_graph_of_a_comp_named("main");
     graph["nodes"]
         .as_array_mut()
@@ -134,7 +127,19 @@ async fn each_node_a_project_runs_is_timed_and_one_that_paces_itself_is_said_to_
             "name": "beat",
             "type": ATestSourceOnTheBeat::node_class_import_path().as_str(),
         }));
-    let project = ProjectWithGraphDocuments::holding(graph);
+    ProjectWithGraphDocuments::holding(graph)
+}
+
+/// Fail-without-fix: a node the runtime runs on each tick is timed with nothing in its code, and
+/// one that paces itself is said to have no runs, which is not a count of zero.
+#[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
+)]
+async fn each_node_a_project_runs_is_timed_and_one_that_paces_itself_is_said_to_have_no_runs() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_with_a_node_on_the_beat();
     let project_id = engine.a_comp_started_from_its_graph_document(&project, "main");
     let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
         engine.operations_on_the_loaded_projects(),
@@ -227,4 +232,178 @@ fn place_of(node_list: &Value, name: &str) -> usize {
         .as_array()
         .and_then(|nodes| nodes.iter().position(|node| node["node"] == name))
         .unwrap_or_else(|| panic!("{name} is listed: {node_list}"))
+}
+
+/// The params of the next `pictures_finished` `subscriber` is sent.
+async fn the_next_pictures(
+    subscriber: &mut crate::control_json_rpc_adapter::tests::ControlWebSocketMessages,
+) -> Value {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let message = subscriber.next_message().await;
+            if message["method"] == "pictures_finished" {
+                return message["params"].clone();
+            }
+        }
+    })
+    .await
+    .expect("a node on the beat finishes a picture each tick")
+}
+
+/// Fail-without-fix: what each tick of a project took could be read of a recording alone.
+#[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
+)]
+async fn a_subscriber_is_sent_each_picture_a_node_finishes_and_can_read_what_ran_in_its_tick() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_with_a_node_on_the_beat();
+    let project_id = engine.a_comp_started_from_its_graph_document(&project, "main");
+    let live = engine.the_live_graph_of(&project_id);
+    let node = live["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .find(|node| node["name"] == "beat")
+        .map(|node| node["id"].clone())
+        .unwrap_or_else(|| panic!("a node on the beat: {live}"));
+    let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
+        engine.operations_on_the_loaded_projects(),
+    )
+    .await;
+    let mut viewer = served.control_websocket().await;
+    viewer
+        .send(
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "subscribe_finished_pictures",
+                     "params": { "project_id": project_id, "node": node } }),
+        )
+        .await;
+    let begun = the_next_pictures(&mut viewer).await;
+    assert_eq!(begun["starts_over"], true, "{begun}");
+    assert_eq!(begun["node"], node);
+    assert_eq!(begun["tick_ms"], 16.667, "the default beat's");
+    let mut ticks = Vec::new();
+    let mut last = begun;
+    while ticks.len() < 10 {
+        last = the_next_pictures(&mut viewer).await;
+        assert_eq!(last["starts_over"], false, "{last}");
+        let pictures = &last["pictures"];
+        assert_eq!(pictures["while_held"][0], false, "{last}");
+        ticks.extend(
+            pictures["tick"]
+                .as_array()
+                .expect("ticks")
+                .iter()
+                .map(|tick| tick.as_i64().expect("a tick of the beat")),
+        );
+    }
+    assert!(
+        ticks.windows(2).all(|pair| pair[0] < pair[1]),
+        "each is told once, in order: {ticks:?}"
+    );
+    viewer
+        .send(
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "read_project_tick",
+                     "params": { "project_id": project_id,
+                                 "tick": last["pictures"]["tick"][0],
+                                 "beat_epoch": last["pictures"]["beat_epoch"][0] } }),
+        )
+        .await;
+    let ran = loop {
+        let message = viewer.next_message().await;
+        if message["id"] == 2 {
+            break message["result"].clone();
+        }
+    };
+    let ran = ran["nodes"].as_array().unwrap_or_else(|| panic!("{ran}"));
+    assert_eq!(ran.len(), 1, "{ran:?}");
+    assert_eq!(ran[0]["node_id"], node);
+    assert_eq!(ran[0]["runs"], 1);
+    assert!(ran[0]["took_ms"].is_number(), "{ran:?}");
+
+    viewer
+        .send(
+            json!({ "jsonrpc": "2.0", "id": 3, "method": "set_project_time_held",
+                     "params": { "project_id": project_id, "held": true } }),
+        )
+        .await;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while the_next_pictures(&mut viewer).await["pictures"]["while_held"][0] != true {}
+    })
+    .await
+    .expect("a held project's pictures keep coming, marked");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
+)]
+async fn the_past_hour_of_a_node_outlives_a_load_and_is_read_by_a_client_that_was_not_watching() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_with_a_node_on_the_beat();
+    let project_id = engine.a_comp_started_from_its_graph_document(&project, "main");
+    let live = engine.the_live_graph_of(&project_id);
+    let node = live["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .find(|node| node["name"] == "beat")
+        .map(|node| node["id"].clone())
+        .unwrap_or_else(|| panic!("a node on the beat: {live}"));
+    let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
+        engine.operations_on_the_loaded_projects(),
+    )
+    .await;
+    let read_past_hour = async || {
+        served
+            .control_call(
+                "read_past_hour",
+                json!({ "project_id": project_id, "nodes": [node] }),
+            )
+            .await["result"]
+            .clone()
+    };
+    let place_of_a_whole_point = |read: &Value| {
+        read["points"]["seconds_measured"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{read}"))
+            .iter()
+            .position(|seconds| *seconds == 10)
+    };
+    let (read, place) = tokio::time::timeout(Duration::from_secs(90), async {
+        loop {
+            let read = read_past_hour().await;
+            if let Some(place) = place_of_a_whole_point(&read) {
+                break (read, place);
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    })
+    .await
+    .expect("ten whole seconds are measured");
+    let did = &read["nodes"][0];
+    assert_eq!(did["node_id"], node, "{read}");
+    let runs = did["runs"][place].as_u64().expect("runs");
+    assert!((10..=700).contains(&runs), "{read}");
+    assert!(did["pictures"][place].as_u64() > Some(0), "{read}");
+    assert!(did["median_ms"][place].is_number(), "{read}");
+    assert!(read["tick_ms"].as_f64() > Some(0.0), "{read}");
+    assert_eq!(read["wires"], json!([]));
+
+    engine
+        .engine
+        .unload_project(&project_id)
+        .expect("the project unloads");
+    engine.a_comp_started_from_its_graph_document(&project, "main");
+    let read_after_it_loaded_again = read_past_hour().await;
+    assert_eq!(
+        read_after_it_loaded_again["points"]["ended_at_us"][place],
+        read["points"]["ended_at_us"][place]
+    );
+    assert_eq!(
+        read_after_it_loaded_again["nodes"][0]["runs"][place], runs,
+        "{read_after_it_loaded_again}"
+    );
 }

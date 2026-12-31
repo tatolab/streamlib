@@ -42,7 +42,7 @@ pub(crate) use device::vulkan_device::{
 pub(crate) use device::whose_work_a_queue_submission_carries::note_a_queue_submission;
 pub(crate) use device::whose_work_a_queue_submission_carries::{
     naming_whose_work_this_thread_submits, record_the_frames_in_flight_of_this_threads_node,
-    recorded_as_a_shader_compile, the_one_recorded_run_this_thread_submits_for,
+    recorded_as_a_shader_compile, the_one_run_this_thread_submits_for,
 };
 
 #[allow(

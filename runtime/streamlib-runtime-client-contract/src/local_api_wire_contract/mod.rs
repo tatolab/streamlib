@@ -7,6 +7,7 @@
 
 mod audio_capture_device_wire_types;
 mod control_operation_refusal_code;
+mod finished_picture_wire_types;
 mod graph_answer_link_wire_types;
 mod graph_answer_node_component_wire_types;
 mod graph_answer_wire_types;
@@ -20,6 +21,7 @@ mod node_type_wire_types;
 mod node_ui_wire_types;
 mod ocio_wire_types;
 mod open_project_listing_wire_types;
+mod past_hour_wire_types;
 mod pending_change_wire_types;
 mod performance_recording_wire_types;
 mod project_beat;
@@ -38,6 +40,10 @@ pub use audio_capture_device_wire_types::{
     ListAudioCaptureDevicesToolResult,
 };
 pub use control_operation_refusal_code::ControlOperationRefusalCode;
+pub use finished_picture_wire_types::{
+    FinishedPicturesOnTheWire, NodeOfOneTickOnTheWire, PicturesFinishedOnTheWire,
+    ReadProjectTickToolResult,
+};
 pub use graph_answer_link_wire_types::{
     GraphInterfacePortDirectionOnTheWire, GraphInterfacePortOnTheWire,
     GraphLinkComponentsOnTheWire, GraphLinkMessagesOnTheWire, GraphLinkOnTheWire,
@@ -115,6 +121,10 @@ pub use open_project_listing_wire_types::{
     ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire,
     SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
 };
+pub use past_hour_wire_types::{
+    NodeOverThePastHourOnTheWire, PointsOfThePastHourOnTheWire, ReadPastHourToolResult,
+    ValueOverThePastHourOnTheWire, WireOverThePastHourOnTheWire,
+};
 pub use pending_change_wire_types::{
     ListPendingChangesToolResult, PendingChangeLinkOnTheWire, PendingChangeNodeOnTheWire,
     PendingChangeOnTheWire, PendingChangeValueOnTheWire,
@@ -123,11 +133,12 @@ pub use performance_recording_wire_types::{
     AddRecordingMarkerToolResult, CellOfARecordingQuery, ChangeRecordingLimitsToolResult,
     ChangeRecordingToolResult, DeleteRecordingToolResult, EndOfASavedRecording,
     EventsOfASavedRecording, ExportRecordingToolResult, GraphicsCardDuringARecording,
-    GraphicsDeviceOfARecording, ListRecordedRunsToolResult, ListRecordingsToolResult,
-    LowestAndHighestReading, MOST_ROWS_A_RECORDING_ANSWERS, QueryRecordingToolResult, RecordedRun,
-    RecordedRunsOfANode, RecordingLimits, RecordingUnderWaySoFar, SavedRecordingOnTheWire,
-    StartRecordingToolResult, StopRecordingToolResult, TotalRecordedRunsByNodeToolResult,
-    WhatARecordedTickCountsOnTheWire, WhyARecordingEndedOnTheWire,
+    GraphicsDeviceOfARecording, HowThreadsWereSeenOnTheirCores, ListRecordedRunsToolResult,
+    ListRecordingsToolResult, LowestAndHighestReading, MOST_ROWS_A_RECORDING_ANSWERS,
+    QueryRecordingToolResult, RecordedRun, RecordedRunsOfANode, RecordingLimits,
+    RecordingUnderWaySoFar, SavedRecordingOnTheWire, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedRunsByNodeToolResult, WhatARecordedTickCountsOnTheWire,
+    WhyARecordingEndedOnTheWire,
 };
 pub use project_beat::{
     AnchoredProjectBeat, ProjectBeat, ProjectBeatAnchor, ProjectBeatTick, ticks_passed_over_between,

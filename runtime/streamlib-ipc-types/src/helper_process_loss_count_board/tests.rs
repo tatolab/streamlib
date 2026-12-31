@@ -302,8 +302,9 @@ fn a_breadcrumb_names_a_function_node_only_while_its_call_is_under_way() {
 }
 
 #[test]
-fn a_finished_node_run_is_five_eight_byte_fields_then_two_u32s_under_its_pinned_name() {
-    assert_eq!(std::mem::size_of::<HelperProcessFinishedNodeRun>(), 48);
+fn a_finished_node_run_is_five_eight_byte_fields_then_a_u32_two_u16s_and_four_u32s_under_its_pinned_name()
+ {
+    assert_eq!(std::mem::size_of::<HelperProcessFinishedNodeRun>(), 64);
     assert_eq!(std::mem::align_of::<HelperProcessFinishedNodeRun>(), 8);
     assert_eq!(
         [
@@ -317,13 +318,18 @@ fn a_finished_node_run_is_five_eight_byte_fields_then_two_u32s_under_its_pinned_
                 HelperProcessFinishedNodeRun,
                 its_thread_processor_time_was_measured
             ),
+            std::mem::offset_of!(HelperProcessFinishedNodeRun, its_project_was_recorded),
+            std::mem::offset_of!(HelperProcessFinishedNodeRun, thread_number),
+            std::mem::offset_of!(HelperProcessFinishedNodeRun, core_it_began_on),
+            std::mem::offset_of!(HelperProcessFinishedNodeRun, core_it_ended_on),
+            std::mem::offset_of!(HelperProcessFinishedNodeRun, reserved),
         ],
-        [0, 8, 16, 24, 32, 40, 44]
+        [0, 8, 16, 24, 32, 40, 44, 46, 48, 52, 56, 60]
     );
     assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
         unsafe { <HelperProcessFinishedNodeRun as ZeroCopySend>::type_name() },
-        "HelperProcessFinishedNodeRun"
+        "HelperProcessFinishedNodeRunOnItsCores"
     );
 }
 
@@ -331,7 +337,7 @@ fn a_finished_node_run_is_five_eight_byte_fields_then_two_u32s_under_its_pinned_
 fn a_page_of_finished_node_runs_is_its_counts_then_its_runs_under_its_pinned_name() {
     assert_eq!(
         std::mem::size_of::<HelperProcessFinishedNodeRunsPageBoardEntry>(),
-        16 + 48 * FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS
+        16 + 64 * FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS
     );
     assert_eq!(
         std::mem::align_of::<HelperProcessFinishedNodeRunsPageBoardEntry>(),
@@ -363,7 +369,7 @@ fn a_page_of_finished_node_runs_is_its_counts_then_its_runs_under_its_pinned_nam
     assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
         unsafe { <HelperProcessFinishedNodeRunsPageBoardEntry as ZeroCopySend>::type_name() },
-        "HelperProcessFinishedNodeRunsPageBoardEntry"
+        "HelperProcessFinishedNodeRunsPageBoardEntryOnTheirCores"
     );
 }
 

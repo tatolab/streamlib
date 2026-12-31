@@ -349,7 +349,8 @@ impl HelperProcessLossCountBoardWriter {
     }
 
     /// Run `run`, one run of the helper's node pacing on `project_clock`, count it in its second,
-    /// and, where `its_project_is_recorded`, write when it ran and for how long for the recording.
+    /// and write when it ran and for how long, with the messages it sent and read where
+    /// `its_project_is_recorded`.
     pub fn record_a_run_of_its_node<R>(
         &self,
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
@@ -357,8 +358,9 @@ impl HelperProcessLossCountBoardWriter {
         run: impl FnOnce() -> R,
     ) -> R {
         if !its_project_is_recorded {
-            let (outcome, measured) = measure_when_a_node_ran(|_| run());
+            let (outcome, measured) = measure_when_a_node_ran(project_clock, |_| run());
             self.count_a_run_of_its_node(&measured);
+            self.write_a_finished_node_run(measured.as_a_helper_writes_it(false));
             return outcome;
         }
         if let Some(marks) = self.marks_made_without_waiting() {
@@ -369,7 +371,7 @@ impl HelperProcessLossCountBoardWriter {
         messages.write_as_a_helper(measured.began_at_ns(), |message| {
             self.write_a_message_of_its_node(message);
         });
-        self.write_a_finished_node_run(measured.as_a_helper_writes_it());
+        self.write_a_finished_node_run(measured.as_a_helper_writes_it(true));
         outcome
     }
 

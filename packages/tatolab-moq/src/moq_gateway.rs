@@ -17,6 +17,7 @@ use crate::moq_catalog::{
     the_catalog_merged_from_the_entries_of,
     the_track_carries_its_timestamp_in_the_hang_legacy_container,
 };
+use crate::moq_figures::{MoqGatewayFigures, MoqShowsAValue};
 use crate::moq_gateway_receive_read::{
     MoqReceiveNodeContentSentByTheGateway, MoqTrackReceiveRequest, read_a_track_for_a_receive_node,
 };
@@ -61,13 +62,14 @@ pub struct MoqGatewayThread {
 
 impl MoqGatewayThread {
     /// Start the gateway named `gateway_node` on `ipc`, dialing what
-    /// `settings_source` hands it. A gateway of the same node this process runs
+    /// `settings_source` hands it and showing its figures through `shows_a_value`. A gateway of the same node this process runs
     /// already is stopped first, and its relay session closed, so this one takes
     /// its services and dials afresh.
     pub fn spawn(
         ipc: MoqNodeIpc,
         gateway_node: String,
         settings_source: MoqGatewaySettingsSource,
+        shows_a_value: MoqShowsAValue,
     ) -> Result<Self> {
         let holding = ipc.service_names.gateway_control(&gateway_node);
         let thread = MoqNodeThread::spawn_holding(
@@ -83,7 +85,8 @@ impl MoqGatewayThread {
                     .map_err(|refusal| MoqModuleError::Relay {
                         what: format!("no async runtime builds for the gateway: {refusal}"),
                     })?;
-                MoqGatewayPasses::open(ipc, gateway_node, settings_source, async_runtime)
+                let figures = MoqGatewayFigures::shown_by(shows_a_value, Instant::now());
+                MoqGatewayPasses::open(ipc, gateway_node, settings_source, async_runtime, figures)
             },
             |gateway, stop_signal| gateway.run_until(stop_signal),
         )?;
@@ -163,6 +166,7 @@ struct MoqGatewayPasses {
     declarations_refused_for_a_track_name_held: HashSet<(String, String)>,
     receives: HashMap<String, RequestedReceive>,
     the_catalog_may_have_changed: bool,
+    figures: MoqGatewayFigures,
 }
 
 impl MoqGatewayPasses {
@@ -171,6 +175,7 @@ impl MoqGatewayPasses {
         gateway_node: String,
         settings_source: MoqGatewaySettingsSource,
         async_runtime: tokio::runtime::Runtime,
+        figures: MoqGatewayFigures,
     ) -> Result<Self> {
         let wake = ipc.listener(&ipc.service_names.gateway_wake(&gateway_node))?;
         let control = ipc.gateway_control_subscriber(&gateway_node)?;
@@ -188,6 +193,7 @@ impl MoqGatewayPasses {
             declarations_refused_for_a_track_name_held: HashSet::new(),
             receives: HashMap::new(),
             the_catalog_may_have_changed: false,
+            figures,
         })
     }
 
@@ -200,16 +206,28 @@ impl MoqGatewayPasses {
             self.expire_what_was_not_heard_from_since(now);
             self.publish_the_catalog(now);
             self.start_every_read_not_running(now);
+            if self.figures.are_due(now) {
+                let connection = self.the_connections_figures();
+                self.figures.show(now, connection);
+            }
             if !content_is_left_to_write {
                 let _ = self
                     .wake
                     .timed_wait(|_| {}, THE_GATEWAY_WAKES_AT_LEAST_EVERY);
             }
         }
+        let connection = self.the_connections_figures();
+        self.figures.show_the_last(connection);
         self.receives.clear();
         self.tracks.clear();
         self.session = None;
         self.async_runtime.shutdown_timeout(Duration::from_secs(1));
+    }
+
+    fn the_connections_figures(&self) -> Option<moq_net::session::Stats> {
+        self.session
+            .as_ref()
+            .and_then(|session| session.connection_figures())
     }
 
     fn take_the_newest_settings_and_redial_when_due(&mut self, now: Instant) {
@@ -249,6 +267,7 @@ impl MoqGatewayPasses {
         }
         self.the_catalog_may_have_changed = true;
         self.session = None;
+        self.figures.the_connection_ended();
         self.session_dialed_at = now;
         let Some(settings) = &self.settings else {
             return;
@@ -405,6 +424,7 @@ impl MoqGatewayPasses {
         let mut content_is_left_to_write = false;
         let session = self.session.as_ref();
         for (track_node, declared) in &mut self.tracks {
+            let figures = self.figures.of_the_track(&declared.track);
             if declared.writer.is_none()
                 && !declared.writer_refused_on_this_session
                 && let Some(session) = session
@@ -439,13 +459,20 @@ impl MoqGatewayPasses {
                     }
                 };
                 let header = *sample.user_header();
-                let a_sample_was_overwritten = declared
+                let sequence_number_expected = declared
                     .next_sequence_number
-                    .is_some_and(|expected| header.sequence_number != expected);
+                    .unwrap_or(header.sequence_number);
+                // A send opened again counts from zero, which overwrote nothing.
+                let samples_overwritten = header
+                    .sequence_number
+                    .saturating_sub(sequence_number_expected);
                 declared.next_sequence_number = Some(header.sequence_number + 1);
-                if a_sample_was_overwritten && let Some(writer) = &mut declared.writer {
+                if header.sequence_number != sequence_number_expected
+                    && let Some(writer) = &mut declared.writer
+                {
                     writer.give_up_the_group_being_written();
                 }
+                figures.objects_were_lost(samples_overwritten);
                 if header.kind
                     == MoqTrackContentSampleKind::HangCatalogEntryBuiltFromUpstreamStreamFacts
                         as u32
@@ -465,7 +492,9 @@ impl MoqGatewayPasses {
                     }
                     continue;
                 }
+                figures.objects_were_lost(header.lost_since_last_read);
                 let Some(writer) = &mut declared.writer else {
+                    figures.objects_were_lost(1);
                     continue;
                 };
                 if header.lost_since_last_read > 0 {
@@ -479,17 +508,19 @@ impl MoqGatewayPasses {
                     ) {
                         tracing::debug!("MoqGateway: `{track_node}`: {refusal}");
                         writer.give_up_the_group_being_written();
+                        figures.objects_were_lost(1);
                         continue;
                     }
                     &declared.hang_legacy_container_media_frame_bytes
                 } else {
                     sample.payload()
                 };
-                writer.write_object(
+                let is_published = writer.write_object(
                     object_payload,
                     header.timestamp_ns,
                     header.starts_group != 0,
                 );
+                figures.an_object_was_written(object_payload.len(), is_published);
             }
         }
         content_is_left_to_write

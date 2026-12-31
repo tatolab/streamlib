@@ -10,6 +10,7 @@ use streamlib_ipc_types::{ContentReadAtOneMoment, ContentReadOnOneLink};
 
 use super::wires_of_one_second::{WiresListed, ages_when_read_ms};
 use super::*;
+use crate::core::context::{GpuTimeOfAPass, PassListGpuTimes};
 use crate::core::execution::ProcessExecution;
 use crate::core::graph::{
     GraphNodeWithComponents, NodeLossCounts, NodeMetrics, NodeRunId,
@@ -415,6 +416,42 @@ fn each_step_a_node_times_and_its_last_values_are_sent_in_the_order_of_their_lis
         (&sixth.last_value[..], &seventh.last_value[..]),
         (&[3.0][..], &[3.0][..])
     );
+}
+
+/// Mental-revert: leave the passes to `graph`, and a client that shows them reads the whole graph
+/// again each second.
+#[test]
+fn each_graphics_pass_of_a_node_is_sent_with_its_time() {
+    let mut graph = Graph::new();
+    let node: NodeRunId = add_mock_input_only(&mut graph).into();
+    let metrics = NodeMetrics::default();
+    let of_a_pass = |place, name: &str, ms| GpuTimeOfAPass {
+        place,
+        name: name.to_owned(),
+        time: Duration::from_millis(ms),
+    };
+    metrics.graphics_time.note_a_completed_list(
+        None,
+        &PassListGpuTimes {
+            gpu_time_of_each_pass: Some(vec![of_a_pass(0, "shadow", 2), of_a_pass(1, "color", 5)]),
+            gpu_execution: Some(Duration::from_millis(7)),
+        },
+    );
+    measured_by(&mut graph, &node, metrics);
+
+    let measured_at_ns = MediaClock::now().as_nanos() as u64;
+    let read = StepsAndValuesOfOneSecond::read_off(&graph, measured_at_ns);
+
+    let names: Vec<_> = read
+        .listed
+        .graphics_passes
+        .iter()
+        .map(|pass| &pass.name[..])
+        .collect();
+    assert_eq!(names, ["shadow", "color"]);
+    assert_eq!(read.came_to.graphics_pass_average_ms, [2.0, 5.0]);
+    let ten_seconds_on = StepsAndValuesOfOneSecond::read_off(&graph, measured_at_ns + 11 * SECOND);
+    assert!(ten_seconds_on.listed.graphics_passes.is_empty());
 }
 
 /// Mental-revert: send the total, and a second in which no tick was skipped reads as one that

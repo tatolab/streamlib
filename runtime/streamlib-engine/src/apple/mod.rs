@@ -16,6 +16,7 @@ pub(crate) mod iosurface;
 #[cfg(target_os = "macos")]
 pub(crate) mod main_run_loop;
 pub(crate) mod media_clock;
+pub(crate) mod memory_and_disk_use_of_a_process;
 pub(crate) mod vimage_ffi;
 
 pub(crate) mod permissions;

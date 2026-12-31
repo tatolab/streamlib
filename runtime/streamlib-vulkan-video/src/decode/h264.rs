@@ -496,7 +496,7 @@ impl SimpleDecoder {
             VideoError::BitstreamError("VkVideoDecoder not initialized for H.264".into())
         })?;
         unsafe {
-            vk_dec.decode_frame(&submit, &mut output)?;
+            vk_dec.decode_frame(&submit, &self.times_on_the_decode_queue, &mut output)?;
         }
 
         // Apply decoded reference picture marking (MMCO / sliding window)

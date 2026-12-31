@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The steps the nodes of a graph time and the values they report, and what they came to in one
-//! second, read off once.
+//! The steps the nodes of a graph time, the values they report and the passes the graphics card runs
+//! for them, and what they came to in one second, read off once.
 
 use streamlib_ipc_types::BlocksAndValuesOfOneNameBoardEntry;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -13,18 +13,21 @@ use super::lists_seconds_name::WhatASecondLists;
 use super::{measured_nodes_of, milliseconds, the_end_of_the_second_last_ended_by};
 use crate::core::graph::{Graph, GraphNodeWithComponents, NodeMetrics};
 
-/// The steps and values of the nodes of a graph.
+/// The steps, values and graphics passes of the nodes of a graph.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct StepsAndValuesListed {
     pub(super) steps: Vec<NameANodeGaveOnTheWire>,
     pub(super) values: Vec<NameANodeGaveOnTheWire>,
+    pub(super) graphics_passes: Vec<NameANodeGaveOnTheWire>,
 }
 
 impl WhatASecondLists for StepsAndValuesListed {
     type List = MeasuredStepsAndValuesOnTheWire;
 
     fn lists_the_same_as(&self, list: &MeasuredStepsAndValuesOnTheWire) -> bool {
-        self.steps == list.steps && self.values == list.values
+        self.steps == list.steps
+            && self.values == list.values
+            && self.graphics_passes == list.graphics_passes
     }
 
     fn numbered(self, step_and_value_list: u64) -> MeasuredStepsAndValuesOnTheWire {
@@ -32,11 +35,13 @@ impl WhatASecondLists for StepsAndValuesListed {
             step_and_value_list,
             steps: self.steps,
             values: self.values,
+            graphics_passes: self.graphics_passes,
         }
     }
 }
 
-/// The steps and values of the nodes of a graph, and what they came to in one second.
+/// The steps, values and graphics passes of the nodes of a graph, and what they came to in one
+/// second.
 #[derive(Debug, Default)]
 pub(crate) struct StepsAndValuesOfOneSecond {
     pub(super) listed: StepsAndValuesListed,
@@ -44,8 +49,8 @@ pub(crate) struct StepsAndValuesOfOneSecond {
 }
 
 impl StepsAndValuesOfOneSecond {
-    /// Read off what the steps and values of `graph`'s nodes came to in the second that ended last
-    /// at `measured_at_monotonic_ns`.
+    /// Read off what the steps, values and graphics passes of `graph`'s nodes came to in the second
+    /// that ended last at `measured_at_monotonic_ns`.
     pub(crate) fn read_off(graph: &Graph, measured_at_monotonic_ns: u64) -> Self {
         let second_end_ns = the_end_of_the_second_last_ended_by(measured_at_monotonic_ns);
         let mut steps_and_values = Self::default();
@@ -56,6 +61,19 @@ impl StepsAndValuesOfOneSecond {
             let node_id = node.node_uuid.to_string();
             for of_one_name in metrics.blocks_and_values_of_each_name() {
                 steps_and_values.add_those_of_one_name(&node_id, &of_one_name, second_end_ns);
+            }
+            let graphics_time = metrics
+                .graphics_time
+                .graphics_time_at(measured_at_monotonic_ns);
+            let Self { listed, came_to } = &mut steps_and_values;
+            for (name, times) in graphics_time.into_iter().flat_map(|time| time.passes) {
+                listed.graphics_passes.push(NameANodeGaveOnTheWire {
+                    node_id: node_id.clone(),
+                    name: name.to_string(),
+                });
+                came_to
+                    .graphics_pass_average_ms
+                    .push(milliseconds(times.average.as_nanos() as u64));
             }
         }
         steps_and_values

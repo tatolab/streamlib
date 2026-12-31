@@ -51,6 +51,8 @@ pub struct EncodedVideoPublicationOutcome {
     pub next_frame_must_be_a_sync_point: bool,
     /// The first refusal, to be logged.
     pub refusal: Option<String>,
+    /// How many bytes the port took; zero for a frame dropped whole.
+    pub bytes_written: u64,
 }
 
 /// The publication state of one `encoded_video` port across sessions.
@@ -111,6 +113,7 @@ impl EncodedVideoPublication {
                 return EncodedVideoPublicationOutcome {
                     next_frame_must_be_a_sync_point: true,
                     refusal: Some(format!("the stream facts were refused: {refusal}")),
+                    bytes_written: 0,
                 };
             }
             self.stream_facts_on_the_port = Some(stream_facts_json);
@@ -127,7 +130,10 @@ impl EncodedVideoPublication {
                 timestamp_ns,
                 access_unit.is_sync_point,
             ) {
-                Ok(()) => self.dropping_access_units_until_the_next_sync_point = false,
+                Ok(()) => {
+                    self.dropping_access_units_until_the_next_sync_point = false;
+                    outcome.bytes_written += access_unit.annex_b_access_unit_bytes.len() as u64;
+                }
                 Err(refusal) => {
                     self.dropping_access_units_until_the_next_sync_point = true;
                     self.access_units_dropped_after_a_refusal += 1;
@@ -271,7 +277,13 @@ mod tests {
         assert!(refused.next_frame_must_be_a_sync_point);
         assert!(refused.refusal.is_some());
         assert_eq!(dropped, EncodedVideoPublicationOutcome::default());
-        assert_eq!(resumed, EncodedVideoPublicationOutcome::default());
+        assert_eq!(
+            resumed,
+            EncodedVideoPublicationOutcome {
+                bytes_written: sync_point().annex_b_access_unit_bytes.len() as u64,
+                ..EncodedVideoPublicationOutcome::default()
+            }
+        );
         let stamps: Vec<i64> = port.writes.borrow().iter().map(|write| write.1).collect();
         assert_eq!(stamps, [0, 3]);
         assert_eq!(publication.access_units_dropped_after_a_refusal(), 2);

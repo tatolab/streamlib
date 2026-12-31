@@ -34,6 +34,8 @@ pub struct VideoFrameEncoded {
     /// Whether this is the first frame of a newly minted session, so its
     /// first access unit opens a new coded sequence.
     pub minted_a_session: bool,
+    /// Nanoseconds the GPU's own encoder took over it, where its queue writes times.
+    pub nanoseconds_on_the_encoder: Option<u64>,
 }
 
 /// The surface a frame keeps checked out while the GPU reads it in place,
@@ -217,6 +219,9 @@ impl VideoFramesOnTheGpu {
                         &frame,
                     );
                     self.encoded.push(VideoFrameEncoded {
+                        nanoseconds_on_the_encoder: packet
+                            .time_on_the_encoder
+                            .map(|time| time.as_nanos() as u64),
                         timestamp_ns: frame.timestamp_ns,
                         access_units: vec![access_unit_of(packet)],
                         coded_extent: frame.coded_extent,

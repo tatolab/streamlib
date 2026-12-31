@@ -12,6 +12,7 @@ use parking_lot::Mutex;
 use streamlib_runtime_client_contract::streamlib_runtime_directory::StreamlibRuntimeDirectory;
 
 use crate::core::context::GpuContext;
+use crate::core::performance_recording::PerformanceRecordingsOfThisRuntime;
 use crate::core::runtime::MachineName;
 use crate::core::runtime::RuntimeUniqueId;
 use crate::core::runtime::node_interpreters::node_interpreter_launch_record::RuntimeUnitPathTheHostHandsTheEngineOnce;
@@ -163,7 +164,8 @@ impl Runner {
                     ),
                 function_node_states_carried_for_every_project: Default::default(),
                 project_stores_open_in_this_runtime: Default::default(),
-                performance_recordings: Default::default(),
+                performance_recordings:
+                    PerformanceRecordingsOfThisRuntime::that_ask_the_system(),
                 shut_down: AtomicBool::new(false),
                 owns_the_machine_shutdown_signals: AtomicBool::new(false),
                 #[cfg(any(target_os = "linux", target_os = "windows"))]

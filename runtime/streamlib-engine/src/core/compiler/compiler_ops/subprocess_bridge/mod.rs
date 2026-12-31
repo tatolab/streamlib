@@ -734,9 +734,7 @@ fn the_engines_escalate_request_dispatch(
     Arc::new(move |frame| {
         let (answered, waited) = timing_this_threads_host_waits_on_gpu_work(|| {
             naming_whose_work_this_thread_submits(
-                sandbox
-                    .host_inner()
-                    .recorder_of_its_project_while_recorded(),
+                sandbox.host_inner().recorder_of_its_project(),
                 || vec![(node_run_id.clone(), None)],
                 || process_bridge_message(&sandbox, &registry, &what_the_node_reaches, frame),
             )

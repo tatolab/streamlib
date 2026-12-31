@@ -139,8 +139,11 @@ impl MoqGatewayThread {
         let ipc = the_ipc_of_the_project(runtime_id, project_id)?;
         let settings_source =
             the_settings_source_of(Arc::clone(&settings_input.read), config_settings);
-        let gateway =
-            python.detach(|| MoqGatewayRunningThread::spawn(ipc, gateway_node, settings_source))?;
+        let shows_a_value =
+            Box::new(move |name: &str, value: f64| module_host.report_value(name, value));
+        let gateway = python.detach(|| {
+            MoqGatewayRunningThread::spawn(ipc, gateway_node, settings_source, shows_a_value)
+        })?;
         Ok(Self { gateway })
     }
 
@@ -464,6 +467,10 @@ impl MoqReceivedTrackOutput for MoqReceivedTrackModuleHostOutput {
         {
             tracing::warn!("MoqTrackReceive: the stream facts are not carried: {refusal}");
         }
+    }
+
+    fn show_a_value(&mut self, name: &str, value: f64) {
+        self.module_host.report_value(name, value);
     }
 
     fn project_time_now_ns(&self) -> i64 {

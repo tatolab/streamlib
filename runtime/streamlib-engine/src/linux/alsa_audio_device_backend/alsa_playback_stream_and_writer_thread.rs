@@ -13,7 +13,7 @@ struct PlaybackWriterThread {
 
 /// One ALSA playback stream, negotiated and ready to run.
 pub(super) struct AlsaAudioPlaybackStream {
-    opened_pcm: Arc<OpenedAlsaPcm>,
+    pub(super) opened_pcm: Arc<OpenedAlsaPcm>,
     playback_stream_format: AudioStreamFormat,
     period_sample_count: u32,
     /// What the caller named, or `default` — for error text a reader can act on.
@@ -183,6 +183,7 @@ fn run_playback_writer_thread(inputs: PlaybackWriterThreadInputs) {
             opened_pcm.pcm,
             &device_name,
             AlsaStreamDirection::Playback,
+            &failure_recorder,
         ) {
             Ok(DevicePeriodReadiness::Ready) => consecutive_silent_waits = 0,
             Ok(DevicePeriodReadiness::NothingYet) => {
@@ -234,6 +235,7 @@ fn run_playback_writer_thread(inputs: PlaybackWriterThreadInputs) {
                     &device_name,
                     error_code,
                     AlsaStreamDirection::Playback,
+                    &failure_recorder,
                 ) == AlsaTransferRecovery::StreamIsUnusable
                 {
                     break 'serving_device_periods AlsaDeviceThreadExit::StreamCouldNotBeRecovered;
@@ -288,7 +290,7 @@ impl AlsaAudioDeviceBackend {
         )?;
 
         let (failure_recorder, liveness_report) =
-            DeviceStreamFailureRecorder::recording_into_a_new_report();
+            DeviceStreamFailureRecorder::recording_into_a_new_report_that_counts_lost_sound();
         Ok(AlsaAudioPlaybackStream {
             opened_pcm: Arc::new(opened_pcm),
             playback_stream_format: negotiated.stream_format,

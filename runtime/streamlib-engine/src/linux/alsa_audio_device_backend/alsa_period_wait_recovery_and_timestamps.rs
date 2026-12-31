@@ -23,6 +23,7 @@ pub(super) fn wait_for_the_device_to_release_a_period(
     pcm: *mut c_void,
     device_name: &str,
     direction: AlsaStreamDirection,
+    failure_recorder: &DeviceStreamFailureRecorder,
 ) -> Result<DevicePeriodReadiness> {
     // SAFETY: `pcm` is an open, started handle held by this thread alone;
     // `snd_pcm_wait` polls it and returns without touching anything else.
@@ -31,8 +32,14 @@ pub(super) fn wait_for_the_device_to_release_a_period(
         return Ok(DevicePeriodReadiness::NothingYet);
     }
     if waited < 0 {
-        if recover_from_a_transfer_failure(entry_points, pcm, device_name, waited, direction)
-            == AlsaTransferRecovery::StreamIsUnusable
+        if recover_from_a_transfer_failure(
+            entry_points,
+            pcm,
+            device_name,
+            waited,
+            direction,
+            failure_recorder,
+        ) == AlsaTransferRecovery::StreamIsUnusable
         {
             return Err(entry_points.refuse(
                 format_args!("waiting on '{device_name}' for {}", direction.as_word()),
@@ -56,12 +63,14 @@ pub(super) fn read_status_of_a_readable_period(
     pcm: *mut c_void,
     device_status: &AlsaAllocatedObject,
     device_name: &str,
+    failure_recorder: &DeviceStreamFailureRecorder,
 ) -> Result<DevicePeriodReadiness> {
     if wait_for_the_device_to_release_a_period(
         entry_points,
         pcm,
         device_name,
         AlsaStreamDirection::Capture,
+        failure_recorder,
     )? == DevicePeriodReadiness::NothingYet
     {
         return Ok(DevicePeriodReadiness::NothingYet);
@@ -100,6 +109,7 @@ pub(super) fn recover_from_a_transfer_failure(
     device_name: &str,
     error_code: c_int,
     direction: AlsaStreamDirection,
+    failure_recorder: &DeviceStreamFailureRecorder,
 ) -> AlsaTransferRecovery {
     // SAFETY: `pcm` is an open handle held by this thread alone.
     let recovered = unsafe { (entry_points.snd_pcm_recover)(pcm, error_code, 1) };
@@ -132,6 +142,7 @@ pub(super) fn recover_from_a_transfer_failure(
         return AlsaTransferRecovery::StreamIsUnusable;
     }
     if error_code == ALSA_BROKEN_PIPE || error_code == ALSA_SUSPENDED {
+        failure_recorder.record_that_the_device_lost_sound();
         tracing::warn!(
             device = %device_name,
             "ALSA {} recovered from {} — the audio it covers is missing, and {}",

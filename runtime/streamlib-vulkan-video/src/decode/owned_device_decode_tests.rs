@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use super::exported_decoded_picture_memory_as_an_importer_reads_it::read_as_an_importer_does;
 use crate::encode::Codec;
 use crate::hardware_test_codec_device::owned_video_decode_device_on_the_first_gpu;
+use crate::times_on_a_video_queue::tests::assert_a_picture_is_timed_where_its_queue_writes_times;
 use crate::{
     DecodedPictureDelivery, ExportedDecodedPictureMemory, SimpleDecodedFrame, SimpleDecoder,
     SimpleDecoderConfig,
@@ -50,8 +51,9 @@ pub(super) fn decode_the_clip_on_an_owned_device_inspecting_each_picture(
     mut inspect: impl FnMut(&SimpleDecodedFrame),
 ) -> Option<Vec<SimpleDecodedFrame>> {
     let owned_decode_device = owned_video_decode_device_on_the_first_gpu()?;
+    let decode_queue = owned_decode_device.video_decode_queue()?;
     let mut decoder = SimpleDecoder::new(
-        owned_decode_device,
+        owned_decode_device.clone(),
         SimpleDecoderConfig {
             codec,
             decoded_picture_delivery,
@@ -67,6 +69,11 @@ pub(super) fn decode_the_clip_on_an_owned_device_inspecting_each_picture(
     let mut pictures = Vec::new();
     for access_unit in &access_units {
         for picture in decoder.feed(access_unit).expect("the access unit decodes") {
+            assert_a_picture_is_timed_where_its_queue_writes_times(
+                owned_decode_device.as_ref(),
+                decode_queue.queue_family_index,
+                picture.time_on_the_decoder,
+            );
             inspect(&picture);
             pictures.push(picture);
         }

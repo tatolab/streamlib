@@ -18,7 +18,9 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::rgb_to_nv12::RgbToNv12Converter;
-use crate::{VideoError, VideoResult, VulkanVideoBitstreamBuffer, VulkanVideoCodecDevice};
+use crate::{
+    TimesOnAVideoQueue, VideoError, VideoResult, VulkanVideoBitstreamBuffer, VulkanVideoCodecDevice,
+};
 
 use super::SimpleEncoder;
 use super::config::{EncodePacket, FrameType};
@@ -137,6 +139,8 @@ pub(crate) struct NextEncodeSlot {
 /// The ring, the encoder's timeline, and the frames on the GPU, oldest first.
 pub(crate) struct EncodesInFlight {
     slots: Vec<EncodeSlot>,
+    /// How long the encoder took over each frame, in the place of the frame's slot.
+    pub(crate) times_on_the_encode_queue: TimesOnAVideoQueue,
     encoded_timeline: vk::Semaphore,
     last_encoded_value_submitted: u64,
     in_flight: VecDeque<EncodeInFlight>,
@@ -145,9 +149,14 @@ pub(crate) struct EncodesInFlight {
 impl EncodesInFlight {
     /// The ring over `slots`, encodes completing on `encoded_timeline`, a
     /// timeline at 0 nothing has signaled.
-    pub(crate) fn new(slots: Vec<EncodeSlot>, encoded_timeline: vk::Semaphore) -> Self {
+    pub(crate) fn new(
+        slots: Vec<EncodeSlot>,
+        times_on_the_encode_queue: TimesOnAVideoQueue,
+        encoded_timeline: vk::Semaphore,
+    ) -> Self {
         Self {
             slots,
+            times_on_the_encode_queue,
             encoded_timeline,
             last_encoded_value_submitted: 0,
             in_flight: VecDeque::new(),
@@ -442,9 +451,10 @@ pub(crate) unsafe fn submit_the_encode(
                 .build()
         })
         .collect();
+    // Every command waits, so the encoder's time begins once the source is written.
     let waits: Vec<vk::SemaphoreSubmitInfo> = source_written_on_the_gpu
         .into_iter()
-        .map(|written| written.submit_info(vk::PipelineStageFlags2::VIDEO_ENCODE_KHR))
+        .map(|written| written.submit_info(vk::PipelineStageFlags2::ALL_COMMANDS))
         .collect();
     let signals = [encoded.submit_info(vk::PipelineStageFlags2::ALL_COMMANDS)];
     let submit = vk::SubmitInfo2::builder()
@@ -763,6 +773,10 @@ impl SimpleEncoder {
             pts: encode.display_pts,
             is_keyframe: encode.frame_type == FrameType::Idr,
             timestamp_ns: encode.timestamp_ns,
+            time_on_the_encoder: self
+                .the_encodes_in_flight()?
+                .times_on_the_encode_queue
+                .how_long_a_picture_took(encode.slot_index as u32),
         })
     }
 

@@ -6,11 +6,13 @@
 //! Each packet stands alone in the file, so a file cut short still opens with every packet before the cut.
 
 mod blocks_and_values;
+mod figures_of_processes;
 mod figures_of_the_graphics_card;
 mod kinds_of_tracks;
 mod messages;
 mod moments;
 pub(super) mod perfetto_field_numbers;
+mod times_of_threads;
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
@@ -28,7 +30,8 @@ use perfetto_field_numbers::{
     track_descriptor_field, track_event_field,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    GraphicsCardDuringARecording, WhatARecordedTickCountsOnTheWire, WhyARecordingEndedOnTheWire,
+    GraphicsCardDuringARecording, HowThreadsWereSeenOnTheirCores, WhatARecordedTickCountsOnTheWire,
+    WhyARecordingEndedOnTheWire,
 };
 
 use super::blocks_and_values_of_a_node::FinishedBlockOrValueOfANode;
@@ -39,8 +42,10 @@ use super::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
 };
 use super::performance_recorder_of_one_project::{NodeOfARow, RowOfANodeInRecordings};
+use super::processes_of_the_project::{FigureOfAProcess, WhoseProcess};
 use super::readings_of_the_graphics_card::FigureOfTheGraphicsCard;
 use super::saved_performance_recordings::WhatARecordingIsOf;
+use super::threads_of_the_project_on_their_cores::ThreadOfANode;
 
 /// Perfetto's `BuiltinClock` numbers.
 const PERFETTO_CLOCK_MONOTONIC: u64 = 3;
@@ -93,6 +98,9 @@ pub(super) enum FactName {
     Target,
     Author,
     AuthorKind,
+    CoreItBeganOn,
+    CoreItEndedOn,
+    ThreadsOnCores,
 }
 
 impl FactName {
@@ -126,6 +134,9 @@ impl FactName {
             Self::Target => "target",
             Self::Author => "author",
             Self::AuthorKind => "author_kind",
+            Self::CoreItBeganOn => "core_it_began_on",
+            Self::CoreItEndedOn => "core_it_ended_on",
+            Self::ThreadsOnCores => "threads_on_cores",
         }
     }
 }
@@ -145,6 +156,7 @@ pub(super) struct EndOfARecording {
     pub(super) events_lost: u64,
     pub(super) ended_because: WhyARecordingEndedOnTheWire,
     pub(super) graphics_card: Option<GraphicsCardDuringARecording>,
+    pub(super) threads_on_cores: HowThreadsWereSeenOnTheirCores,
 }
 
 /// A recording's packets, each name written once and referred to by its number after.
@@ -159,6 +171,9 @@ pub(super) struct PerfettoTraceEncoder {
     tracks_of_messages_written: HashMap<RowOfANodeInRecordings, u64>,
     tracks_of_moments_written: HashMap<TrackOfMoments, u64>,
     tracks_of_the_cards_figures_written: HashMap<FigureOfTheGraphicsCard, u64>,
+    tracks_of_threads_written: HashMap<ThreadOfANode, u64>,
+    tracks_of_processes_written: HashMap<WhoseProcess, u64>,
+    tracks_of_figures_of_processes_written: HashMap<(WhoseProcess, FigureOfAProcess), u64>,
     graphics_card: Option<GraphicsCardDuringARecording>,
     /// The furthest the card's clock may have been from the machine's; `None` with no pass.
     graphics_clock_off_by_at_most_ns: Option<u64>,
@@ -339,6 +354,9 @@ impl PerfettoTraceEncoder {
             tracks_of_messages_written: HashMap::new(),
             tracks_of_moments_written: HashMap::new(),
             tracks_of_the_cards_figures_written: HashMap::new(),
+            tracks_of_threads_written: HashMap::new(),
+            tracks_of_processes_written: HashMap::new(),
+            tracks_of_figures_of_processes_written: HashMap::new(),
             graphics_card: None,
             graphics_clock_off_by_at_most_ns: None,
         }
@@ -541,6 +559,7 @@ impl PerfettoTraceEncoder {
                     elapsed_ns,
                     thread_processor_time_ns,
                     tick,
+                    ran_on,
                     ticks_skipped: _,
                 },
             ref messages,
@@ -551,13 +570,19 @@ impl PerfettoTraceEncoder {
             node_of_the_row,
             file_bytes,
         );
-        let mut facts = Vec::with_capacity(5);
+        let mut facts = Vec::with_capacity(7);
         facts.extend(tick.into_iter().flat_map(facts_of_the_tick));
         if let Some(thread_processor_time_ns) = thread_processor_time_ns {
             facts.push((
                 FactName::ThreadProcessorTimeNs,
                 FactValue::Unsigned(thread_processor_time_ns),
             ));
+        }
+        for (fact, core) in [
+            (FactName::CoreItBeganOn, ran_on.cores.it_began_on),
+            (FactName::CoreItEndedOn, ran_on.cores.it_ended_on),
+        ] {
+            facts.extend(core.map(|core| (fact, FactValue::Unsigned(core.into()))));
         }
         if let Some(node_uuid) = &node.node_uuid {
             facts.push((FactName::Node, FactValue::Text(node_uuid)));
@@ -628,6 +653,10 @@ impl PerfettoTraceEncoder {
             (
                 FactName::EndedBecause,
                 FactValue::Text(end.ended_because.as_str()),
+            ),
+            (
+                FactName::ThreadsOnCores,
+                FactValue::Text(end.threads_on_cores.as_str()),
             ),
         ]);
         if let Some(off_by_at_most_ns) = self.graphics_clock_off_by_at_most_ns {

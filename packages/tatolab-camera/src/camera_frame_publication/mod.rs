@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What every capture backend publishes its frames through: the node output
-//! pool they are converted into, the log target, and the counts a reporting
-//! window keeps.
+//! pool they are converted into, the log target, and the counts of them, shown
+//! as the node runs and in the log.
 
 use std::fmt;
 
@@ -76,26 +76,111 @@ impl From<CameraCaptureRefusal> for PyErr {
     }
 }
 
-/// The frames a capture published and dropped, logged as it runs.
-#[derive(Debug, Default)]
-pub(crate) struct FramesReportedToTheLog {
+/// The blocks each picture is timed in, in the order they come.
+pub(crate) const TAKE_FROM_THE_CAMERA: &str = "take from the camera";
+pub(crate) const CONVERT: &str = "convert";
+pub(crate) const SEND: &str = "send";
+
+const PICTURES_CAPTURED: &str = "pictures captured";
+const PICTURES_SENT: &str = "pictures sent";
+const PICTURES_NOT_SENT: &str = "pictures not sent";
+const CAPTURE_TO_SENDING_MS: &str = "capture to sending, ms";
+
+/// How a capture knows of the pictures its camera lost, which names the figure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HowLostPicturesAreKnown {
+    /// The camera's driver numbers each it captures.
+    #[cfg(target_os = "linux")]
+    NumberedByTheDriver,
+    /// The time between two delivered is measured.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    EstimatedFromTheirTimes,
+}
+
+impl HowLostPicturesAreKnown {
+    fn figure(self) -> &'static str {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::NumberedByTheDriver => "pictures lost by the camera",
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            Self::EstimatedFromTheirTimes => "pictures lost by the camera, estimated",
+        }
+    }
+}
+
+/// The frames a capture was delivered, published and dropped, shown and logged as it runs.
+#[derive(Debug)]
+pub(crate) struct FramesOfACapture {
+    how_lost_pictures_are_known: HowLostPicturesAreKnown,
+    lost_by_the_camera: FramesPassedOverInASequence,
+    frames_captured: u64,
+    frames_published: u64,
+    frames_refused: u64,
     window: CaptureLoopReportingWindow,
     first_frame_logged: bool,
     /// Logged once while it repeats.
     last_refusal_logged: Option<String>,
 }
 
-impl FramesReportedToTheLog {
+impl FramesOfACapture {
+    /// Name every count at once, so a capture nothing goes wrong with reads zero, not nothing.
+    pub(crate) fn counted_from_zero(
+        module_host: &ModuleHost,
+        how_lost_pictures_are_known: HowLostPicturesAreKnown,
+    ) -> Self {
+        for count in [
+            PICTURES_CAPTURED,
+            PICTURES_SENT,
+            PICTURES_NOT_SENT,
+            how_lost_pictures_are_known.figure(),
+        ] {
+            module_host.report_value(count, 0.0);
+        }
+        Self {
+            how_lost_pictures_are_known,
+            lost_by_the_camera: FramesPassedOverInASequence::default(),
+            frames_captured: 0,
+            frames_published: 0,
+            frames_refused: 0,
+            window: CaptureLoopReportingWindow::default(),
+            first_frame_logged: false,
+            last_refusal_logged: None,
+        }
+    }
+
+    /// Count a frame the camera delivered, frame `place` of its own sequence, and those it lost
+    /// before it.
+    pub(crate) fn count_a_captured_frame(&mut self, module_host: &ModuleHost, place: u64) {
+        self.frames_captured += 1;
+        module_host.report_value(PICTURES_CAPTURED, self.frames_captured as f64);
+        if let Some(lost_in_all) = self
+            .lost_by_the_camera
+            .passed_over_in_all_if_more_before(place)
+        {
+            module_host.report_value(
+                self.how_lost_pictures_are_known.figure(),
+                lost_in_all as f64,
+            );
+        }
+    }
+
     /// Count a frame published just now, captured at `timestamp`.
     pub(crate) fn count_a_published_frame(
         &mut self,
         module_host: &ModuleHost,
         timestamp: ResolvedCaptureTimestamp,
     ) {
+        let capture_to_publish_ns = monotonic_now_ns() - timestamp.timestamp_ns();
         self.window.frames_published += 1;
         self.window
             .capture_to_publish_ns
-            .push(monotonic_now_ns() - timestamp.timestamp_ns());
+            .push(capture_to_publish_ns);
+        self.frames_published += 1;
+        module_host.report_value(PICTURES_SENT, self.frames_published as f64);
+        module_host.report_value(
+            CAPTURE_TO_SENDING_MS,
+            capture_to_publish_ns as f64 / 1_000_000.0,
+        );
         if !self.first_frame_logged {
             self.first_frame_logged = true;
             module_host.log(
@@ -117,6 +202,8 @@ impl FramesReportedToTheLog {
             );
             self.last_refusal_logged = Some(refusal.to_owned());
         }
+        self.frames_refused += 1;
+        module_host.report_value(PICTURES_NOT_SENT, self.frames_refused as f64);
         self.count_a_dropped_frame(module_host);
     }
 
@@ -135,6 +222,24 @@ impl FramesReportedToTheLog {
             );
             self.window = CaptureLoopReportingWindow::default();
         }
+    }
+}
+
+/// The frames a sequence of numbers passed over between those delivered.
+#[derive(Debug, Default)]
+struct FramesPassedOverInASequence {
+    next_place: Option<u64>,
+    passed_over: u64,
+}
+
+impl FramesPassedOverInASequence {
+    /// Note the frame delivered at `place`. Answers how many were passed over in all, when some
+    /// were just before it. A sequence that begins again passes over none.
+    fn passed_over_in_all_if_more_before(&mut self, place: u64) -> Option<u64> {
+        let expected = self.next_place.replace(place + 1);
+        let passed_over = place.saturating_sub(expected?);
+        self.passed_over += passed_over;
+        (passed_over > 0).then_some(self.passed_over)
     }
 }
 
@@ -167,3 +272,6 @@ impl CaptureLoopReportingWindow {
         )
     }
 }
+
+#[cfg(test)]
+mod tests;

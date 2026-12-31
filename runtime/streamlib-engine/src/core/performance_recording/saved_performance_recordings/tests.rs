@@ -10,6 +10,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 use super::{ChangeOfTheSavedRecordings, WhatARecordingIsOf};
 use crate::core::Error;
 use crate::core::performance_recording::PerformanceRecordingsOfThisRuntime;
+use crate::core::performance_recording::WhetherTheCardTimesASubmission;
 use crate::core::performance_recording::tests::{
     an_agent, recordings_saved_in, slices_of_the_file_at, the_show,
 };
@@ -111,9 +112,13 @@ fn a_recording_under_way_is_listed_with_what_it_holds_so_far() {
     let recorder = recordings.recorder_of_the_project("show");
     recorder.row_of_the_node(&"render-1".into(), None, "render");
     let its_run = recorder
-        .recorded_run_graphics_work_is_for("render-1", None)
+        .run_graphics_work_is_for("render-1", None)
         .expect("the project is recorded");
-    drop(its_run.about_to_submit().unwrap().submitted(true));
+    drop(
+        its_run
+            .about_to_submit()
+            .submitted(WhetherTheCardTimesASubmission::ItDoes),
+    );
     recordings
         .add_a_marker_to(&started.recording_id, "Turned the bloom up", &an_agent())
         .unwrap();

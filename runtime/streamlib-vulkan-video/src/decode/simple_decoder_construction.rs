@@ -85,6 +85,8 @@ impl SimpleDecoder {
                 device.clone(),
             );
 
+        let times_on_the_decode_queue =
+            crate::TimesOnAVideoQueue::on_the_queue_family(&codec_device, decode_queue_family, 1);
         Ok(Self {
             device,
             vk_decoder: None,
@@ -118,6 +120,7 @@ impl SimpleDecoder {
             h265_dpb_to_slot: [-1i32; HEVC_DPB_SIZE],
             readback_staging: None,
             exported_decoded_picture_memory_ring,
+            times_on_the_decode_queue,
             pending_frame: None,
             nv12_converter: None,
             rgba_staging: None,

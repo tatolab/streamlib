@@ -24,6 +24,7 @@ use crate::VideoCodecNodeIdentity;
 use crate::encoded_video_group_entry_gate::{
     EncodedVideoGroupEntryDisposition, EncodedVideoGroupEntryGate,
 };
+use crate::figures_of_video_coding::{FiguresOfAVideoDecoder, ShowsBlocksAndValues};
 use crate::image_frame_on_the_video_port::{
     H273ColorVuiWireNames, image_frame_payload_descriptor_of_a_decoded_picture,
 };
@@ -149,6 +150,7 @@ impl VulkanVideoDecoder {
         &mut self,
         media_frame: &ModuleHostReadMessage,
         video_output: &ModuleHostOutputPort,
+        figures: &mut FiguresOfAVideoDecoder<impl ShowsBlocksAndValues>,
     ) -> Result<(), String> {
         if self.session.connected()? == VideoCodecHostSessionConnection::OpenedAgain {
             self.picture_buffers.clear();
@@ -160,10 +162,15 @@ impl VulkanVideoDecoder {
             media_frame.lost_since_last_read(),
         );
         if disposition == EncodedVideoGroupEntryDisposition::DiscardUntilTheNextGroupStart {
+            figures.threw_a_picture_away();
             return Ok(());
         }
-        let decoded =
-            self.decode_and_publish_an_admitted_media_frame(media_frame, disposition, video_output);
+        let decoded = self.decode_and_publish_an_admitted_media_frame(
+            media_frame,
+            disposition,
+            video_output,
+            figures,
+        );
         if decoded.is_err() {
             self.group_entry_gate
                 .discard_the_rest_of_the_current_group();
@@ -191,6 +198,7 @@ impl VulkanVideoDecoder {
         media_frame: &ModuleHostReadMessage,
         disposition: EncodedVideoGroupEntryDisposition,
         video_output: &ModuleHostOutputPort,
+        figures: &mut FiguresOfAVideoDecoder<impl ShowsBlocksAndValues>,
     ) -> Result<(), String> {
         let node_type_name = self.node.node_type_name;
         let group_start = media_frame.starts_group().then_some(match disposition {
@@ -203,9 +211,12 @@ impl VulkanVideoDecoder {
             annex_b_access_unit: media_frame.payload().to_vec(),
             group_start,
         });
-        let (reply, picture_buffer_handles) = self
+        let decoding = figures.decoding_a_picture();
+        let answered = self
             .session
-            .ask(&request, MOST_PICTURE_BUFFERS_A_DECODE_SENDS)?;
+            .ask(&request, MOST_PICTURE_BUFFERS_A_DECODE_SENDS);
+        drop(decoding);
+        let (reply, picture_buffer_handles) = answered?;
         let decoded = reply.into_the_decode()?;
         if picture_buffer_handles.len() != decoded.picture_buffers_sent() {
             return Err(format!(
@@ -216,13 +227,16 @@ impl VulkanVideoDecoder {
         }
         let mut picture_buffer_handles = picture_buffer_handles.into_iter();
         for picture in &decoded.pictures {
+            if let Some(nanoseconds) = picture.nanoseconds_on_the_decoder {
+                figures.the_decoder_itself_took(nanoseconds);
+            }
             if picture.picture_buffer_is_sent_with_it {
                 let memory_handle = picture_buffer_handles
                     .next()
                     .expect("one handle arrived for each picture buffer sent");
                 self.keep_a_picture_buffer_sent(picture.picture_buffer, memory_handle);
             }
-            self.publish_one_picture(picture, media_frame.timestamp_ns(), video_output)?;
+            self.publish_one_picture(picture, media_frame.timestamp_ns(), video_output, figures)?;
         }
         Ok(())
     }
@@ -250,7 +264,9 @@ impl VulkanVideoDecoder {
         picture: &VideoPictureDecodedInTheHost,
         timestamp_ns: i64,
         video_output: &ModuleHostOutputPort,
+        figures: &mut FiguresOfAVideoDecoder<impl ShowsBlocksAndValues>,
     ) -> Result<(), String> {
+        let _converting_and_sending = figures.converting_and_sending_a_picture();
         let node_type_name = self.node.node_type_name;
         let color_info = H273ColorVuiWireNames::of_h273_color_vui(&picture.color_vui);
         let DecodedPictureIntake {
@@ -305,6 +321,7 @@ impl VulkanVideoDecoder {
             .map_err(|refusal| format!("{node_type_name}: {refusal}"))?;
 
         self.frames_decoded += 1;
+        figures.sent_a_picture();
         if self.frames_decoded == 1 {
             tracing::info!(
                 width = picture.width,

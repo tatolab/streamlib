@@ -26,6 +26,18 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("subscribe_live_performance", params, callOptions);
   }
 
+  subscribe_finished_pictures(params, callOptions) {
+    return this.call("subscribe_finished_pictures", params, callOptions);
+  }
+
+  read_project_tick(params, callOptions) {
+    return this.call("read_project_tick", params, callOptions);
+  }
+
+  read_past_hour(params, callOptions) {
+    return this.call("read_past_hour", params, callOptions);
+  }
+
   subscribe_project_action_changes(params = {}, callOptions) {
     return this.call("subscribe_project_action_changes", params, callOptions);
   }
@@ -460,6 +472,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
 
   on_live_performance_measured(listener) {
     return this.onNotification("live_performance_measured", listener);
+  }
+
+  on_pictures_finished(listener) {
+    return this.onNotification("pictures_finished", listener);
   }
 
   on_project_action_changed(listener) {

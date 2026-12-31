@@ -5,6 +5,7 @@
 
 pub mod error;
 pub mod moq_catalog;
+pub mod moq_figures;
 pub mod moq_gateway;
 pub mod moq_gateway_receive_read;
 pub mod moq_gateway_relay_session;

@@ -116,9 +116,10 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
         json!({ "recording_id": recording, "to_ns": 1_000, "pixels": 100 }),
     )
     .await;
+    // The rows of what the runtime uses follow when it was first looked at before the stop.
     assert_eq!(
-        stretch["rows"],
-        json!([{ "name": "rig", "kind": "project" }]),
+        stretch["rows"][0],
+        json!({ "name": "rig", "kind": "project" }),
         "{stretch}"
     );
     assert_eq!(stretch["to_ns"], 1_000);

@@ -427,7 +427,7 @@ impl RuntimeContext {
         }
     }
 
-    /// Run `run`, one run of this context's node, on the node's row while its project is recorded.
+    /// Run `run`, one run of this context's node, on the node's row.
     pub(crate) fn record_a_run_of_its_node<R>(&self, run: impl FnOnce() -> R) -> R {
         let recorder = &self.loaded_project.performance_recorder;
         let row = self.row_of_the_node_in_recordings;
@@ -438,8 +438,7 @@ impl RuntimeContext {
         outcome
     }
 
-    /// Take what this context's node finishes off `board`, the board of the helper about to run it,
-    /// while its project is recorded.
+    /// Take what this context's node finishes off `board`, the board of the helper about to run it.
     pub(crate) fn record_the_work_its_helper_writes_on(
         &self,
         board: &Arc<HelperProcessLossCountBoard>,
@@ -448,6 +447,15 @@ impl RuntimeContext {
             self.loaded_project
                 .performance_recorder
                 .take_the_work_of_the_node_off(row, board);
+        }
+    }
+
+    /// Record what the process `process_id`, which its node runs in, uses.
+    pub(crate) fn record_what_the_process_of_its_node_uses(&self, process_id: u32) {
+        if let Some(row) = self.row_of_the_node_in_recordings {
+            self.loaded_project
+                .performance_recorder
+                .the_node_runs_in_the_process(row, process_id);
         }
     }
 

@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 38
+    "x-contract-revision": 43
   },
   "methods": [
     {
@@ -130,7 +130,7 @@
     },
     {
       "name": "subscribe_graph_changes",
-      "summary": "Send this connection a `graph_changed` notification for each change in the named open projects' live graphs.",
+      "summary": "Send this connection a `graph_changed` notification for each change in the named open projects' live graphs; a client that reads a graph once this answers misses none.",
       "description": "Subscribe the connection to the live graphs of `projects`, by project id, each open: from then on, each edit of one's graph is sent as a `graph_changed` notification with `change` `edited`, each change of a node's state with `node_state_changed`, its `node` by graph `id` and its `node_state`, and each start of the project, refusal of its start, or end of it with `started_or_ended`, until the connection closes. A connection that falls behind, and a project loaded again or unloaded, is sent `missed`, and the client reads the project's `graph` again; the subscription follows the project id across a reload. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.",
       "paramStructure": "by-name",
       "params": [
@@ -266,6 +266,186 @@
         "name": "subscribe_live_performance_result",
         "schema": {
           "$ref": "#/components/schemas/SubscribeLivePerformanceResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "subscribe_finished_pictures",
+      "summary": "Send this connection when a node of an open project finished each picture, those of the last minute at once and then as they come.",
+      "description": "Subscribe the connection to the pictures the node `node`, by its graph `id`, of the open project `project_id` finishes, to draw the time between them. A `pictures_finished` notification with those of the last minute follows at once, on every call, then up to four a second with those finished since, until the connection closes. A picture is what the node did on one tick, and is finished once the last of its graphics work on it is done on the graphics card, not as it is sent on; a run with no graphics work is one too, finished as it ends. `tick_ms` is how long one tick of the project's clock is, absent for a clock that steps as fast as it can or faster than real time. `untimed` counts pictures the graphics card told no times of. A project whose time is held runs its nodes on, so its pictures keep coming, with `while_held` true. `read_project_tick` tells what every node did in a picture's tick. A connection is sent the pictures of one node of each project: another call for the project replaces the node. `starts_over` says to let go of all that was sent before: on the first notification after each call, and after the project started again or the node was renamed, which the subscription follows. Served only on a connection that stays open; refused for a project not open. A node that has no runs of its own, as a camera, or is not in the project, finishes no pictures.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SubscribeFinishedPicturesRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "subscribe_finished_pictures_result",
+        "schema": {
+          "$ref": "#/components/schemas/SubscribeFinishedPicturesResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "read_project_tick",
+      "summary": "Read what every node of an open project did in one tick of the last minute.",
+      "description": "Read what every node of the open project `project_id` did in one tick of its clock, whether or not it is recorded: `tick` and `beat_epoch` are those `pictures_finished` gives of a picture. Each node that ran on the tick is answered by when it began, with how long its runs on it took, the processor time its thread spent in them and how long the graphics card took over its work. A node that runs on an interval of its own, or on none, is on no tick of the project's and is left out. The runtime keeps the last minute, so an older tick has no nodes. Refused for a project not open.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReadProjectTickRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "read_project_tick_result",
+        "schema": {
+          "$ref": "#/components/schemas/ReadProjectTickToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "read_past_hour",
+      "summary": "Read what nodes and wires of an open project did over the past hour, a point every ten seconds.",
+      "description": "Read what the open project `project_id` did over the past hour, whether or not anyone was watching: the runtime keeps a point every ten seconds from when the project opens, and lets each go after an hour. `points` gives when each ended, on the machine's monotonic clock and in clock time, and how many of its seconds were measured; a stretch the project was stopped in has none, so a line is not to be drawn across it. `tick_ms` is how long one tick of the project's clock is now, as `subscribe_finished_pictures` tells it. Each node of `nodes`, by its graph `id`, is answered with its runs, their median, 99th percentile and longest, its processor and graphics time a second, the pictures it finished with the gaps between them, and the last of each value it reported; each wire of `wires`, by the link id `graph` gives, with its messages sent, read, passed over and dropped and how old its content was. Every percentile is of its own ten seconds: an hour's cannot be worked out from them. A node keeps its past when it is renamed, built again or its process restarts, and a wire when it is made again between the same ports. One the past hour tells nothing of is left out. `read_project_changes` with `since_unix_ms` reads the edits made in the hour. Refused for a project not open.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReadPastHourRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "read_past_hour_result",
+        "schema": {
+          "$ref": "#/components/schemas/ReadPastHourToolResult"
         }
       },
       "errors": [
@@ -5591,14 +5771,14 @@
     {
       "name": "read_project_changes",
       "summary": "Read a project's change feed as it stands: its newest transactions, refused actions and media facts reads.",
-      "description": "Read the change feed of the project in `project_directory`, opening it as `list_assets` does, as the resource `list_assets` names as `transactions_resource_uri` renders it: the project's UUID as `project`, its `project_directory`, and under `transactions` its newest 64 transactions, the actions refused and the assets whose media facts were read since the runtime started, newest first, each tagged by `status`. `subscribe_project_changes` sends a `project_changed` notification for each change after it, and `missed` when changes went unsent, after which the feed is read again and the project's files listed again. Refused for a folder with no `tatolab-project.json`.",
+      "description": "Read the change feed of the project in `project_directory`, opening it as `list_assets` does, as the resource `list_assets` names as `transactions_resource_uri` renders it: the project's UUID as `project`, its `project_directory`, and under `transactions` its newest 64 transactions, the actions refused and the assets whose media facts were read since the runtime started, newest first, each tagged by `status`. With `since_unix_ms`, a clock time in milliseconds since 1970, it is every transaction since the second it falls in, past the newest 64, beside the refused actions and media facts reads since that the runtime still keeps, the latest 100 of each, as to mark the edits of the past hour that `read_past_hour` reads. `subscribe_project_changes` sends a `project_changed` notification for each change after it, and `missed` when changes went unsent, after which the feed is read again and the project's files listed again. Refused for a folder with no `tatolab-project.json`.",
       "paramStructure": "by-name",
       "params": [
         {
           "name": "params",
           "required": true,
           "schema": {
-            "$ref": "#/components/schemas/OneProjectByItsDirectoryRequest"
+            "$ref": "#/components/schemas/ReadProjectChangesRequest"
           }
         }
       ],
@@ -9406,7 +9586,7 @@
     },
     {
       "name": "graph_changed",
-      "summary": "A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new drops, raises or link states, or `missed`.",
+      "summary": "A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new raises, contents or link states, or `missed`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9460,6 +9640,27 @@
         }
       ],
       "x-subscribed-by": "subscribe_live_performance",
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-exposures": [
+        "studio",
+        "public"
+      ]
+    },
+    {
+      "name": "pictures_finished",
+      "summary": "When a node of an open project the connection subscribed to finished each picture not sent before: those of the last minute at once, then up to four times a second.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/PicturesFinishedOnTheWire"
+          }
+        }
+      ],
+      "x-subscribed-by": "subscribe_finished_pictures",
       "x-since": 7,
       "x-stability": "experimental",
       "x-exposures": [
@@ -10622,6 +10823,580 @@
         ],
         "description": "What `subscribe_live_performance` answers: the open projects the connection is now sent what\nthey do in each second of."
       },
+      "SubscribeFinishedPicturesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The open project, by the project id `list_open_projects` reports; refused when it is not\nloaded."
+          },
+          "node": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The node whose pictures the connection is sent, by its graph `id`."
+          }
+        },
+        "required": [
+          "project_id",
+          "node"
+        ],
+        "description": "`subscribe_finished_pictures`' params."
+      },
+      "SubscribeFinishedPicturesResult": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The open project, by project id."
+          },
+          "node": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The node, by the graph `id` the call named."
+          }
+        },
+        "required": [
+          "project_id",
+          "node"
+        ],
+        "description": "What `subscribe_finished_pictures` answers: the node the connection is now sent the pictures of."
+      },
+      "ReadProjectTickRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The open project, by the project id `list_open_projects` reports; refused when it is not\nloaded."
+          },
+          "tick": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The tick of the project's clock, as a picture's `tick` gives it."
+          },
+          "beat_epoch": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many times the project's beat had changed by it, as the picture's `beat_epoch` gives it."
+          }
+        },
+        "required": [
+          "project_id",
+          "tick",
+          "beat_epoch"
+        ],
+        "description": "`read_project_tick`'s params."
+      },
+      "ReadProjectTickToolResult": {
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeOfOneTickOnTheWire"
+            },
+            "description": "Each node that ran on the tick, by when it began; none for a tick more than a minute old."
+          }
+        },
+        "required": [
+          "nodes"
+        ],
+        "description": "The `read_project_tick` operation's result."
+      },
+      "NodeOfOneTickOnTheWire": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "description": "The node, by its graph `id`."
+          },
+          "node": {
+            "type": "string",
+            "description": "Its path of names from the project's root."
+          },
+          "runs": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many runs it had on the tick."
+          },
+          "began_at_us": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "When the first of them began, on the machine's monotonic clock."
+          },
+          "took_ms": {
+            "type": "number",
+            "format": "double",
+            "description": "How long they took together."
+          },
+          "processor_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The processor time its thread spent in them; absent where the platform does not measure one\nrun."
+          },
+          "graphics_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How long the graphics card took over its work; absent where it had none, the card is not\ndone with it, or told no times of it."
+          }
+        },
+        "required": [
+          "node_id",
+          "node",
+          "runs",
+          "began_at_us",
+          "took_ms"
+        ],
+        "description": "What a node did in one tick of its project's clock."
+      },
+      "ReadPastHourRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The open project, by the project id `list_open_projects` reports; refused when it is not\nloaded."
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The nodes to read, by their graph `id`.",
+            "default": []
+          },
+          "wires": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The wires to read, by the link ids `graph` gives.",
+            "default": []
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "description": "`read_past_hour`'s params."
+      },
+      "ReadPastHourToolResult": {
+        "type": "object",
+        "properties": {
+          "tick_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How long one tick of the project's clock is now, in the machine's time; absent while the\nproject does not play, and for a clock that steps as fast as it can or faster than real time."
+          },
+          "points": {
+            "$ref": "#/components/schemas/PointsOfThePastHourOnTheWire",
+            "description": "The points kept, oldest first."
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeOverThePastHourOnTheWire"
+            },
+            "description": "Each node asked for that any of them tells of."
+          },
+          "wires": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WireOverThePastHourOnTheWire"
+            },
+            "description": "Each wire asked for that any of them tells of."
+          }
+        },
+        "required": [
+          "points",
+          "nodes",
+          "wires"
+        ],
+        "description": "The `read_past_hour` operation's result."
+      },
+      "PointsOfThePastHourOnTheWire": {
+        "type": "object",
+        "properties": {
+          "ended_at_us": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "description": "When the ten seconds it is of ended, on the machine's monotonic clock."
+          },
+          "ended_at_unix_ms": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "description": "The machine's clock time then, in milliseconds since 1970, to label it by."
+          },
+          "seconds_measured": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "description": "How many of its ten seconds were measured: fewer where the project started or stopped in\nthem. A rate is a count over this."
+          },
+          "ticks_skipped_for_the_graphics_card": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "description": "The ticks of the beat the project skipped because the graphics card had as many of its frames\nunder way as it may."
+          }
+        },
+        "required": [
+          "ended_at_us",
+          "ended_at_unix_ms",
+          "seconds_measured",
+          "ticks_skipped_for_the_graphics_card"
+        ],
+        "description": "The points of the past hour, one column for each fact. A stretch the project was stopped in, or\nclosed, has none."
+      },
+      "NodeOverThePastHourOnTheWire": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "description": "The node, by its graph `id`."
+          },
+          "node": {
+            "type": "string",
+            "description": "The name it last had in the comp it runs in."
+          },
+          "comp": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The comp it runs in, by the name the project places it under; absent for a node of none."
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "description": "The runs that finished in the ten seconds; 0 too for a node with no runs of its own."
+          },
+          "median_ms": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "The time half of the runs of the ten seconds were within, to about a sixteenth; null where\nnone finished."
+          },
+          "ninety_ninth_percentile_ms": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "The time 99 in 100 of the runs of the ten seconds were within, to about a sixteenth. An\nhour's cannot be worked out from these."
+          },
+          "longest_ms": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "The longest run."
+          },
+          "processor_ms_a_second": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "The processor time the node's thread spent on the runs of one second, on average; null where\nit was not measured."
+          },
+          "graphics_ms_a_second": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "How long the graphics card took over the node's work of one second, on average; null where it\nhad none, or where the card tells no times."
+          },
+          "ticks_skipped": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "description": "The ticks of the project's beat the runs went past."
+          },
+          "pictures": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "description": "The pictures it finished, as `subscribe_finished_pictures` tells of them."
+          },
+          "median_gap_ms": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "The time half of the gaps between one picture and the next were within, to about a\nsixteenth; null where there was no gap, and where the card told no times of a picture."
+          },
+          "ninety_ninth_percentile_gap_ms": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "The time 99 in 100 of the gaps were within, to about a sixteenth."
+          },
+          "longest_gap_ms": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "The longest gap."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValueOverThePastHourOnTheWire"
+            },
+            "description": "Each value it reported, by name."
+          }
+        },
+        "required": [
+          "node_id",
+          "node",
+          "runs",
+          "median_ms",
+          "ninety_ninth_percentile_ms",
+          "longest_ms",
+          "processor_ms_a_second",
+          "graphics_ms_a_second",
+          "ticks_skipped",
+          "pictures",
+          "median_gap_ms",
+          "ninety_ninth_percentile_gap_ms",
+          "longest_gap_ms",
+          "values"
+        ],
+        "description": "What a node did over the past hour, one column for each figure, each in the order of the points\nand null for a point the node was not running in."
+      },
+      "ValueOverThePastHourOnTheWire": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name the node reports it under."
+          },
+          "last_value": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "The last it had reported by the end of each point, however long before, to about seven\ndigits; null for a point the node was not running in, or had not reported it by."
+          }
+        },
+        "required": [
+          "name",
+          "last_value"
+        ],
+        "description": "A value a node reported over the past hour."
+      },
+      "WireOverThePastHourOnTheWire": {
+        "type": "object",
+        "properties": {
+          "link": {
+            "type": "string",
+            "description": "The link's id, as `graph` last gave it."
+          },
+          "source": {
+            "$ref": "#/components/schemas/EndOfAMeasuredWireOnTheWire",
+            "description": "The output it carries from."
+          },
+          "target": {
+            "$ref": "#/components/schemas/EndOfAMeasuredWireOnTheWire",
+            "description": "The input it carries into."
+          },
+          "sent": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "description": "The messages sent in the ten seconds."
+          },
+          "read": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "description": "The messages its reader read."
+          },
+          "passed_over": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "description": "The messages passed over for a newer one."
+          },
+          "dropped": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "description": "The messages lost on their way."
+          },
+          "median_age_ms": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "How old, in milliseconds of project time, the content read last in a second was as it was\nread: the middle one of the ten seconds. Null where nothing was read, and while the project's\ntime was held or ran on any clock but real time."
+          },
+          "longest_age_ms": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "How old the oldest content read was."
+          }
+        },
+        "required": [
+          "link",
+          "source",
+          "target",
+          "sent",
+          "read",
+          "passed_over",
+          "dropped",
+          "median_age_ms",
+          "longest_age_ms"
+        ],
+        "description": "What became of a wire's messages over the past hour, one column for each figure, each in the\norder of the points and null for a point the wire was not there in."
+      },
+      "EndOfAMeasuredWireOnTheWire": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "description": "The node, by its graph `id`."
+          },
+          "node": {
+            "type": "string",
+            "description": "The node's name in the comp it runs in."
+          },
+          "comp": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The comp it runs in, by the name the project places it under; absent for a node of none."
+          },
+          "port": {
+            "type": "string",
+            "description": "The port."
+          }
+        },
+        "required": [
+          "node_id",
+          "node",
+          "port"
+        ],
+        "description": "One end of a wire."
+      },
       "SubscribeProjectActionChangesRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -11463,6 +12238,17 @@
               }
             ],
             "description": "What the graphics card said of itself in it, read about once a second; absent where it said\nnothing, for one interrupted, and for one an earlier version made."
+          },
+          "threads_on_cores": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HowThreadsWereSeenOnTheirCores"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much it tells of when the project's threads were on a processor core; absent for one\ninterrupted, and for one an earlier version made."
           }
         },
         "required": [
@@ -11520,6 +12306,32 @@
           "highest"
         ],
         "description": "The lowest and the highest something was read as."
+      },
+      "HowThreadsWereSeenOnTheirCores": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "at_each_switch",
+            "description": "Each time each thread that ran a node went on a core or off one."
+          },
+          {
+            "type": "string",
+            "const": "at_each_switch_of_some",
+            "description": "So for some of the threads; the system refused the rest."
+          },
+          {
+            "type": "string",
+            "const": "as_each_run_began_and_ended",
+            "description": "Only the core each run began on and the one it ended on: the system lets an ordinary user\nsee no more."
+          },
+          {
+            "type": "string",
+            "const": "other",
+            "description": "Something this client does not know; the runtime never sends it."
+          }
+        ],
+        "description": "How much a recording tells of when the project's threads were on a processor core. The set\ngrows: a value a client does not know reads as `other`.",
+        "x-may-grow": true
       },
       "RecordingLimits": {
         "type": "object",
@@ -12172,6 +12984,31 @@
             "type": "string",
             "const": "figure_of_the_graphics_card",
             "description": "One figure the graphics card gave of itself, read about once a second."
+          },
+          {
+            "type": "string",
+            "const": "threads_of_the_project",
+            "description": "What the project's threads are under, each that ran a node."
+          },
+          {
+            "type": "string",
+            "const": "thread_on_its_cores",
+            "description": "One thread that ran a node, named after it: a block for each time it was on a processor\ncore, by the core's name, had more to do and waited for one, or was not seen. It waited for\nsomething else where it has no block."
+          },
+          {
+            "type": "string",
+            "const": "processes_of_the_project",
+            "description": "What the project's processes are under."
+          },
+          {
+            "type": "string",
+            "const": "process",
+            "description": "What the figures of one process are under: the runtime's, which every project shares, or\nthe one a node runs in, named after the node and counted with the programs it started,\nbut for one that left it behind, as a daemon does."
+          },
+          {
+            "type": "string",
+            "const": "figure_of_a_process",
+            "description": "One figure of a process, read a few times a second: what it holds in memory, or what it\nreads from disk or writes to it, which on Windows counts what it moves through pipes too."
           },
           {
             "type": "string",
@@ -13224,6 +14061,24 @@
             "format": "uint64",
             "minimum": 0,
             "description": "The processor time its thread spent in it, where that was measured."
+          },
+          "core_it_began_on": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The number of the processor core its thread was on as it began; absent for anything but a\nrun of a node, and where the platform did not say."
+          },
+          "core_it_ended_on": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The number of the core its thread was on as it ended, so."
           },
           "median_lasted_ns": {
             "type": "integer",
@@ -21746,6 +22601,30 @@
         ],
         "description": "One comp of a project, as `list_comps` answers it."
       },
+      "ReadProjectChangesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents."
+          },
+          "since_unix_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The clock time to read every transaction since, however many, in milliseconds since 1970.\nWithout it, the newest 64 are read.",
+            "default": null
+          }
+        },
+        "required": [
+          "project_directory"
+        ],
+        "description": "`read_project_changes`' params."
+      },
       "ProjectTransactionsResourceContents": {
         "type": "object",
         "properties": {
@@ -26838,7 +27717,7 @@
           {
             "type": "string",
             "const": "drops_raises_or_link_states_changed",
-            "description": "A node's dropped or refused bag counts, the raise its `process()` keeps, why it is not\nready, what it holds, or a link's state changed; sent at most once every 500 ms per\nproject, and the client reads the graph again."
+            "description": "The raise a node's `process()` keeps, why it is not ready, its health, what it holds, the\nwork it does in the background, what its outputs carry, or a link's state changed, or it\ntimed a step of a new name; sent at most once every 500 ms per project, and the client\nreads the graph again. Drops and refused messages are not told by it: a wire's drops are in\n`live_performance_measured`, and an output's refused messages in `graph`."
           },
           {
             "type": "string",
@@ -27014,36 +27893,6 @@
         ],
         "description": "One wire between two running nodes."
       },
-      "EndOfAMeasuredWireOnTheWire": {
-        "type": "object",
-        "properties": {
-          "node_id": {
-            "type": "string",
-            "description": "The node, by its graph `id`."
-          },
-          "node": {
-            "type": "string",
-            "description": "The node's name in the comp it runs in."
-          },
-          "comp": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The comp it runs in, by the name the project places it under; absent for a node of none."
-          },
-          "port": {
-            "type": "string",
-            "description": "The port."
-          }
-        },
-        "required": [
-          "node_id",
-          "node",
-          "port"
-        ],
-        "description": "One end of a wire."
-      },
       "MeasuredNodesOnTheWire": {
         "type": "object",
         "properties": {
@@ -27144,14 +27993,22 @@
               "$ref": "#/components/schemas/NameANodeGaveOnTheWire"
             },
             "description": "Each name a value was reported under, in the order a second gives their last values."
+          },
+          "graphics_passes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NameANodeGaveOnTheWire"
+            },
+            "description": "Each pass the graphics card ran for a node in the last ten seconds, in the order a second\ngives their times: a node's together, in the order it first ran each."
           }
         },
         "required": [
           "step_and_value_list",
           "steps",
-          "values"
+          "values",
+          "graphics_passes"
         ],
-        "description": "The steps the nodes of a project timed and the values they reported so far, between one change of\nthem and the next."
+        "description": "The steps the nodes of a project timed and the values they reported so far, and the passes the\ngraphics card runs for them, between one change of them and the next."
       },
       "NameANodeGaveOnTheWire": {
         "type": "object",
@@ -27169,7 +28026,7 @@
           "node_id",
           "name"
         ],
-        "description": "The name a node gave a step or a value."
+        "description": "The name a node gave a step, a value or a graphics pass."
       },
       "LivePerformanceOfOneSecondOnTheWire": {
         "type": "object",
@@ -27190,7 +28047,7 @@
           },
           "steps_and_values": {
             "$ref": "#/components/schemas/StepsAndValuesOfOneSecondOnTheWire",
-            "description": "What each step a node times came to in that same second, and the last value of each name a\nnode reports values under."
+            "description": "What each step a node times came to in that same second, the last value of each name a node\nreports values under, and the time of each graphics pass."
           },
           "ticks_skipped_for_the_graphics_card": {
             "type": "integer",
@@ -27455,6 +28312,14 @@
               "format": "double"
             },
             "description": "The last value reported under each of the list's `values`, however long ago."
+          },
+          "graphics_pass_average_ms": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "The average time the graphics card took over each of the list's `graphics_passes`, over the\nlast second it ran in."
           }
         },
         "required": [
@@ -27464,9 +28329,104 @@
           "longest_ms",
           "total_ms",
           "own_ms",
-          "last_value"
+          "last_value",
+          "graphics_pass_average_ms"
         ],
-        "description": "What each step and value of a list came to by the end of one second, one column for each figure:\nevery one but the last in the order of the list's `steps`. A step that raised is not counted."
+        "description": "What each step and value of a list came to by the end of one second, one column for each figure:\nevery one but the last two in the order of the list's `steps`. A step that raised is not counted."
+      },
+      "PicturesFinishedOnTheWire": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The open project, by project id."
+          },
+          "node": {
+            "type": "string",
+            "description": "The node, by the graph `id` the connection named."
+          },
+          "starts_over": {
+            "type": "boolean",
+            "description": "Whether every picture sent before is let go of: on the first sent after each\n`subscribe_finished_pictures`, and after the project started again or the node was renamed."
+          },
+          "tick_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How long one tick of the project's clock is, in the machine's time; absent for a clock that\nsteps as fast as it can or faster than real time, which no time between pictures is late\nfor."
+          },
+          "pictures": {
+            "$ref": "#/components/schemas/FinishedPicturesOnTheWire",
+            "description": "The pictures."
+          },
+          "untimed": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many more it finished whose graphics the graphics card told no times of."
+          }
+        },
+        "required": [
+          "project_id",
+          "node",
+          "starts_over",
+          "pictures",
+          "untimed"
+        ],
+        "description": "`pictures_finished`'s params: the pictures a node of an open project finished that this\nconnection was not sent before."
+      },
+      "FinishedPicturesOnTheWire": {
+        "type": "object",
+        "properties": {
+          "finished_at_us": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "description": "When the last of its graphics work was finished on the card, or when the run that made it\nended for one with none, on the machine's monotonic clock."
+          },
+          "tick": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            },
+            "description": "The tick of the project's clock it is of; null for a node on an interval of its own, or on\nnone."
+          },
+          "beat_epoch": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0
+            },
+            "description": "How many times the project's beat had changed by it: ticks count anew from each change."
+          },
+          "while_held": {
+            "type": "array",
+            "items": {
+              "type": "boolean"
+            },
+            "description": "Whether the project's time was held as it was finished; the project's nodes run on."
+          }
+        },
+        "required": [
+          "finished_at_us",
+          "tick",
+          "beat_epoch",
+          "while_held"
+        ],
+        "description": "Pictures a node finished, one column for each fact, each in the order the pictures were\nfinished."
       },
       "ProjectActionChangedNotificationParams": {
         "type": "object",

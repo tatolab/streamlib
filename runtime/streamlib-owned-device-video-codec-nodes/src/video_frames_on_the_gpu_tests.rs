@@ -45,6 +45,7 @@ fn encoded(number: u64) -> EncodeFinished {
             pts: number,
             is_keyframe: number == 0,
             timestamp_ns: None,
+            time_on_the_encoder: Some(std::time::Duration::from_micros(number)),
         }),
     }
 }

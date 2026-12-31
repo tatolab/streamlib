@@ -153,6 +153,7 @@ impl SimpleDecoder {
                 vk_dec.wait_for_decode()?;
             }
         }
+        let time_on_the_decoder = self.times_on_the_decode_queue.how_long_a_picture_took(0);
 
         // RGBA path: run NV12→RGBA GPU compute conversion, then readback RGBA
         if self.nv12_converter.is_some() {
@@ -272,6 +273,7 @@ impl SimpleDecoder {
                 decoded_picture_color_vui: pending.decoded_picture_color_vui,
                 sample_format: pending.sample_format,
                 exported_memory: None,
+                time_on_the_decoder,
             }));
         }
 
@@ -296,6 +298,7 @@ impl SimpleDecoder {
                 decoded_picture_color_vui: pending.decoded_picture_color_vui,
                 sample_format: pending.sample_format,
                 exported_memory: Some(exported_memory),
+                time_on_the_decoder,
             }));
         }
 
@@ -322,6 +325,7 @@ impl SimpleDecoder {
             decoded_picture_color_vui: pending.decoded_picture_color_vui,
             sample_format: pending.sample_format,
             exported_memory: None,
+            time_on_the_decoder,
         }))
     }
 }

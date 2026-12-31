@@ -10,6 +10,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     HowAMeasuredNodeRunsOnTheWire, MeasuredNodeOnTheWire, MeasuredNodesOnTheWire,
     NodesOfOneSecondOnTheWire,
 };
+use uuid::Uuid;
 
 use super::lists_seconds_name::WhatASecondLists;
 use super::{
@@ -44,6 +45,8 @@ impl WhatASecondLists for NodesListed {
 pub(crate) struct NodesOfOneSecond {
     pub(super) listed: NodesListed,
     pub(super) did: NodesOfOneSecondOnTheWire,
+    /// The UUID and the runs of each node listed; `None` for one with no runs of its own.
+    pub(super) runs: Vec<(Uuid, Option<RunsOfANodeInOneSecond>)>,
 }
 
 impl NodesOfOneSecond {
@@ -69,6 +72,7 @@ impl NodesOfOneSecond {
                     .in_the_second_that_ended_at(second_end_ns)
             });
             add_a_node(&mut nodes.did, runs.as_ref(), graphics_time);
+            nodes.runs.push((node.node_uuid, runs));
             let (name, comp) = the_name_and_comp_of(graph, node);
             nodes.listed.0.push(MeasuredNodeOnTheWire {
                 node_id: node.node_uuid.to_string(),

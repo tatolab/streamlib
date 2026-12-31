@@ -85,6 +85,11 @@ impl MoqGatewayRelaySession {
         self.connection.connected()
     }
 
+    /// What the connection to the relay tells of itself, while there is one.
+    pub fn connection_figures(&self) -> Option<moq_net::session::Stats> {
+        self.connection.monitor().stats()
+    }
+
     /// Whether the credential the session dialed with is due to be replaced.
     pub fn its_credential_is_due_at(&self, now: Instant) -> bool {
         self.dialed.renew_by.is_some_and(|renew_by| now >= renew_by)
@@ -230,8 +235,8 @@ impl MoqGatewayTrackWriter {
     }
 
     /// Write one object stamped `timestamp_ns`, opening a group when it starts
-    /// one.
-    pub fn write_object(&mut self, payload: &[u8], timestamp_ns: i64, starts_group: bool) {
+    /// one; whether it was written.
+    pub fn write_object(&mut self, payload: &[u8], timestamp_ns: i64, starts_group: bool) -> bool {
         if starts_group {
             if let Some(group) = self.group_being_written.take() {
                 let _ = group.finish();
@@ -244,22 +249,24 @@ impl MoqGatewayTrackWriter {
                 Err(refusal) => {
                     tracing::debug!("MoqGateway: a group was not opened: {refusal}");
                     self.give_up_the_group_being_written();
-                    return;
+                    return false;
                 }
             }
         }
         if self.waiting_for_a_group_start {
-            return;
+            return false;
         }
         let Some(group) = &mut self.group_being_written else {
-            return;
+            return false;
         };
         if let Err(refusal) =
             group.write_frame(the_object_timestamp_of(timestamp_ns), payload.to_vec())
         {
             tracing::debug!("MoqGateway: an object was not written, so its group ends: {refusal}");
             self.give_up_the_group_being_written();
+            return false;
         }
+        true
     }
 }
 

@@ -113,6 +113,9 @@ pub(crate) enum HeardOfAFollowedProject {
     /// The connection asked to be sent what the project, by project id, does from the first second
     /// kept.
     LivePerformanceAskedFor(String),
+    /// The connection asked to be sent the pictures `node` of the project `project_id` finishes, in
+    /// place of those of any other node of it.
+    PicturesAskedFor { project_id: String, node: Uuid },
 }
 
 /// One comp the connection follows: whether it follows its graph, its input values and its live
@@ -339,6 +342,19 @@ impl ControlSubscriptionsOfOneConnection {
         }
     }
 
+    /// Have the connection sent the pictures `node` of the project `project_id` finishes, in place of
+    /// those of any other node of it.
+    pub(crate) async fn send_the_pictures_finished_by(&self, project_id: String, node: Uuid) {
+        if self
+            .heard_of_the_followed_projects
+            .send(HeardOfAFollowedProject::PicturesAskedFor { project_id, node })
+            .await
+            .is_err()
+        {
+            tracing::debug!("a control connection ended as it subscribed");
+        }
+    }
+
     /// Whether the connection is sent `change`, a change of the live graph of a comp it
     /// follows.
     pub(crate) fn is_sent_the_graph_change(&self, change: &GraphChangedNotificationParams) -> bool {
@@ -354,16 +370,6 @@ impl ControlSubscriptionsOfOneConnection {
             .lock()
             .get(project_id)
             .is_some_and(|followed| followed.follows(what))
-    }
-
-    /// Every project whose graph the connection follows that is loaded now, by project id.
-    pub(crate) fn every_followed_comp_graph_loaded_now(&self) -> Vec<String> {
-        self.followed_projects
-            .lock()
-            .iter()
-            .filter(|(_, followed)| followed.follows_its_graph && followed.load.is_some())
-            .map(|(project_id, _)| project_id.clone())
-            .collect()
     }
 
     /// Move each followed project's subscription to the load it has now, answering each project
@@ -510,6 +516,12 @@ impl EventListener for ProjectChangesForwardedToOneConnection {
                         value_comes_from,
                     },
                 ));
+            }
+            RuntimeEvent::NodeReportsOrLinkStatesDidChange => {
+                self.forward(
+                    GraphChangeKindOnTheWire::DropsRaisesOrLinkStatesChanged,
+                    None,
+                );
             }
             RuntimeEvent::LivePerformanceDidGetMeasured => {
                 self.send(HeardOfAFollowedProject::LivePerformanceMeasured(
