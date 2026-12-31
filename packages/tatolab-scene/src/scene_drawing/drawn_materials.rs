@@ -748,7 +748,7 @@ fn texture_coordinates_primvar(stage: &usd::Stage, texture_prim: &usd::Prim) -> 
 }
 
 /// The file `file` names: the path the stage resolved it to, or as written where it resolved none.
-pub(super) fn resolved_asset_path(file: &sdf::AssetPath) -> String {
+pub(crate) fn resolved_asset_path(file: &sdf::AssetPath) -> String {
     file.resolved_path()
         .filter(|resolved| !resolved.is_empty())
         .unwrap_or_else(|| file.asset_path())

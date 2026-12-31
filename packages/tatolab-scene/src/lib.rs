@@ -12,6 +12,8 @@ pub mod scene_drawing;
 pub mod scene_refusal;
 pub mod scene_stage;
 pub mod scene_stage_layers;
+pub mod sound_files;
+mod sounds_for_python;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -987,6 +989,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE,
     )?;
     module.add("JOINT_POSE_NAMESPACE", scene_drawing::JOINT_POSE_NAMESPACE)?;
+    sounds_for_python::add_to(module)?;
     module.add_class::<PySceneStage>()?;
     module.add_class::<PyDrawingTextures>()?;
     Ok(())
