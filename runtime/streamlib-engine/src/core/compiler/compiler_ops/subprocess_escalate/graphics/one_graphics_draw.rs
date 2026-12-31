@@ -30,6 +30,7 @@ use super::graphics_kernel_ops::{
     graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind,
 };
 use super::target_of_one_draw::{TargetResolvedOnce, target_load_op, target_resolved_once};
+use super::textures_the_draws_sample::{TexturesSampledByPlace, textures_sampled_and_the_rest};
 use super::uniform_buffer_patched_at::{patched_at_checked, patched_for_one_tick};
 use super::viewport_and_scissor_checked::why_a_viewport_and_scissor_are_refused;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -709,6 +710,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
     surface_id_of: &dyn Fn(u32) -> Result<&'list str>,
     name: &str,
     textures_resolved: &mut TexturesResolvedOnce,
+    textures_sampled: &mut TexturesSampledByPlace,
     bound: &mut PassListBoundForOneSubmission,
 ) -> Result<PassDeclaration> {
     let counts = values
@@ -729,9 +731,9 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
         Some(values) => uniform_buffers_for_one_tick(resolved, &values.uniform_buffers)?,
         None => resolved.uniform_buffers.clone(),
     };
-    let planned = resolved
-        .bindings
-        .iter()
+    let (sampled, bound_on_their_own) = textures_sampled_and_the_rest(&resolved.bindings);
+    let planned = bound_on_their_own
+        .into_iter()
         .map(|plan| {
             Ok(PlannedSurfaceBoundKernelBinding {
                 binding_slot: plan.binding_slot,
@@ -746,6 +748,13 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
         host_gpu_context,
         planned,
         textures_resolved,
+    )?;
+    let sampled = textures_sampled.sampled_by_one_draw(
+        host_gpu_context,
+        sampled,
+        surface_id_of,
+        textures_resolved,
+        bound,
     )?;
 
     // A binding reading the very image this draw renders into would sample
@@ -769,15 +778,23 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
                 .vulkan_inner()
                 .image()
                 .and_then(|target_image| {
-                    bound_inputs.iter().find(|input| {
-                        input.surface_bound_resource.bound_image() == Some(target_image)
-                    })
+                    let names_it = |bound: &SurfaceBoundKernelBindingResource| {
+                        bound.bound_image() == Some(target_image)
+                    };
+                    bound_inputs
+                        .iter()
+                        .find(|input| names_it(&input.surface_bound_resource))
+                        .map(|input| (input.name, Ok(input.target_id)))
+                        .or_else(|| {
+                            let plan = sampled.sampling_one_that(names_it)?;
+                            Some((plan.name.as_str(), surface_id_of(plan.target)))
+                        })
                 });
-        if let Some(clashing) = clashing_binding {
+        if let Some((name, target_id)) = clashing_binding {
             return Err(Error::GpuError(format!(
                 "binding `{}` (surface {:?}) and {role} {surface_id:?} name one texture; \
                  a pass cannot sample a texture it is drawing into",
-                clashing.name, clashing.target_id
+                name, target_id?
             )));
         }
         if let Some(target_image) = registration.texture().vulkan_inner().image() {
@@ -810,13 +827,16 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
         })
         .transpose()?;
 
-    let mut accesses = Vec::new();
+    let declared_at = |binding_slot: u32| {
+        let mut declared = resolved.declared_specs.iter();
+        declared.find(|spec| spec.binding == binding_slot)
+    };
+    let stages_reading = |binding_slot: u32| {
+        declared_at(binding_slot).map_or(PassStages::NONE, |spec| pass_stages_of(spec.stages))
+    };
+    let mut accesses = sampled.read_in(&stages_reading);
     for input in &bound_inputs {
-        let declared = resolved
-            .declared_specs
-            .iter()
-            .find(|spec| spec.binding == input.binding_slot);
-        let stages = declared.map_or(PassStages::NONE, |spec| pass_stages_of(spec.stages));
+        let stages = stages_reading(input.binding_slot);
         let (resource, usage, subresources) = match &input.surface_bound_resource {
             SurfaceBoundKernelBindingResource::SampledTexture(registration) => (
                 bound.resource_of_the_surface(
@@ -846,11 +866,11 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
             SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => (
                 bound.resource_of_the_surface(
                     input.target_id,
-                    BoundResource::StorageBuffer(buffer.clone()),
+                    BoundResource::of_a_buffer_a_shader_binds(buffer.clone()),
                 ),
                 AccessUsage::StorageBuffer {
                     binding: input.binding_slot,
-                    access: storage_access_of_a_graphics_binding(declared),
+                    access: storage_access_of_a_graphics_binding(declared_at(input.binding_slot)),
                 },
                 SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER,
             ),

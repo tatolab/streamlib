@@ -22,8 +22,8 @@ def draw_calls_and_triangles(plan: FramePlan, in_view: "Sequence[RangesInView | 
     ranges_of = {id(ranges.buffer): ranges for ranges in in_view if ranges.buffer is not None}
     draw_calls = triangles = 0
     for each in plan.passes:
-        if "group_count" in each.arguments:
-            continue  # It dispatches a compute kernel.
+        if each.kernel is None or "group_count" in each.arguments:
+            continue  # It builds a scene's meshes, or dispatches a compute kernel.
         if each.enabled_by is not None and not plan.enabled.get(each.enabled_by, True):
             continue
         drawn = each.arguments

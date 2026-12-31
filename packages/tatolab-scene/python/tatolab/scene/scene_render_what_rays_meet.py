@@ -40,6 +40,8 @@ RAYS_BROUGHT_BACK_BINDING = "rays_brought_back"
 #: The surfaces the rays meet, as `scene_render_traced_surfaces` writes them.
 RAYS_TRIANGLES_BINDING = "rays_triangles"
 RAYS_PLACED_BINDING = "rays_placed"
+#: Where the corners of the bent meshes are, as `scene_render_bent_meshes_posed` writes them.
+RAYS_POSED_BINDING = "rays_posed"
 
 #: The pixels each way one group of a dispatch traces.
 RAYS_GROUP = 8
@@ -227,6 +229,7 @@ WHAT_RAYS_MEET_SLANG = (
 [[vk::binding({_FIRST + 4}, 0)]] Sampler2D {RAYS_MET_BINDING};
 [[vk::binding({_FIRST + 5}, 0)]] Sampler2D {RAYS_TRIANGLES_BINDING};
 [[vk::binding({_FIRST + 6}, 0)]] Sampler2D {RAYS_PLACED_BINDING};
+[[vk::binding({_FIRST + 7}, 0)]] StructuredBuffer<float> {RAYS_POSED_BINDING};
 [[vk::binding({SHADOW_VIEWS_BINDING_NUMBER}, 0)]] Sampler2D {SHADOW_VIEWS_BINDING};
 [[vk::binding({ENVIRONMENT_FIRST_BINDING + 1}, 0)]] SamplerCube {IRRADIANCE_BINDING};
 {LIGHT_RECORDS_SLANG}
@@ -302,10 +305,15 @@ float2 unpacked(float two) {{
     return float2(packed & {PACKED_STEPS}u, packed >> 12u) / {PACKED_STEPS}.0;
 }}
 
+// Where the corner `corner` of the bent meshes is, in its mesh's own space.
+float3 posed_corner(uint corner) {{
+    return float3({RAYS_POSED_BINDING}[3u * corner], {RAYS_POSED_BINDING}[3u * corner + 1u], {RAYS_POSED_BINDING}[3u * corner + 2u]);
+}}
+
 // The surface a ray running `along` met where `met` says, its images read `slope` of them across.
 SurfaceMet surface_met(float4 met, float3 along, float slope) {{
     SurfaceMet surface;
-    uint placed = 2u * uint(met.y + 0.5);
+    uint placed = 3u * uint(met.y + 0.5);
     float4 mesh_and_smaller = texel_of({RAYS_PLACED_BINDING}, placed);
     float4 first_and_tint = texel_of({RAYS_PLACED_BINDING}, placed + 1u);
     uint mesh = uint(mesh_and_smaller.x + 0.5) * TEXELS_PER_MESH;
@@ -314,6 +322,13 @@ SurfaceMet surface_met(float4 met, float3 along, float slope) {{
     float2 octahedral = float2(packed & {NORMAL_STEPS}u, (packed >> 10u) & {NORMAL_STEPS}u) / {NORMAL_STEPS}.0 * 2.0 - 1.0;
     float3 own = float3(octahedral, 1.0 - abs(octahedral.x) - abs(octahedral.y));
     if (own.z < 0.0) own.xy = (1.0 - abs(own.yx)) * float2(own.x >= 0.0 ? 1.0 : -1.0, own.y >= 0.0 ? 1.0 : -1.0);
+    // A bent mesh's triangles stand as they were posed, counted from 1.
+    uint first_posed = uint(texel_of({RAYS_PLACED_BINDING}, placed + 2u).x + 0.5);
+    if (first_posed > 0u) {{
+        uint corner = 3u * (first_posed - 1u + uint(met.z + 0.5));
+        float3 at = posed_corner(corner);
+        own = cross(posed_corner(corner + 1u) - at, posed_corner(corner + 2u) - at);
+    }}
     float3 n = float3(dot(texel_of(records, mesh + 4u).xyz, own), dot(texel_of(records, mesh + 5u).xyz, own),
                       dot(texel_of(records, mesh + 6u).xyz, own)) * mesh_and_smaller.yzw;
     n = normalize(n);

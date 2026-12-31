@@ -6,7 +6,8 @@
 
 What a ray meets is known by its triangle. Its normal, in its mesh's own space, and where on its
 material's image its corners lie are written into a texture when the vertices change, a texel a
-triangle, and each placed mesh into another when what is placed changes.
+triangle, and each placed mesh into another when what is placed changes. A bent mesh's normal is that
+of the triangle as `scene_render_bent_meshes_posed` left its corners.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from .scene_render_what_rays_meet import (
     NORMAL_STEPS,
     PACKED_STEPS,
     RAYS_PLACED_BINDING,
+    RAYS_POSED_BINDING,
     RAYS_TRIANGLES_BINDING,
     RAYS_VIEW_FORMAT,
 )
@@ -139,13 +141,15 @@ class TracedSurfaces:
     def __init__(self) -> None:
         self._triangles, self._placed = _TexelsHeld(), _TexelsHeld()
         self._scene: "TracedScene | None" = None
+        self._posed_corners: Any = None
         #: Whether the scene's lights cast shadows this frame, on what the rays meet too.
         self.lights_cast = True
 
-    def follow(self, gpu: Any, textures: Any, scene: TracedScene) -> bool:
-        """Have the rays know what they meet in `scene`, which holds what `textures` draws; whether
-        that is every mesh that casts a shadow. Raises `RuntimeError` when the GPU has no room for it."""
-        self._scene = None
+    def follow(self, gpu: Any, textures: Any, scene: TracedScene, posed_corners: Any) -> bool:
+        """Have the rays know what they meet in `scene`, which holds what `textures` draws, its
+        bent meshes' corners in the geometry buffer `posed_corners`; whether that is every mesh that
+        casts a shadow. Raises `RuntimeError` when the GPU has no room for it."""
+        self._scene = self._posed_corners = None
         if scene.structure is None or not scene.holds_every_mesh:
             return False
         if not self._triangles.holds(textures.vertices_generation):
@@ -153,7 +157,7 @@ class TracedSurfaces:
         written = scene.placed_told.tobytes()
         if not self._placed.holds(written):
             self._placed.fill(gpu, written, scene.placed_told)
-        self._scene = scene
+        self._scene, self._posed_corners = scene, posed_corners
         return True
 
     @property
@@ -165,4 +169,8 @@ class TracedSurfaces:
     @property
     def bindings(self) -> "dict[str, Any]":
         """What `WHAT_RAYS_MEET_SLANG` reads of the surfaces."""
-        return {RAYS_TRIANGLES_BINDING: self._triangles.texture, RAYS_PLACED_BINDING: self._placed.texture}
+        return {
+            RAYS_TRIANGLES_BINDING: self._triangles.texture,
+            RAYS_PLACED_BINDING: self._placed.texture,
+            RAYS_POSED_BINDING: self._posed_corners,
+        }

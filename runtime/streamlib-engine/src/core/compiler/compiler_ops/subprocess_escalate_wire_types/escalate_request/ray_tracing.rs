@@ -84,6 +84,12 @@ pub(crate) struct EscalateRequestRegisterAccelerationStructureTlas {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestBuildSceneOfTriangleMeshes {
+    /// The meshes a `build_meshes_again` pass may build again, by their place
+    /// among the scene's, lowercase hex-encoded little-endian u32s; empty for
+    /// none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) built_again_hex: String,
+
     /// Human-readable label the host gives the structure.
     pub(crate) label: String,
 

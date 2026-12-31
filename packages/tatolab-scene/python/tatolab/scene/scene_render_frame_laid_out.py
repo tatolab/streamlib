@@ -184,8 +184,7 @@ class FrameParts:
         self.finish.drawn(drawn_with, extent)
         self.motion.drawn()
         self.copies.drawn()
-        self.traced.shadows.drawn(TracedShadows.PART in drawn_with)
-        self.traced.bounce.drawn(BouncedLight.PART in drawn_with)
+        self.traced.drawn(TracedShadows.PART in drawn_with, BouncedLight.PART in drawn_with)
         for part, drawn_as in (
             (SceneReflections.PART, self.reflections),
             (BouncedLight.PART, self.bounced),
@@ -451,6 +450,7 @@ def lay_out_the_frame(
     cast_from = with_images(scene_draw_arguments["bindings"], [0, *frame.textures.images_of_the_shapes])
     casting = {**scene_draw_arguments, "bindings": cast_from}
     passes = [
+        *parts.traced.passes(scene_draw_arguments["bindings"]),
         *parts.shadows.pass_while_stale(casting, constants),
         *parts.copies_shadows.passes(copies, parts.shadows, casting, constants),
         *parts.card_shadows.passes(scene_draw_arguments, constants),
@@ -531,6 +531,7 @@ def lay_out_the_frame(
         picture_extent=rebuilt_at,
         enabled={
             **parts.shadows.enabled,
+            **parts.traced.enabled,
             SceneReflections.FLAG: traced,
             BouncedLight.FLAG: bounced,
             **surfaces.enabled,

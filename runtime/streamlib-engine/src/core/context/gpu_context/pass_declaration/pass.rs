@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use super::{HistoryView, KernelInterface, ResourceIndex};
 use crate::core::rhi::{DrawCall, DrawIndexedCall, IndexRange, IndexType};
+use crate::vulkan::rhi::MeshBuiltAgain;
 
 /// The pipeline stages an access happens in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -28,6 +29,8 @@ impl PassStages {
     pub(crate) const COMPUTE_SHADER: Self = Self(1 << 6);
     /// A copy or a blit.
     pub(crate) const TRANSFER: Self = Self(1 << 7);
+    /// A build of an acceleration structure.
+    pub(crate) const ACCELERATION_STRUCTURE_BUILD: Self = Self(1 << 8);
 
     /// Both stages of a depth test.
     pub(crate) const FRAGMENT_TESTS: Self =
@@ -45,7 +48,7 @@ impl PassStages {
     pub(crate) const SHADERS: Self =
         Self(Self::VERTEX_SHADER.0 | Self::FRAGMENT_SHADER.0 | Self::COMPUTE_SHADER.0);
 
-    const NAMED: [(Self, &'static str); 8] = [
+    const NAMED: [(Self, &'static str); 9] = [
         (Self::VERTEX_INPUT, "vertex input"),
         (Self::VERTEX_SHADER, "vertex shader"),
         (Self::FRAGMENT_SHADER, "fragment shader"),
@@ -54,6 +57,10 @@ impl PassStages {
         (Self::COLOR_ATTACHMENT_OUTPUT, "color attachment output"),
         (Self::COMPUTE_SHADER, "compute shader"),
         (Self::TRANSFER, "transfer"),
+        (
+            Self::ACCELERATION_STRUCTURE_BUILD,
+            "acceleration structure build",
+        ),
     ];
 
     pub(crate) const fn contains(self, other: Self) -> bool {
@@ -247,6 +254,15 @@ pub(crate) enum AccessUsage {
     TransferSource,
     /// What a copy or a mip-chain fill writes.
     TransferDestination,
+    /// The top-level acceleration structure the shader traces rays through at
+    /// `binding`.
+    AccelerationStructureTraced {
+        binding: u32,
+    },
+    /// The scene whose meshes a [`PassKind::MeshesBuiltAgain`] builds again.
+    AccelerationStructureBuilt,
+    /// The corners such a pass builds them over.
+    AccelerationStructureBuildInput,
 }
 
 impl AccessUsage {
@@ -263,7 +279,10 @@ impl AccessUsage {
             | Self::VertexBuffer { .. }
             | Self::IndexBuffer { .. }
             | Self::DepthTargetOnlyTested
-            | Self::TransferSource => true,
+            | Self::TransferSource
+            | Self::AccelerationStructureTraced { .. }
+            | Self::AccelerationStructureBuilt
+            | Self::AccelerationStructureBuildInput => true,
             Self::StorageImage { access, .. } | Self::StorageBuffer { access, .. } => {
                 access.reads()
             }
@@ -276,12 +295,17 @@ impl AccessUsage {
             Self::StorageImage { access, .. } | Self::StorageBuffer { access, .. } => {
                 access.writes()
             }
-            Self::ColorTarget { .. } | Self::DepthTarget | Self::TransferDestination => true,
+            Self::ColorTarget { .. }
+            | Self::DepthTarget
+            | Self::TransferDestination
+            | Self::AccelerationStructureBuilt => true,
             Self::SampledRead { .. }
             | Self::VertexBuffer { .. }
             | Self::IndexBuffer { .. }
             | Self::DepthTargetOnlyTested
-            | Self::TransferSource => false,
+            | Self::TransferSource
+            | Self::AccelerationStructureTraced { .. }
+            | Self::AccelerationStructureBuildInput => false,
         }
     }
 
@@ -309,27 +333,34 @@ impl AccessUsage {
         match self {
             Self::SampledRead { binding, .. }
             | Self::StorageImage { binding, .. }
-            | Self::StorageBuffer { binding, .. } => Some(binding),
+            | Self::StorageBuffer { binding, .. }
+            | Self::AccelerationStructureTraced { binding } => Some(binding),
             Self::VertexBuffer { .. }
             | Self::IndexBuffer { .. }
             | Self::ColorTarget { .. }
             | Self::DepthTarget
             | Self::DepthTargetOnlyTested
             | Self::TransferSource
-            | Self::TransferDestination => None,
+            | Self::TransferDestination
+            | Self::AccelerationStructureBuilt
+            | Self::AccelerationStructureBuildInput => None,
         }
     }
 
     /// Every stage this usage can happen in.
     pub(crate) fn stages_it_happens_in(self) -> PassStages {
         match self {
-            Self::SampledRead { .. } | Self::StorageImage { .. } | Self::StorageBuffer { .. } => {
-                PassStages::SHADERS
-            }
+            Self::SampledRead { .. }
+            | Self::StorageImage { .. }
+            | Self::StorageBuffer { .. }
+            | Self::AccelerationStructureTraced { .. } => PassStages::SHADERS,
             Self::VertexBuffer { .. } | Self::IndexBuffer { .. } => PassStages::VERTEX_INPUT,
             Self::ColorTarget { .. } => PassStages::COLOR_ATTACHMENT_OUTPUT,
             Self::DepthTarget | Self::DepthTargetOnlyTested => PassStages::FRAGMENT_TESTS,
             Self::TransferSource | Self::TransferDestination => PassStages::TRANSFER,
+            Self::AccelerationStructureBuilt | Self::AccelerationStructureBuildInput => {
+                PassStages::ACCELERATION_STRUCTURE_BUILD
+            }
         }
     }
 
@@ -352,6 +383,15 @@ impl AccessUsage {
             Self::DepthTargetOnlyTested => "the depth target it only tests".to_string(),
             Self::TransferSource => "the transfer source".to_string(),
             Self::TransferDestination => "the transfer destination".to_string(),
+            Self::AccelerationStructureTraced { binding } => {
+                format!("the acceleration structure at binding {binding}")
+            }
+            Self::AccelerationStructureBuilt => {
+                "the scene whose meshes are built again".to_string()
+            }
+            Self::AccelerationStructureBuildInput => {
+                "the corners the meshes are built over".to_string()
+            }
         }
     }
 }
@@ -492,16 +532,17 @@ pub(crate) struct ComputePass {
     pub(crate) group_count: [u32; 3],
     pub(crate) push_constants: Vec<u8>,
     pub(crate) uniform_buffers: Vec<UniformBufferFill>,
-    /// Each acceleration structure the shader traces rays through.
-    pub(crate) acceleration_structures: Vec<AccelerationStructureTraced>,
 }
 
-/// The top-level acceleration structure a pass's shader traces rays through at
-/// one binding, by the name the list's submission binds it under.
+/// Which meshes of the scene a pass names are built again, and how the corners
+/// it names are laid out.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AccelerationStructureTraced {
-    pub(crate) binding: u32,
-    pub(crate) acceleration_structure: String,
+pub(crate) struct MeshesToBuildAgain {
+    pub(crate) meshes: Vec<MeshBuiltAgain>,
+    /// The bytes from one corner to the next.
+    pub(crate) stride: u32,
+    /// Where in each corner its position, three `f32`s, starts, in bytes.
+    pub(crate) position_offset: u32,
 }
 
 /// What a pass runs. A copy's source and destination, and a mip-chain fill's
@@ -521,6 +562,9 @@ pub(crate) enum PassKind {
     /// temporal history's previous view no frame has written, before any
     /// pass reads it.
     Clear(ClearValue),
+    /// Meshes of a scene built again over the corners the pass reads, and the
+    /// scene placed over them as it was last placed.
+    MeshesBuiltAgain(MeshesToBuildAgain),
 }
 
 impl PassKind {
@@ -530,16 +574,16 @@ impl PassKind {
             Self::Raster(_) => PassStages::RASTER,
             Self::Compute(_) => PassStages::COMPUTE_SHADER,
             Self::Copy | Self::MipChainFill | Self::Clear(_) => PassStages::TRANSFER,
+            Self::MeshesBuiltAgain(_) => PassStages::ACCELERATION_STRUCTURE_BUILD,
         }
     }
 
-    /// The kernel this pass runs; `None` for a copy, a mip-chain fill or a
-    /// clear.
+    /// The kernel this pass runs; `None` for a pass that runs none.
     pub(crate) fn kernel(&self) -> Option<&DeclaredKernel> {
         match self {
             Self::Raster(raster) => Some(&raster.kernel),
             Self::Compute(compute) => Some(&compute.kernel),
-            Self::Copy | Self::MipChainFill | Self::Clear(_) => None,
+            Self::Copy | Self::MipChainFill | Self::Clear(_) | Self::MeshesBuiltAgain(_) => None,
         }
     }
 
@@ -551,6 +595,7 @@ impl PassKind {
             Self::Copy => "a copy",
             Self::MipChainFill => "a mip-chain fill",
             Self::Clear(_) => "a clear",
+            Self::MeshesBuiltAgain(_) => "a build of a scene's meshes",
         }
     }
 }

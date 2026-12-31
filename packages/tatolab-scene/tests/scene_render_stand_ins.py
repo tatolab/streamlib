@@ -10,7 +10,7 @@ import re
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 import numpy
 from scene_render_frame_program_stand_in import FrameDroppedStandIn, FrameProgramStandIn
@@ -349,12 +349,14 @@ class GpuStandIn:
         return request
 
     def create_geometry_buffer(
-        self, data: bytes, usage: "list[str]", byte_size: "int | None" = None
+        self, data: "bytes | None", usage: "list[str]", byte_size: "int | None" = None
     ) -> GeometryBufferStandIn:
         if self.refusing == "geometry" or [self.refusing] == usage:
             self.refusing = None
             raise RuntimeError(f"the GPU refused a {usage[0]} geometry buffer")
-        buffer = GeometryBufferStandIn(data.ljust(byte_size or len(data), b"\0"), usage)
+        assert usage != ["storage"] and not {"storage", "index"} <= set(usage), "as the engine refuses them"
+        held = data or b""
+        buffer = GeometryBufferStandIn(held.ljust(byte_size or len(held), b"\0"), usage)
         self.buffers.append(buffer)
         return buffer
 
@@ -367,13 +369,13 @@ class GpuStandIn:
 
     def build_scene_of_triangle_meshes(
         self, vertices: Any, stride: int, meshes: "list[tuple[int, int]]", placed: bytes, *,
-        position_offset: int = 0, label: str = "",
+        position_offset: int = 0, label: str = "", built_again: "Sequence[int]" = (),
     ) -> TracedSceneStandIn:
         assert "acceleration_structure_input" in vertices.usage, "rays are traced through a buffer made for it"
         assert meshes and all(count >= 3 and count % 3 == 0 for _, count in meshes), "whole triangles"
         if self.refusing == "traced scene":
             raise RuntimeError("the GPU has no memory for the scene's structure")
-        self.traced_scenes.append(TracedSceneStandIn(vertices, meshes, placed))
+        self.traced_scenes.append(TracedSceneStandIn(vertices, meshes, placed, built_again))
         return self.traced_scenes[-1]
 
     def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
@@ -465,14 +467,23 @@ class GpuStandIn:
 class TracedSceneStandIn:
     """What rays are traced through, keeping the meshes it was built of and each placement."""
 
-    def __init__(self, vertices: Any, meshes: "list[tuple[int, int]]", placed: bytes) -> None:
-        self.vertices, self.meshes = vertices, list(meshes)
+    def __init__(self, vertices: Any, meshes: "list[tuple[int, int]]", placed: bytes, built_again: "Sequence[int]") -> None:
+        self.vertices, self.meshes, self.may_be_built_again = vertices, list(meshes), list(built_again)
+        # Each build of some of them again: the corners and each mesh with its first corner.
+        self.builds: "list[tuple[Any, list[tuple[int, int]]]]" = []
         self.room = len(placed) // 56
         self.placements = [placed]
 
     def place(self, placed: bytes) -> None:
         assert len(placed) // 56 <= self.room, "no more are placed than it was built with"
         self.placements.append(placed)
+
+    def build_again(self, corners: Any, meshes: "list[tuple[int, int]]") -> None:
+        assert "acceleration_structure_input" in corners.usage and meshes
+        for mesh, first in meshes:
+            assert mesh in self.may_be_built_again, "a mesh the scene was built to build again"
+            assert 12 * (first + self.meshes[mesh][1]) <= corners.byte_size, "within its corners"
+        self.builds.append((corners, list(meshes)))
 
 
 class RecordingKernel:

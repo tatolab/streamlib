@@ -879,6 +879,9 @@ class SceneFrameProgram:
                     declaration.copy(source, destination, name=entry.name, enabled_by=entry.enabled_by)
                     continue
                 arguments = _walked(entry.arguments, walk, declared)
+                if entry.kernel is None:
+                    declaration.build_meshes_again(**arguments, name=entry.name, enabled_by=entry.enabled_by)
+                    continue
                 if "group_count" in arguments:
                     declaration.dispatch(entry.kernel, **arguments, name=entry.name, enabled_by=entry.enabled_by)
                     continue

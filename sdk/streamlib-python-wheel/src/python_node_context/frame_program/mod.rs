@@ -38,6 +38,8 @@ mod handles;
 #[cfg(test)]
 mod imports_read_tests;
 mod layout;
+#[cfg(test)]
+mod meshes_built_again_tests;
 mod pixel_buffers_read;
 #[cfg(test)]
 mod pixel_buffers_read_tests;

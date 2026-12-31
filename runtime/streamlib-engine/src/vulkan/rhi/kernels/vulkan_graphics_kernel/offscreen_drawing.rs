@@ -174,7 +174,7 @@ impl VulkanGraphicsKernelInner {
         // An array's elements past those set read element 0's texture, so only
         // element 0 of each binding is required.
         for spec in &self.bindings {
-            if !pending.bindings.contains_key(&(spec.binding, 0)) {
+            if pending.bindings.first_element_of(spec.binding).is_none() {
                 return Err(Error::GpuError(format!(
                     "Graphics kernel '{}': binding {} ({:?}) not set before draw",
                     self.label, spec.binding, spec.kind
@@ -402,7 +402,7 @@ impl VulkanGraphicsKernelInner {
         for spec in &self.bindings {
             let res = pending
                 .bindings
-                .get(&(spec.binding, 0))
+                .first_element_of(spec.binding)
                 .expect("checked above");
             match (spec.kind, res) {
                 (GraphicsBindingKind::StorageBuffer, BindingResource::Buffer { buffer, size }) => {
@@ -453,8 +453,8 @@ impl VulkanGraphicsKernelInner {
                     };
                     // An element left unset reads element 0's texture.
                     image_infos.resize(idx + spec.count as usize, sampled(*view, *sampler));
-                    for (&(binding, element), set) in &pending.bindings {
-                        if binding != spec.binding || element >= spec.count {
+                    for (element, set) in pending.bindings.elements_of(spec.binding) {
+                        if element >= spec.count {
                             continue;
                         }
                         let BindingResource::SampledImage { view, sampler } = set else {

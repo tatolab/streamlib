@@ -158,8 +158,10 @@ impl PythonGpuContextFullAccess {
     /// start and every other byte zero.
     ///
     /// `usage` is some of `"vertex"` and `"index"`, the roles a draw binds the
-    /// buffer in, and `"acceleration_structure_input"`, which
-    /// `build_scene_of_triangle_meshes` reads; any other use is refused.
+    /// buffer in, `"acceleration_structure_input"`, which
+    /// `build_scene_of_triangle_meshes` reads, and `"storage"`, a storage
+    /// buffer binding a kernel reads or writes, named beside another and never
+    /// beside `"index"`; any other use is refused.
     /// Allowed while a frame runs; it lives as long as the returned object
     /// does, and `write` fills it again.
     #[pyo3(signature = (data, usage, byte_size = None))]
@@ -190,8 +192,10 @@ impl PythonGpuContextFullAccess {
     /// twelve `float32`s, then its place in `meshes` and its 8-bit mask, each a
     /// `uint32`. Allowed while a frame runs, and waits for none: what runs
     /// after it traces the scene built. The scene keeps nothing of `vertices`,
-    /// and its handle's `place` moves its meshes.
-    #[pyo3(signature = (vertices, stride, meshes, placed, *, position_offset = 0, label = ""))]
+    /// and its handle's `place` moves its meshes. Those whose places
+    /// `built_again` holds may be built again by a pass list's
+    /// `build_meshes_again` as their corners move.
+    #[pyo3(signature = (vertices, stride, meshes, placed, *, position_offset = 0, label = "", built_again = Vec::new()))]
     #[expect(
         clippy::too_many_arguments,
         reason = "the Python signature, one argument each"
@@ -205,6 +209,7 @@ impl PythonGpuContextFullAccess {
         placed: &[u8],
         position_offset: u32,
         label: &str,
+        built_again: Vec<u32>,
     ) -> PyResult<PythonAccelerationStructureHandle> {
         build_scene_of_triangle_meshes_through_the_helper_process_exchange(
             self.helper_process_exchange_client.as_ref(),
@@ -215,6 +220,7 @@ impl PythonGpuContextFullAccess {
             placed,
             position_offset,
             label,
+            &built_again,
         )
     }
 

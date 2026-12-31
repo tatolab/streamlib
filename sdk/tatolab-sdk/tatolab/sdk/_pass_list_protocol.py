@@ -249,10 +249,34 @@ class PassList(Protocol):
         under."""
         ...
 
+    def build_meshes_again(
+        self,
+        structure: AccelerationStructureHandle,
+        corners: GeometryBuffer,
+        meshes: Sequence[tuple[int, int]],
+        stride: int = 12,
+        position_offset: int = 0,
+        name: str | None = None,
+    ) -> None:
+        """Add the build of meshes of a scene again to this list, over corners a pass before it
+        may have written: the rays every pass after it traces find them as they now are, placed
+        where `place` left them.
+
+        `structure` is what `build_scene_of_triangle_meshes` returned, and each of `meshes` a
+        `(mesh, first corner)`: one of those its `built_again` named, and where in `corners` it
+        now starts, with as many corners as the scene was built with. `corners` was created with
+        `acceleration_structure_input` among its usages, and holds corners of `stride` bytes, each
+        with its position, three `float32`s, `position_offset` bytes in. `name` is what the build
+        reports its GPU time under."""
+        ...
+
     def dispatch(
         self,
         kernel: ComputeKernel,
-        bindings: dict[str, GpuSurfaceHandle | AccelerationStructureHandle | PassListTexture | str],
+        bindings: dict[
+            str,
+            GpuSurfaceHandle | AccelerationStructureHandle | GeometryBuffer | PassListTexture | str,
+        ],
         group_count: tuple[int, int, int],
         push_constants: bytes | None = None,
         name: str | None = None,
@@ -269,6 +293,7 @@ class PassList(Protocol):
         bindings: dict[
             str,
             GpuSurfaceHandle
+            | GeometryBuffer
             | PassListTexture
             | str
             | Sequence[GpuSurfaceHandle | PassListTexture | str]
