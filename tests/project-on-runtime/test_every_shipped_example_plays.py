@@ -80,6 +80,7 @@ RIG_ONLY_CAPABILITY_BY_EXAMPLE: dict[str, pytest.MarkDecorator | None] = {
     "gulf-stream-neon": None,
     "lower-third": NEEDS_A_CAMERA,
     "microphone-reverb-speaker": NEEDS_AN_AUDIO_DEVICE,
+    "neon-alley": None,
     "paint-pulse": None,
     "pulse-stage": NEEDS_AN_AUDIO_DEVICE,
     "raytracing-showcase": None,
