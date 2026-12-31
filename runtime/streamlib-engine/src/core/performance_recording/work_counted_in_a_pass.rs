@@ -5,6 +5,8 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::WorkOfAGraphicsPass;
 
+use super::one_block_of_a_saved_recording::median_of;
+
 /// One count of a [`WorkOfAGraphicsPass`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum CountOfAPass {
@@ -16,12 +18,13 @@ pub(super) enum CountOfAPass {
     Triangles,
     TrianglesAfterClipping,
     PixelShaderRuns,
+    Dispatches,
     Workgroups,
     ComputeShaderRuns,
 }
 
 impl CountOfAPass {
-    pub(super) const ALL: [Self; 10] = [
+    pub(super) const ALL: [Self; 11] = [
         Self::Draws,
         Self::Instances,
         Self::PictureWidth,
@@ -30,6 +33,7 @@ impl CountOfAPass {
         Self::Triangles,
         Self::TrianglesAfterClipping,
         Self::PixelShaderRuns,
+        Self::Dispatches,
         Self::Workgroups,
         Self::ComputeShaderRuns,
     ];
@@ -45,6 +49,7 @@ impl CountOfAPass {
             Self::Triangles => "triangles",
             Self::TrianglesAfterClipping => "triangles_after_clipping",
             Self::PixelShaderRuns => "pixel_shader_runs",
+            Self::Dispatches => "dispatches",
             Self::Workgroups => "workgroups",
             Self::ComputeShaderRuns => "compute_shader_runs",
         }
@@ -65,6 +70,7 @@ impl CountOfAPass {
             Self::Triangles => &mut work.triangles,
             Self::TrianglesAfterClipping => &mut work.triangles_after_clipping,
             Self::PixelShaderRuns => &mut work.pixel_shader_runs,
+            Self::Dispatches => &mut work.dispatches,
             Self::Workgroups => &mut work.workgroups,
             Self::ComputeShaderRuns => &mut work.compute_shader_runs,
         }
@@ -78,7 +84,7 @@ impl CountOfAPass {
             (Self::PictureWidth | Self::PictureHeight, Some(one), Some(other)) => {
                 (one == other).then_some(one)
             }
-            (_, Some(one), Some(other)) => Some(one + other),
+            (_, Some(one), Some(other)) => Some(one.saturating_add(other)),
         }
     }
 }
@@ -96,15 +102,14 @@ pub(super) fn work_of_both(
 }
 
 /// The middle one of each count of `works`, those without it left out; `None` for no works.
-pub(super) fn median_work_of(works: &[WorkOfAGraphicsPass]) -> Option<WorkOfAGraphicsPass> {
-    if works.is_empty() {
-        return None;
-    }
+pub(super) fn median_work_of<'works>(
+    works: impl Iterator<Item = &'works WorkOfAGraphicsPass> + Clone,
+) -> Option<WorkOfAGraphicsPass> {
+    works.clone().next()?;
     let mut median = WorkOfAGraphicsPass::default();
     for count in CountOfAPass::ALL {
-        let mut counted: Vec<_> = works.iter().filter_map(|work| count.of(work)).collect();
-        *count.place_in(&mut median) = (!counted.is_empty())
-            .then(|| super::one_block_of_a_saved_recording::median_of(&mut counted));
+        let mut counted: Vec<_> = works.clone().filter_map(|work| count.of(work)).collect();
+        *count.place_in(&mut median) = (!counted.is_empty()).then(|| median_of(&mut counted));
     }
     Some(median)
 }

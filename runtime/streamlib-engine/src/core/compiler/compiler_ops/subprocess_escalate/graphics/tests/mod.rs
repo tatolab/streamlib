@@ -199,6 +199,7 @@ mod volume_texture_tests;
 mod what_a_batch_reads_is_let_go_once_its_submission_completes_tests;
 #[cfg(target_os = "linux")]
 mod what_a_tick_in_flight_reads_rewritten_tests;
+#[cfg(target_os = "linux")]
 mod what_the_card_did_in_each_recorded_pass_tests;
 mod wire_pipeline_state_to_rhi_tests;
 

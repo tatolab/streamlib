@@ -64,27 +64,28 @@ pub(super) struct WorkCountsOfARecorder {
 
 impl RhiCommandRecorderInner {
     /// Count what the GPU does in each pass of every later recording, up to `passes` of them, or
-    /// count no more. `false` where it cannot: on a device that does not count, or one that makes
-    /// no room for the counts.
-    pub(crate) fn count_the_work_of_each_pass(&mut self, passes: Option<u32>) -> Result<bool> {
+    /// count no more. A device that does not count records as it did before.
+    pub(crate) fn count_the_work_of_each_pass(&mut self, passes: Option<u32>) -> Result<()> {
         let Some(passes) = passes.filter(|_| self.vulkan_device.counts_the_work_of_passes()) else {
             if let Some(counts) = &mut self.work_counts {
                 counts.counts_the_next_recording = false;
             }
-            return Ok(false);
+            return Ok(());
         };
-        if let Some(counts) = &mut self.work_counts
-            && passes <= counts.most_passes
-        {
-            counts.counts_the_next_recording = true;
-            return Ok(true);
-        }
-        if self.work_counts.is_some() && !self.the_latest_submission_has_completed() {
-            return Err(Error::GpuError(format!(
-                "RhiCommandRecorder '{}': room to count {passes} passes is made only once the \
-                 latest submission has completed",
-                self.label
-            )));
+        if let Some(counts) = &mut self.work_counts {
+            if passes <= counts.most_passes {
+                counts.counts_the_next_recording = true;
+                return Ok(());
+            }
+            if !counts.passes_of_the_open_recording.is_empty()
+                || !self.the_latest_submission_has_completed()
+            {
+                return Err(Error::GpuError(format!(
+                    "RhiCommandRecorder '{}': room to count {passes} passes is made only between \
+                     recordings, once the latest submission has completed",
+                    self.label
+                )));
+            }
         }
         let counts: &[_] = if self.submits_to_the_compute_queue() {
             &COUNTED_ON_THE_COMPUTE_QUEUE
@@ -116,7 +117,7 @@ impl RhiCommandRecorderInner {
             passes_of_the_open_recording: Vec::new(),
             passes_of_the_latest_submission: Vec::new(),
         });
-        Ok(true)
+        Ok(())
     }
 
     /// Get ready to count the passes of the recording just begun, where they are counted.
@@ -135,6 +136,13 @@ impl RhiCommandRecorderInner {
                     counts.most_passes,
                 );
             }
+        }
+    }
+
+    /// Called as a recording is abandoned: no pass of it runs.
+    pub(super) fn forget_the_passes_counted_in_the_recording(&mut self) {
+        if let Some(counts) = &mut self.work_counts {
+            counts.passes_of_the_open_recording.clear();
         }
     }
 
@@ -200,25 +208,13 @@ impl RhiCommandRecorderInner {
         };
         let passes = &counts.passes_of_the_latest_submission;
         let of_each_pass = counts.counts.len();
-        // Read as u64s, so the results land 8-byte aligned as `_64` requires.
-        let mut read = vec![0u64; passes.len() * of_each_pass];
-        // SAFETY: `read` holds as many u64s as are read.
-        let outcome = unsafe {
-            self.device.get_query_pool_results(
-                counts.query_pool,
-                0,
-                passes.len() as u32,
-                std::slice::from_raw_parts_mut(
-                    read.as_mut_ptr().cast::<u8>(),
-                    std::mem::size_of_val(read.as_slice()),
-                ),
-                (of_each_pass * std::mem::size_of::<u64>()) as vk::DeviceSize,
-                vk::QueryResultFlags::_64,
-            )
-        };
-        if outcome != Ok(vk::SuccessCode::SUCCESS) {
+        let Some(read) = self.vulkan_device.u64s_written_in(
+            counts.query_pool,
+            passes.len() as u32,
+            of_each_pass,
+        ) else {
             return Vec::new();
-        }
+        };
         passes
             .iter()
             .zip(read.chunks_exact(of_each_pass))
@@ -260,6 +256,7 @@ fn work_of_a_pass(given: WhatAPassWasGiven, counted: &[u64]) -> WorkOfAGraphicsP
         },
         (WhatAPassWasGiven::Workgroups(workgroups), &[.., compute_shader_runs]) => {
             WorkOfAGraphicsPass {
+                dispatches: Some(1),
                 workgroups: Some(workgroups),
                 compute_shader_runs: Some(compute_shader_runs),
                 ..nothing_counted

@@ -8,11 +8,13 @@ use super::a_retained_program_s_imported_storage_buffer_tests::{
     DOUBLE_THE_POINTS_SLANG, ELEMENTS, a_dispatch, a_doubled_tensor,
 };
 use super::retained_frame_program_under_test::{
-    GREEN, a_compute_kernel, a_copy, a_delta_of, a_draw, a_draw_pass, a_fixed_square, a_program,
-    a_registered_texture, a_surface, recordings_and_the_helper_of,
+    GREEN, HelperDeclaringPrograms, a_compute_kernel, a_copy, a_delta_of, a_draw, a_draw_pass,
+    a_fixed_square, a_program, a_registered_texture, a_surface, recordings_and_the_helper_of,
 };
-use crate::core::performance_recording::WhatARecordingIsOf;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::EscalateRequestTargetLoadOp;
+use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_response::EscalateResponseFrameProgramRetained;
 use crate::core::performance_recording::tests::{SliceOfAFile, slices_of_the_file_at, the_show};
+use crate::core::performance_recording::{PerformanceRecordingsOfThisRuntime, WhatARecordingIsOf};
 use crate::vulkan::rhi::naming_whose_work_this_thread_submits;
 
 const NODE: &str = "counted_pass_node";
@@ -20,7 +22,7 @@ const SIDE: u32 = 64;
 const INSTANCES: u32 = 3;
 
 /// The names of every count, as the file states them.
-const COUNTS: [&str; 10] = [
+const COUNTS: [&str; 11] = [
     "draws",
     "instances",
     "picture_width",
@@ -29,9 +31,14 @@ const COUNTS: [&str; 10] = [
     "triangles",
     "triangles_after_clipping",
     "pixel_shader_runs",
+    "dispatches",
     "workgroups",
     "compute_shader_runs",
 ];
+
+/// Many draws, more than a recorder first has room to count, each of its own number of instances
+/// and by turns into two pictures, so the graph may draw them in another order than the list's.
+const MANY_DRAWS: u32 = 70;
 
 /// The passes a recording holds of a tick that draws one triangle over the whole of a picture
 /// [`INSTANCES`] times, copies the picture and doubles [`ELEMENTS`] numbers, recorded with
@@ -40,11 +47,7 @@ fn passes_recorded(counts_graphics_work: bool) -> Option<Vec<SliceOfAFile>> {
     let directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().expect("a directory");
     let (recordings, helper, _project_clock) = recordings_and_the_helper_of(NODE, directory.path());
-    let host = helper.sandbox.host_inner();
-    if !host.device().inner.counts_the_work_of_passes()
-        || !super::the_card_tells_when_a_pass_ran(&helper.sandbox)
-    {
-        println!("Skipping - this card does not count, or does not tell when a pass ran");
+    if !counts_and_tells_when(&helper) {
         return None;
     }
     let _drawn = a_registered_texture(&helper.sandbox, "counted-drawn", SIDE);
@@ -71,6 +74,36 @@ fn passes_recorded(counts_graphics_work: bool) -> Option<Vec<SliceOfAFile>> {
         ],
         Vec::new(),
     ));
+    Some(passes_of_a_recorded_tick(
+        &recordings,
+        &helper,
+        (&kept, 1),
+        counts_graphics_work,
+    ))
+}
+
+/// Whether the card of `helper` counts what a pass does and tells when it ran.
+fn counts_and_tells_when(helper: &HelperDeclaringPrograms) -> bool {
+    let it_does = helper
+        .sandbox
+        .host_inner()
+        .device()
+        .inner
+        .counts_the_work_of_passes()
+        && super::the_card_tells_when_a_pass_ran(&helper.sandbox);
+    if !it_does {
+        println!("Skipping - this card does not count, or does not tell when a pass ran");
+    }
+    it_does
+}
+
+/// The passes on the card in a recording, with `counts_graphics_work`, of the tick `tick` of `kept`.
+fn passes_of_a_recorded_tick(
+    recordings: &PerformanceRecordingsOfThisRuntime,
+    helper: &HelperDeclaringPrograms,
+    (kept, tick): (&EscalateResponseFrameProgramRetained, u64),
+    counts_graphics_work: bool,
+) -> Vec<SliceOfAFile> {
     let started = recordings
         .start_a_recording_of_the_project(
             WhatARecordingIsOf {
@@ -83,11 +116,11 @@ fn passes_recorded(counts_graphics_work: bool) -> Option<Vec<SliceOfAFile>> {
         )
         .expect("a recording starts");
     naming_whose_work_this_thread_submits(
-        host.recorder_of_its_project(),
-        || vec![(NODE.to_owned(), Some(1))],
-        || helper.tick_ran(&a_delta_of(&kept, 1)),
+        helper.sandbox.host_inner().recorder_of_its_project(),
+        || vec![(NODE.to_owned(), Some(tick as i64))],
+        || helper.tick_ran(&a_delta_of(kept, tick)),
     );
-    read_until_no_list_runs(&helper);
+    read_until_no_list_runs(helper);
     let saved = recordings
         .stop_the_recording(&started.recording_id)
         .expect("the recording is saved");
@@ -97,7 +130,7 @@ fn passes_recorded(counts_graphics_work: bool) -> Option<Vec<SliceOfAFile>> {
         Some(if counts_graphics_work { "1" } else { "0" })
     );
     slices.retain(|slice| slice.track_name.starts_with("graphics card"));
-    Some(slices)
+    slices
 }
 
 /// Each count of the pass, by its name.
@@ -146,7 +179,11 @@ fn a_pass_says_what_it_was_given_and_what_the_card_counted_in_it() {
     assert_eq!(drawn.len(), 8);
     assert_eq!(
         computed[..],
-        [("workgroups", 1), ("compute_shader_runs", ELEMENTS as u64)]
+        [
+            ("dispatches", 1),
+            ("workgroups", 1),
+            ("compute_shader_runs", ELEMENTS as u64)
+        ]
     );
 }
 
@@ -160,4 +197,57 @@ fn a_recording_not_asked_to_count_holds_no_count() {
         passes.iter().all(|pass| counts_of(pass).is_empty()),
         "{passes:?}"
     );
+}
+
+/// Fail-without-fix: name the counts in the list's order and not in the order recorded, keep the
+/// room the first recording made, or keep counting in a recording that did not ask, and one of the
+/// three recordings here is wrong.
+#[test]
+fn each_of_many_draws_keeps_its_own_counts_in_the_recordings_that_ask() {
+    let directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().expect("a directory");
+    let (recordings, helper, _project_clock) = recordings_and_the_helper_of(NODE, directory.path());
+    if !counts_and_tells_when(&helper) {
+        return;
+    }
+    let _drawn = ["many-one", "many-other"]
+        .map(|surface| a_registered_texture(&helper.sandbox, surface, SIDE));
+    let instances_of = |draw: u32| draw % 7 + 1;
+    let a_program_of = |name: &str, draws: u32| {
+        let paint = helper.a_paint_kernel_whose_ring_holds(draws);
+        let passes = (0..draws)
+            .map(|draw| {
+                let mut pass = a_draw(&paint, draw % 2, None, Some(GREEN), a_fixed_square(SIDE));
+                pass.name = Some(format!("draw {draw}"));
+                pass.draw.instance_count = instances_of(draw);
+                pass.color_targets[0].load = EscalateRequestTargetLoadOp::Load;
+                a_draw_pass(pass)
+            })
+            .collect();
+        let surfaces = ["many-one", "many-other"].map(a_surface).to_vec();
+        helper.declare_ok(a_program(name, surfaces, passes, Vec::new()))
+    };
+    let few = a_program_of("few draws", 4);
+    let many = a_program_of("many draws", MANY_DRAWS);
+    for (tick, (kept, draws, counts_graphics_work)) in (1..).zip([
+        (&few, 4, true),
+        (&many, MANY_DRAWS, false),
+        (&many, MANY_DRAWS, true),
+    ]) {
+        let passes =
+            passes_of_a_recorded_tick(&recordings, &helper, (kept, tick), counts_graphics_work);
+        let mut triangles: Vec<_> = passes
+            .iter()
+            .filter(|pass| pass.name.starts_with("draw "))
+            .map(|pass| {
+                let count = pass.fact("triangles").map(|count| count.parse().unwrap());
+                (pass.name["draw ".len()..].parse::<u32>().unwrap(), count)
+            })
+            .collect();
+        triangles.sort_unstable();
+        let expected: Vec<_> = (0..draws)
+            .map(|draw| (draw, counts_graphics_work.then(|| instances_of(draw))))
+            .collect();
+        assert_eq!(triangles, expected);
+    }
 }

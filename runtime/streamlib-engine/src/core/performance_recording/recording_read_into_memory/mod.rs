@@ -41,7 +41,8 @@ pub(super) mod messages_between_blocks;
 const BYTE_BEFORE_EACH_PACKET: u8 = tag_of_a_length_delimited_field(trace_field::PACKET) as u8;
 
 /// The largest file read. What is held of it takes about as much: 48 bytes for each block
-/// and 16 for each end of a message, which take about 60 and 10 of it.
+/// and 16 for each end of a message, which take about 60 and 10 of it, and about 200 more for what
+/// the graphics card did in a pass, which takes about 60.
 const MOST_BYTES_READ: u64 = 1_000_000_000;
 
 /// The facts a block keeps, of all its packet states, but for each count of its graphics work.
@@ -92,9 +93,9 @@ pub(super) struct RowInMemory {
     pub(super) blocks_by_depth: Vec<Vec<BlockInMemory>>,
     /// The numbers it holds, each with when it was so, in that order.
     pub(super) numbers: Vec<(u64, f64)>,
-    /// What the graphics card did in each of its blocks that says so, with when that block began and
-    /// its name, in that order.
-    works: Vec<((u64, u32), WorkOfAGraphicsPass)>,
+    /// What the graphics card did in each of its blocks that says so, with what tells that block
+    /// apart, in that order.
+    works: Vec<((u64, u64, u32), WorkOfAGraphicsPass)>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -295,8 +296,8 @@ struct RecordingBeingRead {
     texts_by_number: HashMap<u64, String>,
     /// The blocks and points of each row, in the order they were written.
     blocks_of_each_row: Vec<Vec<BlockInMemory>>,
-    /// The block whose end is the next packet, and its row.
-    begun: Option<(u32, BlockInMemory)>,
+    /// The block whose end is the next packet, its row and what the graphics card did in it.
+    begun: Option<(u32, BlockInMemory, WorkOfAGraphicsPass)>,
     holds_its_end: bool,
 }
 
@@ -562,10 +563,7 @@ impl RecordingBeingRead {
                 if row_begun_on.node_id.is_none() {
                     row_begun_on.node_id = event.node_id;
                 }
-                if event.work != WorkOfAGraphicsPass::default() {
-                    row_begun_on.works.push(((at_ns, name), event.work));
-                }
-                self.begun = Some((row, block));
+                self.begun = Some((row, block, event.work));
             }
             INSTANT => {
                 block.marks |= MARK_OF_A_POINT;
@@ -592,7 +590,7 @@ impl RecordingBeingRead {
     }
 
     fn end_the_block_begun(&mut self, row: u32, at_ns: u64) -> Result<(), &'static str> {
-        let (row_begun_on, mut block) = self.begun.take().ok_or("an end of no block")?;
+        let (row_begun_on, mut block, work) = self.begun.take().ok_or("an end of no block")?;
         if row_begun_on != row || at_ns < block.began_after_ns {
             return Err(A_BLOCK_WITH_NO_END);
         }
@@ -603,6 +601,11 @@ impl RecordingBeingRead {
             self.holds_its_end = true;
         } else {
             self.blocks_of_each_row[row as usize].push(block);
+            if work != WorkOfAGraphicsPass::default() {
+                self.recording.rows[row as usize]
+                    .works
+                    .push((what_tells_it_apart(&block), work));
+            }
         }
         Ok(())
     }
@@ -642,7 +645,7 @@ impl RecordingInMemory {
     pub(super) fn work_of(&self, row: u32, block: &BlockInMemory) -> Option<WorkOfAGraphicsPass> {
         let works = &self.rows[row as usize].works;
         let place = works
-            .binary_search_by_key(&(block.began_after_ns, block.name), |(block, _)| *block)
+            .binary_search_by_key(&what_tells_it_apart(block), |(block, _)| *block)
             .ok()?;
         Some(works[place].1)
     }
@@ -652,6 +655,12 @@ impl RecordingInMemory {
         let node = self.row_of_the_node_of(row)?;
         Some(self.rows[node as usize].name.clone())
     }
+}
+
+/// When `block` began, how long it lasted and its name: what tells it apart from the others of its
+/// row.
+fn what_tells_it_apart(block: &BlockInMemory) -> (u64, u64, u32) {
+    (block.began_after_ns, block.lasted_ns, block.name)
 }
 
 /// `blocks` of one row by how many others each is inside of, and the place of each of `blocks` among

@@ -47,7 +47,7 @@ impl GpuContext {
             Some(recorder) => recorder,
             None => self.create_command_recorder("pass_list")?,
         };
-        Ok(self.timing_each_pass_timed_on_its_own(recorder, passes))
+        Ok(self.measuring_each_pass_timed_on_its_own(recorder, passes))
     }
 
     /// [`Self::an_idle_pass_list_recorder_for`] of a list submitted alone: one
@@ -78,12 +78,12 @@ impl GpuContext {
                 None => return self.an_idle_pass_list_recorder_for(passes),
             },
         };
-        Ok(self.timing_each_pass_timed_on_its_own(recorder, passes))
+        Ok(self.measuring_each_pass_timed_on_its_own(recorder, passes))
     }
 
     /// `recorder`, timing its recording and each pass of `passes` timed on its own
     /// on the GPU, and counting the work of each where a recording asks for it.
-    fn timing_each_pass_timed_on_its_own(
+    fn measuring_each_pass_timed_on_its_own(
         &self,
         mut recorder: RhiCommandRecorder,
         passes: &[LoweredPassNamed],

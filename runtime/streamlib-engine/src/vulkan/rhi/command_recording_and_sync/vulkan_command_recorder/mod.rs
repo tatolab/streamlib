@@ -441,6 +441,7 @@ impl RhiCommandRecorderInner {
         *self.state.lock() = RecorderState::Idle;
         self.kernels_recorded_since_begin.clear();
         self.forget_the_gpu_timestamps_of_the_recording();
+        self.forget_the_passes_counted_in_the_recording();
     }
 
     /// Whether the recorder submits to the compute queue.

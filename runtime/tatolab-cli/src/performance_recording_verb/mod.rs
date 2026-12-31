@@ -51,7 +51,8 @@ pub(crate) fn record_an_open_project(
     }
     if count_graphics_work && !started.counts_graphics_work {
         write_verb_standard_error(
-            "This graphics card does not count its work, so the recording holds no counts.\n",
+            "The recording counts no graphics work: the card does not count it, or no project has \
+             started on the card yet.\n",
         );
     }
     wait_until_it_ends_or_was_recorded_for(

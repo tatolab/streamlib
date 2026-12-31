@@ -131,7 +131,7 @@ fn what_the_pass_was_given(pass: &LoweredPass) -> WhatAPassWasGiven {
                 .group_count
                 .iter()
                 .map(|count| u64::from(*count))
-                .product(),
+                .fold(1, u64::saturating_mul),
         ),
         LoweredPass::Raster(_)
         | LoweredPass::Copy(_)

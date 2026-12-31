@@ -303,7 +303,7 @@ impl BlocksOfOneSide {
             ninety_ninth_lasted_ns: the_time_this_many_in_a_hundred_are_within(&mut self.times, 99),
             median_lasted_ns: median_of(&mut self.times),
             longest_lasted_ns,
-            median_graphics_work: median_work_of(&self.works.into_values().collect::<Vec<_>>()),
+            median_graphics_work: median_work_of(self.works.values()),
         })
     }
 }

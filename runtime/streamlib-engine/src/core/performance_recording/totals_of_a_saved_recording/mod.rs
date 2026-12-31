@@ -377,13 +377,7 @@ fn answered(
                     .saturating_sub(blocks.time_of_those_inside()),
                 longest_lasted_ns: blocks.times.iter().copied().max().unwrap_or(0),
                 median_lasted_ns: median_of(&mut blocks.times),
-                median_graphics_work: median_work_of(
-                    &blocks
-                        .works
-                        .iter()
-                        .map(|(_, work)| *work)
-                        .collect::<Vec<_>>(),
-                ),
+                median_graphics_work: median_work_of(blocks.works.iter().map(|(_, work)| work)),
             }
         })
         .collect();

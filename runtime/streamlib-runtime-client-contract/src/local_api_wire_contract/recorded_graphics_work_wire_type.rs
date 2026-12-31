@@ -35,7 +35,10 @@ pub struct WorkOfAGraphicsPass {
     /// How many times the pixel shader ran. A card runs it a little past a triangle's edge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pixel_shader_runs: Option<u64>,
-    /// How many workgroups it dispatched.
+    /// How many dispatches it made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dispatches: Option<u64>,
+    /// How many workgroups those were of in all.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workgroups: Option<u64>,
     /// How many times the compute shader ran, once for each invocation in a workgroup.
