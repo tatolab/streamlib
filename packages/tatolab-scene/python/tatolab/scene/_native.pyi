@@ -423,10 +423,12 @@ class DrawingTextures:
         places it there with the same lens, as it stands at another time code; a stage without a
         camera ignores it. `copies`, the box the copies of its instanced objects fill together,
         is drawn whole too, as `bounds` leaves them out."""
-    def cameras(self, width: int, height: int) -> list[tuple[str, float, float, bool]]:
+    def cameras(self, width: int, height: int) -> list[tuple[str, float, float, bool, float, float]]:
         """Every camera of the stage, in prim order, as `(path, half_width, half_height,
-        orthographic)`: half of what a picture `width` by `height` pixels shows through it, at a
-        distance of one from a perspective camera and at any from an orthographic one."""
+        orthographic, opening, focus_distance)`: half of what a picture `width` by `height` pixels shows through it, at a
+        distance of one from a perspective camera and at any from an orthographic one, how wide its
+        lens's opening is, 0 for one that focuses everything, and how far away what is in focus is,
+        both in scene units."""
     def editor_view(
         self,
         width: int,

@@ -21,13 +21,14 @@ and the anti-aliasing averages the rest as the offsets move from frame to frame.
 out where the ray leaves the picture, runs back towards the camera, reaches past the scene drawn
 or meets a glowing surface a rect or disk light stands on, whose reflection is that light's;
 the surfaces take the dome's light for the rest. A first frame, with no frame before, takes
-the dome's light alone.
+the dome's light alone. On a GPU that traces rays from a dispatch they find the rest of the scene
+where the march does not (`scene_render_traced_reflections`), between the two passes.
 """
 
 from __future__ import annotations
 
 import struct
-from typing import Any
+from typing import Any, Protocol
 
 import numpy
 
@@ -50,6 +51,11 @@ from .scene_render_targets import DEPTH_TEXTURE_FORMAT
 #: Each pixel's reflected light, linear and unscaled by exposure, in rgb, and the share of the
 #: dome's reflected light it takes the place of in alpha, 0 where the scene reflects nothing.
 REFLECTIONS_FORMAT = "rgba16_float"
+
+REFLECTIONS_DESCRIPTION = (
+    "Let shiny surfaces reflect the rest of the scene the picture shows, sharp when "
+    "smooth and blurred when rough, and the dome where it shows nothing to reflect."
+)
 #: The most pixels of a picture whose marches read its whole depth: 2560x1440's. A smaller
 #: picture's points lie near enough each other for the GPU's caches, and the reads a sparse
 #: picture adds cost more than they save.
@@ -158,6 +164,52 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 }}
 """
 
+#: `way_reflected(pixel, n, v, roughness)`, for a stage that declares `march_offset_phase`.
+WAY_REFLECTED_SLANG = """
+// Where between its first two steps a pixel's march starts, from 0 to 1: interleaved gradient
+// noise (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014), so
+// neighbors' steps fall between each other's and the steps' bands break into noise the
+// anti-aliasing averages away as the phase moves.
+float march_offset(float2 pixel) {
+    float2 moved = pixel + 5.588238 * march_offset_phase;
+    return frac(52.9829189 * frac(dot(moved, float2(0.06711056, 0.00583715))));
+}
+
+// The way a pixel's ray leaves a surface of GGX alpha `alpha` about `n`, seen from `v`: drawn
+// from the normals the eye sees (Heitz, "Sampling the GGX Distribution of Visible Normals",
+// 2018) by the pixel's own two numbers, which move with the march's phase. A ray meets the scene
+// for the share of the lobe the scene fills and the dome for the rest, so a thin piece in a rough
+// surface's reflection takes as little of its highlight as it covers of its lobe. The drawn way
+// may still dip below the surface at a grazing view; the trace takes the dome for that ray.
+float3 drawn_from_the_lobe(float2 pixel, float3 n, float3 v, float alpha) {
+    float3 up = abs(n.z) < 0.999 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
+    float3 tangent = normalize(cross(up, n));
+    float3 bitangent = cross(n, tangent);
+    float3 seen = float3(dot(v, tangent), dot(v, bitangent), max(dot(v, n), 1e-4));
+    float3 stretched = normalize(float3(alpha * seen.x, alpha * seen.y, seen.z));
+    float across = stretched.x * stretched.x + stretched.y * stretched.y;
+    float3 first = across > 0.0 ? float3(-stretched.y, stretched.x, 0.0) * rsqrt(across) : float3(1.0, 0.0, 0.0);
+    float3 second = cross(stretched, first);
+    // The march's noise read across a swapped and a turned grid: neither number is a shift of
+    // the march's offsets, nor of the other.
+    float radius = sqrt(march_offset(pixel.yx + float2(13.0, 7.0)));
+    float phi = 6.2831853 * march_offset(float2(pixel.x + pixel.y + 29.0, pixel.y - pixel.x + 4137.0));
+    float t1 = radius * cos(phi);
+    float t2 = radius * sin(phi);
+    float lean = 0.5 * (1.0 + stretched.z);
+    t2 = (1.0 - lean) * sqrt(max(1.0 - t1 * t1, 0.0)) + lean * t2;
+    float3 visible = t1 * first + t2 * second + sqrt(max(1.0 - t1 * t1 - t2 * t2, 0.0)) * stretched;
+    float3 h_local = normalize(float3(alpha * visible.x, alpha * visible.y, max(visible.z, 0.0)));
+    float3 h = tangent * h_local.x + bitangent * h_local.y + n * h_local.z;
+    return reflect(-v, h);
+}
+
+// The way the light a surface at `pixel` of `roughness`, facing `n`, reflects towards `v` comes from.
+float3 way_reflected(float2 pixel, float3 n, float3 v, float roughness) {
+    return roughness < THE_MIRROR_ROUGHNESS ? reflect(-v, n) : drawn_from_the_lobe(pixel, n, v, roughness * roughness);
+}
+""".replace("THE_MIRROR_ROUGHNESS", repr(MIRROR_ROUGHNESS))
+
 #: The trace: each pixel's reflected light and its share, its march reading the whole depth.
 _TRACE_SLANG = f"""
 [[vk::binding(0, 0)]] Sampler2D {REFLECTIONS_NEARNESS_BINDING};
@@ -183,7 +235,6 @@ static const float FADED_BY = {ROUGHNESS_FADED_BY};
 static const float WIDEST_BLUR = {WIDEST_BLUR_PIXELS};
 static const uint BLUR_TAPS = {BLUR_TAP_COUNT}u;
 static const float LOBE_TANGENT_PER_ALPHA = {LOBE_TANGENT_PER_ALPHA};
-static const float MIRROR_ROUGHNESS = {MIRROR_ROUGHNESS};
 static const float RAYS_AVERAGED = {RAYS_AVERAGED};
 static const float BRIGHTEST = {HDR_BRIGHTEST!r};
 static const float GOLDEN_ANGLE = 2.39996323;
@@ -224,44 +275,7 @@ float scene_depth_at(float2 pixel) {{
     return nearness_there > 0.0 ? depth_of(nearness_there) : 0.0;
 }}
 
-THE_SPARSE_PICTURE// Where between its first two steps a pixel's march starts, from 0 to 1: interleaved gradient
-// noise (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014), so
-// neighbors' steps fall between each other's and the steps' bands break into noise the
-// anti-aliasing averages away as the phase moves.
-float march_offset(float2 pixel) {{
-    float2 moved = pixel + 5.588238 * march_offset_phase;
-    return frac(52.9829189 * frac(dot(moved, float2(0.06711056, 0.00583715))));
-}}
-
-// The way a pixel's ray leaves a surface of GGX alpha `alpha` about `n`, seen from `v`: drawn
-// from the normals the eye sees (Heitz, "Sampling the GGX Distribution of Visible Normals",
-// 2018) by the pixel's own two numbers, which move with the march's phase. A ray meets the scene
-// for the share of the lobe the scene fills and the dome for the rest, so a thin piece in a rough
-// surface's reflection takes as little of its highlight as it covers of its lobe. The drawn way
-// may still dip below the surface at a grazing view; the trace takes the dome for that ray.
-float3 drawn_from_the_lobe(float2 pixel, float3 n, float3 v, float alpha) {{
-    float3 up = abs(n.z) < 0.999 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
-    float3 tangent = normalize(cross(up, n));
-    float3 bitangent = cross(n, tangent);
-    float3 seen = float3(dot(v, tangent), dot(v, bitangent), max(dot(v, n), 1e-4));
-    float3 stretched = normalize(float3(alpha * seen.x, alpha * seen.y, seen.z));
-    float across = stretched.x * stretched.x + stretched.y * stretched.y;
-    float3 first = across > 0.0 ? float3(-stretched.y, stretched.x, 0.0) * rsqrt(across) : float3(1.0, 0.0, 0.0);
-    float3 second = cross(stretched, first);
-    // The march's noise read across a swapped and a turned grid: neither number is a shift of
-    // the march's offsets, nor of the other.
-    float radius = sqrt(march_offset(pixel.yx + float2(13.0, 7.0)));
-    float phi = 2.0 * PI * march_offset(float2(pixel.x + pixel.y + 29.0, pixel.y - pixel.x + 4137.0));
-    float t1 = radius * cos(phi);
-    float t2 = radius * sin(phi);
-    float lean = 0.5 * (1.0 + stretched.z);
-    t2 = (1.0 - lean) * sqrt(max(1.0 - t1 * t1, 0.0)) + lean * t2;
-    float3 visible = t1 * first + t2 * second + sqrt(max(1.0 - t1 * t1 - t2 * t2, 0.0)) * stretched;
-    float3 h_local = normalize(float3(alpha * visible.x, alpha * visible.y, max(visible.z, 0.0)));
-    float3 h = tangent * h_local.x + bitangent * h_local.y + n * h_local.z;
-    return reflect(-v, h);
-}}
-
+THE_SPARSE_PICTURE{WAY_REFLECTED_SLANG}
 float fade_at_the_edge(float2 uv) {{
     float2 inside = min(uv, 1.0 - uv);
     return saturate(min(inside.x, inside.y) / 0.08);
@@ -281,7 +295,7 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     float3 n = normalize(normal_and_roughness.xyz);
     float3 v = perspective() ? normalize(origin.xyz - p) : -normalize(direction.xyz);
     float alpha = roughness * roughness;
-    float3 r = roughness < MIRROR_ROUGHNESS ? reflect(-v, n) : drawn_from_the_lobe(pixel, n, v, alpha);
+    float3 r = way_reflected(pixel, n, v, roughness);
     // A way drawn below the surface leaves nothing the surface can see: the dome stands for it.
     if (dot(r, n) <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
     // A ray running back towards the camera soon leaves what the picture holds.
@@ -505,6 +519,15 @@ float share_shown_by(float roughness) {{
 """
 
 
+class ReflectionsTheRaysFind(Protocol):
+    """What finds with rays the reflections the march across the picture does not."""
+
+    def fill(self, marched: Any, phase: int) -> "tuple[list[FramePass], Any]":
+        """The passes adding to what the march found, `marched`, the ways drawn in `phase`, and the texture
+        that then holds both."""
+        ...
+
+
 class SceneReflections:
     """The trace's and the smoothing's kernels and the targets the frame program holds for them
     while the reflections are drawn, and the one-texel stand-ins a picture without them binds in
@@ -559,6 +582,7 @@ class SceneReflections:
         view: Any,
         before: "tuple[Any, Any]",
         anti_aliased: bool,
+        by_rays: "ReflectionsTheRaysFind | None" = None,
     ) -> "tuple[list[FramePass], bool]":
         """The trace and its smoothing for a picture `extent` pixels drawn through `view`, from
         the depth and normals pass's targets in `drawn` and the frame before's light and view
@@ -566,13 +590,15 @@ class SceneReflections:
         while the flag `FLAG` is on, which is off on a first frame, with no frame before; none
         where no light of a frame before is held to read. The march's starting offsets move from
         frame to frame while the picture is `anti_aliased`, which averages them, and hold still
-        otherwise."""
+        otherwise. What rays find `by_rays` goes in where the march found nothing."""
         light_before, viewed_before = before
         self._tracing = light_before is not None and viewed_before is not None
         if light_before is None:
             return [], False
         phase = self._frames_traced + 1 if anti_aliased else 0
         surface = {REFLECTIONS_NEARNESS_BINDING: drawn[NEARNESS], REFLECTIONS_NORMALS_BINDING: drawn[NORMALS]}
+        marched = self.targets[REFLECTIONS_TRACED]
+        filling, filled = by_rays.fill(marched, phase % DITHER_PHASES) if by_rays is not None else ([], marched)
         # Timed together, under one name: a node reports at most 24 named timings.
         passes: "list[FramePass]" = []
         trace_kernel, marched_through = self.trace_kernel, {}
@@ -607,17 +633,18 @@ class SceneReflections:
                             reflections_view(view, viewed_before if viewed_before is not None else view, extent, phase)
                         ),
                     },
-                    "color_targets": [self.targets[REFLECTIONS_TRACED]],
+                    "color_targets": [marched],
                     "extent": ExtentOf(),
                     "vertex_count": 3,
                 },
                 self.FLAG,
             ),
+            *filling,
             FramePass(
                 "reflections",
                 self.smoothing_kernel,
                 {
-                    "bindings": {**surface, REFLECTIONS_TRACED_BINDING: self.targets[REFLECTIONS_TRACED]},
+                    "bindings": {**surface, REFLECTIONS_TRACED_BINDING: filled},
                     "color_targets": [self.targets[REFLECTIONS]],
                     "extent": ExtentOf(),
                     "vertex_count": 3,

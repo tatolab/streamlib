@@ -39,6 +39,11 @@ from .scene_render_frame_passes import (
 #: Each pixel's occlusion in red, 1 where it sees the whole sky, and the depth along the view
 #: it was found at in green.
 OCCLUSION_FORMAT = "rgba16_float"
+
+AMBIENT_OCCLUSION_DESCRIPTION = (
+    "Dim the light the dome and the soft all-around light send where the scene "
+    "around a surface hides the sky from it, as in creases and under furniture."
+)
 #: The names the occlusion's `ProgramTargets` hold it under: as the horizon scan finds it,
 #: and averaged over each block.
 OCCLUSION_SCANNED = "occlusion scanned"

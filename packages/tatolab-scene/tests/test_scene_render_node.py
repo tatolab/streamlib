@@ -884,4 +884,5 @@ def test_the_finish_inputs_mark_the_value_that_turns_each_off():
         "shadows": False,
         "anti_aliasing": False,
         "light_wrap": 0.0,
+        "haze": 0.0,
     }

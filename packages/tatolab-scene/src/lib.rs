@@ -24,8 +24,8 @@ use crate::drawing_textures::{
     DATA_TEXTURE_WIDTH, DrawingTextures, DrawingView, EarlierLayout, ShownWhere, ViewCamera,
 };
 use crate::python_values::{
-    PyBounds, PyDrawingView, PyMaterialInput, PyPivotAndAxes, PyPose, PyTriple, named_numbers,
-    py_bounds, py_drawing_view, range_of, triple, tuple_of,
+    PyBounds, PyCameraRow, PyDrawingView, PyMaterialInput, PyPivotAndAxes, PyPose, PyTriple,
+    camera_row, named_numbers, py_bounds, py_drawing_view, range_of, triple, tuple_of,
 };
 use crate::scene_drawing::TextureTexels;
 use crate::scene_refusal::SceneRefusal;
@@ -899,15 +899,12 @@ impl PyDrawingTextures {
         ))
     }
 
-    /// Every camera of the stage, in prim order, as `(path, half_width, half_height,
-    /// orthographic)`: half of what a picture `width` by `height` pixels shows through it, at a
-    /// distance of one from a perspective camera and at any from an orthographic one.
-    fn cameras(&self, width: u32, height: u32) -> Vec<(String, f64, f64, bool)> {
-        self.textures
-            .cameras_seen_through(width, height)
-            .into_iter()
-            .map(|(camera, [across, up])| (camera.path.clone(), across, up, camera.orthographic))
-            .collect()
+    /// Every camera of the stage, in prim order, as `(path, half_width, half_height, orthographic,
+    /// opening, focus_distance)`: half of what a picture `width` by `height` pixels shows through it,
+    /// at a distance of one from a perspective camera and at any from an orthographic one, and its lens.
+    fn cameras(&self, width: u32, height: u32) -> Vec<PyCameraRow> {
+        let seen_through = self.textures.cameras_seen_through(width, height);
+        seen_through.into_iter().map(camera_row).collect()
     }
 
     /// What an editor view `width` by `height` pixels looks through: the view camera whose world

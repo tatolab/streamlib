@@ -110,7 +110,7 @@ def view_of(draw: "dict[str, Any]") -> "dict[str, float]":
 
 
 def test_two_rays_a_pixel_are_traced_after_the_depth_pass_and_the_surfaces_read_what_arrives(tmp_path: Path):
-    each_frame, ctx, states, _, _ = a_scene_render(traces_rays=True)
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
     states.waiting.append(SceneState(str(a_room(tmp_path))))
     assert each_frame(ctx) is not False
 
@@ -129,7 +129,7 @@ def test_two_rays_a_pixel_are_traced_after_the_depth_pass_and_the_surfaces_read_
 
 
 def test_the_smoothing_draws_each_pass_from_the_one_before(tmp_path: Path):
-    each_frame, ctx, states, _, _ = a_scene_render(traces_rays=True)
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
     states.waiting.append(SceneState(str(a_room(tmp_path))))
     each_frame(ctx)
 
@@ -142,7 +142,7 @@ def test_the_smoothing_draws_each_pass_from_the_one_before(tmp_path: Path):
 
 
 def test_the_average_goes_on_from_the_frame_before_and_is_long_only_once_nothing_has_moved_a_while(tmp_path: Path):
-    each_frame, ctx, states, _, _ = a_scene_render(traces_rays=True)
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
     states.waiting.append(SceneState(str(a_room(tmp_path))))
     for _ in range(FRAMES_A_MOVE_IS_FOLLOWED + 2):
         each_frame(ctx)
@@ -159,7 +159,7 @@ def test_the_average_goes_on_from_the_frame_before_and_is_long_only_once_nothing
 
 
 def test_a_picture_that_stands_still_places_the_traced_scene_once(tmp_path: Path):
-    each_frame, ctx, states, _, _ = a_scene_render(traces_rays=True)
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
     states.waiting.append(SceneState(str(a_room(tmp_path, at=0.25))))
     for _ in range(3):
         each_frame(ctx)
@@ -171,7 +171,7 @@ def test_a_picture_that_stands_still_places_the_traced_scene_once(tmp_path: Path
 
 
 def test_copies_are_traced_where_each_stands_and_moved_without_building_again(tmp_path: Path):
-    each_frame, ctx, states, _, _ = a_scene_render(traces_rays=True)
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
     room = str(a_room(tmp_path))
     for positions in ([[0, 0, 0], [1, 2, 3]], [[0, 0, 0], [4, 5, 6]], [[7, 8, 9]]):
         states.waiting.append(with_dots(room, tmp_path, positions))
@@ -186,7 +186,7 @@ def test_copies_are_traced_where_each_stands_and_moved_without_building_again(tm
 
 
 def test_more_copies_than_there_is_room_for_build_the_scene_again(tmp_path: Path):
-    each_frame, ctx, states, _, _ = a_scene_render(traces_rays=True)
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
     room = str(a_room(tmp_path))
     for count in (1, 40):
         states.waiting.append(with_dots(room, tmp_path, [[each, 0, 0] for each in range(count)]))
@@ -199,7 +199,7 @@ def test_more_copies_than_there_is_room_for_build_the_scene_again(tmp_path: Path
 
 
 def test_a_mostly_see_through_mesh_is_left_out_as_it_casts_no_shadow(tmp_path: Path):
-    each_frame, ctx, states, _, _ = a_scene_render(traces_rays=True)
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
     states.waiting.append(SceneState(str(a_room(tmp_path, opacity=0.25))))
     each_frame(ctx)
 
@@ -209,7 +209,7 @@ def test_a_mostly_see_through_mesh_is_left_out_as_it_casts_no_shadow(tmp_path: P
 
 def test_the_lights_with_tiles_keep_the_atlas_while_not_every_copy_is_placed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(scene_render_traced_scene, "MOST_PLACED", 4)
-    each_frame, ctx, states, _, _ = a_scene_render(traces_rays=True)
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
     room = str(a_room(tmp_path))
     every_light = []
     for count in (2, 3, 1):
@@ -242,7 +242,7 @@ def test_a_surface_with_holes_is_not_traced_by_its_triangles(
 
 
 def test_see_through_surfaces_read_no_shares_as_those_are_of_what_stands_behind_them():
-    _, ctx, _, _, _ = a_scene_render(traces_rays=True)
+    _, ctx, _, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
     opaque = kernel_labeled(ctx, "scene-render-matte").arguments["fragment_source"]
     see_through = kernel_labeled(ctx, "scene-render-matte see-through").arguments["fragment_source"]
     assert "traced_shadows_reach(fragment.clip_position, fragment.camera_depth);" in opaque
@@ -257,7 +257,7 @@ def test_see_through_surfaces_read_no_shares_as_those_are_of_what_stands_behind_
 def test_lights_nothing_is_traced_for_keep_the_shadows_of_the_atlas(why: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     warnings: "list[str]" = []
     monkeypatch.setattr(scene_render_traced_shadows.log, "warning", lambda message, **_: warnings.append(message))
-    each_frame, ctx, states, _, _ = a_scene_render(traces_rays=why != "no rays", shadows=ValueInput(why != "shadows off"))
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=why != "no rays", shadows=ValueInput(why != "shadows off"))
     if why == "no room on the GPU":
         ctx.gpu_limited_access.refusing = "traced scene"
     light = "SphereLight" if why == "a light of no face" else "RectLight"
@@ -286,7 +286,7 @@ def test_a_projects_own_shadows_read_the_atlas_for_every_light(tmp_path: Path, m
 def test_the_editor_view_reads_no_traced_shadows(tmp_path: Path):
     editor = EditorViewInputs()
     editor.camera.value = a_camera_at((3.0, 3.0, 3.0), (0.0, 0.0, 0.0))
-    each_frame, ctx, states, _, _ = a_scene_render(editor=editor, traces_rays=True)
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), editor=editor, traces_rays=True)
     states.waiting.append(SceneState(str(a_room(tmp_path))))
     each_frame(ctx)
 
@@ -297,7 +297,7 @@ def test_the_editor_view_reads_no_traced_shadows(tmp_path: Path):
 def test_a_gpu_refusing_the_targets_draws_the_picture_without_them_warning_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     warnings: "list[str]" = []
     monkeypatch.setattr(scene_render_traced_shadows.log, "warning", lambda message, **_: warnings.append(message))
-    each_frame, ctx, states, _, _ = a_scene_render(traces_rays=True)
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
     acquire_texture = ctx.gpu_limited_access.acquire_texture
 
     def refusing_what_the_rays_write(width: int, height: int, texture_format: str, usage: "list[str]", **keywords: Any) -> Any:
@@ -314,7 +314,7 @@ def test_a_gpu_refusing_the_targets_draws_the_picture_without_them_warning_once(
     assert [texture.width for texture in shares_read(ctx)] == [1, 1]
 
 
-@pytest.mark.parametrize(("extent", "halvings"), [((1920, 1080), 0), ((2560, 1440), 0), ((3840, 2160), 1), ((7680, 4320), 2)])
+@pytest.mark.parametrize(("extent", "halvings"), [((1280, 720), 0), ((1920, 1080), 1), ((2560, 1440), 1), ((3840, 2160), 2), ((7680, 4320), 3)])
 def test_a_picture_past_1440p_is_traced_smaller(extent: "tuple[int, int]", halvings: int):
     assert halvings_to_trace(extent) == halvings
 

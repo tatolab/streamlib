@@ -708,15 +708,10 @@ pub struct DrawnCamera {
     pub vertical_aperture: f32,
     /// The nearest and farthest distances it draws.
     pub clipping_range: [f32; 2],
-}
-
-impl DrawnCamera {
-    /// How far a perspective lens's frame reaches across and up at a distance of one, half each
-    /// way: the tangents of half its angles of view.
-    pub fn tan_half_angles(&self) -> [f64; 2] {
-        [self.horizontal_aperture, self.vertical_aperture]
-            .map(|aperture| f64::from(aperture) / (2.0 * f64::from(self.focal_length)))
-    }
+    /// The focal length over how wide the lens's opening is; 0 for a lens that focuses everything.
+    pub f_stop: f32,
+    /// How far from the camera what is in focus is, in scene units.
+    pub focus_distance: f32,
 }
 
 /// The axis `stage`'s `upAxis` names, Y for one that names none.

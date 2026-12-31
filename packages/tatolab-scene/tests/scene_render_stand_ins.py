@@ -16,7 +16,7 @@ import numpy
 from scene_render_frame_program_stand_in import FrameDroppedStandIn, FrameProgramStandIn
 from tatolab.scene import SceneRender
 from tatolab.scene.scene_state import AddedObject
-from tatolab.sdk import Transform, performance
+from tatolab.sdk import Color, Transform, performance
 
 #: The most textures of one shape a frame program copies into that one node may hold, as the
 #: engine counts them.
@@ -569,6 +569,8 @@ class ContextStandIn:
         self.video_mask = RecordingOutputPin()
         # Its `motion` picture, likewise.
         self.motion = RecordingOutputPin()
+        # What it hands a node that blurs what is out of focus.
+        self.depth_in_focus, self.lens_blur = RecordingOutputPin(), RecordingOutputPin()
         # A project holding no project file, so its color config is OCIO's ACES studio config.
         self.project_directory = "/a/project/holding/no/project/file"
 
@@ -646,6 +648,9 @@ def a_scene_render(
     anti_aliasing: "ValueInput | None" = None,
     drawn_size: "ValueInput | None" = None,
     light_wrap: "ValueInput | None" = None,
+    haze: "ValueInput | None" = None,
+    haze_color: "ValueInput | None" = None,
+    focus_distance: "ValueInput | None" = None,
     shown_through_view: "ValueInput | None" = None,
     record_each_frame: "ValueInput | None" = None,
     traces_rays: bool = False,
@@ -673,6 +678,9 @@ def a_scene_render(
         anti_aliasing=anti_aliasing or ValueInput(False),
         drawn_size=drawn_size or ValueInput(1.0),
         light_wrap=light_wrap or ValueInput(0.0),
+        haze=haze or ValueInput(0.0),
+        haze_color=haze_color or ValueInput(Color(1.0, 1.0, 1.0)),
+        focus_distance=focus_distance or ValueInput(None),
         shown_on_display=ValueInput("sRGB - Display"),
         shown_through_view=shown_through_view or ValueInput("ACES 2.0 - SDR 100 nits (Rec.709)"),
         view_camera=editor.camera,
@@ -690,6 +698,8 @@ def a_scene_render(
         video_mask=ctx.video_mask,
         depth=depth,
         motion=ctx.motion,
+        depth_in_focus=ctx.depth_in_focus,
+        lens_blur=ctx.lens_blur,
         editor_view=editor.editor_view,
         ctx=ctx,
     )

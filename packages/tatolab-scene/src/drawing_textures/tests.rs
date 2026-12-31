@@ -367,6 +367,8 @@ fn a_stage_camera_is_looked_through_with_up_on_top() {
         horizontal_aperture: 36.0,
         vertical_aperture: 24.0,
         clipping_range: [0.1, 1000.0],
+        f_stop: 0.0,
+        focus_distance: 0.0,
     }];
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
     let view = drawing_view(&textures, 600, 400, None, None, None, None);
@@ -447,6 +449,8 @@ fn through_an_orthographic_camera(width: f32, height: f32, clipping: [f32; 2]) -
         horizontal_aperture: width * 10.0,
         vertical_aperture: height * 10.0,
         clipping_range: clipping,
+        f_stop: 0.0,
+        focus_distance: 0.0,
     }];
     DrawingTextures::of(&drawing, EarlierLayout::default())
 }
@@ -524,6 +528,8 @@ fn an_editor_view_looks_through_its_view_camera_and_leaves_the_stage_camera_as_i
         horizontal_aperture: 36.0,
         vertical_aperture: 24.0,
         clipping_range: [0.1, 1000.0],
+        f_stop: 0.0,
+        focus_distance: 0.0,
     }];
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
     let stage_view = drawing_view(&textures, 600, 400, None, None, None, None);
@@ -952,6 +958,8 @@ fn the_stage_camera_placed_elsewhere_looks_from_there_through_its_own_lens() {
         horizontal_aperture: 36.0,
         vertical_aperture: 24.0,
         clipping_range: [0.1, 1000.0],
+        f_stop: 0.0,
+        focus_distance: 0.0,
     };
     let placed = Mat4d::translation([1.0, 2.0, 30.0]);
     let mut drawing = a_drawing();
