@@ -7,6 +7,7 @@
 
 mod audio_capture_device_wire_types;
 mod control_operation_refusal_code;
+mod finished_picture_wire_types;
 mod graph_answer_link_wire_types;
 mod graph_answer_node_component_wire_types;
 mod graph_answer_wire_types;
@@ -38,6 +39,10 @@ pub use audio_capture_device_wire_types::{
     ListAudioCaptureDevicesToolResult,
 };
 pub use control_operation_refusal_code::ControlOperationRefusalCode;
+pub use finished_picture_wire_types::{
+    FinishedPicturesOnTheWire, NodeOfOneTickOnTheWire, PicturesFinishedOnTheWire,
+    ReadProjectTickToolResult,
+};
 pub use graph_answer_link_wire_types::{
     GraphInterfacePortDirectionOnTheWire, GraphInterfacePortOnTheWire,
     GraphLinkComponentsOnTheWire, GraphLinkMessagesOnTheWire, GraphLinkOnTheWire,

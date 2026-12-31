@@ -25,8 +25,10 @@
 //!
 //! A thread of the recording's own reads the graphics card's figures once a second.
 //!
-//! A run of a project that is not recorded pays one relaxed load, or in a process of its own one
-//! read of the project's clock board.
+//! Recorded or not, each run and the graphics work submitted for it are kept for a minute, for a
+//! client that watches the project live. What else a recording holds costs a run of a project that
+//! is not recorded one relaxed load, or in a process of its own one read of the project's clock
+//! board.
 
 mod blocks_and_values_of_a_node;
 mod blocks_named_in_a_saved_recording;
@@ -55,6 +57,7 @@ mod recordings_held_in_memory;
 mod saved_performance_recordings;
 mod stretch_of_a_saved_recording;
 mod totals_of_a_saved_recording;
+mod what_each_node_did_lately;
 mod work_read_off_helper_boards;
 
 pub use blocks_and_values_of_a_node::{BlockUnderWay, WhoseBlockItIs};
@@ -64,8 +67,8 @@ pub(crate) use blocks_and_values_of_a_node::{
 pub use blocks_named_in_a_saved_recording::WhichBlockFound;
 pub(crate) use finished_engine_work::EngineWork;
 pub(crate) use finished_graphics_passes::{
-    QueueARecordedPassRanOn, ReadsTheGraphicsWorkItTimedForARecording,
-    RecordedRunGraphicsWorkIsFor, SubmissionForARecordedRun, WhenGraphicsPassesRan,
+    QueueARecordedPassRanOn, ReadsTheGraphicsWorkItTimedForARecording, RunGraphicsWorkIsFor,
+    SubmissionForARun, WhenGraphicsPassesRan, WhetherTheCardTimesASubmission,
 };
 pub(crate) use finished_node_run::{MeasuredNodeRun, measure_a_node_run, measure_when_a_node_ran};
 #[cfg(windows)]
@@ -80,7 +83,7 @@ pub(crate) use messages_of_a_node::{
 };
 pub(crate) use moments_of_a_recording::LineLogged;
 pub(crate) use node_this_thread_runs::{
-    for_the_node_this_thread_runs, the_recorded_run_of_the_node_this_thread_runs,
+    for_the_node_this_thread_runs, the_run_of_the_node_this_thread_runs,
     this_thread_runs_the_node_of,
 };
 pub use one_block_of_a_saved_recording::{BlockOfARecording, BlockOfARecordingAskedFor};
@@ -96,6 +99,8 @@ pub(crate) use saved_performance_recordings::{
     InputValuesOfANodeAsARecordingBegan, WhatARecordingIsOf,
 };
 pub use stretch_of_a_saved_recording::{StretchAskedFor, StretchOfARecording};
+
+pub(crate) use what_each_node_did_lately::ProjectTickOfARun;
 
 #[cfg(test)]
 pub(crate) mod tests;

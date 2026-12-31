@@ -245,6 +245,10 @@ async fn an_operation_that_needs_a_connection_is_refused_over_rest_as_over_contr
             "subscribe_live_performance",
             json!({ "projects": [project_id] }),
         ),
+        (
+            "subscribe_finished_pictures",
+            json!({ "project_id": project_id, "node": "render" }),
+        ),
         ("subscribe_project_action_changes", json!({})),
         ("subscribe_recording_changes", json!({})),
         (

@@ -55,6 +55,15 @@ pub struct SubscribeLivePerformanceResult {
     pub projects: Vec<String>,
 }
 
+/// What `subscribe_finished_pictures` answers: the node the connection is now sent the pictures of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SubscribeFinishedPicturesResult {
+    /// The open project, by project id.
+    pub project_id: String,
+    /// The node, by the graph `id` the call named.
+    pub node: String,
+}
+
 /// What `subscribe_project_log_records` answers: the projects the connection is now told of new
 /// log records of.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

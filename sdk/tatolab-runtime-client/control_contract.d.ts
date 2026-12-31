@@ -375,6 +375,100 @@ export interface SubscribeLivePerformanceResult {
 }
 
 /**
+ * `subscribe_finished_pictures`' params.
+ */
+export interface SubscribeFinishedPicturesRequest {
+  /**
+   * The open project, by the project id `list_open_projects` reports; refused when it is not
+   * loaded.
+   */
+  project_id: string;
+  /**
+   * The node whose pictures the connection is sent, by its graph `id`.
+   */
+  node: string;
+}
+
+/**
+ * What `subscribe_finished_pictures` answers: the node the connection is now sent the pictures of.
+ */
+export interface SubscribeFinishedPicturesResult {
+  /**
+   * The open project, by project id.
+   */
+  project_id: string;
+  /**
+   * The node, by the graph `id` the call named.
+   */
+  node: string;
+}
+
+/**
+ * `read_project_tick`'s params.
+ */
+export interface ReadProjectTickRequest {
+  /**
+   * The open project, by the project id `list_open_projects` reports; refused when it is not
+   * loaded.
+   */
+  project_id: string;
+  /**
+   * The tick of the project's clock, as a picture's `tick` gives it.
+   */
+  tick: number | bigint;
+  /**
+   * How many times the project's beat had changed by it, as the picture's `beat_epoch` gives it.
+   */
+  beat_epoch: number | bigint;
+}
+
+/**
+ * The `read_project_tick` operation's result.
+ */
+export interface ReadProjectTickToolResult {
+  /**
+   * Each node that ran on the tick, by when it began; none for a tick more than a minute old.
+   */
+  nodes: Array<NodeOfOneTickOnTheWire>;
+}
+
+/**
+ * What a node did in one tick of its project's clock.
+ */
+export interface NodeOfOneTickOnTheWire {
+  /**
+   * The node, by its graph `id`.
+   */
+  node_id: string;
+  /**
+   * Its path of names from the project's root.
+   */
+  node: string;
+  /**
+   * How many runs it had on the tick.
+   */
+  runs: number;
+  /**
+   * When the first of them began, on the machine's monotonic clock.
+   */
+  began_at_us: number | bigint;
+  /**
+   * How long they took together.
+   */
+  took_ms: number;
+  /**
+   * The processor time its thread spent in them; absent where the platform does not measure one
+   * run.
+   */
+  processor_ms?: number | null;
+  /**
+   * How long the graphics card took over its work; absent where it had none, the card is not
+   * done with it, or told no times of it.
+   */
+  graphics_ms?: number | null;
+}
+
+/**
  * `subscribe_project_action_changes`' params, which name nothing.
  */
 export type SubscribeProjectActionChangesRequest = Record<string, never>;
@@ -8961,6 +9055,65 @@ export interface StepsAndValuesOfOneSecondOnTheWire {
 }
 
 /**
+ * `pictures_finished`'s params: the pictures a node of an open project finished that this
+ * connection was not sent before.
+ */
+export interface PicturesFinishedOnTheWire {
+  /**
+   * The open project, by project id.
+   */
+  project_id: string;
+  /**
+   * The node, by the graph `id` the connection named.
+   */
+  node: string;
+  /**
+   * Whether every picture sent before is let go of: on the first sent after each
+   * `subscribe_finished_pictures`, and after the project started again.
+   */
+  starts_over: boolean;
+  /**
+   * How long one tick of the project's clock is, in the machine's time; absent for a clock that
+   * steps as fast as it can or faster than real time, which no time between pictures is late
+   * for.
+   */
+  tick_ms?: number | null;
+  /**
+   * The pictures.
+   */
+  pictures: FinishedPicturesOnTheWire;
+  /**
+   * How many more it finished whose graphics the graphics card told no times of.
+   */
+  untimed: number;
+}
+
+/**
+ * Pictures a node finished, one column for each fact, each in the order the pictures were
+ * finished.
+ */
+export interface FinishedPicturesOnTheWire {
+  /**
+   * When the last of its graphics work was finished on the card, or when the run that made it
+   * ended for one with none, on the machine's monotonic clock.
+   */
+  finished_at_us: Array<number | bigint>;
+  /**
+   * The tick of the project's clock it is of; null for a node on an interval of its own, or on
+   * none.
+   */
+  tick: Array<number | bigint | null>;
+  /**
+   * How many times the project's beat had changed by it: ticks count anew from each change.
+   */
+  beat_epoch: Array<number | bigint | null>;
+  /**
+   * Whether the project's time was held as it was finished; the project's nodes run on.
+   */
+  while_held: Array<boolean>;
+}
+
+/**
  * `project_action_changed`'s params.
  */
 export interface ProjectActionChangedNotificationParams {
@@ -9225,6 +9378,11 @@ export interface ControlContractComponents {
   SubscribeInputValueChangesResult: SubscribeInputValueChangesResult;
   SubscribeLivePerformanceRequest: SubscribeLivePerformanceRequest;
   SubscribeLivePerformanceResult: SubscribeLivePerformanceResult;
+  SubscribeFinishedPicturesRequest: SubscribeFinishedPicturesRequest;
+  SubscribeFinishedPicturesResult: SubscribeFinishedPicturesResult;
+  ReadProjectTickRequest: ReadProjectTickRequest;
+  ReadProjectTickToolResult: ReadProjectTickToolResult;
+  NodeOfOneTickOnTheWire: NodeOfOneTickOnTheWire;
   SubscribeProjectActionChangesRequest: SubscribeProjectActionChangesRequest;
   SubscribeProjectActionChangesResult: SubscribeProjectActionChangesResult;
   SubscribeProjectLogRecordsRequest: SubscribeProjectLogRecordsRequest;
@@ -9621,6 +9779,8 @@ export interface ControlContractComponents {
   WireCountsOfOneSecondOnTheWire: WireCountsOfOneSecondOnTheWire;
   NodesOfOneSecondOnTheWire: NodesOfOneSecondOnTheWire;
   StepsAndValuesOfOneSecondOnTheWire: StepsAndValuesOfOneSecondOnTheWire;
+  PicturesFinishedOnTheWire: PicturesFinishedOnTheWire;
+  FinishedPicturesOnTheWire: FinishedPicturesOnTheWire;
   ProjectActionChangedNotificationParams: ProjectActionChangedNotificationParams;
   ProjectActionChangeKindOnTheWire: ProjectActionChangeKindOnTheWire;
   ProjectLogRecordsWrittenNotificationParams: ProjectLogRecordsWrittenNotificationParams;
@@ -9714,6 +9874,28 @@ export interface ControlOperations {
   subscribe_live_performance: {
     params: SubscribeLivePerformanceRequest;
     result: SubscribeLivePerformanceResult;
+  };
+  /**
+   * Send this connection when a node of an open project finished each picture, those of the last minute at once and then as they come.
+   *
+   * Subscribe the connection to the pictures the node `node`, by its graph `id`, of the open project `project_id` finishes, to draw the time between them. A `pictures_finished` notification with those of the last minute follows at once, on every call, then up to four a second with those finished since, until the connection closes. A picture is what the node did on one tick, and is finished once the last of its graphics work on it is done on the graphics card, not as it is sent on; a run with no graphics work is one too, finished as it ends. `tick_ms` is how long one tick of the project's clock is, absent for a clock that steps as fast as it can or faster than real time. `untimed` counts pictures the graphics card told no times of. A project whose time is held runs its nodes on, so its pictures keep coming, with `while_held` true. `read_project_tick` tells what every node did in a picture's tick. A connection is sent the pictures of one node of each project: another call for the project replaces the node. `starts_over` says to let go of all that was sent before: on the first notification after each call, and after the project started again, which the subscription follows. Served only on a connection that stays open; refused for a project not open. A node that has no runs of its own, as a camera, or is not in the project, finishes no pictures.
+   *
+   * Since contract version 7, experimental.
+   */
+  subscribe_finished_pictures: {
+    params: SubscribeFinishedPicturesRequest;
+    result: SubscribeFinishedPicturesResult;
+  };
+  /**
+   * Read what every node of an open project did in one tick of the last minute.
+   *
+   * Read what every node of the open project `project_id` did in one tick of its clock, whether or not it is recorded: `tick` and `beat_epoch` are those `pictures_finished` gives of a picture. Each node that ran on the tick is answered by when it began, with how long its runs on it took, the processor time its thread spent in them and how long the graphics card took over its work. A node that runs on an interval of its own, or on none, is on no tick of the project's and is left out. The runtime keeps the last minute, so an older tick has no nodes. Refused for a project not open.
+   *
+   * Since contract version 7, experimental.
+   */
+  read_project_tick: {
+    params: ReadProjectTickRequest;
+    result: ReadProjectTickToolResult;
   };
   /**
    * Send this connection a `project_action_changed` notification each time a project action changes.
@@ -10897,6 +11079,12 @@ export interface ControlNotifications {
    */
   live_performance_measured: LivePerformanceMeasuredOnTheWire;
   /**
+   * When a node of an open project the connection subscribed to finished each picture not sent before: those of the last minute at once, then up to four times a second.
+   *
+   * Since contract version 7, experimental.
+   */
+  pictures_finished: PicturesFinishedOnTheWire;
+  /**
    * A project action changed, which `describe_project_action` describes, or `missed`.
    *
    * Since contract version 7, experimental.
@@ -10926,7 +11114,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 38;
+export declare const CONTROL_CONTRACT_REVISION: 39;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

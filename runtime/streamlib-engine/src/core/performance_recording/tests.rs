@@ -765,7 +765,7 @@ fn a_run_a_helper_writes_reads_back_as_it_was_measured() {
             }),
         };
         assert_eq!(
-            MeasuredNodeRun::as_a_helper_wrote_it(&measured.as_a_helper_writes_it()),
+            MeasuredNodeRun::as_a_helper_wrote_it(&measured.as_a_helper_writes_it(true)),
             measured
         );
     }

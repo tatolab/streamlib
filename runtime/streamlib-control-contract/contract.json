@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 38
+    "x-contract-revision": 39
   },
   "methods": [
     {
@@ -266,6 +266,126 @@
         "name": "subscribe_live_performance_result",
         "schema": {
           "$ref": "#/components/schemas/SubscribeLivePerformanceResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "subscribe_finished_pictures",
+      "summary": "Send this connection when a node of an open project finished each picture, those of the last minute at once and then as they come.",
+      "description": "Subscribe the connection to the pictures the node `node`, by its graph `id`, of the open project `project_id` finishes, to draw the time between them. A `pictures_finished` notification with those of the last minute follows at once, on every call, then up to four a second with those finished since, until the connection closes. A picture is what the node did on one tick, and is finished once the last of its graphics work on it is done on the graphics card, not as it is sent on; a run with no graphics work is one too, finished as it ends. `tick_ms` is how long one tick of the project's clock is, absent for a clock that steps as fast as it can or faster than real time. `untimed` counts pictures the graphics card told no times of. A project whose time is held runs its nodes on, so its pictures keep coming, with `while_held` true. `read_project_tick` tells what every node did in a picture's tick. A connection is sent the pictures of one node of each project: another call for the project replaces the node. `starts_over` says to let go of all that was sent before: on the first notification after each call, and after the project started again, which the subscription follows. Served only on a connection that stays open; refused for a project not open. A node that has no runs of its own, as a camera, or is not in the project, finishes no pictures.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SubscribeFinishedPicturesRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "subscribe_finished_pictures_result",
+        "schema": {
+          "$ref": "#/components/schemas/SubscribeFinishedPicturesResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation"
+    },
+    {
+      "name": "read_project_tick",
+      "summary": "Read what every node of an open project did in one tick of the last minute.",
+      "description": "Read what every node of the open project `project_id` did in one tick of its clock, whether or not it is recorded: `tick` and `beat_epoch` are those `pictures_finished` gives of a picture. Each node that ran on the tick is answered by when it began, with how long its runs on it took, the processor time its thread spent in them and how long the graphics card took over its work. A node that runs on an interval of its own, or on none, is on no tick of the project's and is left out. The runtime keeps the last minute, so an older tick has no nodes. Refused for a project not open.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReadProjectTickRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "read_project_tick_result",
+        "schema": {
+          "$ref": "#/components/schemas/ReadProjectTickToolResult"
         }
       },
       "errors": [
@@ -9468,6 +9588,27 @@
       ]
     },
     {
+      "name": "pictures_finished",
+      "summary": "When a node of an open project the connection subscribed to finished each picture not sent before: those of the last minute at once, then up to four times a second.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/PicturesFinishedOnTheWire"
+          }
+        }
+      ],
+      "x-subscribed-by": "subscribe_finished_pictures",
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-exposures": [
+        "studio",
+        "public"
+      ]
+    },
+    {
       "name": "project_action_changed",
       "summary": "A project action changed, which `describe_project_action` describes, or `missed`.",
       "paramStructure": "by-name",
@@ -10621,6 +10762,140 @@
           "projects"
         ],
         "description": "What `subscribe_live_performance` answers: the open projects the connection is now sent what\nthey do in each second of."
+      },
+      "SubscribeFinishedPicturesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The open project, by the project id `list_open_projects` reports; refused when it is not\nloaded."
+          },
+          "node": {
+            "type": "string",
+            "description": "The node whose pictures the connection is sent, by its graph `id`."
+          }
+        },
+        "required": [
+          "project_id",
+          "node"
+        ],
+        "description": "`subscribe_finished_pictures`' params."
+      },
+      "SubscribeFinishedPicturesResult": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The open project, by project id."
+          },
+          "node": {
+            "type": "string",
+            "description": "The node, by the graph `id` the call named."
+          }
+        },
+        "required": [
+          "project_id",
+          "node"
+        ],
+        "description": "What `subscribe_finished_pictures` answers: the node the connection is now sent the pictures of."
+      },
+      "ReadProjectTickRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The open project, by the project id `list_open_projects` reports; refused when it is not\nloaded."
+          },
+          "tick": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The tick of the project's clock, as a picture's `tick` gives it."
+          },
+          "beat_epoch": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many times the project's beat had changed by it, as the picture's `beat_epoch` gives it."
+          }
+        },
+        "required": [
+          "project_id",
+          "tick",
+          "beat_epoch"
+        ],
+        "description": "`read_project_tick`'s params."
+      },
+      "ReadProjectTickToolResult": {
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeOfOneTickOnTheWire"
+            },
+            "description": "Each node that ran on the tick, by when it began; none for a tick more than a minute old."
+          }
+        },
+        "required": [
+          "nodes"
+        ],
+        "description": "The `read_project_tick` operation's result."
+      },
+      "NodeOfOneTickOnTheWire": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "description": "The node, by its graph `id`."
+          },
+          "node": {
+            "type": "string",
+            "description": "Its path of names from the project's root."
+          },
+          "runs": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many runs it had on the tick."
+          },
+          "began_at_us": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "When the first of them began, on the machine's monotonic clock."
+          },
+          "took_ms": {
+            "type": "number",
+            "format": "double",
+            "description": "How long they took together."
+          },
+          "processor_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The processor time its thread spent in them; absent where the platform does not measure one\nrun."
+          },
+          "graphics_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How long the graphics card took over its work; absent where it had none, the card is not\ndone with it, or told no times of it."
+          }
+        },
+        "required": [
+          "node_id",
+          "node",
+          "runs",
+          "began_at_us",
+          "took_ms"
+        ],
+        "description": "What a node did in one tick of its project's clock."
       },
       "SubscribeProjectActionChangesRequest": {
         "type": "object",
@@ -27467,6 +27742,100 @@
           "last_value"
         ],
         "description": "What each step and value of a list came to by the end of one second, one column for each figure:\nevery one but the last in the order of the list's `steps`. A step that raised is not counted."
+      },
+      "PicturesFinishedOnTheWire": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The open project, by project id."
+          },
+          "node": {
+            "type": "string",
+            "description": "The node, by the graph `id` the connection named."
+          },
+          "starts_over": {
+            "type": "boolean",
+            "description": "Whether every picture sent before is let go of: on the first sent after each\n`subscribe_finished_pictures`, and after the project started again."
+          },
+          "tick_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How long one tick of the project's clock is, in the machine's time; absent for a clock that\nsteps as fast as it can or faster than real time, which no time between pictures is late\nfor."
+          },
+          "pictures": {
+            "$ref": "#/components/schemas/FinishedPicturesOnTheWire",
+            "description": "The pictures."
+          },
+          "untimed": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many more it finished whose graphics the graphics card told no times of."
+          }
+        },
+        "required": [
+          "project_id",
+          "node",
+          "starts_over",
+          "pictures",
+          "untimed"
+        ],
+        "description": "`pictures_finished`'s params: the pictures a node of an open project finished that this\nconnection was not sent before."
+      },
+      "FinishedPicturesOnTheWire": {
+        "type": "object",
+        "properties": {
+          "finished_at_us": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "description": "When the last of its graphics work was finished on the card, or when the run that made it\nended for one with none, on the machine's monotonic clock."
+          },
+          "tick": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            },
+            "description": "The tick of the project's clock it is of; null for a node on an interval of its own, or on\nnone."
+          },
+          "beat_epoch": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0
+            },
+            "description": "How many times the project's beat had changed by it: ticks count anew from each change."
+          },
+          "while_held": {
+            "type": "array",
+            "items": {
+              "type": "boolean"
+            },
+            "description": "Whether the project's time was held as it was finished; the project's nodes run on."
+          }
+        },
+        "required": [
+          "finished_at_us",
+          "tick",
+          "beat_epoch",
+          "while_held"
+        ],
+        "description": "Pictures a node finished, one column for each fact, each in the order the pictures were\nfinished."
       },
       "ProjectActionChangedNotificationParams": {
         "type": "object",

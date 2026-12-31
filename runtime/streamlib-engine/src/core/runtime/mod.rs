@@ -138,7 +138,7 @@ pub use projects_loaded_in_this_runtime::function_node_states_carried_across_loa
     FunctionNodeStatesCarriedForOneProject, TheStoreOfEachNodeOfAProject,
 };
 pub use projects_loaded_in_this_runtime::loaded_project::{
-    HowALoadedProjectEnded, LoadedProjectInThisRuntime, LoadedProjectTag,
+    FinishedPicturesLastSent, HowALoadedProjectEnded, LoadedProjectInThisRuntime, LoadedProjectTag,
 };
 pub use projects_loaded_in_this_runtime::machine_state_directory::{
     PendingProjectActionKind, PendingProjectActionOnTheRecord, PROJECT_RECORD_SCHEMA_VERSION,

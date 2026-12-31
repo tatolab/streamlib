@@ -8,8 +8,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::StopRecordingToo
 use uuid::Uuid;
 
 use super::{
-    QueueARecordedPassRanOn, ReadsTheGraphicsWorkItTimedForARecording, SubmissionForARecordedRun,
-    WhenGraphicsPassesRan,
+    QueueARecordedPassRanOn, ReadsTheGraphicsWorkItTimedForARecording, SubmissionForARun,
+    WhenGraphicsPassesRan, WhetherTheCardTimesASubmission,
 };
 use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::core::media_clock::MediaClock;
@@ -55,8 +55,8 @@ fn a_recording_of_a_node_submitting(
     let row = recorder.row_of_the_node(&"render-1".into(), Some(Uuid::new_v4()), "render");
     assert!(
         recorder
-            .recorded_run_graphics_work_is_for("render-1", Some(7))
-            .is_none(),
+            .run_graphics_work_is_for("render-1", Some(7))
+            .is_some_and(|run| !run.is_recorded()),
         "a project not recorded keeps no pass"
     );
     let started = recordings
@@ -65,14 +65,13 @@ fn a_recording_of_a_node_submitting(
     let now_ns = MediaClock::now().as_nanos() as u64;
     recorder.record_a_run_of_the_node(Some(row), &project_clock, || ());
     let its_run = recorder
-        .recorded_run_graphics_work_is_for("render-1", Some(7))
+        .run_graphics_work_is_for("render-1", Some(7))
         .expect("the project is recorded");
     for ran in submissions(now_ns) {
         its_run
             .clone()
             .about_to_submit()
-            .expect("the recording is under way")
-            .submitted(true)
+            .submitted(WhetherTheCardTimesASubmission::ItDoes)
             .record_its_passes(&ran);
     }
     recordings
@@ -215,13 +214,13 @@ fn a_recording_that_ends_waits_for_the_last_passes_and_counts_lost_those_that_ne
         .unwrap();
     let now_ns = MediaClock::now().as_nanos() as u64;
     let its_run = recorder
-        .recorded_run_graphics_work_is_for("render-1", None)
+        .run_graphics_work_is_for("render-1", None)
         .expect("the project is recorded");
-    let submission = || its_run.clone().about_to_submit().unwrap();
-    let read_late = submission().submitted(true);
-    let read_after_the_end = submission().submitted(true);
-    drop(submission().submitted(true));
-    drop(submission().submitted(false));
+    let submission = || its_run.clone().about_to_submit();
+    let read_late = submission().submitted(WhetherTheCardTimesASubmission::ItDoes);
+    let read_after_the_end = submission().submitted(WhetherTheCardTimesASubmission::ItDoes);
+    drop(submission().submitted(WhetherTheCardTimesASubmission::ItDoes));
+    drop(submission().submitted(WhetherTheCardTimesASubmission::ThereIsNothingToTime));
     drop(submission());
     let saved = std::thread::scope(|scope| {
         scope.spawn(|| {
@@ -246,7 +245,7 @@ fn a_recording_that_ends_waits_for_the_last_passes_and_counts_lost_those_that_ne
         "lost: the one that failed and the one still running, not those with nothing to read"
     );
     assert!(
-        its_run.about_to_submit().is_none(),
+        !its_run.about_to_submit().made_for.is_recorded(),
         "one made after the end is none of the recording"
     );
 }
@@ -336,7 +335,7 @@ fn a_pass_is_under_its_node_in_perfettos_reader_and_is_no_run_of_it() {
 
 /// A device that is handed `submission` only after it was first asked to read what it timed.
 struct HandedASubmissionAsTheRecordingEnds {
-    submission: parking_lot::Mutex<Option<SubmissionForARecordedRun>>,
+    submission: parking_lot::Mutex<Option<SubmissionForARun>>,
     was_asked: std::sync::atomic::AtomicBool,
 }
 
@@ -374,11 +373,11 @@ fn a_submission_made_as_the_recording_ends_is_read_once_the_card_has_it() {
         was_asked: false.into(),
     });
     let submission = recorder
-        .recorded_run_graphics_work_is_for("render-1", None)
+        .run_graphics_work_is_for("render-1", None)
         .unwrap()
         .about_to_submit_timed_by(&Arc::downgrade(&device))
         .unwrap()
-        .submitted(true);
+        .submitted(WhetherTheCardTimesASubmission::ItDoes);
     *device.submission.lock() = Some(submission);
     let saved = recordings
         .stop_the_recording(&started.recording_id)

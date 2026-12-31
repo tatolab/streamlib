@@ -59,6 +59,9 @@ impl LoadedProjectInThisRuntime {
     }
 
     fn measure_its_live_performance(&self) {
+        // Before a helper writes over them: a client may ask for them for a minute.
+        self.performance_recorder()
+            .note_what_the_helpers_ran_lately();
         let runtime_context = self.runtime_context.lock().clone();
         let clock_content_ages_on = runtime_context.as_ref().and_then(|runtime_context| {
             self.live_performance

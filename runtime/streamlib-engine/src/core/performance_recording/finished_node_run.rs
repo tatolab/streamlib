@@ -17,7 +17,7 @@ use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesO
 use crate::core::media_clock::MediaClock;
 
 /// What the index of a recorded run's tick counts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum WhatARecordedTickCounts {
     /// Runs on an interval of the node's own.
     AnIntervalOfItsOwn,
@@ -47,7 +47,7 @@ impl WhatARecordedTickCounts {
 }
 
 /// The tick a recorded run was for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct TickOfARecordedRun {
     pub(super) index: i64,
     pub(super) counts: WhatARecordedTickCounts,
@@ -98,16 +98,21 @@ pub(crate) struct MeasuredNodeRun {
     pub(super) elapsed_ns: u64,
     /// The processor time its thread spent in it, where the platform measures one run.
     pub(super) thread_processor_time_ns: Option<u64>,
-    /// The tick it was for, for a recorded run that had one.
+    /// The tick it was for, for a run that had one.
     pub(super) tick: Option<TickOfARecordedRun>,
     /// The ticks skipped just before it, which a recording tells by its ticks' own numbers.
     pub(super) ticks_skipped: u64,
 }
 
-/// Run `run`, one run of a node, handing it when it began, and answer what it answered beside how
-/// it ran, its tick left out.
-pub(crate) fn measure_when_a_node_ran<R>(run: impl FnOnce(u64) -> R) -> (R, MeasuredNodeRun) {
-    let ticks_skipped = tick_of_the_run_in_progress().map_or(0, |tick| tick.ticks_skipped);
+/// Run `run`, one run of a node pacing on `project_clock`, handing it when it began, and answer what
+/// it answered beside how it ran.
+pub(crate) fn measure_when_a_node_ran<R>(
+    project_clock: &impl ClockANodeSchedulingLoopPacesOn,
+    run: impl FnOnce(u64) -> R,
+) -> (R, MeasuredNodeRun) {
+    let on_tick = tick_of_the_run_in_progress();
+    let ticks_skipped = on_tick.map_or(0, |tick| tick.ticks_skipped);
+    let tick = on_tick.map(|tick| TickOfARecordedRun::of_a_run_on(tick, project_clock));
     let processor_time_before_ns = processor_time_of_this_thread_ns();
     let began_at_ns = MediaClock::now().as_nanos() as u64;
     let outcome = run(began_at_ns);
@@ -119,23 +124,21 @@ pub(crate) fn measure_when_a_node_ran<R>(run: impl FnOnce(u64) -> R) -> (R, Meas
         began_at_ns,
         elapsed_ns,
         thread_processor_time_ns,
-        tick: None,
+        tick,
         ticks_skipped,
     };
     (outcome, measured)
 }
 
-/// [`measure_when_a_node_ran`] of a node pacing on `project_clock`, with its tick, beside the
-/// messages the run sent and read.
+/// [`measure_when_a_node_ran`], beside the messages the run sent and read.
 pub(crate) fn measure_a_node_run<R>(
     project_clock: &impl ClockANodeSchedulingLoopPacesOn,
     run: impl FnOnce() -> R,
 ) -> (R, MeasuredNodeRun, MessagesOfARun) {
-    let tick = tick_of_the_run_in_progress()
-        .map(|tick| TickOfARecordedRun::of_a_run_on(tick, project_clock));
-    let ((outcome, messages), measured) =
-        measure_when_a_node_ran(|began_at_ns| gather_the_messages_of_a_run(began_at_ns, run));
-    (outcome, MeasuredNodeRun { tick, ..measured }, messages)
+    let ((outcome, messages), measured) = measure_when_a_node_ran(project_clock, |began_at_ns| {
+        gather_the_messages_of_a_run(began_at_ns, run)
+    });
+    (outcome, measured, messages)
 }
 
 impl MeasuredNodeRun {
@@ -155,11 +158,15 @@ impl MeasuredNodeRun {
         self.began_at_ns
     }
 
+    pub(super) fn finished_at_ns(&self) -> u64 {
+        self.began_at_ns.saturating_add(self.elapsed_ns)
+    }
+
     /// The run as it is counted in its second, its thread having spent `processor_time_ns` since
     /// the one before.
     pub(crate) fn to_count(&self, processor_time_ns: Option<u64>) -> RunOfANodeToCount {
         RunOfANodeToCount {
-            finished_at_monotonic_ns: self.began_at_ns.saturating_add(self.elapsed_ns),
+            finished_at_monotonic_ns: self.finished_at_ns(),
             elapsed_ns: self.elapsed_ns,
             processor_time_ns,
             ticks_skipped: self.ticks_skipped,
@@ -172,8 +179,12 @@ impl MeasuredNodeRun {
         self.thread_processor_time_ns
     }
 
-    /// The run as the helper that ran it writes it for its parent.
-    pub(crate) fn as_a_helper_writes_it(&self) -> HelperProcessFinishedNodeRun {
+    /// The run as the helper that ran it writes it for its parent, its project recorded as it ran or
+    /// not, as `its_project_was_recorded` says.
+    pub(crate) fn as_a_helper_writes_it(
+        &self,
+        its_project_was_recorded: bool,
+    ) -> HelperProcessFinishedNodeRun {
         HelperProcessFinishedNodeRun {
             began_at_monotonic_ns: self.began_at_ns,
             elapsed_ns: self.elapsed_ns,
@@ -183,9 +194,10 @@ impl MeasuredNodeRun {
             what_its_tick_counts: self.tick.map_or(FINISHED_NODE_RUN_ON_NO_TICK, |tick| {
                 tick.counts.as_a_helper_writes_it()
             }),
-            its_thread_processor_time_was_measured: u32::from(
+            its_thread_processor_time_was_measured: u16::from(
                 self.thread_processor_time_ns.is_some(),
             ),
+            its_project_was_recorded: u16::from(its_project_was_recorded),
         }
     }
 

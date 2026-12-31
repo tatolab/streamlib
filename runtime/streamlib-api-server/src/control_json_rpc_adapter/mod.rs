@@ -61,9 +61,13 @@ use crate::one_control_call_answered::{
     the_origin_of_a_request_answered_once, the_outcome_of_one_control_call,
 };
 
+mod finished_pictures_not_sent_yet;
 mod live_performance_not_sent_yet;
+mod notifications_sent;
 
+use finished_pictures_not_sent_yet::FinishedPicturesFollowed;
 use live_performance_not_sent_yet::send_the_live_performance_not_sent_yet;
+use notifications_sent::{send_a_notification, send_each_notification};
 
 const JSON_RPC_VERSION: &str = "2.0";
 
@@ -523,33 +527,6 @@ async fn send_the_new_records_of_a_project_log(
     }
 }
 
-/// Send `Notification` with each of `each_params` to the client, in order; an error once the
-/// connection has ended.
-async fn send_each_notification<Notification: ControlNotification>(
-    outgoing_message_sender: &mpsc::Sender<Value>,
-    each_params: impl IntoIterator<Item = Notification::Params>,
-) -> Result<(), ()> {
-    for params in each_params {
-        send_a_notification::<Notification>(outgoing_message_sender, params).await?;
-    }
-    Ok(())
-}
-
-/// Send `Notification` with `params` to the client; an error once the connection has ended.
-async fn send_a_notification<Notification: ControlNotification>(
-    outgoing_message_sender: &mpsc::Sender<Value>,
-    params: Notification::Params,
-) -> Result<(), ()> {
-    outgoing_message_sender
-        .send(json!({
-            "jsonrpc": JSON_RPC_VERSION,
-            "method": Notification::METHOD_NAME,
-            "params": params,
-        }))
-        .await
-        .map_err(drop)
-}
-
 /// Send each change heard in a followed comp's graph as a `graph_changed`
 /// notification, each followed project whose drops, raises or link states changed since the last
 /// sample as one too, each input value change of a project whose input values the connection
@@ -585,6 +562,7 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
         GraphChangedNotificationParams,
     >::new(A_VALUE_CHANGE_TOLD_AS_EDITED_AT_MOST_EVERY);
     let mut live_performance_last_sent = BTreeMap::new();
+    let mut finished_pictures_followed = FinishedPicturesFollowed::none_yet();
     loop {
         let next_held_change_due_at = [
             input_value_changes.next_due_at(),
@@ -607,6 +585,15 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                         &outgoing_message_sender,
                         value_changes_told_as_edited.take_the_due(now),
                     )
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            () = finished_pictures_followed.next_batch_due() => {
+                if finished_pictures_followed
+                    .send_what_is_new(&operations_on_the_loaded_projects, &outgoing_message_sender)
                     .await
                     .is_err()
                 {
@@ -689,6 +676,10 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                             &outgoing_message_sender,
                         )
                         .await
+                    }
+                    Some(HeardOfAFollowedProject::PicturesAskedFor { project_id, node }) => {
+                        finished_pictures_followed.follow(project_id, node);
+                        Ok(())
                     }
                     Some(HeardOfAFollowedProject::LivePerformanceMeasured(project)) => {
                         if !subscriptions

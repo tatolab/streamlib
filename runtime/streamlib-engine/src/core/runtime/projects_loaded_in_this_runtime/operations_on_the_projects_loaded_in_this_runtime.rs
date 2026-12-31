@@ -12,7 +12,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire,
     BeatAsAPresenterFindsIt, DescribeRuntimeToolResult, ListAudioCaptureDevicesToolResult,
     ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LivePerformanceMeasuredOnTheWire,
-    StartRecordingToolResult, StopRecordingToolResult, VideoCaptureDeviceOnTheWire,
+    PicturesFinishedOnTheWire, ReadProjectTickToolResult, StartRecordingToolResult,
+    StopRecordingToolResult, VideoCaptureDeviceOnTheWire,
 };
 
 use crate::core::NodeDescriptor;
@@ -32,8 +33,8 @@ use crate::core::performance_recording::SavedPerformanceRecordings;
 use crate::core::pubsub::LoadedProjectIdentity;
 use crate::core::runtime::operations::RuntimeOperations;
 use crate::core::runtime::{
-    CreateProjectRequest, MachineName, OpenProjectListing, ProjectActionQueued,
-    ProjectCreationQueued, ProjectLifecycleAction, ProjectOpenOrReloadRequest,
+    CreateProjectRequest, FinishedPicturesLastSent, MachineName, OpenProjectListing,
+    ProjectActionQueued, ProjectCreationQueued, ProjectLifecycleAction, ProjectOpenOrReloadRequest,
     ProjectsToReadOrEdit, Runner,
 };
 
@@ -84,6 +85,25 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         project_id: &str,
         last_sent: Option<LivePerformanceLastSent>,
     ) -> Result<Option<(LivePerformanceMeasuredOnTheWire, LivePerformanceLastSent)>>;
+
+    /// The pictures the node `node`, by its run id, of the loaded project `project_id` finished in
+    /// the last minute that a viewer last sent `last_sent` was not sent, beside what it is then last
+    /// sent; `None` where nothing is new.
+    fn pictures_finished_since(
+        &self,
+        project_id: &str,
+        node: &str,
+        last_sent: Option<FinishedPicturesLastSent>,
+    ) -> Result<Option<(PicturesFinishedOnTheWire, FinishedPicturesLastSent)>>;
+
+    /// What each node of the loaded project `project_id` did in the tick `tick` of its clock, one
+    /// of the last minute, after its beat changed `beat_epoch` times.
+    fn what_ran_in_the_tick(
+        &self,
+        project_id: &str,
+        tick: i64,
+        beat_epoch: u64,
+    ) -> Result<ReadProjectTickToolResult>;
 
     /// The node types the project `project_id` names resolves: a loaded project's
     /// native ones, the views its project brings and the ones described in its
@@ -335,6 +355,26 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
     ) -> Result<Option<(LivePerformanceMeasuredOnTheWire, LivePerformanceLastSent)>> {
         self.loaded_project_of_the_id(project_id)
             .map(|loaded_project| loaded_project.live_performance_since(last_sent))
+    }
+
+    fn pictures_finished_since(
+        &self,
+        project_id: &str,
+        node: &str,
+        last_sent: Option<FinishedPicturesLastSent>,
+    ) -> Result<Option<(PicturesFinishedOnTheWire, FinishedPicturesLastSent)>> {
+        self.loaded_project_of_the_id(project_id)
+            .map(|loaded_project| loaded_project.pictures_finished_since(node, last_sent))
+    }
+
+    fn what_ran_in_the_tick(
+        &self,
+        project_id: &str,
+        tick: i64,
+        beat_epoch: u64,
+    ) -> Result<ReadProjectTickToolResult> {
+        self.loaded_project_of_the_id(project_id)
+            .map(|loaded_project| loaded_project.what_ran_in_the_tick(tick, beat_epoch))
     }
 
     fn node_catalog_of_the_comp_a_call_names(

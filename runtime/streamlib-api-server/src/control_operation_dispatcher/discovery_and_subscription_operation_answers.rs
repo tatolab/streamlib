@@ -5,17 +5,18 @@ use std::sync::Arc;
 use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
 
 use serde_json::Value;
+use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 use streamlib_control_contract::{
     CONTROL_CONTRACT_REVISION, CONTROL_CONTRACT_VERSION, CONTROL_OPERATIONS, ControlOperation,
-    DiscoverResult, ListAudioCaptureDevices, ListVideoCaptureDevices, SubscribeGraphChangesResult,
-    SubscribeInputValueChangesResult, SubscribeLivePerformanceResult,
-    SubscribeProjectActionChangesResult, SubscribeProjectChangesResult,
-    SubscribeProjectLogRecordsResult,
+    DiscoverResult, ListAudioCaptureDevices, ListVideoCaptureDevices, ReadProjectTickRequest,
+    SubscribeFinishedPicturesResult, SubscribeGraphChangesResult, SubscribeInputValueChangesResult,
+    SubscribeLivePerformanceResult, SubscribeProjectActionChangesResult,
+    SubscribeProjectChangesResult, SubscribeProjectLogRecordsResult,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CONTROL_JSON_RPC_WEBSOCKET_REQUEST_TARGET, ListAudioCaptureDevicesToolResult,
     ListOpenProjectsToolResult, ListOpenProjectsToolResultProject,
-    ListVideoCaptureDevicesToolResult,
+    ListVideoCaptureDevicesToolResult, ReadProjectTickToolResult,
 };
 use streamlib_runtime_client_contract::project_log_records::project_log_cursor_at_its_end;
 use uuid::Uuid;
@@ -348,6 +349,62 @@ impl ControlOperationDispatcher {
             .send_the_live_performance_measured_so_far_of(&loaded_projects)
             .await;
         Ok(SubscribeLivePerformanceResult { projects })
+    }
+
+    pub(super) async fn subscribe_to_finished_pictures(
+        &self,
+        project_id: String,
+        node: String,
+        request_origin: &ControlRequestOrigin,
+    ) -> Result<SubscribeFinishedPicturesResult, ControlOperationRefusal> {
+        let method_name = "subscribe_finished_pictures";
+        let subscriptions = the_subscriptions_of_the_connection_a_subscription_arrived_on(
+            method_name,
+            request_origin,
+        )?;
+        let asked_for = project_id.clone();
+        self.of_the_loaded_projects(method_name, move |loaded_projects| {
+            loaded_projects.loaded_project_identity_of_the_project_a_call_names(&asked_for)
+        })
+        .await?;
+        subscriptions
+            .send_the_pictures_finished_by(project_id.clone(), node.clone())
+            .await;
+        Ok(SubscribeFinishedPicturesResult { project_id, node })
+    }
+
+    pub(super) async fn read_project_tick(
+        &self,
+        ReadProjectTickRequest {
+            project_id,
+            tick,
+            beat_epoch,
+        }: ReadProjectTickRequest,
+    ) -> Result<ReadProjectTickToolResult, ControlOperationRefusal> {
+        self.of_the_loaded_projects("read_project_tick", move |loaded_projects| {
+            loaded_projects.what_ran_in_the_tick(&project_id, tick, beat_epoch)
+        })
+        .await
+    }
+
+    /// What `asks` answers of the loaded projects, off the async threads, for the operation
+    /// `method_name`.
+    async fn of_the_loaded_projects<Answer: Send + 'static>(
+        &self,
+        method_name: &'static str,
+        asks: impl FnOnce(
+            &dyn OperationsOnTheProjectsLoadedInThisRuntime,
+        ) -> streamlib::sdk::error::Result<Answer>
+        + Send
+        + 'static,
+    ) -> Result<Answer, ControlOperationRefusal> {
+        let operations_on_the_loaded_projects = Arc::clone(&self.operations_on_the_loaded_projects);
+        tokio::task::spawn_blocking(move || asks(operations_on_the_loaded_projects.as_ref()))
+            .await
+            .map_err(ControlOperationRefusal::the_task_did_not_finish(format!(
+                "{method_name} failed: the reading"
+            )))?
+            .map_err(|refusal| ControlOperationRefusal::of_an_engine_error(method_name, &refusal))
     }
 
     /// Follow `what` of each of `projects`, by project id, on the connection `request_origin`

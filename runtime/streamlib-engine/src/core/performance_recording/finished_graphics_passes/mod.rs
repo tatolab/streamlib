@@ -11,6 +11,8 @@ use super::finished_events_awaiting_their_file::{
 };
 use super::finished_node_run::TickOfARecordedRun;
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
+use super::what_each_node_did_lately::{HowASubmissionEnded, WhatEachNodeDidLately};
+use crate::core::media_clock::MediaClock;
 
 /// The queue of the graphics card a node's passes ran on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -98,42 +100,67 @@ impl WhenGraphicsPassesRan<'_> {
 }
 
 /// The run of a node graphics work is about to be submitted for, or what a thread does for the node
-/// between its runs, in a project that is recorded.
+/// between its runs.
 #[derive(Debug, Clone)]
-pub(crate) struct RecordedRunGraphicsWorkIsFor {
-    pub(super) finished_events: Arc<FinishedEventsAwaitingTheirFile>,
+pub(crate) struct RunGraphicsWorkIsFor {
+    /// Those of the recording its project is under, where it is under one.
+    pub(super) finished_events: Option<Arc<FinishedEventsAwaitingTheirFile>>,
+    pub(super) did_lately: Arc<WhatEachNodeDidLately>,
     pub(super) row: RowOfANodeInRecordings,
     pub(super) tick: Option<TickOfARecordedRun>,
 }
 
-impl RecordedRunGraphicsWorkIsFor {
-    /// Record `work`, which this thread did for the run in the last `elapsed`.
-    pub(crate) fn record_engine_work(&self, work: EngineWork, elapsed: Duration) {
-        self.finished_events
-            .hold(FinishedEventOfARecording::EngineWork(Box::new(
-                FinishedEngineWork::finished_now(self.row, self.tick, work, elapsed),
-            )));
+impl RunGraphicsWorkIsFor {
+    /// Whether its project is recorded.
+    pub(crate) fn is_recorded(&self) -> bool {
+        self.finished_events.is_some()
     }
 
-    /// [`Self::about_to_submit`], of a submission `timed_by` times and, as the recording ends, reads.
+    /// Record what `work` answers, which this thread did for the run in the last `elapsed`, where
+    /// its project is recorded.
+    pub(crate) fn record_engine_work(&self, work: impl FnOnce() -> EngineWork, elapsed: Duration) {
+        if let Some(finished_events) = &self.finished_events {
+            finished_events.hold(FinishedEventOfARecording::EngineWork(Box::new(
+                FinishedEngineWork::finished_now(self.row, self.tick, work(), elapsed),
+            )));
+        }
+    }
+
+    /// The same run, about to make a submission `timed_by` times for its recording alone and, as
+    /// that ends, reads. `None` where its project is not recorded.
     pub(crate) fn about_to_submit_timed_by(
         self,
         timed_by: &Weak<impl ReadsTheGraphicsWorkItTimedForARecording + 'static>,
-    ) -> Option<SubmissionForARecordedRun> {
-        self.finished_events
-            .have_the_last_submissions_read_by(|| Weak::clone(timed_by) as Weak<_>);
-        self.about_to_submit()
-    }
-
-    /// The same run, about to submit its work to the graphics card: its recording waits for that
-    /// as it ends. `None` once it ended.
-    pub(crate) fn about_to_submit(self) -> Option<SubmissionForARecordedRun> {
-        self.finished_events
+    ) -> Option<SubmissionForARun> {
+        let finished_events = self.finished_events.as_ref()?;
+        finished_events.have_the_last_submissions_read_by(|| Weak::clone(timed_by) as Weak<_>);
+        finished_events
             .await_a_submission_to_the_card()
-            .then(|| SubmissionForARecordedRun {
+            .then(|| SubmissionForARun {
                 made_for: self,
                 is_lost: false,
+                is_noted_as_lately: None,
             })
+    }
+
+    /// The same run, about to submit passes to the graphics card: its recording, where its project
+    /// is under one, waits for that as it ends.
+    pub(crate) fn about_to_submit(mut self) -> SubmissionForARun {
+        self.finished_events = self
+            .finished_events
+            .filter(|finished_events| finished_events.await_a_submission_to_the_card());
+        if let Some(tick) = self.tick {
+            self.did_lately.note_a_submission_about_to_be_made(
+                self.row,
+                tick,
+                MediaClock::now().as_nanos() as u64,
+            );
+        }
+        SubmissionForARun {
+            is_noted_as_lately: self.tick,
+            made_for: self,
+            is_lost: false,
+        }
     }
 }
 
@@ -143,21 +170,43 @@ pub(crate) trait ReadsTheGraphicsWorkItTimedForARecording: Send + Sync {
     fn read_what_completes_within(&self, at_most: Duration);
 }
 
-/// A submission to the graphics card made for a run that is recorded. The recording, as it ends,
-/// waits a little for each of these to be dropped, and counts lost each that is not.
+/// A submission to the graphics card made for a run. A recording, as it ends, waits a little for each
+/// of these to be dropped, and counts lost each that is not.
 #[derive(Debug)]
-pub(crate) struct SubmissionForARecordedRun {
-    made_for: RecordedRunGraphicsWorkIsFor,
+pub(crate) struct SubmissionForARun {
+    made_for: RunGraphicsWorkIsFor,
     /// Whether it ran passes the recording lacks, were it dropped now.
     is_lost: bool,
+    /// The tick it is noted under among what the node did lately, where it is.
+    is_noted_as_lately: Option<TickOfARecordedRun>,
 }
 
-impl SubmissionForARecordedRun {
-    /// The submission, now with the graphics card, where its passes are `timed_by_the_card`: one
-    /// dropped before they are recorded is lost.
-    pub(crate) fn submitted(mut self, timed_by_the_card: bool) -> Self {
-        self.is_lost = timed_by_the_card;
+/// Whether the graphics card tells when the passes of a submission ran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WhetherTheCardTimesASubmission {
+    ItDoes,
+    ItCannot,
+    /// The submission has no pass that is timed on its own.
+    ThereIsNothingToTime,
+}
+
+impl SubmissionForARun {
+    /// The submission, now with the graphics card: one the card `times` that is dropped before its
+    /// passes are recorded is lost.
+    pub(crate) fn submitted(mut self, times: WhetherTheCardTimesASubmission) -> Self {
+        self.is_lost = times == WhetherTheCardTimesASubmission::ItDoes;
+        if times == WhetherTheCardTimesASubmission::ItCannot {
+            self.is_over_among_what_was_done_lately(HowASubmissionEnded::Untimed);
+        }
         self
+    }
+
+    fn is_over_among_what_was_done_lately(&mut self, ended: HowASubmissionEnded) {
+        if let Some(tick) = self.is_noted_as_lately.take() {
+            self.made_for
+                .did_lately
+                .note_a_submission_is_over(self.made_for.row, tick, ended);
+        }
     }
 
     /// Have the recording count the submission lost: it is made without being timed.
@@ -165,31 +214,39 @@ impl SubmissionForARecordedRun {
         self.is_lost = true;
     }
 
-    /// Record the passes of the submission, once it completed.
+    /// Note when the passes of the submission ran, once it completed, and record them where its
+    /// project is recorded.
     pub(crate) fn record_its_passes(mut self, ran: &WhenGraphicsPassesRan<'_>) {
         self.is_lost = false;
+        self.is_over_among_what_was_done_lately(HowASubmissionEnded::as_the_card_told(ran));
+        let Some(finished_events) = &self.made_for.finished_events else {
+            return;
+        };
         let passes = ran.as_bars();
         if !passes.is_empty() {
-            self.made_for
-                .finished_events
-                .hold(FinishedEventOfARecording::GraphicsPasses(Box::new(
-                    FinishedGraphicsPasses {
-                        row: self.made_for.row,
-                        queue: ran.queue,
-                        tick: self.made_for.tick,
-                        passes,
-                        clocks_off_by_at_most_ns: ran.clocks_off_by_at_most_ns,
-                    },
-                )));
+            finished_events.hold(FinishedEventOfARecording::GraphicsPasses(Box::new(
+                FinishedGraphicsPasses {
+                    row: self.made_for.row,
+                    queue: ran.queue,
+                    tick: self.made_for.tick,
+                    passes,
+                    clocks_off_by_at_most_ns: ran.clocks_off_by_at_most_ns,
+                },
+            )));
         }
     }
 }
 
-impl Drop for SubmissionForARecordedRun {
+impl Drop for SubmissionForARun {
     fn drop(&mut self) {
-        self.made_for
-            .finished_events
-            .await_no_longer_a_submission_to_the_card(self.is_lost);
+        self.is_over_among_what_was_done_lately(if self.is_lost {
+            HowASubmissionEnded::Untimed
+        } else {
+            HowASubmissionEnded::RanNothing
+        });
+        if let Some(finished_events) = &self.made_for.finished_events {
+            finished_events.await_no_longer_a_submission_to_the_card(self.is_lost);
+        }
     }
 }
 

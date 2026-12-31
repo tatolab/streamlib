@@ -113,6 +113,9 @@ pub(crate) enum HeardOfAFollowedProject {
     /// The connection asked to be sent what the project, by project id, does from the first second
     /// kept.
     LivePerformanceAskedFor(String),
+    /// The connection asked to be sent the pictures `node` of the project `project_id` finishes, in
+    /// place of those of any other node of it.
+    PicturesAskedFor { project_id: String, node: String },
 }
 
 /// One comp the connection follows: whether it follows its graph, its input values and its live
@@ -336,6 +339,19 @@ impl ControlSubscriptionsOfOneConnection {
                 tracing::debug!("a control connection ended as it subscribed");
                 return;
             }
+        }
+    }
+
+    /// Have the connection sent the pictures `node` of the project `project_id` finishes, in place of
+    /// those of any other node of it.
+    pub(crate) async fn send_the_pictures_finished_by(&self, project_id: String, node: String) {
+        if self
+            .heard_of_the_followed_projects
+            .send(HeardOfAFollowedProject::PicturesAskedFor { project_id, node })
+            .await
+            .is_err()
+        {
+            tracing::debug!("a control connection ended as it subscribed");
         }
     }
 

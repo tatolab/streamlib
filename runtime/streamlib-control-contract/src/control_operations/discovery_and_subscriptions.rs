@@ -4,7 +4,7 @@
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DescribeRuntimeToolResult, GraphToolResult, ListAudioCaptureDevicesToolResult,
     ListOpenProjectsToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult,
-    ProjectTransactionsResourceContents,
+    ProjectTransactionsResourceContents, ReadProjectTickToolResult,
 };
 
 use super::worked_examples;
@@ -17,15 +17,16 @@ use crate::control_operation::{
 use crate::control_operation_requests::{
     DescribeRuntimeRequest, DiscoverRequest, GraphRequest, ListAudioCaptureDevicesRequest,
     ListOpenProjectsRequest, ListVideoCaptureDevicesRequest, LogsRequest,
-    OneProjectByItsDirectoryRequest, SubscribeGraphChangesRequest,
-    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
-    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
-    SubscribeProjectLogRecordsRequest,
+    OneProjectByItsDirectoryRequest, ReadProjectTickRequest, SubscribeFinishedPicturesRequest,
+    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
+    SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
+    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
 };
 use crate::control_operation_results::{
-    DiscoverResult, SubscribeGraphChangesResult, SubscribeInputValueChangesResult,
-    SubscribeLivePerformanceResult, SubscribeProjectActionChangesResult,
-    SubscribeProjectChangesResult, SubscribeProjectLogRecordsResult,
+    DiscoverResult, SubscribeFinishedPicturesResult, SubscribeGraphChangesResult,
+    SubscribeInputValueChangesResult, SubscribeLivePerformanceResult,
+    SubscribeProjectActionChangesResult, SubscribeProjectChangesResult,
+    SubscribeProjectLogRecordsResult,
 };
 
 /// `discover`: the contract a runtime serves, which a client checks before any other call.
@@ -133,6 +134,45 @@ impl ControlOperation for SubscribeLivePerformance {
     const NEEDS_A_CONNECTION_THAT_STAYS_OPEN: bool = true;
     const ONE_LINE_DOC: &'static str = "Send this connection what the named open projects do in each second, the last minute at once and then as each second ends.";
     const AGENT_USAGE_NOTE: &'static str = "Subscribe the connection to the live performance of `projects`, by project id, each open: a `live_performance_measured` notification with the seconds of the last minute follows at once, on every call, then one with each second as it ends, until the connection closes. The runtime measures once a second while the project runs, however many connections are subscribed. A second gives the counts of each wire in columns, in the order of the list of wires its `wire_list` names, which is sent in `wire_lists` once, before the first second that names it: `sent`, `read`, `passed_over` for a newer one, and `dropped`. Each is a total, so a rate is the difference of two seconds' totals over the difference of their `measured_at_us`, and a second never sent loses nothing; where a wire's `made` changed or a total went down, the two are not subtracted. Beside them is how old the content read was as it was read, absent while the project's time is held or it runs on any clock but real time. A wire carried in or out of a comp is given once, between the nodes it runs between, with the type of what it `carries` where that is settled, and one no message is sent on, as its value is worked out again at each read, is listed apart with no counts. A second gives what each node did in the last whole second in columns too, in the order of the list of nodes its `node_list` names, sent in `node_lists` the same way: the `runs` that finished, their `median_ms`, `ninety_ninth_percentile_ms` and `longest_ms`, the `processor_ms` its thread spent on them, the `ticks_skipped` of the project's beat between them, and the `graphics_ms` the graphics card took over its work that completed. These are the second's own, not totals, so those of a second not sent are lost. A node with no runs of its own, as a camera, has null for each but the last, and its `runs` in the list says why. What each step a node times, with `timed_block` or `report_timing`, came to in that same second is in `steps_and_values`, in the order of the `steps` of the list its `step_and_value_list` names, sent in `step_and_value_lists` the same way: how many `times` it finished, their `median_ms` and `longest_ms`, and their `total_ms`, of which `own_ms` was not spent in other steps inside them, though a time given with `report_timing` is not taken off the step it was spent in; `last_value` is the last value reported under each of the list's `values`. A function node worked out inside another node's runs has its steps and values under that node. `ticks_skipped_for_the_graphics_card` is how many ticks the whole project skipped as the graphics card was behind. `starts_over` says to let go of all that was sent before: on the first notification after each call, and after a reload, which the subscription follows. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE_BUT_THE_AGENT_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+}
+
+/// `subscribe_finished_pictures`: the connection is sent when a node of an open project finished
+/// each picture.
+pub struct SubscribeFinishedPictures;
+
+impl ControlOperation for SubscribeFinishedPictures {
+    type Request = SubscribeFinishedPicturesRequest;
+    type Result = SubscribeFinishedPicturesResult;
+    const METHOD_NAME: &'static str = "subscribe_finished_pictures";
+    const NEEDS_A_CONNECTION_THAT_STAYS_OPEN: bool = true;
+    const ONE_LINE_DOC: &'static str = "Send this connection when a node of an open project finished each picture, those of the last minute at once and then as they come.";
+    const AGENT_USAGE_NOTE: &'static str = "Subscribe the connection to the pictures the node `node`, by its graph `id`, of the open project `project_id` finishes, to draw the time between them. A `pictures_finished` notification with those of the last minute follows at once, on every call, then up to four a second with those finished since, until the connection closes. A picture is what the node did on one tick, and is finished once the last of its graphics work on it is done on the graphics card, not as it is sent on; a run with no graphics work is one too, finished as it ends. `tick_ms` is how long one tick of the project's clock is, absent for a clock that steps as fast as it can or faster than real time. `untimed` counts pictures the graphics card told no times of. A project whose time is held runs its nodes on, so its pictures keep coming, with `while_held` true. `read_project_tick` tells what every node did in a picture's tick. A connection is sent the pictures of one node of each project: another call for the project replaces the node. `starts_over` says to let go of all that was sent before: on the first notification after each call, and after the project started again, which the subscription follows. Served only on a connection that stays open; refused for a project not open. A node that has no runs of its own, as a camera, or is not in the project, finishes no pictures.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE_BUT_THE_AGENT_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+}
+
+/// `read_project_tick`: read what every node of an open project did in one recent tick.
+pub struct ReadProjectTick;
+
+impl ControlOperation for ReadProjectTick {
+    type Request = ReadProjectTickRequest;
+    type Result = ReadProjectTickToolResult;
+    const METHOD_NAME: &'static str = "read_project_tick";
+    const ONE_LINE_DOC: &'static str =
+        "Read what every node of an open project did in one tick of the last minute.";
+    const AGENT_USAGE_NOTE: &'static str = "Read what every node of the open project `project_id` did in one tick of its clock, whether or not it is recorded: `tick` and `beat_epoch` are those `pictures_finished` gives of a picture. Each node that ran on the tick is answered by when it began, with how long its runs on it took, the processor time its thread spent in them and how long the graphics card took over its work. A node that runs on an interval of its own, or on none, is on no tick of the project's and is left out. The runtime keeps the last minute, so an older tick has no nodes. Refused for a project not open.";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;

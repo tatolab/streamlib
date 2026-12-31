@@ -81,6 +81,30 @@ pub struct SubscribeLivePerformanceRequest {
     pub projects: Vec<String>,
 }
 
+/// `subscribe_finished_pictures`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SubscribeFinishedPicturesRequest {
+    /// The open project, by the project id `list_open_projects` reports; refused when it is not
+    /// loaded.
+    pub project_id: String,
+    /// The node whose pictures the connection is sent, by its graph `id`.
+    pub node: String,
+}
+
+/// `read_project_tick`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadProjectTickRequest {
+    /// The open project, by the project id `list_open_projects` reports; refused when it is not
+    /// loaded.
+    pub project_id: String,
+    /// The tick of the project's clock, as a picture's `tick` gives it.
+    pub tick: i64,
+    /// How many times the project's beat had changed by it, as the picture's `beat_epoch` gives it.
+    pub beat_epoch: u64,
+}
+
 /// `subscribe_input_value_changes`' params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

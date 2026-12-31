@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The passes of a list in the recording of the project whose node submitted it.
+//! The passes of a list, told to the run of the node that submitted it.
 
 use std::borrow::Cow;
 
@@ -10,16 +10,16 @@ use super::*;
 use crate::core::performance_recording::{QueueARecordedPassRanOn, WhenGraphicsPassesRan};
 
 impl PassListInFlight {
-    /// The list's GPU times, `recorder`, which ran it as `submitted`, having completed it. The
-    /// passes are recorded where it was submitted for a run that is.
+    /// The list's GPU times, `recorder`, which ran it as `submitted`, having completed it. The run
+    /// it was submitted for is told them.
     pub(super) fn gpu_times_read_off(
         &mut self,
         recorder: &mut RhiCommandRecorder,
         submitted: &PassListSubmitted,
     ) -> PassListGpuTimes {
-        if let Some(recorded_for) = self.recorded_for.take() {
+        if let Some(submitted_for) = self.submitted_for.take() {
             record_the_passes_of_a_list(
-                recorded_for,
+                submitted_for,
                 &self.names_of_the_timed_passes,
                 recorder,
                 submitted,
@@ -33,11 +33,11 @@ impl PassListInFlight {
     }
 }
 
-/// Record when each pass of a list ran, in the order marked, `recorded_for` its run: `recorder`,
+/// Record when each pass of a list ran, in the order marked, `submitted_for` its run: `recorder`,
 /// which ran it as `submitted`, has completed it. `names_of_the_timed_passes` are the list's. Where
 /// the times cannot be told, the submission is counted lost.
 pub(super) fn record_the_passes_of_a_list(
-    recorded_for: SubmissionForARecordedRun,
+    submitted_for: SubmissionForARun,
     names_of_the_timed_passes: &[String],
     recorder: &RhiCommandRecorder,
     submitted: &PassListSubmitted,
@@ -57,7 +57,7 @@ pub(super) fn record_the_passes_of_a_list(
         })
         .collect();
     if ran.at_ns.len() == names.len() + 1 {
-        recorded_for.record_its_passes(&WhenGraphicsPassesRan {
+        submitted_for.record_its_passes(&WhenGraphicsPassesRan {
             queue: if recorder.submits_to_the_compute_queue() {
                 QueueARecordedPassRanOn::Compute
             } else {
@@ -77,12 +77,8 @@ pub(super) fn record_the_passes_of_a_list(
 }
 
 impl GpuContext {
-    /// What records the project this context serves, while it is recorded.
-    pub(crate) fn recorder_of_its_project_while_recorded(
-        &self,
-    ) -> Option<&Arc<PerformanceRecorderOfOneProject>> {
-        self.performance_recorder
-            .as_ref()
-            .filter(|recorder| recorder.a_recording_is_under_way())
+    /// What records the project this context serves.
+    pub(crate) fn recorder_of_its_project(&self) -> Option<&Arc<PerformanceRecorderOfOneProject>> {
+        self.performance_recorder.as_ref()
     }
 }

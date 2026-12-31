@@ -416,10 +416,12 @@ pub struct HelperProcessFinishedNodeRun {
     /// One of the `FINISHED_NODE_RUN_ON_*` values.
     pub what_its_tick_counts: u32,
     /// One when `thread_processor_time_ns` was measured, zero otherwise.
-    pub its_thread_processor_time_was_measured: u32,
+    pub its_thread_processor_time_was_measured: u16,
+    /// One when its project was recorded as it ran, zero otherwise.
+    pub its_project_was_recorded: u16,
 }
 
-/// One page of the runs a helper's node finished while its project was recorded: the helper fills
+/// One page of the runs a helper's node finished: the helper fills
 /// its pages in turn, over and over, and writes the page being filled whole at each run.
 ///
 /// Pinned under a type name of its own, so a helper and an engine that disagree about its bytes

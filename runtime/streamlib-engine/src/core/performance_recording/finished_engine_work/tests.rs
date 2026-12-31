@@ -41,9 +41,9 @@ fn a_recording_of_engine_work(
         for _ in 0..2 {
             scope.spawn(|| {
                 recorder
-                    .recorded_run_graphics_work_is_for("render", Some(7))
+                    .run_graphics_work_is_for("render", Some(7))
                     .expect("the project is recorded")
-                    .record_engine_work(EngineWork::WaitOnTheGraphicsCard, 2 * A_MILLISECOND);
+                    .record_engine_work(|| EngineWork::WaitOnTheGraphicsCard, 2 * A_MILLISECOND);
             });
         }
     });
@@ -58,9 +58,9 @@ fn a_recording_of_engine_work(
         );
     });
     recorder
-        .recorded_run_graphics_work_is_for("render", Some(7))
+        .run_graphics_work_is_for("render", Some(7))
         .expect("the project is recorded")
-        .record_engine_work(EngineWork::FramesInFlight(2), Duration::ZERO);
+        .record_engine_work(|| EngineWork::FramesInFlight(2), Duration::ZERO);
     let saved = recordings
         .stop_the_recording(&started.recording_id)
         .unwrap();

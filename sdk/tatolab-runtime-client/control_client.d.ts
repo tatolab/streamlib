@@ -36,6 +36,14 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   subscribe_live_performance(params: ControlOperations["subscribe_live_performance"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_live_performance"]["result"]>;
   /**
+   * Send this connection when a node of an open project finished each picture, those of the last minute at once and then as they come.
+   */
+  subscribe_finished_pictures(params: ControlOperations["subscribe_finished_pictures"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_finished_pictures"]["result"]>;
+  /**
+   * Read what every node of an open project did in one tick of the last minute.
+   */
+  read_project_tick(params: ControlOperations["read_project_tick"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_project_tick"]["result"]>;
+  /**
    * Send this connection a `project_action_changed` notification each time a project action changes.
    */
   subscribe_project_action_changes(params?: ControlOperations["subscribe_project_action_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_project_action_changes"]["result"]>;
@@ -471,6 +479,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    * Hear each `live_performance_measured` the connection is sent, checked against the contract; the returned function stops it. What an open project the connection subscribed to did in each second not sent before: the last minute at once, then one second as each ends.
    */
   on_live_performance_measured(listener: (params: ControlNotifications["live_performance_measured"]) => void): () => void;
+  /**
+   * Hear each `pictures_finished` the connection is sent, checked against the contract; the returned function stops it. When a node of an open project the connection subscribed to finished each picture not sent before: those of the last minute at once, then up to four times a second.
+   */
+  on_pictures_finished(listener: (params: ControlNotifications["pictures_finished"]) => void): () => void;
   /**
    * Hear each `project_action_changed` the connection is sent, checked against the contract; the returned function stops it. A project action changed, which `describe_project_action` describes, or `missed`.
    */

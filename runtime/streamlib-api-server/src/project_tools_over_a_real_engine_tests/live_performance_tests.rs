@@ -228,3 +228,103 @@ fn place_of(node_list: &Value, name: &str) -> usize {
         .and_then(|nodes| nodes.iter().position(|node| node["node"] == name))
         .unwrap_or_else(|| panic!("{name} is listed: {node_list}"))
 }
+
+/// The params of the next `pictures_finished` `subscriber` is sent.
+async fn the_next_pictures(
+    subscriber: &mut crate::control_json_rpc_adapter::tests::ControlWebSocketMessages,
+) -> Value {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let message = subscriber.next_message().await;
+            if message["method"] == "pictures_finished" {
+                return message["params"].clone();
+            }
+        }
+    })
+    .await
+    .expect("a node on the beat finishes a picture each tick")
+}
+
+/// Fail-without-fix: what each tick of a project took could be read of a recording alone.
+#[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
+)]
+async fn a_subscriber_is_sent_each_picture_a_node_finishes_and_can_read_what_ran_in_its_tick() {
+    static REGISTERED: std::sync::Once = std::sync::Once::new();
+    REGISTERED.call_once(|| NODE_REGISTRY.register::<ATestSourceOnTheBeat::Node>());
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let mut graph = the_graph_of_a_comp_named("main");
+    graph["nodes"]
+        .as_array_mut()
+        .expect("its nodes")
+        .push(json!({
+            "id": Uuid::new_v4(),
+            "name": "beat",
+            "type": ATestSourceOnTheBeat::node_class_import_path().as_str(),
+        }));
+    let project = ProjectWithGraphDocuments::holding(graph);
+    let project_id = engine.a_comp_started_from_its_graph_document(&project, "main");
+    let live = engine.the_live_graph_of(&project_id);
+    let node = live["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .find(|node| node.to_string().contains("beat"))
+        .map(|node| node["id"].clone())
+        .unwrap_or_else(|| panic!("a node on the beat: {live}"));
+    let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
+        engine.operations_on_the_loaded_projects(),
+    )
+    .await;
+    let mut viewer = served.control_websocket().await;
+    viewer
+        .send(
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "subscribe_finished_pictures",
+                     "params": { "project_id": project_id, "node": node } }),
+        )
+        .await;
+    let begun = the_next_pictures(&mut viewer).await;
+    assert_eq!(begun["starts_over"], true, "{begun}");
+    assert_eq!(begun["node"], node);
+    assert_eq!(begun["tick_ms"], 16.667, "the default beat's");
+    let mut ticks = Vec::new();
+    let mut last = begun;
+    while ticks.len() < 10 {
+        last = the_next_pictures(&mut viewer).await;
+        assert_eq!(last["starts_over"], false, "{last}");
+        let pictures = &last["pictures"];
+        assert_eq!(pictures["while_held"][0], false, "{last}");
+        ticks.extend(
+            pictures["tick"]
+                .as_array()
+                .expect("ticks")
+                .iter()
+                .map(|tick| tick.as_i64().expect("a tick of the beat")),
+        );
+    }
+    assert!(
+        ticks.windows(2).all(|pair| pair[0] < pair[1]),
+        "each is told once, in order: {ticks:?}"
+    );
+    viewer
+        .send(
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "read_project_tick",
+                     "params": { "project_id": project_id,
+                                 "tick": last["pictures"]["tick"][0],
+                                 "beat_epoch": last["pictures"]["beat_epoch"][0] } }),
+        )
+        .await;
+    let ran = loop {
+        let message = viewer.next_message().await;
+        if message["id"] == 2 {
+            break message["result"].clone();
+        }
+    };
+    let ran = ran["nodes"].as_array().unwrap_or_else(|| panic!("{ran}"));
+    assert_eq!(ran.len(), 1, "{ran:?}");
+    assert_eq!(ran[0]["node_id"], node);
+    assert_eq!(ran[0]["runs"], 1);
+    assert!(ran[0]["took_ms"].is_number(), "{ran:?}");
+}

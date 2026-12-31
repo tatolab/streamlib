@@ -542,6 +542,37 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
                 )?;
                 Ok(None)
             }
+            fn pictures_finished_since(
+                &self,
+                project_id: &str,
+                _node: &str,
+                _last_sent: Option<::streamlib::sdk::runtime::FinishedPicturesLastSent>,
+            ) -> ::streamlib::sdk::error::Result<
+                Option<(
+                    ::streamlib_runtime_client_contract::local_api_wire_contract::PicturesFinishedOnTheWire,
+                    ::streamlib::sdk::runtime::FinishedPicturesLastSent,
+                )>,
+            >{
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
+                    project_id,
+                )?;
+                Ok(None)
+            }
+            fn what_ran_in_the_tick(
+                &self,
+                project_id: &str,
+                _tick: i64,
+                _beat_epoch: u64,
+            ) -> ::streamlib::sdk::error::Result<
+                ::streamlib_runtime_client_contract::local_api_wire_contract::ReadProjectTickToolResult,
+            > {
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
+                    project_id,
+                )?;
+                Ok(::streamlib_runtime_client_contract::local_api_wire_contract::ReadProjectTickToolResult {
+                    nodes: Vec::new(),
+                })
+            }
             fn node_catalog_of_the_comp_a_call_names(
                 &self,
                 project_id: &str,

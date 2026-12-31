@@ -47,6 +47,8 @@ mod live_graph_edits;
 pub(crate) use live_graph_edits::InputValueSetOnANode;
 mod live_input_values_at_load;
 mod live_performance_measured;
+mod pictures_finished_lately;
+pub use pictures_finished_lately::FinishedPicturesLastSent;
 mod project_time_hold;
 mod shutdown_and_teardown;
 mod start_and_stop;

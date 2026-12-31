@@ -82,6 +82,30 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
         self.engine
             .live_performance_of_the_project_since(project_id, last_sent)
     }
+    fn pictures_finished_since(
+        &self,
+        project_id: &str,
+        node: &str,
+        last_sent: Option<streamlib::sdk::runtime::FinishedPicturesLastSent>,
+    ) -> Result<
+        Option<(
+            streamlib_runtime_client_contract::local_api_wire_contract::PicturesFinishedOnTheWire,
+            streamlib::sdk::runtime::FinishedPicturesLastSent,
+        )>,
+    > {
+        self.engine
+            .pictures_finished_since(project_id, node, last_sent)
+    }
+    fn what_ran_in_the_tick(
+        &self,
+        project_id: &str,
+        tick: i64,
+        beat_epoch: u64,
+    ) -> Result<streamlib_runtime_client_contract::local_api_wire_contract::ReadProjectTickToolResult>
+    {
+        self.engine
+            .what_ran_in_the_tick(project_id, tick, beat_epoch)
+    }
     fn node_catalog_of_the_comp_a_call_names(
         &self,
         project_id: &str,

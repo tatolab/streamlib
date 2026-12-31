@@ -15,7 +15,7 @@ use super::blocks_and_values_of_a_node::{
 use super::finished_events_awaiting_their_file::{
     FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
 };
-use super::finished_graphics_passes::RecordedRunGraphicsWorkIsFor;
+use super::finished_graphics_passes::RunGraphicsWorkIsFor;
 use super::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, measure_a_node_run,
     measure_when_a_node_ran,
@@ -23,10 +23,14 @@ use super::finished_node_run::{
 use super::messages_of_a_node::{
     MarkedMessage, MarkedMessageOfANode, TakesTheMarkedMessagesOfANode,
 };
+use super::what_each_node_did_lately::{
+    PicturesFinishedLately, ProjectTickOfARun, WhatANodeDidInATick, WhatEachNodeDidLately,
+};
 use super::work_read_off_helper_boards::{WhatAHelperWrote, WorkReadOffHelperBoards};
 use crate::core::context::ProjectClock;
 use crate::core::execution::continuous_schedule::tick_of_the_run_in_progress;
 use crate::core::graph::NodeRunId;
+use crate::core::media_clock::MediaClock;
 use crate::iceoryx2::{
     CHANNEL_CHUNK_SEPARATOR, HelperProcessLossCountBoard, output_a_channel_of_the_node_is_of,
 };
@@ -77,6 +81,7 @@ pub(crate) struct PerformanceRecorderOfOneProject {
     /// The name of each function node that runs inside its readers' runs, by its run id.
     name_of_each_function_node: Mutex<HashMap<NodeRunId, Arc<str>>>,
     work_read_off_helper_boards: WorkReadOffHelperBoards,
+    did_lately: Arc<WhatEachNodeDidLately>,
     /// The clock of the project's latest load, which carries to its helpers whether it is
     /// recorded.
     project_clock_its_helpers_read: Mutex<Weak<ProjectClock>>,
@@ -201,7 +206,7 @@ impl PerformanceRecorderOfOneProject {
     }
 
     /// The row of the node whose latest run id is `node_run_id`.
-    pub(super) fn row_of_the_node_running_as(
+    pub(crate) fn row_of_the_node_running_as(
         &self,
         node_run_id: &str,
     ) -> Option<RowOfANodeInRecordings> {
@@ -250,7 +255,7 @@ impl PerformanceRecorderOfOneProject {
             && finished_events.hold(event)
     }
 
-    /// Run `run`, one run of the node of `row`, recording it when the project is recorded as it
+    /// Run `run`, one run of the node of `row`, noting it among what each node did lately and recording it when the project is recorded as it
     /// begins and still is as it finishes, and answer what it answered beside how it ran.
     pub(crate) fn record_a_run_of_the_node<R>(
         &self,
@@ -258,10 +263,18 @@ impl PerformanceRecorderOfOneProject {
         project_clock: &ProjectClock,
         run: impl FnOnce() -> R,
     ) -> (R, MeasuredNodeRun) {
-        let Some(row) = row.filter(|_| self.a_recording_is_under_way()) else {
-            return measure_when_a_node_ran(|_| run());
-        };
+        if !self.a_recording_is_under_way() {
+            let (outcome, measured) = measure_when_a_node_ran(project_clock, |_| run());
+            if let Some(row) = row {
+                self.did_lately.note_a_run(row, measured);
+            }
+            return (outcome, measured);
+        }
         let (outcome, measured, messages) = measure_a_node_run(project_clock, run);
+        let Some(row) = row else {
+            return (outcome, measured);
+        };
+        self.did_lately.note_a_run(row, measured);
         self.hold_for_the_recording(|| {
             FinishedEventOfARecording::NodeRun(FinishedNodeRun {
                 row,
@@ -273,51 +286,93 @@ impl PerformanceRecorderOfOneProject {
     }
 
     /// The run of the node `node_run_id` on the tick `beat_tick` of the project's beat, whose
-    /// graphics work this thread is about to submit. `None` while the project is not recorded.
-    pub(crate) fn recorded_run_graphics_work_is_for(
+    /// graphics work this thread is about to submit. `None` for a node the project has no row for.
+    pub(crate) fn run_graphics_work_is_for(
         &self,
         node_run_id: &str,
         beat_tick: Option<i64>,
-    ) -> Option<RecordedRunGraphicsWorkIsFor> {
-        self.recorded_run_of(
-            || self.row_of_the_node_running_as(node_run_id),
+    ) -> Option<RunGraphicsWorkIsFor> {
+        Some(self.run_of_the_row(
+            self.row_of_the_node_running_as(node_run_id)?,
             beat_tick,
             |index, project_clock| TickOfARecordedRun::of_the_beat_of(project_clock, index),
-        )
+        ))
     }
 
     /// The run of the node of `row` in progress on this thread, which is about to do graphics work
-    /// for it, or what the thread does between its runs. `None` while the project is not recorded.
+    /// for it, or what the thread does between its runs.
     pub(super) fn run_in_progress_on_this_thread_of_the_node_of(
         &self,
         row: RowOfANodeInRecordings,
-    ) -> Option<RecordedRunGraphicsWorkIsFor> {
-        self.recorded_run_of(
-            || Some(row),
+    ) -> RunGraphicsWorkIsFor {
+        self.run_of_the_row(
+            row,
             tick_of_the_run_in_progress(),
             TickOfARecordedRun::of_a_run_on,
         )
     }
 
-    fn recorded_run_of<Tick>(
+    fn run_of_the_row<Tick>(
         &self,
-        row: impl FnOnce() -> Option<RowOfANodeInRecordings>,
+        row: RowOfANodeInRecordings,
         tick: Option<Tick>,
         as_recorded: impl FnOnce(Tick, &ProjectClock) -> TickOfARecordedRun,
-    ) -> Option<RecordedRunGraphicsWorkIsFor> {
-        if !self.a_recording_is_under_way() {
-            return None;
-        }
-        let finished_events = Arc::clone(self.finished_events_of_the_recording.read().as_ref()?);
-        let row = row()?;
+    ) -> RunGraphicsWorkIsFor {
+        let finished_events = self
+            .a_recording_is_under_way()
+            .then(|| self.finished_events_of_the_recording.read().clone())
+            .flatten();
         let tick = tick
             .zip(self.project_clock_its_helpers_read.lock().upgrade())
             .map(|(tick, project_clock)| as_recorded(tick, &project_clock));
-        Some(RecordedRunGraphicsWorkIsFor {
+        RunGraphicsWorkIsFor {
             finished_events,
+            did_lately: Arc::clone(&self.did_lately),
             row,
             tick,
-        })
+        }
+    }
+
+    /// Note the runs every helper wrote since this last did among what each node did lately, and
+    /// let go of what is more than a minute old.
+    pub(crate) fn note_what_the_helpers_ran_lately(&self) {
+        self.work_read_off_helper_boards
+            .take_the_runs_since_this_last_did(|row, ran| self.did_lately.note_a_run(row, ran));
+        self.did_lately
+            .let_go_of_what_is_old(MediaClock::now().as_nanos() as u64);
+    }
+
+    /// How many times the project started, its nodes' ticks counted anew each time.
+    pub(crate) fn starts_so_far(&self) -> u64 {
+        self.did_lately.starts_so_far()
+    }
+
+    /// The pictures of the node of `row` finished after those of its first `after_runs` runs.
+    pub(crate) fn pictures_finished_lately_by(
+        &self,
+        row: RowOfANodeInRecordings,
+        after_runs: u64,
+    ) -> PicturesFinishedLately {
+        self.note_what_the_helpers_ran_lately();
+        self.did_lately
+            .pictures_of(row, after_runs, MediaClock::now().as_nanos() as u64)
+    }
+
+    /// What each node did in the tick `tick`, if in the last minute, by when it began, with the run
+    /// id and the path of names of each.
+    pub(crate) fn what_ran_lately_in(
+        &self,
+        tick: ProjectTickOfARun,
+    ) -> Vec<(WhatANodeDidInATick, NodeRunId, String)> {
+        self.note_what_the_helpers_ran_lately();
+        self.did_lately
+            .what_ran_in(tick)
+            .into_iter()
+            .filter_map(|did| {
+                let node = self.node_of_the_row(did.row)?;
+                Some((did, node.node_run_id, node.named.node_name))
+            })
+            .collect()
     }
 
     /// Whether the project is recorded now.
@@ -330,6 +385,8 @@ impl PerformanceRecorderOfOneProject {
     pub(crate) fn tell_the_helpers_reading(&self, project_clock: &Arc<ProjectClock>) {
         let mut project_clock_its_helpers_read = self.project_clock_its_helpers_read.lock();
         *project_clock_its_helpers_read = Arc::downgrade(project_clock);
+        self.note_what_the_helpers_ran_lately();
+        self.did_lately.start_over();
         self.publish_whether_a_recording_is_under_way_on(&project_clock_its_helpers_read);
     }
 

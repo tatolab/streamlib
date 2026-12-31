@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub use streamlib_runtime_client_contract::local_api_wire_contract::NodeStateOnTheWire;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     InputValueComesFromOnTheWire, LivePerformanceMeasuredOnTheWire, NodeTypeOfOneProjectSource,
-    ProjectTransactionOnTheWire,
+    PicturesFinishedOnTheWire, ProjectTransactionOnTheWire,
 };
 use uuid::Uuid;
 
@@ -247,6 +247,23 @@ impl ControlNotification for LivePerformanceMeasured {
     ];
 }
 
+/// `pictures_finished`: when a node of an open project the connection subscribed to finished each
+/// picture it was not sent yet.
+pub struct PicturesFinished;
+
+impl ControlNotification for PicturesFinished {
+    type Params = PicturesFinishedOnTheWire;
+    const METHOD_NAME: &'static str = "pictures_finished";
+    const ONE_LINE_DOC: &'static str = "When a node of an open project the connection subscribed to finished each picture not sent before: those of the last minute at once, then up to four times a second.";
+    const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_finished_pictures";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const EXPOSURES: &'static [ControlOperationExposure] = &[
+        ControlOperationExposure::Studio,
+        ControlOperationExposure::Public,
+    ];
+}
+
 /// What happened to the project actions a connection follows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -364,6 +381,7 @@ pub const CONTROL_NOTIFICATIONS: &[ControlNotificationDeclaration] = &[
     ControlNotificationDeclaration::of::<GraphChanged>(),
     ControlNotificationDeclaration::of::<InputValueChanged>(),
     ControlNotificationDeclaration::of::<LivePerformanceMeasured>(),
+    ControlNotificationDeclaration::of::<PicturesFinished>(),
     ControlNotificationDeclaration::of::<ProjectActionChanged>(),
     ControlNotificationDeclaration::of::<ProjectLogRecordsWritten>(),
     ControlNotificationDeclaration::of::<RecordingsChanged>(),

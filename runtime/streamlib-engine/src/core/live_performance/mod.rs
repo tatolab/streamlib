@@ -58,7 +58,7 @@ fn measured_nodes_of(graph: &Graph) -> impl Iterator<Item = &GraphNode> {
 }
 
 /// `ns` in milliseconds, to a microsecond.
-fn milliseconds(ns: u64) -> f64 {
+pub(crate) fn milliseconds(ns: u64) -> f64 {
     (ns as f64 / 1_000.0).round() / 1_000.0
 }
 

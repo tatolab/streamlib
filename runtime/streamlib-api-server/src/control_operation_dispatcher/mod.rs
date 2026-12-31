@@ -14,10 +14,10 @@ use streamlib_control_contract::{
     GraphEditMode, GraphRequest, ListAudioCaptureDevicesRequest, ListOpenProjectsRequest,
     ListVideoCaptureDevicesRequest, OneProjectByItsDirectoryRequest,
     ProjectTransactionAuthorArgument, ProjectTransactionAuthorKindArgument,
-    ProjectTransactionRequestArgument, SubscribeGraphChangesRequest,
-    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
-    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
-    SubscribeProjectLogRecordsRequest,
+    ProjectTransactionRequestArgument, SubscribeFinishedPicturesRequest,
+    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
+    SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
+    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
 };
 use streamlib_project_repository::{
     CompGraphAction, GraphEditComp, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
@@ -316,6 +316,17 @@ impl ControlOperationDispatcher {
                 .subscribe_to_live_performance(projects, request_origin)
                 .await
                 .map(ControlOperationAnswer::SubscribeLivePerformance),
+            ControlOperationCall::SubscribeFinishedPictures(SubscribeFinishedPicturesRequest {
+                project_id,
+                node,
+            }) => self
+                .subscribe_to_finished_pictures(project_id, node, request_origin)
+                .await
+                .map(ControlOperationAnswer::SubscribeFinishedPictures),
+            ControlOperationCall::ReadProjectTick(request) => self
+                .read_project_tick(request)
+                .await
+                .map(ControlOperationAnswer::ReadProjectTick),
             ControlOperationCall::SubscribeProjectActionChanges(
                 SubscribeProjectActionChangesRequest {},
             ) => self
