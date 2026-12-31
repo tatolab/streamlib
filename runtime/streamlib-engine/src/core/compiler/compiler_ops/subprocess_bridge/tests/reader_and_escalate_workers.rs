@@ -23,6 +23,13 @@ struct BridgeThreadsDrivenFromTheHelperEnd {
 
 impl BridgeThreadsDrivenFromTheHelperEnd {
     fn dispatching_through(escalate_request_dispatch: EscalateRequestDispatch) -> Self {
+        Self::dispatching_through_with_builders(escalate_request_dispatch, 1)
+    }
+
+    fn dispatching_through_with_builders(
+        escalate_request_dispatch: EscalateRequestDispatch,
+        kernels_built_at_once: usize,
+    ) -> Self {
         let (parent_end, helper_end) = HelperProcessStream::pair().expect("socketpair");
         // A missing answer fails the read rather than hanging the test.
         helper_end
@@ -37,11 +44,12 @@ impl BridgeThreadsDrivenFromTheHelperEnd {
             )
             .expect("clone the parent end"),
         );
-        let threads = spawn_the_reader_and_its_two_escalate_workers(
+        let threads = spawn_the_reader_and_its_escalate_workers(
             parent_read_half,
             Arc::clone(&parent_side),
             escalate_request_dispatch,
             lifecycle_tx,
+            kernels_built_at_once,
         )
         .expect("spawn the bridge's threads");
         Self {
@@ -370,10 +378,11 @@ fn a_kernel_build_never_delays_a_dispatch_sent_behind_it() {
     );
 }
 
-/// Fail-without-fix: dispatch each build on its own thread and the builds
-/// overlap and answer out of the order they arrived in.
+/// Fail-without-fix: give the builds one worker and none ever waits beside
+/// another, or a thread each and all six do.
 #[test]
-fn kernel_builds_from_one_helper_are_answered_one_at_a_time_in_the_order_they_arrived() {
+fn as_many_kernel_builds_run_at_once_as_the_bridge_has_workers_for_them() {
+    const WORKERS: usize = 3;
     let builds_in_flight = Arc::new(AtomicUsize::new(0));
     let most_builds_ever_in_flight = Arc::new(AtomicUsize::new(0));
     let escalate_request_dispatch: EscalateRequestDispatch = {
@@ -382,7 +391,14 @@ fn kernel_builds_from_one_helper_are_answered_one_at_a_time_in_the_order_they_ar
         Arc::new(move |frame| {
             let in_flight = builds_in_flight.fetch_add(1, Ordering::SeqCst) + 1;
             most_builds_ever_in_flight.fetch_max(in_flight, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(2));
+            let began = std::time::Instant::now();
+            while most_builds_ever_in_flight.load(Ordering::SeqCst) < WORKERS
+                && began.elapsed() < LONGEST_THE_READER_MAY_TAKE_TO_ROUTE_A_FRAME
+            {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            // Long enough for a build past the workers' number to be seen.
+            std::thread::sleep(Duration::from_millis(5));
             builds_in_flight.fetch_sub(1, Ordering::SeqCst);
             Some(serde_json::json!({
                 "rpc": "escalate_response",
@@ -391,10 +407,12 @@ fn kernel_builds_from_one_helper_are_answered_one_at_a_time_in_the_order_they_ar
             }))
         })
     };
-    let mut bridge =
-        BridgeThreadsDrivenFromTheHelperEnd::dispatching_through(escalate_request_dispatch);
+    let mut bridge = BridgeThreadsDrivenFromTheHelperEnd::dispatching_through_with_builders(
+        escalate_request_dispatch,
+        WORKERS,
+    );
 
-    let request_ids: Vec<String> = (0..8).map(|index| format!("r-build-{index}")).collect();
+    let request_ids: Vec<String> = (0..6).map(|index| format!("r-build-{index}")).collect();
     for request_id in &request_ids {
         bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
             ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
@@ -402,16 +420,13 @@ fn kernel_builds_from_one_helper_are_answered_one_at_a_time_in_the_order_they_ar
         ));
     }
 
-    let answered_in_order: Vec<String> = request_ids
+    let mut answered: Vec<String> = request_ids
         .iter()
         .map(|_| bridge.request_id_of_the_next_answer_the_helper_reads())
         .collect();
-    assert_eq!(answered_in_order, request_ids);
-    assert_eq!(
-        most_builds_ever_in_flight.load(Ordering::SeqCst),
-        1,
-        "one helper's kernel builds never run concurrently"
-    );
+    answered.sort();
+    assert_eq!(answered, request_ids, "each build is answered once");
+    assert_eq!(most_builds_ever_in_flight.load(Ordering::SeqCst), WORKERS);
 }
 
 /// A build that finishes once its bridge gave up releases the kernel it
@@ -581,10 +596,11 @@ fn a_kernel_build_still_queued_when_its_bridge_gives_up_is_never_dispatched() {
         .frame_demultiplexing_reader_thread
         .join()
         .expect("the reader leaves at EOF");
-    threads
-        .kernel_build_worker_thread
-        .join()
-        .expect("the build worker leaves once the reader has");
+    for worker in threads.kernel_build_worker_threads {
+        worker
+            .join()
+            .expect("the build worker leaves once the reader has");
+    }
 
     let started_after_the_bridge_gave_up: Vec<String> =
         dispatch.request_ids_started.try_iter().collect();

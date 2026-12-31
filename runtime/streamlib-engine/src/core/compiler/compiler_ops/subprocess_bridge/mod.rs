@@ -60,9 +60,9 @@ use subprocess_bridge_frame_program_worker::{
     tear_the_frame_program_worker_down,
 };
 use subprocess_bridge_reader_and_escalate_workers::{
-    SubprocessBridgeThreads, node_run_id_shortened_for_a_thread_name,
-    refuse_every_link_this_subprocess_still_owed, spawn_the_native_escalate_worker,
-    spawn_the_reader_and_its_two_escalate_workers,
+    SubprocessBridgeThreads, kernels_one_helper_has_built_at_once,
+    node_run_id_shortened_for_a_thread_name, refuse_every_link_this_subprocess_still_owed,
+    spawn_the_native_escalate_worker, spawn_the_reader_and_its_escalate_workers,
 };
 
 /// Env var advertising the inherited child-end fd number of the escalate
@@ -401,7 +401,7 @@ impl ParentSideOfOneSubprocessBridgeSharedByItsThreads {
 
 /// Bridge for one subprocess. Drop the value to tear its threads down: the
 /// socket is shut down, the reader sees EOF, the escalate worker and the
-/// kernel build worker leave once the reader has, and the frame program worker,
+/// kernel build workers leave once the reader has, and the frame program worker,
 /// woken from its wait, leaves on finding the subprocess given up on.
 pub struct SubprocessBridge {
     parent_side: Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
@@ -415,7 +415,7 @@ pub struct SubprocessBridge {
     shared_native_service_leases: Arc<SharedNativeServiceLeasesOfOneHelper>,
     frame_demultiplexing_reader_thread: Option<JoinHandle<()>>,
     escalate_worker_thread: Option<JoinHandle<()>>,
-    kernel_build_worker_thread: Option<JoinHandle<()>>,
+    kernel_build_worker_threads: Vec<JoinHandle<()>>,
     /// The native escalate socket, shut down with the bridge so its worker
     /// sees EOF.
     native_escalate_socket_for_shutting_down: Option<HelperProcessStream>,
@@ -445,7 +445,7 @@ impl SubprocessBridge {
     }
 
     /// Wrap a socketpair parent end and spawn the reader thread, the escalate
-    /// worker and the kernel build worker, which dispatch against `sandbox` and
+    /// worker and the kernel build workers, which dispatch against `sandbox` and
     /// what the helper's node reaches; with `native_escalate_project`, a second worker
     /// answers the helper's native code over it, against the same registry; with
     /// `frame_program_channel_node`, the helper's first declaration of a retained frame
@@ -520,12 +520,13 @@ impl SubprocessBridge {
         let SubprocessBridgeThreads {
             frame_demultiplexing_reader_thread,
             escalate_worker_thread,
-            kernel_build_worker_thread,
-        } = spawn_the_reader_and_its_two_escalate_workers(
+            kernel_build_worker_threads,
+        } = spawn_the_reader_and_its_escalate_workers(
             read_half,
             Arc::clone(&parent_side),
             Arc::clone(&escalate_request_dispatch),
             lifecycle_tx,
+            kernels_one_helper_has_built_at_once(),
         )?;
         let (native_escalate_socket_for_shutting_down, native_escalate_worker_thread) =
             match native_escalate_project {
@@ -573,7 +574,7 @@ impl SubprocessBridge {
             shared_native_service_leases,
             frame_demultiplexing_reader_thread: Some(frame_demultiplexing_reader_thread),
             escalate_worker_thread: Some(escalate_worker_thread),
-            kernel_build_worker_thread: Some(kernel_build_worker_thread),
+            kernel_build_worker_threads,
             native_escalate_socket_for_shutting_down,
             native_escalate_worker_thread,
             frame_program_worker,
@@ -699,12 +700,12 @@ impl SubprocessBridge {
         [
             self.frame_demultiplexing_reader_thread.take(),
             self.escalate_worker_thread.take(),
-            self.kernel_build_worker_thread.take(),
             self.native_escalate_worker_thread.take(),
             self.frame_program_worker.lock().thread.take(),
         ]
         .into_iter()
         .flatten()
+        .chain(std::mem::take(&mut self.kernel_build_worker_threads))
         .collect()
     }
 
@@ -753,7 +754,7 @@ impl Drop for SubprocessBridge {
         // entry. A request the escalate worker is already executing can still
         // slip through; closing that too would mean joining the worker, which
         // this path deliberately never blocks on. A build already executing on
-        // the kernel build worker releases its own kernel once it sees the helper
+        // a kernel build worker releases its own kernel once it sees the helper
         // given up on; the native escalate worker answers builds inline and does not.
         // The frame program worker is woken from its wait to see the give-up, and
         // runs no tick after the wait for its running one below.
