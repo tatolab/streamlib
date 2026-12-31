@@ -19,7 +19,7 @@ from tatolab.scene import scene_render, scene_render_instances
 from tatolab.scene.instances import copies_numbers, scene_with_the_copies
 from tatolab.scene.scene_render_instances import FLOATS_PER_ROW, MOST_INSTANCED_OBJECTS, instance_rows
 from tatolab.scene.scene_render_push_constants import push_constants
-from tatolab.scene.scene_render_shadows import MOST_SHADOW_TILES
+from tatolab.scene.scene_render_lights_casting_shadows import MOST_SHADOW_TILES
 from tatolab.scene.scene_state import AddedObject, ObjectCopies, SceneState
 from tatolab.sdk import Vector3
 from test_model_node import SHARD

@@ -33,7 +33,7 @@ from tatolab.sdk import log
 from .scene_render_frame_program import Counts
 from .scene_render_frame_passes import FramePass
 from .scene_render_opened_stage import PrimOfANode
-from .scene_render_shadows import MOST_SHADOW_TILES
+from .scene_render_lights_casting_shadows import MOST_SHADOW_TILES
 from .scene_state import NUMBERS_PER_COPY, AddedObject, ObjectCopies
 
 #: The floats of each instance's row: where its copy is and its tile, its size and which copy it

@@ -39,7 +39,7 @@ from tatolab.scene.scene_render_motion import (
     is_a_cut,
 )
 from tatolab.scene.scene_render_occlusion import rays_of
-from tatolab.scene.scene_render_shadows import MOST_SHADOW_TILES
+from tatolab.scene.scene_render_lights_casting_shadows import MOST_SHADOW_TILES
 from test_scene_render_instances import copies_of, rows_read_by, with_dots
 from test_scene_render_moved_prims import declarations, the_floor_at
 from test_scene_render_occlusion import a_perspective_view, an_orthographic_view

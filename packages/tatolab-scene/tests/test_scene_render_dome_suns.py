@@ -39,16 +39,14 @@ from tatolab.scene.scene_render_shaders import (
     SCENE_RENDER_PUSH_CONSTANT_FORMAT,
     SCENE_RENDER_SHADOW_READ_SLANG,
 )
-from tatolab.scene.scene_render_shadows import (
-    JITTER_PHASE_SHIFT,
+from tatolab.scene.scene_render_lights_casting_shadows import (
     MOST_SHADOW_TILES,
-    SHADOW_VIEWS_BINDING,
     SPHERE,
-    TEXELS_PER_DOME_SUN,
     ShadowedLight,
     casting_shadows,
     counting_for,
 )
+from tatolab.scene.scene_render_shadows import JITTER_PHASE_SHIFT, SHADOW_VIEWS_BINDING, TEXELS_PER_DOME_SUN
 
 WIDTH, HEIGHT = 64, 32
 #: Where the bright patch lies on the image: rows and columns.

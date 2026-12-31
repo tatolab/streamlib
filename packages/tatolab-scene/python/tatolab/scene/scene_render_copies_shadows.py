@@ -25,13 +25,12 @@ from .scene_render_frame_passes import FramePass
 from .scene_render_frame_program import Counts
 from .scene_render_instances import FLOATS_DRAWN_PER_ROW, INDEXED, CopiesDrawn
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
+from .scene_render_lights_casting_shadows import MOST_SHADOW_TILES, SHADOW_ATLAS_TILES
 from .scene_render_shadows import (
-    MOST_SHADOW_TILES,
     SHADOW_ATLAS_BINDING,
     SHADOW_ATLAS_FORMAT,
     SHADOW_ATLAS_SAMPLER,
     SHADOW_ATLAS_SIZE,
-    SHADOW_ATLAS_TILES,
     SHADOW_VIEWS_BINDING,
     Shadows,
 )
