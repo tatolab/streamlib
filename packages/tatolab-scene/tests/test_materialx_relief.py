@@ -279,6 +279,7 @@ def test_the_fragment_reads_every_image_and_dims_every_light_through_the_relief(
     fragment = surface_fragment(A_DOCUMENT, shader, BINDINGS)
 
     assert "_vd.texcoord_0 = relief_reaching(" in fragment
+    assert "left *= relief_shadow(l);" in fragment and "SHADOWS_ITSELF = true" in fragment, "traced lights too"
     assert "radiance *= relief_shadow(l);" in fragment and "dome_suns_lit[sun] *= relief_shadow(towards);" in fragment
     it_compiles(fragment, tmp_path)
 

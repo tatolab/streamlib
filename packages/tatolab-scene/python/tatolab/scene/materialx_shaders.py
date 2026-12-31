@@ -606,6 +606,10 @@ bool is_traced<Records : LightRecords>(uint light) {
     return traced_faces == EVERY_FACE_TRACED || texel_of(THE_SHADOW_VIEWS, light).x < 0.0;
 }
 
+// Whether the surface shadows itself beyond what its triangles do, so a light whose
+// shadow rays found is still to be read in that.
+static const bool SHADOWS_ITSELF = false;
+
 // How much of the rect or disk light `light` its shadow leaves, all of it where rays found that.
 float left_by_the_shadow_of_a_face<Records : LightRecords>(uint light) {
     float3 l = way_to_the_face<Records>(light);
@@ -656,14 +660,19 @@ void find_the_faces_landing_on(float3 n) {
 
 // Adds to `reaching` what the rect or disk light `light`, read from `Records`, sends a closure as
 // `area_lights_reaching` says, `kept_at` the rect and disk lights before it and `without_shadows`
-// what those not worth their shadow add up to; to `traced` as well where rays found its shadow.
+// what those not worth their shadow add up to; to `traced` instead where rays found its shadow.
 void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, float3 t1, float3 t2, float4 to_the_cosine,
                                             inout float3 without_shadows, inout float3 reaching, inout float3 traced) {
     float4 kind_intensity_cone_size = Records::texel(light, 0u);
     float3 light_sent = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
     if (all(light_sent <= 0.0)) return;
     light_sent *= light_off(face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position, t1, t2, n), to_the_cosine);
-    if (all(without_shadows + light_sent <= WORTH_ITS_SHADOW * reaching)) {
+    bool its_shadow_is_traced = is_traced<Records>(light);
+    if (its_shadow_is_traced && !SHADOWS_ITSELF) {
+        traced += light_sent;
+        return;
+    }
+    if (all(without_shadows + light_sent <= WORTH_ITS_SHADOW * (reaching + traced))) {
         without_shadows += light_sent;
         return;
     }
@@ -676,8 +685,8 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, 
         if (its_bit != 0u) area_lights_left_by_their_shadow[kept_at & (AREA_LIGHTS_KEPT - 1u)] = left;
         area_light_shadows_read |= its_bit;
     }
-    reaching += light_sent * left;
-    if (is_traced<Records>(light)) traced += light_sent * left;
+    if (its_shadow_is_traced) traced += light_sent * left;
+    else reaching += light_sent * left;
 }
 
 // What every rect and disk light lands on the fragment facing `n`, over pi, where `roughness` is
@@ -715,7 +724,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
             add_area_light<LightsInTheTexture>(light, kept_at, n, t1, t2, to_the_cosine, without_shadows, reaching, traced);
         }
     }
-    reaching += without_shadows - traced * (1.0 - traced_shares[roughness < 0.0 ? 0 : 1]);
+    reaching += without_shadows + traced * traced_shares[roughness < 0.0 ? 0 : 1];
     if (roughness >= 0.0) {
         last_mirrored = reaching;
         last_mirrored_by = mirrored_by_now;
@@ -828,6 +837,7 @@ def _lit_by_the_scene(
         source = _followed_by(source, _LIGHT_IN_ITS_SHADOW, " radiance *= relief_shadow(l);")
         dome_suns_read = _followed_by(dome_suns_read, _SUN_IN_ITS_SHADOW, " dome_suns_lit[sun] *= relief_shadow(towards);")
         area_lights_reaching = _followed_by(area_lights_reaching, _FACE_IN_ITS_SHADOW, " left *= relief_shadow(l);")
+        area_lights_reaching = area_lights_reaching.replace("SHADOWS_ITSELF = false", "SHADOWS_ITSELF = true")
     source = _LIGHT_SAMPLE.sub(
         r"light_reaching(activeLightIndex, \1.positionWorld, normalize(\1.normalWorld), u_viewPosition, lightShader);\n"
         "            if (all(lightShader.intensity <= 0.0)) continue;",

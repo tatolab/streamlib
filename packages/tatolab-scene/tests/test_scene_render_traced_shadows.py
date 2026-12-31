@@ -314,7 +314,7 @@ def test_a_gpu_refusing_the_targets_draws_the_picture_without_them_warning_once(
     assert [texture.width for texture in shares_read(ctx)] == [1, 1]
 
 
-@pytest.mark.parametrize(("extent", "halvings"), [((1920, 1080), 0), ((2560, 1440), 0), ((3840, 2160), 1), ((7680, 4320), 2)])
+@pytest.mark.parametrize(("extent", "halvings"), [((1280, 720), 0), ((1920, 1080), 1), ((2560, 1440), 1), ((3840, 2160), 2), ((7680, 4320), 3)])
 def test_a_picture_past_1440p_is_traced_smaller(extent: "tuple[int, int]", halvings: int):
     assert halvings_to_trace(extent) == halvings
 
