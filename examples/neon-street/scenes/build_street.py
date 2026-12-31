@@ -88,7 +88,7 @@ def road_paint(start: float):
 
 
 def ground(street: Street):
-    for name, start, end, per_meter, wetness, seed in (("RoadNear", NEAR, -2.0, 170, 0.44, 5), ("RoadMiddle", -2.0, -26.0, 84, 0.46, 9), ("RoadFar", -26.0, FAR - 8, 26, 0.5, 13)):
+    for name, start, end, per_meter, wetness, seed in (("RoadNear", NEAR, -8.0, 150, 0.44, 5), ("RoadMiddle", -8.0, -48.0, 100, 0.46, 9), ("RoadFar", -48.0, FAR - 8, 30, 0.5, 13)):
         wide = 2 * CURB
         color, rough, normal = wet_ground(street.downloads, name.lower(), "asphalt_02", wide, start - end, per_meter, 2.4, wetness, seed, 3.6, road_paint(start))
         street.look(name, color, roughness=(rough, "r"), normal=normal, ior=1.33)
@@ -111,7 +111,7 @@ def ground(street: Street):
         low, high = sorted((side * CURB, side * (CURB + 0.2)))
         street.of("Concrete").box((low, -0.05, FAR - 8), (high, CURB_HEIGHT + 0.006, NEAR))
     pavement.write(street.stage, "/Street/Ground/Pavement", "/Street/Looks/Pavement")
-    for x, z, turn in ((1.75, 4.4, 20), (-2.9, -3.2, 70), (3.4, -15.0, 10), (-1.2, -24.0, 40)):
+    for x, z, turn in ((1.75, 4.4, 20), (-2.9, -3.2, 70), (3.4, -15.0, 10), (-1.2, -24.0, 40), (2.3, -37.0, 15)):
         street.prop("water_manhole_cover", "manhole", (x, 0.0, z), turn)
 
 
@@ -269,6 +269,27 @@ def buildings(street: Street, fronts: int):
                     street.lit_face("Far", rng.choice(("WindowWarm", "WindowPale", "WindowCold")), (x + (i - 1.5) * wide / 4.4, y, z + 5.02), 1.3, 1.5, 180, WHITE, 1, light=False)
 
 
+def screens(street: Street, side, z):
+    """A shop front of eight screens, each in its own housing."""
+    wall, wide, high, y = LEFT if side < 0 else RIGHT, 5.4, 2.7, 2.05
+    street.lit_face("ScreenWall", "ScreenWall", (wall - side * 0.1, y, z), wide, high, 90 * side, (.3, .7, 1), 2.0)
+    metal, enamel = street.of("Metal"), street.of("ChromeEdge")
+    near, out = wall - side * 0.09, wall - side * 0.2
+    for i in range(5):
+        at, thick = z + (i - 2) * wide / 4, 0.075 if i % 4 == 0 else 0.028
+        metal.box((min(near, out), y - high / 2 - 0.07, at - thick), (max(near, out), y + high / 2 + 0.07, at + thick))
+    for i in range(3):
+        at, thick = y + (i - 1) * high / 2, 0.07 if i != 1 else 0.028
+        metal.box((min(near, out), at - thick, z - wide / 2), (max(near, out), at + thick, z + wide / 2))
+    # A lit lip under it, and the bolts of each housing.
+    lip = sorted((out, wall - side * 0.3))
+    metal.box((lip[0], y - high / 2 - 0.12, z - wide / 2 - 0.07), (lip[1], y - high / 2 - 0.07, z + wide / 2 + 0.07))
+    for i in range(5):
+        for j in range(3):
+            face = sorted((out, out - side * 0.012))
+            enamel.box((face[0], y + (j - 1) * high / 2 - 0.018, z + (i - 2) * wide / 4 - 0.018), (face[1], y + (j - 1) * high / 2 + 0.018, z + (i - 2) * wide / 4 + 0.018))
+
+
 def signs(street: Street):
     faces = {
         "SignHotel": ((300, 1400), (28, 2, 16), [((.1, .03, .9, .80), "ホテル銀河", of_255((1, .35, .62)), True), ((.1, .84, .9, .96), "24H", of_255(CYAN), False)], of_255(PINK), 8),
@@ -314,15 +335,23 @@ def signs(street: Street):
     street.hanging_sign("SignKaraoke", -1, 12.0, -56.0, 1.6, 6.8, (1, .5, .1), 1.6)
     street.hanging_sign("SignHostel", -1, 4.9, -29.0, 2.6, 0.8, (.9, .93, 1), 2.2)
     street.hanging_sign("SignDrive", 1, 5.4, -17.0, 2.6, 1.2, (.3, .75, 1), 2.0)
+    street.hanging_sign("SignPharmacy", 1, 5.6, -27.4, 1.3, 1.3, (.2, 1, .5), 2.4)
+    street.hanging_sign("SignKaraoke", 1, 8.6, -33.0, 1.1, 4.6, (1, .5, .1), 2.2)
+    street.hanging_sign("SignHotel", -1, 7.6, -32.5, 1.1, 4.4, (1, .16, .36), 2.2)
+    street.hanging_sign("SignDenno", -1, 8.4, -46.0, 1.3, 4.7, (.12, .8, 1), 2.2)
+    street.hanging_sign("SignDrive", 1, 5.4, -48.0, 2.6, 1.2, (.3, .75, 1), 2.0)
+    screens(street, 1, -38.5)
+    street.wall_sign("SignNoodles", -1, 4.0, -40.0, 6.0, 0.95, (1, .22, .1), 2.4)
     street.wall_sign("SignNoodles", -1, 4.0, 1.2, 6.0, 0.95, (1, .22, .1), 2.4)
     street.wall_sign("SignParts", 1, 3.95, 5.5, 5.6, 0.85, (.35, .5, 1), 2.2)
     street.wall_sign("SignTicker", 1, 3.95, -14.6, 6.4, 0.64, (1, .5, .08), 2.2)
-    street.lit_face("ScreenWall", "ScreenWall", (LEFT + 0.1, 2.05, -3.4), 5.4, 2.7, -90, (.3, .7, 1), 2.0)
+    screens(street, -1, -3.4)
 
     # Lamps held out from the walls that wash the bricks and concrete above the shops in color.
     for side, y, z, long, color, radiance in (
         (-1, 4.75, -4.6, 4.2, (.08, .62, 1), 26), (1, 4.75, -9.4, 3.6, (1, .1, .45), 26), (-1, 5.6, -16.2, 4.0, (1, .14, .5), 28),
-        (1, 6.2, -19.8, 4.0, (.1, .75, 1), 28), (-1, 5.6, -25.5, 4.4, (.36, .16, 1), 34), (1, 6.2, -30.0, 4.4, (1, .32, .06), 28)):
+        (1, 6.2, -19.8, 4.0, (.1, .75, 1), 28), (-1, 5.6, -25.5, 4.4, (.36, .16, 1), 34), (1, 6.2, -30.0, 4.4, (1, .32, .06), 28),
+        (-1, 5.6, -37.0, 4.4, (.08, .62, 1), 28), (1, 5.6, -43.0, 4.4, (1, .12, .5), 28)):
         street.wall_washer(side, y, z, long, color, 14 * radiance)
 
     # The arrow that points into the side street, its tubes three deep, over the right pavement.
@@ -505,6 +534,9 @@ def movement(street: Street):
     drive(street, "CarFarther", "sedan", -2.5, -44.0, 2.6)
     drive(street, "CarComing", "taxi", 2.7, -48.0, 3.1, heading=180.0)
     drive(street, "CarComingLater", "sedan", 2.8, -76.0, 3.0, heading=180.0)
+    # Parked at the curb.
+    for i, (shape, side, z, heading) in enumerate((("sedan", -1, -19.5, 0.0), ("sportscar", 1, -27.0, 180.0), ("taxi", -1, -37.5, 0.0), ("sedan", 1, -45.0, 180.0))):
+        street.moving(f"Parked{i}", shape, at=(side * (CURB - 1.15), 0.0, z), turn=(0, heading, 0))
     flight(street, "Flyer", (-1.2, 7.6, 13.0), 4.5, 0.0, 16.0)
     flight(street, "FlyerComing", (2.4, 12.5, -88.0), 4.4, 180.0, 4.0)
     # The lamp under the first one, which sweeps the road.
@@ -528,6 +560,8 @@ def movement(street: Street):
         ("plain", "umbrellateal", (7.4, -20.0), 180, 1.0, 1.0, 0.7), ("hooded_red", "umbrellaclear", (-7.0, -22.0), 0, 0.9, 0.97, 0.9), ("runner_yellow", None, (6.9, -12.5), 0, 0.85, 1.0, 0.5),
         ("hooded", "umbrellablack", (-7.7, -34.0), 180, 1.05, 1.0, 0.15), ("masked", None, (7.5, -36.0), 180, 1.1, 1.04, 0.35), ("plain", "umbrellared", (5.4, -8.9), 90, 1.15, 0.98, 0.8),
         ("hooded_teal", "umbrellaclear", (4.1, -36.0), 180, 0.9, 0.99, 0.25), ("runner", None, (-4.5, -41.0), 180, 1.0, 1.0, 0.65), ("plain", "umbrellablack", (3.3, -43.0), 180, 0.95, 1.02, 0.05),
+        ("hooded_red", "umbrellared", (-5.8, -30.5), -90, 0.32, 0.98, 0.6), ("hooded_teal", "umbrellaclear", (7.3, -47.0), 180, 0.8, 0.97, 0.1), ("masked_sand", None, (-7.4, -52.0), 180, 1.0, 1.0, 0.45),
+        ("plain_red", None, (7.7, -31.0), 180, 0.45, 1.03, 0.3), ("hooded", "umbrellateal", (-7.2, -44.0), 180, 0.7, 1.0, 0.75), ("plain_sand", "umbrellared", (1.6, -52.0), 180, 0.85, 0.96, 0.5),
     ]  # fmt: skip
     for i, (who, umbrella, start, heading, speed, height, first) in enumerate(walkers):
         person(street, f"Walker{i}", who, umbrella, start, heading, speed, height, first)

@@ -67,7 +67,7 @@
   </texcoord>
   <multiply name="grain_at" type="vector2">
     <input name="in1" type="vector2" nodename="grain_st" />
-    <input name="in2" type="vector2" value="30, 30" />
+    <input name="in2" type="vector2" value="24, 104" />
   </multiply>
   <image name="grain" type="vector3">
     <input name="file" type="filename" value="asphalt_grain.jpg" />

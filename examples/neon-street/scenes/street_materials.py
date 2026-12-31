@@ -34,9 +34,9 @@ class Graph:
         self.lines.append(f"  </{category}>")
         return Fed(name, kind)
 
-    def picture(self, name, kind, file, tiles=1.0, srgb=False):
+    def picture(self, name, kind, file, tiles: float | tuple[float, float] = 1.0, srgb=False):
         place = self.node("texcoord", f"{name}_st", "vector2")
-        placed = self.node("multiply", f"{name}_at", "vector2", in1=place, in2=(tiles, tiles))
+        placed = self.node("multiply", f"{name}_at", "vector2", in1=place, in2=tiles if isinstance(tiles, tuple) else (tiles, tiles))
         return self.node("image", name, kind, file=File(file, srgb), texcoord=placed)
 
     def between(self, name, value, low, high):
@@ -324,10 +324,10 @@ def clothed_parts(folder: Path, name: str, color: str):
 #: group whose names match a look takes it. `Tower`, `ScreenWall`, `SignTicker` and `SignGirder` show live
 #: pictures wired into their Preview Surface, and stay as they are.
 KINDS = (
-    ("RoadNear", wet_ground, dict(tiles=22.0)),
-    ("RoadMiddle", wet_ground, dict(tiles=26.0)),
-    ("RoadFar", wet_ground, dict(tiles=30.0)),
-    ("Pavement", wet_ground, dict(tiles=14.0, damp=0.6, stones=0.35)),
+    ("RoadNear", wet_ground, dict(tiles=(24.0, 48.0))),
+    ("RoadMiddle", wet_ground, dict(tiles=(24.0, 80.0))),
+    ("RoadFar", wet_ground, dict(tiles=(24.0, 104.0))),
+    ("Pavement", wet_ground, dict(tiles=(14.0, 32.0), damp=0.6, stones=0.35)),
     ("Bike6|Bike7|SportsCar|Taxi|Sedan|BikePaint|BridgePaint|Vending[0-9]", coated_paint, dict(tiles=5.0)),
     ("Umbrella(Black|Teal|Red)|Flyer|CarGlass|RunnerMask|Tarp|ConeOrange|Cabinet|Enamel", coated_paint, dict(tiles=4.0, flakes=0.0, beads=0.7)),
     ("Concrete|(Blue|Red)?Plaster|(Dark)?Brick|Cracked|Facade|Tiled|Peeling|Tiles|Posters", rained_wall, dict(tiles=1.0)),

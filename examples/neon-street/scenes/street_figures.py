@@ -56,7 +56,11 @@ def bodies(name):
     joined = {}
     for look, each in held.items():
         starts = np.cumsum([0] + [len(b[0]) for b in each])
-        joined[look] = Body(np.concatenate([b[0] for b in each]), np.concatenate([b[1] + s for b, s in zip(each, starts)]), *(np.concatenate([b[i] for b in each]) for i in (2, 3)))
+        points = np.concatenate([b[0] for b in each])
+        # A model's part this shape shows nothing of is folded to a point.
+        if np.ptp(points, axis=0).max() == 0:
+            continue
+        joined[look] = Body(points, np.concatenate([b[1] + s for b, s in zip(each, starts)]), *(np.concatenate([b[i] for b in each]) for i in (2, 3)))
     return joined
 
 

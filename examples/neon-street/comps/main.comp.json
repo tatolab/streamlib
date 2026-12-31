@@ -157,6 +157,16 @@
         "port": "stage"
       },
       "target": {
+        "node": "45e5acca-4127-5c58-993e-7dae18a70b7b",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "45e5acca-4127-5c58-993e-7dae18a70b7b",
+        "port": "stage"
+      },
+      "target": {
         "node": "68a34542-f064-554d-af14-b91521fbc5d8",
         "port": "scene"
       }
@@ -659,11 +669,69 @@
       "type": "tatolab.scene.particles:Particles"
     },
     {
+      "id": "45e5acca-4127-5c58-993e-7dae18a70b7b",
+      "input_values": {
+        "place_at": [
+          1.0,
+          0.0,
+          0.0,
+          2.3,
+          0.0,
+          1.0,
+          0.0,
+          0.05,
+          0.0,
+          0.0,
+          1.0,
+          -37.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "around_the_camera": false,
+        "area": {
+          "x": 0.8,
+          "y": 0.1,
+          "z": 0.8
+        },
+        "count": 70,
+        "lifetime": 3.6,
+        "velocity": {
+          "x": 0.12,
+          "y": 0.75,
+          "z": 0.05
+        },
+        "spread": 0.22,
+        "pull": {
+          "x": 0.12,
+          "y": 0.06,
+          "z": 0.0
+        },
+        "swirl": 0.16,
+        "size": 0.35,
+        "size_at_end": 2.0,
+        "stretch": 0.0,
+        "softness": 0.8,
+        "opacity": 0.2,
+        "onward": 0.5,
+        "splashes": 0.0
+      },
+      "name": "manhole_steam_4",
+      "studio": {
+        "contract": 1,
+        "position": [
+          300,
+          -1300
+        ]
+      },
+      "type": "tatolab.scene.particles:Particles"
+    },
+    {
       "id": "68a34542-f064-554d-af14-b91521fbc5d8",
       "input_values": {
         "width": 1920,
         "height": 1080,
-        "play_camera_time_samples": true,
         "haze": 0.018,
         "material_pictures.0.material": "/Street/Looks/Tower",
         "material_pictures.0.input": "emissiveColor",

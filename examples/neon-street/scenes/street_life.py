@@ -526,7 +526,7 @@ def on_the_ground(street: Street):
         elif where < 0.84:
             x, y = 8.85 - abs(rng.normal(0, 0.3)), CURB_HEIGHT + 0.004
         else:
-            x, y = rng.uniform(0.5, 5.5), 0.004
+            x, y = rng.uniform(2.6, 5.5), 0.004
         place(street, rng.choice(names, p=shares), (side * x, y, z), rng.uniform(0, 360), rng.uniform(0.85, 1.3))
     for x, z, turn, lean in ((-8.35, -10.9, 6, 7), (-8.3, -11.55, -5, 7), (-8.42, -12.1, 11, 7), (8.4, -11.6, 175, -7), (8.35, -12.3, 186, -7), (6.75, -4.4, 92, -5), (-6.7, -13.4, 85, 6), (-8.4, -24.6, 2, 7), (8.4, -31, 180, -7)):
         place(street, "bicycle", (x, CURB_HEIGHT, z), turn, 1.0, (0.0, lean))

@@ -14,14 +14,14 @@ road mirrors, and bloom, motion blur, a grade and film grain finish the picture.
 | `*_size` | `SolidColor` (core nodes) | The size of each sign's picture, and a frame every tick to draw it by. |
 | `ad_tower_words`, `running_words_picture`, `failing_sign_picture` | `ImageFile` (core nodes) | The words those signs show. |
 | `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/neon_street.usda` and plays its people, vehicles and swinging lanterns. |
-| `rain`, `manhole_steam_1` to `_3` | `Particles` (`tatolab-scene`) | Add the rain with its splashes, and the steam over three manholes. |
+| `rain`, `manhole_steam_1` to `_4` | `Particles` (`tatolab-scene`) | Add the rain with its splashes, and the steam over four manholes. |
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the street at 1920×1080 through `/Street/Shot`. |
 | `depth_of_field` | core nodes | Blurs what the camera's lens has out of focus. |
 | `motion_blur`, `bloom`, `output_transform`, `color_grade`, `rgb_split`, `film_finish` | core nodes | The finish, in this order. |
 | `preview` | Preview | Shows `film_finish`'s result. |
 
-`play_camera_time_samples` on `scene_render` rides the camera behind the motorbike. Turn it off
-and the camera stands still at the near end of the street.
+`play` on `scene` also rides the camera behind the motorbike. Turn it off and all of the street stands
+still, seen from its near end.
 
 `looks/` holds three film looks for `color_grade`'s `look`: `neon_noir`, which the comp starts with,
 `tungsten_night` and `future_print`. `looks/film_looks.py` makes them.
