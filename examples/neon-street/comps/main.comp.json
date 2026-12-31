@@ -449,8 +449,10 @@
     {
       "id": "4cb1ed92-6c1d-5b07-bbe1-b697a7fc6d69",
       "input_values": {
-        "contrast": 1.08,
-        "saturation": 1.12
+        "look": {
+          "asset": "c79ae4c1-e897-5f57-bb66-2122812c948d"
+        },
+        "look_strength": 1.0
       },
       "name": "color_grade",
       "studio": {

@@ -21,6 +21,9 @@ road mirrors, and bloom, motion blur, a grade and film grain finish the picture.
 `play_camera_time_samples` on `scene_render` rides the camera behind the motorbike. Turn it off
 and the camera stands still at the near end of the street.
 
+`looks/` holds three film looks for `color_grade`'s `look`: `neon_noir`, which the comp starts with,
+`tungsten_night` and `future_print`. `looks/film_looks.py` makes them.
+
 ## The scene
 
 `scenes/neon_street.usda` is in meters with Y up. `scenes/build_street.py` writes it, its textures and
