@@ -120,6 +120,23 @@ def test_a_texture_is_filled_through_the_pixel_buffers_it_holds_where_the_engine
     assert gpu.asked == 3, "an engine that refused one is not asked again at each fill"
 
 
+def test_a_texture_first_filled_after_the_others_grew_takes_the_place_of_one_they_hold_past_their_first():
+    gpu, copies = GpuHoldingSoManyPixelBuffers(16), CopiesSubmittedTogether()
+    earlier = [(a_float_texture(gpu), TexelsCopiedInOnTheGpu()) for _ in range(6)]
+    for value in (1.0, 2.0):
+        for texture, filled in earlier:
+            filled.fill(gpu, texture, texels_of(value), numpy.float32, (copies, lambda: None))
+    late, late_filled = a_float_texture(gpu), TexelsCopiedInOnTheGpu()
+    late_filled.fill(gpu, late, texels_of(3.0), numpy.float32, (copies, lambda: None))
+    copies.submit(gpu)
+
+    assert (late.pixels == 3.0).all()
+    assert all((texture.pixels == 2.0).all() for texture, _ in earlier), "what waited to be submitted was kept"
+    for texture, filled in earlier:
+        filled.fill(gpu, texture, texels_of(4.0), numpy.float32)
+        assert (texture.pixels == 4.0).all()
+
+
 def test_the_fills_of_one_frame_reach_the_gpu_in_one_submission():
     gpu, copies = GpuStandIn(), CopiesSubmittedTogether()
     first, second = a_float_texture(gpu), a_float_texture(gpu)

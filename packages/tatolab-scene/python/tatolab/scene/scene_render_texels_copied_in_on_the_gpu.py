@@ -8,6 +8,7 @@ behind every frame already submitted that reads it."""
 from __future__ import annotations
 
 from typing import Any, Callable
+from weakref import WeakSet
 
 import numpy
 
@@ -60,9 +61,13 @@ class CopiesSubmittedTogether:
 class TexelsCopiedInOnTheGpu:
     """The pixel buffers one texture is filled through, each of the texture's width, height and
     format, made again when the texture changes shape: one, and the rest of the
-    `PIXEL_BUFFERS_FILLED_IN_TURN` once it is filled again, as many of them as the engine gives."""
+    `PIXEL_BUFFERS_FILLED_IN_TURN` once it is filled again, as many of them as the engine gives. A
+    texture refused its first takes the place of one that another texture holds past its own first."""
+
+    _every_one: "WeakSet[TexelsCopiedInOnTheGpu]" = WeakSet()
 
     def __init__(self) -> None:
+        self._every_one.add(self)
         self._pixel_buffers: "list[Any]" = []
         self._shape: "tuple[int, int, str] | None" = None
         self._next = 0
@@ -101,7 +106,7 @@ class TexelsCopiedInOnTheGpu:
         shape = (texture.width, texture.height, texture.format)
         if shape != self._shape:
             # Made before the ones held are let go, so a refusal leaves them as they were.
-            made = gpu.acquire_pixel_buffer(*shape)
+            made = self._first_pixel_buffer(gpu, shape)
             self.close()
             self._pixel_buffers, self._shape = [made], shape
         elif not self._asked_for_the_rest:
@@ -115,6 +120,26 @@ class TexelsCopiedInOnTheGpu:
         pixel_buffer = self._pixel_buffers[self._next % len(self._pixel_buffers)]
         self._next += 1
         return pixel_buffer
+
+    def _first_pixel_buffer(self, gpu: Any, shape: "tuple[int, int, str]") -> Any:
+        try:
+            return gpu.acquire_pixel_buffer(*shape)
+        except RuntimeError:
+            if not any(each._gave_one_up(shape) for each in list(self._every_one)):
+                raise
+        return gpu.acquire_pixel_buffer(*shape)
+
+    def _gave_one_up(self, shape: "tuple[int, int, str]") -> bool:
+        """Let go of the pixel buffer filled longest ago, where these are of `shape` and another is
+        held; the last filled may still wait to be submitted."""
+        if shape != self._shape or len(self._pixel_buffers) < 2:
+            return False
+        turn = self._next % len(self._pixel_buffers)
+        # What is left is in the order it comes round in.
+        given_up, *self._pixel_buffers = self._pixel_buffers[turn:] + self._pixel_buffers[:turn]
+        self._next = 0
+        given_up.close()
+        return True
 
     def close(self) -> None:
         """Let go of the pixel buffers; the engine frees each once no copy reads it."""
