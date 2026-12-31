@@ -62,7 +62,7 @@ class TexelsCopiedInOnTheGpu:
     """The pixel buffers one texture is filled through, each of the texture's width, height and
     format, made again when the texture changes shape: one, and the rest of the
     `PIXEL_BUFFERS_FILLED_IN_TURN` once it is filled again, as many of them as the engine gives. A
-    texture refused its first takes the place of one that another texture holds past its own first."""
+    texture refused its first takes over one that another texture holds past its own first."""
 
     _every_one: "WeakSet[TexelsCopiedInOnTheGpu]" = WeakSet()
 
@@ -125,21 +125,22 @@ class TexelsCopiedInOnTheGpu:
         try:
             return gpu.acquire_pixel_buffer(*shape)
         except RuntimeError:
-            if not any(each._gave_one_up(shape) for each in list(self._every_one)):
-                raise
-        return gpu.acquire_pixel_buffer(*shape)
+            for each in list(self._every_one):
+                spare = each._hand_over_one(shape)
+                if spare is not None:
+                    return spare
+            raise
 
-    def _gave_one_up(self, shape: "tuple[int, int, str]") -> bool:
-        """Let go of the pixel buffer filled longest ago, where these are of `shape` and another is
-        held; the last filled may still wait to be submitted."""
+    def _hand_over_one(self, shape: "tuple[int, int, str]") -> "Any | None":
+        """The pixel buffer filled longest ago, no longer held here, where these are of `shape` and
+        another is held; the last filled may still wait to be submitted."""
         if shape != self._shape or len(self._pixel_buffers) < 2:
-            return False
+            return None
         turn = self._next % len(self._pixel_buffers)
         # What is left is in the order it comes round in.
-        given_up, *self._pixel_buffers = self._pixel_buffers[turn:] + self._pixel_buffers[:turn]
+        handed_over, *self._pixel_buffers = self._pixel_buffers[turn:] + self._pixel_buffers[:turn]
         self._next = 0
-        given_up.close()
-        return True
+        return handed_over
 
     def close(self) -> None:
         """Let go of the pixel buffers; the engine frees each once no copy reads it."""
