@@ -207,7 +207,8 @@ impl MoqGatewayPasses {
             self.publish_the_catalog(now);
             self.start_every_read_not_running(now);
             if self.figures.are_due(now) {
-                self.show_the_figures(now);
+                let connection = self.the_connections_figures();
+                self.figures.show(now, connection);
             }
             if !content_is_left_to_write {
                 let _ = self
@@ -215,19 +216,18 @@ impl MoqGatewayPasses {
                     .timed_wait(|_| {}, THE_GATEWAY_WAKES_AT_LEAST_EVERY);
             }
         }
-        self.show_the_figures(Instant::now());
+        let connection = self.the_connections_figures();
+        self.figures.show_the_last(connection);
         self.receives.clear();
         self.tracks.clear();
         self.session = None;
         self.async_runtime.shutdown_timeout(Duration::from_secs(1));
     }
 
-    fn show_the_figures(&mut self, now: Instant) {
-        let session = self.session.as_ref();
-        self.figures.show(
-            now,
-            session.and_then(|session| session.connection_figures()),
-        );
+    fn the_connections_figures(&self) -> Option<moq_net::session::Stats> {
+        self.session
+            .as_ref()
+            .and_then(|session| session.connection_figures())
     }
 
     fn take_the_newest_settings_and_redial_when_due(&mut self, now: Instant) {
@@ -267,6 +267,7 @@ impl MoqGatewayPasses {
         }
         self.the_catalog_may_have_changed = true;
         self.session = None;
+        self.figures.the_connection_ended();
         self.session_dialed_at = now;
         let Some(settings) = &self.settings else {
             return;

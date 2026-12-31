@@ -182,7 +182,7 @@ impl MoqTrackReceiveThread {
                             .timed_wait(|_| {}, THE_RECEIVE_WAKES_AT_LEAST_EVERY);
                     }
                 }
-                output.show(Instant::now());
+                output.show_the_last();
             },
         )?;
         Ok(Self { thread })

@@ -75,10 +75,12 @@ fn a_player_shows_each_medium_once_its_track_arrives() {
     }
     figures.show(began + Duration::from_secs(4));
     figures.show(began + Duration::from_secs(5));
+    video.a_packet_arrived(&mut numbering, 5, 1_000);
+    figures.show_the_last();
 
     let bytes_a_second = showed.of("video bytes received a second");
     assert_eq!(bytes_a_second, [0.0, 1_500.0, 0.0]);
-    assert_eq!(showed.of("video packets received"), [0.0, 3.0]);
+    assert_eq!(showed.of("video packets received"), [0.0, 3.0, 4.0]);
     assert_eq!(showed.of("video packets lost"), [0.0, 1.0]);
     assert_eq!(showed.of("pictures dropped, their queue full"), [0.0]);
     assert!(showed.of("audio packets received").is_empty());
@@ -107,23 +109,58 @@ fn a_new_session_goes_on_from_what_the_one_before_it_sent() {
         video: SentOnATrack {
             bytes: packets * 100,
             packets,
-            packets_asked_for_again: packets_lost,
+            packets_asked_for_again: packets / 5,
             packets_lost,
         },
         ..SentInASession::default()
     };
     let (nothing, second) = (SentInASession::default(), Duration::from_secs(1));
+    figures.a_session_began(&[TrackMedium::Video]);
     figures.a_session_moved_on(&[TrackMedium::Video], &nothing, &sent(10, 2), second);
     figures.a_session_moved_on(&[TrackMedium::Video], &sent(10, 2), &sent(20, 1), second);
+    figures.a_session_began(&[TrackMedium::Video]);
     figures.a_session_ended(&[TrackMedium::Video]);
     figures.a_session_moved_on(&[TrackMedium::Video], &nothing, &sent(5, 0), second);
+    figures.a_session_ended(&[TrackMedium::Video]);
 
-    assert_eq!(showed.of("video packets sent"), [10.0, 20.0, 25.0]);
-    assert_eq!(showed.of("video packets the receiver lost"), [2.0, 1.0]);
+    assert_eq!(showed.of("video packets sent"), [0.0, 10.0, 20.0, 25.0]);
+    assert_eq!(
+        showed.of("video packets the receiver lost"),
+        [0.0, 2.0, 1.0]
+    );
     let bytes_a_second = showed.of("video bytes sent a second");
-    assert_eq!(bytes_a_second, [1_000.0, 0.0, 500.0]);
+    assert_eq!(
+        bytes_a_second,
+        [0.0, 1_000.0, 500.0, 0.0],
+        "nothing goes out only once both sessions ended"
+    );
     assert!(showed.of("audio packets sent").is_empty());
     assert!(showed.of(ROUND_TRIP_TIME).is_empty(), "none was measured");
+}
+
+#[test]
+fn a_stream_the_library_counts_afresh_goes_on_from_its_totals() {
+    let showed = WhatANodeShowed::default();
+    let figures = FiguresOfAPublisher::shown_by(showed.shows_a_value());
+    let sent = |packets| SentInASession {
+        video: SentOnATrack {
+            bytes: packets * 100,
+            packets,
+            ..SentOnATrack::default()
+        },
+        ..SentInASession::default()
+    };
+    let second = Duration::from_secs(1);
+    for (before, now) in [(0, 20), (20, 0), (0, 5)] {
+        figures.a_session_moved_on(&[TrackMedium::Video], &sent(before), &sent(now), second);
+    }
+    assert_eq!(showed.of("video packets sent"), [20.0, 25.0]);
+}
+
+#[test]
+fn a_report_of_fewer_than_none_lost_is_none() {
+    assert_eq!(packets_lost_in_a_report(7), 7);
+    assert_eq!(packets_lost_in_a_report(0xFF_FFFF), 0, "minus one");
 }
 
 /// How long the lossy path takes each way.
@@ -194,6 +231,7 @@ async fn a_connection_that_loses_packets_shows_it_at_both_ends() {
         "a round trip takes at least {least} ms, and {round_trip} was shown"
     );
     session.close().await;
+    drop(session);
     assert_eq!(
         sender_showed.of("video bytes sent a second").last(),
         Some(&0.0),

@@ -23,6 +23,10 @@ mod tests;
 /// How often a connection's figures are read and shown.
 const FIGURES_ARE_SHOWN_EVERY: Duration = Duration::from_secs(1);
 
+/// How long a session that closes waits for its last figures, out of the few seconds its node has
+/// to stop.
+const THE_LAST_FIGURES_ARE_READ_WITHIN: Duration = Duration::from_millis(250);
+
 /// A jump in sequence numbers past this is a sender numbering afresh, not packets lost
 /// (RFC 3550 appendix A.1's `MAX_DROPOUT`).
 const A_JUMP_THAT_IS_NO_LOSS: u16 = 3000;
@@ -106,6 +110,16 @@ fn shown_on(module_host: ModuleHost) -> ShowsAValue {
     Box::new(move |name, value| module_host.report_value(name, value))
 }
 
+/// The packets a receiver's report says were lost. The report's 24 bits are signed, below zero
+/// once more packets arrived than were sent, and this library reads them unsigned.
+fn packets_lost_in_a_report(reported: i64) -> u64 {
+    if (0..1 << 23).contains(&reported) {
+        reported.unsigned_abs()
+    } else {
+        0
+    }
+}
+
 fn a_second(bytes: u64, elapsed: Duration) -> f64 {
     (bytes as f64 / elapsed.as_secs_f64().max(f64::EPSILON)).round()
 }
@@ -120,6 +134,19 @@ struct SentOnATrack {
 }
 
 impl SentOnATrack {
+    /// What to count from up to `now`: `self`, or nothing where the library counts afresh, as it
+    /// does for a stream it heard nothing of for a minute.
+    fn or_nothing_if_counted_afresh_by(self, now: Self) -> Self {
+        let counted_afresh = now.packets < self.packets
+            || now.bytes < self.bytes
+            || now.packets_asked_for_again < self.packets_asked_for_again;
+        if counted_afresh {
+            Self::default()
+        } else {
+            self
+        }
+    }
+
     /// These totals once a session that had sent `before` has sent `now`. The packets lost may
     /// fall: one that comes late is no longer lost.
     fn moved_on(self, before: Self, now: Self) -> Self {
@@ -155,7 +182,7 @@ impl SentInASession {
                 }
                 StatsReportType::RemoteInboundRTP(stream) => {
                     if let Some(track) = sent.track_of_kind(&stream.kind) {
-                        track.packets_lost += u64::try_from(stream.packets_lost).unwrap_or(0);
+                        track.packets_lost += packets_lost_in_a_report(stream.packets_lost);
                     }
                     // This library's round trip time is in milliseconds, where the W3C's is in
                     // seconds.
@@ -194,6 +221,7 @@ struct PublishedInEverySession {
     values: ValuesShownAsTheyChange,
     video: SentOnATrack,
     audio: SentOnATrack,
+    open_sessions: usize,
 }
 
 impl FiguresOfAPublisher {
@@ -206,6 +234,7 @@ impl FiguresOfAPublisher {
             values: ValuesShownAsTheyChange::on(shows_a_value),
             video: SentOnATrack::default(),
             audio: SentOnATrack::default(),
+            open_sessions: 0,
         }))
     }
 
@@ -222,13 +251,15 @@ impl FiguresOfAPublisher {
             values,
             video,
             audio,
+            ..
         } = &mut *published;
         for &medium in mediums {
             let total = match medium {
                 TrackMedium::Video => &mut *video,
                 TrackMedium::Audio => &mut *audio,
             };
-            let (before, now) = (before.track(medium), now.track(medium));
+            let now = now.track(medium);
+            let before = before.track(medium).or_nothing_if_counted_afresh_by(now);
             *total = total.moved_on(before, now);
             let names = names_of_a_sent_stream(medium);
             values.show(
@@ -249,9 +280,27 @@ impl FiguresOfAPublisher {
         }
     }
 
-    /// Show that nothing goes out on `mediums` any more.
+    /// A session opened on `mediums`: show each figure from zero, unless another session's stand.
+    fn a_session_began(&self, mediums: &[TrackMedium]) {
+        let is_the_only_one = {
+            let mut published = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            published.open_sessions += 1;
+            published.open_sessions == 1
+        };
+        if is_the_only_one {
+            let nothing_sent = SentInASession::default();
+            self.a_session_moved_on(mediums, &nothing_sent, &nothing_sent, Duration::ZERO);
+        }
+    }
+
+    /// A session on `mediums` ended: nothing goes out on them any more, unless another session is
+    /// open.
     fn a_session_ended(&self, mediums: &[TrackMedium]) {
         let mut published = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        published.open_sessions = published.open_sessions.saturating_sub(1);
+        if published.open_sessions > 0 {
+            return;
+        }
         for &medium in mediums {
             published
                 .values
@@ -287,6 +336,8 @@ impl ReadingsOfASession {
 /// A session's figures being read and shown until this is dropped.
 pub(crate) struct ShowingWhatASessionSends {
     showing: tokio::task::JoinHandle<()>,
+    figures: Arc<FiguresOfAPublisher>,
+    mediums: Vec<TrackMedium>,
     readings: Arc<tokio::sync::Mutex<ReadingsOfASession>>,
 }
 
@@ -297,13 +348,12 @@ impl ShowingWhatASessionSends {
         peer_connection: Weak<RTCPeerConnection>,
         mediums: Vec<TrackMedium>,
     ) -> Self {
-        let nothing_sent = SentInASession::default();
-        figures.a_session_moved_on(&mediums, &nothing_sent, &nothing_sent, Duration::ZERO);
+        figures.a_session_began(&mediums);
         let readings = Arc::new(tokio::sync::Mutex::new(ReadingsOfASession {
-            figures,
+            figures: Arc::clone(&figures),
             peer_connection,
-            mediums,
-            before: nothing_sent,
+            mediums: mediums.clone(),
+            before: SentInASession::default(),
             read_at: Instant::now(),
         }));
         let showing = tokio::spawn({
@@ -317,21 +367,28 @@ impl ShowingWhatASessionSends {
                 }
             }
         });
-        Self { showing, readings }
+        Self {
+            showing,
+            figures,
+            mediums,
+            readings,
+        }
     }
 
-    /// Show what the session sent in the end, and that it sends nothing any more.
+    /// Show what the session sent in the end, if the connection tells it soon.
     pub(crate) async fn show_the_last(&self) {
         self.showing.abort();
-        let mut readings = self.readings.lock().await;
-        readings.read_and_show().await;
-        readings.figures.a_session_ended(&readings.mediums);
+        let _ = tokio::time::timeout(THE_LAST_FIGURES_ARE_READ_WITHIN, async {
+            self.readings.lock().await.read_and_show().await
+        })
+        .await;
     }
 }
 
 impl Drop for ShowingWhatASessionSends {
     fn drop(&mut self) {
         self.showing.abort();
+        self.figures.a_session_ended(&self.mediums);
     }
 }
 
@@ -383,11 +440,9 @@ impl ReceivedOnATrack {
         sequence_number: u16,
         byte_count: usize,
     ) {
-        self.packets_sent.fetch_add(
-            sequence_numbers.packets_sent_up_to(sequence_number),
-            Ordering::Relaxed,
-        );
         self.packets.fetch_add(1, Ordering::Relaxed);
+        let packets_sent = sequence_numbers.packets_sent_up_to(sequence_number);
+        self.packets_sent.fetch_add(packets_sent, Ordering::Release);
         self.bytes.fetch_add(byte_count as u64, Ordering::Relaxed);
     }
 
@@ -435,6 +490,15 @@ impl FiguresOfAPlayer {
     fn show(&mut self, now: Instant) {
         let elapsed = now.saturating_duration_since(self.shown_at);
         self.shown_at = now;
+        self.show_with_bytes_a_second(|bytes| a_second(bytes, elapsed));
+    }
+
+    /// Show each figure as it ends: nothing arrives any more.
+    fn show_the_last(&mut self) {
+        self.show_with_bytes_a_second(|_| 0.0);
+    }
+
+    fn show_with_bytes_a_second(&mut self, bytes_a_second: impl Fn(u64) -> f64) {
         let mediums = [TrackMedium::Video, TrackMedium::Audio];
         for (medium, bytes_before) in mediums.into_iter().zip(&mut self.bytes_before) {
             let track = self.received.track(medium);
@@ -443,12 +507,11 @@ impl FiguresOfAPlayer {
             }
             let names = names_of_a_received_stream(medium);
             let bytes = track.bytes.load(Ordering::Relaxed);
+            // Read first, so a packet arriving meanwhile is not taken for a lost one.
+            let packets_sent = track.packets_sent.load(Ordering::Acquire);
             let packets = track.packets.load(Ordering::Relaxed);
-            let packets_sent = track.packets_sent.load(Ordering::Relaxed);
-            self.values.show(
-                names.bytes_a_second,
-                a_second(bytes - *bytes_before, elapsed),
-            );
+            self.values
+                .show(names.bytes_a_second, bytes_a_second(bytes - *bytes_before));
             self.values.show(names.packets, packets as f64);
             self.values.show(
                 names.packets_lost,
@@ -500,6 +563,6 @@ impl Drop for ShowingWhatAPlayerReceives {
         self.figures
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .show(Instant::now());
+            .show_the_last();
     }
 }

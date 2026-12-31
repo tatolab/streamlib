@@ -50,6 +50,11 @@ struct CountOverEveryConnection {
 }
 
 impl CountOverEveryConnection {
+    /// The next count is another connection's.
+    fn the_connection_ended(&mut self) {
+        self.counted_last = 0;
+    }
+
     /// Take the newest count; how far the total moved.
     fn take(&mut self, counted: u64) -> u64 {
         let moved = counted.checked_sub(self.counted_last).unwrap_or(counted);
@@ -127,13 +132,40 @@ impl MoqGatewayFigures {
     pub(crate) fn show(&mut self, now: Instant, connection: Option<moq_net::session::Stats>) {
         let elapsed = now.saturating_duration_since(self.shown_at);
         self.shown_at = now;
+        self.show_with_bytes_a_second(connection, |bytes| a_second(bytes, elapsed));
+    }
+
+    /// Show each figure as it ends: nothing goes out any more.
+    pub(crate) fn show_the_last(&mut self, connection: Option<moq_net::session::Stats>) {
+        self.show_with_bytes_a_second(connection, |_| 0.0);
+    }
+
+    /// The connection ended, or another takes its place, whose counts begin at zero.
+    pub(crate) fn the_connection_ended(&mut self) {
+        for count in [
+            &mut self.bytes_sent,
+            &mut self.packets_sent,
+            &mut self.packets_lost,
+        ] {
+            count.the_connection_ended();
+        }
+    }
+
+    fn show_with_bytes_a_second(
+        &mut self,
+        connection: Option<moq_net::session::Stats>,
+        bytes_a_second: impl Fn(u64) -> f64,
+    ) {
+        if connection.is_none() {
+            self.the_connection_ended();
+        }
         let mut show =
             |name: &str, value: f64| self.values.show(name, value, &mut *self.shows_a_value);
         for (track, figures) in &mut self.tracks {
             let bytes = std::mem::take(&mut figures.bytes_since_shown);
             show(
                 &format!("bytes published a second, {track}"),
-                a_second(bytes, elapsed),
+                bytes_a_second(bytes),
             );
             show(
                 &format!("objects published, {track}"),
@@ -155,7 +187,7 @@ impl MoqGatewayFigures {
         }
         if let Some(bytes_sent) = connection.bytes_sent {
             let bytes = self.bytes_sent.take(bytes_sent);
-            show(BYTES_SENT_TO_THE_RELAY, a_second(bytes, elapsed));
+            show(BYTES_SENT_TO_THE_RELAY, bytes_a_second(bytes));
         }
         for (count, counted, name) in [
             (
@@ -206,13 +238,21 @@ impl MoqReceivedTrackOutputThatIsCounted {
         }
     }
 
-    /// Show each figure that changed by `now`.
-    pub(crate) fn show(&mut self, now: Instant) {
+    fn show(&mut self, now: Instant) {
         let elapsed = now.saturating_duration_since(self.shown_at);
         self.shown_at = now;
+        self.show_with_bytes_a_second(|bytes| a_second(bytes, elapsed));
+    }
+
+    /// Show each figure as it ends: nothing arrives any more.
+    pub(crate) fn show_the_last(&mut self) {
+        self.show_with_bytes_a_second(|_| 0.0);
+    }
+
+    fn show_with_bytes_a_second(&mut self, bytes_a_second: impl Fn(u64) -> f64) {
         let bytes = std::mem::take(&mut self.bytes_since_shown);
         for (name, value) in [
-            (BYTES_RECEIVED, a_second(bytes, elapsed)),
+            (BYTES_RECEIVED, bytes_a_second(bytes)),
             (OBJECTS_RECEIVED, self.objects_received as f64),
             (GROUPS_LOST, self.groups_lost as f64),
         ] {

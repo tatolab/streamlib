@@ -88,11 +88,11 @@ fn a_gateways_connection_counts_go_on_when_it_connects_again() {
     let mut figures = MoqGatewayFigures::shown_by(showed.shows_a_value(), began);
     figures.show(began + seconds(1), a_connection_that_tells(5_000, 50, 4));
     figures.show(began + seconds(2), None);
-    figures.show(began + seconds(3), a_connection_that_tells(1_000, 10, 0));
+    figures.show(began + seconds(3), a_connection_that_tells(6_000, 60, 0));
 
     assert_eq!(showed.of(ROUND_TRIP_TIME), [12.5]);
-    assert_eq!(showed.of(BYTES_SENT_TO_THE_RELAY), [5_000.0, 0.0, 1_000.0]);
-    assert_eq!(showed.of(PACKETS_SENT_TO_THE_RELAY), [50.0, 60.0]);
+    assert_eq!(showed.of(BYTES_SENT_TO_THE_RELAY), [5_000.0, 0.0, 6_000.0]);
+    assert_eq!(showed.of(PACKETS_SENT_TO_THE_RELAY), [50.0, 110.0]);
     assert_eq!(showed.of(PACKETS_LOST_ON_THE_WAY), [4.0]);
 }
 
@@ -108,8 +108,10 @@ fn a_receive_node_shows_what_it_wrote_and_the_groups_it_lost() {
     assert!(showed.0.lock().unwrap().is_empty());
     output.show_when_due(began + seconds(1));
     output.show_when_due(began + seconds(2));
+    assert!(output.write_object(&[0; 500], 0, true));
+    output.show_the_last();
 
     assert_eq!(showed.of(BYTES_RECEIVED), [500.0, 0.0]);
-    assert_eq!(showed.of(OBJECTS_RECEIVED), [1.0]);
+    assert_eq!(showed.of(OBJECTS_RECEIVED), [1.0, 2.0]);
     assert_eq!(showed.of(GROUPS_LOST), [3.0]);
 }
