@@ -13,7 +13,7 @@ use windows::Win32::Media::Audio::{
 use crate::core::Result;
 use crate::core::context::{
     AudioCaptureStream, AudioDeviceStreamRequest, AudioStreamFormat, CapturedAudioBlockFromDevice,
-    CapturedAudioBlockHandOff, DeviceStreamLivenessReport,
+    CapturedAudioBlockHandOff, DeviceStreamFailureRecorder, DeviceStreamLivenessReport,
 };
 use crate::core::media_clock::MediaClock;
 
@@ -48,7 +48,9 @@ impl AudioCaptureStream for WasapiCaptureStream {
 
     fn start_delivering_to(&mut self, hand_off: CapturedAudioBlockHandOff) -> Result<()> {
         let stream_format = self.stream.stream_format;
+        let failure_recorder = self.stream.failure_recorder.clone();
         self.stream.start(DeliversCapturedPackets {
+            failure_recorder,
             hand_off,
             stream_format,
             silence: Vec::new(),
@@ -62,6 +64,7 @@ impl AudioCaptureStream for WasapiCaptureStream {
 }
 
 struct DeliversCapturedPackets {
+    failure_recorder: DeviceStreamFailureRecorder,
     hand_off: CapturedAudioBlockHandOff,
     stream_format: AudioStreamFormat,
     /// Zeros for a packet Windows calls silent, whose bytes it leaves undefined.
@@ -115,6 +118,7 @@ impl MovesSamplesThroughAHandOff for DeliversCapturedPackets {
                     || MediaClock::now().as_nanos() as i64 - duration_ns,
                 );
                 if samples_were_lost && self.end_of_the_last_packet_ns.is_some() {
+                    self.failure_recorder.record_that_the_device_lost_sound();
                     tracing::debug!(
                         device = %client.endpoint_name,
                         "WASAPI capture lost samples; the gap is derivable from the timestamps of \

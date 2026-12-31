@@ -82,17 +82,19 @@ impl CapturedAudioBlockHandOffRing {
     ///
     /// Never waits on the publisher: at capacity the oldest block is dropped
     /// and counted, because a device callback that waited on a stalled
-    /// consumer would stall the device itself.
+    /// consumer would stall the device itself. Answers the count when this one
+    /// raised it.
     pub fn hand_off_from_device_callback(
         &self,
         interleaved_sample_bytes: Vec<u8>,
         sample_count: u32,
         first_sample_timestamp_ns: i64,
-    ) {
+    ) -> Option<u64> {
         let mut awaiting = self.lock_blocks_awaiting_publish();
+        let mut newly_dropped = None;
         while awaiting.blocks.len() >= self.block_capacity {
             awaiting.blocks.pop_front();
-            self.dropped_block_count.fetch_add(1, Ordering::Relaxed);
+            newly_dropped = Some(self.dropped_block_count.fetch_add(1, Ordering::Relaxed) + 1);
         }
         let start_sample = awaiting.samples_handed_off;
         awaiting.samples_handed_off += u64::from(sample_count);
@@ -106,6 +108,7 @@ impl CapturedAudioBlockHandOffRing {
             });
         drop(awaiting);
         self.a_block_arrived_or_the_hand_off_ended.notify_one();
+        newly_dropped
     }
 
     /// Take the oldest block awaiting publication, waiting up to `timeout` for
@@ -176,12 +179,12 @@ mod tests {
     fn hand_off_a_block_stamped(
         ring: &CapturedAudioBlockHandOffRing,
         first_sample_timestamp_ns: i64,
-    ) {
+    ) -> Option<u64> {
         ring.hand_off_from_device_callback(
             vec![0u8; 8],
             SAMPLES_IN_ONE_TEST_BLOCK,
             first_sample_timestamp_ns,
-        );
+        )
     }
 
     fn timestamps_drained_from(ring: &CapturedAudioBlockHandOffRing) -> Vec<i64> {
@@ -209,9 +212,8 @@ mod tests {
     #[test]
     fn a_full_ring_drops_its_oldest_block_and_counts_it() {
         let ring = CapturedAudioBlockHandOffRing::with_capacity(2);
-        for stamp in [10, 20, 30, 40] {
-            hand_off_a_block_stamped(&ring, stamp);
-        }
+        let told = [10, 20, 30, 40].map(|stamp| hand_off_a_block_stamped(&ring, stamp));
+        assert_eq!(told, [None, None, Some(1), Some(2)], "told as each is lost");
         assert_eq!(ring.dropped_block_count(), 2);
         assert_eq!(timestamps_drained_from(&ring), vec![30, 40]);
     }

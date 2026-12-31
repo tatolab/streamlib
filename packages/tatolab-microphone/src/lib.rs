@@ -32,6 +32,9 @@ use captured_audio_block_publishing::{CapturedAudioBlockPublishing, MICROPHONE_L
 /// The one port a captured block is published on.
 const AUDIO_OUTPUT_PORT: &str = "audio";
 
+const THE_DEVICE_HANDS_OVER_A_BLOCK: &str = "device hands over a block";
+const BLOCKS_LOST: &str = "blocks lost";
+
 /// Blocks the hand-off ring holds before it drops the oldest: roughly 170 ms
 /// at a 48 kHz, 512-sample quantum, the depth a sample-stream link carries.
 const MAX_CAPTURED_BLOCKS_AWAITING_PUBLISH: usize = 16;
@@ -207,14 +210,23 @@ impl MicrophoneCapture {
                 ))
             })?;
         let hand_off_ring_in_the_device_callback = Arc::clone(&hand_off_ring);
+        let module_host_in_the_device_callback = self.module_host.clone();
+        self.module_host.report_value(BLOCKS_LOST, 0.0);
         let started = python.detach(|| {
             capture_stream.start_delivering_to(Box::new(
                 move |captured: ModuleHostCapturedAudioBlock<'_>| {
-                    hand_off_ring_in_the_device_callback.hand_off_from_device_callback(
-                        captured.interleaved_sample_bytes.to_vec(),
-                        captured.sample_count,
-                        captured.first_sample_timestamp_ns,
-                    );
+                    let _the_device_hands_over_a_block = module_host_in_the_device_callback
+                        .timed_block(THE_DEVICE_HANDS_OVER_A_BLOCK);
+                    let newly_dropped = hand_off_ring_in_the_device_callback
+                        .hand_off_from_device_callback(
+                            captured.interleaved_sample_bytes.to_vec(),
+                            captured.sample_count,
+                            captured.first_sample_timestamp_ns,
+                        );
+                    if let Some(dropped_block_count) = newly_dropped {
+                        module_host_in_the_device_callback
+                            .report_value(BLOCKS_LOST, dropped_block_count as f64);
+                    }
                 },
             ))
         });

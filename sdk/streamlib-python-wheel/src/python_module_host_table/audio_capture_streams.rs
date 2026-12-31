@@ -28,6 +28,7 @@ use super::audio_stream_on_a_device::{
     AudioStreamOnADevice, refusal_of_a_project_taken_over, take_the_device_over_from,
     the_liveness_of_an_audio_stream,
 };
+use super::sound_lost_by_a_device::SoundLostByADevice;
 use super::{node_host_of, refuse, refuse_as_the_engine_refused, refused_while_a_frame_runs};
 
 /// The capture streams one node's native code opened, by handle.
@@ -298,6 +299,10 @@ pub(super) unsafe extern "C" fn audio_capture_stream_start(
         block_callback,
         callback_context,
     };
+    let sound_lost_by_the_device = SoundLostByADevice::of(
+        opened_project.liveness_report.clone(),
+        node_host.loss_count_board_writer.clone(),
+    );
     let started = opened_project
         .capture_stream
         .while_it_holds_its_device(|capture_stream| {
@@ -306,6 +311,7 @@ pub(super) unsafe extern "C" fn audio_capture_stream_start(
             capture_stream.stop_delivering().and_then(|()| {
                 capture_stream.start_delivering_to(Box::new(move |captured| {
                     module_callback.hand_over(captured);
+                    sound_lost_by_the_device.tell_a_new_count();
                 }))
             })
         });

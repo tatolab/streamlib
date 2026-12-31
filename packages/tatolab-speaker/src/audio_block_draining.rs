@@ -18,6 +18,7 @@ use crate::audio_samples_awaiting_playback_ring::{
     AudioSamplesAwaitingPlaybackRing, AudioSamplesHandOffOutcome,
 };
 use crate::channels_block_to_play::interleaved_sample_bytes_to_play;
+use crate::figures_of_the_playback::BLOCKS_REFUSED;
 
 /// The target this module's records carry in the node's log.
 pub(crate) const SPEAKER_LOG_TARGET: &str = "tatolab.speaker";
@@ -148,6 +149,8 @@ impl AudioBlockDraining {
 
     fn report_a_refused_block(&self, refusal: &str) {
         let refused_block_count = self.refused_block_count.fetch_add(1, Ordering::Relaxed) + 1;
+        self.module_host
+            .report_value(BLOCKS_REFUSED, refused_block_count as f64);
         if (refused_block_count - 1).is_multiple_of(FAILURES_BETWEEN_REPORTS) {
             self.module_host.log(
                 ModuleHostLogLevel::Error,
