@@ -88,7 +88,7 @@ def test_the_first_frame_moves_nothing_and_each_after_it_is_measured_from_the_la
 def test_a_moved_prim_is_measured_from_where_the_last_frame_drawn_had_it_and_a_still_one_from_where_it_is(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     room = str(the_room(tmp_path))
-    held_by_the_records = []
+    held_by_the_records, copied_in = [], []
     for height in (0.5, 1.0, 1.5, None):
         if height is not None:
             states.waiting.append(the_floor_at(room, height))
@@ -96,7 +96,9 @@ def test_a_moved_prim_is_measured_from_where_the_last_frame_drawn_had_it_and_a_s
         records, before = (depth_draws(ctx)[-1]["bindings"][name] for name in ("records", RECORDS_BEFORE_BINDING))
         assert records is not before
         held_by_the_records.append((records.pixels.copy(), before.pixels.copy()))
+        copied_in.append(len(ctx.gpu_limited_access.fills))
 
+    assert copied_in[1:] == [copied_in[0] + 1, copied_in[0] + 2, copied_in[0] + 2], "one submission a move"
     assert [measured_by(draw)[1] for draw in depth_draws(ctx)] == [False, True, True, False]
     for frame in (1, 2):
         assert numpy.array_equal(held_by_the_records[frame][1], held_by_the_records[frame - 1][0])
