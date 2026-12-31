@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 
 use streamlib_ipc_types::{
     BYTES_ONE_NAME_A_NODE_GIVES_HOLDS, FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS,
@@ -643,6 +644,27 @@ fn an_output_port_keeps_its_generation_while_it_has_a_link_and_takes_a_new_one_a
         first_channel,
         "a reopened channel is a new wiring"
     );
+}
+
+/// Fail-without-fix: nothing hands the parent what a name came to after it was first given.
+#[test]
+fn the_parent_is_told_what_each_name_came_to_as_each_second_ends() {
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&["render"], &[]);
+    let writer = std::sync::Arc::new(writer);
+    let counts = HelperPlacedNodeLossCounts::default();
+    counts.hold_the_board_of_this_spawn(board);
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let last_value_told = || counts.blocks_and_values_of_each_name()[0].last_value();
+
+    writer.write_a_value_of_its_node("people", 3.0, &project_clock, false);
+    assert_eq!(last_value_told(), None, "a value costs its node no write");
+    writer.start_writing_what_each_name_came_to();
+    let waiting_since = Instant::now();
+    while last_value_told().is_none() && waiting_since.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(last_value_told(), Some(3.0));
 }
 
 /// Fail-without-fix: hold 24 names, or tell a step and a value only while they are recorded.
