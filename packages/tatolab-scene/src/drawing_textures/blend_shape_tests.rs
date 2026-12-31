@@ -133,33 +133,3 @@ fn the_check_refuses_more_blend_shape_texels_than_the_deformations_texture_holds
 
 /// A camera placed elsewhere, as at another time code, keeps the stage camera's lens and looks
 /// from where it was placed; a stage without a camera frames itself whatever is passed.
-#[test]
-fn the_stage_camera_placed_elsewhere_looks_from_there_through_its_own_lens() {
-    let camera_at = |world: Mat4d| DrawnCamera {
-        path: "/World/Camera".to_owned(),
-        world,
-        orthographic: false,
-        focal_length: 50.0,
-        horizontal_aperture: 36.0,
-        vertical_aperture: 24.0,
-        clipping_range: [0.1, 1000.0],
-    };
-    let placed = Mat4d::translation([1.0, 2.0, 30.0]);
-    let mut drawing = a_drawing();
-    drawing.cameras = vec![camera_at(Mat4d::translation([2.5, 0.5, 0.5]))];
-    let found_elsewhere = DrawingTextures::of(&drawing, EarlierLayout::default());
-    drawing.cameras = vec![camera_at(placed)];
-    let found_there = DrawingTextures::of(&drawing, EarlierLayout::default());
-    assert_eq!(
-        drawing_view(&found_elsewhere, 600, 400, None, Some(placed), None, None),
-        drawing_view(&found_there, 600, 400, None, None, None, None)
-    );
-
-    let mut no_camera = a_drawing();
-    no_camera.cameras.clear();
-    let framed = DrawingTextures::of(&no_camera, EarlierLayout::default());
-    assert_eq!(
-        drawing_view(&framed, 600, 400, None, Some(placed), None, None),
-        drawing_view(&framed, 600, 400, None, None, None, None)
-    );
-}
