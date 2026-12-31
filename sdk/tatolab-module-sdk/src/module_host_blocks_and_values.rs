@@ -45,8 +45,9 @@ impl ModuleHost {
 
     /// Report that what `name` names is `value` now, such as how full a buffer is.
     ///
-    /// A recording of the node's project draws the values of each name as a stepped line. Never refused, its names
-    /// as [`Self::timed_block`]'s are; a value that is not a number is left out.
+    /// Studio shows the last value of each name as the project runs, and a recording draws them as a
+    /// stepped line. Never refused, its names as [`Self::timed_block`]'s are; a value that is not a
+    /// number is left out.
     pub fn report_value(&self, name: &str, value: f64) {
         // SAFETY: the node host is retained by `self`; the view is live for the call.
         unsafe {

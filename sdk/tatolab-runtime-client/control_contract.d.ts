@@ -8648,8 +8648,7 @@ export interface LivePerformanceMeasuredOnTheWire {
    */
   project_id: string;
   /**
-   * Whether every second, list of wires and list of nodes sent before is let go of: on the first
-   * sent after each `subscribe_live_performance`, and after the project was loaded again.
+   * Whether every second and every list sent before is let go of: on the first sent after each `subscribe_live_performance`, and after the project was loaded again.
    */
   starts_over: boolean;
   /**
@@ -8660,6 +8659,10 @@ export interface LivePerformanceMeasuredOnTheWire {
    * Each list of nodes `seconds` names that was not sent before.
    */
   node_lists: Array<MeasuredNodesOnTheWire>;
+  /**
+   * Each list of steps and values `seconds` names that was not sent before.
+   */
+  step_and_value_lists: Array<MeasuredStepsAndValuesOnTheWire>;
   /**
    * The seconds.
    */
@@ -8776,6 +8779,40 @@ export interface MeasuredNodeOnTheWire {
 export type HowAMeasuredNodeRunsOnTheWire = "on_each_tick_or_message" | "inside_the_runs_of_others" | "on_its_own" | "not_started";
 
 /**
+ * The steps the nodes of a project timed and the values they reported so far, between one change of
+ * them and the next.
+ */
+export interface MeasuredStepsAndValuesOnTheWire {
+  /**
+   * What a second names the list by.
+   */
+  step_and_value_list: number | bigint;
+  /**
+   * Each step, in the order a second gives what they came to: a node's together, in the order it
+   * first timed each. A node's steps past 256 names go by `other names`.
+   */
+  steps: Array<NameANodeGaveOnTheWire>;
+  /**
+   * Each name a value was reported under, in the order a second gives their last values.
+   */
+  values: Array<NameANodeGaveOnTheWire>;
+}
+
+/**
+ * The name a node gave a step or a value.
+ */
+export interface NameANodeGaveOnTheWire {
+  /**
+   * The node, by its graph `id`.
+   */
+  node_id: string;
+  /**
+   * The name.
+   */
+  name: string;
+}
+
+/**
  * What a project did up to the end of one second.
  */
 export interface LivePerformanceOfOneSecondOnTheWire {
@@ -8792,6 +8829,11 @@ export interface LivePerformanceOfOneSecondOnTheWire {
    * What each node did in the last whole second before `measured_at_us`.
    */
   nodes: NodesOfOneSecondOnTheWire;
+  /**
+   * What each step a node times came to in that same second, and the last value of each name a
+   * node reports values under.
+   */
+  steps_and_values: StepsAndValuesOfOneSecondOnTheWire;
   /**
    * How many ticks of the beat the project skipped since the second before, because the
    * graphics card had as many of its frames under way as it may.
@@ -8879,6 +8921,41 @@ export interface NodesOfOneSecondOnTheWire {
    * where none did, or where the card tells no times.
    */
   graphics_ms: Array<number | null>;
+}
+
+/**
+ * What each step and value of a list came to by the end of one second, one column for each figure:
+ * every one but the last in the order of the list's `steps`. A step that raised is not counted.
+ */
+export interface StepsAndValuesOfOneSecondOnTheWire {
+  /**
+   * The list the columns are in the order of.
+   */
+  step_and_value_list: number | bigint;
+  /**
+   * How many times the step finished in the second.
+   */
+  times: Array<number | bigint>;
+  /**
+   * The time half of those were within, to about a sixteenth; null where none finished.
+   */
+  median_ms: Array<number | null>;
+  /**
+   * The longest; null where none finished.
+   */
+  longest_ms: Array<number | null>;
+  /**
+   * All of them added up, which may be over a second where several ran at once.
+   */
+  total_ms: Array<number>;
+  /**
+   * What of `total_ms` was not spent in other steps inside them.
+   */
+  own_ms: Array<number>;
+  /**
+   * The last value reported under each of the list's `values`, however long ago.
+   */
+  last_value: Array<number>;
 }
 
 /**
@@ -9536,9 +9613,12 @@ export interface ControlContractComponents {
   MeasuredNodesOnTheWire: MeasuredNodesOnTheWire;
   MeasuredNodeOnTheWire: MeasuredNodeOnTheWire;
   HowAMeasuredNodeRunsOnTheWire: HowAMeasuredNodeRunsOnTheWire;
+  MeasuredStepsAndValuesOnTheWire: MeasuredStepsAndValuesOnTheWire;
+  NameANodeGaveOnTheWire: NameANodeGaveOnTheWire;
   LivePerformanceOfOneSecondOnTheWire: LivePerformanceOfOneSecondOnTheWire;
   WireCountsOfOneSecondOnTheWire: WireCountsOfOneSecondOnTheWire;
   NodesOfOneSecondOnTheWire: NodesOfOneSecondOnTheWire;
+  StepsAndValuesOfOneSecondOnTheWire: StepsAndValuesOfOneSecondOnTheWire;
   ProjectActionChangedNotificationParams: ProjectActionChangedNotificationParams;
   ProjectActionChangeKindOnTheWire: ProjectActionChangeKindOnTheWire;
   ProjectLogRecordsWrittenNotificationParams: ProjectLogRecordsWrittenNotificationParams;
@@ -9625,7 +9705,7 @@ export interface ControlOperations {
   /**
    * Send this connection what the named open projects do in each second, the last minute at once and then as each second ends.
    *
-   * Subscribe the connection to the live performance of `projects`, by project id, each open: a `live_performance_measured` notification with the seconds of the last minute follows at once, on every call, then one with each second as it ends, until the connection closes. The runtime measures once a second while the project runs, however many connections are subscribed. A second gives the counts of each wire in columns, in the order of the list of wires its `wire_list` names, which is sent in `wire_lists` once, before the first second that names it: `sent`, `read`, `passed_over` for a newer one, and `dropped`. Each is a total, so a rate is the difference of two seconds' totals over the difference of their `measured_at_us`, and a second never sent loses nothing; where a wire's `made` changed or a total went down, the two are not subtracted. Beside them is how old the content read was as it was read, absent while the project's time is held or it runs on any clock but real time. A wire carried in or out of a comp is given once, between the nodes it runs between, with the type of what it `carries` where that is settled, and one no message is sent on, as its value is worked out again at each read, is listed apart with no counts. A second gives what each node did in the last whole second in columns too, in the order of the list of nodes its `node_list` names, sent in `node_lists` the same way: the `runs` that finished, their `median_ms`, `ninety_ninth_percentile_ms` and `longest_ms`, the `processor_ms` its thread spent on them, the `ticks_skipped` of the project's beat between them, and the `graphics_ms` the graphics card took over its work that completed. These are the second's own, not totals, so those of a second not sent are lost. A node with no runs of its own, as a camera, has null for each but the last, and its `runs` in the list says why. `ticks_skipped_for_the_graphics_card` is how many ticks the whole project skipped as the graphics card was behind. `starts_over` says to let go of all that was sent before: on the first notification after each call, and after a reload, which the subscription follows. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.
+   * Subscribe the connection to the live performance of `projects`, by project id, each open: a `live_performance_measured` notification with the seconds of the last minute follows at once, on every call, then one with each second as it ends, until the connection closes. The runtime measures once a second while the project runs, however many connections are subscribed. A second gives the counts of each wire in columns, in the order of the list of wires its `wire_list` names, which is sent in `wire_lists` once, before the first second that names it: `sent`, `read`, `passed_over` for a newer one, and `dropped`. Each is a total, so a rate is the difference of two seconds' totals over the difference of their `measured_at_us`, and a second never sent loses nothing; where a wire's `made` changed or a total went down, the two are not subtracted. Beside them is how old the content read was as it was read, absent while the project's time is held or it runs on any clock but real time. A wire carried in or out of a comp is given once, between the nodes it runs between, with the type of what it `carries` where that is settled, and one no message is sent on, as its value is worked out again at each read, is listed apart with no counts. A second gives what each node did in the last whole second in columns too, in the order of the list of nodes its `node_list` names, sent in `node_lists` the same way: the `runs` that finished, their `median_ms`, `ninety_ninth_percentile_ms` and `longest_ms`, the `processor_ms` its thread spent on them, the `ticks_skipped` of the project's beat between them, and the `graphics_ms` the graphics card took over its work that completed. These are the second's own, not totals, so those of a second not sent are lost. A node with no runs of its own, as a camera, has null for each but the last, and its `runs` in the list says why. What each step a node times, with `timed_block` or `report_timing`, came to in that same second is in `steps_and_values`, in the order of the `steps` of the list its `step_and_value_list` names, sent in `step_and_value_lists` the same way: how many `times` it finished, their `median_ms` and `longest_ms`, and their `total_ms`, of which `own_ms` was not spent in other steps inside them; `last_value` is the last value reported under each of the list's `values`. A function node worked out inside another node's runs has its steps and values under that node. `ticks_skipped_for_the_graphics_card` is how many ticks the whole project skipped as the graphics card was behind. `starts_over` says to let go of all that was sent before: on the first notification after each call, and after a reload, which the subscription follows. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.
    *
    * Since contract version 7, experimental.
    */
@@ -10844,7 +10924,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 37;
+export declare const CONTROL_CONTRACT_REVISION: 38;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

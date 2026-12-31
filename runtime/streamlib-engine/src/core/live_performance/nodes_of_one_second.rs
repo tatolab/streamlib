@@ -12,11 +12,12 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 
 use super::lists_seconds_name::WhatASecondLists;
-use super::{the_end_of_the_second_last_ended_by, the_name_and_comp_of};
+use super::{
+    measured_nodes_of, milliseconds, the_end_of_the_second_last_ended_by, the_name_and_comp_of,
+};
 use crate::core::compiler::compiler_ops::function_node_island::runs_inside_the_read_of_each_node_it_feeds;
 use crate::core::compiler::compiler_ops::shader_node_island::was_placed_fused_into_the_island_of_another;
 use crate::core::execution::ProcessExecution;
-use crate::core::graph::display_view_of_a_viewer::is_a_node_type_the_runtime_runs_for_itself;
 use crate::core::graph::{Graph, GraphNode, GraphNodeWithComponents, NodeMetrics};
 
 /// The nodes of a graph.
@@ -51,12 +52,7 @@ impl NodesOfOneSecond {
     pub(crate) fn read_off(graph: &Graph, measured_at_monotonic_ns: u64) -> Self {
         let second_end_ns = the_end_of_the_second_last_ended_by(measured_at_monotonic_ns);
         let mut nodes = Self::default();
-        for node in graph
-            .traversal()
-            .v(())
-            .iter()
-            .filter(|node| !is_a_node_type_the_runtime_runs_for_itself(&node.node_type))
-        {
+        for node in measured_nodes_of(graph) {
             let metrics = node.get::<NodeMetrics>();
             let how_it_runs = how_it_runs(graph, node, metrics);
             let runs = metrics
@@ -130,9 +126,4 @@ fn add_a_node(
     columns
         .graphics_ms
         .push(graphics_time.map(|took| milliseconds(took.as_nanos() as u64)));
-}
-
-/// `ns` in milliseconds, to a microsecond.
-fn milliseconds(ns: u64) -> f64 {
-    (ns as f64 / 1_000.0).round() / 1_000.0
 }

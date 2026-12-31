@@ -618,8 +618,8 @@ class _RuntimeContextMembersBothCapabilitiesShare(Protocol):
 
         The graph shows each name's average over the last second in the node's `metrics`, under
         `timings`, in the order the node first reported each. Raises `ValueError` for an empty
-        name, a name over 64 bytes of UTF-8, a 25th name, or a time that is negative or not a
-        number.
+        name, a name over 64 bytes of UTF-8, or a time that is negative or not a number. A block
+        `performance.timed_block` times under the same name is averaged with them.
         """
         ...
 

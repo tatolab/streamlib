@@ -11,8 +11,8 @@ use super::{EndedWhenLetGo, LoadedProjectInThisRuntime};
 use crate::core::context::RuntimeContext;
 use crate::core::graph::GraphState;
 use crate::core::live_performance::{
-    LivePerformanceLastSent, MeasuredOfOneSecond, NodesOfOneSecond, WiresOfOneSecond,
-    until_the_second_ends,
+    LivePerformanceLastSent, MeasuredOfOneSecond, NodesOfOneSecond, StepsAndValuesOfOneSecond,
+    WiresOfOneSecond, until_the_second_ends,
 };
 use crate::core::logging::polled_in_a_project_log_route_entry;
 use crate::core::media_clock::MediaClock;
@@ -68,11 +68,13 @@ impl LoadedProjectInThisRuntime {
                 let wires =
                     WiresOfOneSecond::read_off(graph, measured_at_ns, clock_content_ages_on);
                 let nodes = NodesOfOneSecond::read_off(graph, measured_at_ns);
+                let steps_and_values = StepsAndValuesOfOneSecond::read_off(graph, measured_at_ns);
                 (
                     measured_at_ns,
                     MeasuredOfOneSecond {
                         wires,
                         nodes,
+                        steps_and_values,
                         ticks_skipped_for_the_graphics_card_so_far,
                     },
                 )

@@ -13,13 +13,14 @@ use streamlib_node_schema::pin_type::PinType;
 pub struct LivePerformanceMeasuredOnTheWire {
     /// The open project, by project id.
     pub project_id: String,
-    /// Whether every second, list of wires and list of nodes sent before is let go of: on the first
-    /// sent after each `subscribe_live_performance`, and after the project was loaded again.
+    /// Whether every second and every list sent before is let go of: on the first sent after each `subscribe_live_performance`, and after the project was loaded again.
     pub starts_over: bool,
     /// Each list of wires `seconds` names that was not sent before.
     pub wire_lists: Vec<MeasuredWiresOnTheWire>,
     /// Each list of nodes `seconds` names that was not sent before.
     pub node_lists: Vec<MeasuredNodesOnTheWire>,
+    /// Each list of steps and values `seconds` names that was not sent before.
+    pub step_and_value_lists: Vec<MeasuredStepsAndValuesOnTheWire>,
     /// The seconds.
     pub seconds: Vec<LivePerformanceOfOneSecondOnTheWire>,
 }
@@ -81,6 +82,9 @@ pub struct LivePerformanceOfOneSecondOnTheWire {
     pub wires: WireCountsOfOneSecondOnTheWire,
     /// What each node did in the last whole second before `measured_at_us`.
     pub nodes: NodesOfOneSecondOnTheWire,
+    /// What each step a node times came to in that same second, and the last value of each name a
+    /// node reports values under.
+    pub steps_and_values: StepsAndValuesOfOneSecondOnTheWire,
     /// How many ticks of the beat the project skipped since the second before, because the
     /// graphics card had as many of its frames under way as it may.
     pub ticks_skipped_for_the_graphics_card: u64,
@@ -151,6 +155,51 @@ pub struct NodesOfOneSecondOnTheWire {
     /// How long the graphics card took over the node's work that completed in the second; null
     /// where none did, or where the card tells no times.
     pub graphics_ms: Vec<Option<f64>>,
+}
+
+/// The steps the nodes of a project timed and the values they reported so far, between one change of
+/// them and the next.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct MeasuredStepsAndValuesOnTheWire {
+    /// What a second names the list by.
+    pub step_and_value_list: u64,
+    /// Each step, in the order a second gives what they came to: a node's together, in the order it
+    /// first timed each. A node's steps past 256 names go by `other names`.
+    pub steps: Vec<NameANodeGaveOnTheWire>,
+    /// Each name a value was reported under, in the order a second gives their last values.
+    pub values: Vec<NameANodeGaveOnTheWire>,
+}
+
+/// The name a node gave a step or a value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct NameANodeGaveOnTheWire {
+    /// The node, by its graph `id`.
+    pub node_id: String,
+    /// The name.
+    pub name: String,
+}
+
+/// What each step and value of a list came to by the end of one second, one column for each figure:
+/// every one but the last in the order of the list's `steps`. A step that raised is not counted.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct StepsAndValuesOfOneSecondOnTheWire {
+    /// The list the columns are in the order of.
+    pub step_and_value_list: u64,
+    /// How many times the step finished in the second.
+    pub times: Vec<u64>,
+    /// The time half of those were within, to about a sixteenth; null where none finished.
+    pub median_ms: Vec<Option<f64>>,
+    /// The longest; null where none finished.
+    pub longest_ms: Vec<Option<f64>>,
+    /// All of them added up, which may be over a second where several ran at once.
+    pub total_ms: Vec<f64>,
+    /// What of `total_ms` was not spent in other steps inside them.
+    pub own_ms: Vec<f64>,
+    /// The last value reported under each of the list's `values`, however long ago.
+    pub last_value: Vec<f64>,
 }
 
 /// The counts of each wire of a list at the end of one second, one column for each figure, each in

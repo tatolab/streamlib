@@ -3,7 +3,7 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     EndOfAMeasuredWireOnTheWire, HowAMeasuredNodeRunsOnTheWire, MeasuredWireOnTheWire,
-    ProjectClockSpec, WireCountsOfOneSecondOnTheWire,
+    NameANodeGaveOnTheWire, ProjectClockSpec, WireCountsOfOneSecondOnTheWire,
 };
 
 use streamlib_ipc_types::{ContentReadAtOneMoment, ContentReadOnOneLink};
@@ -16,6 +16,7 @@ use crate::core::graph::{
     NodeTimingsReportedInThisProcess,
 };
 use crate::core::performance_recording::MeasuredNodeRun;
+use crate::core::performance_recording::tests::KeepsNothing;
 use crate::core::test_support::{add_mock_input_only, add_mock_output_only};
 use crate::iceoryx2::{
     HelperPlacedNodeLossCounts, a_loss_count_board_and_its_helpers_writer_for_this_test_process,
@@ -349,6 +350,71 @@ fn a_node_in_a_process_of_its_own_is_measured_by_the_runs_its_helper_counts() {
         })
         .sum();
     assert_eq!(runs, 2, "whether or not the project is recorded");
+}
+
+/// Fail-without-fix: leave the list as it was when a node times a step for the first time, and the
+/// columns after it are those of other steps; let go of a value with its second, and a node that
+/// reports one as it changes shows none.
+#[test]
+fn each_step_a_node_times_and_its_last_values_are_sent_in_the_order_of_their_list() {
+    let mut graph = Graph::new();
+    let node: NodeRunId = add_mock_input_only(&mut graph).into();
+    let timings = run_in_this_process(&mut graph, &node, ProcessExecution::Reactive);
+    let node_id = graph.traversal().v(&node).first().unwrap().node_uuid;
+    let marks = &timings.blocks_and_values;
+    let spend = |name: &str, ms: f64, at_ns: u64| {
+        marks
+            .add_a_time_the_node_reports(name, ms, at_ns, &KeepsNothing)
+            .unwrap();
+    };
+    let clock = ProjectClock::starting_now(ProjectClockSpec::default());
+    let live = LivePerformanceOfOneProject::default();
+    let keep = |second: u64| {
+        let measured_at_ns = second * SECOND + 40_000_000;
+        live.keep(
+            measured_at_ns,
+            MeasuredOfOneSecond {
+                steps_and_values: StepsAndValuesOfOneSecond::read_off(&graph, measured_at_ns),
+                ..MeasuredOfOneSecond::default()
+            },
+        );
+    };
+
+    marks.report_a_value("people", 3.0, &clock, &KeepsNothing, false);
+    for (ms, at_ms) in [(2.0, 0), (2.0, 300), (8.0, 700)] {
+        spend("run the model", ms, 5 * SECOND + at_ms * 1_000_000);
+    }
+    keep(6);
+    spend("read the badge", 1.5, 6 * SECOND);
+    keep(7);
+
+    let tag = LoadedProjectTag::next_in_this_process().unwrap();
+    let (measured, _) = sent_since(&live, None, tag).unwrap();
+    let names = |of: &[NameANodeGaveOnTheWire]| -> Vec<String> {
+        assert!(of.iter().all(|name| name.node_id == node_id.to_string()));
+        of.iter().map(|name| name.name.clone()).collect()
+    };
+    let [first, second] = &measured.step_and_value_lists[..] else {
+        panic!("a step was added once: {measured:?}");
+    };
+    assert_eq!(names(&first.steps), ["run the model"]);
+    assert_eq!(names(&second.steps), ["run the model", "read the badge"]);
+    assert_eq!(names(&second.values), ["people"]);
+    let [sixth, seventh] = [0, 1].map(|second| &measured.seconds[second].steps_and_values);
+    assert_eq!((sixth.step_and_value_list, sixth.times[0]), (1, 3));
+    assert_eq!((sixth.longest_ms[0], sixth.total_ms[0]), (Some(8.0), 12.0));
+    assert_eq!(sixth.own_ms, sixth.total_ms);
+    let median_ms = sixth.median_ms[0].unwrap();
+    assert!((1.88..=2.12).contains(&median_ms), "{median_ms}");
+    assert_eq!(
+        (seventh.step_and_value_list, &seventh.times[..]),
+        (2, &[0, 1][..])
+    );
+    assert_eq!(seventh.median_ms[0], None);
+    assert_eq!(
+        (&sixth.last_value[..], &seventh.last_value[..]),
+        (&[3.0][..], &[3.0][..])
+    );
 }
 
 /// Mental-revert: send the total, and a second in which no tick was skipped reads as one that

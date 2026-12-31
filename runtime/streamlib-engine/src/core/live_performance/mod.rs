@@ -7,10 +7,12 @@
 mod lists_seconds_name;
 mod nodes_of_one_second;
 mod runs_of_a_node_counted_by_second;
+mod steps_and_values_of_one_second;
 mod wires_of_one_second;
 
 pub(crate) use nodes_of_one_second::NodesOfOneSecond;
 pub(crate) use runs_of_a_node_counted_by_second::RunsOfANodeCountedBySecond;
+pub(crate) use steps_and_values_of_one_second::StepsAndValuesOfOneSecond;
 pub(crate) use wires_of_one_second::WiresOfOneSecond;
 
 use std::collections::VecDeque;
@@ -20,12 +22,13 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     LivePerformanceMeasuredOnTheWire, LivePerformanceOfOneSecondOnTheWire, MeasuredNodesOnTheWire,
-    MeasuredWiresOnTheWire,
+    MeasuredStepsAndValuesOnTheWire, MeasuredWiresOnTheWire,
 };
 
 use lists_seconds_name::ListsSecondsName;
 
 use crate::core::context::ProjectClock;
+use crate::core::graph::display_view_of_a_viewer::is_a_node_type_the_runtime_runs_for_itself;
 use crate::core::graph::{Graph, GraphNode};
 use crate::core::media_clock::MediaClock;
 use crate::core::runtime::LoadedProjectTag;
@@ -45,6 +48,20 @@ pub(crate) fn until_the_second_ends() -> Duration {
     Duration::from_nanos(NANOSECONDS_IN_A_SECOND - now_ns % NANOSECONDS_IN_A_SECOND)
 }
 
+/// The nodes of `graph`, without those the runtime runs for itself.
+fn measured_nodes_of(graph: &Graph) -> impl Iterator<Item = &GraphNode> {
+    graph
+        .traversal()
+        .v(())
+        .iter()
+        .filter(|node| !is_a_node_type_the_runtime_runs_for_itself(&node.node_type))
+}
+
+/// `ns` in milliseconds, to a microsecond.
+fn milliseconds(ns: u64) -> f64 {
+    (ns as f64 / 1_000.0).round() / 1_000.0
+}
+
 /// The name of `node` of `graph` in the comp it runs in, and that comp; its whole name for a node of
 /// none.
 fn the_name_and_comp_of(graph: &Graph, node: &GraphNode) -> (String, Option<String>) {
@@ -59,11 +76,12 @@ fn the_name_and_comp_of(graph: &Graph, node: &GraphNode) -> (String, Option<Stri
 pub(crate) struct MeasuredOfOneSecond {
     pub(crate) wires: WiresOfOneSecond,
     pub(crate) nodes: NodesOfOneSecond,
+    pub(crate) steps_and_values: StepsAndValuesOfOneSecond,
     /// The ticks the project has skipped so far for its graphics frames under way.
     pub(crate) ticks_skipped_for_the_graphics_card_so_far: u64,
 }
 
-/// The last second, list of wires and list of nodes a viewer was sent, of the project as it was
+/// The last second and the last of each kind of list a viewer was sent, of the project as it was
 /// loaded then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LivePerformanceLastSent {
@@ -71,6 +89,7 @@ pub struct LivePerformanceLastSent {
     second: u64,
     wire_list: u64,
     node_list: u64,
+    step_and_value_list: u64,
 }
 
 /// What a loaded project did in each of its last seconds.
@@ -89,6 +108,7 @@ struct MeasuredSoFar {
     seconds: VecDeque<Arc<LivePerformanceOfOneSecondOnTheWire>>,
     wire_lists: ListsSecondsName<MeasuredWiresOnTheWire>,
     node_lists: ListsSecondsName<MeasuredNodesOnTheWire>,
+    step_and_value_lists: ListsSecondsName<MeasuredStepsAndValuesOnTheWire>,
     ticks_skipped_for_the_graphics_card_so_far: u64,
 }
 
@@ -121,11 +141,19 @@ impl LivePerformanceOfOneProject {
                     listed: nodes_listed,
                     did: mut nodes,
                 },
+            steps_and_values:
+                StepsAndValuesOfOneSecond {
+                    listed: steps_and_values_listed,
+                    came_to: mut steps_and_values,
+                },
             ticks_skipped_for_the_graphics_card_so_far,
         } = second;
         let mut measured = self.measured.lock();
         wires.wire_list = measured.wire_lists.number_of(wires_listed);
         nodes.node_list = measured.node_lists.number_of(nodes_listed);
+        steps_and_values.step_and_value_list = measured
+            .step_and_value_lists
+            .number_of(steps_and_values_listed);
         let skipped_before = std::mem::replace(
             &mut measured.ticks_skipped_for_the_graphics_card_so_far,
             ticks_skipped_for_the_graphics_card_so_far,
@@ -136,6 +164,7 @@ impl LivePerformanceOfOneProject {
                 measured_at_us: measured_at_monotonic_ns / 1_000,
                 wires,
                 nodes,
+                steps_and_values,
                 ticks_skipped_for_the_graphics_card: ticks_skipped_for_the_graphics_card_so_far
                     .saturating_sub(skipped_before),
             }));
@@ -150,6 +179,9 @@ impl LivePerformanceOfOneProject {
             measured
                 .node_lists
                 .let_go_of_those_before(the_oldest.nodes.node_list);
+            measured
+                .step_and_value_lists
+                .let_go_of_those_before(the_oldest.steps_and_values.step_and_value_list);
         }
     }
 
@@ -163,7 +195,7 @@ impl LivePerformanceOfOneProject {
         project_tag: LoadedProjectTag,
     ) -> Option<(LivePerformanceMeasuredOnTheWire, LivePerformanceLastSent)> {
         let last_sent = last_sent.filter(|last_sent| last_sent.project_tag == project_tag);
-        let (seconds, wire_lists, node_lists, now_last_sent) = {
+        let (seconds, wire_lists, node_lists, step_and_value_lists, now_last_sent) = {
             let measured = self.measured.lock();
             let not_sent = measured
                 .seconds_measured
@@ -183,13 +215,24 @@ impl LivePerformanceOfOneProject {
                 last_sent.map_or(0, |last_sent| last_sent.node_list),
                 the_oldest.nodes.node_list,
             );
+            let step_and_value_lists = measured.step_and_value_lists.not_sent_since(
+                last_sent.map_or(0, |last_sent| last_sent.step_and_value_list),
+                the_oldest.steps_and_values.step_and_value_list,
+            );
             let now_last_sent = LivePerformanceLastSent {
                 project_tag,
                 second: measured.seconds_measured,
                 wire_list: measured.wire_lists.the_last_number(),
                 node_list: measured.node_lists.the_last_number(),
+                step_and_value_list: measured.step_and_value_lists.the_last_number(),
             };
-            (seconds, wire_lists, node_lists, now_last_sent)
+            (
+                seconds,
+                wire_lists,
+                node_lists,
+                step_and_value_lists,
+                now_last_sent,
+            )
         };
         Some((
             LivePerformanceMeasuredOnTheWire {
@@ -197,6 +240,10 @@ impl LivePerformanceOfOneProject {
                 starts_over: last_sent.is_none(),
                 wire_lists: wire_lists.into_iter().map(Arc::unwrap_or_clone).collect(),
                 node_lists: node_lists.into_iter().map(Arc::unwrap_or_clone).collect(),
+                step_and_value_lists: step_and_value_lists
+                    .into_iter()
+                    .map(Arc::unwrap_or_clone)
+                    .collect(),
                 seconds: seconds.into_iter().map(Arc::unwrap_or_clone).collect(),
             },
             now_last_sent,
