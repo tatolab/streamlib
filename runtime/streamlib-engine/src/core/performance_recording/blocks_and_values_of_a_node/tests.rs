@@ -478,7 +478,7 @@ fn each_name_tells_its_blocks_own_time_recorded_or_not() {
     finish(whole, false, 200);
     // As two generators read in turn hold theirs open.
     let whole = begin("reads two", own, 300);
-    let first = begin("read", own, 300);
+    let first = begin("read", own, 301);
     let second = begin("read", own, 305);
     finish(first, false, 390);
     finish(second, false, 395);
@@ -503,8 +503,8 @@ fn each_name_tells_its_blocks_own_time_recorded_or_not() {
             ("model".to_owned(), Some((31, 31))),
             ("garbage collection".to_owned(), None),
             ("write".to_owned(), None),
-            ("reads two".to_owned(), Some((5, 100))),
-            ("read".to_owned(), Some((180, 180))),
+            ("reads two".to_owned(), Some((6, 100))),
+            ("read".to_owned(), Some((179, 179))),
         ]
     );
 }
