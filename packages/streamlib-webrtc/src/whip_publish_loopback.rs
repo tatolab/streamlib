@@ -15,21 +15,21 @@
 #![cfg(test)]
 
 use crate::error::WebRtcExtensionError;
+use crate::figures_of_a_connection::ReceivedByAPlayer;
 use crate::h264_test_bitstreams::constrained_baseline_320x180_sequence_parameter_set;
 use crate::http_test_responder::HttpResponderUnderTest;
-use crate::received_media_assembly::{OpusPacketAssembler, VideoAccessUnitAssembler};
+use crate::lossy_path_for_tests::LossyPath;
 use crate::webrtc_peer_connection::{
     H264_PAYLOAD_TYPE, NegotiatedCodec, OPUS_PAYLOAD_TYPE, OPUS_RECEIVE_FORMAT_PARAMETERS,
     TrackMedium, build_peer_connection, opus_codec_capability, video_codec_capability,
     video_rtcp_feedback,
 };
-use crate::whep_session::ReceivedMedia;
+use crate::whep_session::{ReceivedMedia, drain_every_arriving_track};
 use crate::whip_session::{PublishedMediaSet, WhipPublishingSession};
 use bytes::Bytes;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
-use webrtc::peer_connection::RTCPeerConnection;
 use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
 use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
 
@@ -41,11 +41,11 @@ const CONNECT_DEADLINE: Duration = Duration::from_secs(20);
 const MEDIA_DEADLINE: Duration = Duration::from_secs(15);
 
 /// F=0, NRI=3, type=8 (picture parameter set).
-const PICTURE_PARAMETER_SET: &[u8] = &[0x68, 0xCE, 0x3C, 0x80];
+pub(crate) const PICTURE_PARAMETER_SET: &[u8] = &[0x68, 0xCE, 0x3C, 0x80];
 
 /// Big enough that the payloader has to fragment it into FU-As rather than
 /// sending it whole, which is the path a real keyframe always takes.
-fn an_idr_slice_larger_than_one_packet() -> Vec<u8> {
+pub(crate) fn an_idr_slice_larger_than_one_packet() -> Vec<u8> {
     let mut nal_unit = vec![0x65];
     // A byte pattern rather than zeroes: a run of zeroes would need emulation
     // prevention, and this is testing packetisation and not escaping.
@@ -53,7 +53,7 @@ fn an_idr_slice_larger_than_one_packet() -> Vec<u8> {
     nal_unit
 }
 
-fn annex_b(nal_units: &[&[u8]]) -> Vec<u8> {
+pub(crate) fn annex_b(nal_units: &[&[u8]]) -> Vec<u8> {
     let mut stream = Vec::new();
     for nal_unit in nal_units {
         stream.extend_from_slice(&[0x00, 0x00, 0x00, 0x01]);
@@ -73,13 +73,32 @@ fn only_video(media: ReceivedMedia) -> crate::received_media_assembly::ReceivedV
 /// hands back everything it reassembles from what arrives.
 async fn a_relay_that_receives_what_is_published()
 -> (HttpResponderUnderTest, mpsc::Receiver<ReceivedMedia>) {
+    a_relay_receiving_over(None, Arc::default()).await
+}
+
+/// The same endpoint, counting what arrives in `received`, reached over `path` when given one.
+pub(crate) async fn a_relay_receiving_over(
+    path: Option<Arc<LossyPath>>,
+    received: Arc<ReceivedByAPlayer>,
+) -> (HttpResponderUnderTest, mpsc::Receiver<ReceivedMedia>) {
     let (assembled, assembled_receiver) = mpsc::channel(64);
 
     let responder = HttpResponderUnderTest::answering_with(move |request| {
         let offer = request.body.clone();
         let assembled = assembled.clone();
+        let received = Arc::clone(&received);
+        let path = path.clone();
         async move {
-            match answer_the_offer(offer, assembled).await {
+            let offer = match &path {
+                Some(path) => path.instead_of_the_senders_address(&offer),
+                None => offer,
+            };
+            let answer = answer_the_offer(offer, assembled, received).await;
+            let answer = answer.map(|answer| match &path {
+                Some(path) => path.instead_of_the_receivers_address(&answer),
+                None => answer,
+            });
+            match answer {
                 Ok(answer) => format!(
                     "HTTP/1.1 201 Created\r\nLocation: /sessions/1\r\n\
                      Content-Type: application/sdp\r\nContent-Length: {}\r\n\
@@ -109,6 +128,7 @@ async fn a_relay_that_receives_what_is_published()
 async fn answer_the_offer(
     offer: String,
     assembled: mpsc::Sender<ReceivedMedia>,
+    received: Arc<ReceivedByAPlayer>,
 ) -> crate::error::Result<String> {
     let receiving_peer = Arc::new(
         build_peer_connection(vec![
@@ -128,7 +148,9 @@ async fn answer_the_offer(
         .await?,
     );
 
-    reassemble_every_arriving_track(&receiving_peer, assembled);
+    // Unset: the relay is the answerer, so there is no answer for it to have read a
+    // `sprop-stereo` out of.
+    drain_every_arriving_track(&receiving_peer, assembled, Arc::default(), received);
 
     let refusal = |what: String| crate::error::WebRtcExtensionError::Signaling {
         protocol: "the loopback relay",
@@ -163,61 +185,6 @@ async fn answer_the_offer(
     Ok(local.sdp)
 }
 
-fn reassemble_every_arriving_track(
-    receiving_peer: &Arc<RTCPeerConnection>,
-    assembled: mpsc::Sender<ReceivedMedia>,
-) {
-    receiving_peer.on_track(Box::new(move |track, _receiver, _transceiver| {
-        let medium = TrackMedium::from_mime_type(&track.codec().capability.mime_type);
-        let assembled = assembled.clone();
-        Box::pin(async move {
-            let Some(medium) = medium else { return };
-            tokio::spawn(async move {
-                match medium {
-                    TrackMedium::Video => {
-                        let mut assembler = VideoAccessUnitAssembler::new();
-                        'reading: while let Ok((packet, _)) = track.read_rtp().await {
-                            for access_unit in assembler.accept_rtp_packet(
-                                packet.payload,
-                                packet.header.timestamp,
-                                packet.header.sequence_number,
-                                packet.header.marker,
-                            ) {
-                                if assembled
-                                    .send(ReceivedMedia::Video(access_unit))
-                                    .await
-                                    .is_err()
-                                {
-                                    break 'reading;
-                                }
-                            }
-                        }
-                    }
-                    TrackMedium::Audio => {
-                        // `None`: the relay is the answerer, so there is no
-                        // answer for it to have read a `sprop-stereo` out of.
-                        let mut assembler = OpusPacketAssembler::new(None);
-                        while let Ok((packet, _)) = track.read_rtp().await {
-                            let Ok(opus_packet) = assembler
-                                .accept_rtp_packet(packet.payload, packet.header.timestamp)
-                            else {
-                                continue;
-                            };
-                            if assembled
-                                .send(ReceivedMedia::Audio(opus_packet))
-                                .await
-                                .is_err()
-                            {
-                                break;
-                            }
-                        }
-                    }
-                }
-            });
-        })
-    }));
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_published_keyframe_arrives_as_the_same_access_unit_it_was_handed() {
     crate::transport_stack::bring_up().unwrap();
@@ -233,6 +200,7 @@ async fn a_published_keyframe_arrives_as_the_same_access_unit_it_was_handed() {
                 audio: false,
                 audio_channels: None,
             },
+            None,
         ),
     )
     .await
@@ -328,6 +296,7 @@ async fn a_published_opus_packet_arrives_whole_and_described() {
                 audio: true,
                 audio_channels: Some(1),
             },
+            None,
         ),
     )
     .await
