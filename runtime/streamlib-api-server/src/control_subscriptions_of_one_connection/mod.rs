@@ -372,16 +372,6 @@ impl ControlSubscriptionsOfOneConnection {
             .is_some_and(|followed| followed.follows(what))
     }
 
-    /// Every project whose graph the connection follows that is loaded now, by project id.
-    pub(crate) fn every_followed_comp_graph_loaded_now(&self) -> Vec<String> {
-        self.followed_projects
-            .lock()
-            .iter()
-            .filter(|(_, followed)| followed.follows_its_graph && followed.load.is_some())
-            .map(|(project_id, _)| project_id.clone())
-            .collect()
-    }
-
     /// Move each followed project's subscription to the load it has now, answering each project
     /// whose graph the connection follows and whose load changed: loaded again, unloaded, or
     /// loaded once more after it was unloaded.
@@ -526,6 +516,12 @@ impl EventListener for ProjectChangesForwardedToOneConnection {
                         value_comes_from,
                     },
                 ));
+            }
+            RuntimeEvent::NodeReportsOrLinkStatesDidChange => {
+                self.forward(
+                    GraphChangeKindOnTheWire::DropsRaisesOrLinkStatesChanged,
+                    None,
+                );
             }
             RuntimeEvent::LivePerformanceDidGetMeasured => {
                 self.send(HeardOfAFollowedProject::LivePerformanceMeasured(

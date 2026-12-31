@@ -248,6 +248,7 @@ impl LoadedProjectInThisRuntime {
             ))?;
         self.start_the_hand_over_of_what_wires_into_settings_carry(&this_projects_runtime_context);
         self.start_measuring_its_live_performance(&this_projects_runtime_context);
+        self.start_telling_of_its_node_reports_and_link_states(&this_projects_runtime_context);
 
         let earlier_step_coordinator = self.step_coordinator.lock().take();
         if let Some(earlier_step_coordinator) = earlier_step_coordinator {
@@ -414,6 +415,7 @@ impl LoadedProjectInThisRuntime {
             hand_over.abort();
         }
         *self.measuring_its_live_performance.lock() = None;
+        *self.telling_of_its_node_reports_and_link_states.lock() = None;
 
         let step_coordinator = self.step_coordinator.lock().take();
         if let Some(step_coordinator) = step_coordinator {

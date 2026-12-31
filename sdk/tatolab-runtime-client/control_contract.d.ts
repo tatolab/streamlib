@@ -9088,8 +9088,8 @@ export interface MeasuredNodeOnTheWire {
 export type HowAMeasuredNodeRunsOnTheWire = "on_each_tick_or_message" | "inside_the_runs_of_others" | "on_its_own" | "not_started";
 
 /**
- * The steps the nodes of a project timed and the values they reported so far, between one change of
- * them and the next.
+ * The steps the nodes of a project timed and the values they reported so far, and the passes the
+ * graphics card runs for them, between one change of them and the next.
  */
 export interface MeasuredStepsAndValuesOnTheWire {
   /**
@@ -9105,10 +9105,15 @@ export interface MeasuredStepsAndValuesOnTheWire {
    * Each name a value was reported under, in the order a second gives their last values.
    */
   values: Array<NameANodeGaveOnTheWire>;
+  /**
+   * Each pass the graphics card ran for a node in the last ten seconds, in the order a second
+   * gives their times: a node's together, in the order it runs them.
+   */
+  graphics_passes: Array<NameANodeGaveOnTheWire>;
 }
 
 /**
- * The name a node gave a step or a value.
+ * The name a node gave a step, a value or a graphics pass.
  */
 export interface NameANodeGaveOnTheWire {
   /**
@@ -9139,8 +9144,8 @@ export interface LivePerformanceOfOneSecondOnTheWire {
    */
   nodes: NodesOfOneSecondOnTheWire;
   /**
-   * What each step a node times came to in that same second, and the last value of each name a
-   * node reports values under.
+   * What each step a node times came to in that same second, the last value of each name a node
+   * reports values under, and the time of each graphics pass.
    */
   steps_and_values: StepsAndValuesOfOneSecondOnTheWire;
   /**
@@ -9234,7 +9239,7 @@ export interface NodesOfOneSecondOnTheWire {
 
 /**
  * What each step and value of a list came to by the end of one second, one column for each figure:
- * every one but the last in the order of the list's `steps`. A step that raised is not counted.
+ * every one but the last two in the order of the list's `steps`. A step that raised is not counted.
  */
 export interface StepsAndValuesOfOneSecondOnTheWire {
   /**
@@ -9266,6 +9271,11 @@ export interface StepsAndValuesOfOneSecondOnTheWire {
    * The last value reported under each of the list's `values`, however long ago.
    */
   last_value: Array<number>;
+  /**
+   * The average time the graphics card took over each of the list's `graphics_passes`, over the
+   * last second it ran in.
+   */
+  graphics_pass_average_ms: Array<number>;
 }
 
 /**
@@ -10064,7 +10074,7 @@ export interface ControlOperations {
     result: SubscribeProjectChangesResult;
   };
   /**
-   * Send this connection a `graph_changed` notification for each change in the named open projects' live graphs.
+   * Send this connection a `graph_changed` notification for each change in the named open projects' live graphs; a client that reads a graph once this answers misses none.
    *
    * Subscribe the connection to the live graphs of `projects`, by project id, each open: from then on, each edit of one's graph is sent as a `graph_changed` notification with `change` `edited`, each change of a node's state with `node_state_changed`, its `node` by graph `id` and its `node_state`, and each start of the project, refusal of its start, or end of it with `started_or_ended`, until the connection closes. A connection that falls behind, and a project loaded again or unloaded, is sent `missed`, and the client reads the project's `graph` again; the subscription follows the project id across a reload. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.
    *
@@ -11293,7 +11303,7 @@ export interface ControlNotifications {
    */
   project_changed: ProjectChangedNotificationParams;
   /**
-   * A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new drops, raises or link states, or `missed`.
+   * A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new raises, contents or link states, or `missed`.
    *
    * Since contract version 7, experimental.
    */
@@ -11346,7 +11356,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 40;
+export declare const CONTROL_CONTRACT_REVISION: 41;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

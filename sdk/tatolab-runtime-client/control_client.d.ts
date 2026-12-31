@@ -24,7 +24,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   subscribe_project_changes(params: ControlOperations["subscribe_project_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_project_changes"]["result"]>;
   /**
-   * Send this connection a `graph_changed` notification for each change in the named open projects' live graphs.
+   * Send this connection a `graph_changed` notification for each change in the named open projects' live graphs; a client that reads a graph once this answers misses none.
    */
   subscribe_graph_changes(params: ControlOperations["subscribe_graph_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_graph_changes"]["result"]>;
   /**
@@ -472,7 +472,7 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   on_project_changed(listener: (params: ControlNotifications["project_changed"]) => void): () => void;
   /**
-   * Hear each `graph_changed` the connection is sent, checked against the contract; the returned function stops it. A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new drops, raises or link states, or `missed`.
+   * Hear each `graph_changed` the connection is sent, checked against the contract; the returned function stops it. A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new raises, contents or link states, or `missed`.
    */
   on_graph_changed(listener: (params: ControlNotifications["graph_changed"]) => void): () => void;
   /**

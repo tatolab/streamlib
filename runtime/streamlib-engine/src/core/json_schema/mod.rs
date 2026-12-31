@@ -583,6 +583,13 @@ fn render_the_state_component_as(
     }
 }
 
+/// The state `link` reports, and its `error_reason`.
+pub(crate) fn the_state_of_a_link_and_why(
+    link: &crate::core::graph::Link,
+) -> (LinkStateOutput, Option<String>) {
+    RenderedLinkState::of(link).into_state_and_its_reason()
+}
+
 /// Why `link` is not wired, as it reports its state `error`: its two ends no longer carry types
 /// that connect, or the end that refused it refused; `None` for a link in any other state.
 pub(crate) fn why_the_link_is_not_wired(

@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 40
+    "x-contract-revision": 41
   },
   "methods": [
     {
@@ -130,7 +130,7 @@
     },
     {
       "name": "subscribe_graph_changes",
-      "summary": "Send this connection a `graph_changed` notification for each change in the named open projects' live graphs.",
+      "summary": "Send this connection a `graph_changed` notification for each change in the named open projects' live graphs; a client that reads a graph once this answers misses none.",
       "description": "Subscribe the connection to the live graphs of `projects`, by project id, each open: from then on, each edit of one's graph is sent as a `graph_changed` notification with `change` `edited`, each change of a node's state with `node_state_changed`, its `node` by graph `id` and its `node_state`, and each start of the project, refusal of its start, or end of it with `started_or_ended`, until the connection closes. A connection that falls behind, and a project loaded again or unloaded, is sent `missed`, and the client reads the project's `graph` again; the subscription follows the project id across a reload. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.",
       "paramStructure": "by-name",
       "params": [
@@ -9586,7 +9586,7 @@
     },
     {
       "name": "graph_changed",
-      "summary": "A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new drops, raises or link states, or `missed`.",
+      "summary": "A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new raises, contents or link states, or `missed`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -27637,7 +27637,7 @@
           {
             "type": "string",
             "const": "drops_raises_or_link_states_changed",
-            "description": "A node's dropped or refused bag counts, the raise its `process()` keeps, why it is not\nready, what it holds, or a link's state changed; sent at most once every 500 ms per\nproject, and the client reads the graph again."
+            "description": "The raise a node's `process()` keeps, why it is not ready, its health, what it holds, the\nwork it does in the background, what its outputs carry, or a link's state changed; sent at\nmost once every 500 ms per project, and the client reads the graph again. A drop is not\ntold by it: `live_performance_measured` carries each wire's counts."
           },
           {
             "type": "string",
@@ -27913,14 +27913,22 @@
               "$ref": "#/components/schemas/NameANodeGaveOnTheWire"
             },
             "description": "Each name a value was reported under, in the order a second gives their last values."
+          },
+          "graphics_passes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NameANodeGaveOnTheWire"
+            },
+            "description": "Each pass the graphics card ran for a node in the last ten seconds, in the order a second\ngives their times: a node's together, in the order it runs them."
           }
         },
         "required": [
           "step_and_value_list",
           "steps",
-          "values"
+          "values",
+          "graphics_passes"
         ],
-        "description": "The steps the nodes of a project timed and the values they reported so far, between one change of\nthem and the next."
+        "description": "The steps the nodes of a project timed and the values they reported so far, and the passes the\ngraphics card runs for them, between one change of them and the next."
       },
       "NameANodeGaveOnTheWire": {
         "type": "object",
@@ -27938,7 +27946,7 @@
           "node_id",
           "name"
         ],
-        "description": "The name a node gave a step or a value."
+        "description": "The name a node gave a step, a value or a graphics pass."
       },
       "LivePerformanceOfOneSecondOnTheWire": {
         "type": "object",
@@ -27959,7 +27967,7 @@
           },
           "steps_and_values": {
             "$ref": "#/components/schemas/StepsAndValuesOfOneSecondOnTheWire",
-            "description": "What each step a node times came to in that same second, and the last value of each name a\nnode reports values under."
+            "description": "What each step a node times came to in that same second, the last value of each name a node\nreports values under, and the time of each graphics pass."
           },
           "ticks_skipped_for_the_graphics_card": {
             "type": "integer",
@@ -28224,6 +28232,14 @@
               "format": "double"
             },
             "description": "The last value reported under each of the list's `values`, however long ago."
+          },
+          "graphics_pass_average_ms": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "The average time the graphics card took over each of the list's `graphics_passes`, over the\nlast second it ran in."
           }
         },
         "required": [
@@ -28233,9 +28249,10 @@
           "longest_ms",
           "total_ms",
           "own_ms",
-          "last_value"
+          "last_value",
+          "graphics_pass_average_ms"
         ],
-        "description": "What each step and value of a list came to by the end of one second, one column for each figure:\nevery one but the last in the order of the list's `steps`. A step that raised is not counted."
+        "description": "What each step and value of a list came to by the end of one second, one column for each figure:\nevery one but the last two in the order of the list's `steps`. A step that raised is not counted."
       },
       "PicturesFinishedOnTheWire": {
         "type": "object",

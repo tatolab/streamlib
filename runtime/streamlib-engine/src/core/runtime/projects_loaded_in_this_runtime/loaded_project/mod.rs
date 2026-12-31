@@ -47,6 +47,7 @@ mod live_graph_edits;
 pub(crate) use live_graph_edits::InputValueSetOnANode;
 mod live_input_values_at_load;
 mod live_performance_measured;
+mod node_reports_and_link_states_told;
 mod pictures_finished_lately;
 pub use pictures_finished_lately::FinishedPicturesLastSent;
 mod project_time_hold;
@@ -180,6 +181,9 @@ pub struct LoadedProjectInThisRuntime {
     live_performance: LivePerformanceOfOneProject,
     /// The task that measures `live_performance` as each second ends, while the project is started.
     measuring_its_live_performance: Mutex<Option<EndedWhenLetGo>>,
+    /// The task that tells clients of what its nodes report and its links' states, while the project
+    /// is started.
+    telling_of_its_node_reports_and_link_states: Mutex<Option<EndedWhenLetGo>>,
 }
 
 /// What a loaded project is keyed by and shown as: its id, its display name,
@@ -374,6 +378,7 @@ impl LoadedProjectInThisRuntime {
             hand_over_of_what_wires_into_settings_carry: Mutex::new(None),
             live_performance: LivePerformanceOfOneProject::default(),
             measuring_its_live_performance: Mutex::new(None),
+            telling_of_its_node_reports_and_link_states: Mutex::new(None),
             engine_resources_shared_by_every_project,
             compiler,
             runtime_context,

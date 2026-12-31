@@ -83,8 +83,8 @@ pub struct LivePerformanceOfOneSecondOnTheWire {
     pub wires: WireCountsOfOneSecondOnTheWire,
     /// What each node did in the last whole second before `measured_at_us`.
     pub nodes: NodesOfOneSecondOnTheWire,
-    /// What each step a node times came to in that same second, and the last value of each name a
-    /// node reports values under.
+    /// What each step a node times came to in that same second, the last value of each name a node
+    /// reports values under, and the time of each graphics pass.
     pub steps_and_values: StepsAndValuesOfOneSecondOnTheWire,
     /// How many ticks of the beat the project skipped since the second before, because the
     /// graphics card had as many of its frames under way as it may.
@@ -158,8 +158,8 @@ pub struct NodesOfOneSecondOnTheWire {
     pub graphics_ms: Vec<Option<f64>>,
 }
 
-/// The steps the nodes of a project timed and the values they reported so far, between one change of
-/// them and the next.
+/// The steps the nodes of a project timed and the values they reported so far, and the passes the
+/// graphics card runs for them, between one change of them and the next.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct MeasuredStepsAndValuesOnTheWire {
@@ -170,9 +170,12 @@ pub struct MeasuredStepsAndValuesOnTheWire {
     pub steps: Vec<NameANodeGaveOnTheWire>,
     /// Each name a value was reported under, in the order a second gives their last values.
     pub values: Vec<NameANodeGaveOnTheWire>,
+    /// Each pass the graphics card ran for a node in the last ten seconds, in the order a second
+    /// gives their times: a node's together, in the order it runs them.
+    pub graphics_passes: Vec<NameANodeGaveOnTheWire>,
 }
 
-/// The name a node gave a step or a value.
+/// The name a node gave a step, a value or a graphics pass.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct NameANodeGaveOnTheWire {
@@ -183,7 +186,7 @@ pub struct NameANodeGaveOnTheWire {
 }
 
 /// What each step and value of a list came to by the end of one second, one column for each figure:
-/// every one but the last in the order of the list's `steps`. A step that raised is not counted.
+/// every one but the last two in the order of the list's `steps`. A step that raised is not counted.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct StepsAndValuesOfOneSecondOnTheWire {
@@ -202,6 +205,9 @@ pub struct StepsAndValuesOfOneSecondOnTheWire {
     pub own_ms: Vec<f64>,
     /// The last value reported under each of the list's `values`, however long ago.
     pub last_value: Vec<f64>,
+    /// The average time the graphics card took over each of the list's `graphics_passes`, over the
+    /// last second it ran in.
+    pub graphics_pass_average_ms: Vec<f64>,
 }
 
 /// The counts of each wire of a list at the end of one second, one column for each figure, each in

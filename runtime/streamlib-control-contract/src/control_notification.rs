@@ -153,9 +153,10 @@ pub enum GraphChangeKindOnTheWire {
     NodeStateChanged,
     /// The project started, its start was refused, or it ended.
     StartedOrEnded,
-    /// A node's dropped or refused bag counts, the raise its `process()` keeps, why it is not
-    /// ready, what it holds, or a link's state changed; sent at most once every 500 ms per
-    /// project, and the client reads the graph again.
+    /// The raise a node's `process()` keeps, why it is not ready, its health, what it holds, the
+    /// work it does in the background, what its outputs carry, or a link's state changed; sent at
+    /// most once every 500 ms per project, and the client reads the graph again. A drop is not
+    /// told by it: `live_performance_measured` carries each wire's counts.
     DropsRaisesOrLinkStatesChanged,
     /// The connection missed changes, or the project was loaded again or unloaded, and the client
     /// reads the graph again.
@@ -181,7 +182,7 @@ pub struct GraphChanged;
 impl ControlNotification for GraphChanged {
     type Params = GraphChangedNotificationParams;
     const METHOD_NAME: &'static str = "graph_changed";
-    const ONE_LINE_DOC: &'static str = "A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new drops, raises or link states, or `missed`.";
+    const ONE_LINE_DOC: &'static str = "A change in the live graph of an open project the connection subscribed to: an edit, a node's new state, a start or end of the project, new raises, contents or link states, or `missed`.";
     const SUBSCRIBED_BY_METHOD_NAME: &'static str = "subscribe_graph_changes";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;

@@ -6,6 +6,7 @@
 
 use super::*;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib::sdk::runtime::graph_renders_and_commits_counted_for_a_test::graph_renders_of;
 use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowOnTheWire;
 
 /// The graph actions a `transact` is sent, and the one action a single-operation tool is sent,
@@ -318,9 +319,9 @@ async fn read_project_changes_over_control_answers_the_change_feed_its_resource_
     assert_eq!(*change_feed, change_feed_over_mcp);
 }
 
-/// The params of the next `graph_changed` that is neither a sample of drops, raises and
-/// link states, which a subscriber is sent on each project's first sample, nor a node of the
-/// running project changing its state.
+/// The params of the next `graph_changed` that is neither of what the nodes report and the links'
+/// states, first told of as the project starts, nor of a node of the running project changing its
+/// state.
 async fn the_next_comp_graph_edit(
     subscriber: &mut crate::control_json_rpc_adapter::tests::ControlWebSocketMessages,
 ) -> Value {
@@ -504,9 +505,9 @@ const WHAT_THE_SOURCE_HOLDS_FIRST: &str = "/World/Chair";
 const WHAT_THE_SOURCE_COMES_TO_HOLD: &str = "/World/Armchair";
 
 /// Whether a subscriber to the running comp `comp_name` of `nodes` reads a graph that
-/// `carries` what the test waits for after a `drops_raises_or_link_states_changed`, within ten
-/// seconds.
-async fn a_graph_read_after_a_sampled_change_carries(
+/// `carries` what the test waits for, once subscribed or after a
+/// `drops_raises_or_link_states_changed`, within ten seconds.
+async fn a_graph_read_by_a_subscriber_carries(
     nodes: Value,
     comp_name: &str,
     carries: impl Fn(&Value) -> bool,
@@ -532,8 +533,8 @@ async fn a_graph_read_after_a_sampled_change_carries(
                       "params": { "projects": [project_id] } }),
         )
         .await;
-    // The project's first sample can be sent before the subscription's answer, so a notification
-    // that comes first is kept for the wait below rather than passed over.
+    // A change can be sent before the subscription's answer, so a notification that comes first is
+    // kept for the wait below rather than passed over.
     let mut sent_before_the_answer = std::collections::VecDeque::new();
     let answer = loop {
         let message = subscriber.next_message().await;
@@ -547,6 +548,10 @@ async fn a_graph_read_after_a_sampled_change_carries(
         json!([project_id]),
         "{answer}"
     );
+    let the_graph = || served.control_call("graph", json!({ "comp": project_id }));
+    if carries(&the_graph().await) {
+        return true;
+    }
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let message = match sent_before_the_answer.pop_front() {
@@ -564,10 +569,7 @@ async fn a_graph_read_after_a_sampled_change_carries(
                 comp_graph_change["project_id"], project_id,
                 "{comp_graph_change}"
             );
-            let graph = served
-                .control_call("graph", json!({ "comp": project_id }))
-                .await;
-            if carries(&graph) {
+            if carries(&the_graph().await) {
                 return;
             }
         }
@@ -580,7 +582,7 @@ async fn a_graph_read_after_a_sampled_change_carries(
 /// node's `process()` raises, which no graph event reports, and the graph it reads then carries
 /// the raise.
 ///
-/// Mental-revert: without the sampling, the raise reaches a pushed client only on its next
+/// Mental-revert: without the telling of what nodes report, the raise reaches a pushed client only on its next
 /// unrelated change, and the wait below times out.
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(
@@ -591,7 +593,7 @@ async fn a_comp_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED
         .call_once(|| NODE_REGISTRY.register::<ProjectToolsTestSourceWhoseProcessRaises::Node>());
-    let a_graph_carried_the_raise = a_graph_read_after_a_sampled_change_carries(
+    let a_graph_carried_the_raise = a_graph_read_by_a_subscriber_carries(
         json!([{
             "id": SOURCE_NODE_UUID,
             "name": "source",
@@ -613,12 +615,11 @@ async fn a_comp_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
 }
 
 /// A subscriber to a running project's graph is sent `drops_raises_or_link_states_changed` once a
-/// node that held a chair when the project's first sample was taken reports an armchair in its
+/// node that held a chair when the subscriber first read the graph reports an armchair in its
 /// place, which no graph event reports, and the graph it reads then holds the armchair.
 ///
-/// Mental-revert: without `contents` in the sample, only the project's first sample is sent, while
-/// the node still holds the chair, so the renamed prim reaches a pushed client only on its next
-/// unrelated change, and the wait below times out.
+/// Mental-revert: without `contents` among what is told of, the renamed prim reaches a pushed
+/// client only on its next unrelated change, and the wait below times out.
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(
     not(feature = "hardware-tests"),
@@ -628,9 +629,9 @@ async fn a_comp_graph_subscriber_is_sent_contents_a_node_comes_to_hold() {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED
         .call_once(|| NODE_REGISTRY.register::<ProjectToolsTestSourceWhoseContentsChange::Node>());
-    // A first sample taken after the rename would pass without the fix, so the source renames
-    // the chair only once a graph read after an earlier change held it.
-    let a_graph_held_the_armchair = a_graph_read_after_a_sampled_change_carries(
+    // A first read after the rename would pass without the fix, so the source renames the chair
+    // only once a graph read before held it.
+    let a_graph_held_the_armchair = a_graph_read_by_a_subscriber_carries(
         json!([{
             "id": SOURCE_NODE_UUID,
             "name": "room",
@@ -692,4 +693,52 @@ async fn a_stream_subscription_is_refused_off_the_websocket_and_for_a_stream_not
         let refusal = refused["error"]["message"].as_str().unwrap_or_default();
         assert!(refusal.contains(&refusal_names), "{refused}");
     }
+}
+
+/// Three clients that follow a running project no one edits have its graph rendered for the reads
+/// they make and never again.
+///
+/// Mental-revert: look for drops by rendering the graph for each connection, and three clients
+/// have it rendered six times a second.
+#[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
+)]
+async fn three_clients_of_a_project_no_one_edits_have_its_graph_rendered_no_more() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_one_source();
+    let operations_on_the_loaded_projects = engine.operations_on_the_loaded_projects();
+    let opened =
+        the_run_of_the_project_once_finished(&operations_on_the_loaded_projects, project.path())
+            .await;
+    assert_eq!(opened["projects"][0]["state"], "running", "{opened}");
+    let project_id = project.project_id_of("main");
+    let loaded_project = operations_on_the_loaded_projects
+        .loaded_project_identity_of_the_project_a_call_names(&project_id)
+        .expect("the project is loaded");
+    let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
+        operations_on_the_loaded_projects,
+    )
+    .await;
+    let mut clients = Vec::new();
+    for _ in 0..3 {
+        let mut client = served.control_websocket().await;
+        client
+            .send(
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "subscribe_graph_changes",
+                          "params": { "projects": [project_id] } }),
+            )
+            .await;
+        while client.next_message().await["id"] != 1 {}
+        clients.push(client);
+        served
+            .control_call("graph", json!({ "comp": project_id }))
+            .await;
+    }
+    let rendered_for_their_reads = graph_renders_of(&loaded_project);
+
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    assert_eq!(graph_renders_of(&loaded_project), rendered_for_their_reads);
 }

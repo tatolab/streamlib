@@ -113,7 +113,7 @@ impl ControlOperation for SubscribeGraphChanges {
     type Result = SubscribeGraphChangesResult;
     const METHOD_NAME: &'static str = "subscribe_graph_changes";
     const NEEDS_A_CONNECTION_THAT_STAYS_OPEN: bool = true;
-    const ONE_LINE_DOC: &'static str = "Send this connection a `graph_changed` notification for each change in the named open projects' live graphs.";
+    const ONE_LINE_DOC: &'static str = "Send this connection a `graph_changed` notification for each change in the named open projects' live graphs; a client that reads a graph once this answers misses none.";
     const AGENT_USAGE_NOTE: &'static str = "Subscribe the connection to the live graphs of `projects`, by project id, each open: from then on, each edit of one's graph is sent as a `graph_changed` notification with `change` `edited`, each change of a node's state with `node_state_changed`, its `node` by graph `id` and its `node_state`, and each start of the project, refusal of its start, or end of it with `started_or_ended`, until the connection closes. A connection that falls behind, and a project loaded again or unloaded, is sent `missed`, and the client reads the project's `graph` again; the subscription follows the project id across a reload. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;

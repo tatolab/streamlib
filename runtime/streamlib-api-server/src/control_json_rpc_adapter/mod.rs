@@ -42,10 +42,6 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::comp_graph_drops_raises_and_link_states::{
-    COMP_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY,
-    CompGraphDropsRaisesAndLinkStatesLastSampled, the_drops_raises_and_link_states_of_a_comp_graph,
-};
 use crate::control_operation_dispatcher::{ControlOperationDispatcher, ControlRequestOrigin};
 use crate::control_subscriptions_of_one_connection::{
     ControlSubscriptionsOfOneConnection, HeardOfAFollowedProject, ProjectLogNextPush,
@@ -528,8 +524,7 @@ async fn send_the_new_records_of_a_project_log(
 }
 
 /// Send each change heard in a followed comp's graph as a `graph_changed`
-/// notification, each followed project whose drops, raises or link states changed since the last
-/// sample as one too, each input value change of a project whose input values the connection
+/// notification, each input value change of a project whose input values the connection
 /// follows as an `input_value_changed`, at most once each
 /// [`ONE_INPUT_VALUE_CHANGE_SENT_AT_MOST_EVERY`] for one input, and one of a comp whose graph
 /// alone it follows as `edited`, at most once each [`A_VALUE_CHANGE_TOLD_AS_EDITED_AT_MOST_EVERY`]
@@ -547,12 +542,6 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
 ) {
     let mut project_action_changes =
         operations_on_the_loaded_projects.listen_for_each_project_action_change();
-    let mut drops_raises_and_link_states_sampling =
-        tokio::time::interval(COMP_GRAPH_DROPS_RAISES_AND_LINK_STATES_SAMPLED_EVERY);
-    drops_raises_and_link_states_sampling
-        .set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut drops_raises_and_link_states_last_sampled =
-        CompGraphDropsRaisesAndLinkStatesLastSampled::default();
     let mut input_value_changes = NotificationsSentAtMostOnceEachInterval::<
         OneInputOfAProject,
         InputValueChangedNotificationParams,
@@ -598,29 +587,6 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                     .is_err()
                 {
                     return;
-                }
-            }
-            _ = drops_raises_and_link_states_sampling.tick() => {
-                let sampled_by_project = the_drops_raises_and_link_states_of_each_followed_project(
-                    operations_on_the_loaded_projects.as_ref(),
-                    &subscriptions,
-                )
-                .await;
-                for project in drops_raises_and_link_states_last_sampled
-                    .projects_whose_sample_changed(sampled_by_project)
-                {
-                    let changed = GraphChangedNotificationParams {
-                        project_id: project,
-                        change: GraphChangeKindOnTheWire::DropsRaisesOrLinkStatesChanged,
-                        node: None,
-                        node_state: None,
-                    };
-                    if send_a_notification::<GraphChanged>(&outgoing_message_sender, changed)
-                        .await
-                        .is_err()
-                    {
-                        return;
-                    }
                 }
             }
             project_change = project_changes_heard.recv() => {
@@ -813,37 +779,6 @@ async fn sleep_until_due(due_at: Option<std::time::Instant>) {
         Some(due_at) => tokio::time::sleep_until(tokio::time::Instant::from_std(due_at)).await,
         None => std::future::pending().await,
     }
-}
-
-/// The drops, raises and link states of each comp graph the connection follows that is loaded
-/// now, `None` for one whose graph did not export.
-async fn the_drops_raises_and_link_states_of_each_followed_project(
-    operations_on_the_loaded_projects: &dyn OperationsOnTheProjectsLoadedInThisRuntime,
-    subscriptions: &ControlSubscriptionsOfOneConnection,
-) -> BTreeMap<String, Option<Value>> {
-    let mut sampled_by_project = BTreeMap::new();
-    for project in subscriptions.every_followed_comp_graph_loaded_now() {
-        let Ok(runtime_operations) = operations_on_the_loaded_projects
-            .runtime_operations_of_the_project_a_call_names(&project)
-        else {
-            continue;
-        };
-        let sampled = match runtime_operations.to_json_async().await {
-            Ok(comp_graph) => Some(the_drops_raises_and_link_states_of_a_comp_graph(
-                &comp_graph,
-            )),
-            Err(not_exported) => {
-                tracing::debug!(
-                    %not_exported,
-                    project,
-                    "a followed project's graph did not export for its drops, raises and link states"
-                );
-                None
-            }
-        };
-        sampled_by_project.insert(project, sampled);
-    }
-    sampled_by_project
 }
 
 fn the_notification_of_an_announcement(
