@@ -24,8 +24,9 @@ use v4l::video::Capture;
 
 use crate::camera_capture_settings::CameraCaptureSettings;
 use crate::camera_frame_publication::{
-    CAMERA_LOG_TARGET, CAMERA_SOURCE, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
-    CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal, FramesReportedToTheLog,
+    CAMERA_LOG_TARGET, CAMERA_SOURCE, CONVERT, CONVERTED_FRAME_POOL_KEY,
+    CONVERTED_FRAME_TEXTURE_FORMAT, CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal,
+    FramesOfACapture, HowLostPicturesAreKnown, SEND, TAKE_FROM_THE_CAMERA,
 };
 use crate::camera_image_frame::image_frame_payload_descriptor_of_a_converted_frame;
 use crate::capture_timestamp::{monotonic_now_ns, resolve_capture_timestamp};
@@ -252,7 +253,10 @@ impl Drop for V4l2ZeroCopyCameraCapture {
 impl ZeroCopyCaptureLoop {
     fn run_until_stopped(self) {
         let conversion_color = self.format.conversion_color();
-        let mut frames_reported = FramesReportedToTheLog::default();
+        let mut frames_reported = FramesOfACapture::counted_from_zero(
+            &self.module_host,
+            HowLostPicturesAreKnown::NumberedByTheDriver,
+        );
         while !self.stop_requested.load(Ordering::Acquire) && !self.module_host.stop_requested() {
             match self.wait_for_a_filled_buffer() {
                 Ok(true) => {}
@@ -265,7 +269,11 @@ impl ZeroCopyCaptureLoop {
                     break;
                 }
             }
-            let filled = match dequeue_a_filled_buffer(&self.device) {
+            let taken = {
+                let _taken_from_the_camera = self.module_host.timed_block(TAKE_FROM_THE_CAMERA);
+                dequeue_a_filled_buffer(&self.device)
+            };
+            let filled = match taken {
                 Ok(filled) => filled,
                 Err(dequeue_failure) => {
                     self.end_the_value_the_camera_ended(
@@ -282,11 +290,13 @@ impl ZeroCopyCaptureLoop {
                 monotonic_now_ns(),
             );
             let timestamp_ns = timestamp.timestamp_ns();
-            let published = self.module_host.write_on_a_device_frame(
-                u64::from(filled.sequence),
-                timestamp_ns,
-                || self.publish_one_frame(filled.index, timestamp_ns, conversion_color),
-            );
+            let place = u64::from(filled.sequence);
+            frames_reported.count_a_captured_frame(&self.module_host, place);
+            let published = self
+                .module_host
+                .write_on_a_device_frame(place, timestamp_ns, || {
+                    self.publish_one_frame(filled.index, timestamp_ns, conversion_color)
+                });
             if let Err(requeue_failure) = queue_a_driver_buffer(&self.device, filled.index) {
                 self.end_the_value_the_camera_ended(
                     why_the_camera_refused(&requeue_failure),
@@ -361,6 +371,7 @@ impl ZeroCopyCaptureLoop {
             .ok_or_else(|| {
                 format!("the driver filled buffer {driver_buffer_index}, which it never exported")
             })?;
+        let converting = self.module_host.timed_block(CONVERT);
         let converted_frame_texture = self
             .module_host
             .acquire_texture_from_node_output_pool(&ModuleHostNodeOutputTextureRequest {
@@ -384,6 +395,8 @@ impl ZeroCopyCaptureLoop {
                 },
             )
             .map_err(|refusal| refusal.to_string())?;
+        drop(converting);
+        let _sending = self.module_host.timed_block(SEND);
         let timestamp_ns = self
             .module_host
             .project_time_ns_of_a_machine_instant(capture_instant_ns);

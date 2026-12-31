@@ -45,8 +45,9 @@ use self::started_media_foundation::{
 };
 use crate::camera_capture_settings::CameraCaptureSettings;
 use crate::camera_frame_publication::{
-    CAMERA_LOG_TARGET, CAMERA_SOURCE, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
-    CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal, FramesReportedToTheLog,
+    CAMERA_LOG_TARGET, CAMERA_SOURCE, CONVERT, CONVERTED_FRAME_POOL_KEY,
+    CONVERTED_FRAME_TEXTURE_FORMAT, CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal,
+    FramesOfACapture, HowLostPicturesAreKnown, SEND, TAKE_FROM_THE_CAMERA,
 };
 use crate::camera_image_frame::image_frame_payload_descriptor_of_a_converted_frame;
 use crate::capture_timestamp::{
@@ -267,7 +268,10 @@ impl MediaFoundationCaptureLoop {
     }
 
     fn run_until_stopped(mut self, mut first_answer: Option<SampleAnswer>) {
-        let mut frames_reported = FramesReportedToTheLog::default();
+        let mut frames_reported = FramesOfACapture::counted_from_zero(
+            &self.module_host,
+            HowLostPicturesAreKnown::EstimatedFromTheirTimes,
+        );
         let mut place_in_the_cameras_sequence = PlaceInTheCamerasSequence::default();
         let mut rising_frame_timestamps = RisingFrameTimestamps::default();
         while !self.stop_requested.load(Ordering::Acquire) && !self.module_host.stop_requested() {
@@ -310,6 +314,7 @@ impl MediaFoundationCaptureLoop {
                 rising_frame_timestamps.next_after_the_previous_frame(timestamp.timestamp_ns());
             let place = place_in_the_cameras_sequence
                 .of_a_delivered_frame(device_stamp_ns, answer.arrival_ns);
+            frames_reported.count_a_captured_frame(&self.module_host, place);
             let module_host = self.module_host.clone();
             let published =
                 module_host.write_on_a_device_frame(place, published_timestamp_ns, || {
@@ -363,11 +368,15 @@ impl MediaFoundationCaptureLoop {
         capture_instant_ns: i64,
     ) -> Result<(), String> {
         let DecodedFrameLayout { width, height, .. } = self.decoded_frame_layout;
-        copy_as_opaque_rgba(
-            sample,
-            self.decoded_frame_layout,
-            &mut self.opaque_rgba_pixels,
-        )?;
+        {
+            let _taken_from_the_camera = self.module_host.timed_block(TAKE_FROM_THE_CAMERA);
+            copy_as_opaque_rgba(
+                sample,
+                self.decoded_frame_layout,
+                &mut self.opaque_rgba_pixels,
+            )?;
+        }
+        let converting = self.module_host.timed_block(CONVERT);
         let output_texture = self
             .module_host
             .acquire_texture_from_node_output_pool(&ModuleHostNodeOutputTextureRequest {
@@ -391,6 +400,8 @@ impl MediaFoundationCaptureLoop {
                 },
             )
             .map_err(|refusal| refusal.to_string())?;
+        drop(converting);
+        let _sending = self.module_host.timed_block(SEND);
         let image_frame = image_frame_payload_descriptor_of_a_converted_frame(
             &output_texture,
             width,

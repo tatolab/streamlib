@@ -12,6 +12,7 @@ import errno
 import importlib.metadata
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 from tatolab.sdk import (
@@ -625,6 +626,8 @@ class RecordsNowhere:
     def error(self, message: str, **fields: object) -> None:
         pass
 
+    info = warn = error
+
 
 class AbsentControlNode(FakeControlNode):
     def access(self) -> ControlNodeAccess:
@@ -664,3 +667,93 @@ def test_auto_folds_only_a_device_refusal_of_the_pipewire_backend_into_the_loopb
         VirtualCamera("Desk cam", "auto", named_for, object(), AbsentControlNode({}))
     assert type(failed.value) is RuntimeError
     assert str(failed.value) == "not a module host table"
+
+
+class ValuesKept:
+    """The last value of each name the sink reports."""
+
+    def __init__(self) -> None:
+        self.last: "dict[str, float]" = {}
+
+    def report_value(self, name: str, value: float) -> None:
+        self.last[name] = value
+
+
+class StandInPixelBuffer:
+    bytes_per_row = 8
+    base_address = 1
+
+    def lock(self, read_only: bool) -> None: ...
+
+    def unlock(self) -> None: ...
+
+    def close(self) -> None: ...
+
+
+@pytest.mark.parametrize("backend", ["pipewire", "directshow"])
+def test_a_picture_nobody_watched_is_told_apart_from_one_that_was_lost(monkeypatch, backend):
+    """Fail-without-fix: a camera no program has open looks like one that loses every picture."""
+    became_of_each: "list[str | Exception]" = [
+        "published",
+        "no_consumer_is_watching",
+        "no_consumer_is_watching",
+        "every_buffer_is_held_by_the_consumer",
+        RuntimeError("the memory is gone"),
+        "published",
+    ]
+
+    class StandInHostCamera:
+        failure_that_ended_the_camera = None
+
+        def __init__(self, module_host_table: object, camera_name: str) -> None: ...
+
+        def offer_extent(self, width: int, height: int) -> None: ...
+
+        def write_yuyv_frame(self, *rows_and_timestamp: int) -> str:
+            became = became_of_each.pop(0)
+            if isinstance(became, Exception):
+                raise became
+            return became
+
+    values = ValuesKept()
+    monkeypatch.setattr(virtualcamera, "log", RecordsNowhere())
+    monkeypatch.setattr(virtualcamera, "performance", values)
+    monkeypatch.setattr(virtualcamera, "HostCameraBackend", StandInHostCamera)
+    monkeypatch.setattr(
+        virtualcamera,
+        "backend_refusal_for_the_platform_or_none",
+        lambda camera_name, backend: None,
+    )
+    camera = VirtualCamera(
+        "Desk cam",
+        backend,
+        TheNodeAVirtualCameraIsNamedFor("/project", "stream", "camera"),
+        object(),
+        AbsentControlNode({}),
+    )
+    told_by_every_backend = {"pictures written": 0, "pictures lost": 0}
+    at_first = (
+        {**told_by_every_backend, "pictures nobody watched": 0}
+        if backend == "pipewire"
+        else told_by_every_backend
+    )
+    assert values.last == at_first
+
+    ctx = SimpleNamespace(
+        gpu_limited_access=SimpleNamespace(
+            acquire_pixel_buffer=lambda *extent_and_format: StandInPixelBuffer(),
+            convert_surface_into=lambda *surfaces_and_color: None,
+        )
+    )
+    frame = SimpleNamespace(width=4, height=2, surface_id="s", color=None, timestamp_ns=1)
+    for _ in range(len(became_of_each)):
+        camera.present(ctx, frame)
+    assert values.last == {
+        "pictures written": 2,
+        "pictures lost": 2,
+        "pictures nobody watched": 2,
+    }
+
+    camera.present(ctx, SimpleNamespace(**{**vars(frame), "width": 3}))
+    camera.present(ctx, frame)
+    assert values.last["pictures lost"] == 4, "one it cannot carry, and each one after"
