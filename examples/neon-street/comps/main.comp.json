@@ -468,6 +468,7 @@
           "z": 0.2
         },
         "splashes": 45.0,
+        "ripples": 0.25,
         "opacity": 0.4
       },
       "name": "rain",
