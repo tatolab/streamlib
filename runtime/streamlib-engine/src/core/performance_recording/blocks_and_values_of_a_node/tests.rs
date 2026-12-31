@@ -508,3 +508,42 @@ fn each_name_tells_its_blocks_own_time_recorded_or_not() {
         ]
     );
 }
+
+/// Fail-without-fix: the first blocks of a second under way are read as all of it, or once left out
+/// are never told.
+#[test]
+fn a_second_under_way_is_told_only_once_it_ended() {
+    #[derive(Default)]
+    struct Told(Mutex<Vec<BlocksAndValuesOfOneNameBoardEntry>>);
+    impl TakesTheBlocksAndValuesOfANode for Told {
+        fn take(&self, _: u32, _: &Arc<str>, _: FinishedBlockOrValue) {}
+        fn keep_what_one_name_came_to(&self, _: u32, came_to: &BlocksAndValuesOfOneNameBoardEntry) {
+            self.0.lock().push(*came_to);
+        }
+    }
+    const SECOND: u64 = 1_000_000_000;
+    let node = BlocksAndValuesOfANode::default();
+    let told = Told::default();
+    let blocks_told_by = |second_end_ns: u64| {
+        node.tell_what_each_name_came_to(second_end_ns, &told);
+        let newest = told.0.lock().pop()?;
+        told.0.lock().clear();
+        Some([5, 6].map(|ended| {
+            newest
+                .in_the_second_that_ended_at(ended * SECOND)
+                .map_or(0, |second| second.blocks)
+        }))
+    };
+
+    let finish_a_block_at = |at_ns| {
+        node.add_a_time_the_node_reports("find", 1.0, at_ns, &told)
+            .unwrap();
+        told.0.lock().clear();
+    };
+    finish_a_block_at(5 * SECOND - 1);
+    finish_a_block_at(5 * SECOND);
+    assert_eq!(blocks_told_by(5 * SECOND), Some([1, 0]));
+    finish_a_block_at(5 * SECOND + 1);
+    assert_eq!(blocks_told_by(6 * SECOND), Some([1, 2]));
+    assert_eq!(blocks_told_by(7 * SECOND), None, "nothing came to more");
+}

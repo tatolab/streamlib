@@ -88,17 +88,14 @@ impl BlocksUnderWay {
         }
     }
 
-    /// The block begun last by this thread or the async task it runs, or where they began none, as
-    /// for a generator begun on one thread and closed on another, by any other. `async_task_running`
-    /// is asked only where several are under way.
-    fn take_the_one_begun_last_here(
-        &mut self,
-        async_task_running: impl FnOnce() -> Option<u64>,
-    ) -> Option<BlockUnderWay> {
-        if self.others.is_empty() {
-            return self.only.take();
-        }
-        let async_task = async_task_running();
+    /// The only block under way; `None` where there are several or none.
+    fn take_the_only_one(&mut self) -> Option<BlockUnderWay> {
+        self.others.is_empty().then(|| self.only.take()).flatten()
+    }
+
+    /// The block begun last by `async_task`, or by this thread where it runs none, or where they
+    /// began none, as for a generator begun on one thread and closed on another, by any other.
+    fn take_the_one_begun_last_by(&mut self, async_task: Option<u64>) -> Option<BlockUnderWay> {
         if let Some(place) = self
             .others
             .iter()
@@ -113,7 +110,7 @@ impl BlocksUnderWay {
         {
             return self.only.take();
         }
-        self.others.pop()
+        self.others.pop().or_else(|| self.only.take())
     }
 }
 
@@ -152,10 +149,12 @@ impl PythonTimedBlock {
         let Some(board) = self.told_to.get().board() else {
             return;
         };
-        let block = self
-            .under_way
-            .lock()
-            .take_the_one_begun_last_here(|| async_task_running(python));
+        // Python runs other threads while it is asked which task this is, so not under the lock.
+        let the_only_one = self.under_way.lock().take_the_only_one();
+        let block = the_only_one.or_else(|| {
+            let async_task = async_task_running(python);
+            self.under_way.lock().take_the_one_begun_last_by(async_task)
+        });
         if let Some(block) = block {
             let raised = !raised_type.is_none();
             board.finish_a_block_of_its_node(block, raised, &HelperProcessProjectClock);

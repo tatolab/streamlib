@@ -77,13 +77,13 @@ fn each_thread_and_async_task_finishes_the_block_it_began_last_on_an_object_they
             (None, None),
             (Some(3), Some(2)),
         ] {
-            let taken = under_way.take_the_one_begun_last_here(|| leaves).unwrap();
+            let taken = under_way.take_the_one_begun_last_by(leaves).unwrap();
             assert!(
                 taken.is_run_here(began),
                 "{leaves:?} finishes that of {began:?}"
             );
         }
-        assert!(under_way.take_the_one_begun_last_here(|| None).is_none());
+        assert!(under_way.take_the_one_begun_last_by(None).is_none());
     });
 }
 

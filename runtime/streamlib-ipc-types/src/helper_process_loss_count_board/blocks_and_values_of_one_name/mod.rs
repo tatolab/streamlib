@@ -123,6 +123,17 @@ impl BlocksAndValuesOfOneNameBoardEntry {
         }
     }
 
+    /// This without the blocks that finished from `second_end_monotonic_ns` on, a whole second of the
+    /// machine's monotonic clock, so that a second not over yet is never read as a whole one.
+    pub fn until_the_second_that_ended_at(&self, second_end_monotonic_ns: u64) -> Self {
+        let running = second_end_monotonic_ns / NANOSECONDS_IN_A_SECOND;
+        let mut ended = *self;
+        if ended.latest_second.blocks > 0 && ended.latest_second.second >= running {
+            ended.latest_second = std::mem::take(&mut ended.second_before);
+        }
+        ended
+    }
+
     /// Note that the node reported `value`.
     pub fn note_a_value(&mut self, value: f64) {
         self.values_reported += 1;

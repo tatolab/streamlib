@@ -802,14 +802,20 @@ impl BlocksAndValuesOfANode {
         }
     }
 
-    /// Tell `goes_to` what each name came to whose blocks or values came to more since it was told.
+    /// Tell `goes_to` what each name came to by `second_end_monotonic_ns`, a whole second of the
+    /// machine's monotonic clock, whose blocks or values came to more since it was told.
     pub(crate) fn tell_what_each_name_came_to(
         &self,
+        second_end_monotonic_ns: u64,
         goes_to: &impl TakesTheBlocksAndValuesOfANode,
     ) {
         for (number, named) in self.0.lock().names.iter_mut().enumerate() {
-            if std::mem::take(&mut named.changed_since_told) {
-                goes_to.keep_what_one_name_came_to(number as u32, &named.came_to);
+            if named.changed_since_told {
+                let told = named
+                    .came_to
+                    .until_the_second_that_ended_at(second_end_monotonic_ns);
+                goes_to.keep_what_one_name_came_to(number as u32, &told);
+                named.changed_since_told = told != named.came_to;
             }
         }
     }

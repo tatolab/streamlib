@@ -24,7 +24,9 @@ mod marks_a_helper_makes_without_waiting;
 mod messages_a_helper_writes;
 mod pages_a_helper_fills_in_turn;
 
-pub(crate) use blocks_and_values_a_helper_writes::add_the_entries_of_blocks_and_values;
+pub(crate) use blocks_and_values_a_helper_writes::{
+    NAMES_ARE_WRITTEN_AFTER_A_SECOND_ENDED, add_the_entries_of_blocks_and_values,
+};
 pub use helper_placed_node_loss_counts::{HelperPlacedNodeLossCounts, NodeLossCountSnapshot};
 pub use helper_process_loss_count_board_writer::{
     FunctionNodeCallUnderWayInThisHelper, HelperProcessLossCountBoardWriter,

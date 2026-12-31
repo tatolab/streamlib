@@ -117,3 +117,21 @@ fn the_last_value_is_kept_however_long_ago_it_was_reported() {
     entry.count_a_block(9 * SECOND, 1, 1);
     assert_eq!(entry.last_value(), Some(0.0));
 }
+
+#[test]
+fn an_entry_until_a_second_ended_leaves_out_what_finished_since() {
+    let mut entry = Entry::named("find people");
+    entry.note_a_value(3.0);
+    entry.count_a_block(5 * SECOND, 1_000_000, 0);
+    let fifth_alone = entry;
+    entry.count_a_block(6 * SECOND, 2_000_000, 0);
+
+    assert_eq!(entry.until_the_second_that_ended_at(7 * SECOND), entry);
+    assert_eq!(
+        entry.until_the_second_that_ended_at(6 * SECOND),
+        fifth_alone
+    );
+    let before_any = fifth_alone.until_the_second_that_ended_at(5 * SECOND);
+    assert!(!before_any.a_block_finished());
+    assert_eq!(before_any.last_value(), Some(3.0));
+}

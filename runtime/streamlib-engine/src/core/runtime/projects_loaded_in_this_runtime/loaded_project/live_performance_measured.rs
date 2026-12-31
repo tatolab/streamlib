@@ -18,10 +18,12 @@ use crate::core::live_performance::{
 use crate::core::logging::polled_in_a_project_log_route_entry;
 use crate::core::media_clock::MediaClock;
 use crate::core::pubsub::RuntimeEvent;
+use crate::iceoryx2::NAMES_ARE_WRITTEN_AFTER_A_SECOND_ENDED;
 
 /// How long after a second ended every helper has written what its node's steps and values came to
-/// in it, which it does seven milliseconds after.
-const LATE_COUNTS_ARE_IN_WITHIN: Duration = Duration::from_millis(25);
+/// in it, on a machine that wakes it twenty milliseconds late.
+const LATE_COUNTS_ARE_IN_WITHIN: Duration =
+    NAMES_ARE_WRITTEN_AFTER_A_SECOND_ENDED.saturating_add(Duration::from_millis(20));
 
 impl LoadedProjectInThisRuntime {
     /// Start measuring what this project does as each second ends, on `runtime_context`'s async

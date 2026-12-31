@@ -24,7 +24,7 @@ use super::pages_a_helper_fills_in_turn::{PageAHelperFillsInTurn, PagesBeingWrit
 use super::{HelperProcessLossCountBoard, HelperProcessLossCountBoardWriter};
 use crate::core::error::Result as CoreResult;
 use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
-use crate::core::live_performance::until_the_second_ends;
+use crate::core::live_performance::{the_end_of_the_second_last_ended_by, until_the_second_ends};
 use crate::core::media_clock::MediaClock;
 use crate::core::performance_recording::{
     BlockUnderWay, FinishedBlockOrValue, TakesTheBlocksAndValuesOfANode, WhoseBlockItIs,
@@ -149,12 +149,14 @@ impl BlocksAndValuesReadHandles {
 
 /// How long after a second ended the board is told what its names came to: late enough for the
 /// marks native code made in it, taken every five milliseconds.
-const AFTER_A_SECOND_ENDED: Duration = Duration::from_millis(7);
+pub(crate) const NAMES_ARE_WRITTEN_AFTER_A_SECOND_ENDED: Duration = Duration::from_millis(15);
 
 impl HelperProcessLossCountBoardWriter {
     /// Start the thread that writes to this board, as each second ends, what the blocks and values
     /// of each name came to, so a block costs its node no write of them. Where the machine refuses
     /// the thread, a warning says that they are missing: a node runs without them.
+    ///
+    /// Those of the second in which a helper ends are lost.
     pub fn start_writing_what_each_name_came_to(self: &Arc<Self>) {
         let board = Arc::downgrade(self);
         let started = std::thread::Builder::new()
@@ -168,11 +170,14 @@ impl HelperProcessLossCountBoardWriter {
         }
     }
 
-    /// Write to this board what each name came to whose blocks or values came to more since it was
-    /// written.
+    /// Write to this board what each name came to in the seconds that ended, where its blocks or
+    /// values came to more since it was written.
     pub(crate) fn write_what_each_name_came_to(&self) {
         self.blocks_and_values_of_its_node()
-            .tell_what_each_name_came_to(self.blocks_and_values_write_handles());
+            .tell_what_each_name_came_to(
+                the_end_of_the_second_last_ended_by(MediaClock::now().as_nanos() as u64),
+                self.blocks_and_values_write_handles(),
+            );
     }
 
     /// Begin the block `name` of the helper's node, or of its interpreter as `whose` says, on this
@@ -264,7 +269,7 @@ fn write_what_each_name_came_to_until_the_board_is_gone(
     board: &Weak<HelperProcessLossCountBoardWriter>,
 ) {
     loop {
-        std::thread::sleep(until_the_second_ends() + AFTER_A_SECOND_ENDED);
+        std::thread::sleep(until_the_second_ends() + NAMES_ARE_WRITTEN_AFTER_A_SECOND_ENDED);
         let Some(board) = board.upgrade() else {
             return;
         };
