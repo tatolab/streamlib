@@ -33,7 +33,11 @@ struct WhatTheReceiveWrote {
     objects: Vec<ObjectWritten>,
     packets_stream_facts: Vec<serde_json::Value>,
     given_up_groups: u64,
+    values: WhatANodeShowed,
 }
+
+/// The last value a node showed by each name.
+type WhatANodeShowed = std::collections::HashMap<String, f64>;
 
 struct RecordedReceiveOutput(Arc<Mutex<WhatTheReceiveWrote>>);
 
@@ -60,6 +64,10 @@ impl MoqReceivedTrackOutput for RecordedReceiveOutput {
             .unwrap()
             .packets_stream_facts
             .push(packets_stream_facts.clone());
+    }
+
+    fn show_a_value(&mut self, name: &str, value: f64) {
+        self.0.lock().unwrap().values.insert(name.into(), value);
     }
 
     fn project_time_now_ns(&self) -> i64 {
@@ -141,7 +149,10 @@ fn a_track_written_by_a_send_reaches_a_receive_through_the_relay_in_group_order(
     )
     .expect("the iceoryx2 node opens");
 
+    let gateway_showed = Arc::new(Mutex::new(WhatANodeShowed::default()));
     let a_gateway_publishing = |gateway_node: &str, broadcast: &str| {
+        let showed = Arc::clone(&gateway_showed);
+        let is_the_sending_one = gateway_node == "gateway";
         let mut settings_handed_over = Some(
             MoqGatewayRelaySettings::read_from(
                 serde_json::json!({
@@ -159,6 +170,11 @@ fn a_track_written_by_a_send_reaches_a_receive_through_the_relay_in_group_order(
             ipc.clone(),
             gateway_node.into(),
             Box::new(move || settings_handed_over.take()),
+            Box::new(move |name, value| {
+                if is_the_sending_one {
+                    showed.lock().unwrap().insert(name.into(), value);
+                }
+            }),
         )
         .expect("the gateway starts")
     };
@@ -208,6 +224,7 @@ fn a_track_written_by_a_send_reaches_a_receive_through_the_relay_in_group_order(
         },
     );
 
+    let received_by_the_node = Arc::clone(&received);
     let received = received.lock().unwrap();
     assert!(
         received.packets_stream_facts.is_empty(),
@@ -237,11 +254,32 @@ fn a_track_written_by_a_send_reaches_a_receive_through_the_relay_in_group_order(
         track_spacing.min(A_REBASED_STAMP_LEADS_THE_FIXED_ARRIVAL_BY_AT_MOST_NS),
         "the track's spacing is kept, up to the lead a stamp may take over its arrival"
     );
+    let objects_received = received.objects.len() as f64;
     drop(received);
 
+    wait_until(
+        "the gateway to show its connection",
+        Duration::from_secs(20),
+        || {
+            let showed = gateway_showed.lock().unwrap();
+            [
+                "round trip time to the relay, ms",
+                "packets sent to the relay",
+            ]
+            .iter()
+            .all(|name| showed.get(*name).is_some_and(|value| *value > 0.0))
+        },
+    );
     assert!(receive.stop_and_join(Duration::from_secs(2)));
+    let received = received_by_the_node.lock().unwrap();
+    assert!(received.values["objects received"] >= objects_received);
+    drop(received);
     assert!(declaration.stop_and_join(Duration::from_secs(2)));
     assert!(gateway.stop_and_join(Duration::from_secs(5)));
+    assert_eq!(
+        gateway_showed.lock().unwrap()["objects published, telemetry"],
+        written_group_starts as f64
+    );
     assert!(receiving_gateway.stop_and_join(Duration::from_secs(5)));
 }
 
@@ -283,6 +321,7 @@ fn a_gateway_dialing(
         ipc.clone(),
         gateway_node.into(),
         Box::new(move || settings_handed_over.take()),
+        Box::new(|_, _| {}),
     )
     .expect("the gateway starts")
 }

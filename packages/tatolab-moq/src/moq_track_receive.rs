@@ -16,6 +16,7 @@ use crate::moq_catalog::{
     packets_stream_facts_read_from_hang_catalog_entry,
     the_track_carries_its_timestamp_in_the_hang_legacy_container,
 };
+use crate::moq_figures::MoqReceivedTrackOutputThatIsCounted;
 use crate::moq_hang_legacy_container::read_hang_legacy_container_media_frame;
 use crate::moq_node_ipc::{
     MoqGatewayControlMessage, MoqNodeIpc, MoqNodeSlicePublisher, MoqNodeSliceSubscriber,
@@ -96,6 +97,8 @@ pub trait MoqReceivedTrackOutput: Send {
         &mut self,
         packets_stream_facts: &serde_json::Value,
     );
+    /// Show on the node that what `name` names is `value` now.
+    fn show_a_value(&mut self, name: &str, value: f64);
     /// The project's clock now, in nanoseconds.
     fn project_time_now_ns(&self) -> i64;
 }
@@ -122,7 +125,7 @@ impl MoqTrackReceiveThread {
     pub fn spawn(
         ipc: MoqNodeIpc,
         asked: MoqTrackReceiveAsked,
-        mut output: Box<dyn MoqReceivedTrackOutput>,
+        output: Box<dyn MoqReceivedTrackOutput>,
     ) -> Result<Self> {
         let holding = ipc.service_names.receive_content(&asked.receive_node);
         let thread = MoqNodeThread::spawn_holding(
@@ -133,6 +136,7 @@ impl MoqTrackReceiveThread {
             move |opened, stop_signal| {
                 let mut writing = MoqReceivedContentWriting::default();
                 let mut request_last_sent_at: Option<Instant> = None;
+                let mut output = MoqReceivedTrackOutputThatIsCounted::of(output, Instant::now());
                 while !stop_signal.is_requested() {
                     let now = Instant::now();
                     if request_last_sent_at.is_none_or(|sent_at| {
@@ -156,7 +160,7 @@ impl MoqTrackReceiveThread {
                             Ok(Some(sample)) => writing.write_the_sample(
                                 *sample.user_header(),
                                 sample.payload(),
-                                output.as_mut(),
+                                &mut output,
                             ),
                             Ok(None) => {
                                 content_is_left_to_write = false;
@@ -171,12 +175,14 @@ impl MoqTrackReceiveThread {
                             }
                         }
                     }
+                    output.show_when_due(now);
                     if !content_is_left_to_write {
                         let _ = opened
                             .wake
                             .timed_wait(|_| {}, THE_RECEIVE_WAKES_AT_LEAST_EVERY);
                     }
                 }
+                output.show(Instant::now());
             },
         )?;
         Ok(Self { thread })
@@ -393,6 +399,7 @@ mod tests {
             _packets_stream_facts: &serde_json::Value,
         ) {
         }
+        fn show_a_value(&mut self, _name: &str, _value: f64) {}
         fn project_time_now_ns(&self) -> i64 {
             9_000_000_000
         }
