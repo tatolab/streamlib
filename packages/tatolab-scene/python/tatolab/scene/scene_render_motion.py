@@ -57,6 +57,10 @@ NOWHERE_IN_THE_FRAME_BEFORE = "6.103515625e-5"
 #: length across the scene: past either it was cut to where it is.
 MOST_DEGREES_TURNED_IN_A_FRAME = 30.0
 MOST_OF_THE_SCENE_MOVED_IN_A_FRAME = 0.25
+#: A camera on its way that moves this many times as far as in the frame before, and past this share of
+#: the length across the scene, was cut to where it is, as one is whose path begins again elsewhere.
+MOST_TIMES_THE_MOVE_BEFORE = 20.0
+MOST_OF_THE_SCENE_LEAPT_IN_A_FRAME = 0.02
 
 #: The bindings the depth and normals pass reads the frame before through.
 RECORDS_BEFORE_BINDING = "records_before"
@@ -253,10 +257,15 @@ def axes_of(view: Any) -> "numpy.ndarray":
     return axes / numpy.maximum(numpy.linalg.norm(axes, axis=1, keepdims=True), 1e-12)
 
 
-def is_a_cut(before: FrameMeasured, now: FrameMeasured, length_across_the_scene: float) -> bool:
+def moved_between(before: FrameMeasured, now: FrameMeasured) -> float:
+    """How far the camera is in `now` from where it was in `before`."""
+    return float(numpy.linalg.norm(numpy.subtract(now.view[1], before.view[1])))
+
+
+def is_a_cut(before: FrameMeasured, now: FrameMeasured, length_across_the_scene: float, move_before: float = 0.0) -> bool:
     """Whether the picture of `now` does not go on from that of `before`: another size, scene or
     camera, a camera whose playing started or stopped, or one farther from where it was than it moves in a
-    frame. A camera whose playing begins again goes on where the path ends about where it starts."""
+    frame, or than one that moved `move_before` to be there does. A camera whose playing begins again goes on where the path ends about where it starts."""
     if (before.extent, before.scene_and_camera) != (now.extent, now.scene_and_camera):
         return True
     if (before.time_code is None) != (now.time_code is None):
@@ -267,8 +276,10 @@ def is_a_cut(before: FrameMeasured, now: FrameMeasured, length_across_the_scene:
     least = math.cos(math.radians(MOST_DEGREES_TURNED_IN_A_FRAME))
     if (float(along_the_same.sum()) - 1.0) / 2.0 < least or float(along_the_same[2]) < least:
         return True
-    moved = float(numpy.linalg.norm(numpy.subtract(now.view[1], before.view[1])))
-    return length_across_the_scene > 0.0 and moved > MOST_OF_THE_SCENE_MOVED_IN_A_FRAME * length_across_the_scene
+    # Of a camera at rest, a step says nothing: it is moved by hand, in steps of any length.
+    leapt = move_before > 0.0 and moved_between(before, now) > MOST_TIMES_THE_MOVE_BEFORE * move_before
+    share = MOST_OF_THE_SCENE_LEAPT_IN_A_FRAME if leapt else MOST_OF_THE_SCENE_MOVED_IN_A_FRAME
+    return length_across_the_scene > 0.0 and moved_between(before, now) > share * length_across_the_scene
 
 
 def length_across(bounds: "tuple[tuple[float, float, float], tuple[float, float, float]] | None") -> float:
@@ -314,6 +325,8 @@ class SceneMotion:
         # no frame before.
         self._before: "FrameMeasured | None" = None
         self._now: "FrameMeasured | None" = None
+        # How far the camera moved to where the last frame drawn had it, 0 where it was cut to there.
+        self._move_before = 0.0
         #: The view the frame before was drawn through, `None` where this frame has none before it.
         self.view_before: Any = None
 
@@ -322,12 +335,15 @@ class SceneMotion:
         self._now = now
         before = self._before
         self.view_before = (
-            None if before is None or is_a_cut(before, now, length_across_the_scene) else before.view
+            None if before is None or is_a_cut(before, now, length_across_the_scene, self._move_before) else before.view
         )
 
     def drawn(self) -> None:
         """The frame taken up last was drawn, and is the one before the next."""
-        self._before = self._now
+        before, now = self._before, self._now
+        goes_on = before is not None and now is not None and self.view_before is not None
+        self._move_before = moved_between(before, now) if goes_on else 0.0
+        self._before = now
 
     def bindings(
         self, records_before: Any, records_changed: bool, shows_anew: "Sequence[int]" = ()

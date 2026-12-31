@@ -262,6 +262,18 @@ def test_a_camera_farther_than_it_moves_in_a_frame_was_cut_to():
     assert not is_a_cut(still, far, 0.0), "a scene of no size has no measure of far"
 
 
+def test_a_camera_whose_way_begins_again_elsewhere_was_cut_to():
+    gpu = SimpleNamespace(create_graphics_kernel=lambda **_: None)
+    motion = SceneMotion(gpu)
+    goes_on = []
+    # On its way, then back where the way began, on it again, at rest, and moved by hand from there.
+    for at in (1.0, 1.01, 1.02, 0.0, 0.01, 0.02, 0.02, 0.02, 1.02):
+        motion.take_up(FrameMeasured(a_perspective_view(numpy.array([at, 0.0, 0.0])), (64, 32), "a"), 10.0)
+        motion.drawn()
+        goes_on.append(motion.view_before is not None)
+    assert goes_on == [False, True, True, False, True, True, True, True, True]
+
+
 def test_each_point_lands_where_the_view_before_saw_it():
     view = a_perspective_view(numpy.array([0.0, 1.0, 5.0]))
     before = a_perspective_view(numpy.array([0.3, 1.2, 5.5]))
