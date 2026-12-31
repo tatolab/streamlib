@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import TYPE_CHECKING, Any, Sequence
 
 import numpy
 
@@ -44,6 +44,9 @@ from . import _native
 from .scene_render_dome_suns import LUMINANCE, MOST_DOME_SUNS, DomeSun, DomeSuns
 from .scene_render_texels_copied_in_on_the_gpu import COPIED_INTO_AND_SAMPLED_USAGE, TexelsCopiedInOnTheGpu
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, FramePass
+
+if TYPE_CHECKING:
+    from .scene_render_shadow_tiles import TilesInTurns
 
 #: The scene's `flags`: which frame of the anti-aliasing's jitter this one is, in the three
 #: bits from this one up; 0 where the picture is not anti-aliased.
@@ -239,12 +242,14 @@ def casting_shadows(
     meshes: "numpy.ndarray",
     suns: "Sequence[DomeSun]" = (),
     dome_radiance: "Sequence[float]" = (0.0, 0.0, 0.0),
+    faces_are_traced: bool = False,
 ) -> "tuple[list[ShadowedLight], list[int]]":
     """The lights, and the dome's suns by their number, that cast a shadow over the scene of
     `meshes`: those that count for the most in it first, while their tiles fit in the atlas, and
     none counting for less than `FAINTEST_SHADOWED_SHARE` of what the one counting for the most
     does, whose shadow cannot show beside it. A light whose shadow is turned off casts none and
-    takes no tiles."""
+    takes no tiles. While rays find the shadows of the rect and disk lights, `faces_are_traced`, the
+    surfaces read no tile of theirs, so the others' tiles come first."""
     suns = suns[:MOST_DOME_SUNS]
     counts = counting_for(lights, suns, dome_radiance, meshes)
     candidates: "list[tuple[float, bool, int, int]]" = [
@@ -257,10 +262,13 @@ def casting_shadows(
     chosen_lights: "list[ShadowedLight]" = []
     chosen_suns: "list[int]" = []
     tiles = 0
-    for count, is_sun, at, needed in sorted(candidates, key=lambda candidate: (-candidate[0], *candidate[1:3])):
-        if count < FAINTEST_SHADOWED_SHARE * most:
-            break
-        if not needed or tiles + needed > MOST_SHADOW_TILES:
+
+    def place_in_line(candidate: "tuple[float, bool, int, int]") -> "tuple[bool, float, bool, int]":
+        count, is_sun, at, _ = candidate
+        return faces_are_traced and not is_sun and lights[at].kind in (RECT, DISK), -count, is_sun, at
+
+    for count, is_sun, at, needed in sorted(candidates, key=place_in_line):
+        if count < FAINTEST_SHADOWED_SHARE * most or not needed or tiles + needed > MOST_SHADOW_TILES:
             continue
         if is_sun:
             chosen_suns.append(at)
@@ -281,6 +289,30 @@ def views_of_each(lights: "Sequence[ShadowedLight]", tiles_left: int) -> "list[i
         tiles_left -= more
         views.append(light.tiles + more)
     return views
+
+
+def places_of(holders: "Sequence[tuple[Any, int]]", held_before: "Sequence[Any]") -> "list[int]":
+    """The first tile of each of `holders`, each beside how many it takes one after another: where it
+    was in `held_before`, as `ShadowViews.held_by` tells it, and the first that are free for any
+    other; every one in line where that leaves no room."""
+    places: "list[int | None]" = [None] * len(holders)
+    taken = [False] * MOST_SHADOW_TILES
+    for at, (holder, views) in enumerate(holders):
+        first = next((tile for tile, held in enumerate(held_before) if held == (*holder, 0, views)), None)
+        if first is not None:
+            places[at] = first
+            taken[first : first + views] = [True] * views
+    for at, (_, views) in enumerate(holders):
+        if places[at] is not None:
+            continue
+        free = (first for first in range(MOST_SHADOW_TILES - views + 1) if not any(taken[first : first + views]))
+        first = next(free, None)
+        if first is None:
+            in_line = numpy.cumsum([0, *(views for _, views in holders)])
+            return in_line[: len(holders)].tolist()
+        places[at] = first
+        taken[first : first + views] = [True] * views
+    return [place for place in places if place is not None]
 
 
 def _axes_facing(forward: "numpy.ndarray") -> "tuple[numpy.ndarray, numpy.ndarray]":
@@ -394,18 +426,28 @@ class ShadowViews:
     texels: "numpy.ndarray"
     rows: int
     tiles: int
+    #: What each tile is a view of, `None` for one left empty, which a light keeps while it is drawn.
+    held_by: "tuple[Any, ...]" = ()
+    #: How many lights it holds an entry for.
+    lights: int = 0
 
 
-def shadow_views_of(textures: Any, suns: "Sequence[DomeSun]" = (), casting: bool = True) -> ShadowViews:
+def shadow_views_of(
+    textures: Any,
+    suns: "Sequence[DomeSun]" = (),
+    casting: bool = True,
+    faces_are_traced: bool = False,
+    held_before: "tuple[Any, ...]" = (),
+) -> ShadowViews:
     """The views of `textures`' shadowed lights and of the suns of its dome, `suns`, which share
     the atlas's tiles by how much each counts for in the scene; with `casting` false, every light
-    and sun without a shadow."""
+    and sun without a shadow. While the shadows of the rect and disk lights, `faces_are_traced`, are
+    found by rays, those of the others come first, and each keeps the tiles it had in `held_before`."""
     entries = numpy.zeros((len(textures.lights), 4), numpy.float32)
     entries[:, 0] = -1.0
     sun_texels = numpy.zeros((FIRST_TILE_AFTER_THE_LIGHTS, 4), numpy.float32)
-    tile_texels: "list[list[float]]" = []
     bounds = textures.bounds
-    sphere = None
+    sphere: Any = None
     chosen_lights: "list[ShadowedLight]" = []
     chosen_suns: "list[int]" = []
     dome_softness = shadow_softness_of_the_dome(textures) if suns else 1.0
@@ -414,34 +456,48 @@ def shadow_views_of(textures: Any, suns: "Sequence[DomeSun]" = (), casting: bool
         sphere = ((lowest + highest) / 2.0, float(numpy.linalg.norm(highest - lowest)) / 2.0)
         dome_radiance = textures.environment_radiance or (0.0, 0.0, 0.0)
         chosen_lights, chosen_suns = casting_shadows(
-            lights_of(textures), meshes_measured_at(textures), suns if dome_softness >= 0.0 else (), dome_radiance
+            lights_of(textures), meshes_measured_at(textures), suns if dome_softness >= 0.0 else (), dome_radiance,
+            faces_are_traced,
         )
     tiles_left = MOST_SHADOW_TILES - len(chosen_suns) - sum(light.tiles for light in chosen_lights)
-    for light, views in zip(chosen_lights, views_of_each(chosen_lights, tiles_left), strict=True):
-        entries[light.index] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, views, light.softness, 0.0)
-        for tile in tiles_of(light, sphere, views):
-            tile_texels.extend(tile)
+    views_of_the_lights = views_of_each(chosen_lights, tiles_left)
+    holders: "list[tuple[Any, int]]" = [
+        *(((light.kind, light.index), views) for light, views in zip(chosen_lights, views_of_the_lights, strict=True)),
+        *(((None, number), 1) for number in sorted(chosen_suns)),
+    ]
+    places = places_of(holders, held_before if faces_are_traced else ())
+    tiles = max((place + views for (_, views), place in zip(holders, places)), default=0)
+    tile_texels = numpy.zeros((tiles, TEXELS_PER_SHADOW_TILE, 4), numpy.float32)
+    held_by: "list[Any]" = [None] * tiles
+    for (holder, views), place in zip(holders, places):
+        held_by[place : place + views] = [(*holder, view, views) for view in range(views)]
+    for light, views, place in zip(chosen_lights, views_of_the_lights, places):
+        entries[light.index] = (place, views, light.softness, 0.0)
+        tile_texels[place : place + views] = tiles_of(light, sphere, views)
+    of_the_suns = dict(zip(sorted(chosen_suns), places[len(chosen_lights) :]))
     for number, sun in enumerate(suns[:MOST_DOME_SUNS]):
         at = number * TEXELS_PER_DOME_SUN
         softness = math.tan(sun.half_angle) * max(dome_softness, 0.0)
-        if number in chosen_suns:
-            sun_texels[at] = (len(tile_texels) // TEXELS_PER_SHADOW_TILE, 1.0, softness, 1.0)
-            tile_texels.extend(orthographic_tile(-sun.towards, sphere))
+        if number in of_the_suns:
+            sun_texels[at] = (of_the_suns[number], 1.0, softness, 1.0)
+            tile_texels[of_the_suns[number]] = orthographic_tile(-sun.towards, sphere)
         else:
             sun_texels[at] = (-1.0, 0.0, softness, 1.0)
         sun_texels[at + 1, :3] = sun.towards
         sun_texels[at + 2, :3] = sun.irradiance
     width = _native.DrawingTextures.DATA_TEXTURE_WIDTH
-    texels = numpy.concatenate([entries, sun_texels, numpy.array(tile_texels, numpy.float32).reshape(-1, 4)])
-    rows = max(math.ceil(len(texels) / width), 1)
+    texels = numpy.concatenate([entries, sun_texels, tile_texels.reshape(-1, 4)])
+    # As many as every tile takes, so the texture stays as lights come to cast and stop.
+    rows = max(math.ceil((len(entries) + len(sun_texels) + MOST_SHADOW_TILES * TEXELS_PER_SHADOW_TILE) / width), 1)
     padded = numpy.zeros((rows * width, 4), numpy.float32)
     padded[: len(texels)] = texels
-    return ShadowViews(padded, rows, len(tile_texels) // TEXELS_PER_SHADOW_TILE)
+    return ShadowViews(padded, rows, tiles, tuple(held_by), len(entries))
 
 
 class Shadows:
     """The shadow pass's kernel, the views texture, and the atlas with the depth attachment it
-    is drawn against, held while each drawing's shadows are drawn."""
+    is drawn against, held while each drawing's shadows are drawn: whole after each change, or a few
+    tiles a frame as `TilesInTurns` says."""
 
     #: The enable flag that runs the shadow pass, in the frame after a change was taken up.
     FLAG = "shadows"
@@ -449,11 +505,16 @@ class Shadows:
     #: frame after either changed.
     COPIES_FLAG = "copies' shadows"
 
-    def __init__(self, kernel: Any, suns: DomeSuns) -> None:
+    def __init__(self, kernel: Any, suns: DomeSuns, in_turns: "TilesInTurns") -> None:
         self.kernel = kernel
+        #: The tiles as they are drawn a few a frame, while `draws_in_turns` says they are.
+        self.in_turns, self.draws_in_turns = in_turns, False
         self._suns = suns
         self._views: Any = None
         self._views_filled_through = TexelsCopiedInOnTheGpu()
+        self._views_hold: "bytes | None" = None
+        # The views of the drawing taken up last.
+        self._laid_out = ShadowViews(numpy.zeros((0, 4), numpy.float32), 0, 0)
         self._atlas: Any = None
         self._depth_attachment: Any = None
         #: The atlas the surfaces read while the scene holds an instanced object: the scene's
@@ -483,8 +544,7 @@ class Shadows:
         next frame's `pass_if_stale`, and hand back what the surfaces bind for them. A GPU
         refusing the atlas lights the scene without shadows, warning once. While `casting` is off
         none casts one, and `taken_up` lets go of the atlas."""
-        suns = self._suns.in_the_stage(textures)
-        views = shadow_views_of(textures, suns, casting=self.casting)
+        views = self._views_of(textures)
         if views.tiles and self._atlas is None:
             try:
                 self._depth_attachment = gpu.acquire_texture(
@@ -498,7 +558,7 @@ class Shadows:
                 if not self._warned:
                     self._warned = True
                     log.warning(f"Scene Render lights its scene without shadows: {refusal}")
-                views = shadow_views_of(textures, suns, casting=False)
+                views = shadow_views_of(textures, self._suns.in_the_stage(textures), casting=False)
         self._holds_copies = any(corner_count for _, _, corner_count in textures.instanced)
         if self._holds_copies and views.tiles and self.with_copies is None:
             try:
@@ -527,14 +587,63 @@ class Shadows:
                 raise
             if self._views is not None:
                 self._views.close()
-            self._views = replacement
-        else:
-            self._views_filled_through.fill(gpu, self._views, views.texels.tobytes(), numpy.float32)
-        self.tiles, self.stale = views.tiles, views.tiles > 0
+            self._views, self._views_hold = replacement, views.texels.tobytes()
+            self.in_turns.forget_what_is_drawn()
+        elif not self.draws_in_turns:
+            self._fill_the_views(gpu, views.texels)
+        self._held_as_laid_out(views)
         return {
             SHADOW_VIEWS_BINDING: self._views,
             SHADOW_ATLAS_BINDING: self._read_by_the_surfaces if read_from_the_atlas else self._nothing_cast,
         }
+
+    def draw_in_turns(self, gpu: Any, textures: Any, meshes: Any, faces_are_traced: bool) -> None:
+        """Draw this frame the tiles of `textures`, the drawing taken up last, whose turn it is, its
+        `meshes` telling what each sees, while rays find the shadows of its rect and disk lights,
+        `faces_are_traced`; and the whole atlas after a change else, as where it holds instanced
+        objects, whose shadows are drawn over the whole."""
+        in_turns = faces_are_traced and self.casting and self._atlas is not None and not self._holds_copies
+        if in_turns != self.draws_in_turns:
+            self.draws_in_turns = in_turns
+            self.in_turns.forget_what_is_drawn()
+            self._held_as_laid_out(self._views_of(textures))
+            self._fill_the_views(gpu, self._laid_out.texels)
+        if not in_turns:
+            return
+        see_through = [(first, count) for first, count, _ in textures.see_through]
+        whole = min((first for first, _ in see_through), default=0), sum(count for _, count in see_through)
+        self.in_turns.choose(gpu, meshes, whole, max(textures.corner_count, 3))
+        texels = self._laid_out.texels.copy()
+        texels[self._first_of_the_tiles :][: self.tiles * TEXELS_PER_SHADOW_TILE] = self.in_turns.views().reshape(-1, 4)
+        self._fill_the_views(gpu, texels)
+
+    def _views_of(self, textures: Any) -> ShadowViews:
+        suns = self._suns.in_the_stage(textures)
+        if not self.draws_in_turns:
+            return shadow_views_of(textures, suns, casting=self.casting)
+        return shadow_views_of(textures, suns, self.casting, True, self._laid_out.held_by)
+
+    def _held_as_laid_out(self, views: ShadowViews) -> None:
+        self._laid_out, self.tiles, self.stale = views, views.tiles, views.tiles > 0
+        if self.draws_in_turns:
+            tiles = views.texels[self._first_of_the_tiles :][: views.tiles * TEXELS_PER_SHADOW_TILE]
+            self.in_turns.lay_out(
+                tiles.reshape(-1, TEXELS_PER_SHADOW_TILE, 4),
+                views.held_by,
+                numpy.array([held is not None and held[0] in (RECT, DISK) for held in views.held_by], bool),
+            )
+
+    @property
+    def _first_of_the_tiles(self) -> int:
+        return self._laid_out.lights + FIRST_TILE_AFTER_THE_LIGHTS
+
+    def _fill_the_views(self, gpu: Any, texels: "numpy.ndarray") -> None:
+        written = texels.tobytes()
+        if written != self._views_hold:
+            # Not known until the copy is submitted, so one that fails is made again.
+            self._views_hold = None
+            self._views_filled_through.fill(gpu, self._views, written, numpy.float32)
+            self._views_hold = written
 
     @property
     def of_the_scene(self) -> Any:
@@ -573,8 +682,9 @@ class Shadows:
 
     def pass_while_stale(self, draw_arguments: "dict[str, Any]", constants: Any) -> "list[FramePass]":
         """The shadow pass drawing every tile of the drawing taken up last, run while the flag
-        `FLAG` is on, which is while `stale` holds, in the frame after a change was taken up; none
-        while no light casts a shadow into the atlas. `drawn` marks it drawn once its frame ran."""
+        `FLAG` is on, which is while `stale` holds, in the frame after a change was taken up, or a
+        pass for each tile while they are drawn in turns; none while no light casts a shadow into the
+        atlas. `drawn` marks it drawn once its frame ran."""
         if not self.tiles or self._atlas is None:
             return []
         # Only what its shaders read: the compiler leaves out what they never reach, as the
@@ -585,22 +695,23 @@ class Shadows:
             for name, surface in {**draw_arguments["bindings"], SHADOW_VIEWS_BINDING: self._views}.items()
             if name in read
         }
-        return [
-            FramePass(
-                "shadows",
-                self.kernel,
-                {
-                    **draw_arguments,
-                    "bindings": bindings,
-                    "color_targets": [self._atlas],
-                    "extent": (SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE),
-                    "push_constants": constants,
-                    "depth_target": self._depth_attachment,
-                    "instance_count": self.tiles,
-                },
-                self.FLAG,
-            )
-        ]
+        arguments = {
+            **draw_arguments,
+            "bindings": bindings,
+            "color_targets": [self._atlas],
+            "extent": (SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE),
+            "push_constants": constants,
+            "depth_target": self._depth_attachment,
+        }
+        if self.draws_in_turns:
+            return self.in_turns.passes(self.kernel, arguments)
+        return [FramePass("shadows", self.kernel, {**arguments, "instance_count": self.tiles}, self.FLAG)]
+
+    @property
+    def enabled(self) -> "dict[str, bool]":
+        """Whether each flag a pass of the shadows names is on this frame."""
+        flags = {self.COPIES_FLAG: self.the_copies_must_be_drawn}
+        return {**flags, **self.in_turns.enabled} if self.draws_in_turns else {**flags, self.FLAG: self.stale}
 
     @property
     def the_copies_must_be_drawn(self) -> bool:
@@ -610,6 +721,7 @@ class Shadows:
 
     def drawn(self) -> None:
         self.stale = self.copies_stale = False
+        self.in_turns.drawn()
 
     def _let_go_of_the_atlas(self) -> None:
         for texture in (self._atlas, self._depth_attachment, self.with_copies):

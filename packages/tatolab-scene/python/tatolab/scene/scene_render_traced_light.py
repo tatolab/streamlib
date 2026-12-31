@@ -25,6 +25,8 @@ class TracedLight:
         self.shadows = TracedShadows(gpu, frame_gpu, self._scene)
         self.bounce = TracedBounce(gpu, frame_gpu)
         self._warned = False
+        #: Whether this frame's rays find every shadow of the rect and disk lights that the picture shows.
+        self.finds_every_shadow = False
 
     @property
     def vertex_usage(self) -> "list[str]":
@@ -39,6 +41,7 @@ class TracedLight:
         without room for the scene leaves the lights the shadows of the atlas and the bounced light to
         the scan of the picture, warning once."""
         self.bounce.let_go()
+        self.finds_every_shadow = False
         if not self.shadows.served:
             return set()
         casting = self.shadows.has_lights_to_trace(textures) and casting
@@ -59,4 +62,5 @@ class TracedLight:
         if not casting or self._scene.structure is None:
             return set()
         self.shadows.follow(moved)
+        self.finds_every_shadow = self._scene.holds_every_caster
         return {TracedShadows.PART}
