@@ -24,15 +24,19 @@ use crate::verb_standard_output::{
 
 const BETWEEN_TWO_LOOKS_AT_WHETHER_IT_ENDED: Duration = Duration::from_secs(2);
 
-/// `tatolab record [PROJECT] --seconds SECONDS`: record the project for `seconds`, wait for as
-/// long, and print where the runtime saved the recording and what it holds.
+/// `tatolab record [PROJECT] --seconds SECONDS [--count-graphics-work]`: record the project for
+/// `seconds`, wait for as long, and print where the runtime saved the recording and what it holds.
 pub(crate) fn record_an_open_project(
     project_argument: Option<&str>,
     seconds: u32,
+    count_graphics_work: bool,
 ) -> Result<u8, TatolabCommandFailure> {
     let project = project_id_the_project_argument_names_on_the_running_runtime(project_argument)?;
     let mut start_arguments = project_tool_arguments(&project);
     start_arguments.insert("seconds".to_owned(), seconds.into());
+    if count_graphics_work {
+        start_arguments.insert("count_graphics_work".to_owned(), true.into());
+    }
     let started: StartRecordingToolResult = call_one_tool_reading_its_result(
         "start_recording",
         start_arguments,
@@ -44,6 +48,9 @@ pub(crate) fn record_an_open_project(
         started.path.display()
     )) {
         return standard_output_closed_or_failed(write_failure);
+    }
+    if count_graphics_work && !started.counts_graphics_work {
+        eprintln!("This graphics card does not count its work, so the recording holds no counts.");
     }
     wait_until_it_ends_or_was_recorded_for(
         &started.recording_id,

@@ -8,7 +8,8 @@ use crate::core::performance_recording::blocks_and_values_of_a_node::{
 use crate::core::performance_recording::finished_engine_work::EngineWork;
 use crate::core::performance_recording::finished_events_awaiting_their_file::FinishedEventOfARecording;
 use crate::core::performance_recording::recording_read_into_memory::tests::{
-    a_block_or_value, a_recording_of, a_run, beat, engine_work, lasting, messages_lost, passes_of,
+    a_block_or_value, a_recording_of, a_run, beat, counted_passes, engine_work, lasting,
+    messages_lost, passes_of,
 };
 
 /// Two runs of a node with a `sort` in each, an `upload` in the second's, and a step after both.
@@ -252,4 +253,18 @@ fn a_step_of_no_length_is_on_a_stretch_when_its_run_is() {
             ("stage/node 0".to_owned(), None)
         ]
     );
+}
+
+#[test]
+fn passes_of_one_name_are_answered_with_the_middle_one_of_each_count() {
+    let recording = a_recording_of(
+        &[(100, 7), (200, 90), (300, 8)]
+            .map(|(from_ns, triangles)| counted_passes(beat(1), from_ns, triangles, 64)),
+        1_000,
+    );
+    let totals = totals(&recording, 0, 1_000);
+    let counted = |name| named(&totals, name).median_graphics_work.unwrap();
+    assert_eq!(counted("lighting").triangles, Some(8));
+    assert_eq!(counted("lighting").compute_shader_runs, None);
+    assert_eq!(counted("particles").compute_shader_runs, Some(64));
 }

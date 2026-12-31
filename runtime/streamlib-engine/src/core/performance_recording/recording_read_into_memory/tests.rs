@@ -139,6 +139,38 @@ pub(in crate::core::performance_recording) fn passes_of(
     }))
 }
 
+/// Two passes of the first node on `tick`, from `from_ns` on, `lighting` drawing `triangles` and
+/// `particles` running its shader `shader_runs` times.
+pub(in crate::core::performance_recording) fn counted_passes(
+    tick: Option<TickOfARecordedRun>,
+    from_ns: u64,
+    triangles: u64,
+    shader_runs: u64,
+) -> FinishedEventOfARecording {
+    let drew = WorkOfAGraphicsPass {
+        draws: Some(1),
+        picture_width: Some(1_920),
+        triangles: Some(triangles),
+        ..WorkOfAGraphicsPass::default()
+    };
+    let computed = WorkOfAGraphicsPass {
+        compute_shader_runs: Some(shader_runs),
+        ..WorkOfAGraphicsPass::default()
+    };
+    let mut passes = passes_of(0, tick, &[(from_ns, 10), (from_ns + 10, 10)]);
+    if let FinishedEventOfARecording::GraphicsPasses(passes) = &mut passes {
+        for (pass, (name, work)) in passes
+            .passes
+            .iter_mut()
+            .zip([("lighting", drew), ("particles", computed)])
+        {
+            pass.name = name.to_owned();
+            pass.work_counted = Some(work);
+        }
+    }
+    passes
+}
+
 /// A block of the render node's own code, or a value it reported.
 pub(in crate::core::performance_recording) fn a_block_or_value(
     name: &str,
