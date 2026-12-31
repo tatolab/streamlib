@@ -13,7 +13,7 @@ use streamlib_consumer_rhi::VulkanLayout;
 
 use super::super::scope_of_an_access::{
     AccessScope, FRAGMENT_TESTS, scope_of, where_a_later_reader_reads_a_buffer,
-    where_a_later_reader_reads_an_image_in,
+    where_a_later_reader_reads_an_acceleration_structure, where_a_later_reader_reads_an_image_in,
 };
 use super::super::subresource_states::LastWrite;
 use super::super::{
@@ -195,6 +195,9 @@ pub(super) fn check_one_graph_after_another(
                 (where_a_later_reader_reads_an_image_in(layout), Some(layout))
             }
             GraphResourceKey::Buffer(_) => (where_a_later_reader_reads_a_buffer(), None),
+            GraphResourceKey::AccelerationStructure(_) => {
+                (where_a_later_reader_reads_an_acceleration_structure(), None)
+            }
         };
         for stage in each_bit_of(readers.stages.0) {
             let read = AccessScope {
@@ -648,6 +651,23 @@ fn check_the_graph_closed(
                             resource.name
                         ));
                     }
+                }
+            }
+            (AfterTheGraph::LeftForLaterReaders, false)
+                if matches!(resource.key, GraphResourceKey::AccelerationStructure(_)) =>
+            {
+                if let Some(write) = &mine[0].latest_write
+                    && !write.visible_to_all_of(
+                        VulkanStage::COMPUTE_SHADER.0
+                            | VulkanStage::RAY_TRACING_SHADER.0
+                            | VulkanStage::ACCELERATION_STRUCTURE_BUILD.0,
+                        VulkanAccess::ACCELERATION_STRUCTURE_READ.0,
+                    )
+                {
+                    return Err(format!(
+                        "{}'s build is not visible to the rays and builds after it",
+                        resource.name
+                    ));
                 }
             }
             (AfterTheGraph::LeftForLaterReaders, false) => {

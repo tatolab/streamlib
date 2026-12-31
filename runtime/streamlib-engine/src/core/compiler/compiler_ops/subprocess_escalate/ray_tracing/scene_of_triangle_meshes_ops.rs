@@ -7,7 +7,7 @@
 
 use super::super::graphics::geometry_buffer_the_helper_holds;
 use super::super::handle_lifecycle::EscalateHandleRegistry;
-use super::super::hex_encoded_wire_bytes::decode_hex;
+use super::super::hex_encoded_wire_bytes::words_of_hex;
 use super::ray_tracing_kernel_ops::answer_a_structure_build;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::EscalateResponse;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
@@ -42,21 +42,23 @@ fn build_scene_of_triangle_meshes(
         .inner
         .refuse_without_the_ray_tracing_tier("build_scene_of_triangle_meshes")?;
     let corners = geometry_buffer_the_helper_holds(registry, "the scene", &req.surface_id)?;
-    let words = words_of("meshes_hex", &req.meshes_hex)?;
-    let (pairs, rest) = words.as_chunks::<2>();
-    if !rest.is_empty() {
-        return Err(Error::Configuration(format!(
-            "meshes_hex holds {} words, and a mesh is 2",
-            words.len()
-        )));
-    }
-    let meshes: Vec<TriangleMeshOfAScene> = pairs
-        .iter()
-        .map(|&[first_vertex, vertex_count]| TriangleMeshOfAScene {
+    let mut meshes: Vec<TriangleMeshOfAScene> = pairs_of("meshes_hex", "mesh", &req.meshes_hex)?
+        .into_iter()
+        .map(|[first_vertex, vertex_count]| TriangleMeshOfAScene {
             first_vertex,
             vertex_count,
+            is_built_again: false,
         })
         .collect();
+    let mesh_count = meshes.len();
+    for mesh in words_of_hex("built_again_hex", &req.built_again_hex)? {
+        let named = meshes.get_mut(mesh as usize).ok_or_else(|| {
+            Error::Configuration(format!(
+                "built_again_hex names mesh {mesh}, and the scene holds {mesh_count} mesh(es)"
+            ))
+        })?;
+        named.is_built_again = true;
+    }
     let scene = context.build_scene_of_triangle_meshes(
         &req.label,
         &CornersOfAScene {
@@ -87,28 +89,36 @@ pub(in super::super) fn handle_place_the_meshes_of_a_scene(
                     req.acceleration_structure_id
                 ))
             })?;
-        context.place_the_meshes_of_a_scene(&scene, &placed_meshes_of(&req.placed_hex)?)?;
+        let replaced_runs = req
+            .replaced_runs_hex
+            .as_deref()
+            .map(|hex| pairs_of("replaced_runs_hex", "run", hex))
+            .transpose()?;
+        context.place_the_meshes_of_a_scene(
+            &scene,
+            &placed_meshes_of(&req.placed_hex)?,
+            replaced_runs.as_deref(),
+        )?;
         Ok(req.acceleration_structure_id.clone())
     })();
     answer_a_structure_build(rid, "place_the_meshes_of_a_scene", placed)
 }
 
-/// The little-endian u32s `hex` spells.
-fn words_of(what: &str, hex: &str) -> Result<Vec<u32>> {
-    let bytes = decode_hex(hex)
-        .map_err(|e| Error::Configuration(format!("{what} does not decode: {e}")))?;
-    let (words, rest) = bytes.as_chunks::<4>();
+/// The pairs of little-endian u32s `hex` spells, one to each `each`.
+fn pairs_of(what: &str, each: &str, hex: &str) -> Result<Vec<[u32; 2]>> {
+    let words = words_of_hex(what, hex)?;
+    let (pairs, rest) = words.as_chunks::<2>();
     if !rest.is_empty() {
         return Err(Error::Configuration(format!(
-            "{what} holds {} byte(s), which is no whole number of 4-byte words",
-            bytes.len()
+            "{what} holds {} words, and a {each} is 2",
+            words.len()
         )));
     }
-    Ok(words.iter().map(|word| u32::from_le_bytes(*word)).collect())
+    Ok(pairs.to_vec())
 }
 
 fn placed_meshes_of(hex: &str) -> Result<Vec<MeshPlacedInAScene>> {
-    let words = words_of("placed_hex", hex)?;
+    let words = words_of_hex("placed_hex", hex)?;
     let (placed, rest) = words.as_chunks::<WORDS_OF_A_PLACED_MESH>();
     if !rest.is_empty() {
         return Err(Error::Configuration(format!(

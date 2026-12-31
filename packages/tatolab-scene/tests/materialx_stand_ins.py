@@ -115,7 +115,7 @@ class StandInGpu:
 
 
 #: Every corner of a drawing one mesh's, shown anywhere, as `DrawingTextures.meshes_shown` hands it on.
-SHOWN_ANYWHERE = [bytes(4), bytes([1]), bytes(48)]
+SHOWN_ANYWHERE = [bytes(4), bytes([1]), bytes(48), bytes(8)]
 
 
 def a_document_s_row(document: Path, **changed: Any) -> "dict[str, Any]":

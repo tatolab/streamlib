@@ -30,13 +30,14 @@ from materialx_stand_ins import (
 from test_materialx_shaders import the_parquet
 from test_preview_surfaces_through_materialx import the_surfaces
 from tatolab.sdk import NodeOutputTextureRing
-from tatolab.scene import SceneState
+from tatolab.scene import SceneState, scene_render_frame_program
 from tatolab.scene.scene_render_frame_passes import TONE_MAP_PUSH_CONSTANT_FORMAT, FramePass
 from tatolab.scene.scene_render_frame_program import (
     ARENA_BYTES_FOR_VALUES,
     DECLARATION_RETRIED_AFTER_FRAMES,
     FRAME_PROGRAM_DELTA_ARENA_BYTES,
     WARNING_INTERVAL_SECONDS,
+    Choice,
     Counts,
     FramePlan,
     ListsWalked,
@@ -576,6 +577,51 @@ def test_a_pass_handed_on_from_frame_to_frame_is_walked_once_and_its_values_stil
     assert len(gpu.frame_programs["the same pass"].declarations) == 1
     assert kernel.draws[-1]["push_constants"] == struct.pack("<I", 4)
     assert kernel.draws[-1]["instance_count"] == 4
+
+
+@pytest.mark.parametrize(
+    ("changed", "walked_again"),
+    [
+        ({}, False),
+        ({"push_constants": PerFrame(b"longer than before")}, True),
+        ({"color_targets": ["another"]}, True),
+        ({"index_count": 6}, True),
+        ({"vertex_count": 3}, True),
+        ({"bindings": {"lights": PerFrameAt(bytes(8), PerFrame(b"four"), (4,)), "atlas": "atlas", "images": []}}, True),
+        ({"depth_target": Choice(("one", "two"), 1)}, False),
+        ({"depth_target": Choice(("one", "three"), 1)}, True),
+        ({"draw_counts": Counts({"instance_count": 9})}, False),
+        ({"draw_counts": Counts({"index_count": 9})}, True),
+    ],
+)
+def test_a_pass_made_anew_is_walked_only_where_it_differs_by_more_than_its_markers(
+    changed: "dict[str, Any]", walked_again: bool, monkeypatch: pytest.MonkeyPatch
+):
+    kernel, images, lists = object(), [object() for _ in range(40)], ListsWalked()
+
+    def a_plan(frame: int, **changed: Any) -> FramePlan:
+        shared = PerFrame(struct.pack("<I", frame))
+        arguments = {
+            "bindings": {"lights": PerFrameAt(bytes(8), shared, (4,)), "atlas": "atlas", "images": images},
+            "push_constants": PerFrame(struct.pack("<I", frame)),
+            "color_targets": [kernel],
+            "index_count": 3,
+            "depth_target": Choice(("one", "two")),
+            "draw_counts": Counts({"instance_count": frame}),
+        }
+        return FramePlan([FramePass("first", kernel, {"push_constants": shared}), FramePass("second", kernel, {**arguments, **changed})])
+
+    structure_of(a_plan(0), lists)
+    plan, walks = a_plan(1, **changed), []
+    alone, marked_alone = structure_of(plan)
+    walked = scene_render_frame_program._walked
+    monkeypatch.setattr(scene_render_frame_program, "_walked", lambda value, *rest: walks.append(value) or walked(value, *rest))
+    structure, marked = structure_of(plan, lists)
+
+    assert bool(walks) == walked_again
+    assert structure == alone
+    assert (marked.values, marked.choices, marked.counts) == (marked_alone.values, marked_alone.choices, marked_alone.counts)
+    assert marked.bytes_needed == marked_alone.bytes_needed
 
 
 def test_a_pass_handed_on_behind_another_value_s_place_is_declared_with_its_own():

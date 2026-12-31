@@ -29,8 +29,12 @@ import numpy
 
 from . import _native
 from .scene_render_instances import CopiesDrawn
-from .scene_render_shadows import MOST_SHADOW_TILES
-from .scene_render_texels_copied_in_on_the_gpu import COPIED_INTO_AND_SAMPLED_USAGE, TexelsCopiedInOnTheGpu
+from .scene_render_lights_casting_shadows import MOST_SHADOW_TILES
+from .scene_render_texels_copied_in_on_the_gpu import (
+    COPIED_INTO_AND_SAMPLED_USAGE,
+    CopiesSubmittedTogether,
+    TexelsCopiedInOnTheGpu,
+)
 
 #: The binding the scan reads the glowing parts through.
 GLOWING_PARTS_BINDING = "glowing_parts"
@@ -85,7 +89,9 @@ class GlowingObjects:
     """The glowing parts of the drawing and copies a Scene Render draws, in the texture the
     bounced light's scan reads them from."""
 
-    def __init__(self) -> None:
+    def __init__(self, copies: "CopiesSubmittedTogether | None" = None) -> None:
+        #: The copies the frame reading them is drawn after, once they are submitted.
+        self._copies = CopiesSubmittedTogether() if copies is None else copies
         self._held: Any = None
         self._filled_through = TexelsCopiedInOnTheGpu()
         self._written: "bytes | None" = None
@@ -128,9 +134,14 @@ class GlowingObjects:
             texels[1 : 1 + TEXELS_PER_PART * len(parts)] = parts.reshape(-1, 4)
             # Written again next frame, whatever keeps this fill from the GPU.
             self._written = None
-            self._filled_through.fill(gpu, self._held, texels.tobytes(), numpy.float32)
+            self._filled_through.fill(
+                gpu, self._held, texels.tobytes(), numpy.float32, (self._copies, self._were_never_copied)
+            )
             self._written = written
         return self._held
+
+    def _were_never_copied(self) -> None:
+        self._written = None
 
 
 #: `light_of_part(first, p, n)`, the light the part whose first texel is `first` sends the

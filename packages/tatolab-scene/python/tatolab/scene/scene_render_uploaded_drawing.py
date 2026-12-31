@@ -22,10 +22,17 @@ from .scene_render_see_through import (
     see_through_farthest_first,
     what_changed,
 )
-from .scene_render_texels_copied_in_on_the_gpu import COPIED_INTO_AND_SAMPLED_USAGE, TexelsCopiedInOnTheGpu
+from .scene_render_texels_copied_in_on_the_gpu import (
+    COPIED_INTO_AND_SAMPLED_USAGE,
+    CopiesSubmittedTogether,
+    TexelsCopiedInOnTheGpu,
+)
 
 #: The records texture: four floats a texel.
 DATA_TEXTURE_FORMAT = "rgba32_float"
+
+#: The usage its textures are acquired with: the last frame's records are copied out of the records.
+HELD_TEXTURE_USAGE = [*COPIED_INTO_AND_SAMPLED_USAGE, "copy_src"]
 
 #: The name the records the last frame drawn read are held under.
 RECORDS_BEFORE = "records before"
@@ -41,7 +48,14 @@ class UploadedDrawing:
     what it holds changed: a moved prim writes the records alone, and an image is uploaded once
     while drawings go on reading it."""
 
-    def __init__(self, image_kernels: ImageKernels, vertex_usage: "Sequence[str]" = ("vertex",)) -> None:
+    def __init__(
+        self,
+        image_kernels: ImageKernels,
+        vertex_usage: "Sequence[str]" = ("vertex",),
+        copies: "CopiesSubmittedTogether | None" = None,
+    ) -> None:
+        #: The copies the frame reading this drawing is drawn after, once they are submitted.
+        self._copies = CopiesSubmittedTogether() if copies is None else copies
         self._vertex_usage = list(vertex_usage)
         self._images = UploadedImages(image_kernels)
         self._held: "dict[str, Any]" = {}
@@ -76,8 +90,9 @@ class UploadedDrawing:
             # texture behind to be handed out again.
             del self._held[name]
             self._written.pop(name, None)
+            self._copies.let_go_of(held)
             held.close()
-        held = gpu.acquire_texture(width, height, texture_format, COPIED_INTO_AND_SAMPLED_USAGE, stays_in_the_node=True)
+        held = gpu.acquire_texture(width, height, texture_format, HELD_TEXTURE_USAGE, stays_in_the_node=True)
         self._held[name] = held
         self._written.pop(name, None)
         return held
@@ -128,9 +143,29 @@ class UploadedDrawing:
         return held
 
     def _fill(self, gpu: Any, name: str, texture: Any, texels: bytes) -> None:
-        """Have the GPU copy `texels` into `texture`, the float texture `name`, without waiting on
-        the frames it still runs."""
-        self._filled_through.setdefault(name, TexelsCopiedInOnTheGpu()).fill(gpu, texture, texels, numpy.float32)
+        """Have the GPU copy `texels` into `texture`, the float texture `name`, with the frame's
+        other copies, without waiting on the frames it still runs."""
+        self._filled_through.setdefault(name, TexelsCopiedInOnTheGpu()).fill(
+            gpu, texture, texels, numpy.float32, (self._copies, lambda: self._was_never_copied(name))
+        )
+
+    def _was_never_copied(self, name: str) -> None:
+        """Have `name`, whose copy never reached the GPU, written again before a frame is drawn."""
+        self._written.pop(name, None)
+        self.must_be_uploaded_again = True
+
+    def _keep_the_records_drawn(self, texels: bytes) -> None:
+        """Have the GPU keep the records the last frame drawn read, ahead of `texels` written over
+        them, where the texture they are kept in is held already."""
+        records, before = self._held.get("records"), self._held.get(RECORDS_BEFORE)
+        drawn = None if self._records_drawn is None else self._records_drawn[1]
+        if records is None or before is None or drawn is None or drawn == texels:
+            return
+        if self._written.get("records") != drawn or self._written.get(RECORDS_BEFORE) == drawn:
+            return
+        if (before.width, before.height) == (records.width, records.height):
+            self._copies.add(records, before, lambda: self._was_never_copied(RECORDS_BEFORE))
+            self._written[RECORDS_BEFORE] = drawn
 
     def _deformations(self, gpu: Any, textures: Any) -> Any:
         """The deformations texture, written only when the drawing's blend shapes or skins
@@ -227,6 +262,7 @@ class UploadedDrawing:
             as_laid_out = corners_in_order(corners, [])
             self._buffer(gpu, name, corners * INDEX_BYTES, as_laid_out, lambda: indices_of(as_laid_out), ["index"])
         record_texels = textures.records
+        self._keep_the_records_drawn(record_texels)
         records = self._float_texture(gpu, "records", record_texels, textures.record_rows)
         images = self._images.array(gpu, textures)
         deformations = self._deformations(gpu, textures)

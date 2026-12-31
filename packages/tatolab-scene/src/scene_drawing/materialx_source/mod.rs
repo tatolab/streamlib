@@ -11,7 +11,7 @@
 //! shader binds the same uploads as every other material.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use openusd::{sdf, tf, usd};
 
@@ -132,7 +132,7 @@ pub fn drawn_materialx(
             }
             let folder = document_path.parent().unwrap_or(Path::new(""));
             for file in read.image_files() {
-                let resolved = folder.join(&file).to_string_lossy().into_owned();
+                let resolved = without_steps_back(&folder.join(&file));
                 if let Some(texture) = super::drawn_materials::texture_index(
                     &resolved,
                     textures,
@@ -176,6 +176,22 @@ pub fn drawn_materialx(
         heights,
         given,
     }))
+}
+
+/// `path` with each `..` taken with the folder before it, as USD resolves an asset's path, so an
+/// image a document reaches from a folder of its own is the one the stage's other materials read.
+fn without_steps_back(path: &Path) -> String {
+    let mut taken = PathBuf::new();
+    for part in path.components() {
+        let steps_out_of_a_folder = part == Component::ParentDir
+            && matches!(taken.components().next_back(), Some(Component::Normal(_)));
+        if steps_out_of_a_folder {
+            taken.pop();
+        } else {
+            taken.push(part);
+        }
+    }
+    taken.to_string_lossy().into_owned()
 }
 
 /// The channel `read` reads of the image it names, as the shaders read it: the texture where the

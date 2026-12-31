@@ -55,6 +55,7 @@ pub(crate) use pixel_buffer_reads_still_running::{
 pub(crate) use pooled_gpu_frame_claims::pooled_frame_an_acquire_answered;
 #[cfg(target_os = "linux")]
 pub(crate) use raw_handle_export::SurfaceHandedOutAsARawHandle;
+pub(crate) use scenes_of_triangle_meshes::meshes_built_again_pass_wire_entry;
 pub(crate) use storage_buffer::TensorRewrite;
 use vk_image_creation_recipe_wire_parse::vk_image_creation_recipe_of_check_out;
 

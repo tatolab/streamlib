@@ -20,10 +20,12 @@ use crate::vulkan::rhi::{
 };
 
 mod acceleration_structure_buffer;
+mod meshes_built_again;
 mod scene_of_triangle_meshes;
 mod vulkan_acceleration_structure_handle;
 
 use acceleration_structure_buffer::AsBuffer;
+pub(crate) use meshes_built_again::{MeshBuiltAgain, MeshesBuiltAgain};
 use scene_of_triangle_meshes::MeshesOfAScene;
 pub(crate) use scene_of_triangle_meshes::{
     CornersOfAScene, MeshPlacedInAScene, SceneBuildInFlight, TriangleMeshOfAScene,
@@ -636,6 +638,11 @@ impl VulkanAccelerationStructureInner {
     /// a raw `vulkanalia` handle cdylibs cannot import.
     pub(crate) fn vk_handle(&self) -> vk::AccelerationStructureKHR {
         self.handle
+    }
+
+    /// The buffer the structure lies in, by which a barrier names it.
+    pub(crate) fn storage_buffer(&self) -> vk::Buffer {
+        self.storage_buffer
     }
 
     /// Device address of the AS. For a BLAS, this is the value placed in

@@ -64,6 +64,8 @@ class OpenedStage:
         self._prims_of_the_cameras: "list[PrimOfANode]" = []
         #: The prim of each material nodes handed on, by the material's name.
         self.prims_of_the_materials: "dict[str, str]" = {}
+        #: The materials the drawing drawn tells apart from those like them, each fed a live picture.
+        self.pictured: "list[str]" = []
 
     @property
     def prims_of_the_nodes(self) -> "list[PrimOfANode]":

@@ -386,6 +386,7 @@ fn a_tick_tracing_rays_is_submitted_ahead_of_its_scene_placed_anew() {
         .expect("the corners land");
     let scene = ok(EscalateRequest::BuildSceneOfTriangleMeshes(
         EscalateRequestBuildSceneOfTriangleMeshes {
+            built_again_hex: String::new(),
             label: "a scene".to_string(),
             meshes_hex: "0000000003000000".to_string(),
             placed_hex: the_mesh_seen_by(0xff),
@@ -446,6 +447,7 @@ fn a_tick_tracing_rays_is_submitted_ahead_of_its_scene_placed_anew() {
                 EscalateRequestPlaceTheMeshesOfAScene {
                     acceleration_structure_id: scene.clone(),
                     placed_hex: the_mesh_seen_by(0),
+                    replaced_runs_hex: None,
                     request_id: "place".to_string(),
                 },
             ));

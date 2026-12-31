@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use pyo3::create_exception;
 use pyo3::exceptions::PyRuntimeError;
@@ -407,6 +407,9 @@ pub(crate) struct PythonAccelerationStructureHandle {
     /// caller's own stack.
     pub(super) is_top_level: bool,
     pub(super) structure_label: String,
+    /// The bytes of the meshes a scene of them holds placed, which its next
+    /// placing is told apart from. `None` where the engine may hold others.
+    pub(super) placed_held: Mutex<Option<Vec<u8>>>,
     /// The release this handle owes the engine, paid on drop. `None` only in
     /// tests, which mint a handle without a parent to hand anything back to.
     pub(super) helper_process_exchange_client: Option<Arc<HelperProcessGpuExchangeClient>>,

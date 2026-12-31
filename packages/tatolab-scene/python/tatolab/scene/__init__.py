@@ -45,6 +45,7 @@ from .light import Light
 from .material import Material
 from .materialx_inputs import DocumentInput, DocumentsInputs, finite_numbers, numbers_for, what_the_input_takes
 from .model import Model
+from .particles import Particles
 from .posed_character import BLEND_SHAPE_WEIGHT_NAMESPACE
 from .scene_camera import SceneCamera
 from .scene_render import SceneRender
@@ -59,6 +60,7 @@ __all__ = [
     "Material",
     "MaterialState",
     "Model",
+    "Particles",
     "Scene",
     "SceneCamera",
     "SceneRender",

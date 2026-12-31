@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
@@ -14,7 +14,7 @@ use crate::python_node_context::gpu_unreachable_from_a_helper_process_error;
 use crate::python_node_context::kernel_wire_encoding::geometry_buffer_usage_to_wire;
 
 /// A vertex or index buffer the engine holds, which a node fills and fills
-/// again with `write`.
+/// again with `write`, or a kernel writes.
 #[pyclass(name = "GeometryBuffer", module = "tatolab.sdk", frozen)]
 pub(crate) struct PythonGeometryBuffer {
     pub(crate) surface_id: String,
@@ -23,6 +23,27 @@ pub(crate) struct PythonGeometryBuffer {
     /// The release this buffer owes the engine, paid on drop. `None` only in
     /// tests, which mint a buffer without a parent to hand anything back to.
     pub(crate) helper_process_exchange_client: Option<Arc<HelperProcessGpuExchangeClient>>,
+}
+
+impl PythonGeometryBuffer {
+    /// The surface id a kernel's binding `name`, of `kind`, names this by;
+    /// refused for any binding but a storage buffer, and for a buffer created
+    /// without that use.
+    pub(super) fn surface_id_bound_as(&self, name: &str, kind: &str) -> PyResult<String> {
+        if kind != "storage_buffer" {
+            return Err(PyTypeError::new_err(format!(
+                "binding {name:?} is a {kind}; a geometry buffer is bound as a storage buffer"
+            )));
+        }
+        if !self.usage.contains(&"storage") {
+            return Err(PyValueError::new_err(format!(
+                "binding {name:?} was given a geometry buffer created for {:?}; create it with \
+                 \"storage\" among its usages",
+                self.usage
+            )));
+        }
+        Ok(self.surface_id.clone())
+    }
 }
 
 impl Drop for PythonGeometryBuffer {
@@ -47,7 +68,8 @@ impl PythonGeometryBuffer {
         self.byte_size
     }
 
-    /// What a draw may bind the buffer as: some of `vertex` and `index`.
+    /// What the buffer was created to be used as, as `create_geometry_buffer`
+    /// takes it.
     #[getter]
     fn usage(&self) -> Vec<&'static str> {
         self.usage.clone()

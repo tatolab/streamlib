@@ -14,7 +14,7 @@ import numpy
 
 from . import _native
 from .scene_render_color_pass_bindings import BOUNCED_LIGHT_BINDING_NUMBER
-from .scene_render_frame_program import PerFrame
+from .scene_render_frame_program import PerFrame, PerFrameAt
 
 #: How many lights' records a surface's shader has at hand: 7 KiB of the 16 KiB every GPU gives a
 #: constant buffer. It reads those of a light past them from the records texture.
@@ -57,23 +57,39 @@ struct LightsInTheTexture : LightRecords {{
 
 class LightsAtHand:
     """What a Scene Render's surfaces bind to have the lights of its drawing at hand: bytes its frame
-    program declares once while they stay as they are, and, from the first that changes, a value each
-    frame may change, as a light that moves would have the program declared again every frame."""
+    program declares once while they stay as they are, and, from the first that changes, with a value
+    each frame may change written into them, as a light that moves would have the program declared
+    again every frame. That value holds the texels from the first to the last that ever changed and
+    no more, since the values of a frame share 16 KiB."""
 
     def __init__(self) -> None:
         self._held: "bytes | None" = None
-        self._changing: "PerFrame | None" = None
+        self._changing: "PerFrameAt | None" = None
 
-    def binding(self, textures: Any) -> "dict[str, bytes | PerFrame]":
+    def binding(self, textures: Any) -> "dict[str, bytes | PerFrameAt]":
         """The binding of the lights of `textures`, which are drawn from now on."""
         laid_out = _laid_out(textures)
-        if self._changing is None and self._held not in (None, laid_out):
-            self._changing = PerFrame(laid_out)
+        changed = None if self._held is None else _texels_that_differ(self._held, laid_out)
         self._held = laid_out
-        if self._changing is None:
-            return {LIGHTS_AT_HAND_BINDING: laid_out}
-        self._changing.data = laid_out
-        return {LIGHTS_AT_HAND_BINDING: self._changing}
+        if changed is not None:
+            starts, ends = changed
+            if self._changing is not None:
+                (earlier,) = self._changing.at
+                starts, ends = min(starts, earlier), max(ends, earlier + len(self._changing.value.data))
+            if self._changing is None or (starts, ends - starts) != (self._changing.at[0], len(self._changing.value.data)):
+                self._changing = PerFrameAt(laid_out, PerFrame(laid_out[starts:ends]), (starts,))
+            self._changing.value.data = laid_out[starts:ends]
+        return {LIGHTS_AT_HAND_BINDING: laid_out if self._changing is None else self._changing}
+
+
+def _texels_that_differ(before: bytes, after: bytes) -> "tuple[int, int] | None":
+    """The bytes from the first texel to the last that `before` and `after`, as long as each other,
+    hold differently; `None` where they hold the same."""
+    if before == after:
+        return None
+    held, holds = (numpy.frombuffer(each, dtype="<u4").reshape(-1, 4) for each in (before, after))
+    (differ,) = numpy.nonzero((held != holds).any(axis=1))
+    return int(differ[0]) * _TEXEL_BYTES, (int(differ[-1]) + 1) * _TEXEL_BYTES
 
 
 def _laid_out(textures: Any) -> bytes:

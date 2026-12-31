@@ -25,13 +25,12 @@ from .scene_render_frame_passes import FramePass
 from .scene_render_frame_program import Counts
 from .scene_render_instances import FLOATS_DRAWN_PER_ROW, INDEXED, CopiesDrawn
 from .scene_render_shadow_shaders import SCENE_RENDER_SHADOW_FRAGMENT_SLANG, SCENE_RENDER_SHADOW_VERTEX_SLANG
+from .scene_render_lights_casting_shadows import MOST_SHADOW_TILES, SHADOW_ATLAS_TILES
 from .scene_render_shadows import (
-    MOST_SHADOW_TILES,
     SHADOW_ATLAS_BINDING,
     SHADOW_ATLAS_FORMAT,
     SHADOW_ATLAS_SAMPLER,
     SHADOW_ATLAS_SIZE,
-    SHADOW_ATLAS_TILES,
     SHADOW_VIEWS_BINDING,
     Shadows,
 )
@@ -82,6 +81,12 @@ float4 main(uint vertex_index : SV_VulkanVertexID, uint tile : SV_VulkanInstance
 }}
 """
 VERTICES_PER_TILE = 6
+#: How a caster is drawn over those an atlas holds: the nearest holds the most, so no depth attachment
+#: is drawn against.
+NEAREST_CASTER_BLEND = {
+    "src_color_factor": "one", "dst_color_factor": "one", "color_op": "max",
+    "src_alpha_factor": "one", "dst_alpha_factor": "one", "alpha_op": "max",
+}  # fmt: skip
 TILE_FRAGMENT_SLANG = f"""
 [[vk::binding(0, 0)]] Sampler2D {SHADOW_ATLAS_BINDING};
 float main(float4 at : SV_Position) : SV_Target0 {{
@@ -120,11 +125,7 @@ class CopiesShadows:
         self.cast = gpu.create_graphics_kernel(
             color_attachment_formats=[SHADOW_ATLAS_FORMAT],
             fragment_source=SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
-            # The nearest caster holds the most, so no depth attachment is drawn against.
-            color_blend={
-                "src_color_factor": "one", "dst_color_factor": "one", "color_op": "max",
-                "src_alpha_factor": "one", "dst_alpha_factor": "one", "alpha_op": "max",
-            },
+            color_blend=NEAREST_CASTER_BLEND,
             label="scene-render-copies-shadows",
             **{
                 **{name: value for name, value in kernel_arguments.items() if name != "depth_test"},

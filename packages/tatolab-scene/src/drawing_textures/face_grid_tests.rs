@@ -17,6 +17,8 @@ fn a_camera(orthographic: bool) -> DrawnCamera {
         horizontal_aperture: 32.0,
         vertical_aperture: 18.0,
         clipping_range: [0.1, 100.0],
+        f_stop: 0.0,
+        focus_distance: 0.0,
     }
 }
 
@@ -67,7 +69,7 @@ fn a_face_is_laid_out_after_its_occluder_as_a_face_grid_taking_camera_centimeter
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
 
     assert_eq!(
-        textures.mesh_paths,
+        *textures.mesh_paths,
         [
             "/World/Face/Head",
             "/World/Face/Head",
@@ -136,7 +138,7 @@ fn a_face_is_laid_out_only_through_a_perspective_camera() {
             DrawingTextures::of(&a_face_filter_drawing(camera), EarlierLayout::default());
 
         assert_eq!(
-            textures.mesh_paths,
+            *textures.mesh_paths,
             ["/World/Face/Head", "/World/Face/Glasses"]
         );
         assert_eq!(textures.corner_count, 6);

@@ -44,6 +44,7 @@ def meshes_of(*meshes: "tuple[int, int, tuple[float, ...]]") -> MeshesShown:
                 numpy.array(first_corners, dtype="<u4").tobytes(),
                 bytes(shown),
                 numpy.array(boxes, dtype="<f8").tobytes(),
+                bytes(8 * len(first_corners)),
             ]
         )
     )

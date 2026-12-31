@@ -12,6 +12,7 @@ mod pipeline_state_from_wire;
 mod target_of_one_draw;
 #[cfg(test)]
 mod tests;
+mod textures_the_draws_sample;
 mod uniform_buffer_patched_at;
 mod viewport_and_scissor_checked;
 
@@ -30,4 +31,5 @@ pub(super) use one_graphics_draw::{
 pub(super) use pass_lists_of_one_helper::{
     GpuTimesKeptFor, PassListAdmission, PassListNumbered, PassListsOfOneHelper,
 };
+pub(super) use textures_the_draws_sample::TexturesSampledByPlace;
 pub(super) use viewport_and_scissor_checked::why_a_viewport_and_scissor_are_refused;

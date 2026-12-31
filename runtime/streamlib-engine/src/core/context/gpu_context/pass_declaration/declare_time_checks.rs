@@ -108,7 +108,9 @@ impl OneAccessUnderCheck<'_> {
         &self,
         resource: &DeclaredResource,
     ) -> Result<(), PassDeclarationRefused> {
-        use DeclaredResourceKind::{GeometryBuffer, PixelBuffer, StorageBuffer, Texture};
+        use DeclaredResourceKind::{
+            AccelerationStructure, GeometryBuffer, PixelBuffer, StorageBuffer, Texture,
+        };
         let kind = resource.kind();
         let takes_the_usage = match self.access.usage {
             AccessUsage::SampledRead { .. }
@@ -116,10 +118,13 @@ impl OneAccessUnderCheck<'_> {
             | AccessUsage::ColorTarget { .. }
             | AccessUsage::DepthTarget
             | AccessUsage::DepthTargetOnlyTested => kind == Texture,
-            AccessUsage::StorageBuffer { .. } => kind == StorageBuffer,
-            AccessUsage::VertexBuffer { .. } | AccessUsage::IndexBuffer { .. } => {
-                kind == GeometryBuffer
-            }
+            // A geometry buffer made for it is bound as one too.
+            AccessUsage::StorageBuffer { .. } => matches!(kind, StorageBuffer | GeometryBuffer),
+            AccessUsage::VertexBuffer { .. }
+            | AccessUsage::IndexBuffer { .. }
+            | AccessUsage::AccelerationStructureBuildInput => kind == GeometryBuffer,
+            AccessUsage::AccelerationStructureTraced { .. }
+            | AccessUsage::AccelerationStructureBuilt => kind == AccelerationStructure,
             AccessUsage::TransferSource | AccessUsage::TransferDestination => {
                 matches!(kind, Texture | PixelBuffer)
             }
@@ -137,6 +142,7 @@ impl OneAccessUnderCheck<'_> {
                 StorageBuffer => "a storage buffer",
                 GeometryBuffer => "a geometry buffer",
                 PixelBuffer => "a pixel buffer",
+                AccelerationStructure => "an acceleration structure",
             },
         })
     }
@@ -200,6 +206,9 @@ impl OneAccessUnderCheck<'_> {
             ),
             AccessUsage::StorageImage { .. } => declared.kind == KernelBindingKind::StorageImage,
             AccessUsage::StorageBuffer { .. } => declared.kind == KernelBindingKind::StorageBuffer,
+            AccessUsage::AccelerationStructureTraced { .. } => {
+                declared.kind == KernelBindingKind::AccelerationStructure
+            }
             _ => true,
         };
         if !kind_matches {
@@ -383,35 +392,42 @@ pub(super) fn resource_named(resources: &ResourceTable, resource: super::Resourc
 }
 
 /// A place in a pass that holds one resource.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum PassSlot {
     KernelBindingElement { binding: u32, element: u32 },
+    VertexBuffer { binding: u32 },
+    IndexBuffer,
     ColorTarget { location: u32 },
     DepthTarget,
-    IndexBuffer,
-    VertexBuffer { binding: u32 },
 }
 
 impl PassSlot {
     /// The slot `usage` fills; `None` for a transfer source or destination,
-    /// which the transfer checks count.
+    /// which the transfer checks count, and for what a build of a scene's
+    /// meshes names, whose lowering counts it.
     fn filled_by(usage: AccessUsage) -> Option<Self> {
         match usage {
             AccessUsage::SampledRead { binding, element } => {
                 Some(Self::KernelBindingElement { binding, element })
             }
             AccessUsage::StorageImage { binding, .. }
-            | AccessUsage::StorageBuffer { binding, .. } => Some(Self::KernelBindingElement {
-                binding,
-                element: 0,
-            }),
+            | AccessUsage::StorageBuffer { binding, .. }
+            | AccessUsage::AccelerationStructureTraced { binding } => {
+                Some(Self::KernelBindingElement {
+                    binding,
+                    element: 0,
+                })
+            }
             AccessUsage::ColorTarget { location } => Some(Self::ColorTarget { location }),
             AccessUsage::DepthTarget | AccessUsage::DepthTargetOnlyTested => {
                 Some(Self::DepthTarget)
             }
             AccessUsage::IndexBuffer { .. } => Some(Self::IndexBuffer),
             AccessUsage::VertexBuffer { binding, .. } => Some(Self::VertexBuffer { binding }),
-            AccessUsage::TransferSource | AccessUsage::TransferDestination => None,
+            AccessUsage::TransferSource
+            | AccessUsage::TransferDestination
+            | AccessUsage::AccelerationStructureBuilt
+            | AccessUsage::AccelerationStructureBuildInput => None,
         }
     }
 
@@ -437,21 +453,20 @@ fn refuse_one_slot_named_twice(
     named: &PassNamed,
     pass: &PassDeclaration,
 ) -> Result<(), PassDeclarationRefused> {
-    let traced = match &pass.kind {
-        PassKind::Compute(compute) => compute.acceleration_structures.as_slice(),
-        _ => &[],
-    };
     let slots = pass
         .accesses
         .iter()
-        .map(|access| PassSlot::filled_by(access.usage))
-        .chain(traced.iter().map(|traced| {
-            Some(PassSlot::KernelBindingElement {
-                binding: traced.binding,
-                element: 0,
-            })
-        }));
-    let mut filled_by_access = HashMap::with_capacity(pass.accesses.len() + traced.len());
+        .map(|access| PassSlot::filled_by(access.usage));
+    // A draw naming hundreds of textures names its slots in order, each past
+    // the one before it, each frame it runs.
+    let each_is_past_the_one_before = slots
+        .clone()
+        .flatten()
+        .is_sorted_by(|slot, next| slot < next);
+    if each_is_past_the_one_before {
+        return Ok(());
+    }
+    let mut filled_by_access = HashMap::with_capacity(pass.accesses.len());
     for (second_index, slot) in slots.enumerate() {
         let Some(slot) = slot else {
             continue;
@@ -643,7 +658,10 @@ fn refuse_uniform_fills_the_kernel_does_not_declare(
     let (kernel, uniform_buffers) = match &pass.kind {
         PassKind::Raster(raster) => (&raster.kernel, &raster.uniform_buffers),
         PassKind::Compute(compute) => (&compute.kernel, &compute.uniform_buffers),
-        PassKind::Copy | PassKind::MipChainFill | PassKind::Clear(_) => return Ok(()),
+        PassKind::Copy
+        | PassKind::MipChainFill
+        | PassKind::Clear(_)
+        | PassKind::MeshesBuiltAgain(_) => return Ok(()),
     };
     for (index, fill) in uniform_buffers.iter().enumerate() {
         let Some(declared) = kernel.interface.binding(fill.binding) else {

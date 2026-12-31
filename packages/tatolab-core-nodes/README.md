@@ -24,7 +24,7 @@ tatolab dev
 | Generators | `solid_color.py`, `generators.py` | Solid Color, Gradient, Radial Gradient, Noise, Checkerboard, Stripes, Circle, Rectangle |
 | Sources | `image_file.py` | Image File |
 | Color | `color.py`, `color_grade.py`, `color_transform.py`, `output_transform.py` | Invert, Monochrome, Threshold, Duotone, Posterize, Color Grade, Color Transform, Output Transform |
-| Filters | `filters.py`, `bloom.py`, `motion_blur.py` | Bloom, Blur, Motion Blur, Sharpen, Edge Detect, Pixelate, Displace, Rgb Split, Vignette, Chroma Key, Luma Key |
+| Filters | `filters.py`, `bloom.py`, `motion_blur.py`, `depth_of_field.py` | Bloom, Blur, Motion Blur, Depth Of Field, Sharpen, Edge Detect, Pixelate, Displace, Rgb Split, Vignette, Chroma Key, Luma Key |
 | Transform | `transform.py` | Transform, Crop, Flip, Tile, Mirror, Kaleidoscope |
 | Composite | `composite.py` | Mix, Over, Blend Add, Blend Multiply, Blend Screen, Blend Difference, Mask, Wipe |
 | Math | `math_nodes.py`, `texture_info.py` | Add, Subtract, Multiply, Divide, Power, Minimum, Maximum, Absolute, Modulo, Lerp, Clamp, Remap, Smoothstep, Step, Random, Perlin Noise, Texture Info |

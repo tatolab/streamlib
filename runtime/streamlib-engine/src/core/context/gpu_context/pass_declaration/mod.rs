@@ -36,7 +36,7 @@ pub(crate) use kernel_interface::{
     KernelBindingKind, KernelInterface, storage_access_of_a_graphics_binding,
 };
 pub(crate) use pass::{
-    AccelerationStructureTraced, AccessUsage, ClearValue, ComputePass, DeclaredKernel, LoadOp,
+    AccessUsage, ClearValue, ComputePass, DeclaredKernel, LoadOp, MeshesToBuildAgain,
     NamedResource, PassDeclaration, PassKind, PassStages, RasterDraw, RasterPass, ResourceAccess,
     StorageAccess, StoreOp, SubresourceRange, UniformBufferFill,
 };
@@ -104,9 +104,12 @@ pub(crate) struct DeclaredTextureDescriptor {
 pub(crate) enum DeclaredResourceKind {
     Texture,
     StorageBuffer,
-    /// A buffer of vertices or indices a draw pulls from.
+    /// A buffer of vertices or indices a draw pulls from, or of corners a
+    /// scene is built over.
     GeometryBuffer,
     PixelBuffer,
+    /// A top-level acceleration structure rays are traced through.
+    AccelerationStructure,
 }
 
 /// A texture the list writes for its node's output, bound to the node output

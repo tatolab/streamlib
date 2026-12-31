@@ -136,7 +136,8 @@ fn what_the_pass_was_given(pass: &LoweredPass) -> WhatAPassWasGiven {
         LoweredPass::Raster(_)
         | LoweredPass::Copy(_)
         | LoweredPass::MipChainFill(_)
-        | LoweredPass::Clear(_) => WhatAPassWasGiven::NothingCounted,
+        | LoweredPass::Clear(_)
+        | LoweredPass::MeshesBuiltAgain(_) => WhatAPassWasGiven::NothingCounted,
     }
 }
 
@@ -158,6 +159,10 @@ fn record_one_pass(
             pass.slot_of_its_kernels_ring()?,
             barriers,
         ),
+        LoweredPass::MeshesBuiltAgain(meshes) => {
+            recorder.host_inner_mut().record_barrier_batch(barriers)?;
+            meshes.record(recorder)
+        }
         LoweredPass::Raster(_) => Err(Error::GpuError(
             "a draw records in a rendering scope".into(),
         )),

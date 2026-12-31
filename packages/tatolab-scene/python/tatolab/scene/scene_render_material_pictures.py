@@ -8,7 +8,7 @@ its passes, and bound after the drawing's own images."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Callable, Mapping
+from typing import Annotated, Any, Callable, Iterable, Mapping
 
 from tatolab.sdk import Description, InputPin, Label, StreamDelivery, Texture, TexturePixelFormats
 
@@ -75,6 +75,14 @@ class _PictureDownTheWire:
     picture: _NewestFrame
     material: str
     input: str
+
+
+def materials_pictured(elements: "Iterable[Any]", scene: SceneState, prims: "Mapping[str, str]") -> "list[str]":
+    """The path of each material a live picture feeds, by the `elements` of a Scene Render's
+    `material_pictures` or down the wire of `scene`, whose materials `prims` holds. Another material
+    like it shows no picture, so the drawing tells the two apart."""
+    down_the_wire = {prims.get(material) for material, _ in scene.pictures}
+    return sorted(path for path in {each.material for each in elements} | down_the_wire if path)
 
 
 class PicturesDownTheWire:
