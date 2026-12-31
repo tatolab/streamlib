@@ -15,6 +15,7 @@ use tatolab_module_sdk::ModuleHost;
 use crate::encoded_video_publication::{
     EncodedFramesCollected, EncodedVideoOutputPort, EncodedVideoPublication,
 };
+use crate::figures_of_video_coding::{FiguresOfAVideoEncoder, ShowsBlocksAndValues};
 use crate::image_frame_on_the_video_port::ImageFrameReadByTheEncoder;
 use crate::video_codec_host_protocol::{
     VIDEO_CODEC_HOST_PROTOCOL_VERSION, VideoCodecHostRequest, VideoEncodeSessionRequest,
@@ -110,6 +111,7 @@ impl VulkanVideoEncoder {
         &mut self,
         frame: &ImageFrameReadByTheEncoder,
         encoded_video: &dyn EncodedVideoOutputPort,
+        figures: &mut FiguresOfAVideoEncoder<impl ShowsBlocksAndValues>,
     ) -> Result<(), VideoFrameNotEncoded> {
         let opened_again =
             self.session.connected()? == VideoCodecHostSessionConnection::OpenedAgain;
@@ -118,8 +120,13 @@ impl VulkanVideoEncoder {
             as_a_sync_point: self.answers.the_next_frame_must_be_a_sync_point() || opened_again,
         };
         let asked = Instant::now();
-        let (reply, _) = self.session.ask(&request, 0)?;
-        let answer = reply.into_the_encode()?;
+        figures.handed_over_a_picture();
+        let answered = self
+            .session
+            .ask(&request, 0)
+            .and_then(|(reply, _)| reply.into_the_encode())
+            .inspect_err(|_| figures.the_encoder_still_has(0));
+        let answer = answered?;
         tracing::debug!(
             asked_ms = asked.elapsed().as_secs_f64() * 1000.0,
             frames_encoded = answer.frames_encoded.len(),
@@ -128,7 +135,7 @@ impl VulkanVideoEncoder {
             self.answers.node.node_type_name
         );
         self.answers
-            .take_the_answer_to_the_frame_sent(answer, encoded_video)
+            .take_the_answer_to_the_frame_sent(answer, encoded_video, figures)
     }
 
     /// Publish on `encoded_video` the frames `collected` names of those the
@@ -138,6 +145,7 @@ impl VulkanVideoEncoder {
         &mut self,
         encoded_video: &dyn EncodedVideoOutputPort,
         collected: EncodedFramesCollected,
+        figures: &mut FiguresOfAVideoEncoder<impl ShowsBlocksAndValues>,
     ) -> Result<(), VideoFrameNotEncoded> {
         if !self.has_frames_on_the_gpu() {
             return Ok(());
@@ -145,10 +153,17 @@ impl VulkanVideoEncoder {
         let request = VideoCodecHostRequest::CollectEncodedFrames { collected };
         // None are left to collect once the host fails to answer; an answer states how many are.
         self.answers.frames_in_flight = 0;
-        let (reply, _) = self.session.ask(&request, 0)?;
-        let answer = reply.into_the_encode()?;
+        let answered = self
+            .session
+            .ask(&request, 0)
+            .and_then(|(reply, _)| reply.into_the_encode())
+            .inspect_err(|_| figures.the_encoder_still_has(0));
         self.answers
-            .publish_what_the_host_answered(answer, encoded_video);
+            .publish_what_the_host_answered(answered?, encoded_video, figures);
+        if collected == EncodedFramesCollected::EveryFrameInFlight {
+            // The session ends, so what it did not hand back by now never comes.
+            figures.the_encoder_still_has(0);
+        }
         Ok(())
     }
 
@@ -182,6 +197,7 @@ impl EncodeAnswersOfTheHost {
         &mut self,
         mut answer: VideoEncodeAnswer,
         encoded_video: &dyn EncodedVideoOutputPort,
+        figures: &mut FiguresOfAVideoEncoder<impl ShowsBlocksAndValues>,
     ) -> Result<(), VideoFrameNotEncoded> {
         let the_frame_sent = answer.the_frame_sent.take();
         // Consumed before the answer's frames are published, so a frame
@@ -190,7 +206,10 @@ impl EncodeAnswersOfTheHost {
             self.next_frame_must_be_a_sync_point,
             the_frame_sent.as_ref(),
         );
-        self.publish_what_the_host_answered(answer, encoded_video);
+        if !matches!(the_frame_sent, Some(Ok(VideoFrameEncodeOutcome::Submitted))) {
+            figures.the_encoder_did_not_take_it();
+        }
+        self.publish_what_the_host_answered(answer, encoded_video, figures);
         match the_frame_sent {
             Some(Ok(outcome)) => why_the_frame_sent_was_not_encoded(outcome),
             Some(Err(refusal)) => Err(VideoFrameNotEncoded::ThisFrame(refusal)),
@@ -202,9 +221,11 @@ impl EncodeAnswersOfTheHost {
         &mut self,
         answer: VideoEncodeAnswer,
         encoded_video: &dyn EncodedVideoOutputPort,
+        figures: &mut FiguresOfAVideoEncoder<impl ShowsBlocksAndValues>,
     ) {
         let node_type_name = self.node.node_type_name;
         self.frames_in_flight = answer.frames_in_flight;
+        figures.the_encoder_still_has(answer.frames_in_flight as usize);
         for not_encoded in &answer.frames_not_encoded {
             tracing::error!("{not_encoded}; the next frame is a sync point");
         }
@@ -212,7 +233,7 @@ impl EncodeAnswersOfTheHost {
             self.next_frame_must_be_a_sync_point = true;
         }
         for encoded in answer.frames_encoded {
-            self.publish_one_frame(&encoded, encoded_video);
+            self.publish_one_frame(&encoded, encoded_video, figures);
         }
         if self.frames_encoded > 0 && !self.first_frame_reported {
             self.first_frame_reported = true;
@@ -224,6 +245,7 @@ impl EncodeAnswersOfTheHost {
         &mut self,
         encoded: &VideoFrameEncoded,
         encoded_video: &dyn EncodedVideoOutputPort,
+        figures: &mut FiguresOfAVideoEncoder<impl ShowsBlocksAndValues>,
     ) {
         let node_type_name = self.node.node_type_name;
         if encoded.minted_a_session {
@@ -235,6 +257,9 @@ impl EncodeAnswersOfTheHost {
             encoded.timestamp_ns,
             encoded.coded_extent,
         );
+        if published.bytes_written > 0 {
+            figures.sent_a_picture(published.bytes_written);
+        }
         if published.next_frame_must_be_a_sync_point {
             self.next_frame_must_be_a_sync_point = true;
         }
