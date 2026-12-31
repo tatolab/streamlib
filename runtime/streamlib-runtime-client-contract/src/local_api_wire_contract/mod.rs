@@ -123,7 +123,7 @@ pub use open_project_listing_wire_types::{
 };
 pub use past_hour_wire_types::{
     NodeOverThePastHourOnTheWire, PointsOfThePastHourOnTheWire, ReadPastHourToolResult,
-    WireOverThePastHourOnTheWire,
+    ValueOverThePastHourOnTheWire, WireOverThePastHourOnTheWire,
 };
 pub use pending_change_wire_types::{
     ListPendingChangesToolResult, PendingChangeLinkOnTheWire, PendingChangeNodeOnTheWire,

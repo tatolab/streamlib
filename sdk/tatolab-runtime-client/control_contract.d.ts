@@ -596,6 +596,25 @@ export interface NodeOverThePastHourOnTheWire {
    * The longest gap.
    */
   longest_gap_ms: Array<number | null>;
+  /**
+   * Each value it reported, by name.
+   */
+  values: Array<ValueOverThePastHourOnTheWire>;
+}
+
+/**
+ * A value a node reported over the past hour.
+ */
+export interface ValueOverThePastHourOnTheWire {
+  /**
+   * The name the node reports it under.
+   */
+  name: string;
+  /**
+   * The last it had reported by the end of each point, however long before, to about seven
+   * digits; null for a point the node was not running in, or had not reported it by.
+   */
+  last_value: Array<number | null>;
 }
 
 /**
@@ -9577,6 +9596,7 @@ export interface ControlContractComponents {
   ReadPastHourToolResult: ReadPastHourToolResult;
   PointsOfThePastHourOnTheWire: PointsOfThePastHourOnTheWire;
   NodeOverThePastHourOnTheWire: NodeOverThePastHourOnTheWire;
+  ValueOverThePastHourOnTheWire: ValueOverThePastHourOnTheWire;
   WireOverThePastHourOnTheWire: WireOverThePastHourOnTheWire;
   EndOfAMeasuredWireOnTheWire: EndOfAMeasuredWireOnTheWire;
   SubscribeProjectActionChangesRequest: SubscribeProjectActionChangesRequest;
@@ -10096,7 +10116,7 @@ export interface ControlOperations {
   /**
    * Read what nodes and wires of an open project did over the past hour, a point every ten seconds.
    *
-   * Read what the open project `project_id` did over the past hour, whether or not anyone was watching: the runtime keeps a point every ten seconds from when the project opens, and lets each go after an hour. `points` gives when each ended, on the machine's monotonic clock and in clock time, and how many of its seconds were measured; a stretch the project was stopped in has none, so a line is not to be drawn across it. Each node of `nodes`, by its graph `id`, is answered with its runs, their median, 99th percentile and longest, its processor and graphics time a second, and the pictures it finished with the gaps between them; each wire of `wires`, by the link id `graph` gives, with its messages sent, read, passed over and dropped and how old its content was. Every percentile is of its own ten seconds: an hour's cannot be worked out from them. A node keeps its past when it is renamed, built again or its process restarts, and a wire when it is made again between the same ports. One the past hour tells nothing of is left out. `read_project_changes` with `since_unix_ms` reads the edits made in the hour. Refused for a project not open.
+   * Read what the open project `project_id` did over the past hour, whether or not anyone was watching: the runtime keeps a point every ten seconds from when the project opens, and lets each go after an hour. `points` gives when each ended, on the machine's monotonic clock and in clock time, and how many of its seconds were measured; a stretch the project was stopped in has none, so a line is not to be drawn across it. Each node of `nodes`, by its graph `id`, is answered with its runs, their median, 99th percentile and longest, its processor and graphics time a second, the pictures it finished with the gaps between them, and the last of each value it reported; each wire of `wires`, by the link id `graph` gives, with its messages sent, read, passed over and dropped and how old its content was. Every percentile is of its own ten seconds: an hour's cannot be worked out from them. A node keeps its past when it is renamed, built again or its process restarts, and a wire when it is made again between the same ports. One the past hour tells nothing of is left out. `read_project_changes` with `since_unix_ms` reads the edits made in the hour. Refused for a project not open.
    *
    * Since contract version 7, experimental.
    */

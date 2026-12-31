@@ -75,6 +75,19 @@ pub struct NodeOverThePastHourOnTheWire {
     pub ninety_ninth_percentile_gap_ms: Vec<Option<f64>>,
     /// The longest gap.
     pub longest_gap_ms: Vec<Option<f64>>,
+    /// Each value it reported, by name.
+    pub values: Vec<ValueOverThePastHourOnTheWire>,
+}
+
+/// A value a node reported over the past hour.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ValueOverThePastHourOnTheWire {
+    /// The name the node reports it under.
+    pub name: String,
+    /// The last it had reported by the end of each point, however long before, to about seven
+    /// digits; null for a point the node was not running in, or had not reported it by.
+    pub last_value: Vec<Option<f64>>,
 }
 
 /// What became of a wire's messages over the past hour, one column for each figure, each in the

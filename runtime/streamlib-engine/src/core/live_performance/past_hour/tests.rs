@@ -4,6 +4,7 @@
 use streamlib_ipc_types::{RunOfANodeToCount, RunsOfANodeBySecondBoardEntry};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     HowAMeasuredNodeRunsOnTheWire, MeasuredNodeOnTheWire, MeasuredWireOnTheWire,
+    NameANodeGaveOnTheWire,
 };
 
 use super::*;
@@ -201,6 +202,32 @@ fn a_node_that_was_not_there_is_null_and_one_that_ran_nothing_is_not() {
     assert_eq!(read.nodes[0].runs, [Some(0); 3]);
     assert_eq!(read.nodes[0].median_ms, [None; 3]);
     assert_eq!(read.nodes[1].runs, [None, Some(10), None]);
+}
+
+#[test]
+fn a_value_a_node_reports_is_told_by_the_last_of_each_ten_seconds() {
+    let hour = HourKept::default();
+    for second in 1..=20 {
+        // It paces itself, so its values are all there is to tell of it.
+        let mut the_second = Second::default().with_a_node(1, None);
+        if second > 10 {
+            let reported = &mut the_second.0.steps_and_values;
+            reported.listed.values.push(NameANodeGaveOnTheWire {
+                node_id: node(1).to_string(),
+                name: "copies".to_owned(),
+            });
+            reported.came_to.last_value.push(second as f64 * 98.5);
+        }
+        hour.count(BEGAN_NS + second * SECOND, &the_second);
+    }
+    let read = hour.read(BEGAN_NS + 20 * SECOND, &[node(1)], &[]);
+    assert_eq!(
+        read.nodes[0].values,
+        [ValueOverThePastHourOnTheWire {
+            name: "copies".to_owned(),
+            last_value: vec![None, Some(1_970.0)],
+        }]
+    );
 }
 
 #[test]

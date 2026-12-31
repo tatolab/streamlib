@@ -3,14 +3,15 @@
 
 //! What each node and wire of a project did over the past hour, a point every ten seconds.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::time::Duration;
 
 use parking_lot::Mutex;
 use streamlib_ipc_types::{CountOfEachLengthOfTime, RunsOfANodeInOneSecond};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     EndOfAMeasuredWireOnTheWire, NodeOverThePastHourOnTheWire, PointsOfThePastHourOnTheWire,
-    ReadPastHourToolResult, WireCountsOfOneSecondOnTheWire, WireOverThePastHourOnTheWire,
+    ReadPastHourToolResult, ValueOverThePastHourOnTheWire, WireCountsOfOneSecondOnTheWire,
+    WireOverThePastHourOnTheWire,
 };
 use uuid::Uuid;
 
@@ -112,26 +113,27 @@ impl<Did> InEachPointKept<'_, Did> {
         self.0.iter().map(|did| did.map(&count)).collect()
     }
 
-    fn times(&self, time: impl Fn(&Did) -> MillisecondsKept) -> Vec<Option<f64>> {
+    /// Each of `figure` to a thousandth.
+    fn figures(&self, figure: impl Fn(&Did) -> FigureKept) -> Vec<Option<f64>> {
         self.0
             .iter()
-            .map(|did| did.and_then(|did| time(did).told()))
+            .map(|did| did.and_then(|did| figure(did).told()))
             .collect()
     }
 }
 
-/// Milliseconds in four bytes; not a number for none.
+/// A figure in four bytes; not a number for none.
 #[derive(Debug, Clone, Copy)]
-struct MillisecondsKept(f32);
+struct FigureKept(f32);
 
-impl MillisecondsKept {
+impl FigureKept {
     const NONE: Self = Self(f32::NAN);
 
-    fn of(milliseconds: Option<f64>) -> Self {
-        milliseconds.map_or(Self::NONE, |milliseconds| Self(milliseconds as f32))
+    fn of(figure: Option<f64>) -> Self {
+        figure.map_or(Self::NONE, |figure| Self(figure as f32))
     }
 
-    /// To a microsecond.
+    /// To a thousandth.
     fn told(self) -> Option<f64> {
         (!self.0.is_nan()).then(|| (f64::from(self.0) * 1_000.0).round() / 1_000.0)
     }
@@ -158,19 +160,19 @@ impl LengthsOfTimeInAPoint {
         self.each_length.add(&second.count_of_each_length);
     }
 
-    fn as_many_were_within(&self, percent: u64) -> MillisecondsKept {
+    fn as_many_were_within(&self, percent: u64) -> FigureKept {
         self.milliseconds_of(
             CountOfEachLengthOfTime::nanoseconds_as_many_were_within([&self.each_length], percent)
                 .min(self.longest_ns),
         )
     }
 
-    fn longest(&self) -> MillisecondsKept {
+    fn longest(&self) -> FigureKept {
         self.milliseconds_of(self.longest_ns)
     }
 
-    fn milliseconds_of(&self, ns: u64) -> MillisecondsKept {
-        MillisecondsKept::of((self.times > 0).then_some(ns as f64 / 1_000_000.0))
+    fn milliseconds_of(&self, ns: u64) -> FigureKept {
+        FigureKept::of((self.times > 0).then_some(ns as f64 / 1_000_000.0))
     }
 }
 
@@ -189,22 +191,22 @@ struct NodeInThePointUnderWay {
 #[derive(Debug, Clone, Copy)]
 struct NodeInOnePoint {
     runs: u32,
-    median: MillisecondsKept,
-    ninety_ninth_percentile: MillisecondsKept,
-    longest: MillisecondsKept,
-    processor_a_second: MillisecondsKept,
-    graphics_a_second: MillisecondsKept,
+    median: FigureKept,
+    ninety_ninth_percentile: FigureKept,
+    longest: FigureKept,
+    processor_a_second: FigureKept,
+    graphics_a_second: FigureKept,
     ticks_skipped: u32,
     pictures: u32,
-    median_gap: MillisecondsKept,
-    ninety_ninth_percentile_gap: MillisecondsKept,
-    longest_gap: MillisecondsKept,
+    median_gap: FigureKept,
+    ninety_ninth_percentile_gap: FigureKept,
+    longest_gap: FigureKept,
 }
 
 impl NodeInThePointUnderWay {
     fn as_the_point(&self, seconds_measured: u32) -> NodeInOnePoint {
         let a_second = |milliseconds: Option<f64>| {
-            MillisecondsKept::of(milliseconds.map(|all| all / f64::from(seconds_measured)))
+            FigureKept::of(milliseconds.map(|all| all / f64::from(seconds_measured)))
         };
         NodeInOnePoint {
             runs: in_four_bytes(self.runs.times),
@@ -227,10 +229,19 @@ struct NodeOverThePastHour {
     name: String,
     comp: Option<String>,
     points: DidInEachPoint<NodeInOnePoint>,
+    /// Each value it reported, by its name.
+    values: BTreeMap<String, ValueOverThePastHour>,
     under_way: Option<Box<NodeInThePointUnderWay>>,
     pictures_told_so_far: Option<PicturesOfANodeToldSoFar>,
     /// When its last picture was finished; `None` where the gap to the next is not to be told.
     last_picture_finished_at_ns: Option<u64>,
+}
+
+/// A value a node reports: the last of each point.
+#[derive(Debug, Default)]
+struct ValueOverThePastHour {
+    points: DidInEachPoint<FigureKept>,
+    under_way: Option<f64>,
 }
 
 impl NodeOverThePastHour {
@@ -306,8 +317,8 @@ struct WireInOnePoint {
     read: u32,
     passed_over: u32,
     dropped: u32,
-    median_age: MillisecondsKept,
-    longest_age: MillisecondsKept,
+    median_age: FigureKept,
+    longest_age: FigureKept,
 }
 
 impl WireInThePointUnderWay {
@@ -319,8 +330,8 @@ impl WireInThePointUnderWay {
             read: in_four_bytes(self.read),
             passed_over: in_four_bytes(self.passed_over),
             dropped: in_four_bytes(self.dropped),
-            median_age: MillisecondsKept::of(ages.get(ages.len() / 2).copied()),
-            longest_age: MillisecondsKept::of(self.longest_age_ms),
+            median_age: FigureKept::of(ages.get(ages.len() / 2).copied()),
+            longest_age: FigureKept::of(self.longest_age_ms),
         }
     }
 }
@@ -490,6 +501,19 @@ impl KeptOfThePastHour {
         recorder: &PerformanceRecorderOfOneProject,
     ) {
         let nodes = &second.nodes;
+        let mut values_of_each_node: HashMap<&str, Vec<(&str, f64)>> = HashMap::new();
+        let reported = &second.steps_and_values;
+        for (value, last) in reported
+            .listed
+            .values
+            .iter()
+            .zip(&reported.came_to.last_value)
+        {
+            values_of_each_node
+                .entry(&value.node_id)
+                .or_default()
+                .push((&value.name, *last));
+        }
         for ((listed, (node_uuid, runs)), graphics_ms) in nodes
             .listed
             .0
@@ -497,12 +521,25 @@ impl KeptOfThePastHour {
             .zip(&nodes.runs)
             .zip(&nodes.did.graphics_ms)
         {
-            if runs.is_none() && graphics_ms.is_none() {
+            let values = values_of_each_node.remove(listed.node_id.as_str());
+            if runs.is_none() && graphics_ms.is_none() && values.is_none() {
                 continue;
             }
             let node = self.nodes.entry(*node_uuid).or_default();
             node.name.clone_from(&listed.node);
             node.comp.clone_from(&listed.comp);
+            for (name, last) in values.into_iter().flatten() {
+                match node.values.get_mut(name) {
+                    Some(value) => value.under_way = Some(last),
+                    None => {
+                        let value = ValueOverThePastHour {
+                            under_way: Some(last),
+                            ..ValueOverThePastHour::default()
+                        };
+                        node.values.insert(name.to_owned(), value);
+                    }
+                }
+            }
             let in_the_point = node.under_way.get_or_insert_default();
             if let Some(graphics_ms) = graphics_ms {
                 *in_the_point.graphics_ms.get_or_insert_default() += graphics_ms;
@@ -558,6 +595,14 @@ impl KeptOfThePastHour {
                     .0
                     .push_back((point, did.as_the_point(ended.seconds_measured)));
             }
+            for value in node.values.values_mut() {
+                if let Some(last) = value.under_way.take() {
+                    value
+                        .points
+                        .0
+                        .push_back((point, FigureKept::of(Some(last))));
+                }
+            }
         }
         for wire in self.wires.values_mut() {
             if let Some(mut counted) = wire.under_way.take() {
@@ -604,8 +649,11 @@ impl KeptOfThePastHour {
         if first == let_go_of_before {
             return;
         }
-        self.nodes
-            .retain(|_, node| node.points.keeps_any_from(first) || node.under_way.is_some());
+        self.nodes.retain(|_, node| {
+            node.values
+                .retain(|_, value| value.points.keeps_any_from(first) || value.under_way.is_some());
+            node.points.keeps_any_from(first) || node.under_way.is_some()
+        });
         self.wires
             .retain(|_, wire| wire.points.keeps_any_from(first) || wire.under_way.is_some());
     }
@@ -627,16 +675,27 @@ impl KeptOfThePastHour {
             node: node.name.clone(),
             comp: node.comp.clone(),
             runs: did.counts(|did| did.runs),
-            median_ms: did.times(|did| did.median),
-            ninety_ninth_percentile_ms: did.times(|did| did.ninety_ninth_percentile),
-            longest_ms: did.times(|did| did.longest),
-            processor_ms_a_second: did.times(|did| did.processor_a_second),
-            graphics_ms_a_second: did.times(|did| did.graphics_a_second),
+            median_ms: did.figures(|did| did.median),
+            ninety_ninth_percentile_ms: did.figures(|did| did.ninety_ninth_percentile),
+            longest_ms: did.figures(|did| did.longest),
+            processor_ms_a_second: did.figures(|did| did.processor_a_second),
+            graphics_ms_a_second: did.figures(|did| did.graphics_a_second),
             ticks_skipped: did.counts(|did| did.ticks_skipped),
             pictures: did.counts(|did| did.pictures),
-            median_gap_ms: did.times(|did| did.median_gap),
-            ninety_ninth_percentile_gap_ms: did.times(|did| did.ninety_ninth_percentile_gap),
-            longest_gap_ms: did.times(|did| did.longest_gap),
+            median_gap_ms: did.figures(|did| did.median_gap),
+            ninety_ninth_percentile_gap_ms: did.figures(|did| did.ninety_ninth_percentile_gap),
+            longest_gap_ms: did.figures(|did| did.longest_gap),
+            values: node
+                .values
+                .iter()
+                .map(|(name, value)| ValueOverThePastHourOnTheWire {
+                    name: name.clone(),
+                    last_value: value
+                        .points
+                        .in_the_points(self.points_let_go_of, self.points.len())
+                        .figures(|last| *last),
+                })
+                .collect(),
         }
     }
 
@@ -652,8 +711,8 @@ impl KeptOfThePastHour {
             read: did.counts(|did| did.read),
             passed_over: did.counts(|did| did.passed_over),
             dropped: did.counts(|did| did.dropped),
-            median_age_ms: did.times(|did| did.median_age),
-            longest_age_ms: did.times(|did| did.longest_age),
+            median_age_ms: did.figures(|did| did.median_age),
+            longest_age_ms: did.figures(|did| did.longest_age),
         }
     }
 }
