@@ -562,6 +562,10 @@ static uint area_light_shadows_read;
 static float3 last_mirrored;
 static float4 last_mirrored_by;
 static float3 last_mirrored_along;
+// What the last closure that scatters was sent, and the normal it scattered by with 1 after it, or 0
+// before any did: a surface and the fuzz on it scatter by one normal.
+static float3 last_scattered;
+static float4 last_scattered_by;
 // Which rect and disk lights' shadows rays found, those of `traced_shares`: none, those without a
 // view in the shadow atlas, or every one of them.
 static const uint NO_FACE_TRACED = 0u;
@@ -630,6 +634,8 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     last_mirrored = float3(0.0, 0.0, 0.0);
     last_mirrored_by = float4(0.0, 0.0, 0.0, -1.0);
     last_mirrored_along = float3(0.0, 0.0, 0.0);
+    last_scattered = float3(0.0, 0.0, 0.0);
+    last_scattered_by = float4(0.0, 0.0, 0.0, 0.0);
 }
 
 // The rect and disk lights at hand, a bit for each light, and those of them that land on a surface
@@ -694,6 +700,7 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, 
 // of it otherwise. The lights at hand and those in the texture have a loop each, as one loop that
 // might read either is as slow as one that reads the texture alone.
 float3 area_lights_reaching(float3 n, float3 v, float roughness) {
+    if (roughness < 0.0 && all(float4(n, 1.0) == last_scattered_by)) return last_scattered;
     float4 mirrored_by_now = float4(n, roughness);
     if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by) && all(v == last_mirrored_along)) return last_mirrored;
     float3 reaching = float3(0.0, 0.0, 0.0);
@@ -729,6 +736,9 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
         last_mirrored = reaching;
         last_mirrored_by = mirrored_by_now;
         last_mirrored_along = v;
+    } else {
+        last_scattered = reaching;
+        last_scattered_by = float4(n, 1.0);
     }
     return reaching;
 }
