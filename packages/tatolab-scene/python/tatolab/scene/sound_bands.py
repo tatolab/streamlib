@@ -74,33 +74,37 @@ class SoundInBands:
             for share in shares
         ]  # fmt: skip
         bright = numpy.fft.irfft(spectrum * (1.0 - below_high), self.length)
-        self._bands = (*dull, bright)
+        bands = (*dull, bright)
         #: How loud each band gets.
-        self.peaks = [max(float(numpy.abs(band).max()), 1e-9) for band in self._bands]
-
-    def laid_out(self, row: int, band: int) -> Samples:
-        """The `band` of the channel `row` as it is held: silence, its samples, and its first again, to go round to."""
-        samples = numpy.rint(self._bands[band][row] * (_FULL_SCALE / self.peaks[band])).astype(numpy.int16)
-        return numpy.concatenate([numpy.zeros(SILENT_LEAD, numpy.int16), samples, samples[:1]])
+        self.peaks = [max(float(numpy.abs(band).max()), 1e-9) for band in bands]
+        #: Each band's rows as they are held: silence, the samples, and the first again, to go round to.
+        self.held = [
+            numpy.pad(numpy.rint(band * (_FULL_SCALE / peak)).astype(numpy.int16), ((0, 0), (SILENT_LEAD, 1)))
+            for band, peak in zip(bands, self.peaks)
+        ]
+        for band in self.held:
+            band[:, -1] = band[:, SILENT_LEAD]
 
 
 class SoundsHeld:
-    """Every channel a set of sounds plays, end to end, read at any places between samples at once."""
+    """Every channel a set of sounds plays, each once, end to end, read at any places between samples at once."""
 
     def __init__(self, channels: "Sequence[tuple[SoundInBands, int]]") -> None:
         """Holds each of `channels`, a file's sound and which of its rows."""
-        self.lengths = numpy.array([sound.length for sound, _ in channels], numpy.int64)
+        each_once = list(dict.fromkeys(channels))
         self._bands = [
-            numpy.concatenate([sound.laid_out(row, band) for sound, row in channels] or [numpy.zeros(1, numpy.int16)])
+            numpy.concatenate([sound.held[band][row] for sound, row in each_once] or [numpy.zeros(1, numpy.int16)])
             for band in range(BANDS)
         ]
         #: What a held number of each channel's bands stands for.
         self.scales = numpy.array(
             [[peak / _FULL_SCALE for peak in sound.peaks] for sound, _ in channels], numpy.float32
         ).reshape(-1, BANDS)
-        steps = numpy.array([DULL_STEP, 1], numpy.int64)
-        sizes = self.lengths[:, None] // steps + SILENT_LEAD + 1
-        self._starts = numpy.concatenate([numpy.zeros((1, 2), numpy.int64), numpy.cumsum(sizes, 0)])[:-1]
+        self.lengths = numpy.array([sound.length for sound, _ in channels], numpy.int64)
+        lengths = numpy.array([sound.length for sound, _ in each_once], numpy.int64).reshape(-1, 1)
+        sizes = lengths // numpy.array([DULL_STEP, 1], numpy.int64) + SILENT_LEAD + 1
+        starts = numpy.concatenate([numpy.zeros((1, 2), numpy.int64), numpy.cumsum(sizes, 0)])
+        self._starts = starts[[each_once.index(channel) for channel in channels]].reshape(-1, 2)
 
     def read(self, which: Samples, loops: Samples, first: Samples, last: Samples, ramp: Samples) -> "list[Samples]":
         """The three bands of the channels `which`, each read from its sample number `first` towards `last` by `ramp`:

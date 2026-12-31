@@ -10,7 +10,7 @@ three bands. Numpy alone does it, a block at a time."""
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 import numpy
@@ -34,6 +34,13 @@ CAUGHT_UP_WITHIN_SECONDS = 0.02
 
 FADE_SECONDS = 0.03
 """How long the sound of a place on the time line that was left takes to fade out as the next fades in."""
+
+#: How long what a node moves takes to be most of the way to where it was put. A node places it now and then, and
+#: going straight there within a block would be heard as a flutter of its pitch.
+EASED_SECONDS = 0.1
+
+#: How many meters a node may move a sound or the camera at once before it is faded over to instead.
+EASED_WITHIN_METERS = 5.0
 
 #: How long a sound cut off takes to fall silent.
 CUT_SECONDS = 0.004
@@ -97,9 +104,19 @@ class _Changing:
     """A number or more that changes over the scene's time, looked up `LOOKS_A_SECOND` times a second and kept."""
 
     look: "Callable[[float], Samples]"
+    #: The prim it is looked up of.
+    prim: str
     #: Whether it stays as it is.
-    still: bool
+    still: "Callable[[], bool]"
     kept: "dict[int, Samples]" = field(default_factory=dict)
+    is_still: bool = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.is_still = self.still()
+
+    def look_again(self) -> None:
+        self.kept.clear()
+        self.is_still = self.still()
 
     def _at(self, step: int) -> Samples:
         found = self.kept.get(step)
@@ -108,12 +125,17 @@ class _Changing:
         return found
 
     def at(self, seconds: float) -> Samples:
-        if self.still:
+        if self.is_still:
             return self._at(0)
         before = math.floor(seconds * LOOKS_A_SECOND)
         share = seconds * LOOKS_A_SECOND - before
         here = self._at(before)
         return here + (self._at(before + 1) - here) * share if share else here
+
+
+def _is_under(prim: str, others: "set[str]") -> bool:
+    """Whether `prim` is one of `others` or under one."""
+    return any(prim == other or prim.startswith(other + "/") for other in others)
 
 
 def _softly_limited(samples: Samples) -> Samples:
@@ -144,12 +166,14 @@ class SceneSoundHeard:
     ) -> None:
         self.volume, self.echo, self.full_volume_within = volume, echo, full_volume_within
         self._stage = stage
+        self.camera_path = camera_path
         self._codes_per_second, self._meters = _native.time_and_length_units(stage)
         #: Each file decoded, which another of these may be given to not decode it again.
         self.files = {} if files is None else files
         self.sounds: "list[SceneSoundRow]" = []
         refused: "set[str]" = set()
-        for row in _native.sounds_of(stage):
+        self._rows = _native.sounds_of(stage)
+        for row in self._rows:
             sound = SceneSoundRow(**row)
             if sound.file not in self.files and sound.file not in refused:
                 try:
@@ -194,39 +218,70 @@ class SceneSoundHeard:
         self._playing: "list[_Playing]" = []
         #: How many samples it still fades in over, from its first.
         self._opening = round(FADE_SECONDS * SAMPLE_RATE)
+        #: How far from where they are the camera, first, and each sound are still heard, and the last looked at so.
+        self._eased = numpy.zeros((len(self.sounds) + 1, 3))
+        self._heard_at: "tuple[float, Samples] | None" = None
+        self._moved_away = False
 
+    # What looks things up holds the stage and not this, so both go as soon as nothing else holds them.
     def _placed(self, path: str) -> _Changing:
-        def look(seconds: float) -> Samples:
-            world = self._stage.world_transform_at(path, seconds * self._codes_per_second)
-            return numpy.array(world).reshape(4, 4)
+        stage, codes_per_second = self._stage, self._codes_per_second
 
-        return _Changing(look, self._stage.transform_time_span_of(path) is None)
+        def look(seconds: float) -> Samples:
+            return numpy.array(stage.world_transform_at(path, seconds * codes_per_second)).reshape(4, 4)
+
+        return _Changing(look, path, lambda: stage.transform_time_span_of(path) is None)
 
     def _gain_of(self, sound: SceneSoundRow) -> _Changing:
+        stage, codes_per_second = self._stage, self._codes_per_second
+
         def look(seconds: float) -> Samples:
             if not sound.gain_changes:
                 return numpy.array(sound.gain)
-            return numpy.array(_native.gain_of_the_sound_at(self._stage, sound.path, seconds * self._codes_per_second))
+            return numpy.array(_native.gain_of_the_sound_at(stage, sound.path, seconds * codes_per_second))
 
-        return _Changing(look, not sound.gain_changes)
+        return _Changing(look, sound.path, lambda: not sound.gain_changes)
 
-    def moved(self) -> None:
-        """Look again where everything is: the stage was changed."""
+    @property
+    def is_new(self) -> bool:
+        """Whether no block of it was heard yet."""
+        return not self._playing
+
+    def holds_the_sounds_of_its_stage(self) -> bool:
+        """Whether the stage, since changed, still has the sounds these were read as."""
+        return _native.sounds_of(self._stage) == self._rows
+
+    def moved(self, prims: "Iterable[str] | None" = None) -> None:
+        """Look again where what is under `prims` is, or everything with none: the stage was changed. What moved
+        eases to where it is now."""
+        under = None if prims is None else {prim.rstrip("/") for prim in prims}
+        looked_again = False
         for changing in (self._camera, *self._where, *self._gains):
-            if changing is not None:
-                changing.kept.clear()
+            if changing is not None and (under is None or _is_under(changing.prim, under)):
+                changing.look_again()
+                looked_again = True
+        if self._heard_at is None or not looked_again:
+            return
+        seconds, before = self._heard_at
+        self._eased = before - self._places(seconds)[0]
+        if numpy.linalg.norm(self._eased, axis=1).max() * self._meters > EASED_WITHIN_METERS:
+            self._eased[:] = 0.0
+            self._moved_away = True
 
     def block(self, scene_seconds: float, count: int, *, held: bool = False) -> Samples:
         """The next `count` samples at `SAMPLE_RATE`, left and right, from when the scene is at `scene_seconds`. A block
         that starts where the last left off goes straight on, one that starts a little off it bends to there, and one
         further off fades over to it. `held` is for a scene that stands still there: only its loops go on."""
         now = self._playing[-1] if self._playing else None
-        if now is None or now.held != held or abs(scene_seconds - now.seconds) > CAUGHT_UP_WITHIN_SECONDS:
+        self._eased *= math.exp(-count / SAMPLE_RATE / EASED_SECONDS)
+        elsewhere = now is None or now.held != held or abs(scene_seconds - now.seconds) > CAUGHT_UP_WITHIN_SECONDS
+        if now is None or elsewhere or self._moved_away:
             if now is not None:
                 now.fading = round(FADE_SECONDS * SAMPLE_RATE)
-            loops_seconds = now.loops_seconds if held and now is not None else scene_seconds
+            loops_seconds = now.loops_seconds if now is not None and (held or not elsewhere) else scene_seconds
             now = _Playing(scene_seconds, loops_seconds, held)
             self._playing.append(now)
+            self._moved_away = False
         now.seconds = scene_seconds
         out = numpy.zeros((2, count))
         to_echo = numpy.zeros(count)
@@ -247,15 +302,22 @@ class SceneSoundHeard:
         out += self._echo.of(to_echo) * self.echo
         return _softly_limited(out * self.volume).astype(numpy.float32)
 
+    def _places(self, seconds: float) -> "tuple[Samples, Samples]":
+        """Where the camera, first, and each sound are at the scene's `seconds`, and the camera's world transform."""
+        world = numpy.eye(4) if self._camera is None else self._camera.at(seconds)
+        middle = world[:3, 3]
+        at = [middle, *(middle if where is None else where.at(seconds)[:3, 3] for where in self._where)]
+        return numpy.array(at), world
+
     def _ears_and_gains(self, seconds: float) -> "tuple[Samples, Samples, Samples]":
         """For each sound, how many seconds it takes to each ear, how loud each band of it is there, and how loud it
         goes to the echo, at the scene's `seconds`."""
         count = len(self.sounds)
-        world = numpy.eye(4) if self._camera is None else self._camera.at(seconds)
-        lengths = numpy.linalg.norm(world[:3, :3], axis=0)
-        axes = world[:3, :3] / numpy.maximum(lengths, 1e-12)
-        middle = world[:3, 3]
-        at = numpy.array([middle if where is None else where.at(seconds)[:3, 3] for where in self._where]).reshape(-1, 3)
+        places, world = self._places(seconds)
+        places = places + self._eased
+        self._heard_at = seconds, places
+        middle, at = places[0], places[1:]
+        axes = world[:3, :3] / numpy.maximum(numpy.linalg.norm(world[:3, :3], axis=0), 1e-12)
         # To its right, up and behind it, in meters.
         seen = (at - middle) @ axes * self._meters
         ears = numpy.array([-EAR_FROM_THE_MIDDLE, EAR_FROM_THE_MIDDLE])
