@@ -116,7 +116,7 @@ fn local_transform(
 
 /// `prim`'s own transform at `time` from the operations `order` lists, and whether it drops its
 /// parents' transforms. `time` is `None` for its default values.
-fn local_transform_in_order(
+pub(crate) fn local_transform_in_order(
     prim: &usd::Prim,
     order: &[tf::Token],
     time: Option<usd::TimeCode>,

@@ -5,6 +5,8 @@
 
 use super::glow_a_light_stands_on::glows_the_lights_stand_on;
 use super::{LaidOutEnvironment, Texel, flag};
+use openusd::gf::Mat4d;
+
 use crate::scene_drawing::lights_and_camera::scale_of;
 use crate::scene_drawing::{DrawnLight, DrawnLightKind, SceneDrawing};
 
@@ -14,6 +16,57 @@ use crate::scene_drawing::{DrawnLight, DrawnLightKind, SceneDrawing};
 /// and that image's index in `images`, or the glowing surface a rect light with no image stands on:
 /// how bright the light is to that surface's own glow, and its material's index and 1.
 pub const TEXELS_PER_LIGHT: usize = 7;
+
+/// The first of a light's texels `placed_light_texels` writes, and how many it writes.
+pub(super) const FIRST_PLACED_LIGHT_TEXEL: usize = 2;
+pub(super) const PLACED_LIGHT_TEXELS: usize = 4;
+
+/// Where one light stands, as a drawing places it again when its prim moves.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedLight {
+    /// The world transform its record holds.
+    pub world: Mat4d,
+    /// The halves of the sides of the face a rect or disk light shines from, along its +X and
+    /// its +Y: a disk's are its radius, and any other light's 0.
+    pub half_sides: [f32; 2],
+    /// Whether it gives off any light.
+    pub shines: bool,
+}
+
+impl PlacedLight {
+    pub(super) fn of(light: &DrawnLight) -> Self {
+        Self {
+            world: light.world,
+            half_sides: match light.kind {
+                DrawnLightKind::Rect { width, height } => [width / 2.0, height / 2.0],
+                DrawnLightKind::Disk { radius } => [radius; 2],
+                _ => [0.0; 2],
+            },
+            shines: light.intensity > 0.0,
+        }
+    }
+}
+
+/// The texels of a light's record that say where it is, which way it faces and the two half
+/// sides of its face, each with what `beside` sets after its three numbers.
+pub(super) fn placed_light_texels(
+    light: &PlacedLight,
+    beside: [f32; PLACED_LIGHT_TEXELS],
+) -> [Texel; PLACED_LIGHT_TEXELS] {
+    let [half_width, half_height] = light.half_sides.map(f64::from);
+    let along = |way: [f64; 3]| light.world.transform_dir(way.into());
+    let placed = [
+        light.world.transform([0.0; 3].into()),
+        // A light faces its -Z.
+        along([0.0, 0.0, -1.0]).normalize(),
+        along([half_width, 0.0, 0.0]),
+        along([0.0, half_height, 0.0]),
+    ];
+    std::array::from_fn(|texel| {
+        let [x, y, z]: [f64; 3] = placed[texel].into();
+        [x as f32, y as f32, z as f32, beside[texel]]
+    })
+}
 
 /// The path of `light` and its kind as an editor names it.
 pub fn light_named(light: &DrawnLight) -> (String, &'static str) {
@@ -63,51 +116,20 @@ pub(super) fn push_light_records(
         // The dome light the environment's image is of is lit from it.
         let lit_from_the_image = environment.is_some_and(|lit| lit.light == index);
         records.push([r, g, b, flag(lit_from_the_image)]);
-        let at = light.world.transform([0.0; 3].into());
-        // Beside where it is, how softly its cone's edge fades in.
-        records.push([at.x as f32, at.y as f32, at.z as f32, light.cone_softness]);
-        // A light faces its -Z.
-        let facing = light
-            .world
-            .transform_dir([0.0, 0.0, -1.0].into())
-            .normalize();
-        // Beside which way it faces, how soft its shadow's edges are, or -1 for a light that
-        // casts none.
+        // How soft its shadow's edges are, or -1 for a light that casts none.
         let shadow_softness = if light.casts_shadow {
             light.shadow_softness
         } else {
             -1.0
         };
-        records.push([
-            facing.x as f32,
-            facing.y as f32,
-            facing.z as f32,
-            shadow_softness,
-        ]);
-        // The face a rect or disk light shines from, by the halves of its sides along the
-        // light's +X and +Y: a disk's are its radius.
-        let half_sides = match light.kind {
-            DrawnLightKind::Rect { width, height } => [width / 2.0, height / 2.0],
-            DrawnLightKind::Disk { radius } => [radius, radius],
-            _ => [0.0, 0.0],
-        };
         let image = light
             .texture
             .and_then(|texture| Some((drawing.textures.get(texture)?, texture)));
         let srgb = image.is_some_and(|(texture, _)| !texture.texels.is_float());
-        let across = light
-            .world
-            .transform_dir([f64::from(half_sides[0]), 0.0, 0.0].into());
-        records.push([
-            across.x as f32,
-            across.y as f32,
-            across.z as f32,
-            flag(srgb),
-        ]);
-        let up = light
-            .world
-            .transform_dir([0.0, f64::from(half_sides[1]), 0.0].into());
-        records.push([up.x as f32, up.y as f32, up.z as f32, 0.0]);
+        records.extend(placed_light_texels(
+            &PlacedLight::of(light),
+            [light.cone_softness, shadow_softness, flag(srgb), 0.0],
+        ));
         // The image's index in `images`, and 1 where the light has one.
         records.push(match (image, standing_on.get(index).copied().flatten()) {
             (Some((_, texture)), _) => [texture as f32, 0.0, 1.0, 0.0],

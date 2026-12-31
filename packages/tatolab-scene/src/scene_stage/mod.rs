@@ -33,6 +33,7 @@ use crate::scene_stage_layers::{
     refuse_an_unreadable_override_layer, transposed, written_into,
 };
 
+use moved_meshes::MovedPrims;
 use played_animation::PlayedAnimations;
 
 use kept_geometry::{LayerOpinions, leaves_the_geometry_as_it_is};
@@ -105,6 +106,8 @@ pub struct SceneStage {
     bound_geometry: RefCell<BoundGeometry>,
     /// What the animations being played move.
     played_animations: RefCell<PlayedAnimations>,
+    /// The prims that moved last, kept until an edit may have changed what they hold.
+    moved_prims: RefCell<Option<MovedPrims>>,
 }
 
 /// How many geometry generations every stage has taken, which numbers the next.
@@ -236,6 +239,7 @@ impl SceneStage {
             geometry_generation: Cell::new(a_new_geometry_generation()),
             bound_geometry: RefCell::default(),
             played_animations: RefCell::default(),
+            moved_prims: RefCell::default(),
         })
     }
 
@@ -256,6 +260,7 @@ impl SceneStage {
         refuse_an_unreadable_override_layer(layer_path(&candidate)?)?;
         std::fs::rename(&candidate, &self.override_layer_file)
             .map_err(|failure| SceneRefusal::scratch_folder(folder, failure))?;
+        self.forget_the_moved_prims();
         let layer = self.override_layer_handle()?;
         let before = LayerOpinions::of(&layer.borrow())?;
         layer.reload(true).map_err(SceneRefusal::stage)?;
@@ -621,6 +626,7 @@ impl SceneStage {
         if !leaves_the_geometry_as_it_is(attribute) {
             self.geometry_generation.set(a_new_geometry_generation());
         }
+        self.note_a_value_set(prim_path, attribute);
         let declared = prim
             .attribute(attribute)
             .type_name()
@@ -727,6 +733,7 @@ impl SceneStage {
         if !leaves_the_geometry_as_it_is(attribute) {
             self.geometry_generation.set(a_new_geometry_generation());
         }
+        self.note_a_value_set(prim_path, attribute);
         self.edit_into(self.stage.edit_target_session(), SceneRefusal::NoWiredLayer)?;
         self.stage
             .remove_property(path)
@@ -832,6 +839,7 @@ impl SceneStage {
 
     /// Point the stage's edits at the override layer.
     fn edit_overrides(&self) -> Result<(), SceneRefusal> {
+        self.forget_the_moved_prims();
         self.edit_into(
             self.stage.edit_target_for_local_layer(&self.override_layer),
             SceneRefusal::NoOverrideLayer,

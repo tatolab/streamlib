@@ -9,7 +9,9 @@ use std::collections::HashMap;
 
 use super::tests::{a_material, a_triangle};
 use super::*;
-use crate::scene_drawing::{DrawnMesh, DrawnSkin, INFLUENCES_PER_POINT, MaterialShading};
+use crate::scene_drawing::{
+    DrawnLight, DrawnLightKind, DrawnMesh, DrawnSkin, INFLUENCES_PER_POINT, MaterialShading,
+};
 
 /// A floor, a glass pane drawn see-through, and a dot added as an object drawn as copies, each
 /// placed where `worlds` names it, else at the origin.
@@ -223,4 +225,82 @@ fn a_mesh_its_skin_moves_is_shown_anywhere() {
 
     let shown = textures.grids_shown().next().map(|(_, shown, _)| shown);
     assert_eq!(shown, Some(ShownWhere::Anywhere));
+}
+
+/// Mental-revert: without the look at what each light stands on, a light dragged onto a glowing
+/// screen adds its light to the screen's own, and one dragged off leaves the screen lighting
+/// nothing.
+#[test]
+fn a_moved_light_is_placed_until_it_comes_to_stand_on_a_glow_or_leaves_one() {
+    let lit_from = |light: Mat4d, screen: Mat4d| {
+        let mut glowing = a_material(MaterialInput::Value(1.0), 0.0);
+        glowing.emissive = MaterialInput::Value([2.0; 3]);
+        let mut mesh = a_triangle("/World/Screen", Some(0));
+        mesh.world = screen;
+        SceneDrawing {
+            meshes: vec![mesh],
+            materials: vec![glowing],
+            lights: vec![DrawnLight {
+                path: "/World/Light".to_owned(),
+                kind: DrawnLightKind::Rect {
+                    width: 1.0,
+                    height: 1.0,
+                },
+                // Facing +Z, as the screen does.
+                world: Mat4d::rotation_y(std::f64::consts::PI) * light,
+                color: [1.0; 3],
+                intensity: 3.0,
+                cone_angle_degrees: None,
+                cone_softness: 0.0,
+                casts_shadow: true,
+                shadow_softness: 1.0,
+                texture: None,
+            }],
+            ..SceneDrawing::default()
+        }
+    };
+    let laid_out = |drawing: &SceneDrawing| DrawingTextures::of(drawing, EarlierLayout::default());
+    let at = |x: f64| Mat4d::translation([x, 0.3, 0.01]);
+    let there = Mat4d::translation([5.0, 0.0, 0.0]);
+    let moving = |to: &SceneDrawing| {
+        HashMap::from([
+            ("/World/Light".to_owned(), to.lights[0].world),
+            ("/World/Screen".to_owned(), to.meshes[0].world),
+        ])
+    };
+    let placed = |from: &SceneDrawing, to: &SceneDrawing| {
+        let placed = laid_out(from).with_prims_moved(&moving(to))?;
+        // Each drawing laid out alone numbers its vertices anew.
+        let mut again = laid_out(to);
+        again.vertices = Arc::clone(&placed.vertices);
+        again.deformations = Arc::clone(&placed.deformations);
+        assert_eq!(placed, again);
+        Some(())
+    };
+    let off = lit_from(at(3.0), Mat4d::IDENTITY);
+    let on = lit_from(at(0.3), Mat4d::IDENTITY);
+
+    assert!(laid_out(&on).glowing_parts.is_empty());
+    assert_eq!(laid_out(&off).glowing_parts.len(), 1);
+    assert_eq!(placed(&off, &lit_from(at(4.0), Mat4d::IDENTITY)), Some(()));
+    assert_eq!(
+        placed(&on, &lit_from(at(5.3), there)),
+        Some(()),
+        "both move together"
+    );
+    assert_eq!(placed(&off, &on), None);
+    assert_eq!(placed(&on, &off), None);
+    assert_eq!(
+        placed(&on, &lit_from(at(0.3), there)),
+        None,
+        "the screen moves from under it"
+    );
+    assert_eq!(
+        placed(
+            &off,
+            &lit_from(Mat4d::scale([2.0; 3]) * at(3.0), Mat4d::IDENTITY)
+        ),
+        None,
+        "its size is what its brightness was worked out from"
+    );
 }

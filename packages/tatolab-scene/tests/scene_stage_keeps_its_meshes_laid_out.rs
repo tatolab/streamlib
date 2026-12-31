@@ -290,24 +290,23 @@ fn a_moved_prims_meshes_are_placed_from_the_last_drawing_as_a_drawing_of_the_sta
     );
 }
 
+/// Mental-revert: without the lights' own way, a lamp that moves has the whole stage drawn again
+/// for each picture it moves in.
 #[test]
-fn a_moved_prim_holding_a_light_is_placed_only_by_a_drawing_of_the_stage() {
+fn a_moved_light_is_placed_from_the_last_drawing_as_a_drawing_of_the_stage_places_it() {
     let folder = tempfile::tempdir().unwrap();
     let stage = a_tile_on_a_stand_beside_a_lamp(folder.path());
+    let moved = [("/World/Lamp".to_owned(), "xformOp:translate".to_owned())];
 
+    let first = laid_out(&stage, None);
     stage
         .drive("/World/Lamp", "xformOp:translate", 2.0)
         .unwrap();
+    let worlds = stage.worlds_of_the_moved_prims(&moved).unwrap().unwrap();
+    let placed = first.with_prims_moved(&worlds);
 
-    assert_eq!(
-        stage
-            .worlds_of_the_moved_prims(&[(
-                "/World/Lamp".to_owned(),
-                "xformOp:translate".to_owned()
-            )])
-            .unwrap(),
-        None
-    );
+    assert_eq!(placed, Some(laid_out(&stage, Some(&first))));
+    assert_ne!(placed.unwrap().records, first.records);
     assert!(
         stage
             .worlds_of_the_moved_prims(&[(
@@ -317,6 +316,76 @@ fn a_moved_prim_holding_a_light_is_placed_only_by_a_drawing_of_the_stage() {
             .is_err(),
         "a prim the stage does not define is refused"
     );
+}
+
+/// Mental-revert: a prim that moves under another would be placed by its own transform and its
+/// parent's before the move, or read once for each of the two.
+#[test]
+fn a_prim_that_moves_under_another_that_moves_is_placed_by_both() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("arm.usda");
+    std::fs::write(
+        &path,
+        A_TILE_ON_A_STAND_BESIDE_A_LAMP_USDA.replace(
+            "def Mesh \"Tile\"\n        {",
+            "def Mesh \"Tile\"\n        {\n            double3 xformOp:translate = (0, 0, 0)\n            uniform token[] xformOpOrder = [\"xformOp:translate\"]",
+        ),
+    )
+    .unwrap();
+    let stage = SceneStage::open(&path, "", &folder.path().join("scratch")).unwrap();
+    let first = laid_out(&stage, None);
+    let moved = ["/World/Stand", "/World/Stand/Tile"]
+        .map(|prim| (prim.to_owned(), "xformOp:translate".to_owned()));
+    for (prim, attribute) in &moved {
+        stage.drive(prim, attribute, 2.0).unwrap();
+    }
+
+    let worlds = stage.worlds_of_the_moved_prims(&moved).unwrap().unwrap();
+
+    assert_eq!(worlds.len(), 1);
+    assert_eq!(
+        worlds["/World/Stand/Tile"].transform([0.0; 3].into()),
+        [4.0; 3].into()
+    );
+    assert_eq!(
+        first.with_prims_moved(&worlds),
+        Some(laid_out(&stage, Some(&first)))
+    );
+}
+
+/// Mental-revert: the prims under a moved one are read once for all its pictures, so without
+/// reading them again after another edit, a tile set down elsewhere on its moving stand jumps back.
+#[test]
+fn what_a_moved_prim_holds_is_read_again_once_something_else_places_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_tile_on_a_stand_beside_a_lamp(folder.path());
+    let moved = [("/World/Stand".to_owned(), "xformOp:translate".to_owned())];
+    let the_tile_stands_where_a_drawing_puts_it = |stand: f64| {
+        stage
+            .drive("/World/Stand", "xformOp:translate", stand)
+            .unwrap();
+        let worlds = stage.worlds_of_the_moved_prims(&moved).unwrap().unwrap();
+        let placed = stage.world_transform_of("/World/Stand/Tile").unwrap();
+        assert_eq!(worlds["/World/Stand/Tile"], placed);
+        placed.transform([0.0; 3].into()).x
+    };
+
+    assert_eq!(the_tile_stands_where_a_drawing_puts_it(1.0), 1.0);
+    assert_eq!(the_tile_stands_where_a_drawing_puts_it(2.0), 2.0);
+    stage
+        .replace_overrides(
+            "#usda 1.0\nover \"World\"\n{\n    over \"Stand\"\n    {\n        over \"Tile\"\n        {\n            double3 xformOp:translate = (5, 0, 0)\n            uniform token[] xformOpOrder = [\"xformOp:translate\"]\n        }\n    }\n}\n",
+        )
+        .unwrap();
+    assert_eq!(the_tile_stands_where_a_drawing_puts_it(3.0), 8.0);
+    stage
+        .drive("/World/Stand/Tile", "xformOp:translate", 7.0)
+        .unwrap();
+    assert_eq!(the_tile_stands_where_a_drawing_puts_it(3.0), 10.0);
+    stage
+        .stop_driving("/World/Stand/Tile", "xformOp:translate")
+        .unwrap();
+    assert_eq!(the_tile_stands_where_a_drawing_puts_it(3.0), 8.0);
 }
 
 const A_CHARACTER_A_CARD_AND_AN_OCCLUDER_USDA: &str = r#"#usda 1.0
