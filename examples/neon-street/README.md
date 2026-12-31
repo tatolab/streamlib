@@ -28,7 +28,7 @@ and the camera stands still at the near end of the street.
 ## The scene
 
 `scenes/neon_street.usda` is in meters with Y up. `scenes/build_street.py` writes it, its textures and
-its props from the Poly Haven assets `CREDITS.md` names, downloaded beside it.
+its props from the assets `CREDITS.md` names, downloaded beside it.
 
 - The puddles are the road's low places: there its roughness falls and its color darkens.
 - A rect or sphere light stands at each sign that lights the street.
@@ -36,7 +36,10 @@ its props from the Poly Haven assets `CREDITS.md` names, downloaded beside it.
   rooms behind the windows; the shops are rooms with goods, machines or a counter in them.
 - `scenes/street_shapes_in_blender.py` makes what is soft or crushed, the washing, awnings, plants and
   paper, with Blender's cloth and modifiers, into `scenes/shapes.npz`; `scenes/street_life.py` places it.
-- `Shot` is a large-format camera: 40 mm before a 54 mm wide sensor at f/1.4, focused on the motorbike.
+- `scenes/street_models_in_blender.py` poses the downloaded people, puts the rider on the motorbike and cuts
+  the walkers at their joints; `scenes/street_figures.py` moves them. Nobody's body bends, so every
+  shadow stays traced.
+- `Shot` is a large-format camera: 40 mm before a 54 mm wide sensor at f/2.4, focused on the motorbike.
 
 ## Run it
 

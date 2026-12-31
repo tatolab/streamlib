@@ -177,7 +177,7 @@ def bay(look: str, window: str, grille: bool, balcony: bool):
         band.box((-half + 0.12, 0.0, 0), (half - 0.12, 0.16, 1.0))
         for at in np.arange(-half + 0.2, half - 0.12, 0.14):
             metal.box((at - 0.01, 0.16, 0.95), (at + 0.01, 1.12, 0.97))
-        metal.box((-half + 0.12, 1.10, 0.93), (half - 0.12, 1.15, 0.99))
+        metal.box((-half + 0.12, 1.10, 0.93), (half - 0.12, 1.2, 0.99))
         for at in (-half + 0.13, half - 0.15):
             metal.box((at, 1.10, 0.0), (at + 0.02, 1.14, 0.97))
     # One picture of the wall is one bay of it, so the rain's dirt runs from the window's sill.
@@ -303,7 +303,7 @@ def signs(street: Street):
     for x in (-6.2, 7.4):
         street.look("TowerEdge", (0.02, 0.02, 0.02), emissive=(0.5, 2.8, 6.0))
         street.of("TowerEdge").box((x - 0.12, 14, -108.2), (x + 0.12, 76, -107.9))
-    street.hanging_sign("SignHotel", 1, 9.0, -11.0, 1.15, 5.0, (1, .16, .36), 2.0)
+    street.hanging_sign("SignHotel", 1, 9.0, -11.0, 1.2, 5.0, (1, .16, .36), 2.0)
     street.hanging_sign("SignGirder", -1, 9.4, -7.0, 1.5, 4.0, (.5, .16, 1), 2.0)
     street.hanging_sign("SignDenno", -1, 8.2, -19.5, 1.2, 4.3, (.12, .8, 1), 2.2)
     street.hanging_sign("SignKaraoke", 1, 9.6, -22.5, 1.2, 5.0, (1, .5, .1), 2.0)
@@ -463,6 +463,7 @@ def movement(street: Street):
     people_shapes(street)
     vehicle_shapes(street)
     drive(street, "Rider", "motorbike", -0.35, 2.3, 1.45, sway=0.35)
+    street.moving("Rider/Person", "rider")
     # Its headlight ahead of it and its tail light behind.
     it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Rider/Headlight")
     it.CreateRadiusAttr(0.05)
@@ -472,27 +473,39 @@ def movement(street: Street):
     shaping = UsdLux.ShapingAPI.Apply(it.GetPrim())
     shaping.CreateShapingConeAngleAttr(24.0)
     shaping.CreateShapingConeSoftnessAttr(0.7)
-    it.AddTranslateOp().Set(Gf.Vec3d(0, 0.80, -1.06))
+    it.AddTranslateOp().Set(Gf.Vec3d(0, 0.74, -1.0))
     it.AddRotateXYZOp().Set(Gf.Vec3f(-9, 0, 0))
     it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Rider/Taillight")
     it.CreateRadiusAttr(0.05)
     it.CreateNormalizeAttr(False)
     it.CreateIntensityAttr(38.0)
     it.CreateColorAttr(Gf.Vec3f(1, .05, .03))
-    it.AddTranslateOp().Set(Gf.Vec3d(0, 0.85, 1.07))
-    drive(street, "CarAhead", "carblack", -2.6, -21.0, 2.1)
-    drive(street, "CarFarther", "carred", -2.5, -44.0, 2.6)
-    drive(street, "CarComing", "caryellow", 2.7, -48.0, 3.1, heading=180.0)
-    drive(street, "CarComingLater", "carsilver", 2.8, -76.0, 3.0, heading=180.0)
+    it.AddTranslateOp().Set(Gf.Vec3d(0, 0.92, 0.76))
+    # A film crew's two lamps, out of the picture, that draw the rider's edges in the colors of the signs.
+    for name, at, color, bright in (("EdgeLeft", (-2.6, 3.0, -1.3), (0.25, 0.75, 1.0), 6500.0), ("EdgeRight", (2.6, 3.0, 0.9), (1.0, 0.25, 0.45), 5000.0)):
+        it = UsdLux.SphereLight.Define(street.stage, f"/Street/Moving/Rider/{name}")
+        it.CreateRadiusAttr(0.12)
+        it.CreateNormalizeAttr(False)
+        it.CreateIntensityAttr(bright)
+        it.CreateColorAttr(Gf.Vec3f(*color))
+        shaping = UsdLux.ShapingAPI.Apply(it.GetPrim())
+        shaping.CreateShapingConeAngleAttr(26.0)
+        shaping.CreateShapingConeSoftnessAttr(0.8)
+        it.AddTranslateOp().Set(Gf.Vec3d(*at))
+        to = np.array([0, 1.0, 0.1]) - np.array(at)
+        it.AddRotateXYZOp().Set(Gf.Vec3f(math.degrees(math.atan2(to[1], math.hypot(to[0], to[2]))), math.degrees(math.atan2(-to[0], -to[2])), 0))
+    drive(street, "CarAhead", "sportscar", -2.6, -21.0, 2.1)
+    drive(street, "CarFarther", "sedan", -2.5, -44.0, 2.6)
+    drive(street, "CarComing", "taxi", 2.7, -48.0, 3.1, heading=180.0)
+    drive(street, "CarComingLater", "sedan", 2.8, -76.0, 3.0, heading=180.0)
     walkers = [
-        ("coatblack", "umbrellaclear", (-5.0, -8.3), -90, 0.42, 1.0, 0.1), ("coatred", None, (-3.4, -9.2), -90, 0.40, 0.96, 0.55), ("coatnavy", "umbrellateal", (4.6, -9.7), 90, 0.36, 1.03, 0.3),
-        ("coatsand", "umbrellablack", (-7.3, 0.4), 3, 1.0, 1.0, 0.0), ("coatblack", "umbrellared", (7.0, 3.0), -2, 1.05, 0.98, 0.4), ("coatnavy", None, (-7.6, -16.0), 180, 0.95, 1.02, 0.2),
-        ("coatblack", "umbrellateal", (7.4, -20.0), 180, 1.0, 1.0, 0.7), ("coatsand", "umbrellaclear", (-7.0, -22.0), 0, 0.9, 0.97, 0.9), ("coatred", "umbrellablack", (6.9, -12.5), 0, 0.85, 1.0, 0.5),
-        ("coatnavy", "umbrellablack", (-7.7, -34.0), 180, 1.05, 1.0, 0.15), ("coatblack", None, (7.5, -36.0), 180, 1.1, 1.04, 0.35), ("coatblack", "umbrellared", (1.4, -8.9), 90, 0.3, 0.98, 0.8),
+        ("hooded", "umbrellaclear", (-5.0, -8.3), -90, 0.42, 1.0, 0.1), ("runner", None, (-3.4, -9.2), -90, 0.40, 0.96, 0.55), ("plain_sand", "umbrellateal", (4.6, -9.7), 90, 0.36, 1.03, 0.3),
+        ("plain_red", "umbrellablack", (-7.3, 0.4), 3, 1.0, 1.0, 0.0), ("hooded_teal", "umbrellared", (7.0, 3.0), -2, 1.05, 0.98, 0.4), ("masked_sand", None, (-7.6, -16.0), 180, 0.95, 1.02, 0.2),
+        ("plain", "umbrellateal", (7.4, -20.0), 180, 1.0, 1.0, 0.7), ("hooded_red", "umbrellaclear", (-7.0, -22.0), 0, 0.9, 0.97, 0.9), ("runner_yellow", None, (6.9, -12.5), 0, 0.85, 1.0, 0.5),
+        ("hooded", "umbrellablack", (-7.7, -34.0), 180, 1.05, 1.0, 0.15), ("masked", None, (7.5, -36.0), 180, 1.1, 1.04, 0.35), ("plain", "umbrellared", (1.4, -8.9), 90, 0.3, 0.98, 0.8),
     ]  # fmt: skip
-    for i, (coat, umbrella, start, heading, speed, height, first) in enumerate(walkers):
-        hooded = "_hooded" if umbrella is None or i % 3 == 0 else ""
-        person(street, f"Walker{i}", f"person_{coat[4:]}{hooded}", umbrella, start, heading, speed, height, first)
+    for i, (who, umbrella, start, heading, speed, height, first) in enumerate(walkers):
+        person(street, f"Walker{i}", who, umbrella, start, heading, speed, height, first)
 
 
 def build(downloads: Path):
@@ -543,20 +556,20 @@ def build(downloads: Path):
     camera.CreateHorizontalApertureAttr(0.54)
     camera.CreateVerticalApertureAttr(0.30375)
     camera.CreateClippingRangeAttr(Gf.Vec2f(0.05, 260))
-    camera.CreateFStopAttr(1.4)
-    camera.CreateFocusDistanceAttr(5.6)
+    camera.CreateFStopAttr(2.4)
+    camera.CreateFocusDistanceAttr(3.5)
     # It stands still, and follows the motorbike, held by hand, while its time samples play, one a frame drawn.
     place, turn = camera.AddTranslateOp(), camera.AddRotateXYZOp()
-    place.Set(Gf.Vec3d(0.15, 0.62, 8.0))
-    turn.Set(Gf.Vec3f(9.0, 0.8, 0))
+    place.Set(Gf.Vec3d(1.2, 0.82, 5.5))
+    turn.Set(Gf.Vec3f(6.0, 13.0, 0))
     stage.SetStartTimeCode(0)
     stage.SetEndTimeCode(LAST)
     stage.SetTimeCodesPerSecond(60)
     for code in range(0, LAST + 1, 6):
         t = code / 60
         shake = lambda *ways: sum(a * math.sin(2 * math.pi * f * t + p) for a, f, p in ways)
-        place.Set(Gf.Vec3d(0.15 + shake((.05, .11, 0), (.012, .7, 1)), 0.62 + 0.4 * t / 25 + shake((.012, 1.3, 2), (.02, .23, 0)), 8.0 - 1.28 * t), code)
-        turn.Set(Gf.Vec3f(9.0 - 2.0 * t / 25 + shake((.25, .37, 1), (.08, 1.1, 0)), 0.8 + shake((.5, .19, 0), (.1, .83, 2)), shake((.35, .16, 1))), code)
+        place.Set(Gf.Vec3d(1.2 + shake((.05, .11, 0), (.012, .7, 1)), 0.82 + 0.3 * t / 25 + shake((.012, 1.3, 2), (.02, .23, 0)), 5.5 - 1.42 * t), code)
+        turn.Set(Gf.Vec3f(6.0 - 1.5 * t / 25 + shake((.25, .37, 1), (.08, 1.1, 0)), 13.0 + shake((.5, .19, 0), (.1, .83, 2)), shake((.35, .16, 1))), code)
     street.write()
 
 

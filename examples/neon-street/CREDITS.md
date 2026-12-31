@@ -1,9 +1,15 @@
 # Credits
 
-Every third-party asset this example uses, where it comes from and its license. All are CC0 (public domain): no attribution is required, and it is given anyway.
+Every third-party asset this example uses, where it comes from and its license. The people, the motorbike and the cars are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), which asks for this credit. All else is CC0 (public domain): no attribution is required, and it is given anyway.
 
 | Asset | Kind | Author | Source | License |
 |---|---|---|---|---|
+| SPY-HYPERSPORT | Model, changed: made upright, its stand removed, fewer triangles, a lit tail light added | Amvall | [Sketchfab](https://sketchfab.com/3d-models/spy-hypersport-158b48d550144451a59731720f63650a) | CC BY 4.0 |
+| Cyberpunk character | Model, changed: posed as the rider and as people who walk, cut at the joints, some jackets recolored | 4d_Bob | [Sketchfab](https://sketchfab.com/3d-models/cyberpunk-character-019f4b3fd3c74ed0bc6c8dbe9cd50d51) | CC BY 4.0 |
+| CyberPunk Character | Model, changed: cut at the joints to walk, given the hat of the model above, one jacket recolored | AlekseiPresnaykov | [Sketchfab](https://sketchfab.com/3d-models/cyberpunk-character-bd161bb708a941f0b436c2e95eafc755) | CC BY 4.0 |
+| Cyberpunk car | Model, changed: lit headlights added | 4d_Bob | [Sketchfab](https://sketchfab.com/3d-models/cyberpunk-car-b4301ff99d214d16a7a43708a5866bf0) | CC BY 4.0 |
+| Dirty car | Model, changed: dark windows, lit lamps added | 3D Error 404 | [Sketchfab](https://sketchfab.com/3d-models/dirty-car-da77a8c75ddd4d7a8391912ba35735b8) | CC BY 4.0 |
+| Canyon '75 Taxi - Low poly model | Model, changed: dark windows, lit lamps in place of its lamp glass | Daniel Zhabotinsky | [Sketchfab](https://sketchfab.com/3d-models/canyon-75-taxi-low-poly-model-9e8f92a215784f3d8aaaaeab1bef54c4) | CC BY 4.0 |
 | Exterior Aircon Unit | Model | Monsta3D | [Poly Haven](https://polyhaven.com/a/exterior_aircon_unit) | CC0 |
 | Utility Box 01 | Model | James Ray Cock | [Poly Haven](https://polyhaven.com/a/utility_box_01) | CC0 |
 | Trashbag | Model | Benny Weimer | [Poly Haven](https://polyhaven.com/a/trashbag) | CC0 |
@@ -30,4 +36,4 @@ Every third-party asset this example uses, where it comes from and its license. 
 | Dark Brick Wall | Material | Dario Barresi, Dimitrios Savva | [Poly Haven](https://polyhaven.com/a/dark_brick_wall) | CC0 |
 | Peeling Painted Wall | Material | Dimitrios Savva | [Poly Haven](https://polyhaven.com/a/peeling_painted_wall) | CC0 |
 
-The street's own shapes, its people and vehicles, its signs, its road's puddles and what its moving signs show are made for this example by Tatolab, with the materials above, by `scenes/build_street.py` and, with Blender, `scenes/street_shapes_in_blender.py`. The signs' words are drawn in IPA Gothic and Inter.
+The street's own shapes, its umbrellas, its signs, its road's puddles and what its moving signs show are made for this example by Tatolab, with the materials above, by `scenes/build_street.py` and, with Blender, `scenes/street_shapes_in_blender.py` and `scenes/street_models_in_blender.py`. The signs' words are drawn in IPA Gothic and Inter.

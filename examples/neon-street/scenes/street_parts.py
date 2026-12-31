@@ -474,6 +474,9 @@ class Street:
             for code, value in (held or {}).items():
                 op.Set(kind(*map(float, value)), code)
 
+    def sized(self, path, size):
+        UsdGeom.Xformable(self.stage.GetPrimAtPath(f"/Street/Moving/{path}")).AddScaleOp().Set(Gf.Vec3f(size, size, size))
+
     def rect_light(self, name, center, wide, high, facing, color, radiance):
         """A light of the size of a glowing face, just ahead of it, facing along `facing` in degrees about Y."""
         it = UsdLux.RectLight.Define(self.stage, f"/Street/Lights/{self.number(name)}")
