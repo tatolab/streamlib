@@ -122,7 +122,7 @@ def ground(street: Street):
     pavement = Pieces()
     for side in (-1, 1):
         a, b, u = side * CURB, side * 11.0, (0.0, 0.83)
-        for i in range(8):
+        for i in range(math.ceil((NEAR - FAR + 8) / long)):
             z = NEAR - i * long
             corners = [(a, CURB_HEIGHT, z), (b, CURB_HEIGHT, z), (b, CURB_HEIGHT, z - long), (a, CURB_HEIGHT, z - long)]
             pavement.face(*(corners if side > 0 else corners[::-1]), [(u[0], 0), (u[1], 0), (u[1], 1), (u[0], 1)][:: 1 if side > 0 else -1])

@@ -497,9 +497,12 @@ float4 main(ParticleToFragment splash) : SV_Target0 {
         }
         covers *= 1.0 - flown;
     } else {
-        float across = max(0.12, 1.5 * max(pixel.x, pixel.y));
+        float pixel_across = max(pixel.x, pixel.y);
+        float across = max(0.12, 1.5 * pixel_across);
         float from_the_ring = (length(splash.at) - (0.1 + 0.8 * sqrt(share))) / across;
         covers = saturate(1.0 - from_the_ring * from_the_ring) * (1.0 - share) * 0.5;
+        // Seen so small or so flat that its middle fills, a ring looks like a square: it fades out first.
+        covers *= saturate(1.5 - 6.0 * pixel_across);
     }
     float opacity = saturate(covers * splash.opacity);
     if (opacity <= 0.0) discard;
