@@ -43,15 +43,15 @@ impl FinishedEventOfARecording {
         }
     }
 
-    /// How many bars of the recording it is.
+    /// How many bars and numbers of the recording it is.
     pub(super) fn bars(&self) -> u64 {
         match self {
             Self::NodeRun(_)
             | Self::EngineWork(_)
             | Self::BlockOrValue(_)
             | Self::MarkedMessage(_)
-            | Self::Moment(_)
-            | Self::GraphicsCard(_) => 1,
+            | Self::Moment(_) => 1,
+            Self::GraphicsCard(readings) => readings.figures.len() as u64,
             Self::GraphicsPasses(passes) => passes.passes.len() as u64,
         }
     }
