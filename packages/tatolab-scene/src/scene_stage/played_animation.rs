@@ -4,14 +4,20 @@
 //! A stage's files' animation played: the transform operations, `SkelAnimation`s and blend shape
 //! weights that hold time samples, each set in the wired layer to its value at a time, so
 //! everything that reads the stage reads it as the animation has it then.
+//!
+//! What only places a prim is written into the stage once something reads that, which most pictures
+//! of a scene playing never do: the prims that move are placed from the values themselves.
 
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
+use openusd::gf::Mat4d;
 use openusd::{usd, vt};
 
 use super::SceneStage;
 use crate::gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE;
-use crate::scene_drawing::order_of;
+use crate::scene_drawing::{is_a_transform_operation, matrix_with_the_value, order_of};
 use crate::scene_refusal::SceneRefusal;
 
 /// The prim type that holds a skeleton's joints and blend shapes as they are animated.
@@ -47,12 +53,31 @@ struct AnimatedAttribute {
     samples: usd::AttributeQuery,
     /// The value it was set to last, `None` while it is not.
     set_to: Option<vt::Value>,
+    /// Whether the stage still lacks that value.
+    waits: bool,
+    /// The matrix of the transform operation it is, by that value, shared with the prims it places.
+    matrix: MatrixPlayed,
 }
+
+/// The matrix of a transform operation being played: `None` while the stage says it.
+pub(super) type MatrixPlayed = Rc<Cell<Option<Mat4d>>>;
 
 /// Each animation being played, by the prim it is played under.
 #[derive(Default)]
 pub(super) struct PlayedAnimations {
     of_each_prim: HashMap<String, Vec<AnimatedAttribute>>,
+    /// Whether the stage lacks the value of any.
+    any_waits: bool,
+}
+
+impl PlayedAnimations {
+    /// The matrix of each transform operation played, by its prim's path and its name.
+    pub(super) fn matrices(&self) -> HashMap<(&str, &str), &MatrixPlayed> {
+        (self.of_each_prim.values().flatten())
+            .filter(|animated| is_a_transform_operation(&animated.name))
+            .map(|animated| ((&*animated.path, &*animated.name), &animated.matrix))
+            .collect()
+    }
 }
 
 /// Whether the prim at `path` is `under` or under it.
@@ -64,6 +89,27 @@ fn is_under(path: &str, under: &str) -> bool {
 }
 
 impl SceneStage {
+    /// The stage, with everything the animations being played have moved written into it.
+    pub(super) fn stage(&self) -> Result<&usd::Stage, SceneRefusal> {
+        let stage = &self.but_for_what_plays;
+        if !self.played_animations.borrow().any_waits {
+            return Ok(stage);
+        }
+        self.edit_into(stage.edit_target_session(), SceneRefusal::NoWiredLayer)?;
+        let mut played = self.played_animations.borrow_mut();
+        let waiting = (played.of_each_prim.values_mut().flatten()).filter(|each| each.waits);
+        for animated in waiting {
+            if let Some(value) = &animated.set_to {
+                (animated.prim.attribute(animated.name.as_str()))
+                    .set(value.clone())
+                    .map_err(SceneRefusal::authoring)?;
+            }
+            animated.waits = false;
+        }
+        played.any_waits = false;
+        Ok(stage)
+    }
+
     /// Each attribute with time samples a renderer draws an animation by, at or under the prim
     /// `under` and under none of `but_not_under`, by its prim and its name.
     fn attributes_with_samples(
@@ -72,7 +118,7 @@ impl SceneStage {
         but_not_under: &[String],
     ) -> Result<Vec<(usd::Prim, String)>, SceneRefusal> {
         let mut paths = Vec::new();
-        self.stage
+        self.stage()?
             .traverse(usd::PrimPredicate::DEFAULT, |path| paths.push(path.clone()))
             .map_err(SceneRefusal::stage)?;
         let mut sampled = Vec::new();
@@ -81,7 +127,7 @@ impl SceneStage {
             if !is_under(&text, under) || but_not_under.iter().any(|other| is_under(&text, other)) {
                 continue;
             }
-            let prim = self.stage.prim(path).map_err(SceneRefusal::stage)?;
+            let prim = self.stage()?.prim(path).map_err(SceneRefusal::stage)?;
             let mut names: Vec<String> = order_of(&prim)?
                 .iter()
                 .map(|entry| entry.as_str().trim_start_matches("!invert!").to_owned())
@@ -119,8 +165,11 @@ impl SceneStage {
         if sampled.is_empty() {
             return Ok(None);
         }
-        let (start, end) = if self.stage.has_authored_time_code_range() {
-            (self.stage.start_time_code(), self.stage.end_time_code())
+        let (start, end) = if self.stage()?.has_authored_time_code_range() {
+            (
+                self.stage()?.start_time_code(),
+                self.stage()?.end_time_code(),
+            )
         } else {
             let mut span = (f64::INFINITY, f64::NEG_INFINITY);
             for (prim, name) in sampled {
@@ -134,7 +183,7 @@ impl SceneStage {
             }
             span
         };
-        let rate = self.stage.time_codes_per_second();
+        let rate = self.stage()?.time_codes_per_second();
         Ok(Some(AnimationSpan {
             start: start / rate,
             end: end.max(start) / rate,
@@ -151,25 +200,36 @@ impl SceneStage {
         driven: &[(String, String)],
         seconds: f64,
     ) -> Result<(), SceneRefusal> {
-        let mut played = self.played_animations.borrow_mut();
-        if !played.of_each_prim.contains_key(under) {
+        let is_new = !(self.played_animations.borrow().of_each_prim).contains_key(under);
+        if is_new {
             let animated = self.animated_attributes(under, but_not_under)?;
-            played.of_each_prim.insert(under.to_owned(), animated);
+            (self.played_animations.borrow_mut().of_each_prim).insert(under.to_owned(), animated);
+            // They are placed by what they are played to from now on.
+            self.forget_the_moved_prims();
         }
         let rate = if under == THE_WHOLE_SCENE {
-            self.stage.time_codes_per_second()
+            self.but_for_what_plays.time_codes_per_second()
         } else {
             TIME_CODES_PER_SECOND_OF_AN_ADDED_OBJECT
         };
         let time = usd::TimeCode::new(seconds * rate);
-        self.edit_into(self.stage.edit_target_session(), SceneRefusal::NoWiredLayer)?;
-        for animated in played.of_each_prim.get_mut(under).into_iter().flatten() {
+        self.edit_into(
+            self.but_for_what_plays.edit_target_session(),
+            SceneRefusal::NoWiredLayer,
+        )?;
+        let PlayedAnimations {
+            of_each_prim,
+            any_waits,
+        } = &mut *self.played_animations.borrow_mut();
+        for animated in of_each_prim.get_mut(under).into_iter().flatten() {
             if driven
                 .iter()
                 .any(|(prim, attribute)| *prim == animated.path && *attribute == animated.name)
             {
                 // The wire's value is set over it, and letting that go lets this go with it.
                 animated.set_to = None;
+                animated.waits = false;
+                animated.matrix.set(None);
                 continue;
             }
             let value: Option<vt::Value> =
@@ -179,6 +239,18 @@ impl SceneStage {
             }
             if let Some(value) = &value {
                 self.note_a_value_set(&animated.path, &animated.name);
+                let matrix = if is_a_transform_operation(&animated.name) {
+                    matrix_with_the_value(&animated.name, value)?
+                } else {
+                    None
+                };
+                animated.matrix.set(matrix);
+                if matrix.is_some() && animated.set_to.is_some() {
+                    animated.waits = true;
+                    *any_waits = true;
+                    animated.set_to = Some(value.clone());
+                    continue;
+                }
                 // Declared in the wired layer by the first value set over it.
                 let attribute = if animated.set_to.is_some() {
                     animated.prim.attribute(animated.name.as_str())
@@ -191,6 +263,7 @@ impl SceneStage {
                 attribute
                     .set(value.clone())
                     .map_err(SceneRefusal::authoring)?;
+                animated.waits = false;
             }
             animated.set_to = value;
         }
@@ -237,6 +310,8 @@ impl SceneStage {
                 name,
                 type_name,
                 set_to: None,
+                waits: false,
+                matrix: MatrixPlayed::default(),
             });
         }
         Ok(animated)
@@ -258,6 +333,7 @@ impl SceneStage {
     /// Stop playing every animation, so what each moves composes from its file again.
     pub fn stop_playing(&self) -> Result<(), SceneRefusal> {
         let played = std::mem::take(&mut *self.played_animations.borrow_mut());
+        self.forget_the_moved_prims();
         for animated in played.of_each_prim.into_values().flatten() {
             if animated.set_to.is_some() {
                 self.stop_driving(&animated.path, &animated.name)?;

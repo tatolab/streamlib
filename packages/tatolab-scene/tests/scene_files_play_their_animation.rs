@@ -341,3 +341,109 @@ fn a_wire_drives_an_attribute_over_the_animation_which_goes_on_once_it_lets_go()
     stage.play("/", &[], &[], 2.0).unwrap();
     assert_close(tip(&stage), [1.0, 1.0, 0.0]);
 }
+
+/// A cart whose place, turn about its pivot, and size are animated beside a slant that is not, over
+/// a wheel that turns in it and a lamp that only rides along.
+const A_CART: &str = r#"#usda 1.0
+(
+    timeCodesPerSecond = 1
+)
+def Xform "Cart"
+{
+    double3 xformOp:translate.timeSamples = { 0: (0, 0, 0), 4: (8, 0, 4) }
+    float3 xformOp:rotateXYZ:slant = (0, 30, 0)
+    double3 xformOp:translate:pivot.timeSamples = { 0: (1, 0, 0), 4: (3, 0, 0) }
+    quatf xformOp:orient.timeSamples = { 0: (1, 0, 0, 0), 4: (0, 0, 1, 0) }
+    float3 xformOp:scale.timeSamples = { 0: (1, 1, 1), 4: (3, 2, 1) }
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ:slant", "xformOp:translate:pivot", "xformOp:orient", "xformOp:scale", "!invert!xformOp:translate:pivot"]
+    def Mesh "Wheel"
+    {
+        float xformOp:rotateX.timeSamples = { 0: 0, 4: 180 }
+        matrix4d xformOp:transform:sway.timeSamples = { 0: ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1)), 4: ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,2,0,1)) }
+        uniform token[] xformOpOrder = ["xformOp:transform:sway", "xformOp:rotateX"]
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    }
+    def SphereLight "Lamp"
+    {
+        double3 xformOp:translate = (0, 3, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+"#;
+
+/// Mental-revert: read from the stage alone, what moves would stand where the second time it was
+/// played had it, for the stage is written into only once something reads it.
+#[test]
+fn what_an_animation_moves_is_placed_as_the_stage_composes_it_whoever_reads_that_first() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("cart.usda");
+    std::fs::write(&file, A_CART).unwrap();
+    let open = |scratch: &str| SceneStage::open(&file, "", &folder.path().join(scratch)).unwrap();
+    let (stage, read_each_time) = (open("scratch"), open("other"));
+    stage.play("/", &[], &[], 0.0).unwrap();
+    let mut driven = stage.attributes_played_under("/");
+    driven.sort();
+    let same = |one: &Mat4d, other: &Mat4d| {
+        assert!(
+            one.0
+                .iter()
+                .zip(&other.0)
+                .all(|(one, other)| (one - other).abs() < 1e-6),
+            "{one:?} is not {other:?}"
+        );
+    };
+    let both = ["/Cart/Wheel", "/Cart/Lamp"];
+    for seconds in [0.5, 1.0, 1.5, 3.0, 2.0] {
+        stage.play("/", &[], &[], seconds).unwrap();
+        read_each_time.play("/", &[], &[], seconds).unwrap();
+        let placed = stage.worlds_of_the_moved_prims(&driven).unwrap().unwrap();
+        assert_eq!(placed.len(), 2);
+        for path in both {
+            same(
+                &placed[path],
+                &read_each_time.world_transform_of(path).unwrap(),
+            );
+        }
+    }
+    // Read from the stage now, it has it all.
+    for path in both {
+        same(
+            &stage.world_transform_of(path).unwrap(),
+            &read_each_time.world_transform_of(path).unwrap(),
+        );
+    }
+
+    // A wire that takes one of them over is not written over by what was waiting.
+    stage.play("/", &[], &[], 3.5).unwrap();
+    let wheel = ("/Cart/Wheel".to_owned(), "xformOp:rotateX".to_owned());
+    for stage in [&stage, &read_each_time] {
+        stage
+            .drive(&wheel.0, &wheel.1, WiredValue::Number(10.0))
+            .unwrap();
+        stage
+            .play("/", &[], std::slice::from_ref(&wheel), 2.5)
+            .unwrap();
+    }
+    let placed = stage.worlds_of_the_moved_prims(&driven).unwrap().unwrap();
+    for path in both {
+        let read = read_each_time.world_transform_of(path).unwrap();
+        same(&placed[path], &read);
+        same(&stage.world_transform_of(path).unwrap(), &read);
+    }
+
+    // Let go of and stopped, everything is back where the file has it.
+    stage
+        .play("/", &[], std::slice::from_ref(&wheel), 1.0)
+        .unwrap();
+    stage.stop_playing().unwrap();
+    stage.stop_driving(&wheel.0, &wheel.1).unwrap();
+    let untouched = open("untouched");
+    for path in both {
+        same(
+            &stage.world_transform_of(path).unwrap(),
+            &untouched.world_transform_of(path).unwrap(),
+        );
+    }
+}

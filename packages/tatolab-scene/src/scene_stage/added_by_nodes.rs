@@ -30,11 +30,11 @@ impl SceneStage {
             let mut converted = self.added_files.borrow_mut();
             usda_of_the_added_objects(objects, folder, &mut converted)?
         };
-        let driven = usda_of_the_driven_parts(parts, &self.stage)?;
+        let driven = usda_of_the_driven_parts(parts, self.stage()?)?;
         self.layers_in_memory
-            .replace(&self.stage, folder, DRIVEN_LAYER_FILE_NAME, &driven)?;
+            .replace(self.stage()?, folder, DRIVEN_LAYER_FILE_NAME, &driven)?;
         self.layers_in_memory
-            .replace(&self.stage, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
+            .replace(self.stage()?, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
         // An object or part moved keeps the meshes drawn and their layout; one added, let go
         // of, given another file or material, hidden or shown changes them.
         let paths = added.prims.iter().map(|(path, ..)| path.clone()).collect();
@@ -64,8 +64,12 @@ impl SceneStage {
         self.forget_the_moved_prims();
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
         let (usda, paths) = usda_of_the_added_lights(lights)?;
-        self.layers_in_memory
-            .replace(&self.stage, folder, ADDED_LIGHTS_LAYER_FILE_NAME, &usda)?;
+        self.layers_in_memory.replace(
+            self.stage()?,
+            folder,
+            ADDED_LIGHTS_LAYER_FILE_NAME,
+            &usda,
+        )?;
         Ok(paths)
     }
 
@@ -79,8 +83,12 @@ impl SceneStage {
         self.forget_the_moved_prims();
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
         let (usda, paths) = usda_of_the_added_cameras(cameras)?;
-        self.layers_in_memory
-            .replace(&self.stage, folder, ADDED_CAMERAS_LAYER_FILE_NAME, &usda)?;
+        self.layers_in_memory.replace(
+            self.stage()?,
+            folder,
+            ADDED_CAMERAS_LAYER_FILE_NAME,
+            &usda,
+        )?;
         Ok(paths)
     }
 
@@ -98,7 +106,7 @@ impl SceneStage {
             usda_of_the_added_materials(materials, folder, &mut converted)?
         };
         self.layers_in_memory.replace(
-            &self.stage,
+            self.stage()?,
             folder,
             ADDED_MATERIALS_LAYER_FILE_NAME,
             &usda,

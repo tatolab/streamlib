@@ -242,7 +242,7 @@ fn a_light_record_says_where_the_light_faces() {
 fn each_image_keeps_its_own_resolution_and_texels_in_the_order_the_records_name() {
     let drawing = a_drawing();
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
-    assert_eq!(textures.images, drawing.textures);
+    assert_eq!(*textures.images, drawing.textures);
     let sizes: Vec<(u32, u32)> = textures
         .images
         .iter()

@@ -247,7 +247,7 @@ pub struct DrawingTextures {
     pub lights: Vec<(String, &'static str)>,
     /// Every texture a material or a light reads, by the index its records name, each uploaded
     /// at its own resolution; its texels are shared with the stage's decoded textures.
-    pub images: Vec<DrawnTexture>,
+    pub images: Arc<Vec<DrawnTexture>>,
     /// Which of `images` each material's and the lights' records name.
     pub images_read: ImagesRead,
     /// The box the meshes fill in the stage's space, or `None` for a stage with no meshes.
@@ -887,7 +887,7 @@ impl DrawingTextures {
             first_material_texel,
             first_light_texel,
             lights: drawing.lights.iter().map(light_named).collect(),
-            images: drawing.textures.clone(),
+            images: Arc::new(drawing.textures.clone()),
             images_read: ImagesRead::by(drawing),
             bounds: (!bounds.is_empty()).then_some(bounds),
             glowing_parts: Arc::new(glowing_parts),
