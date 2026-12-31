@@ -190,6 +190,13 @@ fn a_pass_counts_the_rays_its_shader_traced_in_the_recordings_that_ask() {
             &three_rays_for_each_pixel_on_the_left(),
         ))
         .unwrap();
+    let the_other_half = context
+        .compute_kernel_by_id(&register_slang_kernel(
+            &scene.sandbox,
+            &TRACE_ONE_INLINE_RAY_PER_PIXEL_SLANG
+                .replace("== COMMITTED_TRIANGLE_HIT", "!= COMMITTED_TRIANGLE_HIT"),
+        ))
+        .unwrap();
     let structure = context
         .acceleration_structure_by_id(&scene.top_level_id)
         .unwrap();
@@ -229,6 +236,15 @@ fn a_pass_counts_the_rays_its_shader_traced_in_the_recordings_that_ask() {
             .collect::<Vec<_>>()
     };
 
+    // Painted otherwise first, a picture a counting shader leaves alone shows.
+    let left_half_painted: Vec<_> = (0..64).map(|column| column < 32).collect();
+    for counting in [&*one_for_each, &*three_on_the_left] {
+        rays_of(false, &[(&*the_other_half, [8, 8])]);
+        assert_ne!(columns_painted(&scene), left_half_painted);
+        rays_of(true, &[(counting, [8, 8])]);
+        assert_eq!(columns_painted(&scene), left_half_painted);
+    }
+
     let whole = [(&*one_for_each, [8, 8]), (&*three_on_the_left, [8, 8])];
     assert_eq!(rays_of(true, &whole), [Some(64 * 64), Some(32 * 64 * 3)]);
     assert_eq!(rays_of(false, &whole), []);
@@ -251,10 +267,6 @@ fn a_pass_counts_the_rays_its_shader_traced_in_the_recordings_that_ask() {
         .map(|(_, [across, _])| Some(64 * u64::from(*across)))
         .collect();
     assert_eq!(rays_of(true, &many), expected);
-    assert_eq!(
-        columns_painted(&scene),
-        (0..64).map(|column| column < 32).collect::<Vec<_>>()
-    );
 }
 
 #[test]
