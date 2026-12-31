@@ -121,6 +121,12 @@ pub(crate) struct EscalateRequestPlaceTheMeshesOfAScene {
     /// scene's and its 8-bit mask, each a little-endian u32.
     pub(crate) placed_hex: String,
 
+    /// Which of the placings the scene holds `placed_hex` replaces, the others
+    /// staying: runs of them, each its first and how many, as lowercase
+    /// hex-encoded little-endian u32 pairs. Absent where it replaces them all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) replaced_runs_hex: Option<String>,
+
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,
 }

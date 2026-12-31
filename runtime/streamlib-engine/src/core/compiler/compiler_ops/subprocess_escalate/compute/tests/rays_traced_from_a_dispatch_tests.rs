@@ -314,15 +314,18 @@ fn a_scene_of_a_geometry_buffers_meshes_is_traced_where_its_meshes_are_placed() 
             },
         ))
     };
-    let place = |acceleration_structure_id: &str, placed_hex: String| {
-        answered_by_the_host(EscalateRequest::PlaceTheMeshesOfAScene(
-            EscalateRequestPlaceTheMeshesOfAScene {
-                acceleration_structure_id: acceleration_structure_id.to_string(),
-                placed_hex,
-                request_id: "place-scene".to_string(),
-            },
-        ))
-    };
+    let place =
+        |acceleration_structure_id: &str, placed_hex: String, replaced_run: Option<[u32; 2]>| {
+            answered_by_the_host(EscalateRequest::PlaceTheMeshesOfAScene(
+                EscalateRequestPlaceTheMeshesOfAScene {
+                    acceleration_structure_id: acceleration_structure_id.to_string(),
+                    placed_hex,
+                    replaced_runs_hex: replaced_run
+                        .map(|run| lowercase_hex(&run.map(u32::to_le_bytes).concat())),
+                    request_id: "place-scene".to_string(),
+                },
+            ))
+        };
     let square_and_triangle = [0, 6, 6, 3];
     let from_to = |from: usize, to: usize| {
         (0..64)
@@ -343,7 +346,19 @@ fn a_scene_of_a_geometry_buffers_meshes_is_traced_where_its_meshes_are_placed() 
         (placed_scaled_across(0.0, 0.0, 0, 0xff), from_to(0, 0)),
         (placed_across(1.0, 0, 0xff), from_to(32, 64)),
     ] {
-        let answer = place(&built.handle_id, placed);
+        let answer = place(&built.handle_id, placed, None);
+        assert!(matches!(answer, EscalateResponse::Ok(_)), "got: {answer:?}");
+        assert_eq!(columns_hit(&scene, &built.handle_id), hit);
+    }
+    // Those a placing does not replace stay where they were.
+    let two = placed_across(0.0, 0, 0xff).repeat(2);
+    let at_the_right = || placed_across(1.0, 0, 0xff);
+    for (placed, replaced_run, hit) in [
+        (two, None, from_to(0, 32)),
+        (at_the_right(), Some([1, 1]), from_to(0, 64)),
+        (at_the_right(), Some([0, 1]), from_to(32, 64)),
+    ] {
+        let answer = place(&built.handle_id, placed, replaced_run);
         assert!(matches!(answer, EscalateResponse::Ok(_)), "got: {answer:?}");
         assert_eq!(columns_hit(&scene, &built.handle_id), hit);
     }
@@ -362,15 +377,27 @@ fn a_scene_of_a_geometry_buffers_meshes_is_traced_where_its_meshes_are_placed() 
             "names mesh 2",
         ),
         (
-            place(&built.handle_id, placed_across(0.0, 0, 0xff).repeat(3)),
+            place(
+                &built.handle_id,
+                placed_across(0.0, 0, 0xff).repeat(3),
+                None,
+            ),
             "holds from 1 to 2",
         ),
         (
-            place(&built.handle_id, placed_across(f32::NAN, 0, 0xff)),
+            place(&built.handle_id, at_the_right(), Some([2, 1])),
+            "1 placing(s) from 2 are to be replaced, and it holds 2",
+        ),
+        (
+            place(&built.handle_id, at_the_right(), Some([0, 2])),
+            "1 mesh(es) placed for 2 placing(s)",
+        ),
+        (
+            place(&built.handle_id, placed_across(f32::NAN, 0, 0xff), None),
             "not finite",
         ),
         (
-            place(&scene.top_level_id, placed_across(0.0, 0, 0xff)),
+            place(&scene.top_level_id, placed_across(0.0, 0, 0xff), None),
             "was not built as a scene",
         ),
     ] {

@@ -22,6 +22,7 @@ fn bottom_level_structure(python: Python<'_>) -> Py<PythonAccelerationStructureH
             acceleration_structure_id: "blas-under-test".to_string(),
             is_top_level: false,
             structure_label: "floor".to_string(),
+            placed_held: std::sync::Mutex::new(None),
             helper_process_exchange_client: None,
         },
     )
@@ -247,6 +248,7 @@ fn a_tlas_instance_naming_a_top_level_structure_is_refused() {
                 acceleration_structure_id: "tlas-under-test".to_string(),
                 is_top_level: true,
                 structure_label: "scene".to_string(),
+                placed_held: std::sync::Mutex::new(None),
                 helper_process_exchange_client: None,
             },
         )

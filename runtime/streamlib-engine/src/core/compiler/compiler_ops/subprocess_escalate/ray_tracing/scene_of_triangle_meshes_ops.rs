@@ -42,17 +42,9 @@ fn build_scene_of_triangle_meshes(
         .inner
         .refuse_without_the_ray_tracing_tier("build_scene_of_triangle_meshes")?;
     let corners = geometry_buffer_the_helper_holds(registry, "the scene", &req.surface_id)?;
-    let words = words_of("meshes_hex", &req.meshes_hex)?;
-    let (pairs, rest) = words.as_chunks::<2>();
-    if !rest.is_empty() {
-        return Err(Error::Configuration(format!(
-            "meshes_hex holds {} words, and a mesh is 2",
-            words.len()
-        )));
-    }
-    let meshes: Vec<TriangleMeshOfAScene> = pairs
-        .iter()
-        .map(|&[first_vertex, vertex_count]| TriangleMeshOfAScene {
+    let meshes: Vec<TriangleMeshOfAScene> = pairs_of("meshes_hex", "mesh", &req.meshes_hex)?
+        .into_iter()
+        .map(|[first_vertex, vertex_count]| TriangleMeshOfAScene {
             first_vertex,
             vertex_count,
         })
@@ -87,7 +79,16 @@ pub(in super::super) fn handle_place_the_meshes_of_a_scene(
                     req.acceleration_structure_id
                 ))
             })?;
-        context.place_the_meshes_of_a_scene(&scene, &placed_meshes_of(&req.placed_hex)?)?;
+        let replaced_runs = req
+            .replaced_runs_hex
+            .as_deref()
+            .map(|hex| pairs_of("replaced_runs_hex", "run", hex))
+            .transpose()?;
+        context.place_the_meshes_of_a_scene(
+            &scene,
+            &placed_meshes_of(&req.placed_hex)?,
+            replaced_runs.as_deref(),
+        )?;
         Ok(req.acceleration_structure_id.clone())
     })();
     answer_a_structure_build(rid, "place_the_meshes_of_a_scene", placed)
@@ -105,6 +106,19 @@ fn words_of(what: &str, hex: &str) -> Result<Vec<u32>> {
         )));
     }
     Ok(words.iter().map(|word| u32::from_le_bytes(*word)).collect())
+}
+
+/// The pairs of little-endian u32s `hex` spells, one to each `each`.
+fn pairs_of(what: &str, each: &str, hex: &str) -> Result<Vec<[u32; 2]>> {
+    let words = words_of(what, hex)?;
+    let (pairs, rest) = words.as_chunks::<2>();
+    if !rest.is_empty() {
+        return Err(Error::Configuration(format!(
+            "{what} holds {} words, and a {each} is 2",
+            words.len()
+        )));
+    }
+    Ok(pairs.to_vec())
 }
 
 fn placed_meshes_of(hex: &str) -> Result<Vec<MeshPlacedInAScene>> {

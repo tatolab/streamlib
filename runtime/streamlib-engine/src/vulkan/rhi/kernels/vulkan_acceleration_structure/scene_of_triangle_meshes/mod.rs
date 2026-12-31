@@ -99,8 +99,9 @@ pub(super) struct MeshesOfAScene {
     placing_scratch_address: u64,
     /// The most meshes the top-level structure was made to hold placed.
     most_placed: usize,
-    /// Held while a placing is recorded and submitted, so two never cross.
-    placing: Mutex<()>,
+    /// What the scene holds placed, locked while a placing is recorded and
+    /// submitted, so two never cross.
+    placed: Mutex<Vec<MeshPlacedInAScene>>,
 }
 
 impl Drop for MeshesOfAScene {
@@ -459,7 +460,7 @@ impl VulkanAccelerationStructureInner {
             placing_scratch_address: aligned(placing_scratch.device_address, alignment),
             placing_scratch,
             most_placed,
-            placing: Mutex::new(()),
+            placed: Mutex::new(Vec::new()),
         };
 
         let mut recorder = RhiCommandRecorder::new(vulkan_device, label)?;
@@ -520,6 +521,7 @@ impl VulkanAccelerationStructureInner {
         let in_flight = scene.place_and_submit(
             recorder,
             placed,
+            None,
             vec![scratch],
             Some(corners.buffer.clone()),
         )?;
@@ -529,20 +531,24 @@ impl VulkanAccelerationStructureInner {
     /// Rebuild this scene of meshes in place over `placed`, no more of them
     /// than it was built over, in a submission nothing waits for: what was
     /// submitted to the graphics queue before it reads the meshes where they
-    /// were, and what comes after where they are now.
+    /// were, and what comes after where they are now. Where `replaced_runs`
+    /// names runs of what it holds placed, each its first and how many,
+    /// `placed` replaces those and the others stay.
     pub(crate) fn place_the_meshes_of_a_scene(
         &self,
         placed: &[MeshPlacedInAScene],
+        replaced_runs: Option<&[[u32; 2]]>,
     ) -> Result<SceneBuildInFlight> {
         let mut recorder = RhiCommandRecorder::new(&self.vulkan_device, &self.label)?;
         recorder.begin()?;
-        self.place_and_submit(recorder, placed, Vec::new(), None)
+        self.place_and_submit(recorder, placed, replaced_runs, Vec::new(), None)
     }
 
     fn place_and_submit(
         &self,
         mut recorder: RhiCommandRecorder,
         placed: &[MeshPlacedInAScene],
+        replaced_runs: Option<&[[u32; 2]]>,
         mut read_or_written: Vec<AsBuffer>,
         corners: Option<Buffer>,
     ) -> Result<SceneBuildInFlight> {
@@ -553,14 +559,20 @@ impl VulkanAccelerationStructureInner {
                  were built",
             ));
         };
-        let _placed_one_at_a_time = meshes.placing.lock();
+        let mut held = meshes.placed.lock();
+        let placed = match replaced_runs {
+            None => placed.to_vec(),
+            Some(runs) => with_the_runs_replaced(&held, runs, placed)
+                .map_err(|wrong| refusal(&self.label, wrong))?,
+        };
         read_or_written.push(meshes.record_the_placing(
             &mut recorder,
             &self.label,
             self.handle,
-            placed,
+            &placed,
         )?);
         recorder.submit()?;
+        *held = placed;
         let submission = recorder.latest_submission();
         self.note_a_submission_reading_it(&submission);
         Ok(SceneBuildInFlight {
@@ -579,6 +591,41 @@ impl VulkanAccelerationStructureInner {
                 meshes._storage.size + meshes.placing_scratch.size
             })
     }
+}
+
+/// `held` with `placed` over the `runs` of it that replaces, each its first and
+/// how many, in order. Says what is wrong where one is not among what is held
+/// or they replace more or fewer than `placed` holds.
+fn with_the_runs_replaced(
+    held: &[MeshPlacedInAScene],
+    runs: &[[u32; 2]],
+    placed: &[MeshPlacedInAScene],
+) -> std::result::Result<Vec<MeshPlacedInAScene>, String> {
+    let mut replaced = 0;
+    for &[first, count] in runs {
+        let (first, count) = (first as usize, count as usize);
+        if first + count > held.len() {
+            return Err(format!(
+                "{count} placing(s) from {first} are to be replaced, and it holds {}",
+                held.len()
+            ));
+        }
+        replaced += count;
+    }
+    if replaced != placed.len() {
+        return Err(format!(
+            "{} mesh(es) placed for {replaced} placing(s) to be replaced",
+            placed.len()
+        ));
+    }
+    let mut now = held.to_vec();
+    let mut rest = placed;
+    for &[first, count] in runs {
+        let (run, after) = rest.split_at(count as usize);
+        now[first as usize..][..run.len()].copy_from_slice(run);
+        rest = after;
+    }
+    Ok(now)
 }
 
 fn create_structure(
@@ -621,3 +668,6 @@ fn structure_address(
             .get_acceleration_structure_device_address_khr(&info)
     }
 }
+
+#[cfg(test)]
+mod tests;

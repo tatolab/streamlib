@@ -446,6 +446,7 @@ fn a_tick_tracing_rays_is_submitted_ahead_of_its_scene_placed_anew() {
                 EscalateRequestPlaceTheMeshesOfAScene {
                     acceleration_structure_id: scene.clone(),
                     placed_hex: the_mesh_seen_by(0),
+                    replaced_runs_hex: None,
                     request_id: "place".to_string(),
                 },
             ));
