@@ -4,7 +4,7 @@
 //! When a model node's inference overlaps each Scene Render's submissions, from the spans both
 //! record on the engine's monotonic clock, and the trace that lays them side by side.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use serde::Serialize;
@@ -17,8 +17,7 @@ use super::records::{FrameRecord, InferenceRecord, MeasuredWindow, Span};
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct InferenceOverlap {
     pub model: String,
-    /// The model node's place among the model's nodes, counted from 1 in the order each first
-    /// recorded an inference.
+    /// The model node's place among the model's nodes, counted from 1 in the order of their names.
     pub model_node: usize,
     /// The Scene Render's place among the project's, as its measurement names it.
     pub scene_render: usize,
@@ -35,8 +34,8 @@ pub struct InferenceOverlap {
     pub share_of_inference_time_overlapping: f64,
 }
 
-/// The place of each Scene Render and each model node of a run, counted from 1 in the order each
-/// first recorded over the whole run: the same from run to run, where a node's run id is not.
+/// The place of each Scene Render and each model node of a run, counted from 1 in the order of the
+/// names they are recorded by: the same from run to run.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NodePlaces {
     /// Each Scene Render's place, by its run id.
@@ -48,26 +47,22 @@ pub struct NodePlaces {
 impl NodePlaces {
     /// The places of the nodes that wrote `frames` and `inferences`, every record of the run.
     pub fn of(frames: &[FrameRecord], inferences: &[InferenceRecord]) -> Self {
-        let scene_renders = places_in_the_order_first_recorded(
-            frames
-                .iter()
-                .map(|frame| (frame.node_run_id.as_str(), frame.host_ns)),
-        );
-        let mut inferences_by_model: BTreeMap<&str, Vec<(&str, u64)>> = BTreeMap::new();
+        let mut nodes_of_each_model: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for inference in inferences {
-            inferences_by_model
+            nodes_of_each_model
                 .entry(&inference.model)
                 .or_default()
-                .push((&inference.node_run_id, inference.host_ns));
+                .insert(&inference.node_run_id);
         }
-        let model_nodes = inferences_by_model
+        let scene_renders = each_node_s_place(
+            frames
+                .iter()
+                .map(|frame| frame.node_run_id.as_str())
+                .collect(),
+        );
+        let model_nodes = nodes_of_each_model
             .into_iter()
-            .map(|(model, records)| {
-                (
-                    model.to_owned(),
-                    places_in_the_order_first_recorded(records.into_iter()),
-                )
-            })
+            .map(|(model, nodes)| (model.to_owned(), each_node_s_place(nodes)))
             .collect();
         Self {
             scene_renders,
@@ -86,24 +81,12 @@ impl NodePlaces {
     }
 }
 
-/// The place of each node, counted from 1 in the order of its first record, ties broken by run
-/// id; each record is its node's run id and its `host_ts`.
-fn places_in_the_order_first_recorded<'record>(
-    records: impl Iterator<Item = (&'record str, u64)>,
-) -> BTreeMap<String, usize> {
-    let mut first_ns: BTreeMap<&str, u64> = BTreeMap::new();
-    for (node_run_id, host_ns) in records {
-        first_ns
-            .entry(node_run_id)
-            .and_modify(|first| *first = (*first).min(host_ns))
-            .or_insert(host_ns);
-    }
-    let mut in_order: Vec<(&str, u64)> = first_ns.into_iter().collect();
-    in_order.sort_by_key(|(node_run_id, first)| (*first, *node_run_id));
-    in_order
+/// The place of each of `nodes`, counted from 1.
+fn each_node_s_place(nodes: BTreeSet<&str>) -> BTreeMap<String, usize> {
+    nodes
         .into_iter()
-        .enumerate()
-        .map(|(index, (node_run_id, _))| (node_run_id.to_owned(), index + 1))
+        .zip(1..)
+        .map(|(node, place)| (node.to_owned(), place))
         .collect()
 }
 
