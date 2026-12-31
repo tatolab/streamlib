@@ -62,7 +62,7 @@
     <input name="in2" type="vector2" value="1, 1" />
   </multiply>
   <image name="parts" type="color3">
-    <input name="file" type="filename" value="StreetwearSand_parts.jpg" />
+    <input name="file" type="filename" value="Streetwear_parts.jpg" />
     <input name="texcoord" type="vector2" nodename="parts_at" />
   </image>
   <extract name="worn" type="float">

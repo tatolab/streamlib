@@ -346,7 +346,7 @@ def signs(street: Street):
     street.hanging_sign("SignGirder", -1, 9.4, -7.0, 1.5, 4.0, (.5, .16, 1), 2.0)
     street.hanging_sign("SignDenno", -1, 8.2, -19.5, 1.2, 4.3, (.12, .8, 1), 2.2)
     street.hanging_sign("SignKaraoke", 1, 9.6, -22.5, 1.2, 5.0, (1, .5, .1), 2.0)
-    street.hanging_sign("SignPharmacy", -1, 5.1, -13.2, 1.1, 1.1, (.2, 1, .5), 2.4)
+    street.hanging_sign("SignPharmacy", -1, 5.1, -14.6, 1.1, 1.1, (.2, 1, .5), 2.4)
     street.hanging_sign("SignHotel", -1, 11.5, -37.0, 1.5, 6.6, (1, .16, .36), 1.8)
     street.hanging_sign("SignDenno", 1, 10.5, -41.0, 1.5, 5.4, (.12, .8, 1), 1.8)
     street.hanging_sign("SignKaraoke", -1, 12.0, -56.0, 1.6, 6.8, (1, .5, .1), 1.6)
@@ -388,7 +388,7 @@ def signs(street: Street):
     left = lambda z, y: (lambda a, b: (LEFT + 0.16, y + b, z - a))
     right = lambda z, y: (lambda a, b: (RIGHT - 0.18, y + b, z + a))
     street.neon("NeonOpen", (1, .09, .16), 22, lettering("OPEN", right(-1.6, 2.2), 0.62), 0.02)
-    street.neon("NeonBar", (1, .12, .55), 22, lettering("BAR", left(-10.8, 4.6), 1.0), 0.026)
+    street.neon("NeonBar", (1, .12, .55), 22, lettering("BAR", left(-10.1, 4.6), 1.0), 0.026)
     street.neon("NeonHero", (.1, .8, 1), 20, lettering("HERO", left(-24.6, 4.7), 1.1), 0.028)
 
 

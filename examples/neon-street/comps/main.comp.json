@@ -784,7 +784,7 @@
       "input_values": {
         "threshold": 1.2,
         "strength": 0.16,
-        "streaks": 0.12,
+        "streaks": 0.07,
         "halation": 0.3
       },
       "name": "bloom",

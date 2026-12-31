@@ -416,8 +416,10 @@ def dressed(stage, beside: str):
             continue
         held.update(tiles=given.pop("tiles", 1.0), dye=Color(DYES.get(name, (0.8, 0.8, 0.8))), parts="white.png")
         if kind in (leather, cloth) and name.startswith(("Streetwear", "Runner")):
-            held["parts"] = f"{name}_parts.jpg"
-            clothed_parts(HERE / "textures", held["parts"], held["color"])
+            # Told by the picture as it was before its cloth was dyed, for a warm dye looks like skin.
+            undyed = re.sub("(Rider|Red|Sand|Teal|Yellow)$", "", name)
+            held["parts"] = f"{undyed}_parts.jpg"
+            clothed_parts(HERE / "textures", held["parts"], f"{undyed}_color.jpg")
         (HERE / "materials").mkdir(exist_ok=True)
         (HERE / "materials" / f"{name}.mtlx").write_text(kind(held, **given))
         shader = UsdShade.Shader.Define(stage, prim.GetPath().AppendChild("MaterialX"))

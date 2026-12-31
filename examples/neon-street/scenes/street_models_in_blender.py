@@ -555,6 +555,14 @@ def main():
     it.cut("suited")
     cars(downloads)
     pictures(downloads / f"{STREETWEAR}.glb", {"material": "Streetwear", "material_1": "StreetwearParts"})
+    # The taxi's license plates, their letters and numbers painted over.
+    plates = np.asarray(Image.open(HERE / "textures" / "TaxiPlates_color.jpg").convert("RGB")).copy()
+    high, wide = plates.shape[0] / 12, plates.shape[1] / 6
+    for row in range(12):
+        for at in range(6):
+            plate = plates[round(row * high) : round((row + 1) * high), round(at * wide) : round((at + 1) * wide)]
+            plate[2:-2, 2:-2] = np.median(plate.reshape(-1, 3), axis=0)
+    Image.fromarray(plates).save(HERE / "textures" / "TaxiPlates_color.jpg", quality=86)
     dyed("Streetwear", "StreetwearRed", (3.4, 0.7, 0.6), np.concatenate(legs))
     dyed("Streetwear", "StreetwearSand", (4.2, 3.3, 2.2), np.concatenate(legs))
     dyed("Streetwear", "StreetwearTeal", (0.6, 2.0, 2.3), np.concatenate(legs))
