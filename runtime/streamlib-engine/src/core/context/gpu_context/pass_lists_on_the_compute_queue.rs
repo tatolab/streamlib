@@ -33,10 +33,12 @@ impl IdlePassListRecorders {
 impl GpuContext {
     /// A pass list recorder whose submission has completed, from the pool, or
     /// a new one, timing its recording and each pass of `passes` timed on its
-    /// own on the GPU. It submits to the graphics queue.
+    /// own on the GPU, and counting the work of each where `counts_their_work`.
+    /// It submits to the graphics queue.
     pub(super) fn an_idle_pass_list_recorder_for(
         &self,
         passes: &[LoweredPassNamed],
+        counts_their_work: bool,
     ) -> Result<RhiCommandRecorder> {
         let idle = self
             .idle_pass_list_recorders
@@ -47,7 +49,11 @@ impl GpuContext {
             Some(recorder) => recorder,
             None => self.create_command_recorder("pass_list")?,
         };
-        Ok(self.measuring_each_pass_timed_on_its_own(recorder, passes))
+        Ok(Self::measuring_each_pass_timed_on_its_own(
+            recorder,
+            passes,
+            counts_their_work,
+        ))
     }
 
     /// [`Self::an_idle_pass_list_recorder_for`] of a list submitted alone: one
@@ -56,12 +62,13 @@ impl GpuContext {
     pub(super) fn an_idle_recorder_for_a_pass_list_submitted_alone(
         &self,
         passes: &[LoweredPassNamed],
+        counts_their_work: bool,
     ) -> Result<RhiCommandRecorder> {
         let vulkan_device = &self.device.inner;
         if !vulkan_device.queues_share_the_resources_both_use()
             || !runs_on_the_compute_queue(passes)
         {
-            return self.an_idle_pass_list_recorder_for(passes);
+            return self.an_idle_pass_list_recorder_for(passes, counts_their_work);
         }
         let idle = self
             .idle_pass_list_recorders
@@ -75,18 +82,22 @@ impl GpuContext {
                 "pass_list_on_the_compute_queue",
             ) {
                 Some(recorder) => recorder?,
-                None => return self.an_idle_pass_list_recorder_for(passes),
+                None => return self.an_idle_pass_list_recorder_for(passes, counts_their_work),
             },
         };
-        Ok(self.measuring_each_pass_timed_on_its_own(recorder, passes))
+        Ok(Self::measuring_each_pass_timed_on_its_own(
+            recorder,
+            passes,
+            counts_their_work,
+        ))
     }
 
     /// `recorder`, timing its recording and each pass of `passes` timed on its own
-    /// on the GPU, and counting the work of each where a recording asks for it.
+    /// on the GPU, and counting the work of each where `counts_their_work`.
     fn measuring_each_pass_timed_on_its_own(
-        &self,
         mut recorder: RhiCommandRecorder,
         passes: &[LoweredPassNamed],
+        counts_their_work: bool,
     ) -> RhiCommandRecorder {
         let timed_passes = passes
             .iter()
@@ -95,10 +106,7 @@ impl GpuContext {
         if let Err(no_room) = recorder.time_each_recording_on_the_gpu(timed_passes) {
             tracing::warn!(%no_room, "a list's passes past the room there is go untimed");
         }
-        let counted_passes = self
-            .recorder_of_its_project()
-            .is_some_and(|recorder| recorder.a_recording_counts_the_work_of_passes())
-            .then_some(timed_passes);
+        let counted_passes = counts_their_work.then_some(timed_passes);
         if let Err(no_room) = recorder
             .host_inner_mut()
             .count_the_work_of_each_pass(counted_passes)
