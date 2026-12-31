@@ -99,7 +99,7 @@ async fn a_subscriber_is_sent_the_seconds_measured_so_far_then_each_as_it_ends()
     );
 }
 
-/// A native source run on the project's beat, which does nothing.
+/// A native source run on the project's beat, which times one step and reports one value.
 #[streamlib::sdk::node(
     execution = continuous,
     output("out", pin_type = String, flow = Stream)
@@ -107,7 +107,11 @@ async fn a_subscriber_is_sent_the_seconds_measured_so_far_then_each_as_it_ends()
 fn a_test_source_on_the_beat() -> impl FnMut(
     &streamlib::sdk::context::RuntimeContextLimitedAccess<'_>,
 ) -> streamlib::sdk::error::Result<()> {
-    |_ctx| Ok(())
+    |ctx| {
+        let _whole = ctx.timed_block("look around");
+        ctx.report_value("people", 3.0);
+        Ok(())
+    }
 }
 
 /// Fail-without-fix: a node the runtime runs on each tick is timed with nothing in its code, and
@@ -145,6 +149,7 @@ async fn each_node_a_project_runs_is_timed_and_one_that_paces_itself_is_said_to_
         .await;
 
     let mut node_list = Value::Null;
+    let mut step_and_value_list = Value::Null;
     let a_second_the_beat_ran_in = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let measured = the_next_live_performance(&mut viewer).await;
@@ -154,19 +159,26 @@ async fn each_node_a_project_runs_is_timed_and_one_that_paces_itself_is_said_to_
             {
                 node_list = list.clone();
             }
+            if let Some(list) = measured["step_and_value_lists"]
+                .as_array()
+                .and_then(|lists| lists.last())
+            {
+                step_and_value_list = list.clone();
+            }
             let second = measured["seconds"]
                 .as_array()
                 .and_then(|seconds| seconds.last())
-                .expect("a second")["nodes"]
-                .clone();
+                .expect("a second");
             let place_of_the_beat = place_of(&node_list, "beat");
-            if second["runs"][place_of_the_beat].as_u64() > Some(1) {
-                return second;
+            if second["nodes"]["runs"][place_of_the_beat].as_u64() > Some(1) {
+                return second.clone();
             }
         }
     })
     .await
     .expect("the beat runs each tick");
+    let steps_and_values = &a_second_the_beat_ran_in["steps_and_values"];
+    let a_second_the_beat_ran_in = &a_second_the_beat_ran_in["nodes"];
 
     let beat = place_of(&node_list, "beat");
     let source = place_of(&node_list, "source");
@@ -196,6 +208,18 @@ async fn each_node_a_project_runs_is_timed_and_one_that_paces_itself_is_said_to_
             "{column}: {a_second_the_beat_ran_in}"
         );
     }
+
+    let the_beat_gave =
+        |name: &str| json!([{ "node_id": node_list["nodes"][beat]["node_id"], "name": name }]);
+    assert_eq!(step_and_value_list["steps"], the_beat_gave("look around"));
+    assert_eq!(step_and_value_list["values"], the_beat_gave("people"));
+    assert_eq!(
+        steps_and_values["step_and_value_list"],
+        step_and_value_list["step_and_value_list"]
+    );
+    assert!(steps_and_values["times"][0].as_u64() > Some(1));
+    assert!(steps_and_values["longest_ms"][0].as_f64() <= Some(of_the_beat("longest_ms")));
+    assert_eq!(steps_and_values["last_value"], json!([3.0]));
 }
 
 fn place_of(node_list: &Value, name: &str) -> usize {
