@@ -46,7 +46,7 @@ SECONDS_A_BLOCK_LASTS = 0.01
 SECONDS_MADE_AHEAD = 0.1
 
 
-@node(execution="continuous")
+@node(execution="continuous", interval_ms=1)
 def Feeds(*, audio: OutputPin[Audio]) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Makes the sound a speaker plays."""
     due = time.monotonic() - SECONDS_MADE_AHEAD
