@@ -17,7 +17,8 @@ COPIED_INTO_AND_SAMPLED_USAGE = ["texture_binding", "copy_dst"]
 #: How many pixel buffers a texture is filled through in turn. The write lock orders each
 #: write after the GPU's copy out of the pixel buffer; the ring keeps that lock from waiting,
 #: since by the time a pixel buffer comes round again the batch that last copied out of it has
-#: usually been reported complete.
+#: usually been reported complete. A node may hold only so many pixel buffers of one shape, and the
+#: textures of a small scene share one, so a texture takes one until it is filled a second time.
 PIXEL_BUFFERS_FILLED_IN_TURN = 3
 
 
@@ -58,12 +59,14 @@ class CopiesSubmittedTogether:
 
 class TexelsCopiedInOnTheGpu:
     """The pixel buffers one texture is filled through, each of the texture's width, height and
-    format, made again when the texture changes shape."""
+    format, made again when the texture changes shape: one, and the rest of the
+    `PIXEL_BUFFERS_FILLED_IN_TURN` once it is filled again, as many of them as the engine gives."""
 
     def __init__(self) -> None:
         self._pixel_buffers: "list[Any]" = []
         self._shape: "tuple[int, int, str] | None" = None
         self._next = 0
+        self._asked_for_the_rest = False
 
     def fill(
         self,
@@ -98,16 +101,17 @@ class TexelsCopiedInOnTheGpu:
         shape = (texture.width, texture.height, texture.format)
         if shape != self._shape:
             # Made before the ones held are let go, so a refusal leaves them as they were.
-            made: "list[Any]" = []
-            try:
-                for _ in range(PIXEL_BUFFERS_FILLED_IN_TURN):
-                    made.append(gpu.acquire_pixel_buffer(*shape))
-            except RuntimeError:
-                for pixel_buffer in made:
-                    pixel_buffer.close()
-                raise
+            made = gpu.acquire_pixel_buffer(*shape)
             self.close()
-            self._pixel_buffers, self._shape = made, shape
+            self._pixel_buffers, self._shape = [made], shape
+        elif not self._asked_for_the_rest:
+            # Asked for once: with fewer, a fill may wait for the GPU's copy of one before.
+            self._asked_for_the_rest = True
+            try:
+                while len(self._pixel_buffers) < PIXEL_BUFFERS_FILLED_IN_TURN:
+                    self._pixel_buffers.append(gpu.acquire_pixel_buffer(*shape))
+            except RuntimeError:
+                pass
         pixel_buffer = self._pixel_buffers[self._next % len(self._pixel_buffers)]
         self._next += 1
         return pixel_buffer
@@ -117,3 +121,4 @@ class TexelsCopiedInOnTheGpu:
         for pixel_buffer in self._pixel_buffers:
             pixel_buffer.close()
         self._pixel_buffers, self._shape, self._next = [], None, 0
+        self._asked_for_the_rest = False
