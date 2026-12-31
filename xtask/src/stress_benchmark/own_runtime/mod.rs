@@ -195,6 +195,23 @@ impl RuntimeUnderItsOwnRoot {
         })
     }
 
+    /// What the runtime answers `operation` with `params`; refused with its refusal.
+    pub(super) fn call<Answer: serde::de::DeserializeOwned>(
+        &self,
+        operation: &str,
+        params: &serde_json::Value,
+    ) -> Result<Answer> {
+        let answered = self.tatolab(&["call", operation, "--params", &params.to_string()])?;
+        anyhow::ensure!(
+            answered.status.success(),
+            "the runtime refused {operation}: {}{}",
+            String::from_utf8_lossy(&answered.stdout),
+            String::from_utf8_lossy(&answered.stderr)
+        );
+        serde_json::from_slice(&answered.stdout)
+            .with_context(|| format!("what the runtime answered {operation}"))
+    }
+
     /// The `tatolab projects` line of the one project this runtime runs.
     pub(super) fn the_project_listing(&self) -> Result<ProjectListing> {
         let listed = String::from_utf8_lossy(&self.tatolab(&["projects"])?.stdout).into_owned();
@@ -214,12 +231,11 @@ impl RuntimeUnderItsOwnRoot {
         &self,
         listing: &ProjectListing,
     ) -> Result<Option<NodeNotReady>> {
-        let Some(line) = &listing.line else {
+        let Some(project_id) = listing.project_id() else {
             return Ok(Some(NodeNotReady::StillStarting(
                 "the project is not listed yet".to_owned(),
             )));
         };
-        let project_id = line.split_whitespace().next().unwrap_or_default();
         let answered = self.tatolab(&["graph", "--project", project_id])?;
         if !answered.status.success() {
             return Ok(Some(NodeNotReady::StillStarting(format!(
@@ -265,6 +281,11 @@ impl ProjectListing {
             _ => ProjectState::Other,
         };
         Self { line, state }
+    }
+
+    /// The id the project is open under, when it is listed.
+    pub(super) fn project_id(&self) -> Option<&str> {
+        self.line.as_deref()?.split_whitespace().next()
     }
 
     /// The line listing the project, or why there is none.

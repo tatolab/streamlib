@@ -6,7 +6,7 @@
 //! A stress project is a comp document in `tests/project-on-runtime/stress-projects`. The command
 //! stages it as a project beside the virtual set's scene, runs it on the runtime unit under a
 //! machine root of its own, and once every Scene Render in it has drawn and the warm-up has
-//! passed, reads each frame Scene Render records to the project's log over the measured window.
+//! passed, records the project over the measured window and reads each frame from the recording.
 //! It prints, and writes as `stress-benchmark.json`, each Scene Render's frame period (median,
 //! 99th percentile and worst), the gaps longer than 1.5 times its interval, its CPU wait on the
 //! GPU per frame, and, for the project, the GPU's busy share and the frames in flight. The run's
@@ -22,6 +22,7 @@ pub mod inference_overlap;
 pub mod measurement;
 mod own_runtime;
 pub mod pacing;
+mod recorded_window;
 pub mod records;
 pub mod results;
 pub mod speed_gate_metric;
@@ -48,10 +49,11 @@ use self::gpu_sharing::GpuSharingWatch;
 use self::inference_overlap::{NodePlaces, chrome_trace, inferences_of_the_window};
 use self::measurement::{StressProjectMeasurement, each_frame_table};
 use self::own_runtime::{
-    NodeNotReady, ProjectState, RUNTIME_ANSWERS_WITHIN, RuntimeUnderItsOwnRoot, TATOLAB, TATOLABD,
+    NodeNotReady, ProjectState, RuntimeUnderItsOwnRoot, TATOLAB, TATOLABD,
     refuse_a_unit_that_would_take_the_machine_s_runtime, runtime_executable,
 };
 use self::pacing::StressPacing;
+use self::recorded_window::SavedRecordingOfTheWindow;
 use self::records::frame_program_ticks::TRACING_FILTER_ADMITTING_FRAME_PROGRAM_TICKS;
 use self::records::model_form::{ModelFormRecord, each_model_s_form_at};
 use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
@@ -100,7 +102,12 @@ pub struct StressBenchmarkArguments {
     /// run's timings are not a baseline's.
     #[arg(long, conflicts_with_all = ["compare_against", "write_baseline"])]
     read_the_ticks_of_the_beat: bool,
-    /// Directory each stress project's project, runtime log and `stress-benchmark.json` are
+    /// Also measure each run from the frames and inferences its nodes wrote to the project's log,
+    /// to hold beside what the recording says; written as `stress-benchmark-from-the-log.json`
+    /// in the run's directory.
+    #[arg(long)]
+    read_the_log_too: bool,
+    /// Directory each stress project's project, runtime log, recording and `stress-benchmark.json` are
     /// written under.
     #[arg(long, default_value = "target/stress-benchmark")]
     out: PathBuf,
@@ -221,6 +228,7 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         print_each_frame: arguments.print_each_frame,
         reads_the_ticks_of_the_beat: arguments.read_the_ticks_of_the_beat
             && pacing == StressPacing::Paced,
+        reads_the_log_too: arguments.read_the_log_too,
         node_types_off_the_beat: stress_set.node_types_off_the_beat(stress_project),
         pacing,
     };
@@ -532,6 +540,7 @@ struct StressRunSettings<'a> {
     package_builds: &'a Path,
     print_each_frame: bool,
     reads_the_ticks_of_the_beat: bool,
+    reads_the_log_too: bool,
     /// The types of the stress project's nodes that run off the project's beat.
     node_types_off_the_beat: &'a [String],
     pacing: StressPacing,
@@ -641,23 +650,12 @@ fn run_one_stress_project(
             }
         }
     }
-    // The window is set on the records' own `host_ts`, the runtime's clock, from the newest
-    // record when the warm-up ends to `measured_for` after it.
-    let window_start_ns = newest_record_ns(&log)?;
-    let window = MeasuredWindow::new(
-        window_start_ns,
-        window_start_ns + u64::try_from(measured_for.as_nanos())?,
-    )?;
+    let listing = runtime.the_project_listing()?;
+    let project_id = listing
+        .project_id()
+        .context("the project is not listed as its measured window begins")?;
     let gpu_sharing = GpuSharingWatch::start(runtime.pid());
-    std::thread::sleep(measured_for);
-    let measured_at = Instant::now();
-    while newest_record_ns(&log)? < window.end_ns() {
-        anyhow::ensure!(
-            measured_at.elapsed() < RUNTIME_ANSWERS_WITHIN,
-            "no frame was recorded past the measured window within {RUNTIME_ANSWERS_WITHIN:?}"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    let recording = SavedRecordingOfTheWindow::record(&runtime, project_id, measured_for)?;
     let gpu_shared_with = gpu_sharing.end();
     let listing = runtime.the_project_listing()?;
     if listing.state == ProjectState::Failed {
@@ -679,6 +677,7 @@ fn run_one_stress_project(
             &BTreeSet::new()
         ));
     }
+    let recorded = recording.read(&runtime, out)?;
     let removed = runtime.tatolab(&["rm", "--dir", &project_argument])?;
     if !removed.status.success() {
         eprintln!(
@@ -689,31 +688,53 @@ fn run_one_stress_project(
     drop(runtime);
 
     refuse_a_log_that_rolled_over(&log)?;
-    let records = records_in::<FrameRecord>(&log)?;
-    let inferences = records_in::<InferenceRecord>(&log)?;
-    for model in each_model_s_form_at(window.end_ns(), &records_in::<ModelFormRecord>(&log)?) {
+    let window_on_the_logs_clock = &recorded.window_on_the_logs_clock;
+    for model in each_model_s_form_at(
+        window_on_the_logs_clock.end_ns(),
+        &records_in::<ModelFormRecord>(&log)?,
+    ) {
         println!("{stress_project}: {model}");
     }
-    let frames_in_the_window = window.select(&records);
+    let frames_in_the_window = recorded.window.select(&recorded.frames);
     write_the_frame_table(out, &frames_in_the_window, settings.print_each_frame)?;
     write_the_inference_trace(
         out,
         &frames_in_the_window,
-        &inferences_of_the_window(&window, &frames_in_the_window, &inferences),
-        &NodePlaces::of(&records, &inferences),
+        &inferences_of_the_window(
+            &recorded.window,
+            &frames_in_the_window,
+            &recorded.inferences,
+        ),
+        &NodePlaces::of(&recorded.frames, &recorded.inferences),
     )?;
-    let mut measurement = StressProjectMeasurement::of(
-        stress_project,
-        selected_device_in(&std::fs::read_to_string(out.join("tatolabd.log"))?),
-        &records,
-        &inferences,
-        &window,
-        staged.scene_render_count,
-        settings.pacing,
-    )?;
+    let device = selected_device_in(&std::fs::read_to_string(out.join("tatolabd.log"))?);
+    let measured_from = |frames: &[FrameRecord], inferences: &[InferenceRecord], window| {
+        StressProjectMeasurement::of(
+            stress_project,
+            device.clone(),
+            frames,
+            inferences,
+            window,
+            staged.scene_render_count,
+            settings.pacing,
+        )
+    };
+    let mut measurement = measured_from(&recorded.frames, &recorded.inferences, &recorded.window)?;
+    if settings.reads_the_log_too {
+        let from_the_log = measured_from(
+            &records_in::<FrameRecord>(&log)?,
+            &records_in::<InferenceRecord>(&log)?,
+            window_on_the_logs_clock,
+        )?;
+        println!("read from the log, {}", from_the_log.report());
+        write_to(
+            &out.join("stress-benchmark-from-the-log.json"),
+            serde_json::to_string_pretty(&from_the_log)? + "\n",
+        )?;
+    }
     measurement.gpu_shared_with = gpu_shared_with;
     if settings.reads_the_ticks_of_the_beat {
-        let reading = the_ticks_of_the_beat(&log, &window, settings)?;
+        let reading = the_ticks_of_the_beat(&log, window_on_the_logs_clock, settings)?;
         write_to(&out.join("ticks-of-the-beat.tsv"), reading.table())?;
         measurement.ticks_of_the_beat = Some(Box::new(reading));
     }
@@ -814,15 +835,6 @@ fn refuse_a_log_that_rolled_over(log: &Path) -> Result<()> {
             .join(", ")
     );
     Ok(())
-}
-
-/// The `host_ts` of the newest frame record in `log`.
-fn newest_record_ns(log: &Path) -> Result<u64> {
-    records_in::<FrameRecord>(log)?
-        .iter()
-        .map(|record| record.host_ns)
-        .max()
-        .context("no frame is recorded")
 }
 
 #[cfg(test)]
