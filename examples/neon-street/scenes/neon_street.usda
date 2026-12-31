@@ -2635,6 +2635,7 @@ def Xform "Street"
 
         def Material "Rubber"
         {
+            token outputs:mtlx:surface.connect = </Street/Looks/Rubber/MaterialX.outputs:surface>
             token outputs:surface.connect = </Street/Looks/Rubber/PreviewSurface.outputs:surface>
 
             def Shader "PreviewSurface"
@@ -2651,6 +2652,14 @@ def Xform "Street"
             {
                 uniform token info:id = "UsdPrimvarReader_float2"
                 string inputs:varname = "st"
+            }
+
+            def Shader "MaterialX"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mtlx:sourceAsset = @./materials/Rubber.mtlx@
+                uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                token outputs:surface
             }
         }
 
@@ -5526,6 +5535,7 @@ def Xform "Street"
 
         def Material "Bike10"
         {
+            token outputs:mtlx:surface.connect = </Street/Looks/Bike10/MaterialX.outputs:surface>
             token outputs:surface.connect = </Street/Looks/Bike10/PreviewSurface.outputs:surface>
 
             def Shader "PreviewSurface"
@@ -5590,6 +5600,14 @@ def Xform "Street"
                 token inputs:wrapS = "repeat"
                 token inputs:wrapT = "repeat"
                 normal3f outputs:rgb
+            }
+
+            def Shader "MaterialX"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mtlx:sourceAsset = @./materials/Bike10.mtlx@
+                uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                token outputs:surface
             }
         }
 
@@ -5859,6 +5877,7 @@ def Xform "Street"
 
         def Material "Bike9"
         {
+            token outputs:mtlx:surface.connect = </Street/Looks/Bike9/MaterialX.outputs:surface>
             token outputs:surface.connect = </Street/Looks/Bike9/PreviewSurface.outputs:surface>
 
             def Shader "PreviewSurface"
@@ -5923,6 +5942,14 @@ def Xform "Street"
                 token inputs:wrapS = "repeat"
                 token inputs:wrapT = "repeat"
                 normal3f outputs:rgb
+            }
+
+            def Shader "MaterialX"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mtlx:sourceAsset = @./materials/Bike9.mtlx@
+                uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                token outputs:surface
             }
         }
 

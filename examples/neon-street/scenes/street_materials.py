@@ -183,13 +183,17 @@ def leather(look, grained=0.7, beads=0.4):
                       geometry_coat_normal=g.bumped("beaded", normals, bead, g.times("bead_part", "float", worn, beads)), **glow_of(g, look))
 
 
-def cloth(look, woven=0.6, fuzz=0.35):
-    """Woven cloth with the soft edge its fibers give it against a light. Skin in the same picture stays as it is."""
+def cloth(look, woven=0.9, fuzz=0.35, soaked=0.85):
+    """Woven cloth with the soft edge its fibers give it against a light, darker and shinier where the rain
+    has soaked it. Skin in the same picture stays as it is."""
     g = Graph()
     color, rough, metal, normals = pictures_of(g, look)
     weave = g.picture("weave", "vector3", "weave.png", tiles=look["tiles"])
     worn = g.node("extract", "worn", "float", in_=g.picture("parts", "color3", look["parts"]), index=Index(0))
-    return g.document(base_color=color, base_metalness=metal, base_diffuse_roughness=0.7, specular_roughness=rough, specular_weight=0.6,
+    ran = g.node("extract", "ran", "float", in_=g.picture("streaks", "color3", "rain_streaks.jpg", tiles=look["tiles"] * 0.12), index=Index(0))
+    wet = g.times("wet", "float", worn, g.node("smoothstep", "ran_down", "float", in_=ran, low=0.05, high=1.0 / soaked - 0.5))
+    return g.document(base_color=g.mix("soaked", "color3", g.times("dark", "color3", color, 0.45), color, wet), base_metalness=metal, base_diffuse_roughness=0.7,
+                      specular_roughness=g.mix("shine", "float", 0.32, rough, wet), specular_weight=g.mix("shown", "float", 1.0, 0.6, wet),
                       geometry_normal=g.bumped("threads", normals, weave, g.times("woven", "float", worn, woven)), fuzz_weight=g.times("fuzz", "float", worn, fuzz), fuzz_roughness=0.45,
                       fuzz_color=g.mix("fiber", "color3", color, g.node("constant", "pale", "color3", value=Color((0.5, 0.5, 0.5))), 0.5), **glow_of(g, look))
 
@@ -202,6 +206,20 @@ def worn_metal(look, scratches=0.35):
     uneven = g.node("add", "uneven", "float", in1=rough, in2=g.times("wear_part", "float", g.node("subtract", "wear_off", "float", in1=wear, in2=0.5), scratches))
     return g.document(base_color=color, base_metalness=metal, specular_roughness=g.node("clamp", "shine", "float", in_=uneven, low=0.06, high=1.0),
                       geometry_normal=g.node("normalmap", "way", "vector3", in_=normals), **glow_of(g, look))
+
+
+def rubber(look, treaded=0.9):
+    """A tire: black rubber with grooves cut across it, and water left in streaks. The metal of the rim in
+    the same picture stays as it is."""
+    g = Graph()
+    color, rough, metal, normals = pictures_of(g, look)
+    tire = g.node("subtract", "tire", "float", in1=1.0, in2=metal)
+    ran = g.node("extract", "ran", "float", in_=g.picture("streaks", "color3", "rain_streaks.jpg", tiles=(3.0, 9.0)), index=Index(0))
+    wet = g.times("wet", "float", tire, ran)
+    tread = g.picture("tread", "vector3", "tread.png", tiles=look["tiles"])
+    return g.document(base_color=g.mix("black", "color3", g.times("dark", "color3", color, 0.3), color, tire), base_metalness=metal, base_diffuse_roughness=0.4,
+                      specular_roughness=g.mix("slick", "float", 0.24, g.mix("worn", "float", 0.62, rough, tire), wet),
+                      geometry_normal=g.bumped("grooved", normals, tread, g.times("tread_part", "float", tire, treaded)))
 
 
 def glass_tube(look):
@@ -220,7 +238,7 @@ def glass_tube(look):
 
 def tiling_pictures(folder: Path):
     """Draws the small pictures the kinds tile over a surface, each once."""
-    wanted = ("white.png", "flat.png", "asphalt_grain.jpg", "flakes.png", "beads.png", "leather_grain.png", "weave.png", "handled.jpg", "rain_streaks.jpg")
+    wanted = ("white.png", "flat.png", "asphalt_grain.jpg", "flakes.png", "beads.png", "leather_grain.png", "weave.png", "handled.jpg", "rain_streaks.jpg", "tread.png")
     if all((folder / name).exists() for name in wanted):
         return
     import numpy as np
@@ -303,6 +321,11 @@ def tiling_pictures(folder: Path):
         along = np.mod(y - py, size) / long
         runs = np.maximum(runs, np.exp(-((np.minimum(dx, size - dx) / wide) ** 2)) * np.clip(1 - along, 0, 1) ** 0.7)
     save("rain_streaks.jpg", np.repeat(np.clip(runs * (0.6 + 0.8 * clouds(7)) + 0.35 * (clouds(3) - 0.5), 0, 1)[..., None], 3, -1))
+    # A tire's tread: grooves that lean out from its middle, narrower towards its sides, and the rubber's grain.
+    u, v = x / size, y / size
+    lean = np.abs((u * 2 + 0.9 * np.abs(v - 0.5) * 2) % 1 - 0.5)
+    groove = np.clip((lean - 0.10 * np.sin(np.pi * v)) / 0.03, 0, 1) * 6
+    save("tread.png", normals(groove + 0.5 * clouds(70, 2), 0.8))
 
 
 def clothed_parts(folder: Path, name: str, color: str):
@@ -335,6 +358,7 @@ KINDS = (
     ("StreetwearRider|StreetwearRed|RunnerJacket.*|Suit(Pink|Boots)?", leather, dict(tiles=9.0)),
     ("Streetwear|StreetwearSand|StreetwearTeal|RunnerLegs|Cloth[0-9]|Curtain.*|Awning[0-9]", cloth, dict(tiles=10.0)),
     ("Bike8|Bike1[12]|Metal|ChromeEdge|Tin|Iron|Shutter[0-9]|TaxiWheels|SedanWheels|SuitGadgets", worn_metal, dict(tiles=3.0)),
+    ("Bike9|Bike10|Rubber", rubber, dict(tiles=(22.0, 5.0))),
     ("Neon.*|Edge(Cyan|Pink|Amber|Violet)|TowerEdge", glass_tube, {}),
 )
 #: How deep the dye of a leather look makes its picture's color.
