@@ -25,9 +25,9 @@ const SUBMISSIONS_ARE_MADE_WITHIN_NS: u64 = Duration::from_millis(500).as_nanos(
 /// How long the picture of a run waits for the graphics card to finish it.
 const LONGEST_WAIT_FOR_ITS_GRAPHICS_NS: u64 = Duration::from_secs(5).as_nanos() as u64;
 
-/// The graphics work of a node on one tick.
+/// The graphics work of a node for one of its runs, or for those on one tick.
 #[derive(Debug, Clone, Copy, Default)]
-struct GraphicsOfATick {
+struct GraphicsOfARun {
     noted_at_ns: u64,
     submissions_under_way: u32,
     /// When the last of its passes finished; `None` until the card told of one.
@@ -37,9 +37,39 @@ struct GraphicsOfATick {
     is_partly_untimed: bool,
 }
 
-impl GraphicsOfATick {
+impl GraphicsOfARun {
+    fn about_to_submit(&mut self, now_ns: u64) {
+        self.noted_at_ns = now_ns;
+        self.submissions_under_way += 1;
+    }
+
+    fn a_submission_is_over(&mut self, ended: HowASubmissionEnded) {
+        self.submissions_under_way = self.submissions_under_way.saturating_sub(1);
+        match ended {
+            HowASubmissionEnded::RanNothing => {}
+            HowASubmissionEnded::Untimed => self.is_partly_untimed = true,
+            HowASubmissionEnded::Timed {
+                finished_at_ns,
+                took_ns,
+            } => {
+                self.finished_at_ns = self.finished_at_ns.max(Some(finished_at_ns));
+                self.took_ns += took_ns;
+            }
+        }
+    }
+
     fn holds_nothing(&self) -> bool {
         self.submissions_under_way == 0 && self.finished_at_ns.is_none() && !self.is_partly_untimed
+    }
+
+    fn and(self, other: &Self) -> Self {
+        Self {
+            noted_at_ns: self.noted_at_ns.max(other.noted_at_ns),
+            submissions_under_way: self.submissions_under_way + other.submissions_under_way,
+            finished_at_ns: self.finished_at_ns.max(other.finished_at_ns),
+            took_ns: self.took_ns + other.took_ns,
+            is_partly_untimed: self.is_partly_untimed || other.is_partly_untimed,
+        }
     }
 
     fn how_long_it_took_ns(&self) -> Option<u64> {
@@ -50,14 +80,29 @@ impl GraphicsOfATick {
     }
 }
 
-/// The runs of one node, and its graphics work by tick.
+/// Which of a node's runs a submission is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WhichRunASubmissionIsFor {
+    /// Those on this tick of the project's.
+    OnTheTick(TickOfARecordedRun),
+    /// The one it was noted in, at this moment.
+    NotedAt(u64),
+}
+
+/// The runs of one node, and its graphics work.
 #[derive(Debug, Default)]
 struct RunsOfANodeLately {
     /// Oldest first.
     runs: VecDeque<MeasuredNodeRun>,
     /// How many runs came before the first of `runs`.
     runs_let_go_of: u64,
-    graphics: HashMap<TickOfARecordedRun, GraphicsOfATick>,
+    graphics_by_tick: HashMap<TickOfARecordedRun, GraphicsOfARun>,
+    /// Each tick of `graphics_by_tick`, in the order first noted, and any let go of since.
+    ticks_noted: VecDeque<TickOfARecordedRun>,
+    /// The graphics work submitted on no tick of the project's, by when it was noted.
+    graphics_by_moment: BTreeMap<u64, GraphicsOfARun>,
+    /// Whether it ever submitted graphics work, kept as the project starts again.
+    does_graphics_work: bool,
 }
 
 /// A picture a node finished.
@@ -122,7 +167,12 @@ impl WhatEachNodeDidLately {
     /// Let go of everything, as the project starts: its ticks count anew.
     pub(super) fn start_over(&self) {
         let mut by_row = self.by_row.lock();
-        by_row.clear();
+        for node in by_row.values_mut() {
+            *node = RunsOfANodeLately {
+                does_graphics_work: node.does_graphics_work,
+                ..RunsOfANodeLately::default()
+            };
+        }
         self.starts_so_far.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -141,54 +191,57 @@ impl WhatEachNodeDidLately {
         }
     }
 
-    /// Note a submission the node of `row` is about to make for its run on `tick`, at `now_ns`.
+    /// Note a submission the node of `row` is about to make at `now_ns` for its run on `tick`, and
+    /// answer what tells its run.
     pub(super) fn note_a_submission_about_to_be_made(
         &self,
         row: RowOfANodeInRecordings,
-        tick: TickOfARecordedRun,
+        tick: Option<TickOfARecordedRun>,
         now_ns: u64,
-    ) {
+    ) -> WhichRunASubmissionIsFor {
         let mut by_row = self.by_row.lock();
-        let of_the_tick = by_row
-            .entry(row)
-            .or_default()
-            .graphics
-            .entry(tick)
-            .or_default();
-        of_the_tick.noted_at_ns = now_ns;
-        of_the_tick.submissions_under_way += 1;
+        let node = by_row.entry(row).or_default();
+        node.does_graphics_work = true;
+        match tick.filter(|tick| ProjectTickOfARun::of(*tick).is_some()) {
+            Some(tick) => {
+                node.graphics_by_tick
+                    .entry(tick)
+                    .or_insert_with(|| {
+                        node.ticks_noted.push_back(tick);
+                        GraphicsOfARun::default()
+                    })
+                    .about_to_submit(now_ns);
+                WhichRunASubmissionIsFor::OnTheTick(tick)
+            }
+            None => {
+                node.graphics_by_moment
+                    .entry(now_ns)
+                    .or_default()
+                    .about_to_submit(now_ns);
+                WhichRunASubmissionIsFor::NotedAt(now_ns)
+            }
+        }
     }
 
-    /// Note that a submission noted by [`Self::note_a_submission_about_to_be_made`] is over, having
-    /// ended as `ended` says.
+    /// Note that a submission for `run`, as [`Self::note_a_submission_about_to_be_made`] answered
+    /// it, is over, having ended as `ended` says.
     pub(super) fn note_a_submission_is_over(
         &self,
         row: RowOfANodeInRecordings,
-        tick: TickOfARecordedRun,
+        run: WhichRunASubmissionIsFor,
         ended: HowASubmissionEnded,
     ) {
         let mut by_row = self.by_row.lock();
         let Some(node) = by_row.get_mut(&row) else {
             return;
         };
-        // Gone where the submission took longer than what is kept.
-        let Some(of_the_tick) = node.graphics.get_mut(&tick) else {
-            return;
+        let graphics = match run {
+            WhichRunASubmissionIsFor::OnTheTick(tick) => node.graphics_by_tick.get_mut(&tick),
+            WhichRunASubmissionIsFor::NotedAt(at_ns) => node.graphics_by_moment.get_mut(&at_ns),
         };
-        of_the_tick.submissions_under_way = of_the_tick.submissions_under_way.saturating_sub(1);
-        match ended {
-            HowASubmissionEnded::RanNothing => {}
-            HowASubmissionEnded::Untimed => of_the_tick.is_partly_untimed = true,
-            HowASubmissionEnded::Timed {
-                finished_at_ns,
-                took_ns,
-            } => {
-                of_the_tick.finished_at_ns = of_the_tick.finished_at_ns.max(Some(finished_at_ns));
-                of_the_tick.took_ns += took_ns;
-            }
-        }
-        if of_the_tick.holds_nothing() {
-            node.graphics.remove(&tick);
+        // Gone where the submission took longer than what is kept, or the project started again.
+        if let Some(graphics) = graphics {
+            graphics.a_submission_is_over(ended);
         }
     }
 
@@ -196,15 +249,7 @@ impl WhatEachNodeDidLately {
     pub(super) fn let_go_of_what_is_old(&self, now_ns: u64) {
         let oldest_kept_ns = now_ns.saturating_sub(KEPT_FOR_NS);
         for node in self.by_row.lock().values_mut() {
-            let old = node
-                .runs
-                .iter()
-                .take_while(|run| run.finished_at_ns() < oldest_kept_ns)
-                .count();
-            node.runs.drain(..old);
-            node.runs_let_go_of += old as u64;
-            node.graphics
-                .retain(|_, of_the_tick| of_the_tick.noted_at_ns >= oldest_kept_ns);
+            node.let_go_of_what_is_before(oldest_kept_ns);
         }
     }
 
@@ -266,17 +311,68 @@ impl HowASubmissionEnded {
 }
 
 impl RunsOfANodeLately {
+    fn let_go_of_what_is_before(&mut self, oldest_kept_ns: u64) {
+        while self
+            .runs
+            .front()
+            .is_some_and(|run| run.finished_at_ns() < oldest_kept_ns)
+        {
+            self.runs.pop_front();
+            self.runs_let_go_of += 1;
+        }
+        while let Some(tick) = self.ticks_noted.front() {
+            let is_kept = self
+                .graphics_by_tick
+                .get(tick)
+                .is_some_and(|graphics| graphics.noted_at_ns >= oldest_kept_ns);
+            if is_kept && self.ticks_noted.len() <= MOST_RUNS_KEPT {
+                break;
+            }
+            self.graphics_by_tick.remove(tick);
+            self.ticks_noted.pop_front();
+        }
+        while let Some(oldest) = self.graphics_by_moment.first_entry()
+            && *oldest.key() < oldest_kept_ns
+        {
+            oldest.remove();
+        }
+    }
+
+    /// The graphics work for `run`: what was submitted for its tick, and what was submitted on none
+    /// as it ran.
+    fn graphics_of(&self, run: &MeasuredNodeRun) -> Option<GraphicsOfARun> {
+        run.tick
+            .and_then(|tick| self.graphics_by_tick.get(&tick))
+            .into_iter()
+            .chain(
+                self.graphics_by_moment
+                    .range(run.began_at_ns..=run.finished_at_ns())
+                    .map(|(_, graphics)| graphics),
+            )
+            .filter(|graphics| !graphics.holds_nothing())
+            .fold(None, |so_far, graphics| {
+                Some(so_far.unwrap_or_default().and(graphics))
+            })
+    }
+
+    /// Whether graphics work may still be submitted for the run at `place` of `runs`, which ended
+    /// `finished_ago_ns` ago with none so far. What a node does is not known at its first run.
+    fn may_still_submit_for(&self, place: usize, finished_ago_ns: u64) -> bool {
+        let is_its_first = self.runs_let_go_of == 0 && place == 0;
+        (self.does_graphics_work || is_its_first)
+            && finished_ago_ns < SUBMISSIONS_ARE_MADE_WITHIN_NS
+    }
+
     fn pictures_after(&self, after_runs: u64, now_ns: u64) -> PicturesFinishedLately {
         let mut finished = PicturesFinishedLately {
             of_its_first_runs: after_runs.max(self.runs_let_go_of),
             ..PicturesFinishedLately::default()
         };
         let first = (finished.of_its_first_runs - self.runs_let_go_of) as usize;
-        let tick_before = |place: usize| self.runs.get(place.checked_sub(1)?)?.tick;
         for (place, run) in self.runs.iter().enumerate().skip(first) {
             let finished_ago_ns = now_ns.saturating_sub(run.finished_at_ns());
-            let graphics = run.tick.and_then(|tick| self.graphics.get(&tick));
-            let finished_at_ns = match graphics {
+            let graphics = self.graphics_of(run);
+            let finished_at_ns = match &graphics {
                 Some(graphics)
                     if graphics.submissions_under_way > 0
                         && finished_ago_ns < LONGEST_WAIT_FOR_ITS_GRAPHICS_NS =>
@@ -285,16 +381,17 @@ impl RunsOfANodeLately {
                 }
                 Some(graphics) if graphics.is_partly_untimed => None,
                 Some(graphics) => graphics.finished_at_ns,
-                None if !self.graphics.is_empty()
-                    && finished_ago_ns < SUBMISSIONS_ARE_MADE_WITHIN_NS =>
-                {
-                    break;
-                }
+                None if self.may_still_submit_for(place, finished_ago_ns) => break,
                 None => Some(run.finished_at_ns()),
             };
             finished.of_its_first_runs += 1;
-            // Two runs on one tick whose graphics work is known by the tick made one picture.
-            if graphics.is_some() && tick_before(place) == run.tick {
+            // Two runs on one tick with graphics work made one picture.
+            let is_on_the_tick_of_the_one_before = run.tick.is_some()
+                && place
+                    .checked_sub(1)
+                    .and_then(|before| self.runs.get(before)?.tick)
+                    == run.tick;
+            if graphics.is_some() && is_on_the_tick_of_the_one_before {
                 continue;
             }
             match finished_at_ns {
@@ -326,9 +423,9 @@ impl RunsOfANodeLately {
                 began_at_ns: run.began_at_ns,
                 took_ns: 0,
                 processor_time_ns: None,
-                graphics_time_ns: run
-                    .tick
-                    .and_then(|tick| self.graphics.get(&tick)?.how_long_it_took_ns()),
+                graphics_time_ns: self
+                    .graphics_of(run)
+                    .and_then(|graphics| graphics.how_long_it_took_ns()),
             });
             did.runs += 1;
             did.took_ns += run.elapsed_ns;

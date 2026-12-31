@@ -398,7 +398,7 @@ pub(crate) struct PassListInFlight {
     /// The name of each pass the list recorded timed on its own, in its
     /// order.
     names_of_the_timed_passes: Vec<String>,
-    /// The run the list was submitted for, in a project that is recorded.
+    /// The run the list was submitted for, by a node.
     submitted_for: Option<SubmissionForARun>,
     holds: Arc<PassListHolds>,
 }

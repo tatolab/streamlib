@@ -321,4 +321,16 @@ async fn a_subscriber_is_sent_each_picture_a_node_finishes_and_can_read_what_ran
     assert_eq!(ran[0]["node_id"], node);
     assert_eq!(ran[0]["runs"], 1);
     assert!(ran[0]["took_ms"].is_number(), "{ran:?}");
+
+    viewer
+        .send(
+            json!({ "jsonrpc": "2.0", "id": 3, "method": "set_project_time_held",
+                     "params": { "project_id": project_id, "held": true } }),
+        )
+        .await;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while the_next_pictures(&mut viewer).await["pictures"]["while_held"][0] != true {}
+    })
+    .await
+    .expect("a held project's pictures keep coming, marked");
 }

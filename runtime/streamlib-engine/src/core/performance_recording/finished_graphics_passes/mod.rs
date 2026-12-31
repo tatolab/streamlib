@@ -11,7 +11,9 @@ use super::finished_events_awaiting_their_file::{
 };
 use super::finished_node_run::TickOfARecordedRun;
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
-use super::what_each_node_did_lately::{HowASubmissionEnded, WhatEachNodeDidLately};
+use super::what_each_node_did_lately::{
+    HowASubmissionEnded, WhatEachNodeDidLately, WhichRunASubmissionIsFor,
+};
 use crate::core::media_clock::MediaClock;
 
 /// The queue of the graphics card a node's passes ran on.
@@ -149,15 +151,13 @@ impl RunGraphicsWorkIsFor {
         self.finished_events = self
             .finished_events
             .filter(|finished_events| finished_events.await_a_submission_to_the_card());
-        if let Some(tick) = self.tick {
-            self.did_lately.note_a_submission_about_to_be_made(
-                self.row,
-                tick,
-                MediaClock::now().as_nanos() as u64,
-            );
-        }
+        let is_for = self.did_lately.note_a_submission_about_to_be_made(
+            self.row,
+            self.tick,
+            MediaClock::now().as_nanos() as u64,
+        );
         SubmissionForARun {
-            is_noted_as_lately: self.tick,
+            is_noted_as_lately: Some(is_for),
             made_for: self,
             is_lost: false,
         }
@@ -177,8 +177,8 @@ pub(crate) struct SubmissionForARun {
     made_for: RunGraphicsWorkIsFor,
     /// Whether it ran passes the recording lacks, were it dropped now.
     is_lost: bool,
-    /// The tick it is noted under among what the node did lately, where it is.
-    is_noted_as_lately: Option<TickOfARecordedRun>,
+    /// The run it is noted for among what the node did lately, until it is over.
+    is_noted_as_lately: Option<WhichRunASubmissionIsFor>,
 }
 
 /// Whether the graphics card tells when the passes of a submission ran.
@@ -202,10 +202,10 @@ impl SubmissionForARun {
     }
 
     fn is_over_among_what_was_done_lately(&mut self, ended: HowASubmissionEnded) {
-        if let Some(tick) = self.is_noted_as_lately.take() {
+        if let Some(run) = self.is_noted_as_lately.take() {
             self.made_for
                 .did_lately
-                .note_a_submission_is_over(self.made_for.row, tick, ended);
+                .note_a_submission_is_over(self.made_for.row, run, ended);
         }
     }
 

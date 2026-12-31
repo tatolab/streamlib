@@ -28,7 +28,7 @@ pub(crate) struct PassListPrepared {
     /// The compiles the list's program keeps; `None` for a list run once.
     pub(super) compiles_kept: Option<RenderGraphCompilesKept>,
     pub(super) started: Instant,
-    /// The submission the list is to be, for its run, in a project that is recorded.
+    /// The submission the list is to be, for the run of a node.
     pub(super) submitted_for: Option<SubmissionForARun>,
     pub(super) prepared: HowAPassListWasPrepared,
     /// The values its submission signals, together with the rest or on its

@@ -203,8 +203,8 @@ impl WorkReadOffHelperBoards {
     }
 
     /// Hand `take` every run, block, value and message the helpers wrote since this last did, and
-    /// answer how many were lost, overwritten first or left out by the helper. The board of a helper that ended is let go of once
-    /// its last are taken, among them the blocks it died in.
+    /// answer how many were lost, overwritten first or left out by the helper. The board of a helper
+    /// that ended is let go of once its last are taken, among them the blocks it died in.
     pub(super) fn take_all_that_waits(
         &self,
         mut take: impl FnMut(RowOfANodeInRecordings, WhatAHelperWrote<'_>),

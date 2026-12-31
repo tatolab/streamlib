@@ -401,7 +401,7 @@ pub const FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS: u32 = 3;
 
 /// One run of a helper's node, as the helper wrote it once the run finished.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
-#[type_name("HelperProcessFinishedNodeRun")]
+#[type_name("HelperProcessFinishedNodeRunRecordedOrNot")]
 #[repr(C)]
 pub struct HelperProcessFinishedNodeRun {
     /// When it began, on the machine's monotonic clock.
@@ -427,7 +427,7 @@ pub struct HelperProcessFinishedNodeRun {
 /// Pinned under a type name of its own, so a helper and an engine that disagree about its bytes
 /// are refused the entry rather than share it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
-#[type_name("HelperProcessFinishedNodeRunsPageBoardEntry")]
+#[type_name("HelperProcessFinishedNodeRunsPageBoardEntryRecordedOrNot")]
 #[repr(C)]
 pub struct HelperProcessFinishedNodeRunsPageBoardEntry {
     /// How many runs the helper wrote before the first of this page.

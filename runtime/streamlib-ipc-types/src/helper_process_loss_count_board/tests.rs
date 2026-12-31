@@ -324,7 +324,7 @@ fn a_finished_node_run_is_five_eight_byte_fields_then_a_u32_and_two_u16s_under_i
     assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
         unsafe { <HelperProcessFinishedNodeRun as ZeroCopySend>::type_name() },
-        "HelperProcessFinishedNodeRun"
+        "HelperProcessFinishedNodeRunRecordedOrNot"
     );
 }
 
@@ -364,7 +364,7 @@ fn a_page_of_finished_node_runs_is_its_counts_then_its_runs_under_its_pinned_nam
     assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
         unsafe { <HelperProcessFinishedNodeRunsPageBoardEntry as ZeroCopySend>::type_name() },
-        "HelperProcessFinishedNodeRunsPageBoardEntry"
+        "HelperProcessFinishedNodeRunsPageBoardEntryRecordedOrNot"
     );
 }
 

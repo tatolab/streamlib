@@ -1,6 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use super::WhichRunASubmissionIsFor::{NotedAt, OnTheTick};
 use std::sync::Arc;
 
 use uuid::Uuid;
@@ -67,7 +68,7 @@ fn a_long_gap_between_pictures_is_at_the_tick_whose_graphics_finished_late() {
     let mut the_one_before_finished_at_ns = 0;
     for index in 0..10 {
         let began_at_ns = one_second + index as u64 * A_TICK_NS;
-        lately.note_a_submission_about_to_be_made(RENDER, tick(index), began_at_ns);
+        lately.note_a_submission_about_to_be_made(RENDER, Some(tick(index)), began_at_ns);
         lately.note_a_run(RENDER, a_run(began_at_ns, 2 * MS, Some(tick(index))));
         let graphics_took_ns = if index == 5 {
             33 * MS + 333_333
@@ -80,7 +81,7 @@ fn a_long_gap_between_pictures_is_at_the_tick_whose_graphics_finished_late() {
         the_one_before_finished_at_ns = finished_at_ns;
         lately.note_a_submission_is_over(
             RENDER,
-            tick(index),
+            OnTheTick(tick(index)),
             HowASubmissionEnded::Timed {
                 finished_at_ns,
                 took_ns: graphics_took_ns,
@@ -115,13 +116,13 @@ fn a_picture_waits_for_its_graphics_and_so_do_those_after_it() {
     let lately = WhatEachNodeDidLately::default();
     let now_ns = 10_000 * MS;
     for index in 0..3 {
-        lately.note_a_submission_about_to_be_made(RENDER, tick(index), now_ns);
+        lately.note_a_submission_about_to_be_made(RENDER, Some(tick(index)), now_ns);
         lately.note_a_run(RENDER, a_run(now_ns, MS, Some(tick(index))));
     }
     let done = |index, finished_at_ns| {
         lately.note_a_submission_is_over(
             RENDER,
-            tick(index),
+            OnTheTick(tick(index)),
             HowASubmissionEnded::Timed {
                 finished_at_ns,
                 took_ns: MS,
@@ -149,11 +150,11 @@ fn a_picture_waits_for_its_graphics_and_so_do_those_after_it() {
 fn a_run_of_a_node_that_does_graphics_work_waits_for_a_submission_made_after_it() {
     let lately = WhatEachNodeDidLately::default();
     let now_ns = 10_000 * MS;
-    lately.note_a_submission_about_to_be_made(RENDER, tick(0), now_ns);
+    lately.note_a_submission_about_to_be_made(RENDER, Some(tick(0)), now_ns);
     lately.note_a_run(RENDER, a_run(now_ns, MS, Some(tick(0))));
     lately.note_a_submission_is_over(
         RENDER,
-        tick(0),
+        OnTheTick(tick(0)),
         HowASubmissionEnded::Timed {
             finished_at_ns: now_ns + 2 * MS,
             took_ns: MS,
@@ -175,9 +176,9 @@ fn a_picture_the_card_told_no_times_of_is_counted_and_one_that_submitted_nothing
         (0, HowASubmissionEnded::Untimed),
         (1, HowASubmissionEnded::RanNothing),
     ] {
-        lately.note_a_submission_about_to_be_made(RENDER, tick(index), now_ns);
+        lately.note_a_submission_about_to_be_made(RENDER, Some(tick(index)), now_ns);
         lately.note_a_run(RENDER, a_run(now_ns, MS, Some(tick(index))));
-        lately.note_a_submission_is_over(RENDER, tick(index), ended);
+        lately.note_a_submission_is_over(RENDER, OnTheTick(tick(index)), ended);
     }
     let finished = lately.pictures_of(RENDER, 0, now_ns + 1_000 * MS);
     assert_eq!(finished.untimed, 1);
@@ -202,10 +203,10 @@ fn a_tick_tells_what_every_node_that_ran_in_it_did_and_no_node_on_an_interval_of
     lately.note_a_run(RENDER, a_run(4 * MS, MS, Some(tick(7))));
     lately.note_a_run(RowOfANodeInRecordings(2), a_run(MS, MS, Some(its_own)));
     for took_ns in [3 * MS, 4 * MS] {
-        lately.note_a_submission_about_to_be_made(RENDER, tick(7), MS);
+        lately.note_a_submission_about_to_be_made(RENDER, Some(tick(7)), MS);
         lately.note_a_submission_is_over(
             RENDER,
-            tick(7),
+            OnTheTick(tick(7)),
             HowASubmissionEnded::Timed {
                 finished_at_ns: 9 * MS,
                 took_ns,
@@ -240,6 +241,58 @@ fn a_tick_tells_what_every_node_that_ran_in_it_did_and_no_node_on_an_interval_of
     assert_eq!(lately.what_ran_in(of_another_epoch), []);
 }
 
+/// Fail-without-fix: a node on an interval of its own was told its pictures as each was handed over,
+/// as its submissions name no tick.
+#[test]
+fn a_run_on_no_tick_of_the_projects_is_finished_when_what_it_submitted_as_it_ran_is() {
+    let lately = WhatEachNodeDidLately::default();
+    let its_own = |index| TickOfARecordedRun {
+        counts: WhatARecordedTickCounts::AnIntervalOfItsOwn,
+        ..tick(index)
+    };
+    for (index, tick) in [(1, Some(its_own(1))), (2, None)] {
+        let began_at_ns = index as u64 * 100 * MS;
+        let run = lately.note_a_submission_about_to_be_made(RENDER, None, began_at_ns + MS);
+        assert_eq!(run, NotedAt(began_at_ns + MS));
+        lately.note_a_run(RENDER, a_run(began_at_ns, 2 * MS, tick));
+        assert!(
+            lately
+                .pictures_of(RENDER, index as u64 - 1, began_at_ns + 3 * MS)
+                .pictures
+                .is_empty(),
+            "the card has it"
+        );
+        lately.note_a_submission_is_over(
+            RENDER,
+            run,
+            HowASubmissionEnded::Timed {
+                finished_at_ns: began_at_ns + 30 * MS,
+                took_ns: 20 * MS,
+            },
+        );
+    }
+    let finished = lately.pictures_of(RENDER, 0, 300 * MS);
+    assert_eq!(
+        finished
+            .pictures
+            .iter()
+            .map(|picture| (picture.finished_at_ns / MS, picture.tick))
+            .collect::<Vec<_>>(),
+        [(130, None), (230, None)]
+    );
+}
+
+#[test]
+fn a_node_renamed_and_named_back_is_found_on_the_row_it_was_last_given() {
+    let recorder = PerformanceRecorderOfOneProject::default();
+    let node_uuid = Uuid::new_v4();
+    let made_as = |node_name| recorder.row_of_the_node(&"run".into(), Some(node_uuid), node_name);
+    let first = made_as("render");
+    assert_ne!(made_as("draw"), first);
+    assert_eq!(made_as("render"), first);
+    assert_eq!(recorder.row_of_the_node_of(node_uuid), Some(first));
+}
+
 #[test]
 fn what_is_a_minute_old_is_let_go_of_and_the_rest_told_once() {
     let lately = WhatEachNodeDidLately::default();
@@ -264,7 +317,7 @@ fn what_is_a_minute_old_is_let_go_of_and_the_rest_told_once() {
         lately.note_a_run(LOOK, a_run(index, 1, None));
     }
     assert_eq!(
-        lately.pictures_of(LOOK, 0, 900_000 * MS).pictures.len(),
+        lately.pictures_of(LOOK, 0, 990_000 * MS).pictures.len(),
         MOST_RUNS_KEPT
     );
 }

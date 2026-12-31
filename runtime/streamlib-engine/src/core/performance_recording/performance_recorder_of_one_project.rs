@@ -78,6 +78,8 @@ pub(crate) struct PerformanceRecorderOfOneProject {
     finished_events_of_the_recording: RwLock<Option<Arc<FinishedEventsAwaitingTheirFile>>>,
     /// The node of each row, a row's number its place here.
     node_of_each_row: Mutex<Vec<NodeOfARow>>,
+    /// The row each node, by UUID, was last given: it has another for each name it had.
+    latest_row_of_each_node: Mutex<HashMap<Uuid, RowOfANodeInRecordings>>,
     /// The name of each function node that runs inside its readers' runs, by its run id.
     name_of_each_function_node: Mutex<HashMap<NodeRunId, Arc<str>>>,
     work_read_off_helper_boards: WorkReadOffHelperBoards,
@@ -153,7 +155,11 @@ impl PerformanceRecorderOfOneProject {
                 node_of_each_row.len() - 1
             });
         node_of_each_row[its_place].node_run_id = node_run_id.clone();
-        RowOfANodeInRecordings(its_place as u32)
+        let row = RowOfANodeInRecordings(its_place as u32);
+        if let Some(node_uuid) = node_uuid {
+            self.latest_row_of_each_node.lock().insert(node_uuid, row);
+        }
+        row
     }
 
     /// Name `row` after `shader_nodes`, which its node evaluates joined into one, or after its node
@@ -217,13 +223,9 @@ impl PerformanceRecorderOfOneProject {
             .map(|its_place| RowOfANodeInRecordings(its_place as u32))
     }
 
-    /// The row of the node of the UUID `node_uuid`, its latest where it was renamed.
+    /// The row the node of the UUID `node_uuid` was last given.
     pub(crate) fn row_of_the_node_of(&self, node_uuid: Uuid) -> Option<RowOfANodeInRecordings> {
-        self.node_of_each_row
-            .lock()
-            .iter()
-            .rposition(|node| node.node_uuid == Some(node_uuid))
-            .map(|its_place| RowOfANodeInRecordings(its_place as u32))
+        self.latest_row_of_each_node.lock().get(&node_uuid).copied()
     }
 
     pub(super) fn node_of_the_row(&self, row: RowOfANodeInRecordings) -> Option<NodeOfARow> {
@@ -264,8 +266,9 @@ impl PerformanceRecorderOfOneProject {
             && finished_events.hold(event)
     }
 
-    /// Run `run`, one run of the node of `row`, noting it among what each node did lately and recording it when the project is recorded as it
-    /// begins and still is as it finishes, and answer what it answered beside how it ran.
+    /// Run `run`, one run of the node of `row`, noting it among what each node did lately and
+    /// recording it when the project is recorded as it begins and still is as it finishes, and
+    /// answer what it answered beside how it ran.
     pub(crate) fn record_a_run_of_the_node<R>(
         &self,
         row: Option<RowOfANodeInRecordings>,
@@ -399,7 +402,7 @@ impl PerformanceRecorderOfOneProject {
         self.publish_whether_a_recording_is_under_way_on(&project_clock_its_helpers_read);
     }
 
-    /// Take what the node of `row` finishes off `board` while the project is recorded: the board of
+    /// Take what the node of `row` finishes off `board`: the board of
     /// a helper about to start, which runs the node in a process of its own.
     pub(crate) fn take_the_work_of_the_node_off(
         &self,
