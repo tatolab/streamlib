@@ -179,10 +179,16 @@ impl SceneStage {
             }
             if let Some(value) = &value {
                 self.note_a_value_set(&animated.path, &animated.name);
-                animated
-                    .prim
-                    .create_attribute(animated.name.as_str(), animated.type_name.as_str())
-                    .map_err(SceneRefusal::authoring)?
+                // Declared in the wired layer by the first value set over it.
+                let attribute = if animated.set_to.is_some() {
+                    animated.prim.attribute(animated.name.as_str())
+                } else {
+                    animated
+                        .prim
+                        .create_attribute(animated.name.as_str(), animated.type_name.as_str())
+                        .map_err(SceneRefusal::authoring)?
+                };
+                attribute
                     .set(value.clone())
                     .map_err(SceneRefusal::authoring)?;
             }

@@ -226,10 +226,13 @@ def counting_for(
     reaching = numpy.zeros((len(lights) + len(suns), len(meshes)))
     near = [at for at, light in enumerate(lights) if light.kind != DISTANT]
     if near:
-        apart = meshes[None, :, :3] - numpy.array([lights[at].position for at in near])[:, None]
+        # The squares of the distances, from the middle of the lights for their numbers to stay small.
+        places = numpy.array([lights[at].position for at in near])
+        middle = places.mean(axis=0)
+        places, middles = places - middle, meshes[:, :3] - middle
+        apart = (places**2).sum(axis=1)[:, None] + (middles**2).sum(axis=1) - 2.0 * places @ middles.T
         no_nearer = numpy.maximum(0.5 * meshes[:, 3], 1e-3) ** 2
-        powers = numpy.array([lights[at].power for at in near])
-        reaching[near] = powers[:, None] / numpy.maximum((apart**2).sum(axis=2), no_nearer)
+        reaching[near] = numpy.array([lights[at].power for at in near])[:, None] / numpy.maximum(apart, no_nearer)
     for number, sun in enumerate(suns):
         reaching[len(lights) + number] = sun_reaching_the_scene(sun, dome_radiance)
     brightest = numpy.maximum(reaching.max(axis=0, initial=0.0), 1e-30)
