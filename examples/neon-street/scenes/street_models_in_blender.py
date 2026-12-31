@@ -24,7 +24,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFilter
 
 HERE = Path(__file__).resolve().parent
 KEPT: dict[str, np.ndarray] = {}
@@ -126,11 +126,19 @@ def keep(name, look, points, ways, st, faces):
         KEPT[f"{name}|{look}|{number}|{kind}"] = held
 
 
-def dyed(name, to, color):
-    """Writes the pictures of `name` again as `to`, its dark gray cloth in `color`."""
+def dyed(name, to, color, but=None):
+    """Writes the pictures of `name` again as `to`, its dark gray cloth in `color`, but for the faces whose
+    places on them are `but`."""
     held = np.asarray(Image.open(HERE / "textures" / f"{name}_color.jpg").convert("RGB")).astype("f4")
     gray = held.mean(2)
     plain = np.clip((26 - (held.max(2) - held.min(2))) / 12, 0, 1) * np.clip((110 - gray) / 30, 0, 1)
+    if but is not None:
+        kept = Image.new("L", (held.shape[1], held.shape[0]), 0)
+        for face in but:
+            ImageDraw.Draw(kept).polygon([(u % 1.0 * held.shape[1], (1.0 - v % 1.0) * held.shape[0]) for u, v in face], fill=255, outline=255)
+        plain = plain * (np.asarray(kept) == 0)
+    # Smooth, so that no speck of the cloth is dyed apart from what is around it.
+    plain = np.asarray(Image.fromarray((plain * 255).astype("u1")).filter(ImageFilter.GaussianBlur(2))).astype("f4") / 255
     dye = gray[..., None] * np.asarray(color, "f4")
     Image.fromarray(np.clip(held + (dye - held) * plain[..., None], 0, 255).astype("u1")).save(HERE / "textures" / f"{to}_color.jpg", quality=86)
 
@@ -223,6 +231,24 @@ class Person:
         for s in "lr":
             for joint in ("leg", "knee", "foot"):
                 KEPT[f"{name}@{s}_{joint}"] = np.asarray(self.joints[f"{s} {joint}"], "f4")
+
+
+def legs_of(it: Person, look) -> np.ndarray:
+    """The places on `look`'s pictures of the patches that reach below the knees: trousers and boots."""
+    points, _, st, faces, _ = it.bodies[look]
+    _, same = np.unique(np.round(np.concatenate([points, st], 1), 4), axis=0, return_inverse=True)
+    same = same.reshape(-1)[faces]
+    leads = np.arange(same.max() + 1)
+    while True:
+        least = leads[same].min(1)
+        before = leads.copy()
+        for corner in range(3):
+            np.minimum.at(leads, same[:, corner], least)
+        leads = leads[leads]
+        if (leads == before).all():
+            break
+    low = np.unique(leads[same[points[faces][:, :, 1].min(1) < points[:, 1].min() + 0.4]])
+    return st[faces[np.isin(leads[same[:, 0]], low)]]
 
 
 def joined(bodies):
@@ -448,8 +474,10 @@ def main():
     (HERE / "textures").mkdir(exist_ok=True)
     motorbike(downloads)
     rider(downloads)
+    legs = []
     for which in WEARS:
         it = standing(streetwear(downloads, which))
+        legs.append(legs_of(it, "Streetwear"))
         if which == "masked":
             hanging_arm(it, "l", 0.07)
             hanging_arm(it, "r", -0.03)
@@ -462,9 +490,9 @@ def main():
     runner(downloads).cut("runner")
     cars(downloads)
     pictures(downloads / f"{STREETWEAR}.glb", {"material": "Streetwear", "material_1": "StreetwearParts"})
-    dyed("Streetwear", "StreetwearRed", (3.4, 0.7, 0.6))
-    dyed("Streetwear", "StreetwearSand", (4.2, 3.3, 2.2))
-    dyed("Streetwear", "StreetwearTeal", (0.6, 2.0, 2.3))
+    dyed("Streetwear", "StreetwearRed", (3.4, 0.7, 0.6), np.concatenate(legs))
+    dyed("Streetwear", "StreetwearSand", (4.2, 3.3, 2.2), np.concatenate(legs))
+    dyed("Streetwear", "StreetwearTeal", (0.6, 2.0, 2.3), np.concatenate(legs))
     dyed("Streetwear", "StreetwearRider", (2.0, 1.95, 2.0))
     dyed("RunnerJacket", "RunnerJacketYellow", (4.4, 2.9, 0.5))
     np.savez_compressed(downloads.parent / "models.npz", **KEPT)

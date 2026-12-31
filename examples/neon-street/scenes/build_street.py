@@ -516,7 +516,7 @@ def movement(street: Street):
         swept.Set(Gf.Vec3f(-62 + 9 * math.sin(0.8 * t), 15 * math.sin(0.55 * t), 0), code)
     blown_papers(street)
     walkers = [
-        ("hooded", "umbrellaclear", (-5.5, -8.3), -90, 0.35, 1.0, 0.1), ("runner", None, (-5.6, -9.2), -90, 1.1, 0.96, 0.55), ("plain_sand", "umbrellateal", (4.6, -9.7), 90, 0.36, 1.03, 0.3),
+        ("hooded", "umbrellaclear", (-5.5, -8.3), -90, 0.35, 1.0, 0.1), ("runner", None, (-5.6, -9.2), -90, 1.1, 0.96, 0.55), ("plain_sand", "umbrellateal", (5.6, -9.7), 90, 1.0, 1.03, 0.3),
         ("plain_red", "umbrellablack", (-7.3, 0.4), 3, 1.0, 1.0, 0.0), ("hooded_teal", "umbrellared", (7.0, 3.0), -2, 1.05, 0.98, 0.4), ("masked_sand", None, (-7.6, -16.0), 180, 0.95, 1.02, 0.2),
         ("plain", "umbrellateal", (7.4, -20.0), 180, 1.0, 1.0, 0.7), ("hooded_red", "umbrellaclear", (-7.0, -22.0), 0, 0.9, 0.97, 0.9), ("runner_yellow", None, (6.9, -12.5), 0, 0.85, 1.0, 0.5),
         ("hooded", "umbrellablack", (-7.7, -34.0), 180, 1.05, 1.0, 0.15), ("masked", None, (7.5, -36.0), 180, 1.1, 1.04, 0.35), ("plain", "umbrellared", (5.4, -8.9), 90, 1.15, 0.98, 0.8),
