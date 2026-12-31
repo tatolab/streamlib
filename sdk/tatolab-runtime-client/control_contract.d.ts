@@ -1586,9 +1586,10 @@ export interface TotalOfRecordedBlocks {
 export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "graphics_card" | "figure_of_the_graphics_card" | "threads_of_the_project" | "thread_on_its_cores" | "processes_of_the_project" | "process" | "figure_of_a_process" | "other";
 
 /**
- * What a pass on the graphics card was given and what the card counted in it, all but
- * `bytes_uploaded` only in a recording that counts the card's work. Each is absent where it does not apply: a pass that draws has no
- * workgroups, and one that computes no triangles.
+ * What a pass on the graphics card was given and what the card counted in it. `bytes_uploaded` and
+ * those `for_rays` are in every recording, the others only in one that counts the card's work.
+ * Each is absent where it does not apply: a pass that draws has no workgroups, and one that
+ * computes no triangles.
  */
 export interface WorkOfAGraphicsPass {
   /**
@@ -1641,6 +1642,19 @@ export interface WorkOfAGraphicsPass {
    * writes straight into memory the card reads is no copy, and is not in it.
    */
   bytes_uploaded?: number | bigint | null;
+  /**
+   * How many triangles it built from nothing the structures of that rays are traced through.
+   */
+  triangles_built_for_rays?: number | bigint | null;
+  /**
+   * How many triangles it moved to where they are now in structures built before, which costs
+   * less than building them.
+   */
+  triangles_refitted_for_rays?: number | bigint | null;
+  /**
+   * How many copies of meshes it placed in the scenes rays are traced through.
+   */
+  instances_placed_for_rays?: number | bigint | null;
 }
 
 /**
@@ -11466,7 +11480,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 45;
+export declare const CONTROL_CONTRACT_REVISION: 46;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

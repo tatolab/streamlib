@@ -148,14 +148,14 @@ pub(crate) fn submit_each_recording_with_the_others(
     } else {
         HowARecordingTimesASubmission::AsOneSlice {
             named: &first.label,
-            bytes_uploaded: recordings
+            work_known: recordings
                 .iter()
                 .map(|recording| {
                     recording
                         .recorder
                         .host_inner()
-                        .bytes_uploaded
-                        .by_the_recording()
+                        .work_known
+                        .of_the_recording()
                 })
                 .sum(),
         }

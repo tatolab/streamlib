@@ -438,7 +438,7 @@ impl RhiCommandRecorderInner {
         self.note_the_submission_on_the_kernels_it_recorded();
         self.note_the_submission_wrote_its_gpu_timestamps();
         self.note_the_submission_counts_its_passes();
-        self.bytes_uploaded.note_the_submission();
+        self.work_known.note_the_submission();
     }
 
     /// Wait out the latest submission, made with others' and signaling no

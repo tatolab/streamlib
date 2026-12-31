@@ -3,9 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
-/// What a pass on the graphics card was given and what the card counted in it, all but
-/// `bytes_uploaded` only in a recording that counts the card's work. Each is absent where it does not apply: a pass that draws has no
-/// workgroups, and one that computes no triangles.
+/// What a pass on the graphics card was given and what the card counted in it. `bytes_uploaded` and
+/// those `for_rays` are in every recording, the others only in one that counts the card's work.
+/// Each is absent where it does not apply: a pass that draws has no workgroups, and one that
+/// computes no triangles.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default)]
@@ -48,4 +49,14 @@ pub struct WorkOfAGraphicsPass {
     /// writes straight into memory the card reads is no copy, and is not in it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bytes_uploaded: Option<u64>,
+    /// How many triangles it built from nothing the structures of that rays are traced through.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub triangles_built_for_rays: Option<u64>,
+    /// How many triangles it moved to where they are now in structures built before, which costs
+    /// less than building them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub triangles_refitted_for_rays: Option<u64>,
+    /// How many copies of meshes it placed in the scenes rays are traced through.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instances_placed_for_rays: Option<u64>,
 }

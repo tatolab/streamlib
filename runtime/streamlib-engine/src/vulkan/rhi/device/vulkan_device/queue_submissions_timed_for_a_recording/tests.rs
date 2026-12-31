@@ -4,13 +4,8 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::core::context::{ProjectClock, ProjectClockSpec};
-use crate::core::performance_recording::tests::{
-    SliceOfAFile, recordings_saved_in, slices_of_the_file_at, the_show,
-};
-use crate::core::performance_recording::{
-    PerformanceRecorderOfOneProject, this_thread_runs_the_node_of,
-};
+use crate::core::performance_recording::tests::{a_recording_while, recordings_saved_in};
+use crate::core::performance_recording::this_thread_runs_the_node_of;
 use crate::core::rhi::{BufferUsages, TextureDescriptor, TextureFormat, TextureUsages};
 use crate::vulkan::rhi::{
     HostVulkanBuffer, HostVulkanTexture, RhiCommandRecorder, naming_whose_work_this_thread_submits,
@@ -21,31 +16,7 @@ fn a_device_that_times_submissions() -> Option<Arc<HostVulkanDevice>> {
     HostVulkanDevice::new()
         .inspect_err(|refusal| println!("Skipping test — Vulkan not available: {refusal}"))
         .ok()
-        .filter(|device| device.resets_queries_from_the_host && device.reads_its_gpus_clock())
-}
-
-/// The slices of a recording of "render", which the thread that `works` for it runs, and how many
-/// of its events were lost.
-fn a_recording_while(
-    works: impl FnOnce(&Arc<PerformanceRecorderOfOneProject>),
-) -> (Vec<SliceOfAFile>, u64) {
-    let state_directory =
-        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-    let recordings = recordings_saved_in(state_directory.path());
-    let recorder = recordings.recorder_of_the_project("show");
-    let project_clock = Arc::new(ProjectClock::starting_now(ProjectClockSpec::real()));
-    recorder.tell_the_helpers_reading(&project_clock);
-    let row = recorder.row_of_the_node(&"render-1".into(), None, "render");
-    recorder.row_of_the_node(&"blur-1".into(), None, "blur");
-    this_thread_runs_the_node_of(Arc::clone(&recorder), row);
-    let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
-        .unwrap();
-    works(&recorder);
-    let saved = recordings
-        .stop_the_recording(&started.recording_id)
-        .unwrap();
-    (slices_of_the_file_at(&saved.path), saved.events_lost)
+        .filter(|device| device.times_submissions_for_a_recording())
 }
 
 fn submit_an_empty_recording(device: &Arc<HostVulkanDevice>, label: &str) {

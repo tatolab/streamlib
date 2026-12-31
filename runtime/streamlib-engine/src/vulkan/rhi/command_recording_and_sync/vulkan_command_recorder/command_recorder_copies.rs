@@ -73,10 +73,8 @@ impl RhiCommandRecorderInner {
             );
         }
         if src.is_mapped_for_the_host() {
-            self.bytes_uploaded.upload(bytes_of_an_uploaded_picture(
-                dst.format(),
-                region.width,
-                region.height,
+            self.work_known.add(WorkKnownWhileRecording::upload_of(
+                bytes_of_an_uploaded_picture(dst.format(), region.width, region.height),
             ));
         }
         Ok(())
@@ -147,7 +145,8 @@ impl RhiCommandRecorderInner {
             );
         }
         if src.is_mapped_for_the_host() && !dst.is_mapped_for_the_host() {
-            self.bytes_uploaded.upload(byte_count);
+            self.work_known
+                .add(WorkKnownWhileRecording::upload_of(byte_count));
         }
         Ok(())
     }

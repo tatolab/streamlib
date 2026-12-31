@@ -16,7 +16,7 @@ use crate::core::rhi::{
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
-use crate::vulkan::rhi::HostVulkanDevice;
+use crate::vulkan::rhi::{HostVulkanDevice, WorkKnownWhileRecording};
 
 use super::{Sbt, allocate_command_buffer, create_command_pool};
 
@@ -376,10 +376,10 @@ fn upload_bytes_to_buffer(
         .build();
 
     let submit_result = unsafe {
-        HostVulkanDevice::submit_an_upload_to_queue_as(
+        HostVulkanDevice::submit_known_work_to_queue_as(
             vulkan_device,
             "shader table upload",
-            size,
+            WorkKnownWhileRecording::upload_of(size),
             queue,
             &[submit],
             fence,

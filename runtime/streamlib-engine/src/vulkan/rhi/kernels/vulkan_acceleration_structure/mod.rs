@@ -17,6 +17,7 @@ use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsSnapshot, HostVulkanQueueSubmissionsUsingAResource,
+    WorkKnownWhileRecording,
 };
 
 mod acceleration_structure_buffer;
@@ -577,7 +578,17 @@ impl VulkanAccelerationStructureInner {
                 .build();
 
             let submit_then_wait: Result<()> = unsafe {
-                HostVulkanDevice::submit_to_queue_as(vulkan_device, label, queue, &[submit], fence)
+                HostVulkanDevice::submit_known_work_to_queue_as(
+                    vulkan_device,
+                    label,
+                    WorkKnownWhileRecording::acceleration_structure_build_of(
+                        &build_geometry_info,
+                        range_info.primitive_count,
+                    ),
+                    queue,
+                    &[submit],
+                    fence,
+                )
             }
             .and_then(|_| {
                 unsafe { device.wait_for_every_fence_timed(&[fence], u64::MAX) }

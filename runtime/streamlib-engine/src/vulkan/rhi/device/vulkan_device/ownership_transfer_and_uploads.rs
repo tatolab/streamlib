@@ -7,7 +7,7 @@ use vulkanalia::vk;
 use crate::core::Result;
 use crate::vulkan::rhi::VulkanTextureLike;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
-use crate::vulkan::rhi::{HostVulkanTexture, HostVulkanTimelineSemaphore};
+use crate::vulkan::rhi::{HostVulkanTexture, HostVulkanTimelineSemaphore, WorkKnownWhileRecording};
 
 use crate::vulkan::rhi::memory_and_buffers::vulkan_upload_resources::bytes_of_an_uploaded_picture;
 
@@ -265,13 +265,13 @@ impl HostVulkanDevice {
             .signal_semaphore_infos(&signal_infos)
             .build();
         unsafe {
-            self.submit_an_upload_to_queue_as(
+            self.submit_known_work_to_queue_as(
                 "texture upload",
-                bytes_of_an_uploaded_picture(
+                WorkKnownWhileRecording::upload_of(bytes_of_an_uploaded_picture(
                     dst_texture.format(),
                     copied_extent.width,
                     copied_extent.height,
-                ),
+                )),
                 self.queue,
                 &[submit],
                 fence,

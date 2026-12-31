@@ -22,6 +22,7 @@ use crate::core::performance_recording::{
     SubmissionForARun, WhenGraphicsPassesRan, WhetherTheCardTimesASubmission,
 };
 use crate::core::{Error, Result};
+use crate::vulkan::rhi::WorkKnownWhileRecording;
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::{
     HostVulkanQueueSubmissionsSnapshot, HostVulkanSubmissionQueue,
 };
@@ -42,8 +43,7 @@ pub(crate) enum HowARecordingTimesASubmission<'name> {
     /// From its first command buffer to its last, as one slice.
     AsOneSlice {
         named: &'name str,
-        /// How many bytes it copies from memory the processor writes into the card's own.
-        bytes_uploaded: u64,
+        work_known: WorkKnownWhileRecording,
     },
 }
 
@@ -60,7 +60,7 @@ pub(super) struct SubmissionAboutToBeTimed {
     timestamps: TimestampsAroundASubmission,
     made_for: SubmissionForARun,
     name: String,
-    bytes_uploaded: u64,
+    work_known: WorkKnownWhileRecording,
     queue: HostVulkanSubmissionQueue,
 }
 
@@ -69,7 +69,7 @@ struct SubmissionBeingTimed {
     timestamps: TimestampsAroundASubmission,
     made_for: SubmissionForARun,
     name: String,
-    bytes_uploaded: u64,
+    work_known: WorkKnownWhileRecording,
     submission: HostVulkanQueueSubmissionsSnapshot,
     submitted_at: Instant,
 }
@@ -185,16 +185,12 @@ impl HostVulkanDevice {
         queue: HostVulkanSubmissionQueue,
         how: HowARecordingTimesASubmission<'_>,
     ) -> Option<SubmissionAboutToBeTimed> {
-        let HowARecordingTimesASubmission::AsOneSlice {
-            named,
-            bytes_uploaded,
-        } = how
-        else {
+        let HowARecordingTimesASubmission::AsOneSlice { named, work_known } = how else {
             return None;
         };
         let run =
             the_one_run_this_thread_submits_for().filter(RunGraphicsWorkIsFor::is_recorded)?;
-        if !self.resets_queries_from_the_host || !self.reads_its_gpus_clock() {
+        if !self.times_submissions_for_a_recording() {
             return None;
         }
         let made_for = run.about_to_submit_timed_by(self.itself.get()?)?;
@@ -204,7 +200,7 @@ impl HostVulkanDevice {
                 timestamps: timestamps?,
                 made_for,
                 name: named.to_owned(),
-                bytes_uploaded,
+                work_known,
                 queue,
             }),
             Err(refusal) => {
@@ -377,7 +373,7 @@ impl HostVulkanDevice {
                     .made_for
                     .submitted(WhetherTheCardTimesASubmission::ItDoes),
                 name: timed.name,
-                bytes_uploaded: timed.bytes_uploaded,
+                work_known: timed.work_known,
                 submission,
                 submitted_at,
             });
@@ -441,12 +437,17 @@ impl HostVulkanDevice {
                     clocks_off_by_at_most_ns: ran.off_by_at_most_ns,
                     // A query cannot span the command buffers of a submission, so the GPU counts
                     // nothing in one.
-                    work_counted: work_of_an_upload(completed.bytes_uploaded)
-                        .into_iter()
-                        .collect(),
+                    work_counted: work_said_of(completed.work_known).into_iter().collect(),
                 });
         }
         completed.timestamps
+    }
+}
+
+impl HostVulkanDevice {
+    /// Whether this device can tell a recording when a submission ran.
+    pub(crate) fn times_submissions_for_a_recording(&self) -> bool {
+        self.resets_queries_from_the_host && self.reads_its_gpus_clock()
     }
 }
 
@@ -470,13 +471,10 @@ impl ReadsTheGraphicsWorkItTimedForARecording for HostVulkanDevice {
     }
 }
 
-/// What a recording says of a submission that uploads `bytes_uploaded`; `None` for one that uploads
-/// nothing.
-fn work_of_an_upload(bytes_uploaded: u64) -> Option<WorkOfAGraphicsPass> {
-    (bytes_uploaded > 0).then(|| WorkOfAGraphicsPass {
-        bytes_uploaded: Some(bytes_uploaded),
-        ..WorkOfAGraphicsPass::default()
-    })
+/// What a recording says of a submission `work_known` is known of; `None` where that is nothing.
+fn work_said_of(work_known: WorkKnownWhileRecording) -> Option<WorkOfAGraphicsPass> {
+    (work_known != WorkKnownWhileRecording::default())
+        .then(|| work_known.said_in(WorkOfAGraphicsPass::default()))
 }
 
 #[cfg(test)]

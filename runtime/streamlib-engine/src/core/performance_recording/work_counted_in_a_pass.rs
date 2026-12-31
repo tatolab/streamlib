@@ -22,10 +22,13 @@ pub(super) enum CountOfAPass {
     Workgroups,
     ComputeShaderRuns,
     BytesUploaded,
+    TrianglesBuiltForRays,
+    TrianglesRefittedForRays,
+    InstancesPlacedForRays,
 }
 
 impl CountOfAPass {
-    pub(super) const ALL: [Self; 12] = [
+    pub(super) const ALL: [Self; 15] = [
         Self::Draws,
         Self::Instances,
         Self::PictureWidth,
@@ -38,6 +41,9 @@ impl CountOfAPass {
         Self::Workgroups,
         Self::ComputeShaderRuns,
         Self::BytesUploaded,
+        Self::TrianglesBuiltForRays,
+        Self::TrianglesRefittedForRays,
+        Self::InstancesPlacedForRays,
     ];
 
     /// The words a recording's file states it by.
@@ -55,6 +61,9 @@ impl CountOfAPass {
             Self::Workgroups => "workgroups",
             Self::ComputeShaderRuns => "compute_shader_runs",
             Self::BytesUploaded => "bytes_uploaded",
+            Self::TrianglesBuiltForRays => "triangles_built_for_rays",
+            Self::TrianglesRefittedForRays => "triangles_refitted_for_rays",
+            Self::InstancesPlacedForRays => "instances_placed_for_rays",
         }
     }
 
@@ -77,6 +86,9 @@ impl CountOfAPass {
             Self::Workgroups => &mut work.workgroups,
             Self::ComputeShaderRuns => &mut work.compute_shader_runs,
             Self::BytesUploaded => &mut work.bytes_uploaded,
+            Self::TrianglesBuiltForRays => &mut work.triangles_built_for_rays,
+            Self::TrianglesRefittedForRays => &mut work.triangles_refitted_for_rays,
+            Self::InstancesPlacedForRays => &mut work.instances_placed_for_rays,
         }
     }
 

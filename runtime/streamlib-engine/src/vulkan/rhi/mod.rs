@@ -89,7 +89,7 @@ pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
 };
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
     DrawsOfAPass, OffscreenPassOfARecording, WhatAPassWasGiven, WholeTextureClearedTo,
-    one_barrier_over_the_whole_of,
+    WorkKnownWhileRecording, one_barrier_over_the_whole_of,
 };
 pub use command_recording_and_sync::vulkan_command_recorder::{
     ImageCopyRegion, RhiCommandRecorder,
