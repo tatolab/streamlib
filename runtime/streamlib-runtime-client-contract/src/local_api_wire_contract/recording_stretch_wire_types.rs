@@ -51,6 +51,10 @@ pub enum KindOfARecordedRow {
     Markers,
     /// Stretches of the recording in which events of it were lost.
     EventsLost,
+    /// What the graphics card's figures are under.
+    GraphicsCard,
+    /// One figure the graphics card gave of itself, read about once a second.
+    FigureOfTheGraphicsCard,
     /// Something this client does not know; the runtime never sends it.
     // `#[serde(other)]` holds only on the last variant, so a new one goes above this one.
     #[serde(other)]

@@ -296,7 +296,7 @@ fn a_recording_damaged_from_a_newer_version_or_gone_is_refused_saying_which() {
     let state_directory = a_temporary_directory_at_owner_only_mode().unwrap();
     let recordings = recordings_saved_in(state_directory.path());
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     let recording = started.recording_id.as_str();
     let stretch_or_refusal =

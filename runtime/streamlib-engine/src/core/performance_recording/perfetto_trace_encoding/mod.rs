@@ -6,6 +6,7 @@
 //! Each packet stands alone in the file, so a file cut short still opens with every packet before the cut.
 
 mod blocks_and_values;
+mod figures_of_the_graphics_card;
 mod kinds_of_tracks;
 mod messages;
 mod moments;
@@ -27,7 +28,7 @@ use perfetto_field_numbers::{
     track_descriptor_field, track_event_field,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    WhatARecordedTickCountsOnTheWire, WhyARecordingEndedOnTheWire,
+    GraphicsCardDuringARecording, WhatARecordedTickCountsOnTheWire, WhyARecordingEndedOnTheWire,
 };
 
 use super::blocks_and_values_of_a_node::FinishedBlockOrValueOfANode;
@@ -38,6 +39,7 @@ use super::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
 };
 use super::performance_recorder_of_one_project::{NodeOfARow, RowOfANodeInRecordings};
+use super::readings_of_the_graphics_card::FigureOfTheGraphicsCard;
 use super::saved_performance_recordings::WhatARecordingIsOf;
 
 /// Perfetto's `BuiltinClock` numbers.
@@ -142,6 +144,7 @@ pub(super) struct EndOfARecording {
     pub(super) events_recorded: u64,
     pub(super) events_lost: u64,
     pub(super) ended_because: WhyARecordingEndedOnTheWire,
+    pub(super) graphics_card: Option<GraphicsCardDuringARecording>,
 }
 
 /// A recording's packets, each name written once and referred to by its number after.
@@ -155,6 +158,8 @@ pub(super) struct PerfettoTraceEncoder {
     tracks_of_blocks_and_values_written: HashMap<TrackOfBlocksOrValues, u64>,
     tracks_of_messages_written: HashMap<RowOfANodeInRecordings, u64>,
     tracks_of_moments_written: HashMap<TrackOfMoments, u64>,
+    tracks_of_the_cards_figures_written: HashMap<FigureOfTheGraphicsCard, u64>,
+    graphics_card: Option<GraphicsCardDuringARecording>,
     /// The furthest the card's clock may have been from the machine's; `None` with no pass.
     graphics_clock_off_by_at_most_ns: Option<u64>,
 }
@@ -333,6 +338,8 @@ impl PerfettoTraceEncoder {
             tracks_of_blocks_and_values_written: HashMap::new(),
             tracks_of_messages_written: HashMap::new(),
             tracks_of_moments_written: HashMap::new(),
+            tracks_of_the_cards_figures_written: HashMap::new(),
+            graphics_card: None,
             graphics_clock_off_by_at_most_ns: None,
         }
     }
@@ -363,6 +370,9 @@ impl PerfettoTraceEncoder {
             }
             FinishedEventOfARecording::Moment(moment) => {
                 self.append_a_moment(moment, node_of_the_row, file_bytes);
+            }
+            FinishedEventOfARecording::GraphicsCard(readings) => {
+                self.append_the_cards_figures(readings, file_bytes);
             }
         }
     }
@@ -873,6 +883,20 @@ fn event_packet(at_ns: u64, track_event: &ProtobufMessage) -> ProtobufMessage {
             PACKET_SEQUENCE,
         )
         .with_unsigned(trace_packet_field::SEQUENCE_FLAGS, SEQUENCE_NEEDS_ITS_STATE)
+}
+
+/// Append to `file_bytes` that `track` stands at `number` from `at_ns` on.
+fn append_a_number(file_bytes: &mut Vec<u8>, track: u64, at_ns: u64, number: f64) {
+    append_a_packet(
+        file_bytes,
+        &event_packet(
+            at_ns,
+            &ProtobufMessage::new()
+                .with_unsigned(track_event_field::TYPE, COUNTER)
+                .with_unsigned(track_event_field::TRACK_UUID, track)
+                .with_double(track_event_field::DOUBLE_COUNTER_VALUE, number),
+        ),
+    );
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

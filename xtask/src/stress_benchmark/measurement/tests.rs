@@ -268,39 +268,39 @@ fn each_frame_s_line_has_a_column_for_every_heading() {
     );
 }
 
-/// Two Scene Renders keep their places from run to run, though each run gives their nodes new
-/// run ids.
+/// Two Scene Renders keep their places from run to run, whichever draws first.
 ///
-/// Mental-revert: keyed by run id, the renders of two runs sort by random ids and a baseline's
-/// first Scene Render is compared with either of the next run's.
+/// Mental-revert: placed by the first frame, a window opening between the two's frames numbers
+/// either first, and a baseline's first Scene Render is compared with either of the next run's.
 #[test]
-fn scene_renders_are_placed_by_the_order_they_first_drew_never_by_run_id() {
-    let mut records = vec![frame("Pzzz", 5, 16.0, 6.0), frame("Paaa", 7, 16.0, 9.0)];
-    for index in 1..10u64 {
-        records.push(frame("Pzzz", 5 + index * 16, 16.0, 6.0));
-        records.push(frame("Paaa", 7 + index * 16, 16.0, 9.0));
+fn scene_renders_are_placed_by_name_whichever_draws_first_in_the_window() {
+    let mut records = Vec::new();
+    for index in 0..20u64 {
+        records.push(frame("left", 1 + index * 16, 16.0, 6.0));
+        records.push(frame("right", 5 + index * 16, 16.0, 9.0));
     }
-    let measured = StressProjectMeasurement::of(
-        "a stress",
-        None,
-        &records,
-        &[],
-        &window(0, 170),
-        2,
-        StressPacing::Paced,
-    )
-    .unwrap();
-    let placed: Vec<(usize, f64)> = measured
-        .scene_renders
-        .iter()
-        .map(|render| (render.scene_render, render.gpu_time.median_ms))
-        .collect();
-    assert_eq!(placed, [(1, 6.0), (2, 9.0)]);
-    let written = serde_json::to_string(&measured).unwrap();
-    assert!(
-        !written.contains("Pzzz") && !written.contains("node_run_id"),
-        "{written}"
-    );
+    for window_start_ms in [97, 101] {
+        let measured = StressProjectMeasurement::of(
+            "a stress",
+            None,
+            &records,
+            &[],
+            &window(window_start_ms, 300),
+            2,
+            StressPacing::Paced,
+        )
+        .unwrap();
+        let placed: Vec<(usize, f64)> = measured
+            .scene_renders
+            .iter()
+            .map(|render| (render.scene_render, render.gpu_time.median_ms))
+            .collect();
+        assert_eq!(
+            placed,
+            [(1, 6.0), (2, 9.0)],
+            "a window from {window_start_ms} ms"
+        );
+    }
 }
 
 #[test]
@@ -377,42 +377,6 @@ fn the_frame_program_s_rises_are_counted_over_the_frames_naming_an_epoch() {
     )
     .unwrap();
     assert_eq!(measured.scene_renders[0].frame_program, None);
-}
-
-/// The place of each Scene Render is the order it first drew in over the whole run, whatever
-/// window the warm-up leaves.
-///
-/// Mental-revert: placed by the window's frames alone, a window opening between B's and A's
-/// frames numbers B first, though A drew first.
-#[test]
-fn scene_renders_are_placed_by_their_first_frame_of_the_run_not_of_the_window() {
-    let mut records = Vec::new();
-    for index in 0..20u64 {
-        records.push(frame("Pbbb", 1 + index * 16, 16.0, 6.0));
-        records.push(frame("Paaa", 5 + index * 16, 16.0, 9.0));
-    }
-    for window_start_ms in [97, 101] {
-        let measured = StressProjectMeasurement::of(
-            "a stress",
-            None,
-            &records,
-            &[],
-            &window(window_start_ms, 300),
-            2,
-            StressPacing::Paced,
-        )
-        .unwrap();
-        let placed: Vec<(usize, f64)> = measured
-            .scene_renders
-            .iter()
-            .map(|render| (render.scene_render, render.gpu_time.median_ms))
-            .collect();
-        assert_eq!(
-            placed,
-            [(1, 6.0), (2, 9.0)],
-            "a window from {window_start_ms} ms"
-        );
-    }
 }
 
 /// Mental-revert: gaps counted past a fixed 24 ms call every frame of an unpaced run slower

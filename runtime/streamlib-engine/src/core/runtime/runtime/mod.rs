@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 mod engine_resources_shared_by_every_project;
+mod graphics_card_the_engine_runs_on;
 mod runner_construction;
 mod runner_identity_and_configuration;
 #[cfg(any(target_os = "linux", target_os = "windows"))]

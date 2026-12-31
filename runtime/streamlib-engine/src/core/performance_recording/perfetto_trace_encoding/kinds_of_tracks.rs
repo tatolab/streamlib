@@ -14,11 +14,14 @@ pub(super) const FIRST_TRACK_OF_BLOCKS_AND_VALUES: u64 = 0x4_0000_0000;
 pub(super) const FIRST_TRACK_OF_MESSAGES: u64 = 0x5_0000_0000;
 pub(super) const FIRST_TRACK_OF_MOMENTS: u64 = 0x6_0000_0000;
 pub(super) const FIRST_TRACK_OF_A_NODES_TRANSFERS: u64 = 0x7_0000_0000;
+pub(super) const TRACK_OF_THE_GRAPHICS_CARD: u64 = 0x8_0000_0000;
+pub(super) const FIRST_TRACK_OF_A_FIGURE_OF_THE_GRAPHICS_CARD: u64 = TRACK_OF_THE_GRAPHICS_CARD + 1;
 
 pub(super) const TRACK_NAME_OF_WAITS: &str = "waits on the graphics card";
 pub(super) const TRACK_NAME_OF_SHADER_COMPILES: &str = "shader compiles";
 pub(super) const TRACK_NAME_OF_SUBMISSIONS: &str = "submissions";
 pub(super) const TRACK_NAME_OF_FRAMES_IN_FLIGHT: &str = "frames in flight";
+pub(super) const TRACK_NAME_OF_THE_GRAPHICS_CARD: &str = "graphics card";
 pub(super) const TRACK_NAME_OF_BLOCKS: &str = "blocks";
 pub(super) const TRACK_NAME_OF_EVERY_VALUE: &str = "values";
 pub(super) const TRACK_NAME_OF_MOMENTS_OF_THE_PROJECT: &str = "of the project";
@@ -66,7 +69,13 @@ pub(in super::super) fn kind_of_the_track(
             TRACK_NAME_OF_EVENTS_LOST => KindOfARecordedRow::EventsLost,
             _ => return None,
         },
-        FIRST_TRACK_OF_A_NODES_TRANSFERS.. => KindOfARecordedRow::TransferPasses,
+        FIRST_TRACK_OF_A_NODES_TRANSFERS..TRACK_OF_THE_GRAPHICS_CARD => {
+            KindOfARecordedRow::TransferPasses
+        }
+        TRACK_OF_THE_GRAPHICS_CARD => KindOfARecordedRow::GraphicsCard,
+        FIRST_TRACK_OF_A_FIGURE_OF_THE_GRAPHICS_CARD.. => {
+            KindOfARecordedRow::FigureOfTheGraphicsCard
+        }
         _ => return None,
     })
 }

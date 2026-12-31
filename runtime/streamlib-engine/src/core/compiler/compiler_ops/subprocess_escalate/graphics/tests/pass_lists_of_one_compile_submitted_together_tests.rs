@@ -560,7 +560,7 @@ fn lists_submitted_together_are_each_recorded_under_the_node_that_prepared_it() 
     let helper = EscalateHandleRegistry::new();
     let kernel_id = the_shaded_kernel(&sandbox, &helper);
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .expect("a recording starts");
     sandbox
         .escalate(|full| {

@@ -111,16 +111,7 @@ impl PerfettoTraceEncoder {
                     every_value,
                     file_bytes,
                 );
-                append_a_packet(
-                    file_bytes,
-                    &event_packet(
-                        at_ns,
-                        &ProtobufMessage::new()
-                            .with_unsigned(track_event_field::TYPE, COUNTER)
-                            .with_unsigned(track_event_field::TRACK_UUID, track)
-                            .with_double(track_event_field::DOUBLE_COUNTER_VALUE, value),
-                    ),
-                );
+                append_a_number(file_bytes, track, at_ns, value);
             }
         }
     }

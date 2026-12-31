@@ -148,6 +148,14 @@ impl MessagesOfALinkAtItsReaders {
         }
     }
 
+    /// The same once its reader ended: what it held unread waits no more.
+    pub(super) fn with_its_reader_ended(mut self) -> Self {
+        self.at_its_earlier_readers
+            .push(std::mem::take(&mut self.at_its_reader_now));
+        self.dropped_by_its_reader_now = 0;
+        self
+    }
+
     /// Add what the readers before this one made of the link's messages.
     pub(super) fn add_earlier_readers(&mut self, earlier: &Self) {
         self.read += earlier.read;

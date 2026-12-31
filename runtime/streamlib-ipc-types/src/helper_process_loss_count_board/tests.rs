@@ -137,9 +137,9 @@ fn an_inbound_link_slot_is_five_u64s_then_its_messages_at_their_documented_offse
 }
 
 #[test]
-fn an_output_ports_bag_count_entry_is_four_u64s_at_their_documented_offsets_under_its_pinned_name()
+fn an_output_ports_bag_count_entry_is_five_u64s_at_their_documented_offsets_under_its_pinned_name()
 {
-    assert_eq!(std::mem::size_of::<OutputPortBagCountBoardEntry>(), 32);
+    assert_eq!(std::mem::size_of::<OutputPortBagCountBoardEntry>(), 40);
     assert_eq!(std::mem::align_of::<OutputPortBagCountBoardEntry>(), 8);
     assert_eq!(
         std::mem::offset_of!(OutputPortBagCountBoardEntry, wiring_generation),
@@ -156,6 +156,10 @@ fn an_output_ports_bag_count_entry_is_four_u64s_at_their_documented_offsets_unde
     assert_eq!(
         std::mem::offset_of!(OutputPortBagCountBoardEntry, next_number),
         24
+    );
+    assert_eq!(
+        std::mem::offset_of!(OutputPortBagCountBoardEntry, given_up_groups),
+        32
     );
     assert_eq!(
         // SAFETY: reads the pinned name; the layout it vouches for is asserted above.

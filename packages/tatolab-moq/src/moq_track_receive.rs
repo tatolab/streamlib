@@ -191,7 +191,7 @@ impl MoqTrackReceiveThread {
 /// The writing of what a gateway sent onto the output, carried across samples.
 #[derive(Debug)]
 pub struct MoqReceivedContentWriting {
-    next_sequence_number: u64,
+    header_of_the_sample_before: Option<MoqTrackContentReceivedFromTheGatewayHeader>,
     timestamps_ride_the_hang_legacy_container: bool,
     track_timestamp_rebasing: TrackTimestampRebasedOntoTheProjectClock,
     waiting_for_a_group_start: bool,
@@ -200,7 +200,7 @@ pub struct MoqReceivedContentWriting {
 impl Default for MoqReceivedContentWriting {
     fn default() -> Self {
         Self {
-            next_sequence_number: 0,
+            header_of_the_sample_before: None,
             timestamps_ride_the_hang_legacy_container: false,
             track_timestamp_rebasing: TrackTimestampRebasedOntoTheProjectClock::default(),
             waiting_for_a_group_start: true,
@@ -209,6 +209,24 @@ impl Default for MoqReceivedContentWriting {
 }
 
 impl MoqReceivedContentWriting {
+    /// How many groups samples overwritten unread before `header` cost: each group they opened or
+    /// gave up, and the one being read, whose end may be among them. `None` where none was.
+    fn groups_lost_with_the_samples_overwritten_before(
+        &self,
+        header: &MoqTrackContentReceivedFromTheGatewayHeader,
+    ) -> Option<u64> {
+        let before = self.header_of_the_sample_before?;
+        if header.sequence_number <= before.sequence_number + 1 {
+            return None;
+        }
+        let groups_this_sample_tells_of = header.groups_given_up + u64::from(header.starts_group);
+        let groups_nobody_told_of = header
+            .groups_opened_or_given_up_so_far
+            .saturating_sub(before.groups_opened_or_given_up_so_far)
+            .saturating_sub(groups_this_sample_tells_of);
+        Some(groups_nobody_told_of + u64::from(!self.waiting_for_a_group_start))
+    }
+
     /// Write one sample the gateway sent.
     pub fn write_the_sample(
         &mut self,
@@ -216,14 +234,13 @@ impl MoqReceivedContentWriting {
         payload: &[u8],
         output: &mut dyn MoqReceivedTrackOutput,
     ) {
-        let samples_overwritten = header
-            .sequence_number
-            .saturating_sub(self.next_sequence_number);
-        self.next_sequence_number = header.sequence_number + 1;
-        if samples_overwritten > 0 {
-            output.declare_groups_given_up(1);
+        if let Some(groups_lost) = self.groups_lost_with_the_samples_overwritten_before(&header) {
+            if groups_lost > 0 {
+                output.declare_groups_given_up(groups_lost);
+            }
             self.waiting_for_a_group_start = true;
         }
+        self.header_of_the_sample_before = Some(header);
         match header.kind {
             kind if kind == MoqReceivedContentSampleKind::CatalogEntry as u32 => {
                 let section_and_entry = serde_json::from_slice::<serde_json::Value>(payload).ok();
@@ -242,6 +259,12 @@ impl MoqReceivedContentWriting {
             }
             kind if kind == MoqReceivedContentSampleKind::GroupsGivenUp as u32 => {
                 output.declare_groups_given_up(header.groups_given_up);
+            }
+            kind if kind == MoqReceivedContentSampleKind::TheGroupBeingReadEndedEarly as u32 => {
+                if !self.waiting_for_a_group_start {
+                    output.declare_groups_given_up(1);
+                    self.waiting_for_a_group_start = true;
+                }
             }
             kind if kind == MoqReceivedContentSampleKind::Object as u32 => {
                 let starts_group = header.starts_group != 0;
@@ -382,6 +405,7 @@ mod tests {
         MoqTrackContentReceivedFromTheGatewayHeader {
             sequence_number,
             groups_given_up: 0,
+            groups_opened_or_given_up_so_far: 0,
             object_timestamp_ns: 0,
             kind: kind as u32,
             starts_group: 1,
@@ -437,6 +461,90 @@ mod tests {
         );
         assert!(output.objects.is_empty());
         assert_eq!(output.groups_given_up, 1);
+    }
+
+    /// Write one bare object onto `output`, `groups_so_far` into the read.
+    fn write_an_object(
+        writing: &mut MoqReceivedContentWriting,
+        output: &mut ReceivedObjectsWritten,
+        sequence_number: u64,
+        groups_so_far: u64,
+        starts_group: bool,
+    ) {
+        writing.write_the_sample(
+            MoqTrackContentReceivedFromTheGatewayHeader {
+                groups_opened_or_given_up_so_far: groups_so_far,
+                starts_group: u32::from(starts_group),
+                ..received_sample_header(sequence_number, MoqReceivedContentSampleKind::Object)
+            },
+            b"object",
+            output,
+        );
+    }
+
+    #[test]
+    fn the_groups_a_gateway_gave_up_are_declared() {
+        let mut writing = MoqReceivedContentWriting::default();
+        let mut output = ReceivedObjectsWritten::default();
+        writing.write_the_sample(
+            MoqTrackContentReceivedFromTheGatewayHeader {
+                groups_given_up: 3,
+                groups_opened_or_given_up_so_far: 3,
+                starts_group: 0,
+                ..received_sample_header(0, MoqReceivedContentSampleKind::GroupsGivenUp)
+            },
+            &[],
+            &mut output,
+        );
+        assert_eq!(output.groups_given_up, 3);
+    }
+
+    /// Mental-revert: declare one group for each run of samples overwritten, and a receive that
+    /// fell five groups behind says it lost one.
+    #[test]
+    fn a_receive_that_falls_behind_declares_every_group_it_missed_once() {
+        let mut writing = MoqReceivedContentWriting::default();
+        let mut output = ReceivedObjectsWritten::default();
+        write_an_object(&mut writing, &mut output, 0, 1, true);
+        write_an_object(&mut writing, &mut output, 40, 6, true);
+        assert_eq!(
+            output.groups_given_up, 5,
+            "the one being read and the four missed whole"
+        );
+
+        write_an_object(&mut writing, &mut output, 44, 6, false);
+        assert_eq!(output.groups_given_up, 6, "the group being read is cut");
+        write_an_object(&mut writing, &mut output, 47, 6, false);
+        writing.write_the_sample(
+            MoqTrackContentReceivedFromTheGatewayHeader {
+                groups_opened_or_given_up_so_far: 6,
+                starts_group: 0,
+                ..received_sample_header(
+                    48,
+                    MoqReceivedContentSampleKind::TheGroupBeingReadEndedEarly,
+                )
+            },
+            &[],
+            &mut output,
+        );
+        assert_eq!(output.groups_given_up, 6, "and was already declared");
+
+        write_an_object(&mut writing, &mut output, 60, 9, false);
+        assert_eq!(
+            output.groups_given_up, 9,
+            "a group whose start was overwritten is lost with the two before it"
+        );
+        assert_eq!(output.objects.len(), 2);
+    }
+
+    #[test]
+    fn a_receive_started_again_part_way_through_a_read_declares_nothing_lost() {
+        let mut writing = MoqReceivedContentWriting::default();
+        let mut output = ReceivedObjectsWritten::default();
+        write_an_object(&mut writing, &mut output, 900, 30, false);
+        write_an_object(&mut writing, &mut output, 901, 31, true);
+        assert_eq!(output.groups_given_up, 0);
+        assert_eq!(output.objects.len(), 1);
     }
 
     #[test]

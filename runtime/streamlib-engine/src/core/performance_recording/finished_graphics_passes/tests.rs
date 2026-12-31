@@ -60,7 +60,7 @@ fn a_recording_of_a_node_submitting(
         "a project not recorded keeps no pass"
     );
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     let now_ns = MediaClock::now().as_nanos() as u64;
     recorder.record_a_run_of_the_node(row, &project_clock, || ());
@@ -211,7 +211,7 @@ fn a_recording_that_ends_waits_for_the_last_passes_and_counts_lost_those_that_ne
     let recorder = recordings.recorder_of_the_project("show");
     recorder.row_of_the_node(&"render-1".into(), None, "render");
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     let now_ns = MediaClock::now().as_nanos() as u64;
     let its_run = recorder
@@ -367,7 +367,7 @@ fn a_submission_made_as_the_recording_ends_is_read_once_the_card_has_it() {
     let recorder = recordings.recorder_of_the_project("show");
     recorder.row_of_the_node(&"render-1".into(), None, "render");
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     let device = Arc::new(HandedASubmissionAsTheRecordingEnds {
         submission: parking_lot::Mutex::default(),

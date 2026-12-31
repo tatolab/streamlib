@@ -58,7 +58,7 @@ fn a_saved_recording_of(
         ProjectClockSpec::real(),
     ));
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     marked(&writer, &project_clock);
     // Longer than its thread lets marks gather.

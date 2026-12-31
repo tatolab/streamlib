@@ -36,7 +36,7 @@ fn a_recording_while(
     recorder.row_of_the_node(&"blur-1".into(), None, "blur");
     this_thread_runs_the_node_of(Arc::clone(&recorder), row);
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     works(&recorder);
     let saved = recordings

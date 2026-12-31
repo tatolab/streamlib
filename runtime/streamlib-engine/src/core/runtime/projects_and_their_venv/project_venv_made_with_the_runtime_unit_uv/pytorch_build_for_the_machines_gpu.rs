@@ -11,6 +11,8 @@ use std::process::{Command, Stdio};
 
 use super::project_venv_sync_stamp::every_installed_dist_info_name_in;
 use super::{project_venv_uv_command, the_projects_venv_interpreter};
+#[cfg(windows)]
+use crate::core::nvidia_management_library::NvidiaManagementLibrary;
 
 /// The distributions PyTorch publishes one build of per CUDA version.
 const DISTRIBUTIONS_WITH_A_BUILD_PER_CUDA_VERSION: [&str; 3] =
@@ -224,72 +226,7 @@ pub(super) fn a_pytorch_distribution_is_pypis_build(venv: &Path) -> bool {
 /// none, and `Err` where the driver's management library is there and answers for none of them.
 #[cfg(windows)]
 fn newest_compute_capability_of_this_machines_nvidia_gpus() -> Result<Option<(i32, i32)>, String> {
-    use std::ffi::{c_int, c_uint, c_void};
-
-    use libloading::os::windows::{LOAD_LIBRARY_SEARCH_SYSTEM32, Library, Symbol};
-
-    const NVML_SUCCESS: c_int = 0;
-    /// What a machine whose NVIDIA GPU was taken out answers, its driver still installed.
-    const NVML_ERROR_DRIVER_NOT_LOADED: c_int = 9;
-    type NvmlDevice = *mut c_void;
-
-    let refusal_of = |call: &str, answer: c_int| {
-        if answer == NVML_SUCCESS {
-            Ok(())
-        } else {
-            Err(format!("{call} answered {answer}"))
-        }
-    };
-
-    // SAFETY: NVIDIA's driver installs the library in the system folder, the only one it is
-    // looked for in, and each entry point has the signature nvml.h declares. A pointer passed
-    // is to a live local, and a device handle is used between init and shutdown.
-    unsafe {
-        let Ok(library) = Library::load_with_flags("nvml.dll", LOAD_LIBRARY_SEARCH_SYSTEM32) else {
-            return Ok(None);
-        };
-        let missing = |not_there: libloading::Error| format!("nvml.dll: {not_there}");
-        let init: Symbol<unsafe extern "C" fn() -> c_int> =
-            library.get(b"nvmlInit_v2\0").map_err(missing)?;
-        let shutdown: Symbol<unsafe extern "C" fn() -> c_int> =
-            library.get(b"nvmlShutdown\0").map_err(missing)?;
-        let device_count: Symbol<unsafe extern "C" fn(*mut c_uint) -> c_int> =
-            library.get(b"nvmlDeviceGetCount_v2\0").map_err(missing)?;
-        let device_at: Symbol<unsafe extern "C" fn(c_uint, *mut NvmlDevice) -> c_int> = library
-            .get(b"nvmlDeviceGetHandleByIndex_v2\0")
-            .map_err(missing)?;
-        let compute_capability_of: Symbol<
-            unsafe extern "C" fn(NvmlDevice, *mut c_int, *mut c_int) -> c_int,
-        > = library
-            .get(b"nvmlDeviceGetCudaComputeCapability\0")
-            .map_err(missing)?;
-
-        match init() {
-            NVML_ERROR_DRIVER_NOT_LOADED => return Ok(None),
-            answer => refusal_of("nvmlInit", answer)?,
-        }
-        let mut count: c_uint = 0;
-        let newest = refusal_of("nvmlDeviceGetCount", device_count(&mut count)).and_then(|()| {
-            let (answered, refused): (Vec<_>, Vec<_>) = (0..count)
-                .map(|index| {
-                    let mut device: NvmlDevice = std::ptr::null_mut();
-                    let (mut major, mut minor): (c_int, c_int) = (0, 0);
-                    refusal_of("nvmlDeviceGetHandleByIndex", device_at(index, &mut device))?;
-                    refusal_of(
-                        "nvmlDeviceGetCudaComputeCapability",
-                        compute_capability_of(device, &mut major, &mut minor),
-                    )?;
-                    Ok::<_, String>((major, minor))
-                })
-                .partition(Result::is_ok);
-            match answered.into_iter().flatten().max() {
-                Some(newest) => Ok(Some(newest)),
-                None => refused.into_iter().next().transpose(),
-            }
-        });
-        shutdown();
-        newest
-    }
+    NvidiaManagementLibrary::open()?.map_or(Ok(None), |library| library.newest_compute_capability())
 }
 
 #[cfg(not(windows))]

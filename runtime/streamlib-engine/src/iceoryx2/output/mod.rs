@@ -430,8 +430,8 @@ impl OutputWriterInner {
         );
     }
 
-    /// Write every new total of `output_port`'s refused-bag and written-bag
-    /// counts onto its board entry, as the counts move.
+    /// Write every new total of `output_port`'s refused-bag, written-bag and
+    /// given-up group counts onto its board entry, as the counts move.
     ///
     /// How a helper process's counts reach its parent. Refused for a port with
     /// no channel publisher, and for one whose channel already mirrors.
@@ -469,6 +469,7 @@ impl OutputWriterInner {
             )
             .map_err(|_| already_mirrored())?;
         let refused_bag_board_entry_mirror = bag_count_board_entry_mirror.clone();
+        let given_up_group_board_entry_mirror = bag_count_board_entry_mirror.clone();
         bag_counters
             .mirror_every_new_total_into(
                 Box::new(move |refused_bags| {
@@ -476,6 +477,9 @@ impl OutputWriterInner {
                 }),
                 Box::new(move |written_bags| {
                     bag_count_board_entry_mirror.mirror_written_bags(written_bags)
+                }),
+                Box::new(move |given_up_groups| {
+                    given_up_group_board_entry_mirror.mirror_given_up_groups(given_up_groups)
                 }),
             )
             .map_err(|_| already_mirrored())
@@ -534,8 +538,8 @@ impl OutputWriterInner {
     /// whole [`ChannelEgress`] (publisher + data service) is released so this
     /// writer holds nothing against the channel once no link uses it, and a
     /// reconnect never exceeds the notify service's create-time `max_notifiers`
-    /// cap (`ExceedsMaxSupportedNotifiers`). The port's refused-bag and
-    /// written-bag counts go with it.
+    /// cap (`ExceedsMaxSupportedNotifiers`). The port's refused-bag,
+    /// written-bag and given-up group counts go with it.
     ///
     /// Returns `true` when that last link went away and the publisher was removed.
     pub fn remove_channel_link(&self, output_port: &str, link_id: &str) -> bool {
@@ -750,9 +754,9 @@ impl OutputWriterInner {
     /// `ordered` reader as one lost message each, ahead of the next message
     /// this port sends.
     ///
-    /// For engine-internal writers only. A declaration after the port's last
-    /// write reaches no reader; this port's count still has it. A declared
-    /// port no link has reached counts nothing, as a write to it sends nothing.
+    /// A declaration after the port's last write reaches no reader; this
+    /// port's count still has it. A declared port no link has reached counts
+    /// nothing, as a write to it sends nothing.
     #[doc(hidden)]
     pub fn declare_groups_given_up_upstream_before_the_next_write(
         &self,

@@ -123,6 +123,19 @@ impl HostVulkanDevice {
             .collect())
     }
 
+    /// The bytes this process holds in the card's own memory, as the driver says now, or as the
+    /// allocator counts them where it does not.
+    pub(crate) fn bytes_this_process_holds_on_the_card(&self) -> Result<u64> {
+        Ok(self
+            .read_every_heaps_device_memory_budget_fetched_from_the_driver_now()?
+            .iter()
+            .filter(|heap| {
+                heap.heap_locality == crate::core::error::DeviceMemoryHeapLocality::DeviceLocal
+            })
+            .map(|heap| heap.heap_usage_bytes)
+            .sum())
+    }
+
     /// The device memory one frame allocation is decided on, read for it now.
     pub(super) fn read_the_frame_allocation_device_memory_fetched_now(
         &self,

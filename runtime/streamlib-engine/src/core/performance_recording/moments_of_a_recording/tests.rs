@@ -24,7 +24,7 @@ fn slices_of_a_recording_while(
     let recordings = recordings_saved_in(state_directory.path());
     let recorder = recordings.recorder_of_the_project("show");
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     happens(&recorder);
     let saved = recordings
@@ -192,7 +192,7 @@ fn a_marker_is_answered_as_added_only_while_its_recording_takes_it() {
     let recordings = recordings_saved_in(state_directory.path());
     let recorder = recordings.recorder_of_the_project("show");
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     let mark = |name: &str| recordings.add_a_marker_to(&started.recording_id, name, &an_agent());
 
