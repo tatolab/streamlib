@@ -180,6 +180,13 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         "select count(*) from counter join track on counter.track_id = track.id \
          join track card on track.parent_id = card.id where card.name = 'graphics card'",
     );
+    // Some each second for each process of the project.
+    let figures_of_processes = answered_a_count(
+        "select count(*) from counter join track on counter.track_id = track.id \
+         join track process on track.parent_id = process.id \
+         join track processes on process.parent_id = processes.id \
+         where processes.name = 'memory and disk'",
+    );
     let times_of_threads = answered_a_count(
         "select count(*) from slice join track on slice.track_id = track.id \
          join track threads on track.parent_id = threads.id \
@@ -193,16 +200,23 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
             + marked_messages
             + moments
             + readings_of_the_card
+            + figures_of_processes
             + times_of_threads
     );
-    // Where the system refuses to say when a thread is on a core, there are no such times.
+    assert!(
+        figures_of_processes > 0,
+        "the runtime's own process is measured"
+    );
+    // Where the system refuses to say when a thread is on a core, there are no such times, and it
+    // is not seen for the first moments of a recording.
     if times_of_threads > 0 {
         assert_eq!(
             rows(
                 "with on_a_core as (select time.ts, time.dur from slice time \
                  join track on time.track_id = track.id \
                  join track threads on track.parent_id = threads.id \
-                 where threads.name = 'this project''s threads' and track.name = 'sink'), \
+                 where threads.name = 'this project''s threads' and track.name = 'sink' \
+                 and time.name <> 'not seen'), \
                  runs as (select run.ts, run.dur, coalesce(sum( \
                  max(0, min(run.ts + run.dur, on_a_core.ts + on_a_core.dur) \
                  - max(run.ts, on_a_core.ts))), 0) as on_one \
@@ -405,19 +419,31 @@ fn the_runtime_answers_questions_of_the_recording(
         "SELECT count(*), sum(dur), max(dur) FROM slice WHERE name = 'rest';",
         None,
     )?;
-    let rest = by_step
+    // A run still going as the recording ends is not in it, so the steps it had finished are
+    // totaled inside of no run, apart from the rest.
+    let every_rest: Vec<_> = by_step
         .totals
         .iter()
-        .find(|total| total.name == "rest")
-        .expect("a step of a run is totaled");
+        .filter(|total| total.name == "rest")
+        .collect();
     assert_eq!(
         serde_json::to_value(&a_step.rows).unwrap(),
         serde_json::json!([[
-            rest.block_count,
-            rest.lasted_ns_in_all,
-            rest.longest_lasted_ns
+            every_rest
+                .iter()
+                .map(|total| total.block_count)
+                .sum::<u32>(),
+            every_rest
+                .iter()
+                .map(|total| total.lasted_ns_in_all)
+                .sum::<u64>(),
+            every_rest.iter().map(|total| total.longest_lasted_ns).max(),
         ]])
     );
+    let rest = every_rest
+        .iter()
+        .max_by_key(|total| total.block_count)
+        .expect("a step of a run is totaled");
     let around = |total: &TotalOfRecordedBlocks| {
         &by_step.totals[total.inside_of.expect("it is inside of another") as usize]
     };
