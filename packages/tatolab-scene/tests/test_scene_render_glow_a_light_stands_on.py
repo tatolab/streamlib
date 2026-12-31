@@ -33,6 +33,19 @@ LIGHTS = [
     a_light(2.0, (5.0, 0.0, 0.0), 0.3268, 0.02),
     a_light(3.0, (10.0, 0.0, 0.0), 0.5, 0.5),
     a_light(2.0, (15.0, 0.0, 0.0), 1.0, 1.0, intensity=0.0),
+    # Signs' lights: over the image material 4 gives off, over the one color of material 5, and with
+    # an image of its own.
+    [*a_light(2.0, (30.0, 0.0, 0.0), 1.0, 1.0)[:-1], (1.0, 1.0, 0.0, 5.0)],
+    [*a_light(2.0, (40.0, 0.0, 0.0), 1.0, 1.0)[:-1], (0.0, 0.5, 0.0, 6.0)],
+    [*a_light(2.0, (50.0, 0.0, 0.0), 1.0, 1.0)[:-1], (1.0, 0.0, 1.0, 0.0)],
+]
+#: Points of glowing signs, the material each is of, and whether its light gives way to its image.
+SIGNS = [
+    ((30.2, 0.0, 0.0), 4, True),
+    ((30.2, 0.0, 0.0), 3, False),
+    ((40.2, 0.0, 0.0), 5, False),
+    ((50.2, 0.0, 0.0), 0, False),
+    ((60.0, 0.0, 0.0), 4, False),
 ]
 #: Points of glowing surfaces, the way each faces, and whether a light stands on it.
 POINTS = [
@@ -67,15 +80,23 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         float held = (a_light_stands_on(POINTS[at], FACINGS[at]) ? -3.0 : -1.0) - 0.25;
         results[at] = float4(is_lit_for(held) ? 1.0 : 0.0, glows(held) ? 1.0 : 0.0, roughness_held(held), roughness_held(0.25));
     }
+    static const float3 SIGNS[] = { THE_SIGNS };
+    static const int MATERIALS[] = { THE_MATERIALS };
+    for (uint at = 0u; at < THE_SIGN_COUNTu; at++) {
+        bool gives_way = the_light_gives_way(SIGNS[at], float3(0.0, 0.0, 1.0), MATERIALS[at]);
+        float held = (gives_way ? -7.0 : -3.0) - 0.25;
+        results[THE_POINT_COUNTu + at] = float4(shows_its_own_picture(held) ? 1.0 : 0.0, is_lit_for(held) ? 1.0 : 0.0,
+                                                roughness_held(held), is_told_apart(held) ? 1.0 : 0.0);
+    }
 }
 """
 CPP_MAIN = """
 #include <cstdio>
 int main() {
-    Vector<float, 4> written[THE_POINT_COUNT];
+    Vector<float, 4> written[THE_COUNT];
     GlobalParams_0 globals;
     globals.results_0.data = written;
-    globals.results_0.count = THE_POINT_COUNT;
+    globals.results_0.count = THE_COUNT;
     _evaluate(nullptr, nullptr, &globals);
     for (auto& each : written) std::printf("%.9g %.9g %.9g %.9g\\n", each.x, each.y, each.z, each.w);
     return 0;
@@ -96,6 +117,9 @@ def test_a_glowing_surface_is_left_to_the_light_standing_on_it_and_lights_by_its
         HARNESS.replace("THE_RECORDS", _vectors([texel for light in LIGHTS for texel in light]))
         .replace("THE_LIGHT_COUNT", str(len(LIGHTS)))
         .replace("THE_POINT_COUNT", str(len(POINTS)))
+        .replace("THE_SIGN_COUNT", str(len(SIGNS)))
+        .replace("THE_SIGNS", _vectors([point for point, _, _ in SIGNS]))
+        .replace("THE_MATERIALS", ", ".join(str(material) for _, material, _ in SIGNS))
         .replace("THE_POINTS", _vectors([point for point, _, _ in POINTS]))
         .replace("THE_FACINGS", _vectors([facing for _, facing, _ in POINTS]))
         .replace("THE_ALPHA", SURFACE_ALPHA_SLANG)
@@ -108,12 +132,15 @@ def test_a_glowing_surface_is_left_to_the_light_standing_on_it_and_lights_by_its
     )
     assert translated.returncode == 0, translated.stderr
     cpp = tmp_path / "glow.cpp"
-    cpp.write_text(cpp.read_text() + CPP_MAIN.replace("THE_POINT_COUNT", str(len(POINTS))))
+    cpp.write_text(cpp.read_text() + CPP_MAIN.replace("THE_COUNT", str(len(POINTS) + len(SIGNS))))
     built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "glow", "glow.cpp"], cwd=tmp_path, capture_output=True, text=True)
     assert built.returncode == 0, built.stderr[-4000:]
 
     run = subprocess.run([str(tmp_path / "glow")], capture_output=True, text=True, check=True)
 
     rows = [[float(number) for number in line.split()] for line in run.stdout.splitlines()]
+    rows, signs = rows[: len(POINTS)], rows[len(POINTS) :]
+    assert [bool(row[0]) for row in signs] == [gives_way for _, _, gives_way in SIGNS]
+    assert all(row[1:] == [1.0, 0.25, 0.0] for row in signs), "each stays lit for, and keeps its roughness"
     assert [bool(row[0]) for row in rows] == [lit_for for _, _, lit_for in POINTS]
     assert all(row[1:] == [1.0, 0.25, 0.25] for row in rows), "each glows and keeps its roughness"

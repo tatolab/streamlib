@@ -23,6 +23,9 @@ pub(super) struct GlowStoodOn {
     /// The light's radiance over the surface's own, by the brightest channel of each, or 1 where
     /// an image is what the surface gives off.
     pub as_bright_as: f32,
+    /// Whether an image is what the surface gives off, which its reflection shows and the light's
+    /// face does not.
+    pub is_an_image: bool,
 }
 
 /// How bright the surface of `mesh` glows by its brightest channel, or `None` for one that does not
@@ -185,6 +188,7 @@ pub(super) fn glows_the_lights_stand_on(drawing: &SceneDrawing) -> Vec<Option<Gl
                     standing_on[*index] = Some(GlowStoodOn {
                         material,
                         as_bright_as: glow.map_or(1.0, |glow| radiance / glow),
+                        is_an_image: glow.is_none(),
                     });
                 }
             }
