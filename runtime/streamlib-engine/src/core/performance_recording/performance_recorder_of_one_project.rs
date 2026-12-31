@@ -18,6 +18,7 @@ use super::finished_events_awaiting_their_file::{
 use super::finished_graphics_passes::RecordedRunGraphicsWorkIsFor;
 use super::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, measure_a_node_run,
+    measure_when_a_node_ran,
 };
 use super::messages_of_a_node::{
     MarkedMessage, MarkedMessageOfANode, TakesTheMarkedMessagesOfANode,
@@ -250,16 +251,16 @@ impl PerformanceRecorderOfOneProject {
     }
 
     /// Run `run`, one run of the node of `row`, recording it when the project is recorded as it
-    /// begins and still is as it finishes.
+    /// begins and still is as it finishes, and answer what it answered beside how it ran.
     pub(crate) fn record_a_run_of_the_node<R>(
         &self,
-        row: RowOfANodeInRecordings,
+        row: impl Into<Option<RowOfANodeInRecordings>>,
         project_clock: &ProjectClock,
         run: impl FnOnce() -> R,
-    ) -> R {
-        if !self.a_recording_is_under_way() {
-            return run();
-        }
+    ) -> (R, MeasuredNodeRun) {
+        let Some(row) = row.into().filter(|_| self.a_recording_is_under_way()) else {
+            return measure_when_a_node_ran(project_clock, |_| run());
+        };
         let (outcome, measured, messages) = measure_a_node_run(project_clock, run);
         self.hold_for_the_recording(|| {
             FinishedEventOfARecording::NodeRun(FinishedNodeRun {
@@ -268,7 +269,7 @@ impl PerformanceRecorderOfOneProject {
                 messages,
             })
         });
-        outcome
+        (outcome, measured)
     }
 
     /// The run of the node `node_run_id` on the tick `beat_tick` of the project's beat, whose

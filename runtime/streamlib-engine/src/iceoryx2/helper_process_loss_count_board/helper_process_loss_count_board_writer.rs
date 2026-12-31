@@ -17,15 +17,18 @@ use streamlib_ipc_types::{
     HelperProcessMessagesPageBoardEntry, HelperProcessNodeTimingsBoardEntry,
     HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
     MessagesOfOneLinkAtItsReader, OutputPortBagCountBoardEntry, ReaderOfAnOutputPort,
-    ReadersOfAnOutputPortBoardEntry, STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
+    ReadersOfAnOutputPortBoardEntry, RunsOfANodeBySecondBoardEntry,
+    STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
 };
 
 use crate::core::error::{Error, Result};
 use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
 use crate::core::graph::NodeTimingsAveragedOverASecond;
+use crate::core::live_performance::RunsOfANodeCountedBySecond;
 use crate::core::media_clock::MediaClock;
 use crate::core::performance_recording::{
-    BlocksAndValuesOfANode, MarksMadeWithoutWaiting, measure_a_node_run,
+    BlocksAndValuesOfANode, MarksMadeWithoutWaiting, MeasuredNodeRun, measure_a_node_run,
+    measure_when_a_node_ran,
 };
 use crate::iceoryx2::ProjectStepProgressNotifier;
 
@@ -113,6 +116,16 @@ struct HelperProcessNodeTimingsBoardEntryBeingWritten {
     timings_writes: u64,
 }
 
+/// The entry of the node's runs by second, and the runs counted on it.
+struct RunsOfTheNodeBySecondBeingWritten {
+    entry: EntryHandleMut<
+        ipc_threadsafe::Service,
+        HelperProcessLossCountBoardKey,
+        RunsOfANodeBySecondBoardEntry,
+    >,
+    counted: RunsOfANodeCountedBySecond,
+}
+
 /// The writer and its entry handles, dropped together.
 pub(super) struct HelperProcessLossCountBoardWriteHandles {
     inbound_link_slots: Vec<Mutex<InboundLinkLossCountBoardSlotBeingWritten>>,
@@ -124,6 +137,7 @@ pub(super) struct HelperProcessLossCountBoardWriteHandles {
         u32,
         Mutex<HelperProcessFunctionNodeStateBoardEntryBeingWritten>,
     )>,
+    runs_of_the_node_by_second: Mutex<RunsOfTheNodeBySecondBeingWritten>,
     finished_node_runs: Mutex<PagesBeingWritten<HelperProcessFinishedNodeRunsPageBoardEntry>>,
     blocks_and_values: BlocksAndValuesWriteHandles,
     pub(super) messages: Mutex<PagesBeingWritten<HelperProcessMessagesPageBoardEntry>>,
@@ -231,6 +245,15 @@ impl HelperProcessLossCountBoardWriter {
             })
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unwritable_entry)?;
+        let runs_of_the_node_by_second = writer
+            .entry(&HelperProcessLossCountBoardKey::RUNS_OF_THE_NODE_BY_SECOND)
+            .map(|entry| {
+                Mutex::new(RunsOfTheNodeBySecondBeingWritten {
+                    entry,
+                    counted: RunsOfANodeCountedBySecond::default(),
+                })
+            })
+            .map_err(unwritable_entry)?;
         let finished_node_runs =
             Mutex::new(PagesBeingWritten::of(&writer).map_err(unwritable_entry)?);
         let blocks_and_values =
@@ -245,6 +268,7 @@ impl HelperProcessLossCountBoardWriter {
                 function_node_call_breadcrumb,
                 node_timings,
                 function_node_states,
+                runs_of_the_node_by_second,
                 finished_node_runs,
                 blocks_and_values,
                 messages,
@@ -350,13 +374,19 @@ impl HelperProcessLossCountBoardWriter {
         &self.board_write_handles.blocks_and_values
     }
 
-    /// Run `run`, one run of the helper's node pacing on `project_clock`, and write when it ran
-    /// and for how long for the recording its project is under.
+    /// Run `run`, one run of the helper's node pacing on `project_clock`, count it in its second,
+    /// and, where `its_project_is_recorded`, write when it ran and for how long for the recording.
     pub fn record_a_run_of_its_node<R>(
         &self,
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
+        its_project_is_recorded: bool,
         run: impl FnOnce() -> R,
     ) -> R {
+        if !its_project_is_recorded {
+            let (outcome, measured) = measure_when_a_node_ran(project_clock, |_| run());
+            self.count_a_run_of_its_node(&measured);
+            return outcome;
+        }
         if let Some(marks) = self.marks_made_without_waiting() {
             marks.note_this_thread_runs_the_node();
         }
@@ -365,7 +395,15 @@ impl HelperProcessLossCountBoardWriter {
             self.write_a_message_of_its_node(message);
         });
         self.write_a_finished_node_run(measured.as_a_helper_writes_it());
+        self.count_a_run_of_its_node(&measured);
         outcome
+    }
+
+    fn count_a_run_of_its_node(&self, ran: &MeasuredNodeRun) {
+        let mut runs = self.board_write_handles.runs_of_the_node_by_second.lock();
+        runs.counted.count(ran);
+        let by_second = runs.counted.by_second();
+        runs.entry.update_with_copy(by_second);
     }
 
     pub(super) fn write_a_finished_node_run(

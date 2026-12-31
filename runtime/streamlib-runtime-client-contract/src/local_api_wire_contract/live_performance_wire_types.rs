@@ -12,11 +12,13 @@ use serde::{Deserialize, Serialize};
 pub struct LivePerformanceMeasuredOnTheWire {
     /// The open project, by project id.
     pub project_id: String,
-    /// Whether every second and list of wires sent before is let go of: on the first sent after
+    /// Whether every second, list of wires and list of nodes sent before is let go of: on the first sent after
     /// each `subscribe_live_performance`, and after the project was loaded again.
     pub starts_over: bool,
     /// Each list of wires `seconds` names that was not sent before.
     pub wire_lists: Vec<MeasuredWiresOnTheWire>,
+    /// Each list of nodes `seconds` names that was not sent before.
+    pub node_lists: Vec<MeasuredNodesOnTheWire>,
     /// The seconds.
     pub seconds: Vec<LivePerformanceOfOneSecondOnTheWire>,
 }
@@ -73,6 +75,76 @@ pub struct LivePerformanceOfOneSecondOnTheWire {
     pub measured_at_us: u64,
     /// The counts of each wire.
     pub wires: WireCountsOfOneSecondOnTheWire,
+    /// What each node did in the last whole second before `measured_at_us`.
+    pub nodes: NodesOfOneSecondOnTheWire,
+    /// How many ticks of the beat the project skipped since the second before, because the
+    /// graphics card had as many of its frames under way as it may.
+    pub ticks_skipped_for_the_graphics_card: u64,
+}
+
+/// The nodes of a project between one change of them and the next.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct MeasuredNodesOnTheWire {
+    /// What a second names the list by.
+    pub node_list: u64,
+    /// Each node, in the order a second gives what they did.
+    pub nodes: Vec<MeasuredNodeOnTheWire>,
+}
+
+/// One node of a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct MeasuredNodeOnTheWire {
+    /// The node, by its graph `id`.
+    pub node_id: String,
+    /// The node's name in the comp it runs in.
+    pub node: String,
+    /// The comp it runs in, by the name the project places it under; absent for a node of none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comp: Option<String>,
+    /// Whether it has runs to time.
+    pub runs: HowAMeasuredNodeRunsOnTheWire,
+}
+
+/// Whether a node has runs of its own to time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum HowAMeasuredNodeRunsOnTheWire {
+    /// It is run on each tick or message, and each run is timed.
+    OnEachTickOrMessage,
+    /// It is worked out inside the runs of the nodes it feeds, so its time is in theirs.
+    InsideTheRunsOfOthers,
+    /// It paces itself, as a camera does, so it has no runs.
+    OnItsOwn,
+    /// It has not started.
+    NotStarted,
+}
+
+/// What each node of a list did in one second, one column for each figure, each in the order of
+/// the list's `nodes`. Every column but the last is null for a node with no runs of its own.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct NodesOfOneSecondOnTheWire {
+    /// The list the columns are in the order of.
+    pub node_list: u64,
+    /// The runs that finished in the second. A longer run is counted in the second it finished in.
+    pub runs: Vec<Option<u64>>,
+    /// The time half of the runs were within, to about a sixteenth; null where none finished.
+    pub median_ms: Vec<Option<f64>>,
+    /// The time 99 in 100 of the runs were within, to about a sixteenth; null where none finished.
+    pub ninety_ninth_percentile_ms: Vec<Option<f64>>,
+    /// The longest run; null where none finished.
+    pub longest_ms: Vec<Option<f64>>,
+    /// The processor time the node's thread spent on the runs; null where none finished, or where
+    /// it was not measured.
+    pub processor_ms: Vec<Option<f64>>,
+    /// The ticks of the beat the runs went past.
+    pub ticks_skipped: Vec<Option<u64>>,
+    /// How long the graphics card took over the node's work that completed in the second; null
+    /// where none did.
+    pub graphics_ms: Vec<Option<f64>>,
 }
 
 /// The counts of each wire of a list at the end of one second, one column for each figure, each in

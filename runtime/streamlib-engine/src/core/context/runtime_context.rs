@@ -436,13 +436,13 @@ impl RuntimeContext {
 
     /// Run `run`, one run of this context's node, on the node's row while its project is recorded.
     pub(crate) fn record_a_run_of_its_node<R>(&self, run: impl FnOnce() -> R) -> R {
-        match self.row_of_the_node_in_recordings {
-            Some(row) => self
-                .loaded_project
-                .performance_recorder
-                .record_a_run_of_the_node(row, &self.project_clock, run),
-            None => run(),
+        let recorder = &self.loaded_project.performance_recorder;
+        let row = self.row_of_the_node_in_recordings;
+        let (outcome, ran) = recorder.record_a_run_of_the_node(row, &self.project_clock, run);
+        if let Some(node_timings) = &self.node_timings {
+            node_timings.count_a_run(&ran);
         }
+        outcome
     }
 
     /// Take what this context's node finishes off `board`, the board of the helper about to run it,

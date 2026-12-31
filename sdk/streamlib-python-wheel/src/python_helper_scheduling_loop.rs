@@ -321,8 +321,12 @@ impl NodeSchedulingLoopHost for NodeSchedulingLoopHostInThisHelper {
                 })
             })
         };
-        let called = match board.filter(|_| this_helpers_project_is_recorded()) {
-            Some(board) => board.record_a_run_of_its_node(&HelperProcessProjectClock, call),
+        let called = match board {
+            Some(board) => board.record_a_run_of_its_node(
+                &HelperProcessProjectClock,
+                this_helpers_project_is_recorded(),
+                call,
+            ),
             None => call(),
         };
         if let Some(step_ledger) = step_ledger {

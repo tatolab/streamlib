@@ -6,6 +6,7 @@ use iceoryx2::prelude::*;
 mod blocks_and_values_of_a_helpers_node;
 mod messages_of_a_helpers_node;
 mod messages_of_a_link;
+mod runs_of_a_node;
 
 pub use blocks_and_values_of_a_helpers_node::{
     A_BLOCK_OF_A_HELPERS_NODE, A_BLOCK_OF_A_HELPERS_NODE_THAT_RAISED, A_VALUE_OF_A_HELPERS_NODE,
@@ -27,6 +28,11 @@ pub use messages_of_a_link::{
     ContentReadAtOneMoment, ContentReadInOneSecond, ContentReadOnOneLink,
     MessagesOfOneLinkAtItsReader, READERS_ONE_OUTPUT_PORT_HAS_AT_MOST, ReaderOfAnOutputPort,
     ReadersOfAnOutputPortBoardEntry,
+};
+
+pub use runs_of_a_node::{
+    CountOfEachLengthOfTime, RunOfANodeToCount, RunsOfANodeBySecondBoardEntry,
+    RunsOfANodeInOneSecond,
 };
 
 /// The board section a [`HelperProcessLossCountBoardKey`] names an inbound-link slot in.
@@ -69,14 +75,17 @@ const HELPER_PROCESS_LOSS_COUNT_BOARD_MESSAGES_SECTION: u32 = 11;
 /// The board section holding the readers of each declared output port.
 const HELPER_PROCESS_LOSS_COUNT_BOARD_READERS_OF_AN_OUTPUT_PORT_SECTION: u32 = 12;
 
+/// The board section holding the runs of the helper's node by second.
+const HELPER_PROCESS_LOSS_COUNT_BOARD_RUNS_OF_THE_NODE_BY_SECOND_SECTION: u32 = 13;
+
 /// The key of one entry on a helper process's loss-count blackboard: an
 /// inbound-link slot, a declared output port by its index or its readers, the helper's step
 /// progress, its function-node call breadcrumb, the state of one stateful
 /// function node it calls, the function node that overran its frame
 /// interval, the named timings its node reported, a page of its node's
 /// finished runs, or, of the blocks its node times and the values it reports, a
-/// name, a page of the finished ones or a block under way, or a page of its node's
-/// messages.
+/// name, a page of the finished ones or a block under way, a page of its node's
+/// messages, or its node's runs by second.
 ///
 /// The iceoryx2 type name is pinned for the reason
 /// [`DataChannelSampleUserHeader`](crate::DataChannelSampleUserHeader)'s is: the parent creates the board
@@ -135,6 +144,12 @@ impl HelperProcessLossCountBoardKey {
     /// The key of the named timings the helper's node last reported.
     pub const NODE_TIMINGS: Self = Self {
         section: HELPER_PROCESS_LOSS_COUNT_BOARD_NODE_TIMINGS_SECTION,
+        index_within_section: 0,
+    };
+
+    /// The key of the runs of the helper's node by second.
+    pub const RUNS_OF_THE_NODE_BY_SECOND: Self = Self {
+        section: HELPER_PROCESS_LOSS_COUNT_BOARD_RUNS_OF_THE_NODE_BY_SECOND_SECTION,
         index_within_section: 0,
     };
 

@@ -29,8 +29,8 @@ fn a_wire(link: usize) -> MeasuredWireOnTheWire {
 }
 
 /// `wire_count` wires, each sent `sent` messages, all of them read.
-fn wires_each_sent(wire_count: usize, sent: u64) -> WiresOfOneSecond {
-    WiresOfOneSecond {
+fn wires_each_sent(wire_count: usize, sent: u64) -> MeasuredOfOneSecond {
+    let wires = WiresOfOneSecond {
         listed: WiresListed {
             counted: (0..wire_count).map(a_wire).collect(),
             worked_out_at_each_read: Vec::new(),
@@ -44,6 +44,10 @@ fn wires_each_sent(wire_count: usize, sent: u64) -> WiresOfOneSecond {
             age_of_the_last_read_ms: Some(vec![Some(16.7); wire_count]),
             age_of_the_oldest_read_ms: Some(vec![Some(33.4); wire_count]),
         },
+    };
+    MeasuredOfOneSecond {
+        wires,
+        ..MeasuredOfOneSecond::default()
     }
 }
 

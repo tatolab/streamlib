@@ -285,6 +285,7 @@ fn a_run_of_row(row: RowOfANodeInRecordings) -> FinishedNodeRun {
     FinishedNodeRun {
         row,
         measured: MeasuredNodeRun {
+            ticks_skipped: 0,
             began_at_ns: 0,
             elapsed_ns: 1,
             thread_processor_time_ns: None,
@@ -536,7 +537,7 @@ fn a_function_nodes_calls_are_in_its_readers_run_under_its_name_now() {
         .unwrap();
     recorder.name_a_function_node("added-1".into(), "added");
     run_on_a_tick(beat_tick(1), || {
-        writer.record_a_run_of_its_node(&*project_clock, || {
+        writer.record_a_run_of_its_node(&*project_clock, true, || {
             for function_node in ["wave-1", "unknown-1", "added-1"] {
                 let call = writer.begin_a_block_of_its_node(
                     function_node.into(),
@@ -601,7 +602,7 @@ fn a_run_begun_in_one_recording_is_not_in_the_next() {
             .unwrap()
     };
     let first = start();
-    let second = recorder.record_a_run_of_the_node(row, &project_clock, || {
+    let (second, _) = recorder.record_a_run_of_the_node(row, &project_clock, || {
         recordings.stop_the_recording(&first.recording_id).unwrap();
         start()
     });
@@ -661,7 +662,7 @@ fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_a
     let row = recorder.row_of_the_node(&"glow-1".into(), Some(Uuid::new_v4()), "glow");
     let run_in_the_helper = |writer: &HelperProcessLossCountBoardWriter, index| {
         run_on_a_tick(beat_tick(index), || {
-            writer.record_a_run_of_its_node(&*project_clock, || ());
+            writer.record_a_run_of_its_node(&*project_clock, true, || ());
         });
     };
 
@@ -745,6 +746,7 @@ fn a_run_a_helper_writes_reads_back_as_it_was_measured() {
     ];
     for tick_counts in counted.map(Some).into_iter().chain([None]) {
         let measured = MeasuredNodeRun {
+            ticks_skipped: 0,
             began_at_ns: 5,
             elapsed_ns: 7,
             thread_processor_time_ns: tick_counts.map(|_| 0),

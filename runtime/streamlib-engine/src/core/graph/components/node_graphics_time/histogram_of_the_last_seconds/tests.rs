@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use super::{HistogramOfTheLastSeconds, NANOSECONDS_A_SECOND, place_of_the_length};
+use super::{HistogramOfTheLastSeconds, NANOSECONDS_A_SECOND};
 
 fn is_within_a_sixteenth(told: Duration, of: Duration) -> bool {
     told.abs_diff(of) <= of / 16 + Duration::from_nanos(1)
@@ -26,15 +26,6 @@ fn a_time_is_told_within_a_sixteenth_of_itself() {
             "{time:?} {told:?}"
         );
     }
-}
-
-#[test]
-fn a_time_past_the_longest_and_one_below_the_shortest_have_a_place() {
-    assert_eq!(place_of_the_length(Duration::ZERO), 0);
-    assert_eq!(
-        place_of_the_length(Duration::from_secs(4_000)),
-        super::LENGTHS_TOLD_APART - 1
-    );
 }
 
 /// Fail-without-fix: take either percentile from the average, and a run in fifty that takes ten

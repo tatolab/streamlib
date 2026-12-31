@@ -74,8 +74,9 @@ pub use link_check_wire_types::{
     PinLinkWarningOnTheWire,
 };
 pub use live_performance_wire_types::{
-    EndOfAMeasuredWireOnTheWire, LivePerformanceMeasuredOnTheWire,
-    LivePerformanceOfOneSecondOnTheWire, MeasuredWireOnTheWire, MeasuredWiresOnTheWire,
+    EndOfAMeasuredWireOnTheWire, HowAMeasuredNodeRunsOnTheWire, LivePerformanceMeasuredOnTheWire,
+    LivePerformanceOfOneSecondOnTheWire, MeasuredNodeOnTheWire, MeasuredNodesOnTheWire,
+    MeasuredWireOnTheWire, MeasuredWiresOnTheWire, NodesOfOneSecondOnTheWire,
     WireCountsOfOneSecondOnTheWire,
 };
 pub use log_wire_types::LogsToolResult;

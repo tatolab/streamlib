@@ -11,7 +11,8 @@ use super::{EndedWhenLetGo, LoadedProjectInThisRuntime};
 use crate::core::context::RuntimeContext;
 use crate::core::graph::GraphState;
 use crate::core::live_performance::{
-    LivePerformanceLastSent, WiresOfOneSecond, until_the_second_ends,
+    LivePerformanceLastSent, MeasuredOfOneSecond, NodesOfOneSecond, WiresOfOneSecond,
+    until_the_second_ends,
 };
 use crate::core::logging::polled_in_a_project_log_route_entry;
 use crate::core::media_clock::MediaClock;
@@ -55,20 +56,32 @@ impl LoadedProjectInThisRuntime {
             self.live_performance
                 .clock_content_aged_on(&runtime_context.project_clock)
         });
+        let ticks_skipped_for_the_graphics_card_so_far =
+            runtime_context.as_ref().map_or(0, |runtime_context| {
+                let budget = runtime_context.gpu.graphics_frames_in_flight_budget();
+                budget.ticks_skipped() as u64
+            });
         let measured = self.compiler.scope_reading(|graph| {
             let measured_at_ns = MediaClock::now().as_nanos() as u64;
             // A stop under way takes the graph's nodes out.
             (graph.state() == GraphState::Running).then(|| {
+                let wires =
+                    WiresOfOneSecond::read_off(graph, measured_at_ns, clock_content_ages_on);
+                let nodes = NodesOfOneSecond::read_off(graph, measured_at_ns);
                 (
                     measured_at_ns,
-                    WiresOfOneSecond::read_off(graph, measured_at_ns, clock_content_ages_on),
+                    MeasuredOfOneSecond {
+                        wires,
+                        nodes,
+                        ticks_skipped_for_the_graphics_card_so_far,
+                    },
                 )
             })
         });
-        let Some((measured_at_ns, wires)) = measured else {
+        let Some((measured_at_ns, second)) = measured else {
             return;
         };
-        self.live_performance.keep(measured_at_ns, wires);
+        self.live_performance.keep(measured_at_ns, second);
         self.publish_on_this_projects_topic(RuntimeEvent::LivePerformanceDidGetMeasured);
     }
 

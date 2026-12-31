@@ -564,6 +564,17 @@ pub(crate) fn graphics_time_on_graph_node(
     ))
 }
 
+/// Note on `proc_id`'s metrics that its thread runs it as `execution`.
+pub(crate) fn note_the_execution_on_graph_node(
+    graph: &mut Graph,
+    proc_id: &NodeRunId,
+    execution: crate::core::execution::ProcessExecution,
+) {
+    if let Some(metrics) = metrics_noted_on_graph_node(graph, proc_id) {
+        metrics.execution = Some(execution);
+    }
+}
+
 /// The metrics of `proc_id`, inserted where it has none; `None` when the graph
 /// holds no such node.
 fn metrics_noted_on_graph_node<'graph>(

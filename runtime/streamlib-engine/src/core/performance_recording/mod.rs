@@ -67,7 +67,9 @@ pub(crate) use finished_graphics_passes::{
     QueueARecordedPassRanOn, ReadsTheGraphicsWorkItTimedForARecording,
     RecordedRunGraphicsWorkIsFor, SubmissionForARecordedRun, WhenGraphicsPassesRan,
 };
-pub(crate) use finished_node_run::measure_a_node_run;
+pub(crate) use finished_node_run::{MeasuredNodeRun, measure_a_node_run, measure_when_a_node_ran};
+#[cfg(windows)]
+pub(crate) use machine_clocks_a_recording_reads::processor_time_this_thread_was_counted_ns;
 pub(crate) use marks_made_without_waiting::MarksMadeWithoutWaiting;
 #[cfg(test)]
 pub(crate) use messages_of_a_node::MOST_MESSAGES_RECORDED_OF_A_RUN;

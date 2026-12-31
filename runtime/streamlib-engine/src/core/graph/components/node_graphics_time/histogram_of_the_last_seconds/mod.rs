@@ -6,22 +6,12 @@
 
 use std::time::Duration;
 
+use streamlib_ipc_types::CountOfEachLengthOfTime;
+
 /// How many seconds of times are told of.
 const SECONDS_TOLD_OF: usize = 10;
 
 const NANOSECONDS_A_SECOND: u64 = 1_000_000_000;
-
-/// How many lengths of time each doubling is told apart in: one is within a sixteenth of the time
-/// it stands for.
-const LENGTHS_IN_A_DOUBLING: u32 = 8;
-
-/// The shortest time told apart from those below it, a power of two: about a microsecond.
-const SHORTEST_NS: u64 = 1 << 10;
-
-/// The doublings told apart, up to about four seconds.
-const DOUBLINGS: u32 = 22;
-
-const LENGTHS_TOLD_APART: usize = (DOUBLINGS * LENGTHS_IN_A_DOUBLING) as usize;
 
 /// The times of one second of the machine's clock.
 #[derive(Clone)]
@@ -30,7 +20,7 @@ struct TimesOfOneSecond {
     second: u64,
     sum: Duration,
     count: u32,
-    count_of_each_length: [u16; LENGTHS_TOLD_APART],
+    count_of_each_length: CountOfEachLengthOfTime,
 }
 
 impl TimesOfOneSecond {
@@ -39,7 +29,7 @@ impl TimesOfOneSecond {
             second,
             sum: Duration::ZERO,
             count: 0,
-            count_of_each_length: [0; LENGTHS_TOLD_APART],
+            count_of_each_length: CountOfEachLengthOfTime::default(),
         }
     }
 }
@@ -78,8 +68,8 @@ impl HistogramOfTheLastSeconds {
         }
         held.sum += time;
         held.count += 1;
-        let of_its_length = &mut held.count_of_each_length[place_of_the_length(time)];
-        *of_its_length = of_its_length.saturating_add(1);
+        held.count_of_each_length
+            .count(u64::try_from(time.as_nanos()).unwrap_or(u64::MAX));
     }
 
     /// Whether it ran in the last ten seconds, as of `now_ns`.
@@ -107,56 +97,18 @@ impl HistogramOfTheLastSeconds {
             .filter(|held| held.second < now)
             .max_by_key(|held| held.second)
             .or_else(|| told_of().next())?;
-        let mut count_of_each_length = [0_u64; LENGTHS_TOLD_APART];
-        for held in told_of() {
-            for (total, of_the_second) in count_of_each_length
-                .iter_mut()
-                .zip(&held.count_of_each_length)
-            {
-                *total += u64::from(*of_the_second);
-            }
-        }
+        let as_many_were_within = |percent| {
+            Duration::from_nanos(CountOfEachLengthOfTime::nanoseconds_as_many_were_within(
+                told_of().map(|held| &held.count_of_each_length),
+                percent,
+            ))
+        };
         Some(TimesOverTheLastSeconds {
             average: averaged.sum / averaged.count,
-            median: the_time_as_many_were_within(&count_of_each_length, 50),
-            ninety_ninth_percentile: the_time_as_many_were_within(&count_of_each_length, 99),
+            median: as_many_were_within(50),
+            ninety_ninth_percentile: as_many_were_within(99),
         })
     }
-}
-
-/// The place of `time` among the lengths told apart.
-fn place_of_the_length(time: Duration) -> usize {
-    let ns = u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
-    if ns < SHORTEST_NS {
-        return 0;
-    }
-    let doubling = ns.ilog2() - SHORTEST_NS.ilog2();
-    let within_the_doubling =
-        (ns >> (ns.ilog2() - LENGTHS_IN_A_DOUBLING.ilog2())) as u32 - LENGTHS_IN_A_DOUBLING;
-    ((doubling * LENGTHS_IN_A_DOUBLING + within_the_doubling) as usize).min(LENGTHS_TOLD_APART - 1)
-}
-
-/// The middle of the times whose length is the one at `place`.
-fn middle_of_the_length_at(place: usize) -> Duration {
-    let place = place as u64;
-    let lengths_in_a_doubling = u64::from(LENGTHS_IN_A_DOUBLING);
-    let begins_the_doubling = SHORTEST_NS << (place / lengths_in_a_doubling);
-    let apart = begins_the_doubling / lengths_in_a_doubling;
-    Duration::from_nanos(begins_the_doubling + apart * (place % lengths_in_a_doubling) + apart / 2)
-}
-
-/// The time `percent` in 100 of the times counted in `count_of_each_length` were within.
-fn the_time_as_many_were_within(
-    count_of_each_length: &[u64; LENGTHS_TOLD_APART],
-    percent: u64,
-) -> Duration {
-    let within = (count_of_each_length.iter().sum::<u64>() * percent).div_ceil(100);
-    let mut counted = 0;
-    let place = count_of_each_length.iter().position(|count| {
-        counted += count;
-        counted >= within
-    });
-    place.map_or(Duration::ZERO, middle_of_the_length_at)
 }
 
 #[cfg(test)]

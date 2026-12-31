@@ -3,11 +3,15 @@
 
 //! Class nodes an island reads: the hidden input each reader reads them at, and the stream facts it reaches.
 
-use streamlib_runtime_client_contract::local_api_wire_contract::MeasuredWireOnTheWire;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    HowAMeasuredNodeRunsOnTheWire, MeasuredWireOnTheWire,
+};
 
 use super::*;
 use crate::core::compiler::compiler_ops::open_iceoryx2_service_op::the_wiring_link_id_of_a_read_by_the_reader_of_an_island;
-use crate::core::live_performance::{LivePerformanceOfOneProject, WiresOfOneSecond};
+use crate::core::live_performance::{
+    LivePerformanceOfOneProject, MeasuredOfOneSecond, NodesOfOneSecond, WiresOfOneSecond,
+};
 use crate::core::runtime::LoadedProjectTag;
 
 #[test]
@@ -288,7 +292,14 @@ fn an_island_reading_a_class_node_that_feeds_two_readers_is_read_at_each_of_them
         "the source notifies each read under its own wiring identity"
     );
     let live_performance = LivePerformanceOfOneProject::default();
-    live_performance.keep(0, WiresOfOneSecond::read_off(&graph, 0, None));
+    live_performance.keep(
+        0,
+        MeasuredOfOneSecond {
+            wires: WiresOfOneSecond::read_off(&graph, 0, None),
+            nodes: NodesOfOneSecond::read_off(&graph, 0),
+            ..MeasuredOfOneSecond::default()
+        },
+    );
     let (measured, _) = live_performance
         .measured_since(None, "live", LoadedProjectTag::numbered_for_a_test(1))
         .unwrap();
@@ -304,6 +315,15 @@ fn an_island_reading_a_class_node_that_feeds_two_readers_is_read_at_each_of_them
             into_the_second_reader.to_string()
         ],
         "no message is sent on a wire out of an island, which is not a count of zero"
+    );
+    let remap_among_the_nodes = measured.node_lists[0]
+        .nodes
+        .iter()
+        .position(|node| node.runs == HowAMeasuredNodeRunsOnTheWire::InsideTheRunsOfOthers)
+        .expect("the function node is worked out at each reader");
+    assert_eq!(
+        measured.seconds[0].nodes.runs[remap_among_the_nodes], None,
+        "it has no runs of its own, which is not a count of zero"
     );
 
     unwire_a_link_from_a_function_node_island_into_its_reader(&mut graph, &into_the_reader)

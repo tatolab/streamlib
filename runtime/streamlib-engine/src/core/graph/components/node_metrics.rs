@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use streamlib_ipc_types::HelperProcessStepProgressBoardEntry;
+use streamlib_ipc_types::{HelperProcessStepProgressBoardEntry, RunsOfANodeBySecondBoardEntry};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ElapsedTimesOnTheWire, NodeGraphicsPassOnTheWire, NodeGraphicsTimeOnTheWire,
     NodeMetricsOnTheWire, NodeTimingOnTheWire,
@@ -13,6 +13,7 @@ use super::{
     FunctionNodePromotionOutOfItsReadersIslands, GraphRenders, GraphicsTimeMeasuredOfANode,
     GraphicsTimeOfANode, NodeTimingsReportedInThisProcess, TimesOverTheLastSeconds,
 };
+use crate::core::execution::ProcessExecution;
 use crate::core::json_schema::GraphNodeComponentsOnTheWire;
 use crate::iceoryx2::{
     BagCountsByOutputPort, DiscardedSampleCountsByInboundLink, DroppedBagCountsByInboundLink,
@@ -38,6 +39,9 @@ pub struct NodeMetrics {
     pub timings_reported_in_this_process: Option<Arc<NodeTimingsReportedInThisProcess>>,
     /// How long the graphics card took over what the node submits.
     pub graphics_time: Arc<GraphicsTimeMeasuredOfANode>,
+    /// How its thread runs it: by a scheduling loop, which times each run, or on its own; `None`
+    /// before its thread started.
+    pub execution: Option<ProcessExecution>,
     /// What moved this function node out of its readers' islands into a
     /// process of its own; `None` for every node never moved.
     pub promotion_out_of_its_readers_islands: Option<FunctionNodePromotionOutOfItsReadersIslands>,
@@ -124,6 +128,19 @@ impl NodeLossCounts {
 impl NodeMetrics {
     pub fn total_dropped_bag_count(&self) -> u64 {
         self.loss_counts.total_dropped_bag_count()
+    }
+
+    /// The node's runs in each of the last seconds; `None` before its thread or its helper runs it.
+    pub(crate) fn runs_by_second(&self) -> Option<RunsOfANodeBySecondBoardEntry> {
+        match &self.loss_counts {
+            NodeLossCounts::CountedInItsHelperProcess(helper_placed) => {
+                helper_placed.runs_its_helper_counted_by_second()
+            }
+            NodeLossCounts::CountedByPortsInThisProcess(_) => self
+                .timings_reported_in_this_process
+                .as_ref()
+                .map(|timings| timings.runs_by_second()),
+        }
     }
 
     /// The named timings the node reported over the last second, each

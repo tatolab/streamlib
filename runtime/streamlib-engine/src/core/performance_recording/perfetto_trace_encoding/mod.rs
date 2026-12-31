@@ -541,6 +541,7 @@ impl PerfettoTraceEncoder {
                     elapsed_ns,
                     thread_processor_time_ns,
                     tick,
+                    ticks_skipped: _,
                 },
             ref messages,
         } = *finished_node_run;

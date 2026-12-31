@@ -583,3 +583,101 @@ fn the_readers_of_an_output_port_are_three_u64s_then_three_for_each_under_their_
         ["ReaderOfAnOutputPort", "ReadersOfAnOutputPortBoardEntry"]
     );
 }
+
+#[test]
+fn the_runs_of_a_node_by_second_have_their_pinned_layout_and_names() {
+    use std::mem::{align_of, size_of};
+    assert_eq!(size_of::<CountOfEachLengthOfTime>(), 352);
+    assert_eq!(align_of::<CountOfEachLengthOfTime>(), 2);
+    assert_eq!(size_of::<RunsOfANodeInOneSecond>(), 400);
+    assert_eq!(align_of::<RunsOfANodeInOneSecond>(), 8);
+    assert_eq!(size_of::<RunsOfANodeBySecondBoardEntry>(), 800);
+    assert_eq!(
+        // SAFETY: reads the pinned names; the layouts they vouch for are asserted above.
+        unsafe {
+            (
+                <CountOfEachLengthOfTime as ZeroCopySend>::type_name(),
+                <RunsOfANodeInOneSecond as ZeroCopySend>::type_name(),
+                <RunsOfANodeBySecondBoardEntry as ZeroCopySend>::type_name(),
+            )
+        },
+        (
+            "CountOfEachLengthOfTime",
+            "RunsOfANodeInOneSecond",
+            "RunsOfANodeBySecondBoardEntry"
+        )
+    );
+}
+
+fn a_run_finished_at(finished_at_ms: u64, elapsed_us: u64) -> RunOfANodeToCount {
+    RunOfANodeToCount {
+        finished_at_monotonic_ns: finished_at_ms * 1_000_000,
+        elapsed_ns: elapsed_us * 1_000,
+        processor_time_ns: Some(elapsed_us * 500),
+        ticks_skipped: 0,
+    }
+}
+
+/// Mental-revert: tell of a second by its average, and one slow run in sixty is half a millisecond.
+#[test]
+fn one_slow_run_among_sixty_is_the_longest_of_its_second_and_leaves_the_median() {
+    let mut by_second = RunsOfANodeBySecondBoardEntry::default();
+    for run in 0..60 {
+        let elapsed_us = if run == 30 { 24_000 } else { 100 };
+        by_second.count(&a_run_finished_at(5_000 + run * 16, elapsed_us));
+    }
+    let runs = by_second
+        .in_the_second_that_ended_at(6_000_000_000)
+        .expect("sixty finished in it");
+    assert_eq!(runs.runs, 60);
+    assert_eq!(runs.longest_ns, 24_000_000);
+    let median_us = runs.nanoseconds_as_many_were_within(50) / 1_000;
+    assert!((94..=106).contains(&median_us), "{median_us} us");
+    let the_99th_us = runs.nanoseconds_as_many_were_within(99) / 1_000;
+    assert!((22_500..=24_000).contains(&the_99th_us), "{the_99th_us} us");
+    assert_eq!(
+        runs.processor_time_ns(),
+        Some(59 * 50_000 + 12_000_000),
+        "each run's added up"
+    );
+}
+
+#[test]
+fn a_nodes_runs_are_told_of_each_of_the_last_two_seconds_it_ran_in() {
+    let mut by_second = RunsOfANodeBySecondBoardEntry::default();
+    let runs_by = |by_second: &RunsOfANodeBySecondBoardEntry, second: u64| {
+        by_second
+            .in_the_second_that_ended_at(second * 1_000_000_000)
+            .map(|runs| (runs.runs, runs.ticks_skipped, runs.processor_time_ns()))
+    };
+    assert_eq!(runs_by(&by_second, 0), None);
+    assert_eq!(runs_by(&by_second, 1), None, "nothing ran in the first");
+    by_second.count(&a_run_finished_at(500, 10));
+    by_second.count(&RunOfANodeToCount {
+        processor_time_ns: None,
+        ticks_skipped: 3,
+        ..a_run_finished_at(1_500, 10)
+    });
+    assert_eq!(runs_by(&by_second, 1), Some((1, 0, Some(5_000))));
+    assert_eq!(runs_by(&by_second, 2), Some((1, 3, None)));
+    by_second.count(&a_run_finished_at(4_500, 10));
+    assert_eq!(runs_by(&by_second, 1), None);
+    assert_eq!(runs_by(&by_second, 2), Some((1, 3, None)));
+    assert_eq!(runs_by(&by_second, 4), None, "none finished in it");
+}
+
+#[test]
+fn a_time_past_the_longest_told_apart_and_one_below_the_shortest_are_counted() {
+    for (ns, told) in [(0, 1_088), (u64::MAX, 4_160_749_568)] {
+        let mut counted = CountOfEachLengthOfTime::default();
+        counted.count(ns);
+        assert_eq!(
+            CountOfEachLengthOfTime::nanoseconds_as_many_were_within([&counted], 50),
+            told
+        );
+    }
+    assert_eq!(
+        CountOfEachLengthOfTime::nanoseconds_as_many_were_within([], 50),
+        0
+    );
+}

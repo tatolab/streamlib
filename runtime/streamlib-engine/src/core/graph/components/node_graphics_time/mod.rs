@@ -34,6 +34,8 @@ const FRAMES_ADDED_UP_AT_ONCE: usize = 4;
 /// node drew others since.
 const A_FRAME_IS_WHOLE_AFTER_NS: u64 = 500_000_000;
 
+const NANOSECONDS_IN_A_SECOND: u64 = 1_000_000_000;
+
 /// What `graph` shows of a node's time on the graphics card.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphicsTimeOfANode {
@@ -75,6 +77,9 @@ struct Measured {
     each_frame: HistogramOfTheLastSeconds,
     passes: HashMap<String, HistogramOfAPass>,
     names_seen: u64,
+    /// What completed in each of the last two seconds any did, the latest first, each beside its
+    /// number from the clock's start.
+    by_second: [(u64, Duration); 2],
 }
 
 struct HistogramOfAPass {
@@ -84,6 +89,14 @@ struct HistogramOfAPass {
 }
 
 impl Measured {
+    fn add_to_its_second(&mut self, whole: Duration, now_ns: u64) {
+        let second = now_ns / NANOSECONDS_IN_A_SECOND;
+        if self.by_second[0].0 != second {
+            self.by_second = [(second, Duration::ZERO), self.by_second[0]];
+        }
+        self.by_second[0].1 += whole;
+    }
+
     /// Note each frame taken as whole at `now_ns`: those with nothing completed for a while, and
     /// the first of those past [`FRAMES_ADDED_UP_AT_ONCE`].
     fn note_the_frames_that_are_whole(&mut self, now_ns: u64) {
@@ -181,6 +194,7 @@ impl GraphicsTimeMeasuredOfANode {
         };
         let passes = gpu_times.gpu_time_of_each_pass.as_deref().unwrap_or(&[]);
         let mut measured = self.measured.lock();
+        measured.add_to_its_second(whole, now_ns);
         measured.note_the_frames_that_are_whole(now_ns);
         if let Some(frame) = measured
             .being_added_up
@@ -207,6 +221,17 @@ impl GraphicsTimeMeasuredOfANode {
     /// from the first again.
     pub(crate) fn note_that_the_node_starts_over(&self) {
         self.measured.lock().being_added_up.clear();
+    }
+
+    /// How long the card took over the node's work that completed in the second that ended at
+    /// `second_end_ns`, a whole second of the machine's monotonic clock; `None` where none did.
+    pub(crate) fn in_the_second_that_ended_at(&self, second_end_ns: u64) -> Option<Duration> {
+        let second = (second_end_ns / NANOSECONDS_IN_A_SECOND).checked_sub(1)?;
+        let by_second = self.measured.lock().by_second;
+        by_second
+            .into_iter()
+            .find(|&(held, took)| held == second && took > Duration::ZERO)
+            .map(|(_, took)| took)
     }
 
     /// The node's time on the graphics card; `None` where it had no work there in the last ten

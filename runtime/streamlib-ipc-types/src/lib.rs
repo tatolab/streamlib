@@ -124,7 +124,7 @@ pub use helper_process_loss_count_board::{
     BLOCKS_UNDER_WAY_A_BOARD_HOLDS,
     BREADCRUMB_NUMBER_OF_THE_FUNCTION_NODE_A_HELPER_RUNS_AS_A_STANDALONE_NODE,
     BYTES_ONE_NAME_A_NODE_GIVES_HOLDS, BYTES_ONE_NAME_OF_A_MESSAGES_WAY_HOLDS,
-    ContentReadAtOneMoment, ContentReadInOneSecond, ContentReadOnOneLink,
+    ContentReadAtOneMoment, ContentReadInOneSecond, ContentReadOnOneLink, CountOfEachLengthOfTime,
     FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN, FINISHED_NODE_RUN_ON_NO_TICK,
     FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT, FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS,
     FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS, FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS,
@@ -141,6 +141,7 @@ pub use helper_process_loss_count_board::{
     MessagesOfOneLinkAtItsReader, NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
     NAMES_OF_BLOCKS_AND_VALUES_A_BOARD_HOLDS, OutputPortBagCountBoardEntry,
     READERS_ONE_OUTPUT_PORT_HAS_AT_MOST, ReaderOfAnOutputPort, ReadersOfAnOutputPortBoardEntry,
+    RunOfANodeToCount, RunsOfANodeBySecondBoardEntry, RunsOfANodeInOneSecond,
     STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
 };
 pub use payload_descriptor_bodies::{

@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 use streamlib_ipc_types::{
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot,
+    InboundLinkLossCountBoardSlot, RunsOfANodeBySecondBoardEntry,
 };
 
 use crate::core::error::{Error, Result};
@@ -429,6 +429,15 @@ impl HelperPlacedNodeLossCounts {
             .lock()
             .as_deref()
             .map(HelperProcessLossCountBoard::step_progress_entry)
+    }
+
+    /// The runs of the node in each of the last seconds, as the current spawn's helper counts them;
+    /// `None` before any spawn's board exists.
+    pub fn runs_its_helper_counted_by_second(&self) -> Option<RunsOfANodeBySecondBoardEntry> {
+        self.board
+            .lock()
+            .as_deref()
+            .map(HelperProcessLossCountBoard::runs_of_the_node_by_second)
     }
 
     /// The named timings the current spawn's helper last wrote for its node,

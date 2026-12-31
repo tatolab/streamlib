@@ -11,7 +11,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     WireCountsOfOneSecondOnTheWire,
 };
 
-use super::the_end_of_the_second_last_ended_by;
+use super::lists_seconds_name::WhatASecondLists;
+use super::{the_end_of_the_second_last_ended_by, the_name_and_comp_of};
 use crate::core::compiler::compiler_ops::function_node_island::runs_inside_the_read_of_each_node_it_feeds;
 use crate::core::context::ProjectClock;
 use crate::core::graph::{Graph, LinkAsGiven, MessagesOfEachLinkOfAGraph};
@@ -23,12 +24,14 @@ pub(crate) struct WiresListed {
     pub(super) worked_out_at_each_read: Vec<MeasuredWireOnTheWire>,
 }
 
-impl WiresListed {
-    pub(super) fn lists_the_same_as(&self, list: &MeasuredWiresOnTheWire) -> bool {
+impl WhatASecondLists for WiresListed {
+    type List = MeasuredWiresOnTheWire;
+
+    fn lists_the_same_as(&self, list: &MeasuredWiresOnTheWire) -> bool {
         self.counted == list.counted && self.worked_out_at_each_read == list.worked_out_at_each_read
     }
 
-    pub(super) fn numbered(self, wire_list: u64) -> MeasuredWiresOnTheWire {
+    fn numbered(self, wire_list: u64) -> MeasuredWiresOnTheWire {
         MeasuredWiresOnTheWire {
             wire_list,
             counted: self.counted,
@@ -62,10 +65,7 @@ impl WiresOfOneSecond {
                 .collect();
             move |node_id, port: &str| {
                 let node = nodes.get(node_id)?;
-                let (node_name, comp) = match graph.the_comp_a_node_runs_in(node) {
-                    Some(running) => (running.own_name, Some(running.comp)),
-                    None => (node.display_name.clone(), None),
-                };
+                let (node_name, comp) = the_name_and_comp_of(graph, node);
                 Some(EndOfAMeasuredWireOnTheWire {
                     node_id: node.node_uuid.to_string(),
                     node: node_name,

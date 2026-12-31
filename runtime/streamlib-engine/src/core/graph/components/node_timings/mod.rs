@@ -11,11 +11,13 @@
 use parking_lot::{Mutex, MutexGuard};
 use streamlib_ipc_types::{
     BYTES_ONE_NAME_A_NODE_GIVES_HOLDS, HelperProcessNodeTimingsBoardEntry,
-    NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
+    NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS, RunsOfANodeBySecondBoardEntry,
 };
 
 use crate::core::error::{Error, Result};
+use crate::core::live_performance::RunsOfANodeCountedBySecond;
 use crate::core::media_clock::MediaClock;
+use crate::core::performance_recording::MeasuredNodeRun;
 
 /// How long a node's timings are averaged over.
 pub const NODE_TIMINGS_AVERAGED_OVER_NS: u64 = 1_000_000_000;
@@ -142,13 +144,14 @@ impl NodeTimingsAveragedOverASecond {
     }
 }
 
-/// The timings a node in this process reports, and the last second's averages
-/// `graph` shows.
+/// The timings a node in this process reports, the last second's averages `graph` shows, and the
+/// node's runs as they are timed whatever it reports.
 #[derive(Default)]
 pub struct NodeTimingsReportedInThisProcess {
     averaging: Mutex<NodeTimingsAveragedOverASecond>,
     /// The last second's averages and when they were taken.
     last_seconds_averages: Mutex<Option<(u64, Vec<(String, f64)>)>>,
+    runs_by_second: Mutex<RunsOfANodeCountedBySecond>,
 }
 
 impl std::fmt::Debug for NodeTimingsReportedInThisProcess {
@@ -160,6 +163,16 @@ impl std::fmt::Debug for NodeTimingsReportedInThisProcess {
 }
 
 impl NodeTimingsReportedInThisProcess {
+    /// Count a run of the node that just finished.
+    pub(crate) fn count_a_run(&self, ran: &MeasuredNodeRun) {
+        self.runs_by_second.lock().count(ran);
+    }
+
+    /// The node's runs in each of the last seconds.
+    pub(crate) fn runs_by_second(&self) -> RunsOfANodeBySecondBoardEntry {
+        self.runs_by_second.lock().by_second()
+    }
+
     /// Note that the node spent `spent_ms` milliseconds on what `name` names;
     /// refused as [`NodeTimingsAveragedOverASecond::add_a_report`] refuses.
     pub fn note_a_node_timing(&self, name: &str, spent_ms: f64) -> Result<()> {

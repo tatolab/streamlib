@@ -47,7 +47,7 @@ use streamlib_ipc_types::{
     HelperProcessMessagesPageBoardEntry, HelperProcessNodeTimingsBoardEntry,
     HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
     MAX_INBOUND_LINKS_PER_DESTINATION, OutputPortBagCountBoardEntry,
-    ReadersOfAnOutputPortBoardEntry,
+    ReadersOfAnOutputPortBoardEntry, RunsOfANodeBySecondBoardEntry,
 };
 
 use self::blocks_and_values_a_helper_writes::BlocksAndValuesReadHandles;
@@ -165,6 +165,11 @@ struct HelperProcessLossCountBoardReadHandles {
             HelperProcessFunctionNodeStateBoardEntry,
         >,
     )>,
+    runs_of_the_node_by_second: EntryHandle<
+        ipc_threadsafe::Service,
+        HelperProcessLossCountBoardKey,
+        RunsOfANodeBySecondBoardEntry,
+    >,
     finished_node_runs: PagesRead<HelperProcessFinishedNodeRunsPageBoardEntry>,
     blocks_and_values: BlocksAndValuesReadHandles,
     messages: PagesRead<HelperProcessMessagesPageBoardEntry>,
@@ -228,6 +233,9 @@ impl HelperProcessLossCountBoard {
             })
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unreadable_entry)?;
+        let runs_of_the_node_by_second = reader
+            .entry(&HelperProcessLossCountBoardKey::RUNS_OF_THE_NODE_BY_SECOND)
+            .map_err(unreadable_entry)?;
         let finished_node_runs = PagesRead::of(&reader).map_err(unreadable_entry)?;
         let blocks_and_values =
             BlocksAndValuesReadHandles::of(&reader).map_err(unreadable_entry)?;
@@ -244,6 +252,7 @@ impl HelperProcessLossCountBoard {
                 function_node_overrun,
                 node_timings,
                 function_node_states,
+                runs_of_the_node_by_second,
                 finished_node_runs,
                 blocks_and_values,
                 messages,
@@ -331,6 +340,11 @@ impl HelperProcessLossCountBoard {
     /// a second, in the order the node first reported each.
     pub fn node_timings_entry(&self) -> HelperProcessNodeTimingsBoardEntry {
         *self.board_read_handles.node_timings.get()
+    }
+
+    /// The runs of the helper's node in each of the last seconds.
+    pub fn runs_of_the_node_by_second(&self) -> RunsOfANodeBySecondBoardEntry {
+        *self.board_read_handles.runs_of_the_node_by_second.get()
     }
 
     /// What the helper last wrote of the state of the function node numbered

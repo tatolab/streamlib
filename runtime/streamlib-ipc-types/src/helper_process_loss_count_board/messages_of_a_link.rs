@@ -39,7 +39,7 @@ pub struct MessagesOfOneLinkAtItsReader {
     pub content_read: ContentReadOnOneLink,
 }
 
-const NANOSECONDS_IN_A_SECOND: u64 = 1_000_000_000;
+pub(super) const NANOSECONDS_IN_A_SECOND: u64 = 1_000_000_000;
 
 /// When one message was read, and the time its content is stamped with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]

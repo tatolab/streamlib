@@ -4,8 +4,13 @@
 //! What an open project did in each of the last seconds, measured once for every client watching
 //! it.
 
+mod lists_seconds_name;
+mod nodes_of_one_second;
+mod runs_of_a_node_counted_by_second;
 mod wires_of_one_second;
 
+pub(crate) use nodes_of_one_second::NodesOfOneSecond;
+pub(crate) use runs_of_a_node_counted_by_second::RunsOfANodeCountedBySecond;
 pub(crate) use wires_of_one_second::WiresOfOneSecond;
 
 use std::collections::VecDeque;
@@ -14,10 +19,14 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    LivePerformanceMeasuredOnTheWire, LivePerformanceOfOneSecondOnTheWire, MeasuredWiresOnTheWire,
+    LivePerformanceMeasuredOnTheWire, LivePerformanceOfOneSecondOnTheWire, MeasuredNodesOnTheWire,
+    MeasuredWiresOnTheWire,
 };
 
+use lists_seconds_name::ListsSecondsName;
+
 use crate::core::context::ProjectClock;
+use crate::core::graph::{Graph, GraphNode};
 use crate::core::media_clock::MediaClock;
 use crate::core::runtime::LoadedProjectTag;
 
@@ -36,12 +45,31 @@ pub(crate) fn until_the_second_ends() -> Duration {
     Duration::from_nanos(NANOSECONDS_IN_A_SECOND - now_ns % NANOSECONDS_IN_A_SECOND)
 }
 
-/// The last second and list of wires a viewer was sent, of the project as it was loaded then.
+/// The name of `node` of `graph` in the comp it runs in, and that comp; its whole name for a node of
+/// none.
+fn the_name_and_comp_of(graph: &Graph, node: &GraphNode) -> (String, Option<String>) {
+    match graph.the_comp_a_node_runs_in(node) {
+        Some(running) => (running.own_name, Some(running.comp)),
+        None => (node.display_name.clone(), None),
+    }
+}
+
+/// What one measurement read off a running project.
+#[derive(Debug, Default)]
+pub(crate) struct MeasuredOfOneSecond {
+    pub(crate) wires: WiresOfOneSecond,
+    pub(crate) nodes: NodesOfOneSecond,
+    /// The ticks the project has skipped so far for its graphics frames under way.
+    pub(crate) ticks_skipped_for_the_graphics_card_so_far: u64,
+}
+
+/// The last second, list of wires and list of nodes a viewer was sent, of the project as it was loaded then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LivePerformanceLastSent {
     project_tag: LoadedProjectTag,
     second: u64,
     wire_list: u64,
+    node_list: u64,
 }
 
 /// What a loaded project did in each of its last seconds.
@@ -58,8 +86,9 @@ struct MeasuredSoFar {
     /// How many seconds were measured; the last of `seconds` is numbered this.
     seconds_measured: u64,
     seconds: VecDeque<Arc<LivePerformanceOfOneSecondOnTheWire>>,
-    /// Every list one of `seconds` names, the latest last.
-    wire_lists: VecDeque<Arc<MeasuredWiresOnTheWire>>,
+    wire_lists: ListsSecondsName<MeasuredWiresOnTheWire>,
+    node_lists: ListsSecondsName<MeasuredNodesOnTheWire>,
+    ticks_skipped_for_the_graphics_card_so_far: u64,
 }
 
 impl LivePerformanceOfOneProject {
@@ -79,33 +108,47 @@ impl LivePerformanceOfOneProject {
 
     /// Keep a second measured at `measured_at_monotonic_ns`, letting go of the oldest past a
     /// minute.
-    pub(crate) fn keep(&self, measured_at_monotonic_ns: u64, wires: WiresOfOneSecond) {
+    pub(crate) fn keep(&self, measured_at_monotonic_ns: u64, second: MeasuredOfOneSecond) {
+        let MeasuredOfOneSecond {
+            wires:
+                WiresOfOneSecond {
+                    listed: wires_listed,
+                    counts: mut wires,
+                },
+            nodes:
+                NodesOfOneSecond {
+                    listed: nodes_listed,
+                    did: mut nodes,
+                },
+            ticks_skipped_for_the_graphics_card_so_far,
+        } = second;
         let mut measured = self.measured.lock();
-        let WiresOfOneSecond { listed, mut counts } = wires;
-        let the_last_list = measured.wire_lists.back();
-        counts.wire_list = match the_last_list {
-            Some(list) if listed.lists_the_same_as(list) => list.wire_list,
-            list => list.map_or(0, |list| list.wire_list) + 1,
-        };
-        if the_last_list.is_none_or(|list| list.wire_list != counts.wire_list) {
-            measured
-                .wire_lists
-                .push_back(Arc::new(listed.numbered(counts.wire_list)));
-        }
+        wires.wire_list = measured.wire_lists.number_of(wires_listed);
+        nodes.node_list = measured.node_lists.number_of(nodes_listed);
+        let skipped_before = std::mem::replace(
+            &mut measured.ticks_skipped_for_the_graphics_card_so_far,
+            ticks_skipped_for_the_graphics_card_so_far,
+        );
         measured
             .seconds
             .push_back(Arc::new(LivePerformanceOfOneSecondOnTheWire {
                 measured_at_us: measured_at_monotonic_ns / 1_000,
-                wires: counts,
+                wires,
+                nodes,
+                ticks_skipped_for_the_graphics_card: ticks_skipped_for_the_graphics_card_so_far
+                    .saturating_sub(skipped_before),
             }));
         measured.seconds_measured += 1;
         while measured.seconds.len() > SECONDS_KEPT {
             measured.seconds.pop_front();
         }
-        if let Some(the_oldest_named) = measured.seconds.front().map(|one| one.wires.wire_list) {
+        if let Some(the_oldest) = measured.seconds.front().map(Arc::clone) {
             measured
                 .wire_lists
-                .retain(|list| list.wire_list >= the_oldest_named);
+                .let_go_of_those_before(the_oldest.wires.wire_list);
+            measured
+                .node_lists
+                .let_go_of_those_before(the_oldest.nodes.node_list);
         }
     }
 
@@ -119,7 +162,7 @@ impl LivePerformanceOfOneProject {
         project_tag: LoadedProjectTag,
     ) -> Option<(LivePerformanceMeasuredOnTheWire, LivePerformanceLastSent)> {
         let last_sent = last_sent.filter(|last_sent| last_sent.project_tag == project_tag);
-        let (seconds, wire_lists, now_last_sent) = {
+        let (seconds, wire_lists, node_lists, now_last_sent) = {
             let measured = self.measured.lock();
             let not_sent = measured
                 .seconds_measured
@@ -130,28 +173,29 @@ impl LivePerformanceOfOneProject {
                 .range(measured.seconds.len() - not_sent..)
                 .cloned()
                 .collect();
-            let the_oldest_named = seconds.first()?.wires.wire_list;
-            let the_last_list_sent = last_sent.map_or(0, |last_sent| last_sent.wire_list);
-            let wire_lists: Vec<_> = measured
-                .wire_lists
-                .iter()
-                .filter(|list| {
-                    list.wire_list > the_last_list_sent && list.wire_list >= the_oldest_named
-                })
-                .cloned()
-                .collect();
+            let the_oldest = seconds.first()?;
+            let wire_lists = measured.wire_lists.not_sent_since(
+                last_sent.map_or(0, |last_sent| last_sent.wire_list),
+                the_oldest.wires.wire_list,
+            );
+            let node_lists = measured.node_lists.not_sent_since(
+                last_sent.map_or(0, |last_sent| last_sent.node_list),
+                the_oldest.nodes.node_list,
+            );
             let now_last_sent = LivePerformanceLastSent {
                 project_tag,
                 second: measured.seconds_measured,
-                wire_list: measured.wire_lists.back()?.wire_list,
+                wire_list: measured.wire_lists.the_last_number(),
+                node_list: measured.node_lists.the_last_number(),
             };
-            (seconds, wire_lists, now_last_sent)
+            (seconds, wire_lists, node_lists, now_last_sent)
         };
         Some((
             LivePerformanceMeasuredOnTheWire {
                 project_id: project_id.to_owned(),
                 starts_over: last_sent.is_none(),
                 wire_lists: wire_lists.into_iter().map(Arc::unwrap_or_clone).collect(),
+                node_lists: node_lists.into_iter().map(Arc::unwrap_or_clone).collect(),
                 seconds: seconds.into_iter().map(Arc::unwrap_or_clone).collect(),
             },
             now_last_sent,
