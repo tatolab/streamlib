@@ -208,7 +208,8 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         "the runtime's own process is measured"
     );
     // Where the system refuses to say when a thread is on a core, there are no such times, and it
-    // is not seen for the first moments of a recording.
+    // is not seen for the first moments of a recording. Half of what it sleeps is asked for, as a
+    // virtual machine's cores may tell times a tenth of a millisecond apart.
     if times_of_threads > 0 {
         assert_eq!(
             rows(
@@ -222,10 +223,10 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
                  - max(run.ts, on_a_core.ts))), 0) as on_one \
                  from slice run left join on_a_core on on_a_core.ts < run.ts + run.dur \
                  and on_a_core.ts + on_a_core.dur > run.ts where run.name = 'sink' group by run.id) \
-                 select count(*) from runs where dur - on_one < 900000"
+                 select count(*) from runs where dur - on_one < 500000"
             ),
             ["0"],
-            "the sink is off every core for the millisecond it sleeps"
+            "the sink is off every core while it sleeps"
         );
     }
     assert!(
