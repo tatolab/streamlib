@@ -619,10 +619,26 @@ def suited(downloads: Path) -> Person:
     return Person(joined(held), {j: put(p) for j, p in joints.items()}, parents)
 
 
+def shown_on_its_display():
+    """Lights the motorbike's display as its map is colored, the map dark as at night: the model lights all of it
+    the same."""
+    of = lambda kind: HERE / "textures" / f"Bike12_{kind}.jpg"
+    color, glow = (np.asarray(Image.open(of(kind)).convert("RGB")).astype("f4") for kind in ("color", "glow"))
+    down, across = slice(30, 160), slice(912, 978)
+    lit = (glow[down, across].max(-1, keepdims=True) > 40).astype("f4")
+    seen = color[down, across] / 255
+    vivid = seen.max(-1, keepdims=True) - seen.min(-1, keepdims=True)
+    shown = np.where(vivid > 0.25, seen * 0.45, (1 - seen.mean(-1, keepdims=True)) * np.array([0.10, 0.34, 0.42]) + np.array([0.004, 0.012, 0.022]))
+    for kind, picture, instead in (("glow", glow, shown * 255), ("color", color, 8.0)):
+        picture[down, across] = picture[down, across] * (1 - lit) + instead * lit
+        Image.fromarray(np.uint8(np.clip(picture, 0, 255))).save(of(kind), quality=92)
+
+
 def main():
     downloads = Path(sys.argv[-1]) / "m"
     (HERE / "textures").mkdir(exist_ok=True)
     motorbike(downloads)
+    shown_on_its_display()
     rider(downloads)
     recordings = [Walk(Recording(path)) for path in sorted((downloads.parent / "walks").glob("*.bvh"))]
     names = [path.stem.removesuffix("_FW") for path in sorted((downloads.parent / "walks").glob("*.bvh"))]
@@ -658,16 +674,16 @@ def main():
             if each != s:
                 hanging_arm(it, each)
         if s:
-            umbrella_arm(it, s, (side(it, s) * 0.23, 1.17, -0.25))
-            KEPT[f"{which}@hand"] = np.asarray((side(it, s) * 0.22, 1.2, -0.3), "f4")
+            umbrella_arm(it, s, (side(it, s) * 0.23, 1.24, -0.27))
+            KEPT[f"{which}@hand"] = np.asarray((side(it, s) * 0.22, 1.27, -0.32), "f4")
         on_their_joints(which, it, s)
     it = standing(suited(downloads))
     for s in "lr":
         hanging_arm(it, s)
     on_their_joints("runner", runner(downloads, it))
     it = standing(suited(downloads))
-    umbrella_arm(it, "r", (side(it, "r") * 0.23, 1.13, -0.25))
-    KEPT["suited@hand"] = np.asarray((side(it, "r") * 0.22, 1.16, -0.3), "f4")
+    umbrella_arm(it, "r", (side(it, "r") * 0.23, 1.20, -0.27))
+    KEPT["suited@hand"] = np.asarray((side(it, "r") * 0.22, 1.23, -0.32), "f4")
     hanging_arm(it, "l")
     on_their_joints("suited", it, "r")
     cars(downloads)

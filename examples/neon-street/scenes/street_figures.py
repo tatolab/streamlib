@@ -191,6 +191,7 @@ def people_shapes(street: Street):
                     canopy.faces.append([first, first + 1, first + across + 2, first + across + 1])
             metal.tube([(center[0] + r * math.cos(a), y - 0.006, center[1] + r * math.sin(a)) for r, y in rows], 0.0035, 5)
         metal.tube([(center[0], 1.05, center[1] - 0.06), (center[0], 1.6, center[1] - 0.03), (center[0], 2.27, center[1])], 0.011, 7)
+        metal.tube([(center[0], 1.09, center[1] - 0.058), (center[0], 1.33, center[1] - 0.046)], 0.017, 7)
         street.shape(umbrella.lower(), {umbrella: canopy, "Metal": metal})
 
 
@@ -204,6 +205,11 @@ def along(points):
         padded = np.concatenate([way[:1].repeat(9, 0), way, way[-1:].repeat(9, 0)])
         way = np.stack([np.convolve(padded[:, i], np.full(19, 1 / 19), "valid") for i in (0, 1)], 1)
     return way, np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1))])
+
+
+def _tipped(point, x, y, z):
+    """`point` turned by an `xformOp:rotateXYZ` of these degrees."""
+    return np.array(Gf.Matrix4d(1).SetRotate(Gf.Rotation((1, 0, 0), x) * Gf.Rotation((0, 1, 0), y) * Gf.Rotation((0, 0, 1), z)).Transform(Gf.Vec3d(*map(float, point))))
 
 
 def person(street: Street, name, who, umbrella, walk, points, height=1.0, first=0.0, haste=1.12):
@@ -244,7 +250,11 @@ def person(street: Street, name, who, umbrella, walk, points, height=1.0, first=
         mine = next(i for i, j in enumerate(joints) if j.endswith(" hand") and MODELS[f"{model}@places"][i][0] * hand[0] > 0)
         off = now[:, mine] - MODELS[f"{model}@places"][mine]
         tips = {int(c): (40 * o[2], 0, -70 * (o[0] - off[:, 0].mean())) for c, o in zip(codes, off)}
-        street.moving(f"{name}/Umbrella", umbrella, at=(hand[0] - 0.12, 0, 0), turn=tips[0], places={int(c): (hand[0] - 0.12 + o[0], o[1], o[2]) for c, o in zip(codes, off)}, turns=tips)
+        # It tips about the hand, which stays closed around its handle.
+        gripped = np.array([0.12, hand[1], -0.3])
+        about = {c: gripped - _tipped(gripped, *tip) for c, tip in tips.items()}
+        places = {int(c): tuple(about[int(c)] + o + [hand[0] - 0.12, 0, 0]) for c, o in zip(codes, off)}
+        street.moving(f"{name}/Umbrella", umbrella, at=places[0], turn=tips[0], places=places, turns=tips)
 
 
 #: Each car's lamps: which end, their look, and each lamp's middle, x and y, and half its width and height.
@@ -363,7 +373,7 @@ def blown_papers(street: Street, count=9):
     """Sheets the wind carries down the road ahead of the camera, lifting, turning over and settling."""
     rng = np.random.default_rng(77)
     for i in range(count):
-        x, ahead, pace, lift, gust = rng.uniform(-4.5, 4.5), rng.uniform(-16, 1), rng.uniform(1.0, 2.1), rng.uniform(0.3, 1.7), rng.uniform(0.35, 0.8)
+        x, ahead, pace, lift, gust = rng.uniform(-4.5, 4.5), rng.uniform(-16, 1), rng.uniform(1.0, 2.1), rng.uniform(0.2, 0.85), rng.uniform(0.35, 0.8)
         off, spins = rng.uniform(0, 2 * math.pi, 3), rng.uniform(40, 130, 3)
 
         def aloft(t):

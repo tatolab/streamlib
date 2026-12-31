@@ -444,7 +444,7 @@ ParticleToFragment main(uint corner : SV_VulkanVertexID) {{
     float depth = depth_along_the_view(p);
     float wide = times_and_splash.z * (0.6 + 0.8 * own.x);
     // Smaller than a few pixels, it is told apart no more.
-    float opacity = saturate(wide / pixel_at(depth) / 4.0 - 0.5) * left_by_the_haze(p);
+    float opacity = saturate(wide / pixel_at(depth) / 8.0 - 0.5) * left_by_the_haze(p);
     if (opacity < 0.01) return not_drawn();
     bool drops = corner % 12u >= 6u;
     // A ring runs over level ground alone: on a back or a tire a drop only bursts, into less.

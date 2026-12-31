@@ -277,6 +277,20 @@ def buildings(street: Street, fronts: int):
             z -= bays * BAY
     # The block that closes the street, and dark towers behind both rows.
     street.of("Concrete").box((-17, 0, FAR - 16), (17, 13, FAR - 8))
+    # What stands on its roof, before the tower: a parapet, stair heads, water tanks on legs and masts.
+    street.of("Concrete").box((-17, 13, FAR - 8.4), (17, 13.7, FAR - 8))
+    for x, wide, high in ((-13.5, 3.2, 2.6), (-3.2, 4.4, 3.1), (9.4, 3.4, 2.4)):
+        street.of("Concrete").box((x, 13, FAR - 13), (x + wide, 13 + high, FAR - 10))
+        street.of("Metal").box((x - 0.15, 13 + high, FAR - 13.1), (x + wide + 0.15, 13.12 + high, FAR - 9.8))
+    for x, r in ((-8.2, 1.15), (3.6, 1.0), (5.9, 1.0), (14.4, 1.2)):
+        for leg in ((-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7)):
+            street.of("Metal").tube([(x + leg[0] * r, 13, FAR - 11 + leg[1] * r), (x + leg[0] * r, 14.7, FAR - 11 + leg[1] * r)], 0.06, 5)
+        street.of("Tin").tube([(x, 14.7, FAR - 11), (x, 17.0, FAR - 11)], r, 16)
+        street.of("Tin").tube([(x, 17.0, FAR - 11), (x, 17.12, FAR - 11)], r * 0.9, 16)
+    for x, high in ((-15.6, 6.5), (1.9, 7.5), (12.6, 5.5)):
+        street.of("Metal").tube([(x, 13, FAR - 9.6), (x, 13 + high, FAR - 9.6)], 0.045, 5)
+        for up in (0.6, 0.75, 0.9):
+            street.of("Metal").tube([(x - 1.1 * up, 13 + high * up, FAR - 9.6), (x + 1.1 * up, 13 + high * up, FAR - 9.6)], 0.028, 4)
     for i, (x, y) in enumerate((x, y) for y in np.arange(1.4, 12, 3.2) for x in np.arange(-15.5, 16, 2.6)):
         street.lit_face("End", ("WindowWarm", "WindowDark", "WindowPale", "WindowDark", "WindowDark")[(i * 7 + i // 9) % 5], (x, y + 0.6, FAR - 7.97), 1.7, 1.5, 180, WHITE, 1, light=False)
     for x, z, wide, high in ((-20, -70, 9, 62), (21, -84, 10, 74), (-17, -112, 11, 58), (15, -118, 9, 66), (-27, -40, 8, 48), (27, -46, 8, 56)):
