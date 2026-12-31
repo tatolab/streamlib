@@ -136,7 +136,8 @@ fn what_the_pass_was_given(pass: &LoweredPass) -> WhatAPassWasGiven {
         LoweredPass::Raster(_)
         | LoweredPass::Copy(_)
         | LoweredPass::MipChainFill(_)
-        | LoweredPass::Clear(_) => WhatAPassWasGiven::NothingCounted,
+        | LoweredPass::Clear(_)
+        | LoweredPass::MeshesBuiltAgain(_) => WhatAPassWasGiven::NothingCounted,
     }
 }
 
