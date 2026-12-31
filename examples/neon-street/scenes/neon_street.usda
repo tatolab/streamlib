@@ -4354,6 +4354,299 @@ def Xform "Street"
             }
         }
 
+        def Material "SuitGadgets"
+        {
+            token outputs:mtlx:surface.connect = </Street/Looks/SuitGadgets/MaterialX.outputs:surface>
+            token outputs:surface.connect = </Street/Looks/SuitGadgets/PreviewSurface.outputs:surface>
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </Street/Looks/SuitGadgets/diffuseColor_texture.outputs:rgb>
+                float inputs:ior = 1.5
+                float inputs:metallic.connect = </Street/Looks/SuitGadgets/metallic_texture.outputs:b>
+                float inputs:roughness.connect = </Street/Looks/SuitGadgets/roughness_texture.outputs:g>
+                token outputs:surface
+            }
+
+            def Shader "StReader"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "st"
+                float2 outputs:result
+            }
+
+            def Shader "diffuseColor_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/SuitGadgets_color.jpg@
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </Street/Looks/SuitGadgets/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                color3f outputs:rgb
+            }
+
+            def Shader "roughness_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/SuitGadgets_orm.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/SuitGadgets/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:g
+            }
+
+            def Shader "metallic_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/SuitGadgets_orm.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/SuitGadgets/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:b
+            }
+
+            def Shader "MaterialX"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mtlx:sourceAsset = @./materials/SuitGadgets.mtlx@
+                uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                token outputs:surface
+            }
+        }
+
+        def Material "SuitHead"
+        {
+            token outputs:surface.connect = </Street/Looks/SuitHead/PreviewSurface.outputs:surface>
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </Street/Looks/SuitHead/diffuseColor_texture.outputs:rgb>
+                float inputs:ior = 1.5
+                float inputs:metallic = 0
+                normal3f inputs:normal.connect = </Street/Looks/SuitHead/normal_texture.outputs:rgb>
+                float inputs:roughness = 0.35
+                token outputs:surface
+            }
+
+            def Shader "StReader"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "st"
+                float2 outputs:result
+            }
+
+            def Shader "diffuseColor_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/SuitHead_color.jpg@
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </Street/Looks/SuitHead/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                color3f outputs:rgb
+            }
+
+            def Shader "normal_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                float4 inputs:bias = (-1, -1, -1, 0)
+                asset inputs:file = @./textures/SuitHead_normal.jpg@
+                float4 inputs:scale = (2, 2, 2, 1)
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/SuitHead/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                normal3f outputs:rgb
+            }
+        }
+
+        def Material "Suit"
+        {
+            token outputs:mtlx:surface.connect = </Street/Looks/Suit/MaterialX.outputs:surface>
+            token outputs:surface.connect = </Street/Looks/Suit/PreviewSurface.outputs:surface>
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </Street/Looks/Suit/diffuseColor_texture.outputs:rgb>
+                color3f inputs:emissiveColor.connect = </Street/Looks/Suit/emissiveColor_texture.outputs:rgb>
+                float inputs:ior = 1.5
+                float inputs:metallic.connect = </Street/Looks/Suit/metallic_texture.outputs:b>
+                normal3f inputs:normal.connect = </Street/Looks/Suit/normal_texture.outputs:rgb>
+                float inputs:roughness.connect = </Street/Looks/Suit/roughness_texture.outputs:g>
+                token outputs:surface
+            }
+
+            def Shader "StReader"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "st"
+                float2 outputs:result
+            }
+
+            def Shader "diffuseColor_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/Suit_color.jpg@
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </Street/Looks/Suit/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                color3f outputs:rgb
+            }
+
+            def Shader "roughness_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/Suit_orm.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/Suit/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:g
+            }
+
+            def Shader "metallic_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/Suit_orm.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/Suit/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:b
+            }
+
+            def Shader "normal_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                float4 inputs:bias = (-1, -1, -1, 0)
+                asset inputs:file = @./textures/Suit_normal.jpg@
+                float4 inputs:scale = (2, 2, 2, 1)
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/Suit/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                normal3f outputs:rgb
+            }
+
+            def Shader "emissiveColor_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/Suit_glow.jpg@
+                float4 inputs:scale = (5, 5, 5, 1)
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </Street/Looks/Suit/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                color3f outputs:rgb
+            }
+
+            def Shader "MaterialX"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mtlx:sourceAsset = @./materials/Suit.mtlx@
+                uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                token outputs:surface
+            }
+        }
+
+        def Material "SuitPink"
+        {
+            token outputs:mtlx:surface.connect = </Street/Looks/SuitPink/MaterialX.outputs:surface>
+            token outputs:surface.connect = </Street/Looks/SuitPink/PreviewSurface.outputs:surface>
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </Street/Looks/SuitPink/diffuseColor_texture.outputs:rgb>
+                color3f inputs:emissiveColor.connect = </Street/Looks/SuitPink/emissiveColor_texture.outputs:rgb>
+                float inputs:ior = 1.5
+                float inputs:metallic.connect = </Street/Looks/SuitPink/metallic_texture.outputs:b>
+                normal3f inputs:normal.connect = </Street/Looks/SuitPink/normal_texture.outputs:rgb>
+                float inputs:roughness.connect = </Street/Looks/SuitPink/roughness_texture.outputs:g>
+                token outputs:surface
+            }
+
+            def Shader "StReader"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "st"
+                float2 outputs:result
+            }
+
+            def Shader "diffuseColor_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/SuitPink_color.jpg@
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </Street/Looks/SuitPink/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                color3f outputs:rgb
+            }
+
+            def Shader "roughness_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/Suit_orm.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/SuitPink/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:g
+            }
+
+            def Shader "metallic_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/Suit_orm.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/SuitPink/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:b
+            }
+
+            def Shader "normal_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                float4 inputs:bias = (-1, -1, -1, 0)
+                asset inputs:file = @./textures/Suit_normal.jpg@
+                float4 inputs:scale = (2, 2, 2, 1)
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/SuitPink/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                normal3f outputs:rgb
+            }
+
+            def Shader "emissiveColor_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/SuitPink_glow.jpg@
+                float4 inputs:scale = (5, 5, 5, 1)
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </Street/Looks/SuitPink/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                color3f outputs:rgb
+            }
+
+            def Shader "MaterialX"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mtlx:sourceAsset = @./materials/SuitPink.mtlx@
+                uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                token outputs:surface
+            }
+        }
+
         def Material "RunnerEyes"
         {
             token outputs:surface.connect = </Street/Looks/RunnerEyes/PreviewSurface.outputs:surface>
@@ -4853,6 +5146,84 @@ def Xform "Street"
             {
                 uniform token info:implementationSource = "sourceAsset"
                 uniform asset info:mtlx:sourceAsset = @./materials/RunnerJacketYellow.mtlx@
+                uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                token outputs:surface
+            }
+        }
+
+        def Material "SuitBoots"
+        {
+            token outputs:mtlx:surface.connect = </Street/Looks/SuitBoots/MaterialX.outputs:surface>
+            token outputs:surface.connect = </Street/Looks/SuitBoots/PreviewSurface.outputs:surface>
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </Street/Looks/SuitBoots/diffuseColor_texture.outputs:rgb>
+                float inputs:ior = 1.5
+                float inputs:metallic.connect = </Street/Looks/SuitBoots/metallic_texture.outputs:b>
+                normal3f inputs:normal.connect = </Street/Looks/SuitBoots/normal_texture.outputs:rgb>
+                float inputs:roughness.connect = </Street/Looks/SuitBoots/roughness_texture.outputs:g>
+                token outputs:surface
+            }
+
+            def Shader "StReader"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "st"
+                float2 outputs:result
+            }
+
+            def Shader "diffuseColor_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/SuitBoots_color.jpg@
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </Street/Looks/SuitBoots/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                color3f outputs:rgb
+            }
+
+            def Shader "roughness_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/SuitBoots_orm.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/SuitBoots/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:g
+            }
+
+            def Shader "metallic_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/SuitBoots_orm.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/SuitBoots/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:b
+            }
+
+            def Shader "normal_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                float4 inputs:bias = (-1, -1, -1, 0)
+                asset inputs:file = @./textures/SuitBoots_normal.jpg@
+                float4 inputs:scale = (2, 2, 2, 1)
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/SuitBoots/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                normal3f outputs:rgb
+            }
+
+            def Shader "MaterialX"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mtlx:sourceAsset = @./materials/SuitBoots.mtlx@
                 uniform token info:mtlx:sourceAsset:subIdentifier = "look"
                 token outputs:surface
             }
@@ -58176,7 +58547,7 @@ def Xform "Street"
 
             def Xform "Body" (
                 instanceable = true
-                prepend references = @./props/made/plain_body.usdc@
+                prepend references = @./props/made/suited_pink_body.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (0, -3.328698, 0)
@@ -58439,7 +58810,7 @@ def Xform "Street"
 
             def Xform "Umbrella" (
                 instanceable = true
-                prepend references = @./props/made/umbrellateal.usdc@
+                prepend references = @./props/made/umbrellablack.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -58449,7 +58820,7 @@ def Xform "Street"
 
             def Xform "LeftHip" (
                 instanceable = true
-                prepend references = @./props/made/plain_hip_l.usdc@
+                prepend references = @./props/made/suited_hip_l.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (-9.912678, 0, 0)
@@ -58706,7 +59077,7 @@ def Xform "Street"
                     1494: (-3.1712413, 0, 0),
                     1500: (-7.7169642, 0, 0),
                 }
-                double3 xformOp:translate = (-0.09267181158065796, 0.952674150466919, -0.0069305989891290665)
+                double3 xformOp:translate = (-0.09268452227115631, 0.9436608552932739, 0.03461218625307083)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
 
@@ -58966,12 +59337,12 @@ def Xform "Street"
                     1494: (-6.3424826, 0, 0),
                     1500: (-15.4339285, 0, 0),
                 }
-                double3 xformOp:translate = (-0.09267181158065796, 0.952674150466919, -0.0069305989891290665)
+                double3 xformOp:translate = (-0.09268452227115631, 0.9436608552932739, 0.03461218625307083)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                 def Xform "Thigh" (
                     instanceable = true
-                    prepend references = @./props/made/plain_thigh_l.usdc@
+                    prepend references = @./props/made/suited_thigh_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -58981,7 +59352,7 @@ def Xform "Street"
 
                 def Xform "Knee0" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee0_l.usdc@
+                    prepend references = @./props/made/suited_knee0_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-2, 0, 0)
@@ -59238,13 +59609,13 @@ def Xform "Street"
                         1494: (-2, 0, 0),
                         1500: (-2, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251766800880432, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee1" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee1_l.usdc@
+                    prepend references = @./props/made/suited_knee1_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-4, 0, 0)
@@ -59501,13 +59872,13 @@ def Xform "Street"
                         1494: (-4, 0, 0),
                         1500: (-4, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251766800880432, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee2" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee2_l.usdc@
+                    prepend references = @./props/made/suited_knee2_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-6, 0, 0)
@@ -59764,7 +60135,7 @@ def Xform "Street"
                         1494: (-6, 0, 0),
                         1500: (-6, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251766800880432, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
@@ -60024,12 +60395,12 @@ def Xform "Street"
                         1494: (-8, 0, 0),
                         1500: (-8, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251766800880432, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                     def Xform "Leg" (
                         instanceable = true
-                        prepend references = @./props/made/plain_shin_l.usdc@
+                        prepend references = @./props/made/suited_shin_l.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -60039,7 +60410,7 @@ def Xform "Street"
 
                     def Xform "Foot" (
                         instanceable = true
-                        prepend references = @./props/made/plain_foot_l.usdc@
+                        prepend references = @./props/made/suited_foot_l.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (19.477749, 0, 0)
@@ -60296,7 +60667,7 @@ def Xform "Street"
                             1494: (10.039738, 0, 0),
                             1500: (16.40375, 0, 0),
                         }
-                        double3 xformOp:translate = (0, -0.39528079330921173, 0.0079056152026169)
+                        double3 xformOp:translate = (0, -0.4380258545279503, 0.008760515600442886)
                         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                     }
                 }
@@ -60304,7 +60675,7 @@ def Xform "Street"
 
             def Xform "RightHip" (
                 instanceable = true
-                prepend references = @./props/made/plain_hip_r.usdc@
+                prepend references = @./props/made/suited_hip_r.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (12.912678, 0, 0)
@@ -60561,7 +60932,7 @@ def Xform "Street"
                     1494: (6.1712413, 0, 0),
                     1500: (10.716965, 0, 0),
                 }
-                double3 xformOp:translate = (0.0974719226360321, 0.958014726638794, -0.015041866339743137)
+                double3 xformOp:translate = (0.09382211416959763, 0.9440476298332214, 0.03162333741784096)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
 
@@ -60821,12 +61192,12 @@ def Xform "Street"
                     1494: (12.342483, 0, 0),
                     1500: (21.43393, 0, 0),
                 }
-                double3 xformOp:translate = (0.0974719226360321, 0.958014726638794, -0.015041866339743137)
+                double3 xformOp:translate = (0.09382211416959763, 0.9440476298332214, 0.03162333741784096)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                 def Xform "Thigh" (
                     instanceable = true
-                    prepend references = @./props/made/plain_thigh_r.usdc@
+                    prepend references = @./props/made/suited_thigh_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -60836,7 +61207,7 @@ def Xform "Street"
 
                 def Xform "Knee0" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee0_r.usdc@
+                    prepend references = @./props/made/suited_knee0_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-14.358395, 0, 0)
@@ -61093,13 +61464,13 @@ def Xform "Street"
                         1494: (-8.690101, 0, 0),
                         1500: (-13.583746, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42517364025115967, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee1" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee1_r.usdc@
+                    prepend references = @./props/made/suited_knee1_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-28.71679, 0, 0)
@@ -61356,13 +61727,13 @@ def Xform "Street"
                         1494: (-17.380201, 0, 0),
                         1500: (-27.167492, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42517364025115967, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee2" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee2_r.usdc@
+                    prepend references = @./props/made/suited_knee2_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-43.075184, 0, 0)
@@ -61619,7 +61990,7 @@ def Xform "Street"
                         1494: (-26.070303, 0, 0),
                         1500: (-40.751236, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42517364025115967, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
@@ -61879,12 +62250,12 @@ def Xform "Street"
                         1494: (-34.760403, 0, 0),
                         1500: (-54.334984, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42517364025115967, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                     def Xform "Leg" (
                         instanceable = true
-                        prepend references = @./props/made/plain_shin_r.usdc@
+                        prepend references = @./props/made/suited_shin_r.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -61894,7 +62265,7 @@ def Xform "Street"
 
                     def Xform "Foot" (
                         instanceable = true
-                        prepend references = @./props/made/plain_foot_r.usdc@
+                        prepend references = @./props/made/suited_foot_r.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (22.125755, 0, 0)
@@ -62151,7 +62522,7 @@ def Xform "Street"
                             1494: (15.692545, 0, 0),
                             1500: (23.030737, 0, 0),
                         }
-                        double3 xformOp:translate = (0, -0.39528630673885345, 0.007905726321041584)
+                        double3 xformOp:translate = (0, -0.4377959445118904, 0.008755922317504883)
                         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                     }
                 }
@@ -79374,7 +79745,7 @@ def Xform "Street"
 
             def Xform "Body" (
                 instanceable = true
-                prepend references = @./props/made/plain_body.usdc@
+                prepend references = @./props/made/suited_body.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (0, -3.328698, 0)
@@ -79647,7 +80018,7 @@ def Xform "Street"
 
             def Xform "LeftHip" (
                 instanceable = true
-                prepend references = @./props/made/plain_hip_l.usdc@
+                prepend references = @./props/made/suited_hip_l.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (-9.912678, 0, 0)
@@ -79904,7 +80275,7 @@ def Xform "Street"
                     1494: (-3.2034342, 0, 0),
                     1500: (3.3622444, 0, 0),
                 }
-                double3 xformOp:translate = (-0.09267181158065796, 0.952674150466919, -0.0069305989891290665)
+                double3 xformOp:translate = (-0.09268452227115631, 0.9436608552932739, 0.03461218625307083)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
 
@@ -80164,12 +80535,12 @@ def Xform "Street"
                     1494: (-6.4068685, 0, 0),
                     1500: (6.7244887, 0, 0),
                 }
-                double3 xformOp:translate = (-0.09267181158065796, 0.952674150466919, -0.0069305989891290665)
+                double3 xformOp:translate = (-0.09268452227115631, 0.9436608552932739, 0.03461218625307083)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                 def Xform "Thigh" (
                     instanceable = true
-                    prepend references = @./props/made/plain_thigh_l.usdc@
+                    prepend references = @./props/made/suited_thigh_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -80179,7 +80550,7 @@ def Xform "Street"
 
                 def Xform "Knee0" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee0_l.usdc@
+                    prepend references = @./props/made/suited_knee0_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-2, 0, 0)
@@ -80436,13 +80807,13 @@ def Xform "Street"
                         1494: (-2.0040689, 0, 0),
                         1500: (-5.7153716, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251766800880432, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee1" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee1_l.usdc@
+                    prepend references = @./props/made/suited_knee1_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-4, 0, 0)
@@ -80699,13 +81070,13 @@ def Xform "Street"
                         1494: (-4.0081377, 0, 0),
                         1500: (-11.430743, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251766800880432, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee2" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee2_l.usdc@
+                    prepend references = @./props/made/suited_knee2_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-6, 0, 0)
@@ -80962,7 +81333,7 @@ def Xform "Street"
                         1494: (-6.0122066, 0, 0),
                         1500: (-17.146114, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251766800880432, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
@@ -81222,12 +81593,12 @@ def Xform "Street"
                         1494: (-8.016275, 0, 0),
                         1500: (-22.861486, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251766800880432, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                     def Xform "Leg" (
                         instanceable = true
-                        prepend references = @./props/made/plain_shin_l.usdc@
+                        prepend references = @./props/made/suited_shin_l.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -81237,7 +81608,7 @@ def Xform "Street"
 
                     def Xform "Foot" (
                         instanceable = true
-                        prepend references = @./props/made/plain_foot_l.usdc@
+                        prepend references = @./props/made/suited_foot_l.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (19.477749, 0, 0)
@@ -81494,7 +81865,7 @@ def Xform "Street"
                             1494: (10.096201, 0, 0),
                             1500: (11.295898, 0, 0),
                         }
-                        double3 xformOp:translate = (0, -0.39528079330921173, 0.0079056152026169)
+                        double3 xformOp:translate = (0, -0.4380258545279503, 0.008760515600442886)
                         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                     }
                 }
@@ -81502,7 +81873,7 @@ def Xform "Street"
 
             def Xform "RightHip" (
                 instanceable = true
-                prepend references = @./props/made/plain_hip_r.usdc@
+                prepend references = @./props/made/suited_hip_r.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (12.912678, 0, 0)
@@ -81759,7 +82130,7 @@ def Xform "Street"
                     1494: (6.2034345, 0, 0),
                     1500: (-0.3622444, 0, 0),
                 }
-                double3 xformOp:translate = (0.0974719226360321, 0.958014726638794, -0.015041866339743137)
+                double3 xformOp:translate = (0.09382211416959763, 0.9440476298332214, 0.03162333741784096)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
 
@@ -82019,12 +82390,12 @@ def Xform "Street"
                     1494: (12.406869, 0, 0),
                     1500: (-0.7244888, 0, 0),
                 }
-                double3 xformOp:translate = (0.0974719226360321, 0.958014726638794, -0.015041866339743137)
+                double3 xformOp:translate = (0.09382211416959763, 0.9440476298332214, 0.03162333741784096)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                 def Xform "Thigh" (
                     instanceable = true
-                    prepend references = @./props/made/plain_thigh_r.usdc@
+                    prepend references = @./props/made/suited_thigh_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -82034,7 +82405,7 @@ def Xform "Street"
 
                 def Xform "Knee0" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee0_r.usdc@
+                    prepend references = @./props/made/suited_knee0_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-4.7517853, 0, 0)
@@ -82291,13 +82662,13 @@ def Xform "Street"
                         1494: (-2, 0, 0),
                         1500: (-2, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42517364025115967, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee1" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee1_r.usdc@
+                    prepend references = @./props/made/suited_knee1_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-9.503571, 0, 0)
@@ -82554,13 +82925,13 @@ def Xform "Street"
                         1494: (-4, 0, 0),
                         1500: (-4, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42517364025115967, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee2" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee2_r.usdc@
+                    prepend references = @./props/made/suited_knee2_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-14.255356, 0, 0)
@@ -82817,7 +83188,7 @@ def Xform "Street"
                         1494: (-6, 0, 0),
                         1500: (-6, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42517364025115967, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
@@ -83077,12 +83448,12 @@ def Xform "Street"
                         1494: (-8, 0, 0),
                         1500: (-8, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42517364025115967, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                     def Xform "Leg" (
                         instanceable = true
-                        prepend references = @./props/made/plain_shin_r.usdc@
+                        prepend references = @./props/made/suited_shin_r.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -83092,7 +83463,7 @@ def Xform "Street"
 
                     def Xform "Foot" (
                         instanceable = true
-                        prepend references = @./props/made/plain_foot_r.usdc@
+                        prepend references = @./props/made/suited_foot_r.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (-4.772751, 0, 0)
@@ -83349,7 +83720,7 @@ def Xform "Street"
                             1494: (-3.084808, 0, 0),
                             1500: (6.107142, 0, 0),
                         }
-                        double3 xformOp:translate = (0, -0.39528630673885345, 0.007905726321041584)
+                        double3 xformOp:translate = (0, -0.4377959445118904, 0.008755922317504883)
                         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                     }
                 }
@@ -92095,7 +92466,7 @@ def Xform "Street"
 
             def Xform "Body" (
                 instanceable = true
-                prepend references = @./props/made/plain_body.usdc@
+                prepend references = @./props/made/suited_pink_body.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (0, 1.0815595, 0)
@@ -92358,7 +92729,7 @@ def Xform "Street"
 
             def Xform "Umbrella" (
                 instanceable = true
-                prepend references = @./props/made/umbrellablack.usdc@
+                prepend references = @./props/made/umbrellaclear.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -92368,7 +92739,7 @@ def Xform "Street"
 
             def Xform "LeftHip" (
                 instanceable = true
-                prepend references = @./props/made/plain_hip_l.usdc@
+                prepend references = @./props/made/suited_hip_l.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (5.208204, 0, 0)
@@ -92625,7 +92996,7 @@ def Xform "Street"
                     1494: (-6.6634803, 0, 0),
                     1500: (-9.647063, 0, 0),
                 }
-                double3 xformOp:translate = (-0.09267181158065796, 0.952674150466919, -0.0069305989891290665)
+                double3 xformOp:translate = (-0.09268452227115631, 0.9436608552932739, 0.03461218625307083)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
 
@@ -92885,12 +93256,12 @@ def Xform "Street"
                     1494: (-13.326961, 0, 0),
                     1500: (-19.294127, 0, 0),
                 }
-                double3 xformOp:translate = (-0.09267181158065796, 0.952674150466919, -0.0069305989891290665)
+                double3 xformOp:translate = (-0.09268452227115631, 0.9436608552932739, 0.03461218625307083)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                 def Xform "Thigh" (
                     instanceable = true
-                    prepend references = @./props/made/plain_thigh_l.usdc@
+                    prepend references = @./props/made/suited_thigh_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -92900,7 +93271,7 @@ def Xform "Street"
 
                 def Xform "Knee0" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee0_l.usdc@
+                    prepend references = @./props/made/suited_knee0_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-7.620537, 0, 0)
@@ -93157,13 +93528,13 @@ def Xform "Street"
                         1494: (-2, 0, 0),
                         1500: (-2, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251766800880432, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee1" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee1_l.usdc@
+                    prepend references = @./props/made/suited_knee1_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-15.241074, 0, 0)
@@ -93420,13 +93791,13 @@ def Xform "Street"
                         1494: (-4, 0, 0),
                         1500: (-4, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251766800880432, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee2" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee2_l.usdc@
+                    prepend references = @./props/made/suited_knee2_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-22.86161, 0, 0)
@@ -93683,7 +94054,7 @@ def Xform "Street"
                         1494: (-6, 0, 0),
                         1500: (-6, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251766800880432, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
@@ -93943,12 +94314,12 @@ def Xform "Street"
                         1494: (-8, 0, 0),
                         1500: (-8, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251766800880432, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                     def Xform "Leg" (
                         instanceable = true
-                        prepend references = @./props/made/plain_shin_l.usdc@
+                        prepend references = @./props/made/suited_shin_l.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -93958,7 +94329,7 @@ def Xform "Street"
 
                     def Xform "Foot" (
                         instanceable = true
-                        prepend references = @./props/made/plain_foot_l.usdc@
+                        prepend references = @./props/made/suited_foot_l.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (14.046018, 0, 0)
@@ -94215,7 +94586,7 @@ def Xform "Street"
                             1494: (14.928872, 0, 0),
                             1500: (19.105888, 0, 0),
                         }
-                        double3 xformOp:translate = (0, -0.39528079330921173, 0.0079056152026169)
+                        double3 xformOp:translate = (0, -0.4380258545279503, 0.008760515600442886)
                         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                     }
                 }
@@ -94223,7 +94594,7 @@ def Xform "Street"
 
             def Xform "RightHip" (
                 instanceable = true
-                prepend references = @./props/made/plain_hip_r.usdc@
+                prepend references = @./props/made/suited_hip_r.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (-2.208204, 0, 0)
@@ -94480,7 +94851,7 @@ def Xform "Street"
                     1494: (9.66348, 0, 0),
                     1500: (12.647063, 0, 0),
                 }
-                double3 xformOp:translate = (0.0974719226360321, 0.958014726638794, -0.015041866339743137)
+                double3 xformOp:translate = (0.09382211416959763, 0.9440476298332214, 0.03162333741784096)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
 
@@ -94740,12 +95111,12 @@ def Xform "Street"
                     1494: (19.32696, 0, 0),
                     1500: (25.294127, 0, 0),
                 }
-                double3 xformOp:translate = (0.0974719226360321, 0.958014726638794, -0.015041866339743137)
+                double3 xformOp:translate = (0.09382211416959763, 0.9440476298332214, 0.03162333741784096)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                 def Xform "Thigh" (
                     instanceable = true
-                    prepend references = @./props/made/plain_thigh_r.usdc@
+                    prepend references = @./props/made/suited_thigh_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -94755,7 +95126,7 @@ def Xform "Street"
 
                 def Xform "Knee0" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee0_r.usdc@
+                    prepend references = @./props/made/suited_knee0_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-2, 0, 0)
@@ -95012,13 +95383,13 @@ def Xform "Street"
                         1494: (-12.5878725, 0, 0),
                         1500: (-14.478494, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42517364025115967, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee1" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee1_r.usdc@
+                    prepend references = @./props/made/suited_knee1_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-4, 0, 0)
@@ -95275,13 +95646,13 @@ def Xform "Street"
                         1494: (-25.175745, 0, 0),
                         1500: (-28.956987, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42517364025115967, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee2" (
                     instanceable = true
-                    prepend references = @./props/made/plain_knee2_r.usdc@
+                    prepend references = @./props/made/suited_knee2_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-6, 0, 0)
@@ -95538,7 +95909,7 @@ def Xform "Street"
                         1494: (-37.76362, 0, 0),
                         1500: (-43.435482, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42517364025115967, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
@@ -95798,12 +96169,12 @@ def Xform "Street"
                         1494: (-50.35149, 0, 0),
                         1500: (-57.913975, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42517364025115967, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                     def Xform "Leg" (
                         instanceable = true
-                        prepend references = @./props/made/plain_shin_r.usdc@
+                        prepend references = @./props/made/suited_shin_r.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -95813,7 +96184,7 @@ def Xform "Street"
 
                     def Xform "Foot" (
                         instanceable = true
-                        prepend references = @./props/made/plain_foot_r.usdc@
+                        prepend references = @./props/made/suited_foot_r.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (8.691485, 0, 0)
@@ -96070,7 +96441,7 @@ def Xform "Street"
                             1494: (21.71717, 0, 0),
                             1500: (22.833895, 0, 0),
                         }
-                        double3 xformOp:translate = (0, -0.39528630673885345, 0.007905726321041584)
+                        double3 xformOp:translate = (0, -0.4377959445118904, 0.008755922317504883)
                         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                     }
                 }
@@ -113293,7 +113664,7 @@ def Xform "Street"
 
             def Xform "Body" (
                 instanceable = true
-                prepend references = @./props/made/hooded_body.usdc@
+                prepend references = @./props/made/suited_body.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (0, -3.5, 0)
@@ -113560,13 +113931,13 @@ def Xform "Street"
             )
             {
                 float3 xformOp:rotateXYZ = (0, 0, 0)
-                double3 xformOp:translate = (-0.23999999463558197, 0, 0)
+                double3 xformOp:translate = (0, 0, 0)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
 
             def Xform "LeftHip" (
                 instanceable = true
-                prepend references = @./props/made/hooded_hip_l.usdc@
+                prepend references = @./props/made/suited_hip_l.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (-10.5, 0, 0)
@@ -113823,7 +114194,7 @@ def Xform "Street"
                     1494: (-1.8807907, 0, 0),
                     1500: (2.070983, 0, 0),
                 }
-                double3 xformOp:translate = (-0.10387314110994339, 0.9737149477005005, -0.00558974826708436)
+                double3 xformOp:translate = (-0.09268452227115631, 0.9436608552932739, 0.03461218625307083)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
 
@@ -114083,12 +114454,12 @@ def Xform "Street"
                     1494: (-3.7615814, 0, 0),
                     1500: (4.141966, 0, 0),
                 }
-                double3 xformOp:translate = (-0.10387314110994339, 0.9737149477005005, -0.00558974826708436)
+                double3 xformOp:translate = (-0.09268452227115631, 0.9436608552932739, 0.03461218625307083)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                 def Xform "Thigh" (
                     instanceable = true
-                    prepend references = @./props/made/hooded_thigh_l.usdc@
+                    prepend references = @./props/made/suited_thigh_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -114098,7 +114469,7 @@ def Xform "Street"
 
                 def Xform "Knee0" (
                     instanceable = true
-                    prepend references = @./props/made/hooded_knee0_l.usdc@
+                    prepend references = @./props/made/suited_knee0_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-2, 0, 0)
@@ -114355,13 +114726,13 @@ def Xform "Street"
                         1494: (-2.2270892, 0, 0),
                         1500: (-4.5476546, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251658320426941, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee1" (
                     instanceable = true
-                    prepend references = @./props/made/hooded_knee1_l.usdc@
+                    prepend references = @./props/made/suited_knee1_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-4, 0, 0)
@@ -114618,13 +114989,13 @@ def Xform "Street"
                         1494: (-4.4541783, 0, 0),
                         1500: (-9.095309, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251658320426941, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee2" (
                     instanceable = true
-                    prepend references = @./props/made/hooded_knee2_l.usdc@
+                    prepend references = @./props/made/suited_knee2_l.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-6, 0, 0)
@@ -114881,7 +115252,7 @@ def Xform "Street"
                         1494: (-6.6812677, 0, 0),
                         1500: (-13.642963, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251658320426941, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
@@ -115141,12 +115512,12 @@ def Xform "Street"
                         1494: (-8.908357, 0, 0),
                         1500: (-18.190619, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.4251658320426941, 0)
+                    double3 xformOp:translate = (0, -0.40179502964019775, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                     def Xform "Leg" (
                         instanceable = true
-                        prepend references = @./props/made/hooded_shin_l.usdc@
+                        prepend references = @./props/made/suited_shin_l.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -115156,7 +115527,7 @@ def Xform "Street"
 
                     def Xform "Foot" (
                         instanceable = true
-                        prepend references = @./props/made/hooded_foot_l.usdc@
+                        prepend references = @./props/made/suited_foot_l.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (20.3, 0, 0)
@@ -115413,7 +115784,7 @@ def Xform "Street"
                             1494: (8.868957, 0, 0),
                             1500: (9.834056, 0, 0),
                         }
-                        double3 xformOp:translate = (0, -0.3952912539243698, 0.007905824342742562)
+                        double3 xformOp:translate = (0, -0.4380258545279503, 0.008760515600442886)
                         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                     }
                 }
@@ -115421,7 +115792,7 @@ def Xform "Street"
 
             def Xform "RightHip" (
                 instanceable = true
-                prepend references = @./props/made/hooded_hip_r.usdc@
+                prepend references = @./props/made/suited_hip_r.usdc@
             )
             {
                 float3 xformOp:rotateXYZ = (13.5, 0, 0)
@@ -115678,7 +116049,7 @@ def Xform "Street"
                     1494: (4.8807907, 0, 0),
                     1500: (0.929017, 0, 0),
                 }
-                double3 xformOp:translate = (0.08559554815292358, 0.9577017426490784, -0.015299300663173199)
+                double3 xformOp:translate = (0.09382211416959763, 0.9440476298332214, 0.03162333741784096)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
 
@@ -115938,12 +116309,12 @@ def Xform "Street"
                     1494: (9.761581, 0, 0),
                     1500: (1.858034, 0, 0),
                 }
-                double3 xformOp:translate = (0.08559554815292358, 0.9577017426490784, -0.015299300663173199)
+                double3 xformOp:translate = (0.09382211416959763, 0.9440476298332214, 0.03162333741784096)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                 def Xform "Thigh" (
                     instanceable = true
-                    prepend references = @./props/made/hooded_thigh_r.usdc@
+                    prepend references = @./props/made/suited_thigh_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -115953,7 +116324,7 @@ def Xform "Street"
 
                 def Xform "Knee0" (
                     instanceable = true
-                    prepend references = @./props/made/hooded_knee0_r.usdc@
+                    prepend references = @./props/made/suited_knee0_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-12.414226, 0, 0)
@@ -116210,13 +116581,13 @@ def Xform "Street"
                         1494: (-2, 0, 0),
                         1500: (-2, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42516404390335083, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee1" (
                     instanceable = true
-                    prepend references = @./props/made/hooded_knee1_r.usdc@
+                    prepend references = @./props/made/suited_knee1_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-24.828451, 0, 0)
@@ -116473,13 +116844,13 @@ def Xform "Street"
                         1494: (-4, 0, 0),
                         1500: (-4, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42516404390335083, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
                 def Xform "Knee2" (
                     instanceable = true
-                    prepend references = @./props/made/hooded_knee2_r.usdc@
+                    prepend references = @./props/made/suited_knee2_r.usdc@
                 )
                 {
                     float3 xformOp:rotateXYZ = (-37.242676, 0, 0)
@@ -116736,7 +117107,7 @@ def Xform "Street"
                         1494: (-6, 0, 0),
                         1500: (-6, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42516404390335083, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                 }
 
@@ -116996,12 +117367,12 @@ def Xform "Street"
                         1494: (-8, 0, 0),
                         1500: (-8, 0, 0),
                     }
-                    double3 xformOp:translate = (0, -0.42516404390335083, 0)
+                    double3 xformOp:translate = (0, -0.40275657176971436, 0)
                     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
 
                     def Xform "Leg" (
                         instanceable = true
-                        prepend references = @./props/made/hooded_shin_r.usdc@
+                        prepend references = @./props/made/suited_shin_r.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (0, 0, 0)
@@ -117011,7 +117382,7 @@ def Xform "Street"
 
                     def Xform "Foot" (
                         instanceable = true
-                        prepend references = @./props/made/hooded_foot_r.usdc@
+                        prepend references = @./props/made/suited_foot_r.usdc@
                     )
                     {
                         float3 xformOp:rotateXYZ = (15.85983, 0, 0)
@@ -117268,7 +117639,7 @@ def Xform "Street"
                             1494: (-1.233107, 0, 0),
                             1500: (4.299376, 0, 0),
                         }
-                        double3 xformOp:translate = (0, -0.3952883630990982, 0.00790576683357358)
+                        double3 xformOp:translate = (0, -0.4377959445118904, 0.008755922317504883)
                         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
                     }
                 }
@@ -121879,6 +122250,18 @@ def Xform "Street"
             float inputs:width = 4.4
             float3 xformOp:rotateXYZ = (38, -90, 0)
             double3 xformOp:translate = (8, 5.6, -43)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def RectLight "EndWash0"
+        {
+            color3f inputs:color = (0.45, 0.3, 1)
+            float inputs:height = 0.5
+            float inputs:intensity = 14.4
+            bool inputs:normalize = 0
+            float inputs:width = 22
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (0, 0.6, -93.5)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
         }
 

@@ -323,9 +323,10 @@ def save(name: str, held, quality=88):
     return f"./textures/{name}"
 
 
-def wet_ground(downloads: Path, name: str, source: str, wide: float, long: float, per_meter: int, picture_meters: float, wetness: float, seed: int, cells=2.2, paint=None):
+def wet_ground(downloads: Path, name: str, source: str, wide: float, long: float, per_meter: int, picture_meters: float, wetness: float, seed: int, cells=2.2, paint=None, hollows=None):
     """The pictures of rained-on ground `wide` by `long` meters: water stands in the low places, still and
-    dark, and the rest is damp. Rows run away from the camera."""
+    dark, and the rest is damp. Rows run away from the camera. `hollows` says how much lower than its own
+    unevenness the ground lies at each place."""
     shape = (round(long * per_meter), round(wide * per_meter))
     color = tiled(downloads / "t" / f"{source}_Diffuse.jpg", shape, picture_meters * per_meter)
     rough = tiled(downloads / "t" / f"{source}_Rough.jpg", shape, picture_meters * per_meter, gray=True)
@@ -334,6 +335,8 @@ def wet_ground(downloads: Path, name: str, source: str, wide: float, long: float
         color = paint(color, per_meter)
     low = noise(shape, cells, seed, 6)
     low = (low - low.mean()) / low.std()
+    if hollows is not None:
+        low = low - hollows(shape, per_meter)
     # Loose stones and the asphalt's own grain break up the water's edge.
     grain = color.mean(2) - np.asarray(Image.fromarray(np.uint8(color.mean(2) * 255)).filter(ImageFilter.GaussianBlur(per_meter * 0.05)), "f4") / 255
     height = low - 2.2 * grain

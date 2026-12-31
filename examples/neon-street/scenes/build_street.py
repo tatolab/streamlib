@@ -66,15 +66,32 @@ def of_255(color):
     return tuple(int(255 * v) for v in color)
 
 
+#: Where the road has sunk and rain stands, x and z, and how far across and along.
+HOLLOWS = ((1.9, 1.0, 2.3, 1.9), (-2.4, -3.4, 1.9, 2.0), (2.3, -6.2, 2.1, 1.5), (-0.6, -11.5, 2.6, 1.5), (2.2, -16.0, 1.9, 2.1), (-1.9, -20.0, 2.0, 1.9), (1.2, -24.5, 2.5, 1.7),
+           (-1.4, -29.5, 2.2, 1.9), (2.4, -33.5, 1.9, 2.0), (0.2, -38.0, 2.6, 1.6), (-2.2, -42.5, 1.9, 2.1), (1.8, -46.5, 2.2, 1.8))  # fmt: skip
+
+
+def road_places(shape, start: float, per_meter: float):
+    """The x and z of each texel of a length of road that starts at `start`."""
+    # Row 0 is the far end's: the pictures' rows run toward the camera from the top.
+    z = start - (np.arange(shape[0])[::-1] + 0.5) / per_meter
+    x = (np.arange(shape[1]) + 0.5) / per_meter - CURB
+    return np.meshgrid(z, x, indexing="ij")[::-1]
+
+
+def road_hollows(start: float):
+    def hollows(shape, per_meter):
+        x, z = road_places(shape, start, per_meter)
+        return sum(2.6 * np.exp(-(((x - at_x) / wide) ** 2 + ((z - at_z) / long) ** 2) ** 2) for at_x, at_z, wide, long in HOLLOWS)
+
+    return hollows
+
+
 def road_paint(start: float):
     """What paints the road's worn lines on a length of it that starts at `start`."""
 
     def paint(color, per_meter):
-        rows, columns = color.shape[:2]
-        # Row 0 is the far end's: the pictures' rows run toward the camera from the top.
-        z = start - (np.arange(rows)[::-1] + 0.5) / per_meter
-        x = (np.arange(columns) + 0.5) / per_meter - CURB
-        z, x = np.meshgrid(z, x, indexing="ij")
+        x, z = road_places(color.shape[:2], start, per_meter)
         lines = (np.abs(np.abs(x) - 0.12) < 0.055) | (np.abs(np.abs(x) - (CURB - 0.35)) < 0.05)
         lines |= (np.abs(np.abs(x) - 3.0) < 0.06) & (np.mod(z, 6.0) < 2.6)
         crossing = (z < -7.0) & (z > -10.5)
@@ -90,7 +107,7 @@ def road_paint(start: float):
 def ground(street: Street):
     for name, start, end, per_meter, wetness, seed in (("RoadNear", NEAR, -8.0, 150, 0.44, 5), ("RoadMiddle", -8.0, -48.0, 100, 0.46, 9), ("RoadFar", -48.0, FAR - 8, 30, 0.5, 13)):
         wide = 2 * CURB
-        color, rough, normal = wet_ground(street.downloads, name.lower(), "asphalt_02", wide, start - end, per_meter, 2.4, wetness, seed, 3.6, road_paint(start))
+        color, rough, normal = wet_ground(street.downloads, name.lower(), "asphalt_02", wide, start - end, per_meter, 2.4, wetness, seed, 3.6, road_paint(start), road_hollows(start))
         street.look(name, color, roughness=(rough, "r"), normal=normal, ior=1.33)
         nx, nz = 6, 18
         xs, zs = np.linspace(-CURB, CURB, nx + 1), np.linspace(start, end, nz + 1)
@@ -354,6 +371,9 @@ def signs(street: Street):
         (-1, 5.6, -37.0, 4.4, (.08, .62, 1), 28), (1, 5.6, -43.0, 4.4, (1, .12, .5), 28)):
         street.wall_washer(side, y, z, long, color, 14 * radiance)
 
+    # And one, low, that lifts the block at the street's end out of the dark.
+    street.rect_light("EndWash", (0.0, 0.6, FAR - 1.5), 22.0, 0.5, 0, (.45, .3, 1), 6.0)
+
     # The arrow that points into the side street, its tubes three deep, over the right pavement.
     def arrow(grown):
         points = [(-2.5 - grown * 1.35, 0), (-1.45, 1.05 + grown * 1.2), (-1.45, .55 + grown), (2.6 + grown, .55 + grown), (2.6 + grown, -.55 - grown), (-1.45, -.55 - grown), (-1.45, -1.05 - grown * 1.2), (-2.5 - grown * 1.35, 0)]
@@ -557,11 +577,11 @@ def movement(street: Street):
     walkers = [
         ("hooded", "umbrellaclear", (-5.5, -8.3), -90, 0.35, 1.0, 0.1), ("runner", None, (-5.6, -9.2), -90, 1.1, 0.96, 0.55), ("plain_sand", "umbrellateal", (5.6, -9.7), 90, 1.0, 1.03, 0.3),
         ("plain_red", "umbrellablack", (-7.3, 0.4), 3, 1.0, 1.0, 0.0), ("hooded_teal", "umbrellared", (7.0, 3.0), -2, 1.05, 0.98, 0.4), ("masked_sand", None, (-7.6, -16.0), 180, 0.95, 1.02, 0.2),
-        ("plain", "umbrellateal", (7.4, -20.0), 180, 1.0, 1.0, 0.7), ("hooded_red", "umbrellaclear", (-7.0, -22.0), 0, 0.9, 0.97, 0.9), ("runner_yellow", None, (6.9, -12.5), 0, 0.85, 1.0, 0.5),
-        ("hooded", "umbrellablack", (-7.7, -34.0), 180, 1.05, 1.0, 0.15), ("masked", None, (7.5, -36.0), 180, 1.1, 1.04, 0.35), ("plain", "umbrellared", (5.4, -8.9), 90, 1.15, 0.98, 0.8),
-        ("hooded_teal", "umbrellaclear", (4.1, -36.0), 180, 0.9, 0.99, 0.25), ("runner", None, (-4.5, -41.0), 180, 1.0, 1.0, 0.65), ("plain", "umbrellablack", (3.3, -43.0), 180, 0.95, 1.02, 0.05),
+        ("suited_pink", "umbrellablack", (7.4, -20.0), 180, 1.0, 1.0, 0.7), ("hooded_red", "umbrellaclear", (-7.0, -22.0), 0, 0.9, 0.97, 0.9), ("runner_yellow", None, (6.9, -12.5), 0, 0.85, 1.0, 0.5),
+        ("hooded", "umbrellablack", (-7.7, -34.0), 180, 1.05, 1.0, 0.15), ("masked", None, (7.5, -36.0), 180, 1.1, 1.04, 0.35), ("suited", "umbrellared", (5.4, -8.9), 90, 1.15, 0.98, 0.8),
+        ("hooded_teal", "umbrellaclear", (4.1, -36.0), 180, 0.9, 0.99, 0.25), ("runner", None, (-4.5, -41.0), 180, 1.0, 1.0, 0.65), ("suited_pink", "umbrellaclear", (3.3, -43.0), 180, 0.95, 1.02, 0.05),
         ("hooded_red", "umbrellared", (-5.8, -30.5), -90, 0.32, 0.98, 0.6), ("hooded_teal", "umbrellaclear", (7.3, -47.0), 180, 0.8, 0.97, 0.1), ("masked_sand", None, (-7.4, -52.0), 180, 1.0, 1.0, 0.45),
-        ("plain_red", None, (7.7, -31.0), 180, 0.45, 1.03, 0.3), ("hooded", "umbrellateal", (-7.2, -44.0), 180, 0.7, 1.0, 0.75), ("plain_sand", "umbrellared", (1.6, -52.0), 180, 0.85, 0.96, 0.5),
+        ("plain_red", None, (7.7, -31.0), 180, 0.45, 1.03, 0.3), ("suited", "umbrellateal", (-7.2, -44.0), 180, 0.7, 1.0, 0.75), ("plain_sand", "umbrellared", (1.6, -52.0), 180, 0.85, 0.96, 0.5),
     ]  # fmt: skip
     for i, (who, umbrella, start, heading, speed, height, first) in enumerate(walkers):
         person(street, f"Walker{i}", who, umbrella, start, heading, speed, height, first)

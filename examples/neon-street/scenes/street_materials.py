@@ -332,9 +332,9 @@ KINDS = (
     ("Umbrella(Black|Teal|Red)|Flyer|CarGlass|RunnerMask|Tarp|ConeOrange|Cabinet|Enamel", coated_paint, dict(tiles=4.0, flakes=0.0, beads=0.7)),
     ("Concrete|(Blue|Red)?Plaster|(Dark)?Brick|Cracked|Facade|Tiled|Peeling|Tiles|Posters", rained_wall, dict(tiles=1.0)),
     ("Window[A-Z].*|Sign(?!Ticker|Girder).*|Screens", lit_glass, dict(tiles=2.0)),
-    ("StreetwearRider|StreetwearRed|RunnerJacket.*", leather, dict(tiles=9.0)),
+    ("StreetwearRider|StreetwearRed|RunnerJacket.*|Suit(Pink|Boots)?", leather, dict(tiles=9.0)),
     ("Streetwear|StreetwearSand|StreetwearTeal|RunnerLegs|Cloth[0-9]|Curtain.*|Awning[0-9]", cloth, dict(tiles=10.0)),
-    ("Bike8|Bike1[12]|Metal|ChromeEdge|Tin|Iron|Shutter[0-9]|TaxiWheels|SedanWheels", worn_metal, dict(tiles=3.0)),
+    ("Bike8|Bike1[12]|Metal|ChromeEdge|Tin|Iron|Shutter[0-9]|TaxiWheels|SedanWheels|SuitGadgets", worn_metal, dict(tiles=3.0)),
     ("Neon.*|Edge(Cyan|Pink|Amber|Violet)|TowerEdge", glass_tube, {}),
 )
 #: How deep the dye of a leather look makes its picture's color.

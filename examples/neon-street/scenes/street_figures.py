@@ -29,10 +29,11 @@ PEOPLE = {
     "hooded": ("hooded", {}), "hooded_red": ("hooded", {"Streetwear": "StreetwearRed"}), "hooded_teal": ("hooded", {"Streetwear": "StreetwearTeal"}),
     "masked": ("masked", {}), "masked_sand": ("masked", {"Streetwear": "StreetwearSand"}),
     "plain": ("plain", {}), "plain_sand": ("plain", {"Streetwear": "StreetwearSand"}), "plain_red": ("plain", {"Streetwear": "StreetwearRed"}),
+    "suited": ("suited", {}), "suited_pink": ("suited", {"Suit": "SuitPink"}),
     "runner": ("runner", {}), "runner_yellow": ("runner", {"RunnerJacket": "RunnerJacketYellow"}),
 }  # fmt: skip
 #: How bright the white of each look's glow picture is.
-GLOWS = {"Bike11": 9.0, "Bike12": 9.0, "Bike6": 14.0, "Bike7": 40.0, "RunnerMask": 5.0, "RunnerJacket": 2.0, "RunnerLegs": 3.5, "SportsCar": 14.0, "Flyer": 16.0}
+GLOWS = {"Suit": 5.0, "Bike11": 9.0, "Bike12": 9.0, "Bike6": 14.0, "Bike7": 40.0, "RunnerMask": 5.0, "RunnerJacket": 2.0, "RunnerLegs": 3.5, "SportsCar": 14.0, "Flyer": 16.0}
 
 
 class Body:
@@ -72,7 +73,7 @@ def pictured(street: Street, name, wearing=None):
     of = lambda who, kind: f"./textures/{who}_{kind}.jpg" if (HERE / "textures" / f"{who}_{kind}.jpg").exists() else None
     both = of(name, "orm")
     street.look(wearing, of(wearing, "color"), roughness=(both, "g") if both else 0.35, metallic=(both, "b") if both else 0.0, normal=of(name, "normal"),
-                emissive=of(name, "glow"), glow=GLOWS.get(name, 1.0))
+                emissive=of(wearing, "glow") or of(name, "glow"), glow=GLOWS.get(name, 1.0))
 
 
 def modeled(street: Street, shape, name, wearing=None, more=None):

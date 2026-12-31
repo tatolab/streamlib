@@ -469,6 +469,66 @@ def runner(downloads: Path):
     return it
 
 
+SUITED = "e304748a4d704299bb1c37bb6f8cf40e"
+#: The joints of that model by their names in it, each with an `l` or an `r` before it where it has a side.
+SUITED_JOINTS = {"UpLeg": "leg", "Leg": "knee", "Foot": "foot", "ToeBase": "toes", "Shoulder": "shoulder", "Arm": "arm", "ForeArm": "forearm", "Hand": "hand",
+                 "Hips": "hips", "Spine": "spine1", "Spine1": "spine2", "Spine2": "spine3", "Neck": "neck", "Head": "head"}  # fmt: skip
+
+
+def suited(downloads: Path) -> Person:
+    """Someone in a suit with lit seams, standing with their feet on the ground at the middle, 1.74 m tall."""
+    meshes = opened(downloads / f"{SUITED}.glb")
+    rig = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    looks = {"Boots": "SuitBoots", "HeadHair": "SuitHead", "MainSuit": "Suit", "GadgetsnMetal": "SuitGadgets", "Eyes": "SuitEyes"}
+
+    def of(bone):
+        plain = bone.name.split(":")[-1].rsplit("_", 1)[0]
+        s = next((s for way, s in (("Left", "l"), ("Right", "r")) if plain.startswith(way)), "")
+        plain = plain.removeprefix("Left").removeprefix("Right")
+        finger = re.fullmatch(r"Hand(Thumb|Index|Middle|Ring|Pinky)([1-3])", plain)
+        called = finger.group(1).lower() + finger.group(2) if finger else SUITED_JOINTS.get(plain)
+        return f"{s} {called}".strip() if called else None
+
+    around = np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]])
+    follow, joints, parents = {}, {}, {}
+    for bone in rig.pose.bones:
+        above = bone
+        while above is not None and of(above) is None:  # The face's own joints, which stay with the head.
+            above = above.parent
+        if above is not None:
+            follow[bone.name] = of(above)
+        if above is bone:
+            joints[of(bone)] = np.array(rig.matrix_world @ bone.head) @ around
+            if bone.parent and bone.parent.name in follow:
+                parents[of(bone)] = follow[bone.parent.name]
+    order, held = {j: i for i, j in enumerate(joints)}, {}
+    for o in meshes.values():
+        look = looks.get(o.data.materials[0].name.split(".")[0]) if o.data.materials else None
+        if look is None:
+            continue
+        points, ways, st, faces, vertex = triangles(o)
+        follows = np.zeros((len(o.data.vertices), len(joints)), "f4")
+        groups = {g.index: follow.get(g.name) for g in o.vertex_groups}
+        for v in o.data.vertices:
+            for g in v.groups:
+                if groups[g.group] is not None:
+                    follows[v.index, order[groups[g.group]]] += g.weight
+        follows /= np.maximum(follows.sum(1, keepdims=True), 1e-6)
+        held.setdefault(look, []).append((points @ around, ways @ around, st, faces, follows[vertex]))
+    every = np.concatenate([b[0] for each in held.values() for b in each])
+    size, foot = 1.74 / np.ptp(every[:, 1]), np.array([joints["hips"][0], every[:, 1].min(), joints["hips"][2]])
+    put = lambda p: (p - foot) * size
+    held = {look: [(put(b[0]), *b[1:]) for b in each] for look, each in held.items()}
+    pictures(downloads / f"{SUITED}.glb", looks)
+    # Its seams are lit: the glow is what is bright and blue in its color, and again in pink.
+    color = np.asarray(Image.open(HERE / "textures" / "Suit_color.jpg").convert("RGB")).astype("f4")
+    lit = np.clip((color[..., 2] - color[..., 0] - 70) / 60, 0, 1)[..., None]
+    for name, seams in (("Suit", (20, 190, 255)), ("SuitPink", (255, 40, 130))):
+        Image.fromarray(np.uint8(lit * np.array(seams))).save(HERE / "textures" / f"{name}_glow.jpg", quality=88)
+        Image.fromarray(np.uint8(color * (1 - lit) + lit * np.array(seams))).save(HERE / "textures" / f"{name}_color.jpg", quality=86)
+    return Person(joined(held), {j: put(p) for j, p in joints.items()}, parents)
+
+
 def main():
     downloads = Path(sys.argv[-1]) / "m"
     (HERE / "textures").mkdir(exist_ok=True)
@@ -488,6 +548,11 @@ def main():
             hanging_arm(it, "r" if s == "l" else "l")
         it.cut(which)
     runner(downloads).cut("runner")
+    it = standing(suited(downloads))
+    umbrella_arm(it, "r", (side(it, "r") * 0.13, 1.13, -0.25))
+    KEPT["suited@hand"] = np.asarray((side(it, "r") * 0.12, 1.16, -0.3), "f4")
+    hanging_arm(it, "l")
+    it.cut("suited")
     cars(downloads)
     pictures(downloads / f"{STREETWEAR}.glb", {"material": "Streetwear", "material_1": "StreetwearParts"})
     dyed("Streetwear", "StreetwearRed", (3.4, 0.7, 0.6), np.concatenate(legs))
