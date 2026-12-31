@@ -23,14 +23,14 @@ from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
 from .scene_render_shaders import SCENE_RENDER_SHADOW_READ_SLANG, SCENE_RENDER_SHARED_SLANG
 from .scene_render_traced_shadow_shaders import FIRST_BINDING_PAST_THE_SURFACES
 from .scene_render_traced_shadows_read import TRACED_SHADOWS_READ_SLANG
-from .scene_render_what_rays_meet import RAYS_VIEW_FIELDS, RAYS_VIEW_FORMAT, SURFACE_OF_A_PIXEL_SLANG
+from .scene_render_what_rays_meet import RAYS_VIEW_FIELDS, SURFACE_OF_A_PIXEL_SLANG
 
 PARTICLES_BINDING = "particles_of_the_air"
 PARTICLES_NEARNESS_BINDING = "particles_nearness"
 PARTICLES_NORMALS_BINDING = "particles_normals"
 
-#: `rays_view`'s numbers, then the fields of `_PARTICLES_FIELDS`.
-PARTICLES_FORMAT = RAYS_VIEW_FORMAT + "16f4f4f4f4f4f4f4f4I4f"
+#: The fields of `_PARTICLES_FIELDS`, which come after `rays_view`'s numbers.
+PARTICLES_OWN_FORMAT = "44f8I"
 _PARTICLES_FIELDS = """
     // Where the box the particles are born in stands, a row for each of its axes, then where it is.
     float4 placed[4];
@@ -48,12 +48,11 @@ _PARTICLES_FIELDS = """
     float4 glow_onward_haze_and_splashes;
     // How far the time is into a lifetime, and into a splash's; how wide a splash is and how long it lasts.
     float4 times_and_splash;
-    float4 unused;
     // How many there are, how many lifetimes and splashes have gone by, and 1 where the box stands
     // around the eye.
     uint4 counts;
-    // How many lights there are to be lit by, as a share, kept for the shares' sake; the seed.
-    float4 seed;
+    // How many splashes are alive at once, and what tells these particles' random numbers from others'.
+    uint4 splashes_and_seed;
 """
 
 _FIRST = FIRST_BINDING_PAST_THE_SURFACES
@@ -147,7 +146,7 @@ uint3 mixed(uint3 v) {
 }
 
 float3 random3(uint particle, uint life, uint which) {
-    return float3(mixed(uint3(particle, life, which + uint(seed.x) * 16u)) >> 8u) / 16777216.0;
+    return float3(mixed(uint3(particle, life, which + splashes_and_seed.y * 16u)) >> 8u) / 16777216.0;
 }
 
 float3 up_of_the_scene() {
@@ -357,7 +356,7 @@ float in_front_by(float3 p, out int2 pixel, out bool outside) {{
 
 ParticleToFragment main(uint corner : SV_VertexID) {{
     uint splash = corner / 12u;
-    if (splash >= counts.x) return not_drawn();
+    if (splash >= splashes_and_seed.x) return not_drawn();
     float lived = times_and_splash.y + random3(splash, 0u, 4u).x;
     uint life = counts.z + (lived >= 1.0 ? 1u : 0u);
     float share = frac(lived);
@@ -393,7 +392,11 @@ ParticleToFragment main(uint corner : SV_VertexID) {{
     float3 p = foot + up * above;
     // Behind an edge rather than on a surface, or on one that does not face up.
     if (abs(in_front_by(p, pixel, outside)) > 0.1 + 0.01 * depth_along_the_view(p)) return not_drawn();
-    float3 normal = {PARTICLES_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz;
+    // Drawn smaller than the picture where the picture is rebuilt larger.
+    uint wide_drawn, high_drawn;
+    {PARTICLES_NORMALS_BINDING}.GetDimensions(wide_drawn, high_drawn);
+    int2 drawn_at = int2((float2(pixel) + 0.5) / picture_size * float2(wide_drawn, high_drawn));
+    float3 normal = {PARTICLES_NORMALS_BINDING}.Load(int3(drawn_at, 0)).xyz;
     if (dot(normal, normal) < 0.25) return not_drawn();
     normal = normalize(normal);
     if (dot(normal, up) < 0.6) return not_drawn();

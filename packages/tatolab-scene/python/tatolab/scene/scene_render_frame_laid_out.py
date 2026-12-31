@@ -46,6 +46,7 @@ from .scene_render_frame_program import (
     ProgramExport,
 )
 from .scene_render_haze import Haze
+from .scene_render_particles import ParticlesDrawn, ParticlesOfAFrame
 from .scene_render_labels import SceneLabels
 from .scene_render_light_wrap import LightWrap
 from .scene_render_motion import SceneMotion
@@ -139,6 +140,7 @@ class FrameParts:
     video_mask: ProgramExport
     depth: ProgramExport
     materialx_values: "ValuesAWireChanges" = field(default_factory=lambda: ValuesAWireChanges())
+    particles: ParticlesDrawn = field(default_factory=ParticlesDrawn)
     # The color pass's constants for each of its two parts, the same markers every frame, so the
     # passes taking them hold from frame to frame.
     color_constants: "tuple[PerFrame, PerFrame]" = field(default_factory=lambda: (PerFrame(b""), PerFrame(b"")))
@@ -225,6 +227,7 @@ class FrameInputs:
     glowing_pictures: "list[tuple[Any, int]]"
     # How thick the air's haze is, and the linear color it sends light on in.
     haze: "tuple[float, tuple[float, float, float]]"
+    particles: ParticlesOfAFrame = field(default_factory=ParticlesOfAFrame)
 
 
 #: How soon after a pass's values changed they change again for a wire to be what changes them, and
@@ -414,6 +417,11 @@ def lay_out_the_frame(
     )
     hazed = Haze.PART in drawn_with
     haze_passes = parts.haze.passes(targets, extent, view, frame.haze, scene_bindings, constants) if hazed else []
+    # Over the finished light, as they are gone too soon for the anti-aliasing to follow.
+    particle_passes = parts.particles.passes(
+        gpu, frame.particles, targets, finished_light.light, targets[NEARNESS] if rebuilt_at is None else finish.enlarged_nearness,
+        frame.picture_extent, view, frame.haze[0] if hazed else 0.0, scene_bindings, constants,
+    )
     tone_mapped = tone_map_pass(
         kernels.tone_map,
         parts.render,
@@ -476,6 +484,7 @@ def lay_out_the_frame(
         *surface_passes,
         *haze_passes,
         *anti_aliasing_passes,
+        *particle_passes,
         *wrap_passes,
         tone_mapped,
         # A card's video as that picture shows it, taken through the inverse of the view the
