@@ -38,13 +38,18 @@ class SceneRenderFramesRecorded:
 
     def values_of_each_frame(self, name: str) -> "list[int]":
         """What each recorded frame reported as `name`, one of those above, in order."""
+        values = self.values_of_each_frame_held(name)
+        assert values, f"the recording holds no frame that reported `{name}`"
+        return values
+
+    def values_of_each_frame_held(self, name: str) -> "list[int]":
+        """`values_of_each_frame`, and nothing of a recording that ended before a frame was drawn."""
         # One text, as a recording answers fewer rows than a long one holds frames.
         [[reported]] = self._ask(
             "select group_concat(value, ' ') from (select counter.value from counter "
             f"join track on counter.track_id = track.id where track.name = '{name}' order by counter.ts)"
         )
-        assert reported, f"the recording holds no frame that reported `{name}`"
-        return [int(float(value)) for value in reported.split()]
+        return [int(float(value)) for value in (reported or "").split()]
 
     def _ask(self, sql: str) -> "list[list[Any]]":
         return self._local_api.call_tool("query_recording", {**self._recording, "sql": sql})["rows"]
@@ -57,7 +62,7 @@ def a_recording_of_frames(local_api: LocalApiClient, project_id: str, at_least: 
         frames = SceneRenderFramesRecorded(local_api, project_id)
         time.sleep(seconds)
         frames.stop()
-        held.append(len(frames.values_of_each_frame(REQUEST_BYTES)))
+        held.append(len(frames.values_of_each_frame_held(REQUEST_BYTES)))
         if held[-1] >= at_least:
             return frames
     raise AssertionError(f"Scene Render drew {held} frames in {SECONDS_RECORDED} seconds, not {at_least}")
