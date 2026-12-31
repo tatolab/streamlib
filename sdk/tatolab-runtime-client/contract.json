@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 47
+    "x-contract-revision": 48
   },
   "methods": [
     {
@@ -12895,7 +12895,16 @@
                 "type": "null"
               }
             ],
-            "description": "The middle one of each count of what the graphics card did in them, where the recording has\nany."
+            "description": "The middle one of each count of what the graphics card did in them, where the recording has\nany. One with no upload, or that built, moved or placed nothing for rays, counts as 0 where\nanother had any."
+          },
+          "median_pixel_shader_runs_for_each_thousand_pixels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The middle one of how often the pixel shader ran for each thousand pixels of the pictures drawn\ninto, worked out for each of them: 1,000 is once for each pixel."
           },
           "bytes_uploaded_in_all": {
             "type": [
@@ -13501,7 +13510,16 @@
                 "type": "null"
               }
             ],
-            "description": "The middle one of each count of what the graphics card did on one of those ticks, for passes\nof a recording that counts that."
+            "description": "The middle one of each count of what the graphics card did on one of those ticks, for passes\nof a recording that counts that. A tick with no upload, or nothing built, moved or placed for\nrays, counts as 0 where another had any."
+          },
+          "median_pixel_shader_runs_for_each_thousand_pixels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The middle one of how often the pixel shader ran for each thousand pixels of the pictures drawn\ninto, worked out for each of those ticks: 1,000 is once for each pixel."
           }
         },
         "required": [

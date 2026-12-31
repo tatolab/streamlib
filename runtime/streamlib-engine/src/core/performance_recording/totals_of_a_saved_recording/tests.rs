@@ -290,3 +290,29 @@ fn what_uploads_of_one_name_carried_is_added_up() {
     assert_eq!(uploaded("texture upload"), Some(1_015));
     assert_eq!(uploaded("lighting"), None);
 }
+
+/// Fail-without-fix: the pass that built once in ten read as building that much each time.
+#[test]
+fn a_pass_that_built_nothing_counts_as_none_beside_one_that_did() {
+    let ten_passes_building_on = |builds_on: fn(u64) -> bool| {
+        let passes: Vec<_> = (0..10)
+            .map(|at| {
+                let mut pass = passes_of(0, beat(at as i64), &[(at * 100, 10)]);
+                if let FinishedEventOfARecording::GraphicsPasses(pass) = &mut pass {
+                    pass.passes[0].name = "rays' structures".to_owned();
+                    pass.passes[0].work_counted = builds_on(at).then(|| WorkOfAGraphicsPass {
+                        triangles_built_for_rays: Some(1_200_000),
+                        ..WorkOfAGraphicsPass::default()
+                    });
+                }
+                pass
+            })
+            .collect();
+        let totals = totals(&a_recording_of(&passes, 1_000), 0, 1_000);
+        let work = named(&totals, "rays' structures").median_graphics_work;
+        work.and_then(|work| work.triangles_built_for_rays)
+    };
+    assert_eq!(ten_passes_building_on(|_| true), Some(1_200_000));
+    assert_eq!(ten_passes_building_on(|at| at == 0), Some(0));
+    assert_eq!(ten_passes_building_on(|_| false), None);
+}

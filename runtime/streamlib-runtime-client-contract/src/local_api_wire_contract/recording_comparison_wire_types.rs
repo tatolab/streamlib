@@ -114,9 +114,14 @@ pub struct TimesOfRecordedBlocks {
     /// How long the longest of those ticks took.
     pub longest_lasted_ns: u64,
     /// The middle one of each count of what the graphics card did on one of those ticks, for passes
-    /// of a recording that counts that.
+    /// of a recording that counts that. A tick with no upload, or nothing built, moved or placed for
+    /// rays, counts as 0 where another had any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub median_graphics_work: Option<WorkOfAGraphicsPass>,
+    /// The middle one of how often the pixel shader ran for each thousand pixels of the pictures drawn
+    /// into, worked out for each of those ticks: 1,000 is once for each pixel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub median_pixel_shader_runs_for_each_thousand_pixels: Option<u64>,
 }
 
 /// The input values two recordings began with.

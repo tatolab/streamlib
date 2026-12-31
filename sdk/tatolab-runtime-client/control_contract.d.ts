@@ -1571,9 +1571,15 @@ export interface TotalOfRecordedBlocks {
   longest_lasted_ns: number | bigint;
   /**
    * The middle one of each count of what the graphics card did in them, where the recording has
-   * any.
+   * any. One with no upload, or that built, moved or placed nothing for rays, counts as 0 where
+   * another had any.
    */
   median_graphics_work?: WorkOfAGraphicsPass | null;
+  /**
+   * The middle one of how often the pixel shader ran for each thousand pixels of the pictures drawn
+   * into, worked out for each of them: 1,000 is once for each pixel.
+   */
+  median_pixel_shader_runs_for_each_thousand_pixels?: number | bigint | null;
   /**
    * How many bytes they uploaded to the graphics card in all; absent for those that upload none.
    */
@@ -1840,9 +1846,15 @@ export interface TimesOfRecordedBlocks {
   longest_lasted_ns: number | bigint;
   /**
    * The middle one of each count of what the graphics card did on one of those ticks, for passes
-   * of a recording that counts that.
+   * of a recording that counts that. A tick with no upload, or nothing built, moved or placed for
+   * rays, counts as 0 where another had any.
    */
   median_graphics_work?: WorkOfAGraphicsPass | null;
+  /**
+   * The middle one of how often the pixel shader ran for each thousand pixels of the pictures drawn
+   * into, worked out for each of those ticks: 1,000 is once for each pixel.
+   */
+  median_pixel_shader_runs_for_each_thousand_pixels?: number | bigint | null;
 }
 
 /**
@@ -11485,7 +11497,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 47;
+export declare const CONTROL_CONTRACT_REVISION: 48;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
