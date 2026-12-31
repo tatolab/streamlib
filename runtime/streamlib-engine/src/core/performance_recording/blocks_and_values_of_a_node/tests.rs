@@ -8,8 +8,8 @@ use super::*;
 use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::core::execution::continuous_schedule::run_on_a_tick;
 use crate::core::performance_recording::tests::{
-    SliceOfAFile, a_project_clock_on_a_board_its_helpers_read, beat_tick, recordings_saved_in,
-    slices_of_the_file_at, the_show,
+    KeepsNothing, SliceOfAFile, a_project_clock_on_a_board_its_helpers_read, beat_tick,
+    recordings_saved_in, slices_of_the_file_at, the_show,
 };
 use crate::core::performance_recording::{
     PerformanceRecorderOfOneProject, TakesTheBlocksAndValuesOfARow,
@@ -37,32 +37,32 @@ impl<'recorder> MarksOfARow<'recorder> {
         }
     }
 
-    fn begin<'name>(&self, name: &'name str, async_task: Option<u64>) -> BlockUnderWay<'name> {
+    fn begin(&self, name: &str, async_task: Option<u64>) -> BlockUnderWay {
         std::thread::sleep(A_MILLISECOND);
         self.blocks_and_values.begin_a_block(
             name.into(),
             WhoseBlockItIs::TheNodesOwnCode,
             async_task,
             &self.project_clock,
-            Some(&self.goes_to),
+            &self.goes_to,
+            self.goes_to.recorder.a_recording_is_under_way(),
         )
     }
 
-    fn finish(&self, block: BlockUnderWay<'_>, raised: bool) {
+    fn finish(&self, block: BlockUnderWay, raised: bool) {
         std::thread::sleep(A_MILLISECOND);
-        let its_timing = self
-            .blocks_and_values
+        self.blocks_and_values
             .finish_a_block(block, raised, &self.goes_to);
-        assert_eq!(
-            its_timing.is_some(),
-            !raised,
-            "one that raised is no timing"
-        );
     }
 
     fn report(&self, name: &str, value: f64) {
-        self.blocks_and_values
-            .report_a_value(name, value, &self.project_clock, &self.goes_to);
+        self.blocks_and_values.report_a_value(
+            name,
+            value,
+            &self.project_clock,
+            &self.goes_to,
+            self.goes_to.recorder.a_recording_is_under_way(),
+        );
     }
 }
 
@@ -163,20 +163,20 @@ fn blocks_that_overlap_are_each_on_a_track_of_their_own() {
     let lanes = Lanes::default();
     let begin = |name: &'static str, task| {
         let whose = WhoseBlockItIs::TheNodesOwnCode;
-        node.begin_a_block(name.into(), whose, task, &clock, Some(&lanes))
+        node.begin_a_block(name.into(), whose, task, &clock, &lanes, true)
     };
 
     let first_task = begin("first task", Some(1));
     let second_task = begin("second task", Some(2));
-    let _ = node.finish_a_block(first_task, false, &lanes);
-    let _ = node.finish_a_block(second_task, false, &lanes);
+    node.finish_a_block(first_task, false, &lanes);
+    node.finish_a_block(second_task, false, &lanes);
     let outer = begin("outer", None);
     let inner = begin("inner", None);
-    let _ = node.finish_a_block(outer, false, &lanes);
-    let _ = node.finish_a_block(inner, false, &lanes);
+    node.finish_a_block(outer, false, &lanes);
+    node.finish_a_block(inner, false, &lanes);
     std::thread::sleep(A_MILLISECOND);
     let after = begin("after", None);
-    let _ = node.finish_a_block(after, false, &lanes);
+    node.finish_a_block(after, false, &lanes);
 
     let taken = std::mem::take(&mut *lanes.0.lock());
     let lane_of = |name: &str| taken.iter().find(|block| block.0 == name).unwrap().1;
@@ -197,6 +197,7 @@ fn blocks_that_overlap_are_each_on_a_track_of_their_own() {
 fn blocks_within_one_reading_of_the_clock_still_nest_and_follow_each_other_on_one_lane() {
     let mut lanes = NamesLanesAndPlaces::default();
     let runs_on = WhatRunsABlock::AsyncTask(1);
+    let whose = WhoseBlockItIs::TheNodesOwnCode;
     let now_ns = 5_000;
     let mut last_finished_at_ns = 0;
     for pair in 0..10 {
@@ -205,10 +206,13 @@ fn blocks_within_one_reading_of_the_clock_still_nest_and_follow_each_other_on_on
         let (inner_lane, inner_began_at_ns) = lanes.lane_of_a_block_begun(inner, runs_on, now_ns);
         assert_eq!((lane, inner_lane), (0, 0));
         assert!(last_finished_at_ns <= outer_began_at_ns && outer_began_at_ns < inner_began_at_ns);
-        let (_, inner_finished_at_ns) =
-            lanes.lane_of_the_block_finished(inner, runs_on, inner_began_at_ns, now_ns);
-        let (_, outer_finished_at_ns) =
-            lanes.lane_of_the_block_finished(outer, runs_on, outer_began_at_ns, now_ns);
+        let mut finished_at_ns = |block, began_at_ns| {
+            lanes
+                .lane_of_the_block_finished(block, whose, runs_on, began_at_ns, now_ns)
+                .finished_at_ns
+        };
+        let inner_finished_at_ns = finished_at_ns(inner, inner_began_at_ns);
+        let outer_finished_at_ns = finished_at_ns(outer, outer_began_at_ns);
         assert!(
             inner_began_at_ns <= inner_finished_at_ns
                 && inner_finished_at_ns <= outer_finished_at_ns
@@ -276,7 +280,7 @@ fn a_helpers_blocks_and_values_are_recorded_and_the_one_it_died_in_is_marked() {
     std::thread::sleep(A_MILLISECOND);
     let inner = begin("run the model");
     writer.finish_a_block_of_its_node(inner, true, &*project_clock);
-    writer.write_a_value_of_its_node("people", 2.5, &*project_clock);
+    writer.write_a_value_of_its_node("people", 2.5, &*project_clock, true);
     let _never_finished = begin("crash");
     std::thread::sleep(A_MILLISECOND);
     drop(outer);
@@ -439,4 +443,59 @@ fn a_block_or_value_a_helper_writes_reads_back_as_it_was() {
             );
         }
     }
+}
+
+/// Fail-without-fix: say a block took all of its own time, and the step to make faster looks like
+/// the one around it; count a node's steps only while it is recorded, and there are none to watch.
+#[test]
+fn each_name_tells_its_blocks_own_time_recorded_or_not() {
+    let node = BlocksAndValuesOfANode::default();
+    let thread = ThreadOfThisProcess::this_one();
+    let at_ms = |ms: u64| MomentOfAThread {
+        at_ns: ms * 1_000_000,
+        thread,
+        processor_time_ns: None,
+    };
+    let begin = |name: &'static str, whose, ms| {
+        node.begin_a_block_run_by(None, || at_ms(ms), name.into(), whose, None, &KeepsNothing)
+    };
+    let finish = |block, raised, ms| {
+        node.finish_a_block_marked_at(at_ms(ms), block, raised, &KeepsNothing);
+    };
+    let own = WhoseBlockItIs::TheNodesOwnCode;
+
+    let whole = begin("whole", own, 100);
+    let detect = begin("detect", own, 110);
+    let model = begin("model", own, 120);
+    finish(model, false, 150);
+    finish(detect, false, 160);
+    let interpreters = begin("garbage collection", WhoseBlockItIs::ItsInterpreter, 170);
+    let inside_it = begin("model", own, 172);
+    finish(inside_it, false, 173);
+    finish(interpreters, false, 180);
+    let raises = begin("write", own, 180);
+    finish(raises, true, 185);
+    finish(whole, false, 200);
+
+    let own_and_total_ms: Vec<_> = node
+        .of_each_name()
+        .iter()
+        .map(|of_one_name| {
+            let blocks = of_one_name.in_the_second_that_ended_at(1_000_000_000);
+            (
+                of_one_name.name_written().unwrap(),
+                blocks.map(|blocks| (blocks.own_ns / 1_000_000, blocks.total_ns / 1_000_000)),
+            )
+        })
+        .collect();
+    assert_eq!(
+        own_and_total_ms,
+        [
+            ("whole".to_owned(), Some((44, 100))),
+            ("detect".to_owned(), Some((20, 50))),
+            ("model".to_owned(), Some((31, 31))),
+            ("garbage collection".to_owned(), None),
+            ("write".to_owned(), None),
+        ]
+    );
 }

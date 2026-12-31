@@ -11,6 +11,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 use uuid::Uuid;
 
 use super::PerformanceRecordingsOfThisRuntime;
+use super::blocks_and_values_of_a_node::{FinishedBlockOrValue, TakesTheBlocksAndValuesOfANode};
 use super::finished_events_awaiting_their_file::{
     FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
 };
@@ -146,6 +147,13 @@ impl SliceOfAFile {
             .find(|(fact, _)| fact == name)
             .map(|(_, value)| value.as_str())
     }
+}
+
+/// Takes a node's marks and keeps none.
+pub(crate) struct KeepsNothing;
+
+impl TakesTheBlocksAndValuesOfANode for KeepsNothing {
+    fn take(&self, _name_number: u32, _name: &Arc<str>, _finished: FinishedBlockOrValue) {}
 }
 
 pub(crate) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile> {

@@ -234,6 +234,7 @@ fn elapsed_times_on_the_wire(times: TimesOverTheLastSeconds) -> ElapsedTimesOnTh
 mod tests {
     use super::*;
     use crate::core::context::{GpuTimeOfAPass, PassListGpuTimes};
+    use crate::core::performance_recording::tests::KeepsNothing;
 
     trait RenderedAsGraphAnswersIt {
         /// The node's `metrics`, as `graph` answers it.
@@ -428,14 +429,12 @@ mod tests {
         let helper_placed = Arc::new(HelperPlacedNodeLossCounts::default());
         helper_placed.hold_the_board_of_this_spawn(board);
         let now = crate::core::media_clock::MediaClock::now().as_nanos() as u64;
-        writer.note_a_node_timing_at("frame", 8.5, now).unwrap();
-        writer.note_a_node_timing_at("color", 4.25, now).unwrap();
+        let a_second_ago = now - 1_000_000_000;
         writer
-            .note_a_node_timing_at(
-                "frame",
-                8.5,
-                now + super::super::NODE_TIMINGS_AVERAGED_OVER_NS,
-            )
+            .note_a_node_timing_at("frame", 8.5, a_second_ago)
+            .unwrap();
+        writer
+            .note_a_node_timing_at("color", 4.25, a_second_ago)
             .unwrap();
 
         let rendered = NodeMetrics {
@@ -484,14 +483,17 @@ mod tests {
     fn a_node_in_this_process_renders_the_timings_it_reported() {
         let timings = Arc::new(NodeTimingsReportedInThisProcess::default());
         let now = crate::core::media_clock::MediaClock::now().as_nanos() as u64;
-        timings.note_a_node_timing_at("frame", 2.0, now).unwrap();
-        timings
-            .note_a_node_timing_at(
-                "frame",
-                4.0,
-                now + super::super::NODE_TIMINGS_AVERAGED_OVER_NS,
-            )
-            .unwrap();
+        for milliseconds in [2.0, 4.0] {
+            timings
+                .blocks_and_values
+                .add_a_time_the_node_reports(
+                    "frame",
+                    milliseconds,
+                    now - 1_000_000_000,
+                    &KeepsNothing,
+                )
+                .unwrap();
+        }
 
         let rendered = NodeMetrics {
             timings_reported_in_this_process: Some(timings),
