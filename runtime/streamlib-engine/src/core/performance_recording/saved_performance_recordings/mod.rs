@@ -60,6 +60,9 @@ pub(crate) struct WhatARecordingIsOf {
     pub(crate) beat: Option<ProjectBeat>,
     /// The device the engine runs on, once a project has started on one.
     pub(crate) graphics_device: Option<GraphicsDeviceOfARecording>,
+    /// Whether what the graphics card does in each pass is counted.
+    #[serde(default)]
+    pub(crate) counts_graphics_work: bool,
     /// Every node of its comp, kept in a file of their own.
     #[serde(skip)]
     pub(crate) nodes: Vec<InputValuesOfANodeAsARecordingBegan>,
@@ -612,6 +615,7 @@ impl SavedPerformanceRecordings {
             comp_name,
             beat,
             graphics_device,
+            counts_graphics_work,
             nodes: _,
         } = facts.what_it_is_of;
         Ok(SavedRecordingOnTheWire {
@@ -624,6 +628,7 @@ impl SavedPerformanceRecordings {
             beat,
             runtime_version: facts.runtime_version,
             graphics_device,
+            counts_graphics_work,
             began_at_unix_ms: facts.began_at_unix_ms,
             path,
             bytes: file.len(),

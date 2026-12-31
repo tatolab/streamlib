@@ -183,8 +183,23 @@ impl HostVulkanDevice {
         count: u32,
         ticks: TicksOfAQueuesTimestamps,
     ) -> Option<Vec<u64>> {
+        let mut written = self.u64s_written_in(query_pool, count, 1)?;
+        for timestamp in &mut written {
+            *timestamp &= ticks.valid_bits_mask;
+        }
+        Some(written)
+    }
+
+    /// What the first `count` queries of `query_pool` hold, `u64s_of_each` of them; `None` until
+    /// every one is written.
+    pub(crate) fn u64s_written_in(
+        &self,
+        query_pool: vk::QueryPool,
+        count: u32,
+        u64s_of_each: usize,
+    ) -> Option<Vec<u64>> {
         // Read as u64s, so the results land 8-byte aligned as `_64` requires.
-        let mut written = vec![0u64; count as usize];
+        let mut written = vec![0u64; count as usize * u64s_of_each];
         // SAFETY: `written` holds as many u64s as are read.
         let outcome = unsafe {
             self.device.get_query_pool_results(
@@ -195,18 +210,12 @@ impl HostVulkanDevice {
                     written.as_mut_ptr().cast::<u8>(),
                     std::mem::size_of_val(written.as_slice()),
                 ),
-                std::mem::size_of::<u64>() as vk::DeviceSize,
+                (u64s_of_each * std::mem::size_of::<u64>()) as vk::DeviceSize,
                 vk::QueryResultFlags::_64,
             )
         }
         .ok()?;
-        if outcome == vk::SuccessCode::NOT_READY {
-            return None;
-        }
-        for timestamp in &mut written {
-            *timestamp &= ticks.valid_bits_mask;
-        }
-        Some(written)
+        (outcome != vk::SuccessCode::NOT_READY).then_some(written)
     }
 
     /// When the GPU wrote each of `timestamps`, `ticks` of one of the device's queues, on the

@@ -282,6 +282,7 @@ pub(crate) fn the_show(project_id: &str) -> WhatARecordingIsOf {
             name: "A Graphics Card".to_owned(),
             driver: "its driver 1.2".to_owned(),
         }),
+        counts_graphics_work: false,
         nodes: Vec::new(),
     }
 }

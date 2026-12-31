@@ -8,14 +8,16 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    KindOfARecordedRow, TotalOfRecordedBlocks, TotalRecordedBlocksToolResult,
+    KindOfARecordedRow, TotalOfRecordedBlocks, TotalRecordedBlocksToolResult, WorkOfAGraphicsPass,
 };
 
 use super::SavedPerformanceRecordings;
 use super::one_block_of_a_saved_recording::median_of;
 use super::questions_of_a_saved_recording::how_many_rows_to_answer;
+use super::recording_read_into_memory::messages_between_blocks::BlockByItsPlace;
 use super::recording_read_into_memory::{BlockInMemory, RecordingInMemory, TickOfABlock};
 use super::stretch_of_a_saved_recording::PartOfARecording;
+use super::work_counted_in_a_pass::median_work_of;
 use crate::core::Result;
 
 impl SavedPerformanceRecordings {
@@ -50,6 +52,8 @@ pub(super) struct BlocksTogether {
     pub(super) times: Vec<u64>,
     /// The tick each was on, in the order of `times`.
     pub(super) ticks: Vec<Option<TickOfABlock>>,
+    /// What the graphics card did in each that says so, with its place in `times`.
+    pub(super) works: Vec<(usize, WorkOfAGraphicsPass)>,
     pub(super) lasted_ns_in_the_part: u64,
     /// Which of them each of those inside was in, and from when to when it was on the part.
     those_inside: Vec<(u32, u64, u64)>,
@@ -170,10 +174,10 @@ impl<'a> TakenTogether<'a> {
         }
     }
 
-    /// Take `block`, unless it only touches the part; answers those it is among.
+    /// Take `block`, the one at `at`, unless it only touches the part; answers those it is among.
     fn take(
         &mut self,
-        row: u32,
+        at: BlockByItsPlace,
         around_it: WhatIsAroundABlock,
         block: &BlockInMemory,
     ) -> Option<PlaceOfATakenBlock> {
@@ -185,6 +189,7 @@ impl<'a> TakenTogether<'a> {
             WhatIsAroundABlock::Blocks { place, .. } => Some(place.its),
             WhatIsAroundABlock::OneLeftOut => return None,
         };
+        let row = at.row;
         let shared = WhatBlocksShare {
             row: self.recording.row_of_the_node_of(row).unwrap_or(row),
             kind: self.recording.rows[row as usize].kind,
@@ -198,6 +203,7 @@ impl<'a> TakenTogether<'a> {
                 inside_of,
                 times: Vec::new(),
                 ticks: Vec::new(),
+                works: Vec::new(),
                 lasted_ns_in_the_part: 0,
                 those_inside: Vec::new(),
             });
@@ -206,6 +212,11 @@ impl<'a> TakenTogether<'a> {
         let (from_ns, to_ns) = self.part.what_it_holds_of(block);
         let blocks = &mut self.together[its as usize];
         let taken_before_it = blocks.times.len() as u32;
+        blocks.works.extend(
+            self.recording
+                .work_of(at)
+                .map(|work| (blocks.times.len(), work)),
+        );
         blocks.times.push(block.lasted_ns);
         blocks.ticks.push(block.tick_of_the_recording());
         blocks.lasted_ns_in_the_part += to_ns - from_ns;
@@ -234,8 +245,13 @@ impl<'a> TakenTogether<'a> {
     ) -> Option<BlocksOfOneDepth<'a>> {
         let recording = self.recording;
         let mut depths = Vec::<BlocksOfOneDepth<'a>>::new();
-        for blocks in &recording.rows[row as usize].blocks_by_depth {
-            let blocks = self.part.those_around_it(blocks);
+        for (depth, of_its_depth) in recording.rows[row as usize]
+            .blocks_by_depth
+            .iter()
+            .enumerate()
+        {
+            let around_the_part = self.part.places_of_those_around_it(of_its_depth);
+            let blocks = &of_its_depth[around_the_part.clone()];
             let mut finds = FindsWhatIsAround {
                 depths: runs
                     .into_iter()
@@ -243,9 +259,12 @@ impl<'a> TakenTogether<'a> {
                     .map(|depth| (depth, 0))
                     .collect(),
             };
-            let among = blocks
-                .iter()
-                .map(|block| self.take(row, finds.around(block), block))
+            let among = around_the_part
+                .zip(blocks)
+                .map(|(index, block)| {
+                    let at = recording.place_of(row, depth, index);
+                    self.take(at, finds.around(block), block)
+                })
                 .collect();
             depths.push(BlocksOfOneDepth { blocks, among });
         }
@@ -368,6 +387,7 @@ fn answered(
                     .saturating_sub(blocks.time_of_those_inside()),
                 longest_lasted_ns: blocks.times.iter().copied().max().unwrap_or(0),
                 median_lasted_ns: median_of(&mut blocks.times),
+                median_graphics_work: median_work_of(blocks.works.iter().map(|(_, work)| work)),
             }
         })
         .collect();

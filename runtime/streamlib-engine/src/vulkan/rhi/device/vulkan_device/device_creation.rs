@@ -518,7 +518,10 @@ impl HostVulkanDevice {
         let number_widths = shader_capability_support.number_widths;
         let served_device_features =
             unsafe { instance.get_physical_device_features(physical_device) };
+        let counts_the_work_of_passes =
+            served_device_features.pipeline_statistics_query == vk::TRUE;
         let enabled_device_features = vk::PhysicalDeviceFeatures::builder()
+            .pipeline_statistics_query(counts_the_work_of_passes)
             .shader_storage_image_read_without_format(true)
             .shader_storage_image_write_without_format(true)
             .shader_int64(number_widths.int64)
@@ -780,6 +783,7 @@ impl HostVulkanDevice {
             extension_reading_the_gpu_clock,
             latest_reading_of_both_clocks: Default::default(),
             resets_queries_from_the_host,
+            counts_the_work_of_passes,
             queue_submissions_timed_for_a_recording: Default::default(),
             itself: Default::default(),
             has_ray_tracing_pipeline,

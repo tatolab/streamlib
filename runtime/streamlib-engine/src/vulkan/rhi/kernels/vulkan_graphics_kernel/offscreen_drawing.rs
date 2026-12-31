@@ -10,6 +10,8 @@ use crate::core::rhi::{
 };
 use crate::core::{Error, Result};
 
+use crate::vulkan::rhi::DrawsOfAPass;
+
 use super::offscreen_attachment_entry::{
     ResolvedColorAttachment, ResolvedDepthAttachment, load_op_and_clear_value_of, store_op_of,
 };
@@ -538,6 +540,25 @@ impl OffscreenPassChecked {
     /// How many targets it draws into, its depth target among them.
     pub(crate) fn attachment_count(&self) -> usize {
         self.color_attachments.len() + usize::from(self.depth_attachment.is_some())
+    }
+
+    /// What it draws, in how many draws.
+    pub(crate) fn draws(&self) -> DrawsOfAPass {
+        let (draws, instances_of_each) = match self.draw {
+            DrawKind::Draw(draw) => (1, draw.instance_count),
+            DrawKind::DrawIndexed(draw) => (
+                self.staged
+                    .index_ranges
+                    .as_ref()
+                    .map_or(1, |ranges| ranges.len()),
+                draw.instance_count,
+            ),
+        };
+        DrawsOfAPass {
+            draws: draws as u64,
+            instances: draws as u64 * u64::from(instances_of_each),
+            picture_size: self.extent,
+        }
     }
 }
 

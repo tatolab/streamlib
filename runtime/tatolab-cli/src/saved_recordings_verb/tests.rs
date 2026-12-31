@@ -33,6 +33,7 @@ pub(super) fn a_recording(recording_id: &str) -> SavedRecordingOnTheWire {
             graphics_card: None,
             threads_on_cores: None,
         }),
+        counts_graphics_work: false,
     }
 }
 

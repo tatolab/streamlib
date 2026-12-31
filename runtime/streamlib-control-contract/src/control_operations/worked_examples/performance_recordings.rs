@@ -19,6 +19,7 @@ pub(in crate::control_operations) const START_RECORDING: ControlOperationExample
                 "project_id": PROJECT_ID,
                 "path": RECORDING_FILE,
                 "ends_by_itself_after_seconds": 30,
+                "counts_graphics_work": false,
             })
         }),
         refusal: None,

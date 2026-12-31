@@ -247,6 +247,19 @@ impl EngineResourcesSharedByEveryProject {
             })
     }
 
+    /// Whether a project has started on a graphics device, and it counts what each pass does.
+    pub(crate) fn the_graphics_device_counts_the_work_of_passes(&self) -> bool {
+        self.gpu_context_created_by_the_first_project_start
+            .lock()
+            .as_ref()
+            .is_some_and(|engine_gpu_context| {
+                engine_gpu_context
+                    .device()
+                    .inner
+                    .counts_the_work_of_passes()
+            })
+    }
+
     /// What reads the graphics card for a recording.
     pub(crate) fn reads_the_graphics_card_for_a_recording(
         self: &Arc<Self>,

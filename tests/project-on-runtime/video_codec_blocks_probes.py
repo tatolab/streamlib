@@ -58,10 +58,9 @@ def EncodedFrameProbe(
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
         nonlocal entered_the_project, frames_admitted
-        if frames_admitted >= ENCODED_FRAMES_REPORTED:
-            return
+        # Read past the last reported too: a node runs again at once while a message waits unread.
         message = encoded_video_from_upstream.read_message()
-        if message is None:
+        if message is None or frames_admitted >= ENCODED_FRAMES_REPORTED:
             return
         # The doctrine every reader of an encoded stream owes it: enter only
         # at a group start. The first message off this link is not necessarily
