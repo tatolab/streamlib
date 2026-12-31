@@ -6208,7 +6208,7 @@ def Xform "Street"
                 float inputs:clearcoatRoughness = 0.03
                 color3f inputs:diffuseColor.connect = </Street/Looks/Taxi/diffuseColor_texture.outputs:rgb>
                 float inputs:ior = 1.5
-                float inputs:metallic.connect = </Street/Looks/Taxi/metallic_texture.outputs:b>
+                float inputs:metallic = 0.12
                 normal3f inputs:normal.connect = </Street/Looks/Taxi/normal_texture.outputs:rgb>
                 float inputs:roughness.connect = </Street/Looks/Taxi/roughness_texture.outputs:g>
                 token outputs:surface
@@ -6538,7 +6538,7 @@ def Xform "Street"
                 color3f inputs:diffuseColor.connect = </Street/Looks/Flyer/diffuseColor_texture.outputs:rgb>
                 color3f inputs:emissiveColor.connect = </Street/Looks/Flyer/emissiveColor_texture.outputs:rgb>
                 float inputs:ior = 1.5
-                float inputs:metallic.connect = </Street/Looks/Flyer/metallic_texture.outputs:b>
+                float inputs:metallic = 0.12
                 normal3f inputs:normal.connect = </Street/Looks/Flyer/normal_texture.outputs:rgb>
                 float inputs:roughness.connect = </Street/Looks/Flyer/roughness_texture.outputs:g>
                 token outputs:surface

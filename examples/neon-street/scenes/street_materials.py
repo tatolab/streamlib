@@ -339,6 +339,9 @@ KINDS = (
 )
 #: How deep the dye of a leather look makes its picture's color.
 DYES = {"StreetwearRider": (0.42, 0.40, 0.42)}
+#: The cars whose own picture says their paint is bare metal all over, which at night is as dark as the
+#: street it mirrors, and how much of one their paint is.
+PAINTED = {"Taxi": 0.12, "Flyer": 0.12}
 
 
 def the_kind_of(name):
@@ -380,6 +383,9 @@ def dressed(stage, beside: str):
         if kind is None or not preview:
             continue
         kind, given = kind
+        if name in PAINTED:
+            preview.GetInput("metallic").ClearSources()
+            preview.GetInput("metallic").Set(PAINTED[name])
         held = what_it_has(preview)
         # Of what glows evenly, only the tubes are drawn here, and the kinds of matte ground hold no picture's glow.
         if (kind is glass_tube) != bool(held["glow"]) or held["glows"] and kind in (wet_ground, rained_wall):

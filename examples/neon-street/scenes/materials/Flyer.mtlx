@@ -33,7 +33,7 @@
   </dotproduct>
   <dotproduct name="metal_of" type="float">
     <input name="in1" type="vector3" nodename="held" />
-    <input name="in2" type="vector3" value="0, 0, 1" />
+    <input name="in2" type="vector3" value="0.12, 0, 0" />
   </dotproduct>
   <texcoord name="normals_st" type="vector2">
   </texcoord>
