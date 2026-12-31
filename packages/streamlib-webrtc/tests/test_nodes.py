@@ -350,8 +350,14 @@ class RecordingWhipSession:
 
     constructed: "list[RecordingWhipSession]" = []
 
-    def __init__(self, endpoint_url: str, bearer_token: "str | None" = None) -> None:
+    def __init__(
+        self,
+        endpoint_url: str,
+        bearer_token: "str | None" = None,
+        figures: "_webrtc_native.WhipFigures | None" = None,
+    ) -> None:
         del bearer_token
+        self.figures = figures
         self.endpoint_url = endpoint_url
         self.is_connected = False
         self.closed = False
@@ -521,6 +527,8 @@ def test_a_new_endpoint_opens_beside_the_publishing_session_with_no_stop_and_tak
     (_, second) = recording_whip_session.constructed
     assert second.endpoint_url == A_SECOND_ENDPOINT
     assert second.offered == (True, False, None)
+    assert isinstance(second.figures, _webrtc_native.WhipFigures)
+    assert second.figures is first.figures, "one node's figures go on across its sessions"
 
     wired.publish("encoded_video", b"\x02delta", timestamp_ns=2, starts_group=False)
     wired.publish("encoded_video", b"\x03keyframe", timestamp_ns=3)
