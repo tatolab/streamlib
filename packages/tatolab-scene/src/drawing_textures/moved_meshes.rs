@@ -9,13 +9,11 @@ use std::collections::HashMap;
 
 use openusd::gf::{Mat4d, Range3d, Vec3d};
 
-use super::glow_a_light_stands_on::{may_stand_in_the_box, stands_on_the_grid};
+use super::glow_a_light_stands_on::GlowToStandOn;
 use super::light_records::{
     FIRST_PLACED_LIGHT_TEXEL, PLACED_LIGHT_TEXELS, TEXELS_PER_LIGHT, placed_light_texels,
 };
-use super::{
-    DrawingTextures, FLOATS_PER_CORNER, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels,
-};
+use super::{DrawingTextures, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels};
 use crate::scene_drawing::is_at_or_under;
 
 /// Where a draw of the scene shows a mesh record's grid.
@@ -52,8 +50,8 @@ pub struct PlacedRecord {
     pub shown: ShownWhere,
     /// Its index among the see-through meshes, for one drawn see-through.
     pub see_through: Option<usize>,
-    /// Whether it glows, so that a light laid over it stands in for its glow.
-    pub is_a_glow_to_stand_on: bool,
+    /// How it glows, which a light laid over it stands in for; `None` where it does not.
+    pub glow: Option<GlowToStandOn>,
 }
 
 /// How much of its size a move may take from a mesh or give it and leave it as large.
@@ -166,39 +164,11 @@ impl DrawingTextures {
             })
     }
 
-    /// Whether each rect and disk light stands on the glowing surfaces it stood on in `before`,
-    /// which this drawing placed again.
-    fn lights_stand_where_they_did(&self, before: &Self) -> bool {
-        // Only a light with a face stands on anything.
-        let faces: Vec<_> = (self.placed_lights.iter().zip(&before.placed_lights))
-            .filter(|(light, _)| light.shines && light.half_sides[0] > 0.0)
-            .collect();
-        self.placed_records
-            .iter()
-            .zip(&before.placed_records)
-            .zip(&self.vertices.grids)
-            .filter(|((now, _), _)| now.is_a_glow_to_stand_on)
-            .all(|((now, was), grid)| {
-                let floats =
-                    grid.corners.start * FLOATS_PER_CORNER..grid.corners.end * FLOATS_PER_CORNER;
-                let corners = self.vertices.floats.get(floats).unwrap_or_default();
-                let is_on = |light, record: &PlacedRecord| {
-                    may_stand_in_the_box(light, &record.local_bounds, &record.world)
-                        && stands_on_the_grid(light, corners, &record.world)
-                };
-                let mesh_moved = now.world != was.world;
-                faces
-                    .iter()
-                    .filter(|(light, before)| mesh_moved || light.world != before.world)
-                    .all(|(light, before)| is_on(light, now) == is_on(before, was))
-            })
-    }
-
     /// This drawing with each mesh, light and camera `worlds` names, by its prim path, at its
     /// world transform there: its records' transforms, the bounds and the see-through middles as
     /// a drawing of the stage lays them out. `None` where a record of one of those meshes does
-    /// not move with its prim alone, one of those lights changes size, a light comes to stand on
-    /// a glowing surface or leaves one, or what a face anchor holds moves with a camera.
+    /// not move with its prim alone, one of those lights changes size, or what a face anchor holds
+    /// moves with a camera.
     pub fn with_prims_moved(&self, worlds: &HashMap<String, Mat4d>) -> Option<Self> {
         if self.mesh_paths.len() != self.placed_records.len() {
             return None;
@@ -274,6 +244,7 @@ impl DrawingTextures {
         }
         bounds = bounds.union(self.reached_by_the_cards);
         moved.bounds = (!bounds.is_empty()).then_some(bounds);
-        moved.lights_stand_where_they_did(self).then_some(moved)
+        moved.stand_the_lights_again(self);
+        Some(moved)
     }
 }

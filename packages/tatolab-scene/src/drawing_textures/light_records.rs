@@ -3,7 +3,6 @@
 
 //! The texels each light takes in the records texture.
 
-use super::glow_a_light_stands_on::glows_the_lights_stand_on;
 use super::{LaidOutEnvironment, Texel, flag};
 use openusd::gf::Mat4d;
 
@@ -20,6 +19,8 @@ pub const TEXELS_PER_LIGHT: usize = 7;
 /// The first of a light's texels `placed_light_texels` writes, and how many it writes.
 pub(super) const FIRST_PLACED_LIGHT_TEXEL: usize = 2;
 pub(super) const PLACED_LIGHT_TEXELS: usize = 4;
+/// The one of a light's texels that names its image or the glow it stands on.
+pub(super) const TEXEL_OF_THE_IMAGE_OR_GLOW: usize = 6;
 
 /// Where one light stands, as a drawing places it again when its prim moves.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,10 +32,16 @@ pub struct PlacedLight {
     pub half_sides: [f32; 2],
     /// Whether it gives off any light.
     pub shines: bool,
+    /// Its radiance by its brightest channel, for a rect light with no image of its own that gives
+    /// off light: it shines as the glowing surface it stands on does.
+    pub radiance_like_a_glow: Option<f32>,
 }
 
 impl PlacedLight {
     pub(super) fn of(light: &DrawnLight) -> Self {
+        let radiance = light.intensity * light.color.iter().copied().fold(0.0, f32::max);
+        let is_a_plain_rect =
+            matches!(light.kind, DrawnLightKind::Rect { .. }) && light.texture.is_none();
         Self {
             world: light.world,
             half_sides: match light.kind {
@@ -43,6 +50,7 @@ impl PlacedLight {
                 _ => [0.0; 2],
             },
             shines: light.intensity > 0.0,
+            radiance_like_a_glow: (is_a_plain_rect && radiance > 0.0).then_some(radiance),
         }
     }
 }
@@ -99,13 +107,13 @@ fn light_kind_and_size(light: &DrawnLight) -> (f32, f32) {
 }
 
 /// Pushes each of the drawing's lights' texels onto `records`, the dome light `environment` is
-/// laid out from lit from its image, and a light's image named by its index in `images`.
+/// laid out from lit from its image, and a light's image named by its index in `images`. The glow a
+/// light stands on is written by `LightsOnGlows`.
 pub(super) fn push_light_records(
     records: &mut Vec<Texel>,
     drawing: &SceneDrawing,
     environment: Option<&LaidOutEnvironment>,
 ) {
-    let standing_on = glows_the_lights_stand_on(drawing);
     for (index, light) in drawing.lights.iter().enumerate() {
         let (kind, size) = light_kind_and_size(light);
         let cone = light
@@ -131,10 +139,6 @@ pub(super) fn push_light_records(
             [light.cone_softness, shadow_softness, flag(srgb), 0.0],
         ));
         // The image's index in `images`, and 1 where the light has one.
-        records.push(match (image, standing_on.get(index).copied().flatten()) {
-            (Some((_, texture)), _) => [texture as f32, 0.0, 1.0, 0.0],
-            (None, Some(glow)) => [0.0, glow.as_bright_as, 0.0, glow.material as f32 + 1.0],
-            (None, None) => [0.0; 4],
-        });
+        records.push(image.map_or([0.0; 4], |(_, texture)| [texture as f32, 0.0, 1.0, 0.0]));
     }
 }
