@@ -69,6 +69,19 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
         self.engine
             .loaded_project_identity_of_the_project_a_call_names(project_id)
     }
+    fn live_performance_of_the_project_since(
+        &self,
+        project_id: &str,
+        last_sent: Option<streamlib::sdk::runtime::LivePerformanceLastSent>,
+    ) -> Result<
+        Option<(
+            streamlib_runtime_client_contract::local_api_wire_contract::LivePerformanceMeasuredOnTheWire,
+            streamlib::sdk::runtime::LivePerformanceLastSent,
+        )>,
+    >{
+        self.engine
+            .live_performance_of_the_project_since(project_id, last_sent)
+    }
     fn node_catalog_of_the_comp_a_call_names(
         &self,
         project_id: &str,

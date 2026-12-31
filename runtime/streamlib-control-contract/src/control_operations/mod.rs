@@ -14,28 +14,29 @@ use crate::control_operation_requests::{
     AcceptOrUndoChangeRequest, AddDependencyRequest, AddGroupRequest, AddNodeRequest,
     AddNoteRequest, AddRecordingMarkerRequest, ChangeRecordingLimitsRequest,
     ChangeRecordingRequest, CheckLinkCandidatesRequest, CheckLinkRequest, CheckProjectCodeRequest,
-    CloseViewerRequest, CollapseSelectionIntoSubgraphRequest, CreateCompRequest,
-    CreateNodeFileRequest, CreateNodeUiElementRequest, CreateProjectRequest, DeleteAssetRequest,
-    DeleteCompRequest, DeleteRecordingRequest, DescribeAssetRequest, DescribeNodeTypesRequest,
-    DescribeRuntimeRequest, DiscoverRequest, DuplicateProjectBeforeChangeRequest,
-    DuplicateProjectRequest, ExportRecordingRequest, FindRecordedBlockRequest, GraphRequest,
-    ImportAssetRequest, ImportGraphGeneratorRequest, ImportProjectRequest, ListAssetsRequest,
-    ListAudioCaptureDevicesRequest, ListCompsRequest, ListDependenciesRequest,
-    ListNodeTypesRequest, ListOpenProjectsRequest, ListPinTypesRequest, ListProjectFilesRequest,
-    ListProjectNodeUiElementsRequest, ListProjectViewsRequest, ListRecordedLogLinesRequest,
-    ListRecordedRunsRequest, ListRecordingsRequest, ListSamplesRequest,
-    ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest, OneNodeGraphEditRequest,
-    OneProjectActionRequest, OneProjectByItsDirectoryRequest, OpenOrReloadProjectRequest,
-    OpenViewerRequest, PutBackChangeValuesRequest, QueryRecordingRequest, ReadAssetPreviewRequest,
-    ReadProjectFileRequest, ReadRecordedBlockRequest, ReadRecordingPicturesRequest,
-    ReadRecordingStretchRequest, RefreshFragmentsRequest, RelocateAssetRequest,
-    RemoveDependencyRequest, RemoveGroupRequest, RemoveNoteRequest, RenameNodeRequest,
-    RenameProjectRequest, ReplaceAssetRequest, ReportPresentationRequest, SetAssetSettingsRequest,
-    SetCompDisplayNameRequest, SetGroupFieldsRequest, SetNodeInputValueRequest,
-    SetNodeTypeGroupRequest, SetNoteFieldsRequest, SetProjectClockScaleRequest,
-    SetProjectCoverRequest, SetProjectDescriptionRequest, SetProjectOcioRequest,
-    SetProjectTimeHeldRequest, SetStudioFieldsRequest, StartRecordingRequest, StopRecordingRequest,
-    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
+    CloseViewerRequest, CollapseSelectionIntoSubgraphRequest, CompareRecordingsRequest,
+    CreateCompRequest, CreateNodeFileRequest, CreateNodeUiElementRequest, CreateProjectRequest,
+    DeleteAssetRequest, DeleteCompRequest, DeleteRecordingRequest, DescribeAssetRequest,
+    DescribeNodeTypesRequest, DescribeRuntimeRequest, DiscoverRequest,
+    DuplicateProjectBeforeChangeRequest, DuplicateProjectRequest, ExportRecordingRequest,
+    FindRecordedBlockRequest, GraphRequest, ImportAssetRequest, ImportGraphGeneratorRequest,
+    ImportProjectRequest, ListAssetsRequest, ListAudioCaptureDevicesRequest, ListCompsRequest,
+    ListDependenciesRequest, ListNodeTypesRequest, ListOpenProjectsRequest, ListPinTypesRequest,
+    ListProjectFilesRequest, ListProjectNodeUiElementsRequest, ListProjectViewsRequest,
+    ListRecordedLogLinesRequest, ListRecordedRunsRequest, ListRecordingsRequest,
+    ListSamplesRequest, ListVideoCaptureDevicesRequest, LogsRequest, OneLinkGraphEditRequest,
+    OneNodeGraphEditRequest, OneProjectActionRequest, OneProjectByItsDirectoryRequest,
+    OpenOrReloadProjectRequest, OpenViewerRequest, PutBackChangeValuesRequest,
+    QueryRecordingRequest, ReadAssetPreviewRequest, ReadProjectFileRequest,
+    ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
+    RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest,
+    RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest,
+    ReportPresentationRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
+    SetGroupFieldsRequest, SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
+    SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
+    SetProjectOcioRequest, SetProjectTimeHeldRequest, SetStudioFieldsRequest,
+    StartRecordingRequest, StopRecordingRequest, SubscribeGraphChangesRequest,
+    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
     SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
     SubscribeProjectLogRecordsRequest, SubscribeRecordingChangesRequest,
     TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest, TransactRequest, UndoOrRedoRequest,
@@ -66,8 +67,8 @@ pub use dependencies::{
 pub use discovery_and_subscriptions::{
     DescribeRuntime, Discover, Graph, ListAudioCaptureDevices, ListOpenProjects,
     ListVideoCaptureDevices, Logs, ReadProjectChanges, SubscribeGraphChanges,
-    SubscribeInputValueChanges, SubscribeProjectActionChanges, SubscribeProjectChanges,
-    SubscribeProjectLogRecords,
+    SubscribeInputValueChanges, SubscribeLivePerformance, SubscribeProjectActionChanges,
+    SubscribeProjectChanges, SubscribeProjectLogRecords,
 };
 pub use graph_edits::{
     AddGroup, AddNode, AddNote, CheckLink, CheckLinkCandidates, CollapseSelectionIntoSubgraph,
@@ -80,10 +81,10 @@ pub use pending_changes::{
     AcceptChange, DuplicateProjectBeforeChange, ListPendingChanges, PutBackChangeValues, UndoChange,
 };
 pub use performance_recordings::{
-    AddRecordingMarker, ChangeRecording, ChangeRecordingLimits, DeleteRecording, ExportRecording,
-    FindRecordedBlock, ListRecordedLogLines, ListRecordedRuns, ListRecordings, QueryRecording,
-    ReadRecordedBlock, ReadRecordingPictures, ReadRecordingStretch, StartRecording, StopRecording,
-    SubscribeRecordingChanges, TotalRecordedBlocks, TotalRecordedRunsByNode,
+    AddRecordingMarker, ChangeRecording, ChangeRecordingLimits, CompareRecordings, DeleteRecording,
+    ExportRecording, FindRecordedBlock, ListRecordedLogLines, ListRecordedRuns, ListRecordings,
+    QueryRecording, ReadRecordedBlock, ReadRecordingPictures, ReadRecordingStretch, StartRecording,
+    StopRecording, SubscribeRecordingChanges, TotalRecordedBlocks, TotalRecordedRunsByNode,
 };
 pub use project_actions::{
     CancelProjectAction, DescribeProjectAction, ReportPresentation, SetProjectClockScale,
@@ -104,7 +105,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 33;
+pub const CONTROL_CONTRACT_REVISION: u32 = 38;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -123,6 +124,7 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<SubscribeProjectChanges>(),
     ControlOperationDeclaration::of::<SubscribeGraphChanges>(),
     ControlOperationDeclaration::of::<SubscribeInputValueChanges>(),
+    ControlOperationDeclaration::of::<SubscribeLivePerformance>(),
     ControlOperationDeclaration::of::<SubscribeProjectActionChanges>(),
     ControlOperationDeclaration::of::<SubscribeProjectLogRecords>(),
     ControlOperationDeclaration::of::<DescribeRuntime>(),
@@ -138,6 +140,7 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<ListRecordedRuns>(),
     ControlOperationDeclaration::of::<TotalRecordedRunsByNode>(),
     ControlOperationDeclaration::of::<TotalRecordedBlocks>(),
+    ControlOperationDeclaration::of::<CompareRecordings>(),
     ControlOperationDeclaration::of::<FindRecordedBlock>(),
     ControlOperationDeclaration::of::<ListRecordedLogLines>(),
     ControlOperationDeclaration::of::<QueryRecording>(),
@@ -241,6 +244,8 @@ pub enum ControlOperationCall {
     SubscribeGraphChanges(SubscribeGraphChangesRequest),
     /// A `subscribe_input_value_changes` call.
     SubscribeInputValueChanges(SubscribeInputValueChangesRequest),
+    /// A `subscribe_live_performance` call.
+    SubscribeLivePerformance(SubscribeLivePerformanceRequest),
     /// A `subscribe_project_action_changes` call.
     SubscribeProjectActionChanges(SubscribeProjectActionChangesRequest),
     /// A `subscribe_project_log_records` call.
@@ -271,6 +276,8 @@ pub enum ControlOperationCall {
     TotalRecordedRunsByNode(TotalRecordedRunsByNodeRequest),
     /// A `total_recorded_blocks` call.
     TotalRecordedBlocks(TotalRecordedBlocksRequest),
+    /// A `compare_recordings` call.
+    CompareRecordings(CompareRecordingsRequest),
     /// A `find_recorded_block` call.
     FindRecordedBlock(FindRecordedBlockRequest),
     /// A `list_recorded_log_lines` call.
@@ -506,6 +513,10 @@ impl ControlOperationCall {
             SubscribeGraphChanges::METHOD_NAME => {
                 the_request_of::<SubscribeGraphChanges>(params).map(Self::SubscribeGraphChanges)
             }
+            SubscribeLivePerformance::METHOD_NAME => {
+                the_request_of::<SubscribeLivePerformance>(params)
+                    .map(Self::SubscribeLivePerformance)
+            }
             SubscribeInputValueChanges::METHOD_NAME => {
                 the_request_of::<SubscribeInputValueChanges>(params)
                     .map(Self::SubscribeInputValueChanges)
@@ -556,6 +567,9 @@ impl ControlOperationCall {
             }
             TotalRecordedBlocks::METHOD_NAME => {
                 the_request_of::<TotalRecordedBlocks>(params).map(Self::TotalRecordedBlocks)
+            }
+            CompareRecordings::METHOD_NAME => {
+                the_request_of::<CompareRecordings>(params).map(Self::CompareRecordings)
             }
             FindRecordedBlock::METHOD_NAME => {
                 the_request_of::<FindRecordedBlock>(params).map(Self::FindRecordedBlock)
@@ -801,6 +815,7 @@ impl ControlOperationCall {
             Self::SubscribeProjectChanges(_) => SubscribeProjectChanges::METHOD_NAME,
             Self::SubscribeProjectLogRecords(_) => SubscribeProjectLogRecords::METHOD_NAME,
             Self::SubscribeGraphChanges(_) => SubscribeGraphChanges::METHOD_NAME,
+            Self::SubscribeLivePerformance(_) => SubscribeLivePerformance::METHOD_NAME,
             Self::SubscribeInputValueChanges(_) => SubscribeInputValueChanges::METHOD_NAME,
             Self::SubscribeProjectActionChanges(_) => SubscribeProjectActionChanges::METHOD_NAME,
             Self::DescribeRuntime(_) => DescribeRuntime::METHOD_NAME,
@@ -816,6 +831,7 @@ impl ControlOperationCall {
             Self::ListRecordedRuns(_) => ListRecordedRuns::METHOD_NAME,
             Self::TotalRecordedRunsByNode(_) => TotalRecordedRunsByNode::METHOD_NAME,
             Self::TotalRecordedBlocks(_) => TotalRecordedBlocks::METHOD_NAME,
+            Self::CompareRecordings(_) => CompareRecordings::METHOD_NAME,
             Self::FindRecordedBlock(_) => FindRecordedBlock::METHOD_NAME,
             Self::ListRecordedLogLines(_) => ListRecordedLogLines::METHOD_NAME,
             Self::QueryRecording(_) => QueryRecording::METHOD_NAME,

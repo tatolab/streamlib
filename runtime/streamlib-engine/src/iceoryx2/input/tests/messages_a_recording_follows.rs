@@ -129,7 +129,8 @@ impl RecordedMessages {
 
     fn run<R>(&self, row: RowOfANodeInRecordings, run: impl FnOnce() -> R) -> R {
         self.recorder
-            .record_a_run_of_the_node(row, &self.project_clock, run)
+            .record_a_run_of_the_node(Some(row), &self.project_clock, run)
+            .0
     }
 
     fn send(&self, messages: usize) {
@@ -538,7 +539,7 @@ fn what_a_node_in_a_process_of_its_own_sends_and_reads_is_recorded_through_its_b
     let mailboxes = recorded.an_input_fed_over("L-glow", ReadMode::SkipToLatest);
     mailboxes.record_messages_on_the_board(Arc::clone(&writer), || true);
     let run_in_the_helper = |writer: &HelperProcessLossCountBoardWriter| {
-        writer.record_a_run_of_its_node(&recorded.project_clock, || {
+        writer.record_a_run_of_its_node(&recorded.project_clock, true, || {
             assert!(mailboxes.read_raw("in").unwrap().is_some());
         });
     };

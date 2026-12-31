@@ -13,6 +13,7 @@ mod graph_answer_wire_types;
 mod graph_wire_types;
 mod graphics_frames_in_flight;
 mod link_check_wire_types;
+mod live_performance_wire_types;
 mod log_wire_types;
 mod node_background_work;
 mod node_type_wire_types;
@@ -27,6 +28,7 @@ mod project_clock_spec;
 mod project_code_check_wire_types;
 mod project_condition_wire_types;
 mod project_wire_types;
+mod recording_comparison_wire_types;
 mod recording_stretch_wire_types;
 mod runtime_health_wire_types;
 mod video_capture_device_wire_types;
@@ -43,8 +45,9 @@ pub use graph_answer_link_wire_types::{
     GraphVariableOnTheWire, LinkCarriedThroughTheFunctionNodePoolOnTheWire,
 };
 pub use graph_answer_node_component_wire_types::{
-    FunctionNodeHostOnTheWire, FunctionNodePromotionOnTheWire, GraphNodeComponentsOnTheWire,
-    HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire, NodeInstanceOnTheWire,
+    ElapsedTimesOnTheWire, FunctionNodeHostOnTheWire, FunctionNodePromotionOnTheWire,
+    GraphNodeComponentsOnTheWire, HelperProcessRestartsOnTheWire, NodeContentsRowOnTheWire,
+    NodeGraphicsPassOnTheWire, NodeGraphicsTimeOnTheWire, NodeInstanceOnTheWire,
     NodeMetricsOnTheWire, NodeReadyBarrierOnTheWire, NodeShutdownChannelOnTheWire,
     NodeStateOnTheWire, NodeThreadHandleOnTheWire, NodeTimingOnTheWire,
     PropertyDescriptionOnTheWire, PropertyKindOnTheWire, ShaderNodeFusedGroupOnTheWire,
@@ -69,6 +72,13 @@ pub use link_check_wire_types::{
     ConvertNodeToInsertOnTheWire, LinkCandidateChecked, LinkCandidateEnd, LinkCandidateNotChecked,
     LinkCandidatesCheckResult, LinkCheckResult, PinLinkMarksOnTheWire, PinLinkOutcomeOnTheWire,
     PinLinkWarningOnTheWire,
+};
+pub use live_performance_wire_types::{
+    EndOfAMeasuredWireOnTheWire, HowAMeasuredNodeRunsOnTheWire, LivePerformanceMeasuredOnTheWire,
+    LivePerformanceOfOneSecondOnTheWire, MeasuredNodeOnTheWire, MeasuredNodesOnTheWire,
+    MeasuredStepsAndValuesOnTheWire, MeasuredWireOnTheWire, MeasuredWiresOnTheWire,
+    NameANodeGaveOnTheWire, NodesOfOneSecondOnTheWire, StepsAndValuesOfOneSecondOnTheWire,
+    WireCountsOfOneSecondOnTheWire,
 };
 pub use log_wire_types::LogsToolResult;
 pub use node_background_work::{
@@ -156,6 +166,11 @@ pub use project_wire_types::{
     ProjectViewDeclaredPort, ProjectViewListed, ReadAssetPreviewToolResult,
     ReadProjectFileToolResult, RefusedProjectActionOnTheWire, RemoveProjectToolResult,
     SuggestedOperationCall, UpdateDependencyToolResult,
+};
+pub use recording_comparison_wire_types::{
+    CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
+    ComparedTimesOfRecordedBlocks, InputValueThatDiffers, PicturesOfANodeTogether,
+    TimesOfRecordedBlocks,
 };
 pub use recording_stretch_wire_types::{
     BlockAtTheOtherEndOfMessages, BlockFoundInARecording, FindRecordedBlockToolResult,

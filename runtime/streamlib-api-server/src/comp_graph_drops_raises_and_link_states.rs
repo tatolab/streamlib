@@ -54,12 +54,14 @@ pub(crate) fn the_drops_raises_and_link_states_of_a_comp_graph(comp_graph: &Valu
     serde_json::json!({ "nodes": nodes, "links": links })
 }
 
-/// Which timings a node reports, without their values: a value changes each second, while a client
+/// Which timings a node reports, and which graphics passes it runs, without their values: a value changes each second, while a client
 /// that read the graph before the first one has to be told there is one to follow.
 fn the_names_of_the_timings_reported(components: &Value) -> Vec<&Value> {
-    let timings = components["metrics"]["timings"].as_array();
-    timings
+    let metrics = &components["metrics"];
+    let passes = &metrics["graphics_time"]["passes"];
+    [&metrics["timings"], passes]
         .into_iter()
+        .filter_map(Value::as_array)
         .flatten()
         .map(|timing| &timing["name"])
         .collect()
@@ -201,12 +203,22 @@ mod tests {
             comp_graph["nodes"][0]["components"]["metrics"]["timings"] = timings;
             the_drops_raises_and_link_states_of_a_comp_graph(&comp_graph)
         };
+        let running = |passes: Value| {
+            let mut comp_graph = comp_graph(0, Value::Null, "wired");
+            comp_graph["nodes"][0]["components"]["metrics"]["graphics_time"] =
+                json!({ "passes": passes });
+            the_drops_raises_and_link_states_of_a_comp_graph(&comp_graph)
+        };
         let first = reporting(json!([{ "name": "frame", "average_ms": 11.0 }]));
 
         assert_ne!(reporting(json!([])), first);
         assert_eq!(
             reporting(json!([{ "name": "frame", "average_ms": 12.5 }])),
             first
+        );
+        assert_ne!(
+            running(json!([])),
+            running(json!([{ "name": "blur", "times": { "average_ms": 2.0 } }]))
         );
     }
 

@@ -9,7 +9,7 @@ use std::fmt::{Display, Formatter};
 
 use anyhow::Result;
 
-use super::{LogLine, LogRecord};
+use super::{LogLine, LogRecord, TakenAtAMoment};
 
 const RUNS_COMPILED: &str = "model runs compiled";
 const RUNS_IN_PYTORCH: &str = "model runs in PyTorch";
@@ -74,7 +74,9 @@ impl LogRecord for ModelFormRecord {
             form,
         }))
     }
+}
 
+impl TakenAtAMoment for ModelFormRecord {
     fn host_ns(&self) -> u64 {
         self.host_ns
     }

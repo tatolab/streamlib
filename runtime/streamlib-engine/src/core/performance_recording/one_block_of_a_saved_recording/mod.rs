@@ -217,11 +217,19 @@ fn blocks_named_as<'a>(
 
 /// The time half of `times` are no longer than, which are put in another order; 0 for none.
 pub(super) fn median_of(times: &mut [u64]) -> u64 {
-    if times.is_empty() {
+    the_time_this_many_in_a_hundred_are_within(times, 50)
+}
+
+/// The shortest of `times` that `hundredths` in 100 of them are no longer than, which are put in
+/// another order; 0 for none.
+pub(super) fn the_time_this_many_in_a_hundred_are_within(
+    times: &mut [u64],
+    hundredths: usize,
+) -> u64 {
+    let Some(place) = (times.len() * hundredths).div_ceil(100).checked_sub(1) else {
         return 0;
-    }
-    let middle = (times.len() - 1) / 2;
-    *times.select_nth_unstable(middle).1
+    };
+    *times.select_nth_unstable(place).1
 }
 
 /// The rows of `recording` with blocks that ran while `block`, of `its_row`, did: every node's

@@ -7,8 +7,8 @@ use streamlib_ipc_types::{
     HelperProcessFinishedNodeRunsPageBoardEntry, HelperProcessFunctionNodeCallBreadcrumbBoardEntry,
     HelperProcessFunctionNodeOverrunBoardEntry, HelperProcessFunctionNodeStateBoardEntry,
     HelperProcessLossCountBoardKey, HelperProcessMessagesPageBoardEntry,
-    HelperProcessNodeTimingsBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot, OutputPortBagCountBoardEntry, ReadersOfAnOutputPortBoardEntry,
+    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
+    OutputPortBagCountBoardEntry, ReadersOfAnOutputPortBoardEntry, RunsOfANodeBySecondBoardEntry,
 };
 
 use super::{
@@ -60,8 +60,8 @@ impl Iceoryx2Node {
             creator = creator.add_with_default::<HelperProcessFunctionNodeOverrunBoardEntry>(
                 HelperProcessLossCountBoardKey::FUNCTION_NODE_OVERRUN,
             );
-            creator = creator.add_with_default::<HelperProcessNodeTimingsBoardEntry>(
-                HelperProcessLossCountBoardKey::NODE_TIMINGS,
+            creator = creator.add_with_default::<RunsOfANodeBySecondBoardEntry>(
+                HelperProcessLossCountBoardKey::RUNS_OF_THE_NODE_BY_SECOND,
             );
             for &breadcrumb_number in &stateful_function_node_breadcrumb_numbers {
                 creator = creator.add_with_default::<HelperProcessFunctionNodeStateBoardEntry>(

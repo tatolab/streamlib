@@ -4,7 +4,6 @@
 //! The wait for each Scene Render of a stress project to draw its first frame: bounded, and
 //! given up at once when a node cannot start, naming it; the caller quotes the end of its log.
 
-use std::collections::BTreeSet;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -82,11 +81,10 @@ const ERROR_LEVELS: [&str; 3] = ["error", "critical", "fatal"];
 /// What a give-up quotes of a project's log, each record as `[level] message`.
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct QuotedLog {
-    /// The last error-level records of the runtime's own and of the nodes not drawing: the
-    /// runtime's reason, wherever in the log it was written.
+    /// The last error-level records: the runtime's reason, wherever in the log it was written.
     pub(super) errors: Vec<String>,
-    /// The log's end: the last records of the nodes not drawing, or the log's last records when
-    /// no such record is there.
+    /// The log's end: the last records of the nodes, or the log's last records when no node wrote
+    /// one.
     pub(super) end: Vec<String>,
 }
 
@@ -101,7 +99,7 @@ pub(super) fn with_the_log(why: &str, quoted: &QuotedLog) -> String {
         text.push_str("; ");
     }
     if quoted.end.is_empty() {
-        text.push_str("the project log holds no record of a node not drawing");
+        text.push_str("the project log holds no record");
     } else {
         text.push_str("the end of the log:\n  ");
         text.push_str(&quoted.end.join("\n  "));
@@ -135,32 +133,22 @@ impl QuotedLogLine {
     }
 }
 
-/// What a give-up quotes of `project_log`, the text of a project's `project.jsonl`: the last
-/// `ERROR_RECORDS_QUOTED` error-level records written by the runtime or by a node run outside
-/// `drawing`, the Scene Renders already drawing, and the last `count` records of the nodes
-/// outside `drawing`, or the log's last records when none is there.
-pub(super) fn quoted_log(project_log: &str, drawing: &BTreeSet<String>, count: usize) -> QuotedLog {
+/// What a give-up quotes of `project_log`, the text of a project's `project.jsonl`: its last
+/// `ERROR_RECORDS_QUOTED` error-level records, and the last `count` records of its nodes, or the
+/// log's last records when no node wrote one.
+pub(super) fn quoted_log(project_log: &str, count: usize) -> QuotedLog {
     let records: Vec<QuotedLogLine> = project_log
         .lines()
         .filter_map(|line| serde_json::from_str(line).ok())
         .collect();
-    let of_a_node_not_drawing = |record: &&QuotedLogLine| {
-        record
-            .node_run_id
-            .as_ref()
-            .is_some_and(|node_run_id| !drawing.contains(node_run_id))
-    };
     let errors: Vec<&QuotedLogLine> = records
         .iter()
-        .filter(|record| {
-            record.is_an_error()
-                && record
-                    .node_run_id
-                    .as_ref()
-                    .is_none_or(|node_run_id| !drawing.contains(node_run_id))
-        })
+        .filter(|record| record.is_an_error())
         .collect();
-    let mut end: Vec<&QuotedLogLine> = records.iter().filter(of_a_node_not_drawing).collect();
+    let mut end: Vec<&QuotedLogLine> = records
+        .iter()
+        .filter(|record| record.node_run_id.is_some())
+        .collect();
     if end.is_empty() {
         end = records.iter().collect();
     }

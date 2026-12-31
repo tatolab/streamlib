@@ -5,7 +5,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+import contextlib
+from collections.abc import Iterator
 
 
 class BlocksKept:
@@ -14,11 +15,14 @@ class BlocksKept:
     def __init__(self) -> None:
         self.finished: list[tuple[str, bool]] = []
 
-    def begin_a_timed_block(self, name: object, *, async_task: int | None) -> object:
-        return name
-
-    def finish_a_timed_block(self, block: Any, *, raised: bool) -> None:
-        self.finished.append((block, raised))
+    @contextlib.contextmanager
+    def timed_block(self, name: str) -> Iterator[None]:
+        raised = True
+        try:
+            yield
+            raised = False
+        finally:
+            self.finished.append((name, raised))
 
     def report_a_value(self, name: object, value: float) -> None: ...
 

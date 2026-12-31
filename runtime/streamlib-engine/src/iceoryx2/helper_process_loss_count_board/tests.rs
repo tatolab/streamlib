@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 
 use streamlib_ipc_types::{
     BYTES_ONE_NAME_A_NODE_GIVES_HOLDS, FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS,
     FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS, MessagesOfOneLinkAtItsReader,
-    NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS, ReaderOfAnOutputPort,
+    NAMES_OF_BLOCKS_AND_VALUES_A_BOARD_HOLDS, ReaderOfAnOutputPort,
 };
 
-use crate::core::graph::{NODE_TIMINGS_AVERAGED_OVER_NS, NODE_TIMINGS_SHOWN_FOR_NS};
-
+use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::iceoryx2::messages_of_a_link::NumberingOfAnOutputPort;
 
 use super::*;
@@ -646,80 +646,94 @@ fn an_output_port_keeps_its_generation_while_it_has_a_link_and_takes_a_new_one_a
     );
 }
 
-/// Fail-without-fix: drop the node-timings entry from the board, write each
-/// report as it comes, or keep showing the last averages once reports stop,
-/// and the parent reads no timing, the last frame's, or a stale one.
+/// Fail-without-fix: nothing hands the parent what a name came to after it was first given.
 #[test]
-fn the_parent_reads_each_named_timing_averaged_over_the_second_its_helper_wrote() {
+fn the_parent_is_told_what_each_name_came_to_as_each_second_ends() {
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&["render"], &[]);
+    let writer = std::sync::Arc::new(writer);
+    let counts = HelperPlacedNodeLossCounts::default();
+    counts.hold_the_board_of_this_spawn(board);
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let last_value_told = || counts.blocks_and_values_of_each_name()[0].last_value();
+
+    writer.write_a_value_of_its_node("people", 3.0, &project_clock, false);
+    assert_eq!(last_value_told(), None, "a value costs its node no write");
+    writer.start_writing_what_each_name_came_to();
+    let waiting_since = Instant::now();
+    while last_value_told().is_none() && waiting_since.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(last_value_told(), Some(3.0));
+}
+
+/// Fail-without-fix: hold 24 names, or tell a step and a value only while they are recorded.
+#[test]
+fn the_parent_reads_what_each_of_a_nodes_names_came_to_and_past_256_the_rest_as_one() {
     let (board, writer, _helper_node) =
         a_loss_count_board_and_its_helpers_writer_for_this_test_process(&["render"], &[]);
     let counts = HelperPlacedNodeLossCounts::default();
     counts.hold_the_board_of_this_spawn(board);
-    let second = NODE_TIMINGS_AVERAGED_OVER_NS;
+    assert_eq!(counts.blocks_and_values_of_each_name(), []);
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let second = 1_000_000_000;
 
     writer.note_a_node_timing_at("frame", 10.0, 0).unwrap();
-    writer.note_a_node_timing_at("shadow", 2.0, 0).unwrap();
-    writer
-        .note_a_node_timing_at("frame", 14.0, second / 2)
-        .unwrap();
-    assert!(
-        counts
-            .node_timings_its_helper_wrote_at(second / 2)
-            .is_empty(),
-        "nothing is written before the first second ends"
-    );
+    writer.note_a_node_timing_at("frame", 14.0, 1).unwrap();
+    writer.write_a_value_of_its_node("people", 3.0, &project_clock, false);
+    writer.write_a_value_of_its_node("people", 2.0, &project_clock, false);
+    writer.write_what_each_name_came_to();
+    let [frame, people] = &counts.blocks_and_values_of_each_name()[..] else {
+        panic!("two names were given");
+    };
+    assert_eq!(frame.name_written().as_deref(), Some("frame"));
+    assert_eq!(frame.last_value(), None);
+    let blocks = frame.in_the_second_that_ended_at(second).unwrap();
+    assert_eq!((blocks.blocks, blocks.longest_ns), (2, 14_000_000));
+    assert_eq!(people.last_value(), Some(2.0));
+    assert!(!people.a_block_finished());
 
-    writer.note_a_node_timing_at("shadow", 4.0, second).unwrap();
-    assert_eq!(
-        counts.node_timings_its_helper_wrote_at(second),
-        vec![("frame".to_string(), 12.0), ("shadow".to_string(), 3.0)],
-        "each name's reports are averaged, in the order each was first reported"
-    );
-
-    writer
-        .note_a_node_timing_at("shadow", 1.0, second * 2)
-        .unwrap();
-    assert_eq!(
-        counts.node_timings_its_helper_wrote_at(second * 2),
-        vec![("shadow".to_string(), 1.0)],
-        "a name not reported in the last second is not shown with a stale average"
-    );
-
-    assert!(
-        counts
-            .node_timings_its_helper_wrote_at(second * 2 + NODE_TIMINGS_SHOWN_FOR_NS + 1)
-            .is_empty(),
-        "a node that stopped reporting shows no stale averages"
-    );
-}
-
-#[test]
-fn a_helper_refuses_a_node_timing_its_board_cannot_hold() {
-    let (_board, writer, _helper_node) =
-        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
-    assert!(writer.note_a_node_timing_at("", 1.0, 0).is_err());
-    assert!(
-        writer
-            .note_a_node_timing_at(&"n".repeat(BYTES_ONE_NAME_A_NODE_GIVES_HOLDS + 1), 1.0, 0)
-            .is_err()
-    );
-    assert!(writer.note_a_node_timing_at("frame\0x", 1.0, 0).is_err());
-    assert!(writer.note_a_node_timing_at("frame", -1.0, 0).is_err());
-    assert!(writer.note_a_node_timing_at("frame", f64::NAN, 0).is_err());
-    for pass in 0..NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS {
+    for pass in 2..NAMES_OF_BLOCKS_AND_VALUES_A_BOARD_HOLDS + 5 {
         writer
             .note_a_node_timing_at(&format!("pass {pass}"), 1.0, 0)
             .unwrap();
     }
-    assert!(
-        writer
-            .note_a_node_timing_at("one too many", 1.0, 0)
-            .is_err(),
-        "a name past the names an entry holds is refused"
+    writer.write_what_each_name_came_to();
+    let of_each_name = counts.blocks_and_values_of_each_name();
+    assert_eq!(
+        of_each_name.len(),
+        NAMES_OF_BLOCKS_AND_VALUES_A_BOARD_HOLDS + 1
     );
-    writer
-        .note_a_node_timing_at("pass 3", 1.0, 0)
-        .expect("a name already reported is still taken");
+    let others = of_each_name.last().unwrap();
+    assert_eq!(others.name_written().as_deref(), Some("other names"));
+    assert_eq!(
+        others
+            .in_the_second_that_ended_at(second)
+            .map(|blocks| blocks.blocks),
+        Some(5)
+    );
+}
+
+#[test]
+fn a_helper_refuses_a_node_timing_whose_name_would_be_cut_or_that_is_no_time() {
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let too_long = "n".repeat(BYTES_ONE_NAME_A_NODE_GIVES_HOLDS + 1);
+    for name in ["", too_long.as_str(), "frame\0x"] {
+        assert!(
+            writer.note_a_node_timing_at(name, 1.0, 0).is_err(),
+            "{name:?}"
+        );
+    }
+    for milliseconds in [-1.0, f64::NAN, f64::INFINITY] {
+        assert!(
+            writer
+                .note_a_node_timing_at("frame", milliseconds, 0)
+                .is_err(),
+            "{milliseconds}"
+        );
+    }
+    assert_eq!(board.blocks_and_values_of_each_name(), []);
 }
 
 const RUNS_A_PAGE_HOLDS: u64 = FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS as u64;

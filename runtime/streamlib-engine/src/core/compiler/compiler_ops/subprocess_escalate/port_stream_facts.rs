@@ -68,6 +68,8 @@ pub(crate) struct WhatAHelperPlacedNodeReaches {
     pub(crate) bytes_read_from_the_helper: Arc<BytesReadFromAHelperProcess>,
     /// Noted at the helper's first request of the GPU.
     pub(crate) works_on_the_gpu: WhetherANodeWorksOnTheGpu,
+    /// How long the GPU took over the node's pass lists, as the engine measures it.
+    pub(crate) graphics_time_of_the_node: Arc<crate::core::graph::GraphicsTimeMeasuredOfANode>,
 }
 
 #[cfg(test)]

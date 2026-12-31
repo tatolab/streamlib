@@ -144,7 +144,7 @@ fn a_wait_on_the_graphics_card_is_inside_the_run_it_was_made_in_and_none_is_take
         Some(&recorder),
         || vec![("render".to_owned(), None)],
         || {
-            recorder.record_a_run_of_the_node(row, &project_clock, wait);
+            recorder.record_a_run_of_the_node(Some(row), &project_clock, wait);
             let saved = recordings
                 .stop_the_recording(&started.recording_id)
                 .unwrap();

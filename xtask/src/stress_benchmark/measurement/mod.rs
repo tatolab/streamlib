@@ -152,7 +152,7 @@ impl StressProjectMeasurement {
         let in_window = window.select(records);
         let mut by_node: BTreeMap<&str, Vec<&FrameRecord>> = BTreeMap::new();
         for record in &in_window {
-            by_node.entry(&record.node_run_id).or_default().push(record);
+            by_node.entry(&record.node_path).or_default().push(record);
         }
         anyhow::ensure!(
             by_node.len() == scene_render_count,
@@ -162,10 +162,10 @@ impl StressProjectMeasurement {
         let places = NodePlaces::of(records, inferences);
         let scene_renders = by_node
             .into_iter()
-            .map(|(node_run_id, frames)| {
+            .map(|(node_path, frames)| {
                 scene_render_over(
-                    places.scene_render(node_run_id).unwrap_or_default(),
-                    node_run_id,
+                    places.scene_render(node_path).unwrap_or_default(),
+                    node_path,
                     &frames,
                     window,
                     pacing,
@@ -283,11 +283,11 @@ impl StressProjectMeasurement {
     }
 }
 
-/// The Scene Render `node_run_id`, placed `scene_render` among the project's, over `window`,
+/// The Scene Render `node_path`, placed `scene_render` among the project's, over `window`,
 /// from its `frames` in it, as `pacing` paced them.
 fn scene_render_over(
     scene_render: usize,
-    node_run_id: &str,
+    node_path: &str,
     frames: &[&FrameRecord],
     window: &MeasuredWindow,
     pacing: StressPacing,
@@ -298,7 +298,7 @@ fn scene_render_over(
     };
     let spread = |values: &[f64], what: &str| -> Result<Spread> {
         Ok(TimePercentiles::of(values)
-            .with_context(|| format!("{node_run_id}'s {what} over the window"))?
+            .with_context(|| format!("{node_path}'s {what} over the window"))?
             .into())
     };
     let mut periods = values(|frame| frame.frame_period_ms);
@@ -323,7 +323,7 @@ fn scene_render_over(
                 .filter_map(|frame| (part.read)(&frame.submission_split))
                 .collect();
             Spread::of_any(&times)
-                .with_context(|| format!("{node_run_id}'s {} over the window", part.name))
+                .with_context(|| format!("{node_path}'s {} over the window", part.name))
                 .transpose()
                 .map(|spread| {
                     spread.map(|spread| PartSpread {
@@ -333,20 +333,7 @@ fn scene_render_over(
                 })
         })
         .collect::<Result<Vec<_>>>()?;
-    anyhow::ensure!(
-        frames.iter().any(|frame| frame.cpu_wait_ms.is_some())
-            || frames
-                .iter()
-                .all(|frame| frame.submit_to_answer_ms.is_none()),
-        "the version measured is too old for this benchmark: {node_run_id}'s records time each \
-         frame's submission (gpu_wait_ms) and not every wait on the GPU \
-         (host_waits_on_gpu_work_ms), which is what the CPU wait counts; measure it with its own \
-         checkout's benchmark"
-    );
-    let cpu_wait = spread(
-        &values(|frame| frame.cpu_wait_ms),
-        "CPU wait on the GPU, host_waits_on_gpu_work_ms in the records",
-    )?;
+    let cpu_wait = spread(&values(|frame| frame.cpu_wait_ms), "CPU wait on the GPU")?;
     let gpu_times: Vec<f64> = frames
         .iter()
         .flat_map(|frame| frame.gpu_ms_of_each_frame_arrived())
@@ -378,7 +365,7 @@ fn scene_render_over(
         cpu_off_the_wait: Spread::of_any(&values(|frame| {
             Some((frame.whole_frame_ms? - frame.blocked_in_its_submission_ms?).max(0.0))
         }))
-        .with_context(|| format!("{node_run_id}'s CPU time off the wait over the window"))?,
+        .with_context(|| format!("{node_path}'s CPU time off the wait over the window"))?,
         gpu_time,
         cpu_wait_over_gpu_time: (gpu_time.median_ms > 0.0)
             .then(|| cpu_wait.median_ms / gpu_time.median_ms),
@@ -405,8 +392,8 @@ fn ticks_not_run_between(frames: &[&FrameRecord]) -> Option<u64> {
     )
 }
 
-/// The frame program's epochs over `frames`, in the order the log holds them, which is the order
-/// they were drawn in, from those whose record names one; `None` when none does.
+/// The frame program's epochs over `frames`, in the order they were drawn, from those
+/// that name one; `None` when none does.
 fn frame_program_epochs_of(frames: &[&FrameRecord]) -> Option<FrameProgramEpochs> {
     let mut epochs = frames.iter().filter_map(|frame| frame.frame_program_epoch);
     let first_epoch = epochs.next()?;
@@ -444,7 +431,7 @@ pub fn each_frame_table(frames: &[&FrameRecord]) -> String {
     let milliseconds = |value: Option<f64>| value.map_or_else(String::new, |ms| format!("{ms:.3}"));
     for frame in frames {
         let mut columns = vec![
-            frame.node_run_id.clone(),
+            frame.node_path.clone(),
             frame.host_ns.to_string(),
             milliseconds(frame.frame_period_ms),
             milliseconds(frame.whole_frame_ms),

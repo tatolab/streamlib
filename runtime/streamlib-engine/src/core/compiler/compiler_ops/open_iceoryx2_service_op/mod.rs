@@ -19,7 +19,7 @@ use parking_lot::Mutex;
 use crate::core::NodeRunId;
 use crate::core::error::{Error, Result};
 use crate::core::graph::{
-    Graph, GraphEdgeWithComponents, GraphNodeWithComponents,
+    Graph, GraphEdgeWithComponents, GraphNodeWithComponents, GraphicsTimeMeasuredOfANode,
     Iceoryx2ServicesHeldOpenForLinkComponent, InputLinkPortRef, Link,
     LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, LinkState, LinkStateComponent,
     LinkUniqueId, LossCountsOfPortsInThisProcess, NodeInstanceComponent, NodeLossCounts,
@@ -546,16 +546,46 @@ pub(crate) fn node_timings_reported_in_this_process_on_graph_node(
     graph: &mut Graph,
     proc_id: &NodeRunId,
 ) -> Option<Arc<NodeTimingsReportedInThisProcess>> {
+    Some(Arc::clone(
+        metrics_noted_on_graph_node(graph, proc_id)?
+            .timings_reported_in_this_process
+            .get_or_insert_with(Default::default),
+    ))
+}
+
+/// The graphics time of `proc_id`, held in its node metrics; `None` when the
+/// graph holds no such node.
+pub(crate) fn graphics_time_on_graph_node(
+    graph: &mut Graph,
+    proc_id: &NodeRunId,
+) -> Option<Arc<GraphicsTimeMeasuredOfANode>> {
+    Some(Arc::clone(
+        &metrics_noted_on_graph_node(graph, proc_id)?.graphics_time,
+    ))
+}
+
+/// Note on `proc_id`'s metrics that its thread runs it as `execution`.
+pub(crate) fn note_the_execution_on_graph_node(
+    graph: &mut Graph,
+    proc_id: &NodeRunId,
+    execution: crate::core::execution::ProcessExecution,
+) {
+    if let Some(metrics) = metrics_noted_on_graph_node(graph, proc_id) {
+        metrics.execution = Some(execution);
+    }
+}
+
+/// The metrics of `proc_id`, inserted where it has none; `None` when the graph
+/// holds no such node.
+fn metrics_noted_on_graph_node<'graph>(
+    graph: &'graph mut Graph,
+    proc_id: &NodeRunId,
+) -> Option<&'graph mut NodeMetrics> {
     let node = graph.traversal_mut().v(proc_id).first_mut()?;
     if !node.has::<NodeMetrics>() {
         node.insert(NodeMetrics::default());
     }
-    let metrics = node.get_mut::<NodeMetrics>()?;
-    Some(Arc::clone(
-        metrics
-            .timings_reported_in_this_process
-            .get_or_insert_with(Default::default),
-    ))
+    node.get_mut::<NodeMetrics>()
 }
 
 #[cfg(test)]

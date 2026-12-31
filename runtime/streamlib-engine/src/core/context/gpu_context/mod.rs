@@ -116,7 +116,7 @@ pub use kernels::RayTracingKernelHeldForOneTrace;
 pub use limited_access::GpuContextLimitedAccess;
 pub use pass_list_submission::PassListTimes;
 pub(crate) use pass_lists_in_flight::{
-    PassListCompletionRead, PassListGpuTimes, PassListHandedOff, PassListInFlight,
+    GpuTimeOfAPass, PassListCompletionRead, PassListGpuTimes, PassListHandedOff, PassListInFlight,
 };
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use pass_lists_submitted_together::PassListPrepared;

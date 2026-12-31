@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::acquisition::hand_off_node_output_frame;
 use super::failure_the_node_reported_of_itself::FailureTheNodeReportedOfItself;
-use super::graphics::{GpuTimesKeptFor, PassListAdmission};
+use super::graphics::{GpuTimesKeptFor, PassListAdmission, PassListNumbered};
 use super::handle_lifecycle::{
     EscalateHandleRegistry, NodeOutputFramePublished, NodeOutputSlotDescriptor,
     NodeOutputTextureDescriptor, release_everything_a_torn_down_helper_held,
@@ -30,6 +30,7 @@ use crate::core::context::{
 };
 use crate::core::error::{Error, Result};
 use crate::core::execution::continuous_schedule::beat_tick_of_the_run_in_progress;
+use crate::core::graph::GraphicsTimeMeasuredOfANode;
 use crate::core::rhi::{ComputeBindingDeclaration, TextureFormat, TextureUsages};
 use crate::iceoryx2::GpuPoolSlotFrameDescriptorBody;
 use crate::vulkan::rhi::VulkanComputeKernel;
@@ -81,18 +82,20 @@ pub(crate) struct WorkOfOneFrameOfANativeNode {
 pub(crate) struct FrameOfANativeNode<'frame> {
     node: &'frame GpuWorkOfOneNativeNode,
     turn: FrameProgramTickTurnToSubmit<'frame>,
-    batch_number: u64,
+    numbered: PassListNumbered,
     reservations: Vec<GraphicsFrameReservation>,
 }
 
 impl GpuWorkOfOneNativeNode {
     /// The GPU work of the node `node_run_id` on `project_clock`, its pools
-    /// sized for what `output_frames_kept_by_its_output_links` records.
+    /// sized for what `output_frames_kept_by_its_output_links` records, and how
+    /// long the GPU took over it noted on `graphics_time_of_the_node`.
     pub(crate) fn of_the_node(
         node_run_id: String,
         sandbox: GpuContextLimitedAccess,
         project_clock: Arc<ProjectClock>,
         output_frames_kept_by_its_output_links: Arc<OutputFramesKeptByTheOutputLinksOfOneNode>,
+        graphics_time_of_the_node: Arc<GraphicsTimeMeasuredOfANode>,
     ) -> Self {
         let failure_the_node_reported_of_itself = Arc::default();
         let worker_number = project_clock
@@ -104,6 +107,7 @@ impl GpuWorkOfOneNativeNode {
             registry: EscalateHandleRegistry::for_a_helper_whose_output_links_keep(
                 output_frames_kept_by_its_output_links,
                 Arc::clone(&failure_the_node_reported_of_itself),
+                graphics_time_of_the_node,
             ),
             failure_the_node_reported_of_itself,
             project_clock,
@@ -220,7 +224,7 @@ impl GpuWorkOfOneNativeNode {
                 Ok(Some(FrameOfANativeNode {
                     node: self,
                     turn,
-                    batch_number: numbered.batch_number,
+                    numbered,
                     reservations,
                 }))
             }
@@ -296,6 +300,14 @@ impl GpuWorkOfOneNativeNode {
         self.registry.node_output_pools().pool_keys()
     }
 
+    /// The node's graphics time, as `graph` shows it.
+    #[cfg(test)]
+    pub(crate) fn graphics_time(&self) -> Option<crate::core::graph::GraphicsTimeOfANode> {
+        self.registry
+            .pass_lists_of_the_helper()
+            .graphics_time_of_the_node()
+    }
+
     /// The compute kernel over `spirv`, with a descriptor ring of the node's
     /// own, so no other node's passes take its slots.
     pub(crate) fn compute_kernel(
@@ -353,7 +365,7 @@ impl FrameOfANativeNode<'_> {
         let Self {
             node,
             turn,
-            batch_number,
+            numbered,
             reservations,
         } = self;
         let WorkOfOneFrameOfANativeNode {
@@ -449,9 +461,14 @@ impl FrameOfANativeNode<'_> {
         match gpu.hand_off_the_pass_list(in_flight)? {
             PassListHandedOff::AtItsSubmit { in_flight, .. } => registry
                 .pass_lists_of_the_helper()
-                .keep_until_it_completes(batch_number, in_flight, GpuTimesKeptFor::NoOne),
-            PassListHandedOff::OnceItsSubmissionCompleted { .. } => {
+                .keep_until_it_completes(numbered, in_flight, GpuTimesKeptFor::NoOne),
+            PassListHandedOff::OnceItsSubmissionCompleted { gpu_times, .. } => {
                 registry.read_the_completion_of_each_pass_list_handed_off(gpu)?;
+                registry.pass_lists_of_the_helper().keep_the_gpu_times(
+                    numbered,
+                    gpu_times,
+                    GpuTimesKeptFor::NoOne,
+                );
             }
         }
         if the_one_recorded_run_this_thread_submits_for().is_some() {

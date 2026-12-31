@@ -80,7 +80,7 @@ fn a_frame_is_read_with_its_waits_its_values_and_the_earlier_frames_gpu_times() 
     let [first, second] = &frames[..] else {
         panic!("two frames are drawn: {frames:?}");
     };
-    assert_eq!(first.node_run_id, "set/render");
+    assert_eq!(first.node_path, "set/render");
     assert_eq!(first.host_ns, 110 * MS, "a frame is of when it ended");
     assert_eq!(first.frame_period_ms, None, "none is before it");
     assert_eq!(first.whole_frame_ms, Some(10.0));
@@ -149,6 +149,22 @@ fn a_frame_that_raised_or_was_refused_is_no_frame_and_its_waits_are_the_next_one
 }
 
 #[test]
+fn a_version_whose_frames_are_drawn_and_not_counted_is_refused_as_too_old() {
+    let mut rows = RowsOfARecording {
+        blocks: a_frame("render", 0, 0).to_vec(),
+        ..RowsOfARecording::default()
+    };
+    let refused = rows.refuse_frames_it_does_not_count().unwrap_err();
+    assert!(refused.to_string().contains("too old"), "{refused}");
+
+    rows.values = vec![value("render", TICKS_VALUE, 7, 1.0)];
+    rows.refuse_frames_it_does_not_count().unwrap();
+    RowsOfARecording::default()
+        .refuse_frames_it_does_not_count()
+        .expect("a project drawing nothing is not told its version is too old");
+}
+
+#[test]
 fn two_scene_renders_frames_are_told_apart_in_the_order_they_ended() {
     let drawn = [("left", 0), ("right", 3), ("left", 16), ("right", 19)];
     let rows = RowsOfARecording {
@@ -165,7 +181,7 @@ fn two_scene_renders_frames_are_told_apart_in_the_order_they_ended() {
     let read: Vec<_> = rows
         .frames()
         .into_iter()
-        .map(|frame| (frame.node_run_id, frame.frame_period_ms))
+        .map(|frame| (frame.node_path, frame.frame_period_ms))
         .collect();
     assert_eq!(
         read,
@@ -192,7 +208,7 @@ fn an_inference_is_the_block_its_model_is_timed_as() {
     let read: Vec<_> = rows
         .inferences()
         .into_iter()
-        .map(|inference| (inference.model, inference.node_run_id, inference.ran))
+        .map(|inference| (inference.model, inference.node_path, inference.ran))
         .collect();
     assert_eq!(
         read,
@@ -212,11 +228,30 @@ fn an_inference_is_the_block_its_model_is_timed_as() {
 }
 
 #[test]
-fn events_lost_outside_the_window_do_not_refuse_it() {
-    let window = MeasuredWindow::new(500 * MS, 1_500 * MS).unwrap();
-    refuse_events_lost_in(&window, &[(0, 500 * MS), (1_500 * MS, 100 * MS)]).unwrap();
-    let refused = refuse_events_lost_in(&window, &[(1_400 * MS, 100 * MS)]).unwrap_err();
-    assert!(refused.to_string().contains("lost events"), "{refused}");
+fn events_lost_where_no_frame_of_the_window_runs_do_not_refuse_it() {
+    let window = MeasuredWindow::new(700 * MS, 1_500 * MS).unwrap();
+    refuse_events_lost_in(&window, &[(0, 200 * MS), (1_500 * MS, 100 * MS)]).unwrap();
+    for lost in [(1_400 * MS, 100 * MS), (600 * MS, 100 * MS)] {
+        let refused = refuse_events_lost_in(&window, &[lost]).unwrap_err();
+        assert!(refused.to_string().contains("lost events"), "{refused}");
+    }
+}
+
+#[test]
+fn a_recording_that_ended_before_its_window_did_is_refused() {
+    let ended_after = |recorded_for_ms: u64| -> StopRecordingToolResult {
+        serde_json::from_value(serde_json::json!({
+            "recording_id": "main-1", "project_id": "show", "path": "/main-1.pftrace",
+            "recorded_for_ms": recorded_for_ms, "events_recorded": 9, "events_lost": 0,
+            "ended_because": "disk_nearly_full",
+        }))
+        .unwrap()
+    };
+    let window_ends_after = Duration::from_millis(1_500);
+    refuse_a_recording_ended_before(window_ends_after, &ended_after(1_500)).unwrap();
+    let refused =
+        refuse_a_recording_ended_before(window_ends_after, &ended_after(1_499)).unwrap_err();
+    assert!(refused.to_string().contains("1499 ms"), "{refused}");
 }
 
 #[test]

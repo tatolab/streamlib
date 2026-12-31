@@ -14,7 +14,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 use super::SavedPerformanceRecordings;
 use super::one_block_of_a_saved_recording::median_of;
 use super::questions_of_a_saved_recording::how_many_rows_to_answer;
-use super::recording_read_into_memory::{BlockInMemory, RecordingInMemory};
+use super::recording_read_into_memory::{BlockInMemory, RecordingInMemory, TickOfABlock};
 use super::stretch_of_a_saved_recording::PartOfARecording;
 use crate::core::Result;
 
@@ -40,14 +40,17 @@ impl SavedPerformanceRecordings {
 const A_STEP_ENDS_WITH_ITS_RUN_WITHIN_NS: u64 = 1_000;
 
 /// The blocks of one name, node and kind, inside of the same others.
-struct BlocksTogether {
+pub(super) struct BlocksTogether {
     /// The first row any of them is on.
-    row: u32,
-    name: u32,
-    inside_of: Option<u32>,
+    pub(super) row: u32,
+    pub(super) name: u32,
+    /// The place of those they are inside of, which is before their own.
+    pub(super) inside_of: Option<u32>,
     /// How long each took, whole.
-    times: Vec<u64>,
-    lasted_ns_in_the_part: u64,
+    pub(super) times: Vec<u64>,
+    /// The tick each was on, in the order of `times`.
+    pub(super) ticks: Vec<Option<TickOfABlock>>,
+    pub(super) lasted_ns_in_the_part: u64,
     /// Which of them each of those inside was in, and from when to when it was on the part.
     those_inside: Vec<(u32, u64, u64)>,
 }
@@ -194,6 +197,7 @@ impl<'a> TakenTogether<'a> {
                 name: block.name,
                 inside_of,
                 times: Vec::new(),
+                ticks: Vec::new(),
                 lasted_ns_in_the_part: 0,
                 those_inside: Vec::new(),
             });
@@ -203,6 +207,7 @@ impl<'a> TakenTogether<'a> {
         let blocks = &mut self.together[its as usize];
         let taken_before_it = blocks.times.len() as u32;
         blocks.times.push(block.lasted_ns);
+        blocks.ticks.push(block.tick_of_the_recording());
         blocks.lasted_ns_in_the_part += to_ns - from_ns;
         if let WhatIsAroundABlock::Blocks {
             place: around,
@@ -253,6 +258,15 @@ fn totals_in(
     part: PartOfARecording,
     at_most: usize,
 ) -> TotalRecordedBlocksToolResult {
+    answered(recording, blocks_taken_together(recording, part), at_most)
+}
+
+/// The blocks of `recording` that ran on `part` of it, those of one name, node and kind inside of
+/// the same others together.
+pub(super) fn blocks_taken_together(
+    recording: &RecordingInMemory,
+    part: PartOfARecording,
+) -> Vec<BlocksTogether> {
     let mut taken = TakenTogether::of(recording, part);
     let mut runs_of_each_node = HashMap::new();
     for (row, held) in (0..).zip(&recording.rows) {
@@ -279,7 +293,50 @@ fn totals_in(
             _ => {}
         }
     }
-    answered(recording, taken.together, at_most)
+    taken.together
+}
+
+/// One of some that may be inside of others, as it is answered.
+pub(super) struct PlaceInAnAnswer {
+    /// Its place among those handed in.
+    pub(super) its: usize,
+    /// The place in the answer of the one it is inside of.
+    pub(super) inside_of: Option<u32>,
+}
+
+/// The `at_most` that took the longest of some, each after the one it is inside of, and whether
+/// there are more. Each is handed in as how long it took and the place of the one it is inside of.
+pub(super) fn the_longest_each_after_what_it_is_inside_of(
+    each: impl Iterator<Item = (u64, Option<u32>)>,
+    at_most: usize,
+) -> (Vec<PlaceInAnAnswer>, bool) {
+    let mut inside_of_each = HashMap::<u32, Vec<_>>::new();
+    let mut next = BinaryHeap::new();
+    for (its, (lasted_ns, inside_of)) in (0_u32..).zip(each) {
+        let in_order = (lasted_ns, Reverse(its));
+        match inside_of {
+            Some(around) => inside_of_each.entry(around).or_default().push(in_order),
+            None => next.push((in_order, None)),
+        }
+    }
+    let mut longest = Vec::new();
+    while longest.len() < at_most
+        && let Some(((_, Reverse(its)), inside_of)) = next.pop()
+    {
+        let place = longest.len() as u32;
+        next.extend(
+            inside_of_each
+                .remove(&its)
+                .into_iter()
+                .flatten()
+                .map(|in_order| (in_order, Some(place))),
+        );
+        longest.push(PlaceInAnAnswer {
+            its: its as usize,
+            inside_of,
+        });
+    }
+    (longest, !next.is_empty())
 }
 
 /// The `at_most` of `together` that took the longest in all, each after those it is inside of.
@@ -288,44 +345,33 @@ fn answered(
     mut together: Vec<BlocksTogether>,
     at_most: usize,
 ) -> TotalRecordedBlocksToolResult {
-    let mut inside_of_each = vec![Vec::new(); together.len()];
-    let mut next = BinaryHeap::new();
-    for (its, blocks) in (0..).zip(&together) {
-        let in_order = (blocks.lasted_ns_in_the_part, Reverse(its));
-        match blocks.inside_of {
-            Some(around) => inside_of_each[around as usize].push(in_order),
-            None => next.push((in_order, None)),
-        }
-    }
-    let mut totals = Vec::new();
-    while totals.len() < at_most
-        && let Some(((lasted_ns_in_all, Reverse(its)), inside_of)) = next.pop()
-    {
-        let place = totals.len() as u32;
-        next.extend(
-            inside_of_each[its as usize]
-                .iter()
-                .map(|in_order| (*in_order, Some(place))),
-        );
-        let blocks = &mut together[its as usize];
-        totals.push(TotalOfRecordedBlocks {
-            name: recording.names[blocks.name as usize].clone(),
-            kind: recording.rows[blocks.row as usize].kind,
-            row: blocks.row,
-            node: recording.name_of_the_node_of(blocks.row),
-            inside_of,
-            block_count: blocks.times.len() as u32,
-            lasted_ns_in_all,
-            lasted_ns_outside_of_those_inside: lasted_ns_in_all
-                .saturating_sub(blocks.time_of_those_inside()),
-            longest_lasted_ns: blocks.times.iter().copied().max().unwrap_or(0),
-            median_lasted_ns: median_of(&mut blocks.times),
-        });
-    }
-    TotalRecordedBlocksToolResult {
-        totals,
-        more: !next.is_empty(),
-    }
+    let (longest, more) = the_longest_each_after_what_it_is_inside_of(
+        together
+            .iter()
+            .map(|blocks| (blocks.lasted_ns_in_the_part, blocks.inside_of)),
+        at_most,
+    );
+    let totals = longest
+        .into_iter()
+        .map(|PlaceInAnAnswer { its, inside_of }| {
+            let blocks = &mut together[its];
+            let lasted_ns_in_all = blocks.lasted_ns_in_the_part;
+            TotalOfRecordedBlocks {
+                name: recording.names[blocks.name as usize].clone(),
+                kind: recording.rows[blocks.row as usize].kind,
+                row: blocks.row,
+                node: recording.name_of_the_node_of(blocks.row),
+                inside_of,
+                block_count: blocks.times.len() as u32,
+                lasted_ns_in_all,
+                lasted_ns_outside_of_those_inside: lasted_ns_in_all
+                    .saturating_sub(blocks.time_of_those_inside()),
+                longest_lasted_ns: blocks.times.iter().copied().max().unwrap_or(0),
+                median_lasted_ns: median_of(&mut blocks.times),
+            }
+        })
+        .collect();
+    TotalRecordedBlocksToolResult { totals, more }
 }
 
 #[cfg(test)]

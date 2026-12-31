@@ -22,6 +22,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("subscribe_input_value_changes", params, callOptions);
   }
 
+  subscribe_live_performance(params, callOptions) {
+    return this.call("subscribe_live_performance", params, callOptions);
+  }
+
   subscribe_project_action_changes(params = {}, callOptions) {
     return this.call("subscribe_project_action_changes", params, callOptions);
   }
@@ -80,6 +84,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
 
   total_recorded_blocks(params, callOptions) {
     return this.call("total_recorded_blocks", params, callOptions);
+  }
+
+  compare_recordings(params, callOptions) {
+    return this.call("compare_recordings", params, callOptions);
   }
 
   find_recorded_block(params, callOptions) {
@@ -448,6 +456,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
 
   on_input_value_changed(listener) {
     return this.onNotification("input_value_changed", listener);
+  }
+
+  on_live_performance_measured(listener) {
+    return this.onNotification("live_performance_measured", listener);
   }
 
   on_project_action_changed(listener) {

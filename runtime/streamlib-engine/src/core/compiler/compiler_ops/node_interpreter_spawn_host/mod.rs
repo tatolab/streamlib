@@ -791,6 +791,7 @@ pub(crate) fn spawn_host_for_graph_node(
             process_id_of_the_helper: None,
             bytes_read_from_the_helper: Default::default(),
             works_on_the_gpu: Default::default(),
+            graphics_time_of_the_node: Default::default(),
             frame_program_epochs: Arc::new(FrameProgramEpochsOfOneNode::of_the_node(
                 Some(project_tag.get()),
                 node.id.to_string(),

@@ -46,6 +46,15 @@ pub struct SubscribeInputValueChangesResult {
     pub projects: Vec<String>,
 }
 
+/// What `subscribe_live_performance` answers: the open projects the connection is now sent what
+/// they do in each second of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SubscribeLivePerformanceResult {
+    /// Every open project the connection is subscribed to the live performance of, by project id,
+    /// this call's among them.
+    pub projects: Vec<String>,
+}
+
 /// What `subscribe_project_log_records` answers: the projects the connection is now told of new
 /// log records of.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
