@@ -13003,7 +13003,7 @@
           {
             "type": "string",
             "const": "process",
-            "description": "What the figures of one process are under: the runtime's, which every project shares, or\nthe one a node runs in, named after the node and counted with the programs it started."
+            "description": "What the figures of one process are under: the runtime's, which every project shares, or\nthe one a node runs in, named after the node and counted with the programs it started,\nbut for one that left it behind, as a daemon does."
           },
           {
             "type": "string",

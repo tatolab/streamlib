@@ -64,7 +64,8 @@ pub enum KindOfARecordedRow {
     /// What the project's processes are under.
     ProcessesOfTheProject,
     /// What the figures of one process are under: the runtime's, which every project shares, or
-    /// the one a node runs in, named after the node and counted with the programs it started.
+    /// the one a node runs in, named after the node and counted with the programs it started,
+    /// but for one that left it behind, as a daemon does.
     Process,
     /// One figure of a process, read a few times a second: what it holds in memory, or what it
     /// reads from disk or writes to it, which on Windows counts what it moves through pipes too.

@@ -2,83 +2,131 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::io::Write as _;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
-use super::{MemoryAndDiskUse, use_of_the_child_and_what_it_started, use_of_the_process};
-use crate::core::test_support::a_temporary_directory_at_owner_only_mode;
+use super::{MemoryAndDiskUse, use_of_the_child_and_what_it_started, use_of_this_process};
+use crate::core::child_process_lifetime::{SignalToAChildProcess, signal_the_process_group};
+use crate::core::test_support::at_owner_only_mode;
+
+/// Beside the program under test, which is on a disk where the temporary directory may be in
+/// memory.
+fn a_directory_on_disk() -> tempfile::TempDir {
+    let program = std::env::current_exe().unwrap();
+    at_owner_only_mode(tempfile::tempdir_in(program.parent().unwrap()).unwrap()).unwrap()
+}
+
+/// What `child` uses with the programs it started, once that `is_so`.
+fn used_once(child: &Child, is_so: impl Fn(&MemoryAndDiskUse) -> bool) -> MemoryAndDiskUse {
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        let used = use_of_the_child_and_what_it_started(child.id());
+        if let Some(used) = used
+            && is_so(&used)
+        {
+            return used;
+        }
+        assert!(Instant::now() < until, "{used:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
 
 #[test]
 fn memory_a_process_fills_and_a_file_it_writes_are_in_what_it_uses() {
     const HELD: usize = 64 << 20;
-    let this_process = || use_of_the_process(std::process::id()).expect("it runs");
-    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let before = this_process();
+    let directory = a_directory_on_disk();
+    let before = use_of_this_process().unwrap();
     let held = vec![7_u8; HELD];
     let mut file = std::fs::File::create(directory.path().join("frames")).unwrap();
     file.write_all(&held).unwrap();
     file.sync_all().unwrap();
-    let after = this_process();
+    let after = use_of_this_process().unwrap();
     // The tests that run beside this one let go of memory too.
     assert!(
         after.memory_bytes >= before.memory_bytes + HELD as u64 / 2,
         "{before:?} {after:?}"
     );
-    assert!(after.bytes_written >= before.bytes_written);
+    assert!(
+        after.bytes_written >= before.bytes_written + HELD as u64,
+        "{before:?} {after:?}"
+    );
     drop(held);
 }
 
 #[test]
-fn a_process_that_ended_uses_nothing_that_is_told() {
-    let mut ended = std::process::Command::new(std::env::current_exe().unwrap())
+fn a_child_that_ended_uses_nothing_that_is_told() {
+    let mut ended = Command::new(std::env::current_exe().unwrap())
         .arg("--list")
-        .stdout(std::process::Stdio::null())
+        .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    let process_id = ended.id();
     ended.wait().unwrap();
-    assert_eq!(use_of_the_process(process_id), None);
-    assert_eq!(use_of_the_child_and_what_it_started(process_id), None);
+    assert_eq!(use_of_the_child_and_what_it_started(ended.id()), None);
 }
 
-/// A shell that starts another program, which writes to a file and holds the shell up after.
-#[cfg(unix)]
+/// What the program wrote is told while it runs, once it ended and once its parent knows, and is
+/// none of what this process moved itself.
+#[cfg(target_os = "linux")]
 #[test]
-fn a_program_the_child_started_is_counted_with_it() {
-    use std::io::Read as _;
-    use std::os::unix::process::CommandExt as _;
+fn what_a_program_the_child_started_wrote_is_told_once() {
+    use crate::linux::memory_and_disk_use_of_a_process::moved_by_the_children_waited_for;
 
-    let directory = a_temporary_directory_at_owner_only_mode().unwrap();
-    let mut child = std::process::Command::new("sh")
+    const A_FILE: u64 = 8 << 20;
+    let directory = a_directory_on_disk();
+    let mut child = Command::new("sh")
         .arg("-c")
-        .arg("sh -c 'dd if=/dev/zero of=written bs=1048576 count=8 2>/dev/null; echo; sleep 60'; :")
+        .arg("dd if=/dev/zero of=written bs=1048576 count=8 2>/dev/null & read go; wait; read end")
         .current_dir(directory.path())
-        .stdout(std::process::Stdio::piped())
-        .process_group(0)
+        .stdin(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut it_wrote = [0];
-    child
-        .stdout
-        .as_mut()
-        .unwrap()
-        .read_exact(&mut it_wrote)
-        .unwrap();
-    let alone = use_of_the_process(child.id());
-    let together = use_of_the_child_and_what_it_started(child.id());
-    // SAFETY: the group is this test's own unreaped child's.
-    unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+    let mut told = vec![used_once(&child, |used| used.bytes_written >= A_FILE)];
+    let mut to_the_child = child.stdin.take().unwrap();
+    to_the_child.write_all(b"go\n").unwrap();
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(5));
+        told.push(use_of_the_child_and_what_it_started(child.id()).unwrap());
+    }
+    assert!(
+        told.iter()
+            .all(|used| (A_FILE..A_FILE * 2).contains(&used.bytes_written)),
+        "{told:?}"
+    );
+    let (_, by_children_before) = moved_by_the_children_waited_for();
+    to_the_child.write_all(b"end\n").unwrap();
     child.wait().unwrap();
-    let (
-        Some(MemoryAndDiskUse {
-            memory_bytes: alone,
-            ..
-        }),
-        Some(MemoryAndDiskUse {
-            memory_bytes: together,
-            ..
-        }),
-    ) = (alone, together)
-    else {
-        panic!("the child runs: {alone:?} {together:?}");
+    let (_, by_children_after) = moved_by_the_children_waited_for();
+    assert!(by_children_after >= by_children_before + A_FILE);
+}
+
+#[test]
+fn a_program_the_child_started_is_counted_with_it() {
+    let mut starts_another_once_told = if cfg!(windows) {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "set /p go= & ping -n 60 127.0.0.1"]);
+        command
+    } else {
+        let mut command = Command::new("sh");
+        command.args(["-c", "read go; sleep 60; :"]);
+        command
     };
-    assert!(together > alone, "{together} is more than {alone}");
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut starts_another_once_told, 0);
+    let mut child = starts_another_once_told
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    #[cfg(windows)]
+    crate::core::child_process_lifetime::hold_the_child_and_what_it_starts_in_a_job_of_its_own(
+        &child,
+    );
+    let alone = used_once(&child, |used| used.memory_bytes > 0);
+    let mut to_the_child = child.stdin.take().unwrap();
+    to_the_child.write_all(b"go\r\n").unwrap();
+    used_once(&child, |used| {
+        used.memory_bytes > alone.memory_bytes + (256 << 10)
+    });
+    signal_the_process_group(child.id(), SignalToAChildProcess::Kill);
+    child.wait().unwrap();
 }

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use crate::core::memory_and_disk_use_of_a_process::{
-    MemoryAndDiskUse, use_of_the_child_and_what_it_started, use_of_the_process,
+    MemoryAndDiskUse, use_of_the_child_and_what_it_started, use_of_this_process,
 };
 
 const TIME_BETWEEN_READINGS: Duration = Duration::from_millis(250);
@@ -32,7 +32,7 @@ pub(super) fn what_a_process_uses(
     process_id: u32,
 ) -> Option<MemoryAndDiskUse> {
     match whose {
-        WhoseProcess::TheRuntimes => use_of_the_process(process_id),
+        WhoseProcess::TheRuntimes => use_of_this_process(),
         WhoseProcess::OfTheNode(_) => use_of_the_child_and_what_it_started(process_id),
     }
 }

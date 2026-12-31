@@ -31,6 +31,11 @@ pub(crate) fn use_of_the_process(process_id: u32) -> Option<MemoryAndDiskUse> {
     })
 }
 
+/// What this process uses.
+pub(crate) fn use_of_this_process() -> Option<MemoryAndDiskUse> {
+    use_of_the_process(std::process::id())
+}
+
 /// Every other process of the group that child `process_id` leads.
 pub(crate) fn processes_the_child_started(process_id: u32) -> Vec<u32> {
     let mut group: [libc::pid_t; MOST_PROCESSES_OF_A_CHILD] = [0; MOST_PROCESSES_OF_A_CHILD];

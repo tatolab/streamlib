@@ -17,8 +17,9 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 use super::performance_recorder_of_one_project::{
     NodeAsItsProjectNamesIt, PerformanceRecorderOfOneProject,
 };
-use super::performance_recording_written_to_its_file::PerformanceRecordingWrittenToItsFile;
-use super::performance_recording_written_to_its_file::WhatARecordingAsksTheSystem;
+use super::performance_recording_written_to_its_file::{
+    PerformanceRecordingWrittenToItsFile, WhatARecordingAsksTheSystem,
+};
 use super::processes_of_the_project::what_a_process_uses;
 use super::questions_of_a_saved_recording::TraceProcessorFound;
 use super::readings_of_the_graphics_card::ReadsTheGraphicsCard;
