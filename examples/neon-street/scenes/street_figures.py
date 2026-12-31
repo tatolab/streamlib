@@ -315,7 +315,7 @@ def vehicle_shapes(street: Street):
     tail = Pieces()
     tail.tube([(0.075, 0.955, 0.60), (0.045, 0.94, 0.668), (-0.045, 0.94, 0.668), (-0.075, 0.955, 0.60)], 0.008, 8)
     modeled(street, "motorbike", "motorbike", more={"TailLamp": tail})
-    for wheel in ("motorbike_front", "motorbike_rear", *(f"{car}_wheel{i}" for car in ("sedan", "taxi") for i in range(4))):
+    for wheel in ("motorbike_front", "motorbike_rear", "motorbike_fork", "motorbike_bars", *(f"{car}_wheel{i}" for car in ("sedan", "taxi") for i in range(4))):
         modeled(street, wheel, wheel)
     modeled(street, "rider", "rider", {"Streetwear": "StreetwearRider"})
     for name in LAMPS:
@@ -324,7 +324,7 @@ def vehicle_shapes(street: Street):
 
 def wheels(street: Street, name, shape, gone=None):
     """The wheels of `shape` on what is at `name`, turned by the meters `gone` at each time code."""
-    for key in sorted(k for k in MODELS if k.startswith((f"{shape}@front", f"{shape}@rear", f"{shape}@wheel"))):
+    for key in sorted(k for k in MODELS if k.startswith((f"{shape}@rear", f"{shape}@wheel"))):
         *axle, reach = map(float, MODELS[key][:4])
         steered = tuple(map(float, MODELS[key][4:])) or (0, 0)
         wheel = key.split("@")[1]
@@ -333,14 +333,31 @@ def wheels(street: Street, name, shape, gone=None):
 
 
 def rides(street: Street):
-    """The motorbike and its rider."""
+    """The motorbike and its rider. Its wheels stay on the road while the rest of it dips onto its fork, and its fork,
+    front wheel and bars turn as it is steered."""
     codes = range(0, LAST + 1, 6)
     ways = {c: (lambda x, z: (x, 0.0, z))(*ride.place(c / 60)) for c in codes}
     leans = {c: (0, ride.heading(c / 60), ride.lean(c / 60)) for c in codes}
     street.moving("Rider", at=ways[0], turn=leans[0], places=ways, turns=leans)
-    street.moving("Rider/Shape", "motorbike")
-    wheels(street, "Rider", "motorbike", {c: ride.gone(c / 60) for c in range(0, LAST + 1, 5)})
-    bending(street, "Rider/Person", "rider", "rider", MODELS["rider@ride@turns"], MODELS["rider@ride@places"].astype("f8"), codes)
+    wheels(street, "Rider", "motorbike", {c: ride.rolled(c / 60) for c in codes})
+    *rear, _ = map(float, MODELS["motorbike@rear"])
+    dips, offs = {}, {}
+    for c in range(0, LAST + 1, 3):
+        dips[c] = (-math.degrees(ride.dive(c / 60) / ride.WHEELBASE), 0, 0)
+        a = math.radians(dips[c][0])
+        offs[c] = (0, rear[1] - rear[1] * math.cos(a) + rear[2] * math.sin(a), rear[2] - rear[1] * math.sin(a) - rear[2] * math.cos(a))
+    street.moving("Rider/Body", at=offs[0], turn=dips[0], places=offs, turns=dips)
+    street.moving("Rider/Body/Shape", "motorbike")
+    bending(street, "Rider/Body/Person", "rider", "rider", MODELS["rider@ride@turns"], MODELS["rider@ride@places"].astype("f8"), codes)
+    high, back, rake = map(float, MODELS["motorbike@steering"])
+    *axle, reach, off = map(float, MODELS["motorbike@front"])
+    turned = {c: (0, ride.steered(c / 60), 0) for c in codes}
+    for path, shape, up in (("Rider/Body/Bars", "motorbike_bars", 0.0), ("Rider/Fork", "motorbike_fork", off)):
+        street.moving(path, at=(0, high + up, back), turn=(rake, 0, 0))
+        street.moving(f"{path}/Turned", turn=turned[0], turns=turned)
+        street.moving(f"{path}/Turned/Shape", shape)
+    spun = {c: (-math.degrees(ride.rolled(c / 60, front=True) / reach), 0, 0) for c in codes}
+    street.moving("Rider/Fork/Turned/Front", "motorbike_front", at=axle, turn=spun[0], turns=spun)
 
 
 def drive(street: Street, name, shape, x, start, speed, heading=0.0):

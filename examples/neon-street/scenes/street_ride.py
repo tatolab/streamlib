@@ -18,9 +18,33 @@ PACE = ((0.0, 2.0), (1.8, 1.9), (4.2, 0.75), (6.0, 0.7), (9.0, 2.6), (25.0, 2.6)
 LOOKS = ((0.0, 0, 0), (1.4, 0, 0), (2.3, -30, 2), (3.6, -26, 0), (4.5, 24, 0), (5.7, 20, -2), (6.8, 0, 0), (9.6, 0, 0), (10.8, 40, 14), (12.6, 36, 18), (13.9, 0, 2),
          (16.2, 0, 0), (17.3, -36, 6), (19.0, -32, 3), (20.2, 4, 0), (22.0, 14, 8), (23.6, 0, 0), (25.0, 0, 0))  # fmt: skip
 
+#: How far ahead of its rear axle its front one is, and how far behind its own middle the rear one, in meters.
+WHEELBASE, REAR = 1.49, 0.746
+#: When its fork knocks over what lies on the road, in seconds.
+KNOCKS = (0.7, 2.9, 4.6, 6.4, 9.3, 11.5, 13.6, 16.2, 18.4, 20.9, 23.7)
+
 _TIMES = np.linspace(0, SECONDS, 3001)
-_PACES = np.interp(_TIMES, *np.transpose(PACE))
-_GONE = np.concatenate([[0], np.cumsum((_PACES[1:] + _PACES[:-1]) / 2 * np.diff(_TIMES))])
+_STEP = _TIMES[1]
+_PACES = np.convolve(np.pad(np.interp(_TIMES, *np.transpose(PACE)), 40, "edge"), np.hanning(83)[1:-1] / np.hanning(83).sum(), "valid")
+
+
+def _summed(x):
+    return np.concatenate([[0], np.cumsum((x[1:] + x[:-1]) / 2 * _STEP)])
+
+
+# Its rear tire draws a line on the road that weaves over the meters, not the seconds, and more where it goes at
+# walking pace, as someone keeping their balance does. It never slips: the motorbike points along that line, and its
+# front wheel is steered by how much the line bends.
+_GONE = _summed(_PACES)
+_AROUND = 2 * np.pi * _GONE / _GONE[-1]
+_X = -0.35 + 0.42 * np.sin(2 * _AROUND) + 0.1 * np.sin(5 * _AROUND + 0.6) + 0.03 * np.sin(2.3 * _GONE) * np.exp(-(((_GONE - 6.6) / 2.2) ** 2))
+_HEADING = -np.arctan(np.gradient(_X, _GONE))
+_ROLLED = _summed(_PACES / np.cos(_HEADING))
+_BEND = np.gradient(_HEADING, _ROLLED)
+_STEER = np.arctan(WHEELBASE * _BEND)
+_FRONT_ROLLED = _summed(np.gradient(_ROLLED, _STEP) / np.cos(_STEER))
+# It leans as far as holds it up in each bend, and into its steering while it is slow.
+_LEAN = np.degrees(np.arctan(_PACES**2 * _BEND / 9.81)) + 0.2 * np.degrees(_STEER) * np.clip(1 - _PACES / 2.6, 0, 1)
 
 
 def eased(t, keys):
@@ -40,21 +64,38 @@ def pace(t):
     return float(np.interp(t, _TIMES, _PACES))
 
 
-def place(t):
-    """Where it stands on the road: a little to and fro, as someone at walking pace keeps their balance."""
-    return -0.35 + 0.42 * math.sin(2 * math.pi * 2 * t / SECONDS) + 0.1 * math.sin(2 * math.pi * 5 * t / SECONDS + 0.6), START - gone(t)
+def rolled(t, front=False):
+    """How far its rear wheel has rolled, or its `front` one, which goes the longer way round each bend."""
+    return float(np.interp(t, _TIMES, _FRONT_ROLLED if front else _ROLLED))
 
 
 def heading(t):
     """The degrees it is turned to its left."""
-    (x0, z0), (x1, z1) = place(max(t - 0.05, 0)), place(min(t + 0.05, SECONDS))
-    return math.degrees(math.atan2(x0 - x1, z0 - z1))
+    return math.degrees(np.interp(t, _TIMES, _HEADING))
+
+
+def steered(t):
+    """The degrees its front wheel and its bars are turned to its left."""
+    return math.degrees(np.interp(t, _TIMES, _STEER))
 
 
 def lean(t):
-    """The degrees it leans to its left: into its turns, further the faster it goes."""
-    turning = (heading(min(t + 0.25, SECONDS)) - heading(max(t - 0.25, 0))) / 0.5
-    return float(np.clip(0.75 * turning * (0.5 + 0.5 * pace(t)), -9, 9))
+    """The degrees it leans to its left."""
+    return float(np.interp(t, _TIMES, _LEAN))
+
+
+def place(t):
+    """Where its middle is on the road, between its wheels."""
+    ahead = REAR * np.array([math.sin(np.interp(t, _TIMES, _HEADING)), math.cos(np.interp(t, _TIMES, _HEADING))])
+    return float(np.interp(t, _TIMES, _X) - ahead[0]), float(START + REAR - gone(t) - ahead[1])
+
+
+def dive(t):
+    """How far its fork is pushed in, in meters: as it brakes, over the road's grain and where it knocks."""
+    grain = 0.0016 * math.sin(2 * math.pi * 77 * t / SECONDS) * math.sin(2 * math.pi * 31 * t / SECONDS + 1)
+    speeding = (pace(min(t + 0.1, SECONDS)) - pace(max(t - 0.1, 0))) / 0.2
+    knocks = sum(math.exp(-(t - at) / 0.16) * math.sin(2 * math.pi * 2.7 * (t - at)) for at in KNOCKS if at < t < at + 1.5)
+    return -0.014 * speeding + (grain + 0.013 * knocks) * (0.4 + 0.6 * pace(t) / 2.6)
 
 
 #: Where the camera is as it follows the motorbike, at these seconds: the degrees round it from behind, to its right

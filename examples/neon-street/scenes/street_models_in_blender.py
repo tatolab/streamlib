@@ -26,7 +26,7 @@ import bpy
 import numpy as np
 from mathutils.kdtree import KDTree
 from PIL import Image, ImageDraw, ImageFilter
-from street_ride import LOOKS, SECONDS, eased, lean, pace
+from street_ride import LOOKS, SECONDS, eased, lean, pace, steered
 from street_walks import FOLLOWS, Recording, Walk, walked
 
 HERE = Path(__file__).resolve().parent
@@ -422,33 +422,149 @@ def squared(corners):
     return middle, (math.degrees(about_y), math.degrees(about_z)), matrix
 
 
+class Steering:
+    """What of the motorbike turns with its front wheel, and about what. It was made with its bars turned: what is as
+    it is mirrored in its middle is its body, and the axis both its body's middle and its front wheel's go through is
+    the one it is steered about."""
+
+    #: The looks of its fork and bars, and where along it and how high nothing of them is behind or below.
+    LOOKS, BEHIND = ("Bike12", "Bike9"), -0.3
+
+    def __init__(self, every):
+        """`every` holds each look's corners, but the wheels', and which piece each is of; and the front wheel's corners."""
+        *bodies, tire = every
+        middle, _, square = squared(tire)
+        of_wheel = square[:, 0]
+        axis = np.cross(X, of_wheel)
+        self.axis = axis / np.linalg.norm(axis)
+        # Where the axis is over its middle, as high as the wheel's axle.
+        self.at = np.array([0.0, middle[1], middle[2] - middle[0] * of_wheel[0] / of_wheel[2]])
+        self.straight = between(of_wheel, X)
+        points = np.concatenate([p for _, p, _ in bodies])
+        near = KDTree(len(points))
+        for i, p in enumerate(points):
+            near.insert(p, i)
+        near.balance()
+        labels = []
+        for look, corners, pieces in bodies:
+            fork = np.zeros(len(corners), bool)
+            for piece in np.unique(pieces) if look in self.LOOKS else ():
+                mine = pieces == piece
+                its = corners[mine]
+                if its[:, 2].max() > self.BEHIND:
+                    continue
+                some = its[np.linspace(0, len(its) - 1, min(len(its), 150)).astype(int)]
+                off = np.median([near.find(p)[2] for p in some * (-1, 1, 1)])
+                fork |= mine & bool(off > 0.0055 or np.hypot(*(its.mean(0) - middle)[1:]) < 0.2)
+            labels.append(fork)
+        fork = np.concatenate(labels)
+        self.found = KDTree(len(points))
+        for i, p in enumerate(points):
+            self.found.insert(p, i)
+        self.found.balance()
+        # What reaches down to the wheel is the fork, and the rest the bars that turn it.
+        self.part = np.zeros(len(points), int)
+        start = 0
+        for (_, corners, pieces), label in zip(bodies, labels):
+            for piece in np.unique(pieces[label]):
+                mine = pieces == piece
+                self.part[start : start + len(corners)][mine] = 1 if corners[mine, 1].min() < 0.7 else 2
+            start += len(corners)
+
+    def parts(self, points, faces):
+        """Which part each of `faces` is of: 0 its body, 1 its fork, 2 its bars."""
+        _, same = np.unique(np.round(points, 4), axis=0, return_inverse=True)
+        pieces = pieces_of(same.reshape(-1)[faces])
+        parts = np.zeros(len(faces), int)
+        for piece in np.unique(pieces):
+            mine = pieces == piece
+            corners = points[np.unique(faces[mine])]
+            some = corners[np.linspace(0, len(corners) - 1, min(len(corners), 60)).astype(int)]
+            parts[mine] = np.bincount([self.part[self.found.find(p)[1]] for p in some]).argmax()
+        return parts
+
+    def straightened(self, points):
+        return (points - self.at) @ self.straight.T + self.at
+
+    @property
+    def upright(self):
+        """The turn that stands Y along the axis."""
+        return turn(X, self.rake)
+
+    @property
+    def rake(self):
+        return math.degrees(math.atan2(self.axis[2], self.axis[1]))
+
+
+#: How far a hand is from the middle of the grip it holds: out, up and back.
+FROM_THE_GRIP = (0.012, 0.062, 0.082)
+
+
 def motorbike(downloads: Path):
     meshes = opened(downloads / f"{MOTORBIKE}.glb")
     upright = turn(Y, -5.3)
-    looks = {}
+    around = np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]]).T
+    looks, every, tires = {}, [], {wheel: [] for wheel in WHEELS}
+    for o in meshes.values():
+        looks[o.data.materials[0].name] = "Bike" + re.search(r"(\d+)SG", o.data.materials[0].name).group(1)
+        points, _, _, faces, _ = triangles(o)
+        points = points @ upright.T
+        placed = points @ around * BIKE_SIZE
+        spins = np.zeros(len(faces), bool)
+        for wheel, there in WHEELS.items():
+            turns = turning(points, faces, *there)
+            tires[wheel].append(placed[faces[turns]].reshape(-1, 3))
+            spins |= turns
+        used, back = np.unique(faces[~spins], return_inverse=True)
+        if len(used):
+            _, same = np.unique(np.round(placed[used], 4), axis=0, return_inverse=True)
+            same = same.reshape(-1)
+            pieces = np.zeros(len(used), int)
+            pieces[back] = np.repeat(pieces_of(same[back.reshape(-1, 3)]), 3).reshape(back.shape)
+            every.append((looks[o.data.materials[0].name], placed[used], pieces))
+    # A wheel is of a few looks. Its tire, which is round all the way, says where its axle is for all of them.
+    front, rear = (max(tires[wheel], key=lambda corners: np.hypot(*(corners - corners.mean(0))[:, 1:].T).max() if len(corners) else 0) for wheel in WHEELS)
+    steering = Steering([*every, front])
+    forwards = lambda placed: (steering.straightened(placed) - steering.at) @ steering.upright
+    axles = {"front": squared(forwards(front)), "rear": squared(rear)}
     for o in meshes.values():
         points, ways, st, faces, _ = triangles(o, 0.36)
         points, ways = points @ upright.T, ways @ upright.T
         # It is ridden, so its stand is not down.
         stand = (points[:, 2] < 0.25) & (np.abs(points[:, 1]) < 0.12) & (points[:, 0] > 0.115)
         faces = faces[~stand[faces].any(1)]
-        name = "Bike" + re.search(r"(\d+)SG", o.data.materials[0].name).group(1)
-        looks[o.data.materials[0].name] = name
-        around = np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]]).T
-        for wheel, (along, high, reach) in WHEELS.items():
-            turns = turning(points, faces, along, high, reach)
-            if turns.any():
-                # The fork is steered as its front wheel is, so the wheel turns about the axle it has there.
-                placed = points @ around * BIKE_SIZE
-                axle, steered, square = squared(placed[faces[turns]].reshape(-1, 3))
-                keep(f"motorbike_{wheel}", name, (placed - axle) @ square, ways @ around @ square, st, faces[turns])
-                KEPT[f"motorbike@{wheel}"] = np.array([*axle, reach * BIKE_SIZE, *steered])
-            faces = faces[~turns]
-        keep("motorbike", name, points @ around * BIKE_SIZE, ways @ around, st, faces)
-    lowest = min(KEPT[f"motorbike@{wheel}"][1] - KEPT[f"motorbike@{wheel}"][3] for wheel in WHEELS)
+        name = looks[o.data.materials[0].name]
+        placed, ways = points @ around * BIKE_SIZE, ways @ around
+        ahead, behind = (turning(points, faces, *WHEELS[wheel]) for wheel in ("front", "rear"))
+        if behind.any():
+            axle, _, square = axles["rear"]
+            keep("motorbike_rear", name, (placed - axle) @ square, ways @ square, st, faces[behind])
+            KEPT["motorbike@rear"] = np.array([*axle, WHEELS["rear"][2] * BIKE_SIZE])
+        # What is steered stands straight, about the axis it is steered by.
+        forward = forwards(placed)
+        turned = ways @ steering.straight.T @ steering.upright
+        if ahead.any():
+            axle, _, square = axles["front"]
+            keep("motorbike_front", name, (forward - axle) @ square, turned @ square, st, faces[ahead])
+            KEPT["motorbike@front"] = np.array([*axle, WHEELS["front"][2] * BIKE_SIZE])
+        faces = faces[~(ahead | behind)]
+        if not len(faces):
+            continue
+        parts = steering.parts(placed, faces)
+        for part, shape in enumerate(("motorbike", "motorbike_fork", "motorbike_bars")):
+            if (parts == part).any():
+                keep(shape, name, placed if part == 0 else forward, ways if part == 0 else turned, st, faces[parts == part])
+    # Its rear tire stands on the road, and so does its front one, which its fork is put lower for.
+    lowest = KEPT["motorbike@rear"][1] - KEPT["motorbike@rear"][3]
     for k, v in KEPT.items():
-        if k.startswith("motorbike|") and k.endswith("points") or k.startswith("motorbike@"):
+        if k.startswith("motorbike|") and k.endswith("points") or k == "motorbike@rear":
             v[..., 1] -= lowest
+    KEPT["motorbike@steering"] = np.array([steering.at[1] - lowest, steering.at[2], steering.rake])
+    *axle, reach = KEPT["motorbike@front"]
+    KEPT["motorbike@front"] = np.array([*axle, reach, reach - (KEPT["motorbike@steering"][0] + (steering.upright @ axle)[1])])
+    bars = np.concatenate([v for k, v in KEPT.items() if k.startswith("motorbike_bars|") and k.endswith("points")])
+    ends = lambda corners: (corners.min(0), corners.max(0))
+    KEPT["motorbike@grips"] = np.array([sum(ends(bars[side * bars[:, 0] > 0.17])) / 2 for side in (-1, 1)])
     pictures(downloads / f"{MOTORBIKE}.glb", looks)
 
 
@@ -465,19 +581,44 @@ def riding(it: Person, t):
     it.shift(seat - middle)
     it.spin("hips", turn(X, -26 + 5 * slow))
     it.shift(seat - (it.joints["l leg"] + it.joints["r leg"]) / 2)
-    # They sit up as they slow down, and stay more upright than the motorbike leans.
-    for spine, by in zip(SPINES, (-7, -9, -9)):
-        it.spin(spine, turn(X, by + 3.4 * slow + 0.8 * breath + 0.5 * wave(1.7, 2)) @ turn(Z, -0.2 * leans + 1.1 * wave(0.16, 2)) @ turn(Y, 0.07 * left))
-    it.spin("neck", turn(Y, 0.33 * left) @ turn(X, 16 - 4 * slow + 0.3 * up - 0.8 * breath))
-    it.spin("head", turn(Y, 0.5 * left) @ turn(X, 20 - 4 * slow + 0.6 * up + 0.7 * wave(0.9, 0)) @ turn(Z, -0.12 * leans))
+    high, back, rake = KEPT["motorbike@steering"]
+    bars = turn(X, rake) @ turn(Y, steered(t)) @ turn(X, -rake)
+    wrists = {}
+    for s in "lr":
+        x = side(it, s)
+        grip = turn(X, rake) @ KEPT["motorbike@grips"][int(x > 0)] + np.array([x * FROM_THE_GRIP[0], *FROM_THE_GRIP[1:]])
+        wrists[s] = bars @ grip + (0, high, back)
+    # They bend forward, and turn from their hips, as far as brings both hands to the bars.
+    held = {j: p.copy() for j, p in it.joints.items()}, {j: m.copy() for j, m in it.placed.items()}
+    bent, twisted = 0.0, 0.0
+    for _ in range(12):
+        it.joints, it.placed = ({j: v.copy() for j, v in each.items()} for each in held)
+        for spine in SPINES:
+            it.spin(spine, turn(X, -bent) @ turn(Y, twisted))
+        upon_the_bars(it, leans, left, up, slow, breath, wave, bent)
+        short = {}
+        for s in "lr":
+            shoulder, elbow, wrist = (it.joints[f"{s} {j}"] for j in ("arm", "forearm", "hand"))
+            long = np.linalg.norm(elbow - shoulder) + np.linalg.norm(wrist - elbow)
+            short[s] = np.linalg.norm(wrists[s] - shoulder) - 0.95 * long
+        bent += 45 * max(short["l"], short["r"])
+        twisted += 40 * (short["r"] - short["l"])
     for s in "lr":
         x = side(it, s)
         it.reach(f"{s} leg", f"{s} knee", f"{s} foot", (x * 0.205, 0.49, 0.36), (x * (0.45 + 0.05 * wave(0.2, x)), 0.35, -1))
         it.aim(f"{s} foot", f"{s} toes", (x * 0.12, -0.42, -1))
-        high, ahead = (0.955, -0.455) if x > 0 else (0.905, -0.375)  # Its bars are turned a little.
-        it.reach(f"{s} arm", f"{s} forearm", f"{s} hand", (x * 0.262, high, ahead), (x * 1.0, -0.35 - 0.1 * breath, 0.35))
-        it.aim(f"{s} hand", f"{s} middle1", (0, -0.22, -1))
+        it.reach(f"{s} arm", f"{s} forearm", f"{s} hand", wrists[s], (x * 1.0, -0.35 - 0.1 * breath, 0.35))
+        it.aim(f"{s} hand", f"{s} middle1", bars @ (0, -0.22, -1))
     return it
+
+
+def upon_the_bars(it: Person, leans, left, up, slow, breath, wave, bent):
+    """Their back, neck and head as they sit, looking ahead however far `bent` they are."""
+    # They sit up as they slow down, and stay more upright than the motorbike leans.
+    for spine, by in zip(SPINES, (-7, -9, -9)):
+        it.spin(spine, turn(X, by + 3.4 * slow + 0.8 * breath + 0.5 * wave(1.7, 2)) @ turn(Z, -0.2 * leans + 1.1 * wave(0.16, 2)) @ turn(Y, 0.07 * left))
+    it.spin("neck", turn(Y, 0.33 * left) @ turn(X, 16 + bent - 4 * slow + 0.3 * up - 0.8 * breath))
+    it.spin("head", turn(Y, 0.5 * left) @ turn(X, 20 + 1.6 * bent - 4 * slow + 0.6 * up + 0.7 * wave(0.9, 0)) @ turn(Z, -0.12 * leans))
 
 
 def rider(downloads: Path, which="hooded"):

@@ -213,7 +213,7 @@ def motorbike(sounds: Sounds, hollows):
                 put(out, piece / np.abs(piece).max(), second, min(deep, 1.0) * rng.uniform(0.7, 1.0) * (0.8 if wheel else 1.0))
     sounds.track("bike_puddles", out, 96)
     knocks, out = [cut(sounds.take("fork_b"), 1.33, 1.85, 0.01), cut(sounds.take("fork_a"), 0.3, 1.1, 0.05)], np.zeros(LONG)
-    for i, second in enumerate((0.7, 2.9, 4.6, 6.4, 9.3, 11.5, 13.6, 16.2, 18.4, 20.9, 23.7)):
+    for i, second in enumerate(ride.KNOCKS):
         piece = knocks[i % 2]
         put(out, piece / np.abs(piece).max(), second, rng.uniform(0.35, 1.0))
     sounds.track("bike_fork", out)
@@ -229,7 +229,7 @@ def motorbike(sounds: Sounds, hollows):
     sounds.track("rider_jacket", filtered(swish, 300) * (0.2 + 0.3 * pace))
     for name, level, at in (
         ("bike_exhaust", -24, (0.16, 0.42, 0.62)), ("bike_engine", -29, (0, 0.45, -0.05)), ("bike_growl", -27, (0.12, 0.5, 0.3)), ("bike_sub", -33, (0, 0.35, 0.2)), ("bike_whine", -42, (-0.1, 0.4, 0.1)),
-        ("bike_chain", -36, (-0.12, 0.32, 0.4)), ("bike_tires", -30, (0, 0.05, 0.0)), ("bike_puddles", -21, (0, 0.05, -0.3)), ("bike_fork", -31, (0, 0.6, -0.65)), ("rider_leather", -28, (0, 1.2, 0.15)), ("rider_jacket", -38, (0, 1.1, 0.2)),
+        ("bike_chain", -36, (-0.12, 0.32, 0.4)), ("bike_tires", -30, (0, 0.05, 0.0)), ("bike_puddles", -24, (0, 0.05, -0.3)), ("bike_fork", -31, (0, 0.6, -0.65)), ("rider_leather", -28, (0, 1.2, 0.15)), ("rider_jacket", -38, (0, 1.1, 0.2)),
     ):  # fmt: skip
         sounds.place(name, level, at, "Rider")
 
