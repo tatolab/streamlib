@@ -93,15 +93,20 @@ Met main(float4 position : SV_Position) {{
     float2 at;
     float3 light;
     if (the_picture_shows(p, surface.n, at) && light_the_frame_before(p, light)) {{
+        // The haze from the eye to it is in that light, and stands for the haze from here to it.
         result.sent.rgb = min(light, {HDR_BRIGHTEST!r});
         return result;
     }}
+    float left_by_the_air = exp(-min(haze_and_density.w * met.x, 80.0));
     if (any(surface.glow > 0.0)) {{
-        result.sent.rgb = min(surface.glow, {HDR_BRIGHTEST!r});
+        result.sent.rgb = min(surface.glow * left_by_the_air, {HDR_BRIGHTEST!r});
         return result;
     }}
     PickedLight picked = a_light_of(p, surface.n, uint2(traced), result.way.xyz);
-    result.sent.rgb = min(surface.color * picked.sent, {HDR_BRIGHTEST!r});
+    // The air on the way sends light on every way alike. It is lit as what the ray met is: from about half of
+    // all ways, so a point of it sends half of what a white surface there would.
+    float3 sent_by_the_air = 0.5 * haze_and_density.rgb * (1.0 - left_by_the_air);
+    result.sent.rgb = min((surface.color * left_by_the_air + sent_by_the_air) * picked.sent, {HDR_BRIGHTEST!r});
     return result;
 }}
 """

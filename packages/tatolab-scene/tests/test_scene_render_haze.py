@@ -23,6 +23,8 @@ from tatolab.scene.scene_render_haze_shaders import (
     HAZE_SCATTERED_BINDING,
     HAZE_SCATTERED_FRAGMENT_SLANG,
 )
+from tatolab.scene.scene_render_traced_surfaces import met_view
+from tatolab.scene.scene_render_what_rays_meet import MET_VIEW_FORMAT, RAYS_VIEW_FORMAT
 from tatolab.sdk import Color
 
 SCATTERED = "scene-render-haze-scattered"
@@ -83,6 +85,17 @@ def test_a_gpu_refusing_the_haze_draws_the_picture_without_it_warning_once(tmp_p
 
     assert len(ctx.gpu_full_access.kernels[3].draws) == 4, "the picture is still drawn"
     assert warned == ["Scene Render draws without haze at 64x32: the GPU refused a rgba16_float texture"]
+
+
+def test_what_a_reflections_ray_meets_is_seen_through_the_haze():
+    view = ([float(row == column) for row in range(4) for column in range(4)], (0.0, 0.0, 0.0), (0.0, 0.0, -1.0), 0.1, 100.0, False)
+    seen = struct.pack(RAYS_VIEW_FORMAT, *([0.0] * (struct.calcsize(RAYS_VIEW_FORMAT) // 4)))
+
+    hazy = struct.unpack(MET_VIEW_FORMAT, met_view(seen, view, None, 16.0, True, (0.05, (1.0, 0.5, 0.25))))
+    clear = struct.unpack(MET_VIEW_FORMAT, met_view(seen, view, None, 16.0, True))
+
+    assert hazy[-4:] == pytest.approx((1.0, 0.5, 0.25, 0.05)), "the color as light, then how thick"
+    assert clear == (*hazy[:-4], 0.0, 0.0, 0.0, 0.0)
 
 
 def test_a_large_picture_s_haze_is_found_at_a_quarter_of_its_size():

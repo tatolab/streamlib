@@ -354,10 +354,13 @@ def lay_out_the_frame(
     else:
         finish.let_go_of_the_light_kept()
     scene_bindings = {**frame.draw_arguments["bindings"], **frame.lit_by}
+    hazed = Haze.PART in drawn_with
     reflection_passes, traced = (
         reflections.passes(
             targets, extent, view, before, finish.anti_aliases_this_frame,
-            parts.traced.reflections.of_a_frame(targets, extent, view, before, scene_bindings, frame.constants),
+            parts.traced.reflections.of_a_frame(
+                targets, extent, view, before, scene_bindings, frame.constants, frame.haze if hazed else (0.0, (0.0, 0.0, 0.0))
+            ),
         )
         if SceneReflections.PART in drawn_with
         else ([], False)
@@ -416,7 +419,6 @@ def lay_out_the_frame(
         ),
         parts.materialx_values,
     )
-    hazed = Haze.PART in drawn_with
     haze_passes = parts.haze.passes(targets, extent, view, frame.haze, scene_bindings, constants) if hazed else []
     # Over the finished light, as they are gone too soon for the anti-aliasing to follow.
     particle_passes = parts.particles.passes(

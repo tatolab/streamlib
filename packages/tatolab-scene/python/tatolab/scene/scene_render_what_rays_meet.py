@@ -60,7 +60,7 @@ RAYS_VIEW_FORMAT = "<32f"
 #: The same, then the frame before's clip matrix, row by row; this frame's rows for x, y and w; and
 #: the most light a surface sends in its brightest color, and 1 where the lights cast shadows or 0,
 #: with two floats unused.
-MET_VIEW_FORMAT = "<64f"
+MET_VIEW_FORMAT = "<68f"
 
 RAYS_VIEW_FIELDS = """
     float4 ray_origin;
@@ -219,6 +219,7 @@ WHAT_RAYS_MEET_SLANG = (
     float lights_cast;
     float unused_4;
     float unused_5;
+    float4 haze_and_density;
 }};
 [[vk::binding({_FIRST + 1}, 0)]] Sampler2D {RAYS_NEARNESS_BINDING};
 [[vk::binding({_FIRST + 2}, 0)]] Sampler2D {RAYS_NORMALS_BINDING};
