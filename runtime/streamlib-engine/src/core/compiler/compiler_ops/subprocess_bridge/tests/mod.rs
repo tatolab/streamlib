@@ -204,6 +204,14 @@ fn tear_the_bridge_down_and_join_its_threads(bridge: SubprocessBridge) {
     threads.tear_down_keeping_its_threads(bridge);
     let still_running =
         threads.join_each_thread_ending_within(A_TORN_DOWN_BRIDGES_THREADS_END_WITHIN);
+    assert_eq!(
+        threads.leave_each_kernel_build_outlasting(
+            A_TORN_DOWN_BRIDGES_THREADS_END_WITHIN,
+            &KernelBuildsLeftRunning::default(),
+        ),
+        0,
+        "a kernel build outlasted {A_TORN_DOWN_BRIDGES_THREADS_END_WITHIN:?}"
+    );
     assert!(
         still_running.is_empty(),
         "the bridge threads {still_running:?} did not end within \

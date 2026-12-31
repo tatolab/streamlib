@@ -22,7 +22,10 @@ pub(crate) use lifecycle_commands_to_one_subprocess::{
     LifecycleReplyNotReceived, ShutdownCommandsSent, lifecycle_command_fields,
 };
 pub use subprocess_bridge_link_delivery::SubprocessBridgeLinkDelivery;
-pub(crate) use threads_of_torn_down_subprocess_bridges::ThreadsOfTornDownSubprocessBridges;
+use threads_of_torn_down_subprocess_bridges::ThreadsOfOneTornDownBridge;
+pub(crate) use threads_of_torn_down_subprocess_bridges::{
+    KernelBuildsLeftRunning, ThreadsOfTornDownSubprocessBridges,
+};
 
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::sync::Arc;
@@ -687,17 +690,21 @@ impl SubprocessBridge {
     /// Tear the bridge down as dropping it does, handing back its threads to
     /// join: each ends once the teardown has shut its socket down and any
     /// request it is executing returns.
-    fn tear_down_handing_back_its_threads(mut self) -> Vec<JoinHandle<()>> {
+    fn tear_down_handing_back_its_threads(mut self) -> ThreadsOfOneTornDownBridge {
         // Given up on first, so a frame program worker spawned from here on is
         // refused rather than started after its thread was taken.
         self.mark_dead();
-        let threads = self.take_every_thread();
+        let threads = ThreadsOfOneTornDownBridge {
+            kernel_build_workers: std::mem::take(&mut self.kernel_build_worker_threads),
+            every_other: self.take_every_thread_that_builds_no_kernel(),
+        };
         drop(self);
         threads
     }
 
-    /// Every thread this bridge started, taken out of it.
-    fn take_every_thread(&mut self) -> Vec<JoinHandle<()>> {
+    /// Every thread this bridge started but its kernel build workers, taken out
+    /// of it.
+    fn take_every_thread_that_builds_no_kernel(&mut self) -> Vec<JoinHandle<()>> {
         [
             self.frame_demultiplexing_reader_thread.take(),
             self.escalate_worker_thread.take(),
@@ -706,7 +713,6 @@ impl SubprocessBridge {
         ]
         .into_iter()
         .flatten()
-        .chain(std::mem::take(&mut self.kernel_build_worker_threads))
         .collect()
     }
 
