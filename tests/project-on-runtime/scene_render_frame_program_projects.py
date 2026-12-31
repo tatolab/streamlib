@@ -161,7 +161,7 @@ FIFTY_MATERIALS_CAMERA_ORBITING = (
 VIRTUAL_SET_SCENES = Path(__file__).resolve().parents[2] / "examples/virtual-set/scenes"
 VIRTUAL_SET_SCENE_ASSET = "17a9acc7-80bd-4da7-ad14-61cfa9e5f153"
 #: The size the orbiting camera's frames are drawn at.
-ORBITING_WIDTH, ORBITING_HEIGHT = 960, 540
+ORBITING_WIDTH, ORBITING_HEIGHT = 320, 180
 
 
 def the_overrides_of_the_fifty_materials() -> str:
@@ -175,8 +175,8 @@ def the_overrides_of_the_fifty_materials() -> str:
 @graph_generator
 def the_fifty_materials_from_an_orbiting_camera(comp_builder: CompBuilder) -> None:
     """The virtual set with 50 cubes of Preview Surfaces of their own, drawn by Scene Render from
-    its camera orbiting the desk, a new time code each frame. Its light does not bounce, as a device
-    tracing rays on the CPU draws less than a frame a second with it."""
+    its camera orbiting the desk, a new time code each frame. It is drawn small and its light does
+    not bounce, as a device drawing on the CPU draws less than a frame a second of it larger."""
     scene = comp_builder.add(
         Scene,
         name="scene",

@@ -18,8 +18,9 @@ DECLARATIONS = "frame program declarations"
 VALUE_BYTES = "frame program value bytes"
 CAMERA_TIME_CODE = "camera time code"
 
-#: How long `a_recording_of_frames` records for, each once the one before held too few frames.
-SECONDS_RECORDED = (10.0, 40.0, 160.0)
+#: How long `a_recording_of_frames` records for, each once the one before held too few frames;
+#: the longest within the 300 seconds a recording may be.
+SECONDS_RECORDED = (10.0, 40.0, 160.0, 290.0)
 
 
 class SceneRenderFramesRecorded:
