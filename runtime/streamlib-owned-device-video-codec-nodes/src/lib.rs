@@ -725,7 +725,7 @@ fn decode_until_stopped(
     };
     let mut figures = FiguresOfAVideoDecoder::from_zero(module_host);
     let mut media_frames_refused: u64 = 0;
-    while !stop_requested.load(Ordering::Acquire) && !module_host.stop_requested() {
+    'decoding: while !stop_requested.load(Ordering::Acquire) && !module_host.stop_requested() {
         take_the_commands(&mut sessions);
         figures.show(Instant::now());
         // Media frames wait on `encoded_video` for the node's first build, so the group
@@ -735,7 +735,7 @@ fn decode_until_stopped(
         }
         if let Err(refusal) = module_host.wait_for_any_input_port(INPUT_PORT_WAIT) {
             tracing::error!("{node_type_name}: waiting for a media frame was refused: {refusal}");
-            return;
+            break 'decoding;
         }
         loop {
             figures.show(Instant::now());
@@ -746,7 +746,7 @@ fn decode_until_stopped(
                     tracing::error!(
                         "{node_type_name}: reading `encoded_video` was refused: {refusal}"
                     );
-                    return;
+                    break 'decoding;
                 }
             };
             figures.received_a_picture(
@@ -780,6 +780,7 @@ fn decode_until_stopped(
             }
         }
     }
+    figures.show(Instant::now());
 }
 
 /// Refuse by name a media frame that is not a Packets unit of `node`'s codec.
