@@ -9,6 +9,7 @@ Every third-party asset this example uses, where it comes from and its license. 
 | CyberPunk Character | Model, changed: cut at the joints to walk, given the hat of the model above, one jacket recolored | AlekseiPresnaykov | [Sketchfab](https://sketchfab.com/3d-models/cyberpunk-character-bd161bb708a941f0b436c2e95eafc755) | CC BY 4.0 |
 | Cyberpunk car | Model, changed: lit headlights added | 4d_Bob | [Sketchfab](https://sketchfab.com/3d-models/cyberpunk-car-b4301ff99d214d16a7a43708a5866bf0) | CC BY 4.0 |
 | Dirty car | Model, changed: dark windows, lit lamps added | 3D Error 404 | [Sketchfab](https://sketchfab.com/3d-models/dirty-car-da77a8c75ddd4d7a8391912ba35735b8) | CC BY 4.0 |
+| Futuristic racing car - "Molnia" | Model, changed: lit lamps added | TuppsM | [Sketchfab](https://sketchfab.com/3d-models/futuristic-racing-car-molnia-738a78a4c9154614b90029bf8bb80d61) | CC BY 4.0 |
 | Canyon '75 Taxi - Low poly model | Model, changed: dark windows, lit lamps in place of its lamp glass | Daniel Zhabotinsky | [Sketchfab](https://sketchfab.com/3d-models/canyon-75-taxi-low-poly-model-9e8f92a215784f3d8aaaaeab1bef54c4) | CC BY 4.0 |
 | Exterior Aircon Unit | Model | Monsta3D | [Poly Haven](https://polyhaven.com/a/exterior_aircon_unit) | CC0 |
 | Utility Box 01 | Model | James Ray Cock | [Poly Haven](https://polyhaven.com/a/utility_box_01) | CC0 |

@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from pxr import Gf, UsdGeom, UsdLux
-from street_figures import LAST, drive, people_shapes, person, vehicle_shapes
+from street_figures import LAST, blown_papers, drive, flight, people_shapes, person, vehicle_shapes
 from street_life import (
     BAY,
     FLOOR,
@@ -498,11 +498,29 @@ def movement(street: Street):
     drive(street, "CarFarther", "sedan", -2.5, -44.0, 2.6)
     drive(street, "CarComing", "taxi", 2.7, -48.0, 3.1, heading=180.0)
     drive(street, "CarComingLater", "sedan", 2.8, -76.0, 3.0, heading=180.0)
+    flight(street, "Flyer", (-1.2, 7.6, 13.0), 4.5, 0.0, 16.0)
+    flight(street, "FlyerComing", (2.4, 12.5, -88.0), 4.4, 180.0, 4.0)
+    # The lamp under the first one, which sweeps the road.
+    it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Flyer/Searchlight")
+    it.CreateRadiusAttr(0.09)
+    it.CreateNormalizeAttr(False)
+    it.CreateIntensityAttr(52000.0)
+    it.CreateColorAttr(Gf.Vec3f(.72, .88, 1))
+    shaping = UsdLux.ShapingAPI.Apply(it.GetPrim())
+    shaping.CreateShapingConeAngleAttr(13.0)
+    shaping.CreateShapingConeSoftnessAttr(0.35)
+    it.AddTranslateOp().Set(Gf.Vec3d(0, 0.0, -2.2))
+    swept = it.AddRotateXYZOp()
+    for code in range(0, LAST + 1, 10):
+        t = code / 60
+        swept.Set(Gf.Vec3f(-62 + 9 * math.sin(0.8 * t), 15 * math.sin(0.55 * t), 0), code)
+    blown_papers(street)
     walkers = [
-        ("hooded", "umbrellaclear", (-5.0, -8.3), -90, 0.42, 1.0, 0.1), ("runner", None, (-3.4, -9.2), -90, 0.40, 0.96, 0.55), ("plain_sand", "umbrellateal", (4.6, -9.7), 90, 0.36, 1.03, 0.3),
+        ("hooded", "umbrellaclear", (-5.5, -8.3), -90, 0.35, 1.0, 0.1), ("runner", None, (-5.6, -9.2), -90, 1.1, 0.96, 0.55), ("plain_sand", "umbrellateal", (4.6, -9.7), 90, 0.36, 1.03, 0.3),
         ("plain_red", "umbrellablack", (-7.3, 0.4), 3, 1.0, 1.0, 0.0), ("hooded_teal", "umbrellared", (7.0, 3.0), -2, 1.05, 0.98, 0.4), ("masked_sand", None, (-7.6, -16.0), 180, 0.95, 1.02, 0.2),
         ("plain", "umbrellateal", (7.4, -20.0), 180, 1.0, 1.0, 0.7), ("hooded_red", "umbrellaclear", (-7.0, -22.0), 0, 0.9, 0.97, 0.9), ("runner_yellow", None, (6.9, -12.5), 0, 0.85, 1.0, 0.5),
-        ("hooded", "umbrellablack", (-7.7, -34.0), 180, 1.05, 1.0, 0.15), ("masked", None, (7.5, -36.0), 180, 1.1, 1.04, 0.35), ("plain", "umbrellared", (1.4, -8.9), 90, 0.3, 0.98, 0.8),
+        ("hooded", "umbrellablack", (-7.7, -34.0), 180, 1.05, 1.0, 0.15), ("masked", None, (7.5, -36.0), 180, 1.1, 1.04, 0.35), ("plain", "umbrellared", (5.4, -8.9), 90, 1.15, 0.98, 0.8),
+        ("hooded_teal", "umbrellaclear", (4.1, -36.0), 180, 0.9, 0.99, 0.25), ("runner", None, (-4.5, -41.0), 180, 1.0, 1.0, 0.65), ("plain", "umbrellablack", (3.3, -43.0), 180, 0.95, 1.02, 0.05),
     ]  # fmt: skip
     for i, (who, umbrella, start, heading, speed, height, first) in enumerate(walkers):
         person(street, f"Walker{i}", who, umbrella, start, heading, speed, height, first)

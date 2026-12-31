@@ -375,6 +375,7 @@ CARS = {
     "sportscar": ("b4301ff99d214d16a7a43708a5866bf0", 180, 4.6, {"Vehicle": "SportsCar"}),
     "sedan": ("da77a8c75ddd4d7a8391912ba35735b8", 0, 4.4, {"large_car_body_mat": "Sedan", "large_car_glass_mat": "CarGlass", "large_car_wheels_mat": "SedanWheels"}),
     "taxi": ("9e8f92a215784f3d8aaaaeab1bef54c4", 90, 4.9, {"Taxi_old_body": "Taxi", "UCB_BOTTOM": "TaxiBottom", "UCB_GLASS_CLEAN": "CarGlass", "RIMSTOCK_05": "TaxiWheels", "GEN4DR_INTERIOR": "TaxiInside", "Numberplates": "TaxiPlates"}),
+    "flyer": ("738a78a4c9154614b90029bf8bb80d61", -90, 7.0, {"Molnia": "Flyer"}),
 }
 
 
@@ -384,7 +385,7 @@ def cars(downloads: Path):
         around = turn(Z, facing).T @ np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]]).T
         held = []
         for o in meshes.values():
-            look = named(looks, o.data.materials[0].name)
+            look = named(looks, o.data.materials[0].name) if o.data.materials else None
             if look is not None:
                 points, ways, st, faces, _ = triangles(o)
                 held.append((look, points @ around, ways @ around, st, faces))

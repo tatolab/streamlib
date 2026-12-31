@@ -1,8 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Who and what moves along the neon street: people, some under umbrellas, a motorbike and its rider, and
-cars. Their bodies are downloaded models, posed by `street_models_in_blender.py`. Each
+"""Who and what moves along the neon street: people, some under umbrellas, a motorbike and its rider,
+cars, flying cars and paper in the wind. Their bodies are downloaded models, posed by `street_models_in_blender.py`. Each
 faces -Z and is written as shapes placed many times."""
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ PEOPLE = {
     "runner": ("runner", {}), "runner_yellow": ("runner", {"RunnerJacket": "RunnerJacketYellow"}),
 }  # fmt: skip
 #: How bright the white of each look's glow picture is.
-GLOWS = {"Bike11": 9.0, "Bike12": 9.0, "Bike6": 14.0, "Bike7": 40.0, "RunnerMask": 5.0, "RunnerJacket": 2.0, "RunnerLegs": 3.5, "SportsCar": 14.0}
+GLOWS = {"Bike11": 9.0, "Bike12": 9.0, "Bike6": 14.0, "Bike7": 40.0, "RunnerMask": 5.0, "RunnerJacket": 2.0, "RunnerLegs": 3.5, "SportsCar": 14.0, "Flyer": 16.0}
 
 
 class Body:
@@ -161,6 +161,7 @@ LAMPS = {
     "sportscar": [(-1, "HeadLamp", 0.58, 0.505, 0.13, 0.018)],
     "sedan": [(-1, "HeadLamp", 0.635, 0.63, 0.048, 0.045), (-1, "HeadLamp", 0.51, 0.63, 0.048, 0.045), (1, "TailLamp", 0.42, 0.665, 0.12, 0.05)],
     "taxi": [(-1, "HeadLamp", 0.76, 0.925, 0.055, 0.055), (-1, "HeadLamp", 0.62, 0.925, 0.055, 0.055), (1, "TailLamp", 0.765, 0.89, 0.03, 0.03), (1, "TailLamp", 0.765, 0.69, 0.03, 0.03)],
+    "flyer": [(-1, "HeadLamp", 0.42, 0.42, 0.05, 0.05), (1, "TailLamp", 0.12, 0.5, 0.09, 0.02)],
 }  # fmt: skip
 
 
@@ -214,3 +215,46 @@ def drive(street: Street, name, shape, x, start, speed, heading=0.0, sway=0.0):
     codes = range(0, LAST + 1, 15) if sway else (0, LAST)
     street.moving(name, at=way(0), turn=lean(0), places={c: way(c) for c in codes}, turns={c: lean(c) for c in codes} if sway else None)
     street.moving(f"{name}/Shape", shape)
+
+
+def flight(street: Street, name, start, speed, heading, climbs):
+    """A flying car from `start` along the street, `speed` meters a second, dipping and rolling a little,
+    that `climbs` this many meters by the end, most of them late."""
+    ahead = -1.0 if heading == 0.0 else 1.0
+
+    def way(code):
+        t = code / 60
+        return (start[0] + 0.7 * math.sin(0.35 * t), start[1] + 0.22 * math.sin(0.9 * t) + climbs * (t / 25) ** 3, start[2] + ahead * speed * t)
+
+    def lean(code):
+        t = code / 60
+        return (1.6 * math.sin(0.9 * t + 1.2) + 14 * (t / 25) ** 2 * (climbs > 5), heading - 1.5 * math.cos(0.35 * t), -5.0 * math.cos(0.35 * t) + 1.2 * math.sin(1.7 * t))
+
+    codes = range(0, LAST + 1, 10)
+    street.moving(name, at=way(0), turn=lean(0), places={c: way(c) for c in codes}, turns={c: lean(c) for c in codes})
+    street.moving(f"{name}/Shape", "flyer")
+
+
+def blown_papers(street: Street, count=9):
+    """Sheets the wind carries down the road ahead of the camera, lifting, turning over and settling."""
+    rng = np.random.default_rng(77)
+    for i in range(count):
+        x, ahead, pace, lift, gust = rng.uniform(-4.5, 4.5), rng.uniform(-16, 1), rng.uniform(1.0, 2.1), rng.uniform(0.3, 1.7), rng.uniform(0.35, 0.8)
+        off, spins = rng.uniform(0, 2 * math.pi, 3), rng.uniform(40, 130, 3)
+
+        def aloft(t):
+            return max(math.sin(gust * t + off[0]), 0.0) ** 1.5
+
+        def turned(code):
+            # It turns over while it is in the air, and slides once it is down.
+            t = code / 60
+            flown = sum(aloft(k / 10) for k in range(int(t * 10))) / 10
+            return (-90 + spins[0] * flown + 8 * math.sin(3 * t + off[1]) * aloft(t), spins[1] * flown + 20 * off[2], spins[2] * flown)
+
+        def way(code):
+            t = code / 60
+            slid = sum(0.25 + aloft(k / 10) for k in range(int(t * 10))) / 10
+            return (x + 0.5 * math.sin(0.6 * t + off[1]), 0.05 + lift * aloft(t) + 0.12 * aloft(t) * math.sin(4 * t), ahead - pace * slid * 1.4)
+
+        codes = range(0, LAST + 1, 6)
+        street.moving(f"Blown{i}", f"paper_{i % 3}", at=way(0), turn=turned(0), places={c: way(c) for c in codes}, turns={c: turned(c) for c in codes})
