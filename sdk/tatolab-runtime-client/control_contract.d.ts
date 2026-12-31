@@ -5924,8 +5924,8 @@ export interface ReadProjectChangesRequest {
    */
   project_directory: string;
   /**
-   * The clock time to read every change since, however many, in milliseconds since 1970. Without
-   * it, the newest 64 transactions are read.
+   * The clock time to read every transaction since, however many, in milliseconds since 1970.
+   * Without it, the newest 64 are read.
    */
   since_unix_ms?: number | bigint | null;
 }
@@ -10765,7 +10765,7 @@ export interface ControlOperations {
   /**
    * Read a project's change feed as it stands: its newest transactions, refused actions and media facts reads.
    *
-   * Read the change feed of the project in `project_directory`, opening it as `list_assets` does, as the resource `list_assets` names as `transactions_resource_uri` renders it: the project's UUID as `project`, its `project_directory`, and under `transactions` its newest 64 transactions, the actions refused and the assets whose media facts were read since the runtime started, newest first, each tagged by `status`. With `since_unix_ms`, a clock time in milliseconds since 1970, it is every one of those since the second it falls in, past the newest 64, as to mark the edits of the past hour that `read_past_hour` reads. `subscribe_project_changes` sends a `project_changed` notification for each change after it, and `missed` when changes went unsent, after which the feed is read again and the project's files listed again. Refused for a folder with no `tatolab-project.json`.
+   * Read the change feed of the project in `project_directory`, opening it as `list_assets` does, as the resource `list_assets` names as `transactions_resource_uri` renders it: the project's UUID as `project`, its `project_directory`, and under `transactions` its newest 64 transactions, the actions refused and the assets whose media facts were read since the runtime started, newest first, each tagged by `status`. With `since_unix_ms`, a clock time in milliseconds since 1970, it is every transaction since the second it falls in, past the newest 64, beside the refused actions and media facts reads since that the runtime still keeps, the latest 100 of each, as to mark the edits of the past hour that `read_past_hour` reads. `subscribe_project_changes` sends a `project_changed` notification for each change after it, and `missed` when changes went unsent, after which the feed is read again and the project's files listed again. Refused for a folder with no `tatolab-project.json`.
    *
    * Since contract version 2, experimental.
    */
