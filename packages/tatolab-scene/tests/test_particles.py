@@ -116,6 +116,8 @@ def test_ripples_lean_the_normals_before_the_reflections_are_found_by_them(tmp_p
 
     order = ctx.gpu_limited_access.batches[-1]
     assert order.index(ripples) < order.index(kernel_labeled(ctx, "scene-render-reflections"))
+    asked = next(each for each in ctx.gpu_limited_access.requested if each.arguments["label"] == RIPPLES)
+    assert asked.arguments["samplers"] == {}, "the engine refuses a sampler for a binding its shaders do not declare"
     draw = ripples.draws[-1]
     assert draw["keep"] == draw["color_targets"], "over the normals the surfaces drew"
     numbers = own_numbers(draw)

@@ -134,7 +134,9 @@ class ParticlesDrawn:
         self._refused = False
         self._left_out = 0
 
-    def _kernel(self, gpu: Any, label: str, vertex: str, fragment: str, drawn_in: str = HDR_COLOR_FORMAT, blend: "dict[str, str]" = COLOR_BLEND) -> Any:
+    def _kernel(
+        self, gpu: Any, label: str, vertex: str, fragment: str, drawn_in: str = HDR_COLOR_FORMAT, blend: "dict[str, str]" = COLOR_BLEND, lit: bool = True
+    ) -> Any:
         """The kernel `label` once it is built; `None` until then, or where the engine refused it."""
         if label not in self._requests:
             self._requests[label] = gpu.request_graphics_kernel(
@@ -142,7 +144,7 @@ class ParticlesDrawn:
                 color_blend=blend,
                 vertex_source=vertex,
                 fragment_source=fragment,
-                samplers={SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER},
+                samplers={SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER} if lit else {},
                 label=label,
                 push_constant_size=SCENE_RENDER_PUSH_CONSTANT_SIZE,
             )
@@ -161,7 +163,7 @@ class ParticlesDrawn:
         drawn = []
         for each in frame.added[:MOST_CLOUDS]:
             ripples = ripples_alive(each, frame.z_up)
-            kernel = self._kernel(gpu, "scene-render-ripples", RIPPLES_VERTEX_SLANG, RIPPLES_FRAGMENT_SLANG, NORMALS_FORMAT, _ADDED_TO_THE_NORMALS) if ripples else None
+            kernel = self._kernel(gpu, "scene-render-ripples", RIPPLES_VERTEX_SLANG, RIPPLES_FRAGMENT_SLANG, NORMALS_FORMAT, _ADDED_TO_THE_NORMALS, lit=False) if ripples else None
             if kernel is None:
                 continue
             numbers = PerFrame(numbers_of(each, frame.time_ns, rays_view(view, extent, 1, 0), 0.0, frame.z_up))
