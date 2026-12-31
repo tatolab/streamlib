@@ -568,6 +568,8 @@ static float3 last_mirrored_along;
 // the image itself.
 static float reflections_found;
 static float images_shown;
+// Whether the closure being lit mirrors, and so is sent as much of each light as the light says.
+static bool it_mirrors;
 // What the last closure that scatters was sent, and the normal it scattered by with 1 after it, or 0
 // before any did: a surface and the fuzz on it scatter by one normal.
 static float3 last_scattered;
@@ -638,6 +640,7 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     landing_on = float3(0.0, 0.0, 0.0);
     find_the_live_lights();
     reflections_found = images_shown = 0.0;
+    it_mirrors = false;
     last_mirrored = float3(0.0, 0.0, 0.0);
     last_mirrored_by = float4(0.0, 0.0, 0.0, -1.0);
     last_mirrored_along = float3(0.0, 0.0, 0.0);
@@ -682,6 +685,7 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 t
         float4 stood_on = Records::texel(light, 6u);
         if (stood_on.z < 0.5 && stood_on.x > 0.5) light_sent *= 1.0 - images_shown;
     }
+    if (it_mirrors) light_sent *= Records::texel(light, 5u).w;
     if (all(light_sent <= 0.0)) return;
     light_sent *= light_off(face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position,
                                                 to_the_cosine[0], to_the_cosine[1], to_the_cosine[2]), SCATTERED);
@@ -716,6 +720,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     float4 mirrored_by_now = float4(n, roughness);
     if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by) && all(v == last_mirrored_along)) return last_mirrored;
     images_shown = roughness < 0.0 ? 0.0 : reflections_found * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
+    it_mirrors = roughness >= 0.0;
     float3 reaching = float3(0.0, 0.0, 0.0);
     uint faces = 0u;
     float3 without_shadows = float3(0.0, 0.0, 0.0);

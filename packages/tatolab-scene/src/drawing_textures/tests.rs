@@ -87,6 +87,7 @@ pub(super) fn a_drawing() -> SceneDrawing {
             cone_softness: 0.0,
             casts_shadow: true,
             shadow_softness: 1.0,
+            mirrored: 1.0,
             texture: None,
         }],
         ..SceneDrawing::default()

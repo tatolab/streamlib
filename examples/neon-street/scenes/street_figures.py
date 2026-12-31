@@ -12,6 +12,7 @@ import math
 
 import numpy as np
 import street_ride as ride
+import street_weight as weight
 from pxr import Gf, Usd, UsdGeom, UsdSkel, Vt
 from street_parts import CURB_HEIGHT, HERE, Pieces, Street, mesh
 
@@ -34,7 +35,7 @@ PEOPLE = {
     "runner": ("runner", {}), "runner_yellow": ("runner", {"RunnerJacket": "RunnerJacketYellow"}),
 }  # fmt: skip
 #: How bright the white of each look's glow picture is.
-GLOWS = {"Suit": 5.0, "Bike11": 9.0, "Bike12": 9.0, "Bike6": 14.0, "Bike7": 40.0, "RunnerMask": 5.0, "RunnerJacket": 2.0, "RunnerLegs": 3.5, "SportsCar": 14.0, "Flyer": 16.0}
+GLOWS = {"Suit": 5.0, "Bike11": 9.0, "Bike12": 9.0, "Bike6": 14.0, "Bike7": 2.5, "RunnerMask": 5.0, "RunnerJacket": 2.0, "RunnerLegs": 3.5, "SportsCar": 4.0, "Flyer": 16.0}
 
 
 class Body:
@@ -214,7 +215,7 @@ def _tipped(point, x, y, z):
 
 def person(street: Street, name, who, umbrella, walk, points, height=1.0, first=0.0, haste=1.12):
     """Someone who goes through `points`, x and z, as the recording `walk` walks, `haste` times as fast, from
-    `first` of the way through it."""
+    `first` of the way through it. Gives the second each foot lands at, and whether it is the right one."""
     model = PEOPLE[who][0]
     key = f"{model}@{walk}" + ("@held" if umbrella else "")
     turns, places = MODELS[f"{key}@turns"], MODELS[f"{key}@places"].astype("f8")
@@ -255,6 +256,12 @@ def person(street: Street, name, who, umbrella, walk, points, height=1.0, first=
         about = {c: gripped - _tipped(gripped, *tip) for c, tip in tips.items()}
         places = {int(c): tuple(about[int(c)] + o + [hand[0] - 0.12, 0, 0]) for c, o in zip(codes, off)}
         street.moving(f"{name}/Umbrella", umbrella, at=places[0], turn=tips[0], places=places, turns=tips)
+    # A foot lands where it is furthest ahead of the hips.
+    landed, names = [], [str(j) for j in MODELS[f"{model}@joints"]]
+    for right, side in enumerate(("l foot", "r foot")):
+        ahead = now[:, next(i for i, j in enumerate(names) if j.endswith(side)), 2]
+        landed += [(codes[i] / 60, bool(right)) for i in range(1, len(codes) - 1) if ahead[i] < ahead.mean() and ahead[i] <= ahead[max(i - 6, 0) : i + 7].min()]
+    return who, umbrella, sorted(landed)
 
 
 #: Each car's lamps: which end, their look, and each lamp's middle, x and y, and half its width and height.
@@ -266,25 +273,78 @@ LAMPS = {
 }  # fmt: skip
 
 
+#: The brake lamps on each side of what brakes, their middles, x and y, and half their width and height: over what
+#: is lit at its tail all night, and wider and far brighter.
+BRAKE_LAMPS = {
+    "sportscar": [(0.55, 0.754, 0.14, 0.017), (0.55, 0.706, 0.14, 0.017)],
+    "sedan": [(0.42, 0.665, 0.135, 0.058)],
+    "taxi": [(0.765, 0.89, 0.04, 0.04), (0.765, 0.69, 0.04, 0.04)],
+}
+#: How long a brake lamp takes to come on, or go out, in time codes.
+COMES_ON = 3
+#: The point inside the motorbike's tail its brake light shrinks to while it is out.
+BIKE_BRAKES = (0.0, 0.945, 0.58)
+
+
+def lamp(lit: Pieces, points, end, x, y, wide, high, ahead=0.004, about=(0.0, 0.0, 0.0)):
+    """Add a lamp to `lit`, `ahead` of the bodywork `points` at that `end`, measured from `about`."""
+    near = (np.abs(points[:, 0] - x) < wide + 0.04) & (np.abs(points[:, 1] - y) < high + 0.04) & (points[:, 2] * end > 1.0)
+    out = end * float(np.max(points[near, 2] * end)) + end * ahead
+    sides = 4 if wide > high * 1.3 else 20
+    around = [2 * math.pi * (i + 0.5) / sides for i in range(sides)]
+    grown = math.sqrt(2) if sides == 4 else 1.0
+    x, y, out = x - about[0], y - about[1], out - about[2]
+    rim = [(x + grown * wide * math.cos(t), y + grown * high * math.sin(t), out) for t in around]
+    back = [(p[0], p[1], out - end * 0.05) for p in rim]
+    middle = (x, y, out)
+    for i in range(sides):
+        j = (i + 1) % sides
+        lit.face(middle, rim[i], rim[j], middle)
+        lit.face(rim[i], rim[j], back[j], back[i])
+
+
+def bodywork(name):
+    return np.concatenate([body.held[0] for body in bodies(name).values()])
+
+
 def lamps(name):
     """The lit lamps of the car `name`, just ahead of its bodywork."""
-    points = np.concatenate([body.held[0] for body in bodies(name).values()])
-    lit: dict[str, Pieces] = {}
+    points, lit = bodywork(name), {}
     for end, look, x, y, wide, high in LAMPS[name]:
         for side in (-1, 1):
-            near = (np.abs(points[:, 0] - side * x) < wide + 0.04) & (np.abs(points[:, 1] - y) < high + 0.04) & (points[:, 2] * end > 1.0)
-            out = end * float(np.max(points[near, 2] * end)) + end * 0.004
-            sides = 4 if wide > high * 1.3 else 20
-            around = [2 * math.pi * (i + 0.5) / sides for i in range(sides)]
-            grown = math.sqrt(2) if sides == 4 else 1.0
-            rim = [(side * x + grown * wide * math.cos(t), y + grown * high * math.sin(t), out) for t in around]
-            back = [(p[0], p[1], out - end * 0.05) for p in rim]
-            middle = (side * x, y, out)
-            for i in range(sides):
-                j = (i + 1) % sides
-                lit.setdefault(look, Pieces()).face(middle, rim[i], rim[j], middle)
-                lit[look].face(rim[i], rim[j], back[j], back[i])
+            lamp(lit.setdefault(look, Pieces()), points, end, side * x, y, wide, high)
     return lit
+
+
+def behind_its_brake_lamps(name, side):
+    """The point inside the bodywork of `name` its brake lamps on this `side` shrink to while they are out."""
+    points, each = bodywork(name), np.array(BRAKE_LAMPS[name])
+    return (side * float(each[0, 0]), float(each[:, 1].mean()), float(points[:, 2].max()) - 0.2)
+
+
+def braking(pace):
+    """Whether the brakes are on at each of `street_weight.TIMES`, for what goes at `pace`: while it slows down, and
+    while it is held where it stands."""
+    on = (np.gradient(pace, weight.STEP) < -0.35) | (pace <= 0.02)
+    # A foot does not leave the pedal and come back within half a second.
+    held = np.ones(2 * round(0.25 / weight.STEP) + 1)
+    return np.convolve(np.pad(np.convolve(on, held, "same") > 0, len(held) // 2, "edge"), held, "valid") > len(held) - 0.5
+
+
+def switched(pace, out, lit):
+    """What is `out` or `lit` as `braking` says, by time code."""
+    on = np.interp(np.arange(0, LAST + 1) / 60, weight.TIMES, braking(pace)) > 0.5
+    held = {0: lit if on[0] else out}
+    for c in np.flatnonzero(on[1:] != on[:-1]):
+        held[int(c)], held[int(c) + COMES_ON] = (out, lit) if on[c + 1] else (lit, out)
+    return held
+
+
+def brake_lamps(street: Street, path, shape, called, pace, at):
+    """The brake lamps `shape` at `at` on the body at `path`, shown while it brakes."""
+    sizes = switched(pace, 0.01, 1.0)
+    street.moving(f"{path}/Brakes{called}", shape, at=at)
+    street.sized(f"{path}/Brakes{called}", sizes[0], sizes)
 
 
 def lifts():
@@ -302,70 +362,135 @@ def lifts():
 
 def vehicle_shapes(street: Street):
     street.look("LiftGlow", (0.02, 0.05, 0.06), emissive=(3.0, 13.0, 22.0))
-    street.look("TailLamp", (0.05, 0.0, 0.0), emissive=(34.0, 1.3, 0.7))
+    street.look("TailLamp", (0.05, 0.0, 0.0), emissive=(3.0, 0.06, 0.03))
+    street.look("BrakeLamp", (0.05, 0.0, 0.0), emissive=(11.0, 0.1, 0.05))
     street.look("HeadLamp", (0.5, 0.5, 0.5), emissive=(20.0, 22.0, 26.0))
     street.look("CarGlass", (0.008, 0.01, 0.012), roughness=0.04, ior=1.52)
     # Its tail light, lit along the edge of its seat.
     tail = Pieces()
     tail.tube([(0.075, 0.955, 0.60), (0.045, 0.94, 0.668), (-0.045, 0.94, 0.668), (-0.075, 0.955, 0.60)], 0.008, 8)
     modeled(street, "motorbike", "motorbike", more={"TailLamp": tail})
-    for wheel in ("motorbike_front", "motorbike_rear", *(f"{car}_wheel{i}" for car in ("sedan", "taxi") for i in range(4))):
+    for wheel in ("motorbike_front", "motorbike_rear", "motorbike_fork", "motorbike_bars", *(f"{car}_wheel{i}" for car in ("sedan", "taxi") for i in range(4))):
         modeled(street, wheel, wheel)
     modeled(street, "rider", "rider", {"Streetwear": "StreetwearRider"})
+    # And its brake light, over the same lens and the light under it.
+    tail = Pieces()
+    tail.tube([(x, y - BIKE_BRAKES[1], z - BIKE_BRAKES[2]) for x, y, z in ((0.078, 0.958, 0.606), (0.047, 0.943, 0.676), (-0.047, 0.943, 0.676), (-0.078, 0.958, 0.606))], 0.013, 8)
+    tail.tube([(x, 0.965 - BIKE_BRAKES[1], 0.668 - BIKE_BRAKES[2]) for x in (0.05, 0.017, -0.017, -0.05)], 0.011, 8)
+    street.shape("motorbike_brakes", {"BrakeLamp": tail})
+    for name, each in BRAKE_LAMPS.items():
+        points = bodywork(name)
+        for side, called in ((-1, "left"), (1, "right")):
+            lit = Pieces()
+            for x, y, wide, high in each:
+                lamp(lit, points, 1, side * x, y, wide, high, ahead=0.008, about=behind_its_brake_lamps(name, side))
+            street.shape(f"{name}_brakes_{called}", {"BrakeLamp": lit})
     for name in LAMPS:
         modeled(street, name, name, more={**lamps(name), **(lifts() if name == "flyer" else {})})
 
 
 def wheels(street: Street, name, shape, gone=None):
     """The wheels of `shape` on what is at `name`, turned by the meters `gone` at each time code."""
-    for key in sorted(k for k in MODELS if k.startswith(f"{shape}@") and len(MODELS[k]) == 4):
-        *axle, reach = map(float, MODELS[key])
+    for key in sorted(k for k in MODELS if k.startswith((f"{shape}@rear", f"{shape}@wheel"))):
+        *axle, reach = map(float, MODELS[key][:4])
+        steered = tuple(map(float, MODELS[key][4:])) or (0, 0)
         wheel = key.split("@")[1]
-        turns = {c: (-math.degrees(far / reach), 0, 0) for c, far in (gone or {0: 0.0}).items()}
+        turns = {c: (-math.degrees(far / reach), *steered) for c, far in (gone or {0: 0.0}).items()}
         street.moving(f"{name}/{wheel.capitalize()}", f"{shape}_{wheel}", at=axle, turn=turns[0], turns=turns if gone else None)
 
 
 def rides(street: Street):
-    """The motorbike and its rider."""
-    codes = range(0, LAST + 1, 6)
+    """The motorbike and its rider. Its wheels stay on the road while the rest of it dips onto its fork, and its fork,
+    front wheel and bars turn as it is steered."""
+    codes = range(0, LAST + 1, 3)
     ways = {c: (lambda x, z: (x, 0.0, z))(*ride.place(c / 60)) for c in codes}
     leans = {c: (0, ride.heading(c / 60), ride.lean(c / 60)) for c in codes}
     street.moving("Rider", at=ways[0], turn=leans[0], places=ways, turns=leans)
-    street.moving("Rider/Shape", "motorbike")
-    wheels(street, "Rider", "motorbike", {c: ride.gone(c / 60) for c in range(0, LAST + 1, 5)})
-    bending(street, "Rider/Person", "rider", "rider", MODELS["rider@ride@turns"], MODELS["rider@ride@places"].astype("f8"), codes)
+    wheels(street, "Rider", "motorbike", {c: ride.rolled(c / 60) for c in codes})
+    *rear, _ = map(float, MODELS["motorbike@rear"])
+    dips, offs = {}, {}
+    for c in range(0, LAST + 1, 2):
+        up, nose = ride.stands(c / 60)
+        dips[c] = (nose, 0, 0)
+        a = math.radians(nose)
+        offs[c] = (0, up + rear[1] - rear[1] * math.cos(a) + rear[2] * math.sin(a), rear[2] - rear[1] * math.sin(a) - rear[2] * math.cos(a))
+    street.moving("Rider/Body", at=offs[0], turn=dips[0], places=offs, turns=dips)
+    street.moving("Rider/Body/Shape", "motorbike")
+    brake_lamps(street, "Rider/Body", "motorbike_brakes", "", ride.paces_ridden(), BIKE_BRAKES)
+    bending(street, "Rider/Body/Person", "rider", "rider", MODELS["rider@ride@turns"], MODELS["rider@ride@places"].astype("f8"), codes)
+    high, back, rake = map(float, MODELS["motorbike@steering"])
+    *axle, reach, off = map(float, MODELS["motorbike@front"])
+    turned = {c: (0, ride.steered(c / 60), 0) for c in codes}
+    for path, shape, up in (("Rider/Body/Bars", "motorbike_bars", 0.0), ("Rider/Fork", "motorbike_fork", off)):
+        street.moving(path, at=(0, high + up, back), turn=(rake, 0, 0))
+        street.moving(f"{path}/Turned", turn=turned[0], turns=turned)
+        street.moving(f"{path}/Turned/Shape", shape)
+    spun = {c: (-math.degrees(ride.rolled(c / 60, front=True) / reach), 0, 0) for c in codes}
+    street.moving("Rider/Fork/Turned/Front", "motorbike_front", at=axle, turn=spun[0], turns=spun)
 
 
-def drive(street: Street, name, shape, x, start, speed, heading=0.0):
-    """`shape` driving from `start` along the street, `speed` meters a second, away from the camera at a
-    `heading` of 0 and towards it at 180."""
-    ahead = -1.0 if heading == 0.0 else 1.0
+#: How each car stands on its springs: how far apart its axles and its wheels are, how high its weight is, how often
+#: it swings on them in a second, and how soon that dies down.
+SPRUNG = {"sedan": (2.75, 1.5, 0.62, 1.05, 0.27), "taxi": (2.85, 1.55, 0.72, 0.95, 0.24), "sportscar": (2.6, 1.6, 0.42, 2.5, 0.4)}
+#: The parts of a car's way: its lane, where it starts, whether it goes away or comes, and its speed at these seconds.
+DRIVES = {
+    "CarAhead": ("sportscar", -2.6, -21.0, -1, ((0, 2.6), (2.0, 3.9), (4.6, 4.1), (7.6, 0.0), (10.2, 0.0), (12.6, 3.6), (25, 4.2))),
+    "CarFarther": ("sedan", -2.5, -44.0, -1, ((0, 3.2), (1.0, 3.2), (3.2, 0.0), (8.9, 0.0), (12.0, 4.4), (25, 4.8))),
+    "CarComing": ("taxi", 2.58, -50.0, 1, ((0, 4.0), (7.9, 4.1), (9.7, 0.0), (11.6, 0.0), (13.8, 3.8), (17.0, 5.6), (25, 6.0))),
+    "CarComingLater": ("sedan", 2.62, -76.0, 1, ((0, 4.0), (7.2, 4.4), (9.9, 0.0), (16.4, 0.0), (19.2, 4.4), (25, 6.0))),
+}  # fmt: skip
 
-    ways = {0: (x, 0.0, start), LAST: (x, 0.0, start + ahead * speed * LAST / 60)}
-    street.moving(name, at=ways[0], turn=(0, heading, 0), places=ways)
-    street.moving(f"{name}/Shape", shape)
-    wheels(street, name, shape, {c: speed * c / 60 for c in (0, LAST)})
+
+def paced(name):
+    """How fast the car `name` goes at each of `street_weight.TIMES`, in meters a second."""
+    # It holds on its brakes: it stops at once, not little by little.
+    return np.maximum(weight.paces(DRIVES[name][4], 0.4) - 0.03, 0.0)
+
+
+def drive(street: Street, name):
+    """A car of `DRIVES` going down the street, and its body rocking on its springs over its wheels."""
+    shape, lane, start, ahead, _ = DRIVES[name]
+    pace, base = paced(name), SPRUNG[shape][0]
+    gone = weight.summed(pace)
+    z = start + ahead * gone
+    # Nobody holds a lane to the hand. Its way is one of the meters it has gone, so it turns only as it goes.
+    x = lane + 0.10 * np.sin(gone * 0.21 + start) + 0.04 * np.sin(gone * 0.53 + 2)
+    heading = np.arctan(ahead * (0.021 * np.cos(gone * 0.21 + start) + 0.0212 * np.cos(gone * 0.53 + 2)))
+    bend = np.gradient(heading, weight.STEP) / np.maximum(pace, 0.3)
+    sprung = weight.Sprung(x, z, ahead, pace, bend, *SPRUNG[shape])
+    at = lambda held, c: float(np.interp(c / 60, weight.TIMES, held))
+    away = 0.0 if ahead < 0 else 180.0
+    codes = range(0, LAST + 1, 5)
+    ways, turns = {c: (at(x, c), 0.0, at(z, c)) for c in codes}, {c: (0, away + math.degrees(at(heading, c)), 0) for c in codes}
+    street.moving(name, at=ways[0], turn=turns[0], places=ways, turns=turns)
+    rocks = range(0, LAST + 1, 4)
+    ups, tips = {c: (0, at(sprung.height, c), 0) for c in rocks}, {c: (at(sprung.nose_up, c), 0, at(sprung.right_up, c)) for c in rocks}
+    street.moving(f"{name}/Body", at=ups[0], turn=tips[0], places=ups, turns=tips)
+    street.moving(f"{name}/Body/Shape", shape)
+    for side, called in ((-1, "left"), (1, "right")):
+        brake_lamps(street, f"{name}/Body", f"{shape}_brakes_{called}", called.capitalize(), pace, behind_its_brake_lamps(shape, side))
+    wheels(street, name, shape, {c: at(gone, c) for c in codes})
 
 
 def flight(street: Street, name, start, speed, heading, climbs, dives=0.0):
-    """A flying car from `start` along the street, `speed` meters a second, dipping and rolling a little,
-    that `climbs` this many meters by the end, most of them late, and once past the footbridge `dives` this many."""
+    """A flying car from `start` along the street, about `speed` meters a second, that `climbs` this many meters by the
+    end, most of them late, and once past the footbridge `dives` this many. It hangs on its lifts as on long springs:
+    it swings past where it is steered, and tips to push itself there."""
     ahead = -1.0 if heading == 0.0 else 1.0
-
-    def dived(t):
-        share = min(max((t - 4.2) / 4.0, 0.0), 1.0)
-        return dives * share * share * (3 - 2 * share), dives * 6 * share * (1 - share) / 4.0
-
-    def way(code):
-        t = code / 60
-        return (start[0] + 0.7 * math.sin(0.35 * t), start[1] + 0.22 * math.sin(0.9 * t) + climbs * (t / 25) ** 3 - dived(t)[0], start[2] + ahead * speed * t)
-
-    def lean(code):
-        t = code / 60
-        return (1.6 * math.sin(0.9 * t + 1.2) + 14 * (t / 25) ** 2 * (climbs > 5) - math.degrees(math.atan2(dived(t)[1], speed)), heading - 1.5 * math.cos(0.35 * t), -5.0 * math.cos(0.35 * t) + 1.2 * math.sin(1.7 * t))
-
-    codes = range(0, LAST + 1, 10)
-    street.moving(name, at=way(0), turn=lean(0), places={c: way(c) for c in codes}, turns={c: lean(c) for c in codes})
+    t = weight.TIMES
+    share = np.clip((t - 4.2) / 4.0, 0, 1)
+    pace = weight.eased_over(speed * (1 + 0.22 * weight.wandering(int(-start[2]), 0.04, 0.2)), 1.0)
+    want = np.stack([start[0] + 0.7 * np.sin(0.35 * t) + 0.25 * weight.wandering(41, 0.05, 0.3), start[1] + 0.18 * weight.wandering(42, 0.08, 0.4) + climbs * (t / 25) ** 3 - dives * share * share * (3 - 2 * share), start[2] + ahead * weight.summed(pace)], 1)
+    way = weight.followed(want, 0.3, 0.42)
+    going = np.gradient(way, weight.STEP, axis=0)
+    pushed = np.stack([weight.eased_over(g, 0.5) for g in np.gradient(going, weight.STEP, axis=0).T], 1)
+    # It pushes along where its lifts point: nose down to speed up, and over to the side it is swung to.
+    nose = np.degrees(np.arctan2(going[:, 1], speed)) * 0.7 - np.degrees(np.arctan2(ahead * pushed[:, 2], weight.GRAVITY)) + 14 * (t / 25) ** 2 * (climbs > 5)
+    over = np.degrees(np.arctan2(ahead * pushed[:, 0], weight.GRAVITY)) * 1.6
+    lean = np.stack([weight.followed(nose, 0.7, 0.45), heading + np.degrees(np.arctan2(ahead * going[:, 0], speed)) * 0.6, weight.followed(over, 0.6, 0.4)], 1)
+    codes = range(0, LAST + 1, 6)
+    ways, turns = {c: way[c * 2] for c in codes}, {c: lean[c * 2] for c in codes}
+    street.moving(name, at=ways[0], turn=turns[0], places=ways, turns=turns)
     street.moving(f"{name}/Shape", "flyer")
 
 
@@ -391,4 +516,5 @@ def blown_papers(street: Street, count=9):
             return (x + 0.5 * math.sin(0.6 * t + off[1]), 0.05 + lift * aloft(t) + 0.12 * aloft(t) * math.sin(4 * t), ahead - pace * slid * 1.4)
 
         codes = range(0, LAST + 1, 6)
-        street.moving(f"Blown{i}", f"paper_{i % 3}", at=way(0), turn=turned(0), places={c: way(c) for c in codes}, turns={c: turned(c) for c in codes})
+        street.moving(f"Blown{i}", at=way(0), turn=turned(0), places={c: way(c) for c in codes}, turns={c: turned(c) for c in codes})
+        street.moving(f"Blown{i}/Shape", f"paper_{i % 3}")

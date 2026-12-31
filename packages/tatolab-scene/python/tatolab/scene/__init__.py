@@ -49,6 +49,7 @@ from .particles import Particles
 from .posed_character import BLEND_SHAPE_WEIGHT_NAMESPACE
 from .scene_camera import SceneCamera
 from .scene_render import SceneRender
+from .scene_sound import SceneSound
 from .scene_state import MaterialState, SceneState
 
 __all__ = [
@@ -64,6 +65,7 @@ __all__ = [
     "Scene",
     "SceneCamera",
     "SceneRender",
+    "SceneSound",
     "SceneState",
 ]
 

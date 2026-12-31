@@ -21,7 +21,12 @@ __all__ = [
     "SceneStage",
     "default_prim_of",
     "editable_material_inputs",
+    "first_visible_camera",
+    "gain_of_the_sound_at",
     "gltf_animation_length",
+    "sound_samples",
+    "sounds_of",
+    "time_and_length_units",
 ]
 
 #: The namespace of the attribute a blend shape's weight is read from and a wire drives:
@@ -459,6 +464,28 @@ class DrawingTextures:
         """The path of the mesh whose corners name `index`, as the pick pass draws `index + 1`;
         `None` for an index no mesh has."""
 
+
+def sounds_of(stage: SceneStage) -> "list[dict[str, Any]]":
+    """Each sound of `stage`, its `SpatialAudio` prims that name a file, in prim order: its `path`,
+    `file`, whether it is `spatial`, `loops`, is played `from_the_stage_start` and
+    `stops_at_the_end_time`, its `start`, `end` and `media_offset` in seconds, its `gain`, whether
+    the `gain_changes` over time, and `full_volume_within`, in meters or `None`. Those under an
+    invisible or inactive prim, and those inside an instance, are left out."""
+
+def gain_of_the_sound_at(stage: SceneStage, path: str, time_code: float) -> float:
+    """How loud the sound at `path` of `stage` is played at `time_code`."""
+
+def first_visible_camera(stage: SceneStage) -> "str | None":
+    """The path of the first visible camera of `stage`, or `None` for a stage without one."""
+
+def time_and_length_units(stage: SceneStage) -> tuple[float, float]:
+    """How many time codes a second of the time line of `stage` holds, and how many meters one of
+    its units is."""
+
+def sound_samples(path: str) -> tuple[int, int, bytes]:
+    """The MP3 or WAV file at `path` as `(samples a second, channels, samples)`: the samples are
+    little-endian 32-bit floats, one of each channel after another. Raises `ValueError` for a file
+    that does not decode."""
 
 def gltf_animation_length(path: str) -> "float | None":
     """How long the first animation of the glTF or GLB file at `path` is, in seconds, or `None`

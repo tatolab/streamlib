@@ -20,7 +20,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from pxr import Gf, UsdGeom, UsdLux
 import street_ride as ride
-from street_figures import LAST, blown_papers, drive, flight, people_shapes, person, rides, vehicle_shapes, wheels
+from street_figures import DRIVES, LAST, blown_papers, drive, flight, people_shapes, person, rides, switched, vehicle_shapes, wheels
 from street_life import (
     BAY,
     FLOOR,
@@ -38,6 +38,7 @@ from street_life import (
 )
 from street_life import place as at_front
 from street_materials import dress_the_street
+from street_sounds import sound
 from street_parts import (
     CURB,
     CURB_HEIGHT,
@@ -372,6 +373,19 @@ def signs(street: Street):
     street.hanging_sign("SignHotel", -1, 7.6, -32.5, 1.1, 4.4, (1, .16, .36), 2.2)
     street.hanging_sign("SignDenno", -1, 8.4, -46.0, 1.3, 4.7, (.12, .8, 1), 2.2)
     street.hanging_sign("SignDrive", 1, 5.4, -48.0, 2.6, 1.2, (.3, .75, 1), 2.0)
+    street.hanging_sign("SignBell", 1, 5.2, -55.5, 1.4, 1.4, (.7, .3, 1), 2.4, light=False)
+    street.hanging_sign("SignKaraoke", 1, 10.0, -60.0, 1.6, 6.4, (1, .5, .1), 2.0)
+    street.hanging_sign("SignDenno", -1, 9.0, -66.0, 1.6, 6.0, (.12, .8, 1), 2.2)
+    street.hanging_sign("SignHotel", 1, 10.5, -72.0, 1.8, 7.4, (1, .16, .36), 2.2)
+    street.hanging_sign("SignPharmacy", -1, 5.4, -61.0, 1.4, 1.4, (.2, 1, .5), 2.4, light=False)
+    street.wall_sign("SignNoodles", 1, 4.0, -66.0, 6.0, 0.95, (1, .22, .1), 2.4, light=False)
+    street.wall_sign("SignParts", -1, 3.95, -72.0, 5.6, 0.85, (.35, .5, 1), 2.4, light=False)
+    # What the block at the street's end wears, that all of the road is seen against.
+    end = FAR - 7.9
+    street.lit_face("SignDrive", "SignDrive", (-0.2, 9.6, end), 7.0, 3.2, 180, (.3, .75, 1), 2.4)
+    street.lit_face("SignNoodles", "SignNoodles", (0.0, 4.2, end), 9.6, 1.7, 180, (1, .22, .1), 2.6)
+    street.lit_face("SignHotel", "SignHotel", (7.2, 7.6, end), 1.9, 8.4, 180, (1, .16, .36), 2.2, light=False)
+    street.lit_face("SignKaraoke", "SignKaraoke", (-7.2, 7.6, end), 1.9, 8.2, 180, (1, .5, .1), 2.0, light=False)
     screens(street, 1, -38.5)
     street.wall_sign("SignNoodles", -1, 4.0, -40.0, 6.0, 0.95, (1, .22, .1), 2.4)
     street.wall_sign("SignNoodles", -1, 4.0, 1.2, 6.0, 0.95, (1, .22, .1), 2.4)
@@ -458,10 +472,11 @@ def street_lamp(street: Street, side, z, cold=True, shines=True):
 
 
 def shop_light(street: Street):
-    """What the lit shops throw over the pavement and the road, one light for each few of them."""
+    """What the lit shops throw over the pavement and the road, one light for each few of them, whose windows
+    themselves are what the wet road mirrors."""
     warm, cold, pink = (1.0, 0.74, 0.46), (0.66, 0.88, 1.0), (1.0, 0.36, 0.66)
     for side, z, color in ((-1, 5, warm), (-1, -11.5, pink), (-1, -22, warm), (-1, -47, cold), (1, -1.5, cold), (1, -12, warm), (1, -24, cold), (1, -49, warm), (-1, -63, pink), (1, -65, cold), (-1, -78, warm), (1, -80, warm)):
-        street.rect_light("ShopLight", (side * 8.55, 1.5, z), 8.5, 2.1, 90 * side, color, 5.2)
+        street.rect_light("ShopLight", (side * 8.55, 1.5, z), 8.5, 2.1, 90 * side, color, 5.2, mirrored=False)
 
 
 def lanterns(street: Street):
@@ -538,11 +553,12 @@ def left_about(street: Street):
 
 
 def movement(street: Street):
+    """All that moves; gives who walks, what they hold and the seconds their feet land at."""
     people_shapes(street)
     vehicle_shapes(street)
     rides(street)
     # Its headlight ahead of it and its tail light behind.
-    it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Rider/Headlight")
+    it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Rider/Body/Headlight")
     it.CreateRadiusAttr(0.05)
     it.CreateNormalizeAttr(False)
     it.CreateIntensityAttr(2600.0)
@@ -552,18 +568,21 @@ def movement(street: Street):
     shaping.CreateShapingConeSoftnessAttr(0.7)
     it.AddTranslateOp().Set(Gf.Vec3d(0, 0.74, -1.0))
     it.AddRotateXYZOp().Set(Gf.Vec3f(-9, 0, 0))
-    it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Rider/Taillight")
+    it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Rider/Body/Taillight")
     it.CreateRadiusAttr(0.05)
     it.CreateNormalizeAttr(False)
-    it.CreateIntensityAttr(38.0)
+    it.CreateIntensityAttr(110.0)
     it.CreateColorAttr(Gf.Vec3f(1, .05, .03))
-    it.AddTranslateOp().Set(Gf.Vec3d(0, 0.92, 0.76))
-    drive(street, "CarAhead", "sportscar", -2.6, -21.0, 2.1)
-    drive(street, "CarFarther", "sedan", -2.5, -44.0, 1.8)
-    drive(street, "CarComing", "taxi", 2.7, -48.0, 3.1, heading=180.0)
-    drive(street, "CarComingLater", "sedan", 2.8, -76.0, 3.0, heading=180.0)
+    # Its brake light on the road: under the street, where it lights nothing, while the brakes are off.
+    lit = it.AddTranslateOp()
+    places = switched(ride.paces_ridden(), (0, -40.0, 0.88), (0, 0.90, 0.88))
+    lit.Set(Gf.Vec3d(*places[0]))
+    for code, at in places.items():
+        lit.Set(Gf.Vec3d(*at), code)
+    for name in DRIVES:
+        drive(street, name)
     # Parked at the curb.
-    for i, (shape, side, z, heading) in enumerate((("sedan", -1, -19.5, 0.0), ("sportscar", 1, -27.0, 180.0), ("taxi", -1, -37.5, 0.0), ("sedan", 1, -45.0, 180.0))):
+    for i, (shape, side, z, heading) in enumerate((("sedan", -1, -19.5, 0.0), ("sportscar", 1, -27.0, 180.0), ("taxi", -1, -38.4, 0.0), ("sedan", 1, -45.0, 180.0))):
         street.moving(f"Parked{i}", at=(side * (CURB - 1.15), 0.0, z), turn=(0, heading, 0))
         street.moving(f"Parked{i}/Shape", shape)
         wheels(street, f"Parked{i}", shape)
@@ -577,7 +596,7 @@ def movement(street: Street):
     it.CreateColorAttr(Gf.Vec3f(.72, .88, 1))
     shaping = UsdLux.ShapingAPI.Apply(it.GetPrim())
     shaping.CreateShapingConeAngleAttr(13.0)
-    shaping.CreateShapingConeSoftnessAttr(0.35)
+    shaping.CreateShapingConeSoftnessAttr(1.0)
     it.AddTranslateOp().Set(Gf.Vec3d(0, 0.0, -2.2))
     swept = it.AddRotateXYZOp()
     for code in range(0, LAST + 1, 10):
@@ -599,8 +618,7 @@ def movement(street: Street):
         ("suited", "umbrellateal", "Neutral", [(-7.2, -60.0), (-7.2, 10)], 1.0, 0.75), ("plain_sand", "umbrellared", "LookUp", [(7.0, -58.0), (7.0, 10)], 0.96, 0.5),
         ("hooded", "umbrellaclear", "Proud", [(6.4, -56.0), (-6.2, -56.4), (-7.0, -58), (-7.0, -100)], 1.01, 0.1),
     ]  # fmt: skip
-    for i, (who, umbrella, walk, points, height, first) in enumerate(walkers):
-        person(street, f"Walker{i}", who, umbrella, walk, points, height, first)
+    return {f"Walker{i}": person(street, f"Walker{i}", who, umbrella, walk, points, height, first) for i, (who, umbrella, walk, points, height, first) in enumerate(walkers)}
 
 
 def build(downloads: Path):
@@ -641,11 +659,14 @@ def build(downloads: Path):
     lanterns(street)
     shop_light(street)
     left_about(street)
-    movement(street)
+    sound(street, downloads / "sounds", movement(street), HOLLOWS)
 
     sky = UsdLux.DomeLight.Define(stage, "/Street/Lights/Sky")
     sky.CreateIntensityAttr(1.0)
     sky.CreateColorAttr(Gf.Vec3f(0.035, 0.06, 0.1))
+    # The sky's own color behind the far towers, which the haze lies before as it does before everything else.
+    street.look("NightSky", (0.0, 0.0, 0.0), emissive=(0.035, 0.06, 0.1), roughness=1.0)
+    mesh(stage, "/Street/Ground/Sky", [(-260, -4, -215), (260, -4, -215), (260, 240, -215), (-260, 240, -215)], [[0, 1, 2, 3]], [(0, 0), (1, 0), (1, 1), (0, 1)], "/Street/Looks/NightSky")
     camera = UsdGeom.Camera.Define(stage, "/Street/Shot")
     # A large-format camera's: a 40 mm lens before a 54 mm wide sensor, in USD's tenths of the stage's meter.
     camera.CreateFocalLengthAttr(0.40)
@@ -654,7 +675,7 @@ def build(downloads: Path):
     camera.CreateClippingRangeAttr(Gf.Vec2f(0.05, 260))
     camera.CreateFStopAttr(2.4)
     camera.CreateFocusDistanceAttr(3.5)
-    # It stands still, and goes round the motorbike, held by hand, while its time samples play, one a frame drawn.
+    # It stands still, and goes after the motorbike, carried by hand, while its time samples play.
     # Rolled first, then tilted, then turned.
     place, turn, focus = camera.AddTranslateOp(), camera.AddRotateZXYOp(), camera.GetFocusDistanceAttr()
     at, turned, focused = ride.shot(0.0)
@@ -664,7 +685,7 @@ def build(downloads: Path):
     stage.SetStartTimeCode(0)
     stage.SetEndTimeCode(LAST)
     stage.SetTimeCodesPerSecond(60)
-    for code in range(0, LAST + 1, 5):
+    for code in range(0, LAST + 1, 2):
         at, turned, focused = ride.shot(code / 60)
         place.Set(Gf.Vec3d(*at), code)
         turn.Set(Gf.Vec3f(*turned), code)

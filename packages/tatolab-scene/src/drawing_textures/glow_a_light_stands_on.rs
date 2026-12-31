@@ -60,9 +60,9 @@ pub(super) fn glow_to_stand_on(
     })
 }
 
-/// Whether `light`'s face lies over the triangle whose middle is `middle` and whose front faces
-/// `normal`, by what `a_light_stands_on` in the shaders tells a glowing pixel by.
-fn stands_on(light: &PlacedLight, middle: gf::Vec3d, normal: gf::Vec3d) -> bool {
+/// How far `light`'s face lies off the triangle whose middle is `middle` and whose front faces
+/// `normal`, or `None` where it does not lie over it, by what `a_light_stands_on` in the shaders tells a glowing pixel by.
+fn stands_off(light: &PlacedLight, middle: gf::Vec3d, normal: gf::Vec3d) -> Option<f64> {
     let off = middle - light.world.transform([0.0; 3].into());
     let across = light
         .world
@@ -76,11 +76,13 @@ fn stands_on(light: &PlacedLight, middle: gf::Vec3d, normal: gf::Vec3d) -> bool 
         .normalize();
     let sides = [across.length(), up.length()];
     let reach = sides[0] + sides[1];
-    reach > 0.0
+    let how_far = off.dot(facing).abs();
+    let stands_on_it = reach > 0.0
         && normal.dot(facing) > 0.5
-        && off.dot(facing).abs() < 0.1 * reach
+        && how_far < 0.1 * reach
         && off.dot(across).abs() / sides[0].max(1e-6) < sides[0] + 0.02 * reach
-        && off.dot(up).abs() / sides[1].max(1e-6) < sides[1] + 0.02 * reach
+        && off.dot(up).abs() / sides[1].max(1e-6) < sides[1] + 0.02 * reach;
+    stands_on_it.then_some(how_far)
 }
 
 /// The middle of the triangle of `corners` that `world` places and the way its front faces, or
@@ -93,7 +95,7 @@ fn face_of(world: &gf::Mat4d, corners: [[f32; 3]; 3]) -> Option<(gf::Vec3d, gf::
 }
 
 /// Whether `light`'s face may lie over anything in the box `local_bounds` of the space `world`
-/// places: within what `stands_on` takes along the way it faces and along each of its sides.
+/// places: within what `stands_off` takes along the way it faces and along each of its sides.
 fn may_stand_in_the_box(
     light: &PlacedLight,
     local_bounds: &gf::Range3d,
@@ -126,15 +128,16 @@ fn may_stand_in_the_box(
     })
 }
 
-/// Whether `light` stands on any of the triangles whose corners' floats are `corners`, which
-/// `world` places.
-fn stands_on_the_grid(light: &PlacedLight, corners: &[f32], world: &gf::Mat4d) -> bool {
+/// How far `light` stands off the nearest it stands on of the triangles whose corners' floats are
+/// `corners`, which `world` places, or `None` where it stands on none.
+fn stands_off_the_grid(light: &PlacedLight, corners: &[f32], world: &gf::Mat4d) -> Option<f64> {
     let (corners, _) = corners.as_chunks::<FLOATS_PER_CORNER>();
     let (triangles, _) = corners.as_chunks::<3>();
     triangles
         .iter()
         .filter_map(|corners| face_of(world, corners.map(|[x, y, z, ..]| [x, y, z])))
-        .any(|(middle, normal)| stands_on(light, middle, normal))
+        .filter_map(|(middle, normal)| stands_off(light, middle, normal))
+        .min_by(f64::total_cmp)
 }
 
 /// A ball that holds a thing, which tells most lights and meshes apart at once.
@@ -159,7 +162,7 @@ impl Ball {
         }
     }
 
-    /// Around all that `light` may stand on, by what `stands_on` takes.
+    /// Around all that `light` may stand on, by what `stands_off` takes.
     fn a_light_stands_in(light: &PlacedLight) -> Self {
         let [across, up] = light.half_sides.map(f64::from);
         let long = |side: [f64; 3]| light.world.transform_dir(side.into()).length();
@@ -175,10 +178,19 @@ impl Ball {
     }
 }
 
-/// Each rect or disk light that gives off light and the mesh record it stands on, by their indices,
-/// in the order of the records: a light may stand on several, and several on one.
+/// A rect or disk light that gives off light and a mesh record it stands on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct LightOnAGlow {
+    light: usize,
+    record: usize,
+    /// How far the light's face is from the nearest of the mesh it lies over.
+    how_far: f64,
+}
+
+/// Each light that stands on a mesh, in the order of the records: a light may stand on several, and
+/// several on one.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct LightsOnGlows(Vec<(usize, usize)>);
+pub struct LightsOnGlows(Vec<LightOnAGlow>);
 
 impl LightsOnGlows {
     /// Which of `lights` stand on which of `placed`, whose corners `vertices` hold. What `kept` says
@@ -209,15 +221,22 @@ impl LightsOnGlows {
                 continue;
             }
             // What is found is in the order of the records.
-            before = &before[before.partition_point(|(_, stood_on)| *stood_on < record)..];
+            before = &before[before.partition_point(|stood| stood.record < record)..];
             let stands_on_it = |(index, light, reached): &(usize, &PlacedLight, Ball)| {
                 let floats =
                     grid.corners.start * FLOATS_PER_CORNER..grid.corners.end * FLOATS_PER_CORNER;
                 let corners = || vertices.floats.get(floats).unwrap_or_default();
-                (reached.touches(&Ball::around(&grid.local_bounds, &mesh.world))
-                    && may_stand_in_the_box(light, &grid.local_bounds, &mesh.world)
-                    && stands_on_the_grid(light, corners(), &mesh.world))
-                .then_some((*index, record))
+                let may_stand_on_it = reached
+                    .touches(&Ball::around(&grid.local_bounds, &mesh.world))
+                    && may_stand_in_the_box(light, &grid.local_bounds, &mesh.world);
+                let how_far = may_stand_on_it
+                    .then(|| stands_off_the_grid(light, corners(), &mesh.world))
+                    .flatten()?;
+                Some(LightOnAGlow {
+                    light: *index,
+                    record,
+                    how_far,
+                })
             };
             if !kept.is_some_and(|(_, _, before)| before[record].world == mesh.world) {
                 found.extend(with_a_face.iter().filter_map(stands_on_it));
@@ -226,18 +245,18 @@ impl LightsOnGlows {
             let first = found.len();
             found.extend(
                 (before.iter())
-                    .take_while(|(_, stood_on)| *stood_on == record)
-                    .filter(|(light, _)| stood_as_now[*light]),
+                    .take_while(|stood| stood.record == record)
+                    .filter(|stood| stood_as_now[stood.light]),
             );
             found.extend(moved.iter().copied().filter_map(stands_on_it));
-            found[first..].sort_unstable();
+            found[first..].sort_unstable_by_key(|stood| stood.light);
         }
         Self(found)
     }
 
     /// Whether a light stands on the mesh of `record`, which leaves its glow to the light.
     pub(super) fn has_one_on(&self, record: usize) -> bool {
-        self.0.iter().any(|(_, stood_on)| *stood_on == record)
+        self.0.iter().any(|stood| stood.record == record)
     }
 
     /// Writes into `records`' texels what the shaders tell each glow and each light by: whether a
@@ -262,10 +281,13 @@ impl LightsOnGlows {
             let Some(radiance) = light.radiance_like_a_glow else {
                 continue;
             };
+            // A sign over lit windows has them behind it: its light is the sign's.
             let stood_on = (self.0.iter())
-                .filter(|(standing, _)| *standing == index)
-                .filter_map(|(_, record)| placed.get(*record)?.glow)
-                .find(|glow| glow.is_shone_for);
+                .filter(|stood| stood.light == index)
+                .filter_map(|stood| Some((stood.how_far, placed.get(stood.record)?.glow?)))
+                .filter(|(_, glow)| glow.is_shone_for)
+                .min_by(|(one, _), (other, _)| one.total_cmp(other))
+                .map(|(_, glow)| glow);
             let at = first_light_texel + index * TEXELS_PER_LIGHT + TEXEL_OF_THE_IMAGE_OR_GLOW;
             if let Some(texel) = records.get_mut(at) {
                 *texel = stood_on.map_or([0.0; 4], |glow| {

@@ -361,6 +361,18 @@ def test_a_light_s_own_shadow_attributes_turn_it_off_and_soften_its_edges(tmp_pa
     assert casting_shadows([turned_off], ONE_MESH)[0] == []
 
 
+def test_a_light_s_record_holds_how_much_of_it_surfaces_mirror(tmp_path: Path):
+    mirrored = []
+    for authored in ("", "float inputs:specular = 0", "float inputs:specular = 0.25", "float inputs:specular = -1"):
+        room = tmp_path / "shining_room.usda"
+        room.write_text(A_LIT_ROOM_USDA.replace("float inputs:radius = 0.1", f"float inputs:radius = 0.1\n{authored}"))
+        textures = _native.SceneStage(str(room), "", str(tmp_path / "scratch")).drawing_textures()
+        records = numpy.frombuffer(textures.records, dtype="<f4").reshape(-1, 4)
+        mirrored.append(float(records[textures.first_light_texel + 5, 3]))
+
+    assert mirrored == [1.0, 0.0, 0.25, 0.0]
+
+
 def test_a_light_whose_shadow_is_off_takes_no_tiles_from_the_rest():
     lights = [
         ShadowedLight(index, SPHERE, 10.0, NO_CONE, 0.1, numpy.zeros(3), numpy.zeros(3), casts_shadow=index != 0)

@@ -11,8 +11,8 @@ use crate::scene_drawing::{DrawnLight, DrawnLightKind, SceneDrawing};
 
 /// How many texels a light takes in the records texture: its kind and size, its color and
 /// whether it is lit from the environment's image, where it is and its cone's softness, which way
-/// it faces and how soft its shadow's edges are, the two half sides of a rect or disk light's face with whether its image is sRGB,
-/// and that image's index in `images`, or the glowing surface a rect light with no image stands on:
+/// it faces and how soft its shadow's edges are, the two half sides of a rect or disk light's face with
+/// whether its image is sRGB and how much of its light surfaces mirror, and that image's index in `images`, or the glowing surface a rect light with no image stands on:
 /// whether an image is what that surface gives off, how bright the light is to its own glow, and its
 /// material's index and 1.
 pub const TEXELS_PER_LIGHT: usize = 7;
@@ -137,7 +137,12 @@ pub(super) fn push_light_records(
         let srgb = image.is_some_and(|(texture, _)| !texture.texels.is_float());
         records.extend(placed_light_texels(
             &PlacedLight::of(light),
-            [light.cone_softness, shadow_softness, flag(srgb), 0.0],
+            [
+                light.cone_softness,
+                shadow_softness,
+                flag(srgb),
+                light.mirrored,
+            ],
         ));
         // The image's index in `images`, and 1 where the light has one.
         records.push(image.map_or([0.0; 4], |(_, texture)| [texture as f32, 0.0, 1.0, 0.0]));
