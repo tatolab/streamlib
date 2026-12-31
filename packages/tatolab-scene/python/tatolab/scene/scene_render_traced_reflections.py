@@ -123,15 +123,17 @@ class TracedReflections:
         before: "tuple[Any, Any]",
         scene_bindings: "dict[str, Any]",
         constants: Any,
+        haze: "tuple[float, tuple[float, float, float]]",
     ) -> "ReflectionsOfAFrame | None":
         """What finds the reflections of a picture `extent` pixels drawn through `view` the march does
         not, from the depth and normals pass's targets in `drawn` and the frame before's light and view
         `before`; `scene_bindings` is what the surfaces read of the scene and its lights, and
-        `constants` the block they read. `None` where rays do not find them."""
+        `constants` the block they read, and `haze` that of the air, as its passes take it. `None` where rays do
+        not find them."""
         if self._surfaces is None or before[0] is None:
             return None
         self._frame += 1
-        return ReflectionsOfAFrame(self, self._surfaces, drawn, extent, view, before, scene_bindings, constants, self._frame)
+        return ReflectionsOfAFrame(self, self._surfaces, drawn, extent, view, before, scene_bindings, constants, haze, self._frame)
 
 
 @dataclass
@@ -146,6 +148,7 @@ class ReflectionsOfAFrame:
     before: "tuple[Any, Any]"
     scene_bindings: "dict[str, Any]"
     constants: Any
+    haze: "tuple[float, tuple[float, float, float]]"
     frame: int
 
     def fill(self, marched: Any, phase: int) -> "tuple[list[FramePass], Any]":
@@ -196,7 +199,9 @@ class ReflectionsOfAFrame:
                 {
                     **self.scene_bindings,
                     **surfaces,
-                    RAYS_VIEW_BINDING: PerFrame(met_view(seen, self.view, viewed_before, HDR_BRIGHTEST, surfaces_met.lights_cast)),
+                    RAYS_VIEW_BINDING: PerFrame(
+                        met_view(seen, self.view, viewed_before, HDR_BRIGHTEST, surfaces_met.lights_cast, self.haze)
+                    ),
                     RAYS_LIGHT_SEEN_BINDING: light_before,
                     RAYS_MET_BINDING: held.met,
                     **surfaces_met.bindings,
