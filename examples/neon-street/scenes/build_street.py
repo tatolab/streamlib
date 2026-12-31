@@ -557,7 +557,7 @@ def movement(street: Street):
     # Parked at the curb.
     for i, (shape, side, z, heading) in enumerate((("sedan", -1, -19.5, 0.0), ("sportscar", 1, -27.0, 180.0), ("taxi", -1, -37.5, 0.0), ("sedan", 1, -45.0, 180.0))):
         street.moving(f"Parked{i}", shape, at=(side * (CURB - 1.15), 0.0, z), turn=(0, heading, 0))
-    flight(street, "Flyer", (-1.0, 9.2, -4.0), 4.6, 0.0, 9.0, dives=3.8)
+    flight(street, "Flyer", (-1.0, 9.2, -5.5), 3.8, 0.0, 9.0, dives=3.8)
     flight(street, "FlyerComing", (2.4, 12.5, -88.0), 4.4, 180.0, 4.0)
     # The lamp under the first one, which sweeps the road.
     it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Flyer/Searchlight")
