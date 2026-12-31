@@ -13,8 +13,8 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ExportRecordingToolResult, ListRecordingsToolResult, MOST_ROWS_A_RECORDING_ANSWERS,
-    StartRecordingToolResult, StopRecordingToolResult,
+    ChangeRecordingLimitsToolResult, ExportRecordingToolResult, ListRecordingsToolResult,
+    MOST_ROWS_A_RECORDING_ANSWERS, StartRecordingToolResult, StopRecordingToolResult,
 };
 
 use super::own_runtime::RuntimeUnderItsOwnRoot;
@@ -195,7 +195,8 @@ pub(super) struct SavedRecordingOfTheWindow {
 pub(super) struct RecordedWindow {
     /// The window, from the recording's start.
     pub(super) window: MeasuredWindow,
-    /// The same window by the clock the project's log is stamped with, to within a millisecond.
+    /// The same window by the clock the project's log is stamped with, early by the few
+    /// milliseconds the runtime takes from making the recording's file to its start.
     pub(super) window_on_the_logs_clock: MeasuredWindow,
     pub(super) frames: Vec<FrameRecord>,
     pub(super) inferences: Vec<InferenceRecord>,
@@ -209,18 +210,24 @@ impl SavedRecordingOfTheWindow {
         measured_for: Duration,
     ) -> Result<Self> {
         let recorded_for = measured_for + 2 * RECORDED_EITHER_SIDE_OF_THE_WINDOW;
+        let ends_by_itself_after_seconds = (recorded_for + ENDS_BY_ITSELF_LATER_BY).as_secs();
+        let _limits: ChangeRecordingLimitsToolResult = runtime.call(
+            "change_recording_limits",
+            &serde_json::json!({ "longest_seconds": ends_by_itself_after_seconds }),
+        )?;
         let started: StartRecordingToolResult = runtime.call(
             "start_recording",
             &serde_json::json!({
                 "project_id": project_id,
-                "seconds": (recorded_for + ENDS_BY_ITSELF_LATER_BY).as_secs(),
+                "seconds": ends_by_itself_after_seconds,
             }),
         )?;
         std::thread::sleep(recorded_for);
-        let _saved: StopRecordingToolResult = runtime.call(
+        let saved: StopRecordingToolResult = runtime.call(
             "stop_recording",
             &serde_json::json!({ "recording_id": started.recording_id }),
         )?;
+        refuse_a_recording_ended_before(RECORDED_EITHER_SIDE_OF_THE_WINDOW + measured_for, &saved)?;
         let listed: ListRecordingsToolResult =
             runtime.call("list_recordings", &serde_json::json!({}))?;
         let starts_ns = u64::try_from(RECORDED_EITHER_SIDE_OF_THE_WINDOW.as_nanos())?;
@@ -279,18 +286,38 @@ impl SavedRecordingOfTheWindow {
     }
 }
 
-/// Refused when some of `lost`, the stretches events were lost on, are in `window`: a frame or a
-/// wait may be missing there.
+/// Refused when `saved` ended before the window did, `window_ends_after` its start, as one does with
+/// the disk nearly full: what is measured of it would be of part of the window.
+fn refuse_a_recording_ended_before(
+    window_ends_after: Duration,
+    saved: &StopRecordingToolResult,
+) -> Result<()> {
+    anyhow::ensure!(
+        Duration::from_millis(saved.recorded_for_ms) >= window_ends_after,
+        "the recording ended after {} ms, before the measured window did at {} ms: {:?}",
+        saved.recorded_for_ms,
+        window_ends_after.as_millis(),
+        saved.ended_because
+    );
+    Ok(())
+}
+
+/// Refused when some of `lost`, the stretches events were lost on, are in `window` or the time
+/// recorded before it, where a frame that ends in the window may have begun: a frame or a wait may
+/// be missing there.
 fn refuse_events_lost_in(window: &MeasuredWindow, lost: &[(u64, u64)]) -> Result<()> {
     let in_the_window = lost
         .iter()
         .filter(|(began_ns, lasted_ns)| {
-            *began_ns < window.end_ns() && began_ns + lasted_ns > window.start_ns()
+            let frames_in_it_begin_from = window
+                .start_ns()
+                .saturating_sub(RECORDED_EITHER_SIDE_OF_THE_WINDOW.as_nanos() as u64);
+            *began_ns < window.end_ns() && began_ns + lasted_ns > frames_in_it_begin_from
         })
         .count();
     anyhow::ensure!(
         in_the_window == 0,
-        "the recording lost events on {in_the_window} stretch(es) of the measured window, so its \
+        "the recording lost events on {in_the_window} stretch(es) of the measured window or just before it, so its \
          frames may be incomplete"
     );
     Ok(())

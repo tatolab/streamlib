@@ -228,11 +228,30 @@ fn an_inference_is_the_block_its_model_is_timed_as() {
 }
 
 #[test]
-fn events_lost_outside_the_window_do_not_refuse_it() {
-    let window = MeasuredWindow::new(500 * MS, 1_500 * MS).unwrap();
-    refuse_events_lost_in(&window, &[(0, 500 * MS), (1_500 * MS, 100 * MS)]).unwrap();
-    let refused = refuse_events_lost_in(&window, &[(1_400 * MS, 100 * MS)]).unwrap_err();
-    assert!(refused.to_string().contains("lost events"), "{refused}");
+fn events_lost_where_no_frame_of_the_window_runs_do_not_refuse_it() {
+    let window = MeasuredWindow::new(700 * MS, 1_500 * MS).unwrap();
+    refuse_events_lost_in(&window, &[(0, 200 * MS), (1_500 * MS, 100 * MS)]).unwrap();
+    for lost in [(1_400 * MS, 100 * MS), (600 * MS, 100 * MS)] {
+        let refused = refuse_events_lost_in(&window, &[lost]).unwrap_err();
+        assert!(refused.to_string().contains("lost events"), "{refused}");
+    }
+}
+
+#[test]
+fn a_recording_that_ended_before_its_window_did_is_refused() {
+    let ended_after = |recorded_for_ms: u64| -> StopRecordingToolResult {
+        serde_json::from_value(serde_json::json!({
+            "recording_id": "main-1", "project_id": "show", "path": "/main-1.pftrace",
+            "recorded_for_ms": recorded_for_ms, "events_recorded": 9, "events_lost": 0,
+            "ended_because": "disk_nearly_full",
+        }))
+        .unwrap()
+    };
+    let window_ends_after = Duration::from_millis(1_500);
+    refuse_a_recording_ended_before(window_ends_after, &ended_after(1_500)).unwrap();
+    let refused =
+        refuse_a_recording_ended_before(window_ends_after, &ended_after(1_499)).unwrap_err();
+    assert!(refused.to_string().contains("1499 ms"), "{refused}");
 }
 
 #[test]
