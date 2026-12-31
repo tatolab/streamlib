@@ -97,3 +97,109 @@ async fn a_subscriber_is_sent_the_seconds_measured_so_far_then_each_as_it_ends()
         "both viewers are sent the seconds measured once: {so_far}"
     );
 }
+
+/// A native source run on the project's beat, which does nothing.
+#[streamlib::sdk::node(
+    execution = continuous,
+    output("out", pin_type = String, flow = Stream)
+)]
+fn a_test_source_on_the_beat() -> impl FnMut(
+    &streamlib::sdk::context::RuntimeContextLimitedAccess<'_>,
+) -> streamlib::sdk::error::Result<()> {
+    |_ctx| Ok(())
+}
+
+/// Fail-without-fix: a node the runtime runs on each tick is timed with nothing in its code, and
+/// one that paces itself is said to have no runs, which is not a count of zero.
+#[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
+)]
+async fn each_node_a_project_runs_is_timed_and_one_that_paces_itself_is_said_to_have_no_runs() {
+    static REGISTERED: std::sync::Once = std::sync::Once::new();
+    REGISTERED.call_once(|| NODE_REGISTRY.register::<ATestSourceOnTheBeat::Node>());
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let mut graph = the_graph_of_a_comp_named("main");
+    graph["nodes"]
+        .as_array_mut()
+        .expect("its nodes")
+        .push(json!({
+            "id": Uuid::new_v4(),
+            "name": "beat",
+            "type": ATestSourceOnTheBeat::node_class_import_path().as_str(),
+        }));
+    let project = ProjectWithGraphDocuments::holding(graph);
+    let project_id = engine.a_comp_started_from_its_graph_document(&project, "main");
+    let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
+        engine.operations_on_the_loaded_projects(),
+    )
+    .await;
+    let mut viewer = served.control_websocket().await;
+    viewer
+        .send(
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "subscribe_live_performance",
+                     "params": { "projects": [project_id] } }),
+        )
+        .await;
+
+    let mut node_list = Value::Null;
+    let a_second_the_beat_ran_in = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let measured = the_next_live_performance(&mut viewer).await;
+            if let Some(list) = measured["node_lists"]
+                .as_array()
+                .and_then(|lists| lists.last())
+            {
+                node_list = list.clone();
+            }
+            let second = measured["seconds"]
+                .as_array()
+                .and_then(|seconds| seconds.last())
+                .expect("a second")["nodes"]
+                .clone();
+            let place_of_the_beat = place_of(&node_list, "beat");
+            if second["runs"][place_of_the_beat].as_u64() > Some(1) {
+                return second;
+            }
+        }
+    })
+    .await
+    .expect("the beat runs each tick");
+
+    let beat = place_of(&node_list, "beat");
+    let source = place_of(&node_list, "source");
+    assert_eq!(
+        a_second_the_beat_ran_in["node_list"],
+        node_list["node_list"]
+    );
+    assert_eq!(node_list["nodes"][beat]["runs"], "on_each_tick_or_message");
+    assert_eq!(node_list["nodes"][source]["runs"], "on_its_own");
+    let of_the_beat = |column: &str| {
+        a_second_the_beat_ran_in[column][beat]
+            .as_f64()
+            .unwrap_or_else(|| panic!("{column}: {a_second_the_beat_ran_in}"))
+    };
+    assert!(of_the_beat("median_ms") <= of_the_beat("ninety_ninth_percentile_ms"));
+    assert!(of_the_beat("ninety_ninth_percentile_ms") <= of_the_beat("longest_ms"));
+    for column in [
+        "runs",
+        "median_ms",
+        "longest_ms",
+        "processor_ms",
+        "ticks_skipped",
+    ] {
+        assert_eq!(
+            a_second_the_beat_ran_in[column][source],
+            Value::Null,
+            "{column}: {a_second_the_beat_ran_in}"
+        );
+    }
+}
+
+fn place_of(node_list: &Value, name: &str) -> usize {
+    node_list["nodes"]
+        .as_array()
+        .and_then(|nodes| nodes.iter().position(|node| node["node"] == name))
+        .unwrap_or_else(|| panic!("{name} is listed: {node_list}"))
+}

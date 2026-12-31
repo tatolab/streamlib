@@ -141,6 +141,18 @@ pub(crate) fn measure_a_node_run<R>(
 }
 
 impl MeasuredNodeRun {
+    /// A run of `elapsed_ns` that ended at `ended_at_ns`, past one tick, for a test.
+    #[cfg(test)]
+    pub(crate) fn that_ended_at(ended_at_ns: u64, elapsed_ns: u64) -> Self {
+        Self {
+            began_at_ns: ended_at_ns - elapsed_ns,
+            elapsed_ns,
+            thread_processor_time_ns: None,
+            tick: None,
+            ticks_skipped: 1,
+        }
+    }
+
     pub(crate) fn began_at_ns(&self) -> u64 {
         self.began_at_ns
     }

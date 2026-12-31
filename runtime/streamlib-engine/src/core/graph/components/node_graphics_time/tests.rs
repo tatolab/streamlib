@@ -163,3 +163,21 @@ fn work_that_finishes_after_the_next_two_frames_still_counts_to_its_own() {
         (2 * 8 + 4 * 10 + 2 * 2) / 8
     );
 }
+
+#[test]
+fn the_work_of_a_second_is_what_completed_in_it() {
+    let measured = GraphicsTimeMeasuredOfANode::default();
+    for (completed_at_ns, ms) in [
+        (A_SECOND_NS / 2, 1),
+        (A_SECOND_NS, 2),
+        (A_SECOND_NS + 1, 3),
+        (3 * A_SECOND_NS, 9),
+    ] {
+        measured.note_a_completed_list_at(None, &a_list_of(&[("draw", ms)]), completed_at_ns);
+    }
+    let in_second = |ended: u64| measured.in_the_second_that_ended_at(ended * A_SECOND_NS);
+    assert_eq!(in_second(2), Some(Duration::from_millis(5)));
+    assert_eq!(in_second(3), None, "nothing completed in it");
+    assert_eq!(in_second(4), Some(Duration::from_millis(9)));
+    assert_eq!(in_second(1), None, "let go of");
+}

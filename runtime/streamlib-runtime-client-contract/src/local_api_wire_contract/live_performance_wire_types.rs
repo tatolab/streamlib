@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 pub struct LivePerformanceMeasuredOnTheWire {
     /// The open project, by project id.
     pub project_id: String,
-    /// Whether every second, list of wires and list of nodes sent before is let go of: on the first sent after
-    /// each `subscribe_live_performance`, and after the project was loaded again.
+    /// Whether every second, list of wires and list of nodes sent before is let go of: on the first
+    /// sent after each `subscribe_live_performance`, and after the project was loaded again.
     pub starts_over: bool,
     /// Each list of wires `seconds` names that was not sent before.
     pub wire_lists: Vec<MeasuredWiresOnTheWire>,

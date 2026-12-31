@@ -2,14 +2,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    EndOfAMeasuredWireOnTheWire, MeasuredWireOnTheWire, ProjectClockSpec,
-    WireCountsOfOneSecondOnTheWire,
+    EndOfAMeasuredWireOnTheWire, HowAMeasuredNodeRunsOnTheWire, MeasuredWireOnTheWire,
+    ProjectClockSpec, WireCountsOfOneSecondOnTheWire,
 };
 
 use streamlib_ipc_types::{ContentReadAtOneMoment, ContentReadOnOneLink};
 
 use super::wires_of_one_second::{WiresListed, ages_when_read_ms};
 use super::*;
+use crate::core::execution::ProcessExecution;
+use crate::core::graph::{
+    GraphNodeWithComponents, NodeLossCounts, NodeMetrics, NodeRunId,
+    NodeTimingsReportedInThisProcess,
+};
+use crate::core::performance_recording::MeasuredNodeRun;
+use crate::core::test_support::{add_mock_input_only, add_mock_output_only};
+use crate::iceoryx2::{
+    HelperPlacedNodeLossCounts, a_loss_count_board_and_its_helpers_writer_for_this_test_process,
+};
 
 const SECOND: u64 = NANOSECONDS_IN_A_SECOND;
 
@@ -230,4 +240,136 @@ fn no_content_ages_while_time_is_held_nor_in_the_second_it_is_carried_on_in() {
             .clock_content_aged_on(&slowed)
             .is_none()
     );
+}
+
+fn measured_by(graph: &mut Graph, node: &NodeRunId, metrics: NodeMetrics) {
+    let node = graph.traversal_mut().v(node).first_mut();
+    node.expect("the node is held").insert(metrics);
+}
+
+/// Has `node` run in this process as `execution`; what its runs are counted on.
+fn run_in_this_process(
+    graph: &mut Graph,
+    node: &NodeRunId,
+    execution: ProcessExecution,
+) -> Arc<NodeTimingsReportedInThisProcess> {
+    let timings = Arc::<NodeTimingsReportedInThisProcess>::default();
+    let metrics = NodeMetrics {
+        execution: Some(execution),
+        timings_reported_in_this_process: Some(Arc::clone(&timings)),
+        ..NodeMetrics::default()
+    };
+    measured_by(graph, node, metrics);
+    timings
+}
+
+/// Fail-without-fix: send zeros for a node that paces itself, and a camera reads as one that did
+/// nothing; send a mean, and one slow run in sixty is half a millisecond.
+#[test]
+fn a_node_is_measured_by_its_runs_and_one_with_none_of_its_own_is_said_to_have_none() {
+    let mut graph = Graph::new();
+    let camera: NodeRunId = add_mock_output_only(&mut graph).into();
+    let blur: NodeRunId = add_mock_input_only(&mut graph).into();
+    let not_started: NodeRunId = add_mock_input_only(&mut graph).into();
+    run_in_this_process(&mut graph, &camera, ProcessExecution::Manual);
+    let timings = run_in_this_process(&mut graph, &blur, ProcessExecution::Reactive);
+    for run in 0..60 {
+        let elapsed_us = if run == 30 { 24_000 } else { 100 };
+        timings.count_a_run(&MeasuredNodeRun::that_ended_at(
+            5 * SECOND + run * 16_000_000,
+            elapsed_us * 1_000,
+        ));
+    }
+
+    let nodes = NodesOfOneSecond::read_off(&graph, 6 * SECOND + 40_000_000);
+
+    let of = |node: &NodeRunId| {
+        let held = graph.traversal().v(node).first();
+        let node_uuid = held.expect("the node is held").node_uuid.to_string();
+        nodes
+            .listed
+            .0
+            .iter()
+            .position(|listed| listed.node_id == node_uuid)
+            .map(|place| (nodes.listed.0[place].runs, place))
+            .expect("each node is listed")
+    };
+    let (how_the_blur_runs, blur) = of(&blur);
+    assert_eq!(
+        how_the_blur_runs,
+        HowAMeasuredNodeRunsOnTheWire::OnEachTickOrMessage
+    );
+    assert_eq!(nodes.did.runs[blur], Some(60));
+    assert_eq!(nodes.did.longest_ms[blur], Some(24.0));
+    let median = nodes.did.median_ms[blur].unwrap();
+    assert!((0.094..=0.106).contains(&median), "{median} ms");
+    assert_eq!(nodes.did.ticks_skipped[blur], Some(60));
+    assert_eq!(nodes.did.graphics_ms[blur], None);
+    for (node, how_it_runs) in [
+        (&camera, HowAMeasuredNodeRunsOnTheWire::OnItsOwn),
+        (&not_started, HowAMeasuredNodeRunsOnTheWire::NotStarted),
+    ] {
+        let (runs, place) = of(node);
+        assert_eq!(runs, how_it_runs);
+        assert_eq!(nodes.did.runs[place], None);
+        assert_eq!(nodes.did.longest_ms[place], None);
+        assert_eq!(nodes.did.ticks_skipped[place], None);
+    }
+}
+
+/// Fail-without-fix: read the runs of the process the graph is in alone, and no Python node, each
+/// in a process of its own, has any.
+#[test]
+fn a_node_in_a_process_of_its_own_is_measured_by_the_runs_its_helper_counts() {
+    let mut graph = Graph::new();
+    let node: NodeRunId = add_mock_input_only(&mut graph).into();
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    let helper_placed = HelperPlacedNodeLossCounts::default();
+    helper_placed.hold_the_board_of_this_spawn(board);
+    measured_by(
+        &mut graph,
+        &node,
+        NodeMetrics {
+            loss_counts: NodeLossCounts::CountedInItsHelperProcess(Arc::new(helper_placed)),
+            execution: Some(ProcessExecution::Reactive),
+            ..NodeMetrics::default()
+        },
+    );
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::default());
+    writer.record_a_run_of_its_node(&project_clock, false, || ());
+    writer.record_a_run_of_its_node(&project_clock, true, || ());
+    let ran_by_ns = crate::core::media_clock::MediaClock::now().as_nanos() as u64;
+
+    let runs: u64 = [ran_by_ns, ran_by_ns + SECOND]
+        .iter()
+        .filter_map(|measured_at_ns| {
+            NodesOfOneSecond::read_off(&graph, *measured_at_ns).did.runs[0]
+        })
+        .sum();
+    assert_eq!(runs, 2, "whether or not the project is recorded");
+}
+
+/// Mental-revert: send the total, and a second in which no tick was skipped reads as one that
+/// skipped all there ever were.
+#[test]
+fn the_ticks_skipped_for_the_graphics_card_are_those_of_the_second() {
+    let tag = LoadedProjectTag::next_in_this_process().unwrap();
+    let live = LivePerformanceOfOneProject::default();
+    for (second, skipped_so_far) in [(1, 0), (2, 7), (3, 7)] {
+        live.keep(
+            second * SECOND,
+            MeasuredOfOneSecond {
+                ticks_skipped_for_the_graphics_card_so_far: skipped_so_far,
+                ..MeasuredOfOneSecond::default()
+            },
+        );
+    }
+    let (measured, _) = sent_since(&live, None, tag).unwrap();
+    let skipped: Vec<u64> = measured
+        .seconds
+        .iter()
+        .map(|second| second.ticks_skipped_for_the_graphics_card)
+        .collect();
+    assert_eq!(skipped, [0, 7, 0]);
 }
