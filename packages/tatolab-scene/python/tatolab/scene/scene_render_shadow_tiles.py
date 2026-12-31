@@ -11,7 +11,8 @@ after something in its view changed. Each tile keeps the view it was drawn throu
 again, so what reads it always reads it as it was drawn.
 
 Each tile is a draw of its own, of the meshes its light sees alone. What none of them moved in is
-left as it is."""
+left as it is. What stands still in a tile is kept in an atlas of its own, `still`: a tile drawn again
+begins as that one is, and only what moves is drawn over it, the nearest caster kept."""
 
 from __future__ import annotations
 
@@ -20,9 +21,15 @@ from typing import Any, Mapping
 import numpy
 
 from .scene_render_frame_passes import FramePass
-from .scene_render_copies_shadows import TILE_VERTEX_SLANG, VERTICES_PER_TILE
+from .scene_render_copies_shadows import NEAREST_CASTER_BLEND, TILE_FRAGMENT_SLANG, TILE_VERTEX_SLANG, VERTICES_PER_TILE
 from .scene_render_in_view import MeshesShown
-from .scene_render_shadows import SHADOW_ATLAS_FORMAT, SHADOW_TILE_SIZE, TEXELS_PER_SHADOW_TILE
+from .scene_render_shadows import (
+    SHADOW_ATLAS_BINDING,
+    SHADOW_ATLAS_FORMAT,
+    SHADOW_ATLAS_SAMPLER,
+    SHADOW_TILE_SIZE,
+    TEXELS_PER_SHADOW_TILE,
+)
 
 #: How many of the tiles that take turns are drawn in a frame.
 TILES_IN_A_TURN = 2
@@ -34,6 +41,8 @@ _LEFT_OUT_FROM = 1.0 / 8.0
 #: How many texels of a tile that takes turns a mesh reaches across for it to be drawn there. Rays find
 #: the shadow a smaller one casts on every surface, and in haze or rain it is too small to be told.
 TEXELS_ACROSS_FROM = 4
+#: How many frames a mesh or a tile's view stays as it is before it is taken to stand still.
+STILL_AFTER = 30
 #: The bytes a range takes: its first index and how many, each a `uint32`.
 _RANGE_BYTES = 8
 
@@ -44,6 +53,11 @@ EMPTIED_TILE_FRAGMENT_SLANG = "float main(float4 at : SV_Position) : SV_Target0 
 def flag_of(tile: int) -> str:
     """The enable flag that runs the passes drawing `tile`."""
     return f"shadow tile {tile}"
+
+
+def still_flag_of(tile: int) -> str:
+    """The enable flag that runs the passes drawing what stands still in `tile`."""
+    return f"still shadow tile {tile}"
 
 
 def _planes_of(tiles: "numpy.ndarray") -> "numpy.ndarray":
@@ -57,14 +71,30 @@ class TilesInTurns:
     """Which tiles of the shadow atlas a frame draws, and the ranges of the index buffer it draws
     each from."""
 
-    def __init__(self, gpu: Any) -> None:
+    def __init__(self, gpu: Any, casting: "Mapping[str, Any]") -> None:
+        """`casting` is what the kernel drawing the scene into the atlas is made with, beside its label."""
         self._empties = gpu.create_graphics_kernel(
             color_attachment_formats=[SHADOW_ATLAS_FORMAT],
             vertex_source=TILE_VERTEX_SLANG,
             fragment_source=EMPTIED_TILE_FRAGMENT_SLANG,
             label="scene-render-shadow-tile-emptied",
         )
-        #: The buffer holding each tile's ranges after one another, `None` until any are written.
+        self._lays_in = gpu.create_graphics_kernel(
+            color_attachment_formats=[SHADOW_ATLAS_FORMAT],
+            vertex_source=TILE_VERTEX_SLANG,
+            fragment_source=TILE_FRAGMENT_SLANG,
+            samplers={SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER},
+            label="scene-render-still-shadows-laid-in",
+        )
+        self._casts_over = gpu.create_graphics_kernel(
+            **{name: value for name, value in casting.items() if name != "depth_test"},
+            color_blend=NEAREST_CASTER_BLEND,
+            label="scene-render-moving-shadows",
+        )
+        #: The atlas of what stands still, held while the tiles take turns.
+        self.still: Any = None
+        #: The buffer holding the ranges of what stands still in each tile after one another, then those
+        #: of what moves in each, `None` until any are written.
         self.buffer: Any = None
         # The texels of each tile's view, as they are laid out now and as the atlas was drawn through
         # them, and which tiles hold what is laid out, are out of date, and take turns.
@@ -87,6 +117,17 @@ class TilesInTurns:
         self._firsts = self._counts = numpy.zeros(0, numpy.int64)
         self._meshes = numpy.zeros(0, numpy.int64)
         self._held = numpy.zeros((0, 0), bool)
+        # Which of them the buffer holds, of what stands still and of what moves in each tile.
+        self._written = numpy.zeros((2, 0, 0), bool)
+        # For how many frames each mesh and each tile's view has stayed as it is.
+        self._mesh_rests = self._view_rests = numpy.zeros(0, numpy.int64)
+        self._views_before = self._laid_out
+        # What the still atlas holds of each tile: which ranges, whether something among them moved
+        # since, and through which view; and the tiles of it this frame draws.
+        self._kept = numpy.zeros((0, 0), bool)
+        self._kept_moved = numpy.zeros(0, bool)
+        self._kept_through = self._laid_out
+        self.stilled: "list[int]" = []
 
     @property
     def tiles(self) -> int:
@@ -96,6 +137,7 @@ class TilesInTurns:
         """The atlas no longer holds what these tiles drew: each is drawn again."""
         self._held_by, self._stood = (), None
         self._is_drawn[:] = False
+        self._kept_moved[:] = True
 
     def lay_out(self, texels: "numpy.ndarray", held_by: "tuple[Any, ...]", takes_turns: "numpy.ndarray") -> None:
         """Take up the views of a new drawing, a tile's `texels` each, `takes_turns` saying which may
@@ -136,11 +178,13 @@ class TilesInTurns:
             before = saw if saw.shape == sees.shape else numpy.ones_like(sees)
             self._stale |= (sees | before)[:, :-1][:, moved].any(axis=1) & self._holds_a_view
         self._stood = stands
+        self._rest(moved, len(meshes.middles))
         at_once = ~self._is_drawn | (self._stale & ~self._takes_turns)
         waiting = numpy.flatnonzero(self._stale & self._takes_turns & self._is_drawn)
         in_turn = sorted(waiting.tolist(), key=lambda tile: (tile - self._next) % self.tiles)[:TILES_IN_A_TURN]
         self.chosen = sorted([*numpy.flatnonzero(at_once).tolist(), *in_turn])
         self._last_in_turn = in_turn[-1] if in_turn else None
+        self.stilled = []
         self._write_the_ranges(gpu, meshes, whole, corners, sees, beside)
 
     def views(self) -> "numpy.ndarray":
@@ -153,44 +197,70 @@ class TilesInTurns:
         """The frame that drew the `chosen` tiles ran."""
         self._drawn[self.chosen] = self._laid_out[self.chosen]
         self._is_drawn[self.chosen], self._stale[self.chosen] = True, False
+        self._kept[self.stilled] = self._written[0, self.stilled]
+        self._kept_through[self.stilled], self._kept_moved[self.stilled] = self._laid_out[self.stilled], False
         if self.chosen and self._last_in_turn is not None:
             self._next = self._last_in_turn + 1
-        self.chosen = []
+        self.chosen, self.stilled = [], []
 
     @property
     def enabled(self) -> "dict[str, bool]":
         """Whether each tile's flag is on this frame."""
-        return {flag_of(tile): tile in self.chosen for tile in range(self.tiles)}
+        still = {still_flag_of(tile): tile in self.stilled for tile in range(self.tiles)}
+        return {**{flag_of(tile): tile in self.chosen for tile in range(self.tiles)}, **still}
 
     def passes(self, kernel: Any, arguments: "Mapping[str, Any]") -> "list[FramePass]":
-        """The passes drawing each tile, those `chosen` run: one emptying it, and one drawing the scene
-        into it through `kernel` with `arguments`."""
-        atlas, size, count = arguments["color_targets"], arguments["extent"], len(self._counts)
+        """The passes drawing each tile, those `chosen` run: two drawing what stands still into the still
+        atlas through `kernel` with `arguments`, where that changed, then one laying it in, and one
+        drawing what moves over it."""
+        atlas, still, size = arguments["color_targets"], [self.still], arguments["extent"]
+        over = {name: value for name, value in arguments.items() if name != "depth_target"}
+        a_quad = {"extent": size, "vertex_count": VERTICES_PER_TILE}
         passes: "list[FramePass]" = []
         for tile in range(self.tiles):
             of_the_tile = {"instance_count": 1, "first_instance": tile}
-            passes += [
-                FramePass(
-                    "shadows",
-                    self._empties,
-                    {"bindings": {}, "color_targets": atlas, "extent": size, "vertex_count": VERTICES_PER_TILE, "keep": atlas, **of_the_tile},
-                    flag_of(tile),
-                ),
-                FramePass(
-                    "shadows",
-                    kernel,
-                    {**arguments, "keep": atlas, "index_ranges": self.buffer, "first_range": tile * count, "range_count": count, **of_the_tile},
-                    flag_of(tile),
-                ),
+            of_the_still = {**of_the_tile, "color_targets": still, "keep": still}
+            of_the_atlas = {**of_the_tile, "color_targets": atlas, "keep": atlas}
+            drawn = [
+                (still_flag_of(tile), self._empties, {**a_quad, "bindings": {}, **of_the_still}),
+                (still_flag_of(tile), kernel, {**arguments, **self._drawn_from(0, tile), **of_the_still}),
+                (flag_of(tile), self._lays_in, {**a_quad, "bindings": {SHADOW_ATLAS_BINDING: self.still}, **of_the_atlas}),
+                (flag_of(tile), self._casts_over, {**over, **self._drawn_from(1, tile), **of_the_atlas}),
             ]
+            passes += [FramePass("shadows", drawn_by, drawn_with, flag) for flag, drawn_by, drawn_with in drawn]
         return passes
+
+    def _drawn_from(self, moves: int, tile: int) -> "dict[str, Any]":
+        """What a draw of what stands still in `tile`, or `moves` in it, takes to draw that alone."""
+        count = len(self._counts)
+        return {"index_ranges": self.buffer, "first_range": (moves * self.tiles + tile) * count, "range_count": count}
 
     def draws_and_indices(self, first_range: int, range_count: int) -> "tuple[int, int]":
         """How many draws the engine makes of a tile's ranges, and of how many indices, as
         `RangesInView` tells them."""
-        held = self._held[first_range // range_count]
+        held = self._written.reshape(-1, len(self._counts))[first_range // range_count]
         firsts, counts = self._firsts[held], self._counts[held]
         return 1 + int(numpy.count_nonzero(firsts[1:] != (firsts + counts)[:-1])), int(counts.sum())
+
+    def _rest(self, moved: "numpy.ndarray | None", meshes: int) -> None:
+        """Count this frame for each of the `meshes` meshes and each tile's view that stays as it was,
+        `moved` telling which meshes did not, `None` where what stood before is not known."""
+        if self._views_before.shape == self._laid_out.shape:
+            turned = (self._views_before != self._laid_out).any(axis=(1, 2))
+            self._view_rests = numpy.where(turned, 0, self._view_rests + 1)
+        else:
+            self._view_rests = numpy.full(self.tiles, STILL_AFTER)
+        self._views_before = self._laid_out
+        if len(self._mesh_rests) != meshes:
+            self._mesh_rests = numpy.full(meshes, STILL_AFTER)
+        elif moved is not None:
+            self._mesh_rests = numpy.where(moved, 0, self._mesh_rests + 1)
+        if self._kept.shape != (self.tiles, len(self._meshes)):
+            return
+        if moved is None:
+            self._kept_moved[:] = True
+        elif moved.any():
+            self._kept_moved |= (self._kept & numpy.append(moved, False)[self._meshes]).any(axis=1)
 
     def _sees(self, meshes: MeshesShown, moved: "numpy.ndarray | None") -> "tuple[numpy.ndarray, numpy.ndarray]":
         """Whether each tile sees each mesh, and whether it would were its view a little wider; after
@@ -252,26 +322,33 @@ class TilesInTurns:
             self._firsts = numpy.insert(firsts[opaque], order, whole[0])
             self._counts = numpy.insert((ends - firsts)[opaque], order, whole[1])
             self._meshes = numpy.insert(opaque, order, len(firsts))
-            self._ranges_of, self._held = laid_out_from, numpy.zeros((self.tiles, len(self._counts)), bool)
+            shape = self.tiles, len(self._counts)
+            self._ranges_of, self._held, self._written = laid_out_from, numpy.zeros(shape, bool), numpy.zeros((2, *shape), bool)
+            self._kept, self._kept_moved = numpy.zeros(shape, bool), numpy.ones(self.tiles, bool)
+            self._kept_through = self._laid_out.copy()
             self.buffer = None
         seen, wider = sees[:, self._meshes], beside[:, self._meshes]
-        anew = [
-            tile
-            for tile in (range(self.tiles) if self.buffer is None else self.chosen)
-            if self.buffer is None
-            or (seen[tile] & ~self._held[tile]).any()
-            or self._counts @ wider[tile] < self._counts @ self._held[tile] * (1.0 - _LEFT_OUT_FROM)
-        ]
-        if not anew:
-            return
+        # The see-through meshes are drawn in another order for each view.
+        moves = numpy.append(self._mesh_rests < STILL_AFTER, True)[self._meshes]
+        split = self._written.copy()
+        for tile in range(self.tiles) if self.buffer is None else self.chosen:
+            if (seen[tile] & ~self._held[tile]).any() or (
+                self._counts @ wider[tile] < self._counts @ self._held[tile] * (1.0 - _LEFT_OUT_FROM)
+            ):
+                self._held[tile] = wider[tile]
+            over = moves | (self._view_rests[tile] < STILL_AFTER)
+            split[:, tile] = self._held[tile] & ~over, self._held[tile] & over
         if self.buffer is None:
-            self.buffer = gpu.create_geometry_buffer(b"".join(self._ranges(wider[tile]) for tile in anew), ["index"])
-        else:
-            for tile in anew:
-                # Not known until the write lands, so one that fails is written again.
-                self._held[tile] = False
-                self.buffer.write(self._ranges(wider[tile]), offset=tile * len(self._counts) * _RANGE_BYTES)
-        self._held[anew] = wider[anew]
+            self.buffer = gpu.create_geometry_buffer(b"".join(self._ranges(drawn) for drawn in split.reshape(-1, len(moves))), ["index"])
+            self._written = split
+        for part, tile in zip(*numpy.nonzero((split != self._written).any(axis=2))):
+            # Not known until the write lands, so one that fails is written again.
+            self._written[part, tile] = False
+            self.buffer.write(self._ranges(split[part, tile]), offset=(part * self.tiles + tile) * len(moves) * _RANGE_BYTES)
+            self._written[part, tile] = split[part, tile]
+        # An empty tile looks the same through every view.
+        changed = self._kept_moved | (self._kept_through != self._laid_out).any(axis=(1, 2)) & self._kept.any(axis=1)
+        self.stilled = [tile for tile in self.chosen if changed[tile] or (split[0, tile] != self._kept[tile]).any()]
 
     def _ranges(self, drawn: "numpy.ndarray") -> bytes:
         ranges = numpy.empty((len(drawn), 2), dtype="<u4")
