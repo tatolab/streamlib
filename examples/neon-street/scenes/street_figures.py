@@ -318,10 +318,11 @@ def vehicle_shapes(street: Street):
 
 def wheels(street: Street, name, shape, gone=None):
     """The wheels of `shape` on what is at `name`, turned by the meters `gone` at each time code."""
-    for key in sorted(k for k in MODELS if k.startswith(f"{shape}@") and len(MODELS[k]) == 4):
-        *axle, reach = map(float, MODELS[key])
+    for key in sorted(k for k in MODELS if k.startswith((f"{shape}@front", f"{shape}@rear", f"{shape}@wheel"))):
+        *axle, reach = map(float, MODELS[key][:4])
+        steered = tuple(map(float, MODELS[key][4:])) or (0, 0)
         wheel = key.split("@")[1]
-        turns = {c: (-math.degrees(far / reach), 0, 0) for c, far in (gone or {0: 0.0}).items()}
+        turns = {c: (-math.degrees(far / reach), *steered) for c, far in (gone or {0: 0.0}).items()}
         street.moving(f"{name}/{wheel.capitalize()}", f"{shape}_{wheel}", at=axle, turn=turns[0], turns=turns if gone else None)
 
 

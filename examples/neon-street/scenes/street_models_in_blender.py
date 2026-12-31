@@ -400,6 +400,28 @@ def turning(points, faces, along, high, reach):
     return turns
 
 
+def squared(corners):
+    """Where the middle of the wheel of `corners` is, and the turns about Y and then Z, in degrees, and the matrix of
+    both, that its axle has from X: a model may be made with its front wheels steered."""
+    middle, matrix = np.zeros(3), np.eye(3)
+    for _ in range(4):
+        at = (corners - middle) @ matrix
+        away = np.hypot(at[:, 1], at[:, 2])
+        tire = at[away > 0.8 * away.max()]
+        round_it = np.floor(np.arctan2(tire[:, 2], tire[:, 1]) / (2 * np.pi) * 36).astype(int) % 36
+        each = [tire[round_it == i] for i in np.unique(round_it)]
+        outer = np.array([e[np.argmax(np.hypot(e[:, 1], e[:, 2]))] for e in each])
+        sides = np.array([(e[:, 0].min() + e[:, 0].max()) / 2 for e in each])
+        y, z, _ = np.linalg.lstsq(np.c_[2 * outer[:, 1:], np.ones(len(outer))], (outer[:, 1:] ** 2).sum(1), rcond=None)[0]
+        by_y, by_z, x = np.linalg.lstsq(np.c_[outer[:, 1:], np.ones(len(outer))], sides, rcond=None)[0]
+        middle = middle + matrix @ np.array([x, y, z])
+        axle = matrix @ np.array([1.0, -by_y, -by_z])
+        axle /= np.linalg.norm(axle)
+        about_y, about_z = -math.asin(axle[2]), math.atan2(axle[1], axle[0])
+        matrix = turn(Z, math.degrees(about_z)) @ turn(Y, math.degrees(about_y))
+    return middle, (math.degrees(about_y), math.degrees(about_z)), matrix
+
+
 def motorbike(downloads: Path):
     meshes = opened(downloads / f"{MOTORBIKE}.glb")
     upright = turn(Y, -5.3)
@@ -416,9 +438,11 @@ def motorbike(downloads: Path):
         for wheel, (along, high, reach) in WHEELS.items():
             turns = turning(points, faces, along, high, reach)
             if turns.any():
-                axle = np.array([0, along, high]) @ around * BIKE_SIZE
-                keep(f"motorbike_{wheel}", name, points @ around * BIKE_SIZE - axle, ways @ around, st, faces[turns])
-                KEPT[f"motorbike@{wheel}"] = np.array([*axle, reach * BIKE_SIZE])
+                # The fork is steered as its front wheel is, so the wheel turns about the axle it has there.
+                placed = points @ around * BIKE_SIZE
+                axle, steered, square = squared(placed[faces[turns]].reshape(-1, 3))
+                keep(f"motorbike_{wheel}", name, (placed - axle) @ square, ways @ around @ square, st, faces[turns])
+                KEPT[f"motorbike@{wheel}"] = np.array([*axle, reach * BIKE_SIZE, *steered])
             faces = faces[~turns]
         keep("motorbike", name, points @ around * BIKE_SIZE, ways @ around, st, faces)
     lowest = min(KEPT[f"motorbike@{wheel}"][1] - KEPT[f"motorbike@{wheel}"][3] for wheel in WHEELS)
@@ -505,12 +529,12 @@ def cars(downloads: Path):
         for i, (x, z) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1)) if wheeled else ()):
             of_this = lambda corners: (corners.mean(1)[:, 0] * x > 0) & (corners.mean(1)[:, 2] * z > 0)
             corners = np.concatenate([each[of_this(each)].reshape(-1, 3) for each in wheeled])
-            axle = (corners.min(0) + corners.max(0)) / 2
-            KEPT[f"{name}@wheel{i}"] = np.array([*axle, corners[:, 1].max() - axle[1]])
+            axle, _, square = squared(corners)
+            KEPT[f"{name}@wheel{i}"] = np.array([*axle, ((corners - axle) @ square)[:, 1].max()])
             for look, points, ways, st, faces in held:
                 mine = faces[of_this(points[faces])]
                 if look.endswith("Wheels") and len(mine):
-                    keep(f"{name}_wheel{i}", look, points - axle, ways, st, mine)
+                    keep(f"{name}_wheel{i}", look, (points - axle) @ square, ways @ square, st, mine)
         for look, points, *rest in held:
             if not look.endswith("Wheels"):
                 keep(name, look, points, *rest)
