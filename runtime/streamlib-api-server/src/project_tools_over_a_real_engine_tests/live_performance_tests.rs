@@ -389,6 +389,7 @@ async fn the_past_hour_of_a_node_outlives_a_load_and_is_read_by_a_client_that_wa
     assert!((10..=700).contains(&runs), "{read}");
     assert!(did["pictures"][place].as_u64() > Some(0), "{read}");
     assert!(did["median_ms"][place].is_number(), "{read}");
+    assert!(read["tick_ms"].as_f64() > Some(0.0), "{read}");
     assert_eq!(read["wires"], json!([]));
 
     engine

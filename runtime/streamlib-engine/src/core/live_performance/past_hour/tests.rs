@@ -214,9 +214,9 @@ fn a_value_a_node_reports_is_told_by_the_last_of_each_ten_seconds() {
             let reported = &mut the_second.0.steps_and_values;
             reported.listed.values.push(NameANodeGaveOnTheWire {
                 node_id: node(1).to_string(),
-                name: "copies".to_owned(),
+                name: "loss".to_owned(),
             });
-            reported.came_to.last_value.push(second as f64 * 98.5);
+            reported.came_to.last_value.push(second as f64 * 0.000_1);
         }
         hour.count(BEGAN_NS + second * SECOND, &the_second);
     }
@@ -224,8 +224,8 @@ fn a_value_a_node_reports_is_told_by_the_last_of_each_ten_seconds() {
     assert_eq!(
         read.nodes[0].values,
         [ValueOverThePastHourOnTheWire {
-            name: "copies".to_owned(),
-            last_value: vec![None, Some(1_970.0)],
+            name: "loss".to_owned(),
+            last_value: vec![None, Some(0.002)],
         }]
     );
 }

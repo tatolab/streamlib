@@ -44,10 +44,7 @@ impl LoadedProjectInThisRuntime {
             told_so_far,
         } = recorder
             .pictures_finished_since(node, last_sent.map(|last_sent| last_sent.told_so_far));
-        let tick_ms = project_clock
-            .as_ref()
-            .and_then(|project_clock| project_clock.machine_ns_between_ticks())
-            .map(|ns| milliseconds(ns as u64));
+        let tick_ms = self.tick_ms();
         let nothing_is_new = finished.pictures.is_empty()
             && finished.untimed == 0
             && !starts_over

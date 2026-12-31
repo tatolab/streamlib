@@ -137,6 +137,16 @@ impl FigureKept {
     fn told(self) -> Option<f64> {
         (!self.0.is_nan()).then(|| (f64::from(self.0) * 1_000.0).round() / 1_000.0)
     }
+
+    /// To all the digits it holds, and no more.
+    fn told_whole(self) -> Option<f64> {
+        (!self.0.is_nan()).then(|| {
+            self.0
+                .to_string()
+                .parse()
+                .unwrap_or_else(|_| f64::from(self.0))
+        })
+    }
 }
 
 /// How many times something took each length of time in one point.
@@ -439,7 +449,7 @@ impl PastHourOfOneProject {
     }
 
     /// The hour before `now_ns` of each of the nodes of the UUIDs `nodes` and of the wires `graph`
-    /// gives the ids `links`, but those it does not hold.
+    /// gives the ids `links`, but those it does not hold; how long a tick is, it does not tell.
     pub(crate) fn read(
         &self,
         now_ns: u64,
@@ -449,6 +459,7 @@ impl PastHourOfOneProject {
         let mut kept = self.kept.lock();
         kept.let_go_of_what_is_old(now_ns);
         ReadPastHourToolResult {
+            tick_ms: None,
             points: PointsOfThePastHourOnTheWire {
                 ended_at_us: kept.of_each_point(|point| point.ended_at.monotonic_ns / 1_000),
                 ended_at_unix_ms: kept.of_each_point(|point| point.ended_at.unix_ms),
@@ -462,7 +473,7 @@ impl PastHourOfOneProject {
                 .collect(),
             wires: links
                 .iter()
-                .filter_map(|link| kept.wires.values().find(|wire| wire.link == *link))
+                .flat_map(|link| kept.wires.values().filter(move |wire| wire.link == *link))
                 .map(|wire| kept.hour_of_a_wire(wire))
                 .collect(),
         }
@@ -693,7 +704,10 @@ impl KeptOfThePastHour {
                     last_value: value
                         .points
                         .in_the_points(self.points_let_go_of, self.points.len())
-                        .figures(|last| *last),
+                        .0
+                        .into_iter()
+                        .map(|last| last.and_then(|last| last.told_whole()))
+                        .collect(),
                 })
                 .collect(),
         }

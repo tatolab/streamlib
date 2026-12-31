@@ -16,7 +16,7 @@ use crate::core::context::RuntimeContext;
 use crate::core::graph::GraphState;
 use crate::core::live_performance::{
     LivePerformanceLastSent, MeasuredOfOneSecond, MomentOfAMeasurement, NodesOfOneSecond,
-    StepsAndValuesOfOneSecond, WiresOfOneSecond, until_the_second_ends,
+    StepsAndValuesOfOneSecond, WiresOfOneSecond, milliseconds, until_the_second_ends,
 };
 use crate::core::logging::{clock_time_now_unix_ns, polled_in_a_project_log_route_entry};
 use crate::core::media_clock::MediaClock;
@@ -110,11 +110,22 @@ impl LoadedProjectInThisRuntime {
     /// What the project did over the past hour, with that of each of the nodes of the UUIDs `nodes`
     /// and of the wires `graph` gives the ids `links`.
     pub(crate) fn past_hour(&self, nodes: &[Uuid], links: &[String]) -> ReadPastHourToolResult {
-        self.performance_recorder().past_hour().read(
-            MediaClock::now().as_nanos() as u64,
-            nodes,
-            links,
-        )
+        ReadPastHourToolResult {
+            tick_ms: self.tick_ms(),
+            ..self.performance_recorder().past_hour().read(
+                MediaClock::now().as_nanos() as u64,
+                nodes,
+                links,
+            )
+        }
+    }
+
+    /// How long one tick of the project's clock is, in the machine's time; `None` while it does not
+    /// play, and for a clock that steps as fast as it can or faster than real time.
+    pub(super) fn tick_ms(&self) -> Option<f64> {
+        let project_clock = self.runtime_context.lock().as_ref()?.project_clock.clone();
+        let ns = project_clock.machine_ns_between_ticks()?;
+        Some(milliseconds(ns as u64))
     }
 
     /// Every second of the last minute a viewer last sent `last_sent` was not sent, beside what it

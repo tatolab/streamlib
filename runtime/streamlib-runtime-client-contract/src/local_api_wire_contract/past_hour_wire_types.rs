@@ -11,6 +11,10 @@ use super::EndOfAMeasuredWireOnTheWire;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ReadPastHourToolResult {
+    /// How long one tick of the project's clock is now, in the machine's time; absent while the
+    /// project does not play, and for a clock that steps as fast as it can or faster than real time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick_ms: Option<f64>,
     /// The points kept, oldest first.
     pub points: PointsOfThePastHourOnTheWire,
     /// Each node asked for that any of them tells of.

@@ -570,6 +570,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
                     project_id,
                 )?;
                 Ok(::streamlib_runtime_client_contract::local_api_wire_contract::ReadPastHourToolResult {
+                    tick_ms: None,
                     points: Default::default(),
                     nodes: Vec::new(),
                     wires: Vec::new(),
