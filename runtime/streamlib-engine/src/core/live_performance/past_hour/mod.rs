@@ -43,6 +43,8 @@ struct KeptOfThePastHour {
     /// How many points came before the first of `points`.
     points_let_go_of: u32,
     under_way: Option<PointUnderWay>,
+    /// When the last second counted ended.
+    last_second_ended_at_ns: Option<u64>,
     ticks_skipped_for_the_graphics_card_so_far: u64,
     nodes: HashMap<Uuid, NodeOverThePastHour>,
     wires: HashMap<EndsOfAWire, WireOverThePastHour>,
@@ -62,6 +64,60 @@ struct PointUnderWay {
     seconds_measured: u32,
     ticks_skipped_for_the_graphics_card: u64,
     last_counted_at: MomentOfAMeasurement,
+}
+
+/// A second to count.
+#[derive(Debug, Clone, Copy)]
+struct SecondCounted {
+    ended_at_ns: u64,
+    /// Whether the last counted is the second before it: what was sent and finished since is this
+    /// one's.
+    follows_the_last: bool,
+}
+
+/// What one node or wire did in each point it was there in, oldest first, each beside how many
+/// points came before it of all there ever were.
+#[derive(Debug)]
+struct DidInEachPoint<Did>(VecDeque<(u32, Did)>);
+
+impl<Did> Default for DidInEachPoint<Did> {
+    fn default() -> Self {
+        Self(VecDeque::new())
+    }
+}
+
+impl<Did> DidInEachPoint<Did> {
+    /// Let go of the points before the one of the number `first`; whether any is left.
+    fn keeps_any_from(&mut self, first: u32) -> bool {
+        let old = self.0.partition_point(|(point, _)| *point < first);
+        self.0.drain(..old);
+        !self.0.is_empty()
+    }
+
+    /// In each of `points` points from the one of the number `first`.
+    fn in_the_points(&self, first: u32, points: usize) -> InEachPointKept<'_, Did> {
+        let mut in_each_point = vec![None; points];
+        for (point, did) in &self.0 {
+            in_each_point[(point - first) as usize] = Some(did);
+        }
+        InEachPointKept(in_each_point)
+    }
+}
+
+/// What one node or wire did in each point kept; `None` for one it was not there in.
+struct InEachPointKept<'kept, Did>(Vec<Option<&'kept Did>>);
+
+impl<Did> InEachPointKept<'_, Did> {
+    fn counts(&self, count: impl Fn(&Did) -> u32) -> Vec<Option<u32>> {
+        self.0.iter().map(|did| did.map(&count)).collect()
+    }
+
+    fn times(&self, time: impl Fn(&Did) -> MillisecondsKept) -> Vec<Option<f64>> {
+        self.0
+            .iter()
+            .map(|did| did.and_then(|did| time(did).told()))
+            .collect()
+    }
 }
 
 /// Milliseconds in four bytes; not a number for none.
@@ -132,8 +188,6 @@ struct NodeInThePointUnderWay {
 /// What a node did in one point.
 #[derive(Debug, Clone, Copy)]
 struct NodeInOnePoint {
-    /// How many points came before it, of all there ever were.
-    point: u32,
     runs: u32,
     median: MillisecondsKept,
     ninety_ninth_percentile: MillisecondsKept,
@@ -148,12 +202,11 @@ struct NodeInOnePoint {
 }
 
 impl NodeInThePointUnderWay {
-    fn as_the_point(&self, point: u32, seconds_measured: u32) -> NodeInOnePoint {
+    fn as_the_point(&self, seconds_measured: u32) -> NodeInOnePoint {
         let a_second = |milliseconds: Option<f64>| {
             MillisecondsKept::of(milliseconds.map(|all| all / f64::from(seconds_measured)))
         };
         NodeInOnePoint {
-            point,
             runs: in_four_bytes(self.runs.times),
             median: self.runs.as_many_were_within(50),
             ninety_ninth_percentile: self.runs.as_many_were_within(99),
@@ -173,8 +226,7 @@ impl NodeInThePointUnderWay {
 struct NodeOverThePastHour {
     name: String,
     comp: Option<String>,
-    /// Oldest first.
-    points: VecDeque<NodeInOnePoint>,
+    points: DidInEachPoint<NodeInOnePoint>,
     under_way: Option<Box<NodeInThePointUnderWay>>,
     pictures_told_so_far: Option<PicturesOfANodeToldSoFar>,
     /// When its last picture was finished; `None` where the gap to the next is not to be told.
@@ -182,15 +234,21 @@ struct NodeOverThePastHour {
 }
 
 impl NodeOverThePastHour {
-    fn count_the_pictures(&mut self, since: PicturesFinishedSince) {
+    fn count_the_pictures(&mut self, second: SecondCounted, since: PicturesFinishedSince) {
         let PicturesFinishedSince {
-            finished,
+            mut finished,
             starts_over,
             told_so_far,
         } = since;
         self.pictures_told_so_far = Some(told_so_far);
-        if starts_over {
+        let one_is_untimed = finished.untimed > 0;
+        if starts_over || !second.follows_the_last {
             self.last_picture_finished_at_ns = None;
+            let began_at_ns = second.ended_at_ns.saturating_sub(NANOSECONDS_IN_A_SECOND);
+            finished
+                .pictures
+                .retain(|picture| picture.finished_at_ns >= began_at_ns);
+            finished.untimed = 0;
         }
         let in_the_point = self.under_way.get_or_insert_default();
         in_the_point.pictures += finished.pictures.len() as u32 + finished.untimed;
@@ -199,13 +257,13 @@ impl NodeOverThePastHour {
                 .last_picture_finished_at_ns
                 .replace(picture.finished_at_ns);
             // Which two an untimed picture came between is not known.
-            if let Some(before) = before.filter(|_| finished.untimed == 0) {
+            if let Some(before) = before.filter(|_| !one_is_untimed) {
                 in_the_point
                     .gaps
                     .count(picture.finished_at_ns.saturating_sub(before));
             }
         }
-        if finished.untimed > 0 {
+        if one_is_untimed {
             self.last_picture_finished_at_ns = None;
         }
     }
@@ -244,8 +302,6 @@ struct WireInThePointUnderWay {
 /// What became of a wire's messages in one point.
 #[derive(Debug, Clone, Copy)]
 struct WireInOnePoint {
-    /// How many points came before it, of all there ever were.
-    point: u32,
     sent: u32,
     read: u32,
     passed_over: u32,
@@ -255,11 +311,10 @@ struct WireInOnePoint {
 }
 
 impl WireInThePointUnderWay {
-    fn as_the_point(&mut self, point: u32) -> WireInOnePoint {
+    fn as_the_point(&mut self) -> WireInOnePoint {
         let ages = &mut self.ages_of_the_last_read_ms;
         ages.sort_by(f64::total_cmp);
         WireInOnePoint {
-            point,
             sent: in_four_bytes(self.sent),
             read: in_four_bytes(self.read),
             passed_over: in_four_bytes(self.passed_over),
@@ -275,15 +330,20 @@ struct WireOverThePastHour {
     link: String,
     source: EndOfAMeasuredWireOnTheWire,
     target: EndOfAMeasuredWireOnTheWire,
-    /// Oldest first.
-    points: VecDeque<WireInOnePoint>,
+    points: DidInEachPoint<WireInOnePoint>,
     under_way: Option<Box<WireInThePointUnderWay>>,
     counted_so_far: CountsOfAWireSoFar,
 }
 
 impl WireOverThePastHour {
-    /// Count what `counts` holds at `place` since it was last counted, of the wire made as `made`.
-    fn count(&mut self, made: u64, counts: &WireCountsOfOneSecondOnTheWire, place: usize) {
+    /// Count what `counts` holds at `place` for `second`, of the wire made as `made`.
+    fn count(
+        &mut self,
+        second: SecondCounted,
+        made: u64,
+        counts: &WireCountsOfOneSecondOnTheWire,
+        place: usize,
+    ) {
         let now = CountsOfAWireSoFar {
             made,
             sent: counts.sent[place],
@@ -292,18 +352,18 @@ impl WireOverThePastHour {
             dropped: counts.dropped[place],
         };
         let before = std::mem::replace(&mut self.counted_so_far, now);
-        let before = if before.made == made {
+        let before = if before.made != made {
+            CountsOfAWireSoFar::default()
+        } else if second.follows_the_last {
             before
         } else {
-            CountsOfAWireSoFar::default()
+            now
         };
-        // A count lower than before started again at zero.
-        let since = |before: u64, now: u64| now.checked_sub(before).unwrap_or(now);
         let in_the_point = self.under_way.get_or_insert_default();
-        in_the_point.sent += since(before.sent, now.sent);
-        in_the_point.read += since(before.read, now.read);
-        in_the_point.passed_over += since(before.passed_over, now.passed_over);
-        in_the_point.dropped += since(before.dropped, now.dropped);
+        in_the_point.sent += counted_since(before.sent, now.sent);
+        in_the_point.read += counted_since(before.read, now.read);
+        in_the_point.passed_over += counted_since(before.passed_over, now.passed_over);
+        in_the_point.dropped += counted_since(before.dropped, now.dropped);
         let age = |ages: &Option<Vec<Option<f64>>>| ages.as_ref().and_then(|ages| ages[place]);
         in_the_point
             .ages_of_the_last_read_ms
@@ -316,6 +376,11 @@ impl WireOverThePastHour {
             );
         }
     }
+}
+
+/// What was counted between `before` and `now`: a count lower than before started again at zero.
+fn counted_since(before: u64, now: u64) -> u64 {
+    now.checked_sub(before).unwrap_or(now)
 }
 
 fn in_four_bytes(count: u64) -> u32 {
@@ -339,7 +404,18 @@ impl PastHourOfOneProject {
         {
             kept.end_the_point_under_way();
         }
-        kept.count(measured_at, ends_at_ns, second, recorder);
+        let last_ended_at_ns = kept.last_second_ended_at_ns.replace(second_end_ns);
+        if last_ended_at_ns == Some(second_end_ns) {
+            return;
+        }
+        let counted = SecondCounted {
+            ended_at_ns: second_end_ns,
+            follows_the_last: last_ended_at_ns
+                .is_none_or(|last| last + NANOSECONDS_IN_A_SECOND == second_end_ns),
+        };
+        kept.note_a_second(measured_at, ends_at_ns, second);
+        kept.count_the_nodes(counted, second, recorder);
+        kept.count_the_wires(counted, second);
         if second_end_ns == ends_at_ns {
             kept.end_the_point_under_way();
         }
@@ -383,12 +459,12 @@ impl PastHourOfOneProject {
 }
 
 impl KeptOfThePastHour {
-    fn count(
+    /// Note `second`, measured at `measured_at`, as one of the point that ends at `ends_at_ns`.
+    fn note_a_second(
         &mut self,
         measured_at: MomentOfAMeasurement,
         ends_at_ns: u64,
         second: &MeasuredOfOneSecond,
-        recorder: &PerformanceRecorderOfOneProject,
     ) {
         let skipped_so_far = second.ticks_skipped_for_the_graphics_card_so_far;
         let skipped_before = std::mem::replace(
@@ -403,14 +479,13 @@ impl KeptOfThePastHour {
         });
         under_way.seconds_measured += 1;
         under_way.ticks_skipped_for_the_graphics_card +=
-            skipped_so_far.saturating_sub(skipped_before);
+            counted_since(skipped_before, skipped_so_far);
         under_way.last_counted_at = measured_at;
-        self.count_the_nodes(second, recorder);
-        self.count_the_wires(second);
     }
 
     fn count_the_nodes(
         &mut self,
+        counted: SecondCounted,
         second: &MeasuredOfOneSecond,
         recorder: &PerformanceRecorderOfOneProject,
     ) {
@@ -439,12 +514,13 @@ impl KeptOfThePastHour {
                 *in_the_point.processor_time_ns.get_or_insert_default() += processor_time_ns;
             }
             node.count_the_pictures(
+                counted,
                 recorder.pictures_finished_since(*node_uuid, node.pictures_told_so_far),
             );
         }
     }
 
-    fn count_the_wires(&mut self, second: &MeasuredOfOneSecond) {
+    fn count_the_wires(&mut self, counted: SecondCounted, second: &MeasuredOfOneSecond) {
         let wires = &second.wires;
         for (place, wire) in wires.listed.counted.iter().enumerate() {
             let ends = EndsOfAWire {
@@ -460,14 +536,14 @@ impl KeptOfThePastHour {
                     link: String::new(),
                     source: wire.source.clone(),
                     target: wire.target.clone(),
-                    points: VecDeque::new(),
+                    points: DidInEachPoint::default(),
                     under_way: None,
                     counted_so_far: CountsOfAWireSoFar::default(),
                 });
             kept.link.clone_from(&wire.link);
             kept.source.clone_from(&wire.source);
             kept.target.clone_from(&wire.target);
-            kept.count(wire.made, &wires.counts, place);
+            kept.count(counted, wire.made, &wires.counts, place);
         }
     }
 
@@ -479,12 +555,13 @@ impl KeptOfThePastHour {
         for node in self.nodes.values_mut() {
             if let Some(did) = node.under_way.take() {
                 node.points
-                    .push_back(did.as_the_point(point, ended.seconds_measured));
+                    .0
+                    .push_back((point, did.as_the_point(ended.seconds_measured)));
             }
         }
         for wire in self.wires.values_mut() {
             if let Some(mut counted) = wire.under_way.take() {
-                wire.points.push_back(counted.as_the_point(point));
+                wire.points.0.push_back((point, counted.as_the_point()));
             }
         }
         let PointUnderWay {
@@ -508,6 +585,12 @@ impl KeptOfThePastHour {
         let Some(newest_let_go_of_ns) = now_ns.checked_sub(KEPT_FOR_NS) else {
             return;
         };
+        if self
+            .under_way
+            .is_some_and(|under_way| under_way.ends_at_ns <= newest_let_go_of_ns)
+        {
+            self.end_the_point_under_way();
+        }
         let let_go_of_before = self.points_let_go_of;
         while self
             .points
@@ -521,33 +604,14 @@ impl KeptOfThePastHour {
         if first == let_go_of_before {
             return;
         }
-        self.nodes.retain(|_, node| {
-            let old = node.points.partition_point(|did| did.point < first);
-            node.points.drain(..old);
-            !node.points.is_empty() || node.under_way.is_some()
-        });
-        self.wires.retain(|_, wire| {
-            let old = wire.points.partition_point(|did| did.point < first);
-            wire.points.drain(..old);
-            !wire.points.is_empty() || wire.under_way.is_some()
-        });
+        self.nodes
+            .retain(|_, node| node.points.keeps_any_from(first) || node.under_way.is_some());
+        self.wires
+            .retain(|_, wire| wire.points.keeps_any_from(first) || wire.under_way.is_some());
     }
 
     fn of_each_point<Fact>(&self, fact: impl Fn(&PointOfThePastHour) -> Fact) -> Vec<Fact> {
         self.points.iter().map(fact).collect()
-    }
-
-    /// What each point kept holds of one node or wire, whose own points are `its_points`.
-    fn at_each_point<'kept, Did>(
-        &self,
-        its_points: &'kept VecDeque<Did>,
-        point_of: impl Fn(&Did) -> u32,
-    ) -> Vec<Option<&'kept Did>> {
-        let mut at_each_point = vec![None; self.points.len()];
-        for did in its_points {
-            at_each_point[(point_of(did) - self.points_let_go_of) as usize] = Some(did);
-        }
-        at_each_point
     }
 
     fn hour_of_a_node(
@@ -555,55 +619,41 @@ impl KeptOfThePastHour {
         node_uuid: Uuid,
         node: &NodeOverThePastHour,
     ) -> NodeOverThePastHourOnTheWire {
-        let at_each_point = self.at_each_point(&node.points, |did| did.point);
-        let counts = |count: fn(&NodeInOnePoint) -> u32| {
-            at_each_point.iter().map(|did| did.map(count)).collect()
-        };
-        let times = |time: fn(&NodeInOnePoint) -> MillisecondsKept| {
-            at_each_point
-                .iter()
-                .map(|did| did.and_then(|did| time(did).told()))
-                .collect()
-        };
+        let did = node
+            .points
+            .in_the_points(self.points_let_go_of, self.points.len());
         NodeOverThePastHourOnTheWire {
             node_id: node_uuid.to_string(),
             node: node.name.clone(),
             comp: node.comp.clone(),
-            runs: counts(|did| did.runs),
-            median_ms: times(|did| did.median),
-            ninety_ninth_percentile_ms: times(|did| did.ninety_ninth_percentile),
-            longest_ms: times(|did| did.longest),
-            processor_ms_a_second: times(|did| did.processor_a_second),
-            graphics_ms_a_second: times(|did| did.graphics_a_second),
-            ticks_skipped: counts(|did| did.ticks_skipped),
-            pictures: counts(|did| did.pictures),
-            median_gap_ms: times(|did| did.median_gap),
-            ninety_ninth_percentile_gap_ms: times(|did| did.ninety_ninth_percentile_gap),
-            longest_gap_ms: times(|did| did.longest_gap),
+            runs: did.counts(|did| did.runs),
+            median_ms: did.times(|did| did.median),
+            ninety_ninth_percentile_ms: did.times(|did| did.ninety_ninth_percentile),
+            longest_ms: did.times(|did| did.longest),
+            processor_ms_a_second: did.times(|did| did.processor_a_second),
+            graphics_ms_a_second: did.times(|did| did.graphics_a_second),
+            ticks_skipped: did.counts(|did| did.ticks_skipped),
+            pictures: did.counts(|did| did.pictures),
+            median_gap_ms: did.times(|did| did.median_gap),
+            ninety_ninth_percentile_gap_ms: did.times(|did| did.ninety_ninth_percentile_gap),
+            longest_gap_ms: did.times(|did| did.longest_gap),
         }
     }
 
     fn hour_of_a_wire(&self, wire: &WireOverThePastHour) -> WireOverThePastHourOnTheWire {
-        let at_each_point = self.at_each_point(&wire.points, |did| did.point);
-        let counts = |count: fn(&WireInOnePoint) -> u32| {
-            at_each_point.iter().map(|did| did.map(count)).collect()
-        };
-        let times = |time: fn(&WireInOnePoint) -> MillisecondsKept| {
-            at_each_point
-                .iter()
-                .map(|did| did.and_then(|did| time(did).told()))
-                .collect()
-        };
+        let did = wire
+            .points
+            .in_the_points(self.points_let_go_of, self.points.len());
         WireOverThePastHourOnTheWire {
             link: wire.link.clone(),
             source: wire.source.clone(),
             target: wire.target.clone(),
-            sent: counts(|did| did.sent),
-            read: counts(|did| did.read),
-            passed_over: counts(|did| did.passed_over),
-            dropped: counts(|did| did.dropped),
-            median_age_ms: times(|did| did.median_age),
-            longest_age_ms: times(|did| did.longest_age),
+            sent: did.counts(|did| did.sent),
+            read: did.counts(|did| did.read),
+            passed_over: did.counts(|did| did.passed_over),
+            dropped: did.counts(|did| did.dropped),
+            median_age_ms: did.times(|did| did.median_age),
+            longest_age_ms: did.times(|did| did.longest_age),
         }
     }
 }

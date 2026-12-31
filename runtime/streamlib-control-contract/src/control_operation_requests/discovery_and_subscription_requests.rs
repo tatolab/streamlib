@@ -114,8 +114,8 @@ pub struct ReadProjectChangesRequest {
     /// The project's directory.
     #[schemars(description = PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
     pub project_directory: PathBuf,
-    /// The clock time to read every change since, however many, in milliseconds since 1970. Without
-    /// it, the newest 64 transactions are read.
+    /// The clock time to read every transaction since, however many, in milliseconds since 1970.
+    /// Without it, the newest 64 are read.
     #[serde(default)]
     pub since_unix_ms: Option<u64>,
 }

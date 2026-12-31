@@ -233,12 +233,31 @@ fn a_wire_is_told_by_what_was_sent_in_each_ten_seconds_however_often_it_is_made_
     assert_eq!(wire.longest_age_ms, [Some(20.0), None]);
 }
 
+/// As while a commit holds the graph.
+#[test]
+fn what_was_sent_in_a_second_not_measured_is_counted_in_no_other() {
+    let hour = HourKept::default();
+    for (second, sent) in [(1, 60), (2, 120), (7, 420), (8, 480), (8, 480), (10, 600)] {
+        hour.count(
+            BEGAN_NS + second * SECOND,
+            &Second::default().with_a_wire("L1", 1, sent, None),
+        );
+    }
+    let read = hour.read(BEGAN_NS + 10 * SECOND, &[], &["L1"]);
+    assert_eq!(read.points.seconds_measured, [5]);
+    assert_eq!(read.wires[0].sent, [Some(180)]);
+}
+
 #[test]
 fn the_time_between_pictures_is_told_but_across_a_start_or_an_untimed_picture() {
     let mut kept = NodeOverThePastHour::default();
     let recorder = PerformanceRecorderOfOneProject::default();
     let told_so_far = recorder.pictures_finished_since(node(1), None).told_so_far;
-    let mut count = |finished_at_ms: &[u64], untimed: u32, starts_over: bool| {
+    let mut count = |second: u64, finished_at_ms: &[u64], untimed: u32, starts_over: bool| {
+        let second = SecondCounted {
+            ended_at_ns: second * SECOND,
+            follows_the_last: true,
+        };
         let pictures = finished_at_ms
             .iter()
             .map(|ms| PictureFinishedLately {
@@ -246,27 +265,33 @@ fn the_time_between_pictures_is_told_but_across_a_start_or_an_untimed_picture() 
                 tick: None,
             })
             .collect();
-        kept.count_the_pictures(PicturesFinishedSince {
-            finished: PicturesFinishedLately {
-                pictures,
-                untimed,
-                of_its_first_runs: 0,
+        kept.count_the_pictures(
+            second,
+            PicturesFinishedSince {
+                finished: PicturesFinishedLately {
+                    pictures,
+                    untimed,
+                    of_its_first_runs: 0,
+                },
+                starts_over,
+                told_so_far,
             },
-            starts_over,
-            told_so_far,
-        });
-        let point = kept.under_way.as_ref().unwrap().as_the_point(0, 1);
+        );
+        let point = kept.under_way.as_ref().unwrap().as_the_point(1);
         (
             point.pictures,
             kept.under_way.as_ref().unwrap().gaps.times,
             point.longest_gap.told(),
         )
     };
-    assert_eq!(count(&[100, 116], 0, true), (2, 1, Some(16.0)));
-    assert_eq!(count(&[150], 0, false), (3, 2, Some(34.0)));
-    assert_eq!(count(&[900, 950], 1, false), (6, 2, Some(34.0)));
-    assert_eq!(count(&[1_000, 1_020], 0, false), (8, 3, Some(34.0)));
-    assert_eq!(count(&[9_000, 9_010], 0, true), (10, 4, Some(34.0)));
+    assert_eq!(count(1, &[100, 116], 0, true), (2, 1, Some(16.0)));
+    assert_eq!(count(1, &[150], 0, false), (3, 2, Some(34.0)));
+    assert_eq!(count(1, &[900, 950], 1, false), (6, 2, Some(34.0)));
+    assert_eq!(count(2, &[1_000, 1_020], 0, false), (8, 3, Some(34.0)));
+    assert_eq!(
+        count(10, &[1_020, 9_000, 9_010], 0, true),
+        (10, 4, Some(34.0))
+    );
 }
 
 #[test]
@@ -288,31 +313,50 @@ fn an_hour_is_kept_and_no_more() {
     assert_eq!(read.points.ended_at_us[0], 5_410_000_000);
     assert_eq!(read.nodes.len(), 1, "a node gone for an hour is let go of");
     assert_eq!(read.nodes[0].runs, [Some(1); 360]);
-    assert_eq!(read.wires[0].sent, [Some(10); 360]);
+    assert_eq!(read.wires[0].sent.len(), 360);
 
-    let read = hour.read(now_ns + 3_600 * SECOND, &[node(2)], &["L1"]);
+    // Closed in the middle of a point.
+    hour.count(
+        now_ns + SECOND,
+        &Second::default().with_a_wire("L1", 1, 4_001, None),
+    );
+    let read = hour.read(now_ns + 3_610 * SECOND, &[node(2)], &["L1"]);
     assert_eq!(read.points, PointsOfThePastHourOnTheWire::default());
-    assert!(read.nodes.is_empty() && read.wires.is_empty());
+    let kept = hour.past_hour.kept.lock();
+    assert!(kept.nodes.is_empty() && kept.wires.is_empty());
 }
 
 /// Of a project with three wires for every two nodes.
 #[test]
 fn an_hour_of_50_nodes_takes_about_two_megabytes_and_one_of_500_about_22() {
-    let of_a_project_of = |nodes: usize| {
-        let of_a_queue = |bytes_of_one: usize| {
-            let mut grown = VecDeque::new();
-            (0..=360_u32).for_each(|point| grown.push_back(point));
-            grown.capacity() * bytes_of_one
-        };
-        let of_the_node = size_of::<NodeOverThePastHour>()
-            + size_of::<NodeInThePointUnderWay>()
-            + of_a_queue(size_of::<NodeInOnePoint>());
-        let of_the_wire = size_of::<WireOverThePastHour>()
-            + size_of::<WireInThePointUnderWay>()
-            + of_a_queue(size_of::<WireInOnePoint>());
-        (nodes * of_the_node + nodes * 3 / 2 * of_the_wire) as f64 / 1_000_000.0
-    };
-    let (of_50, of_500) = (of_a_project_of(50), of_a_project_of(500));
+    let hour = HourKept::default();
+    for point in 1..=361 {
+        let ends_at_ns = BEGAN_NS + point * NANOSECONDS_OF_A_POINT;
+        hour.count(
+            ends_at_ns,
+            &Second::default()
+                .with_a_node(1, Some(runs_of(ends_at_ns, &[1])))
+                .with_a_wire("L1", 1, point, Some(1.0)),
+        );
+    }
+    let kept = hour.past_hour.kept.lock();
+    let of_the_node = size_of::<NodeOverThePastHour>()
+        + size_of::<NodeInThePointUnderWay>()
+        + kept.nodes[&node(1)].points.0.capacity() * size_of::<(u32, NodeInOnePoint)>();
+    let of_the_wire = size_of::<WireOverThePastHour>()
+        + size_of::<WireInThePointUnderWay>()
+        + kept
+            .wires
+            .values()
+            .next()
+            .expect("the wire")
+            .points
+            .0
+            .capacity()
+            * size_of::<(u32, WireInOnePoint)>();
+    let megabytes_of =
+        |nodes: usize| (nodes * of_the_node + nodes * 3 / 2 * of_the_wire) as f64 / 1_000_000.0;
+    let (of_50, of_500) = (megabytes_of(50), megabytes_of(500));
     assert!((1.0..2.6).contains(&of_50), "{of_50} MB");
     assert!((10.0..26.0).contains(&of_500), "{of_500} MB");
 }

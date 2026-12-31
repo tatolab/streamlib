@@ -336,7 +336,11 @@ async fn a_subscriber_is_sent_each_picture_a_node_finishes_and_can_read_what_ran
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_past_hour_of_a_node_is_read_by_a_client_that_was_not_watching() {
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
+)]
+async fn the_past_hour_of_a_node_outlives_a_load_and_is_read_by_a_client_that_was_not_watching() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_with_a_node_on_the_beat();
     let project_id = engine.a_comp_started_from_its_graph_document(&project, "main");
@@ -352,38 +356,53 @@ async fn the_past_hour_of_a_node_is_read_by_a_client_that_was_not_watching() {
         engine.operations_on_the_loaded_projects(),
     )
     .await;
-    let read = tokio::time::timeout(Duration::from_secs(60), async {
+    let read_past_hour = async || {
+        served
+            .control_call(
+                "read_past_hour",
+                json!({ "project_id": project_id, "nodes": [node] }),
+            )
+            .await["result"]
+            .clone()
+    };
+    let place_of_a_whole_point = |read: &Value| {
+        read["points"]["seconds_measured"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{read}"))
+            .iter()
+            .position(|seconds| *seconds == 10)
+    };
+    let (read, place) = tokio::time::timeout(Duration::from_secs(90), async {
         loop {
-            let read = served
-                .control_call(
-                    "read_past_hour",
-                    json!({ "project_id": project_id, "nodes": [node] }),
-                )
-                .await["result"]
-                .clone();
-            let points = read["points"]["seconds_measured"].as_array();
-            if points.is_some_and(|points| points.iter().any(|seconds| *seconds != 0)) {
-                break read;
+            let read = read_past_hour().await;
+            if let Some(place) = place_of_a_whole_point(&read) {
+                break (read, place);
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
     })
     .await
-    .expect("a point within ten seconds of its start");
-    let seconds = read["points"]["seconds_measured"][0]
-        .as_f64()
-        .expect("seconds");
+    .expect("ten whole seconds are measured");
     let did = &read["nodes"][0];
     assert_eq!(did["node_id"], node, "{read}");
-    let runs = did["runs"][0].as_f64().expect("runs");
-    let runs_a_second = runs / seconds;
-    assert!((1.0..=75.0).contains(&runs_a_second), "{read}");
-    assert!(
-        did["pictures"][0]
-            .as_u64()
-            .is_some_and(|pictures| pictures > 0),
-        "{read}"
-    );
-    assert!(did["median_ms"][0].is_number(), "{read}");
+    let runs = did["runs"][place].as_u64().expect("runs");
+    assert!((10..=700).contains(&runs), "{read}");
+    assert!(did["pictures"][place].as_u64() > Some(0), "{read}");
+    assert!(did["median_ms"][place].is_number(), "{read}");
     assert_eq!(read["wires"], json!([]));
+
+    engine
+        .engine
+        .unload_project(&project_id)
+        .expect("the project unloads");
+    engine.a_comp_started_from_its_graph_document(&project, "main");
+    let read_after_it_loaded_again = read_past_hour().await;
+    assert_eq!(
+        read_after_it_loaded_again["points"]["ended_at_us"][place],
+        read["points"]["ended_at_us"][place]
+    );
+    assert_eq!(
+        read_after_it_loaded_again["nodes"][0]["runs"][place], runs,
+        "{read_after_it_loaded_again}"
+    );
 }
