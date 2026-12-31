@@ -35,7 +35,6 @@
       "id": "81c41423-2278-5639-b81b-9f6fc564efae",
       "input_values": {
         "height": 1080,
-        "record_each_frame": true,
         "width": 1920
       },
       "name": "scene_render",
