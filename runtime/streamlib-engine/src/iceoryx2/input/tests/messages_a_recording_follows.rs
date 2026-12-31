@@ -44,7 +44,7 @@ impl RecordedMessages {
         let recorder = recordings.recorder_of_the_project("show");
         let camera = recorder.row_of_the_node(&"camera-1".into(), None, "camera");
         let recording_id = recordings
-            .start_a_recording_of_the_project(the_show("show"), None, |_| None)
+            .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
             .unwrap()
             .recording_id;
         let channel = crate::iceoryx2::Iceoryx2Node::for_this_test_process()

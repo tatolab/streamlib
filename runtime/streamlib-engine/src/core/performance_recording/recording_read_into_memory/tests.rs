@@ -220,6 +220,7 @@ pub(in crate::core::performance_recording) fn a_file_of(
     if let Some(recorded_for_ns) = lasted_ns {
         encoder.append_the_end(
             EndOfARecording {
+                graphics_card: None,
                 recorded_for_ns,
                 events_recorded: events.len() as u64,
                 events_lost: 0,

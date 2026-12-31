@@ -11,8 +11,8 @@ use parking_lot::{Condvar, Mutex};
 
 use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    EndOfASavedRecording, EventsOfASavedRecording, RecordingUnderWaySoFar, StopRecordingToolResult,
-    WhyARecordingEndedOnTheWire,
+    EndOfASavedRecording, EventsOfASavedRecording, GraphicsCardDuringARecording,
+    RecordingUnderWaySoFar, StopRecordingToolResult, WhyARecordingEndedOnTheWire,
 };
 
 use super::finished_events_awaiting_their_file::{
@@ -23,6 +23,7 @@ use super::perfetto_trace_encoding::{
     ClocksAsARecordingBegan, EndOfARecording, PerfettoTraceEncoder,
 };
 use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
+use super::readings_of_the_graphics_card::{GraphicsCardReadForARecording, ReadsTheGraphicsCard};
 use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
 use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
@@ -61,6 +62,7 @@ impl PerformanceRecordingWrittenToItsFile {
     pub(super) fn start(
         recording_id: String,
         what_it_is_of: WhatARecordingIsOf,
+        reads_the_graphics_card: Option<Box<dyn ReadsTheGraphicsCard>>,
         recorder: Arc<PerformanceRecorderOfOneProject>,
         saved: Arc<SavedPerformanceRecordings>,
         at_most: Duration,
@@ -79,6 +81,13 @@ impl PerformanceRecordingWrittenToItsFile {
             monotonic_ns,
         ));
         recorder.hand_each_finished_run_to(Arc::clone(&finished_events));
+        let graphics_card_read = reads_the_graphics_card.and_then(|reads_the_card| {
+            GraphicsCardReadForARecording::start(
+                reads_the_card,
+                Arc::clone(&recorder),
+                &finished_events,
+            )
+        });
         let recorder_a_marker_is_added_through = Arc::clone(&recorder);
         let finished_events_a_marker_joins = Arc::downgrade(&finished_events);
         let answered_as_its_thread_ends = AnsweredAsTheRecordingsThreadEnds {
@@ -86,6 +95,7 @@ impl PerformanceRecordingWrittenToItsFile {
             recorder: Arc::clone(&recorder),
             saved: Arc::clone(&saved),
             how_it_ended: Arc::clone(&how_it_ended),
+            graphics_card: None,
             outcome: Err("the recording's thread ended before its file was whole".to_owned()),
         };
         let its_thread = RecordingThread {
@@ -97,11 +107,12 @@ impl PerformanceRecordingWrittenToItsFile {
             asked_to_end,
             began_at: Duration::from_nanos(monotonic_ns),
             at_most,
+            _graphics_card_read: graphics_card_read,
         };
         let saved_as = {
             let (recording_id, project_id, path) =
                 (recording_id.clone(), project_id.clone(), path.clone());
-            move |end: EndOfARecording| StopRecordingToolResult {
+            move |end: &EndOfARecording| StopRecordingToolResult {
                 recording_id,
                 project_id,
                 path,
@@ -120,7 +131,10 @@ impl PerformanceRecordingWrittenToItsFile {
                     let mut answered_as_its_thread_ends = answered_as_its_thread_ends;
                     let outcome = its_thread
                         .record_until_it_ends(what_it_is_of, clocks)
-                        .map(saved_as)
+                        .map(|end| {
+                            answered_as_its_thread_ends.graphics_card = end.graphics_card;
+                            saved_as(&end)
+                        })
                         .map_err(|failure| {
                             format!(
                                 "the recording's file {} could not be written: {failure}",
@@ -201,6 +215,7 @@ struct AnsweredAsTheRecordingsThreadEnds {
     recorder: Arc<PerformanceRecorderOfOneProject>,
     saved: Arc<SavedPerformanceRecordings>,
     how_it_ended: Arc<HowARecordingEnded>,
+    graphics_card: Option<GraphicsCardDuringARecording>,
     outcome: std::result::Result<StopRecordingToolResult, String>,
 }
 
@@ -221,6 +236,7 @@ impl Drop for AnsweredAsTheRecordingsThreadEnds {
                         lost: saved.events_lost,
                     }),
                     because: saved.ended_because,
+                    graphics_card: self.graphics_card,
                 }),
         );
         *self.how_it_ended.outcome.lock() = Some(self.outcome.clone());
@@ -238,6 +254,7 @@ struct RecordingThread {
     /// On the machine's monotonic clock.
     began_at: Duration,
     at_most: Duration,
+    _graphics_card_read: Option<GraphicsCardReadForARecording>,
 }
 
 impl RecordingThread {
@@ -288,6 +305,7 @@ impl RecordingThread {
                 events_recorded,
                 events_lost,
                 ended_because,
+                graphics_card: encoder.graphics_card_so_far(),
             });
             if let Some(end) = end {
                 encoder.append_the_end(end, &mut encoded);

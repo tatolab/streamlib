@@ -19,6 +19,7 @@ use crate::core::compiler::node_thread_shutdown::{
     NodeThreadsAProjectAbandoned, the_abandoned_node_threads_still_running,
 };
 use crate::core::context::GpuContext;
+use crate::core::performance_recording::ReadsTheGraphicsCard;
 use crate::core::runtime::MachineName;
 use crate::core::runtime::RuntimeUniqueId;
 use crate::core::runtime::node_interpreters::node_interpreter_launch_record::RuntimeUnitPathTheHostHandsTheEngineOnce;
@@ -27,7 +28,9 @@ use crate::core::runtime::projects_loaded_in_this_runtime::loaded_project::{
 };
 use crate::core::{Error, Result};
 use crate::iceoryx2::Iceoryx2Node;
+use crate::vulkan::rhi::HostVulkanDevice;
 
+use super::graphics_card_the_engine_runs_on::GraphicsCardTheEngineRunsOn;
 use super::{CreatedProjectFirstCommit, SetupHooksOfTheEngine, TokioRuntimeVariant};
 
 /// What every project loaded in one [`Runner`](super::Runner) shares: the engine's tokio
@@ -242,6 +245,22 @@ impl EngineResourcesSharedByEveryProject {
                     driver: device.driver_description().to_owned(),
                 }
             })
+    }
+
+    /// What reads the graphics card for a recording.
+    pub(crate) fn reads_the_graphics_card_for_a_recording(
+        self: &Arc<Self>,
+    ) -> Box<dyn ReadsTheGraphicsCard> {
+        Box::new(GraphicsCardTheEngineRunsOn::of(Arc::downgrade(self)))
+    }
+
+    /// The graphics device the engine runs on, once a project has started on it; `None` too while
+    /// one is starting.
+    pub(super) fn graphics_device_in_use(&self) -> Option<Arc<HostVulkanDevice>> {
+        self.gpu_context_created_by_the_first_project_start
+            .try_lock()?
+            .as_ref()
+            .map(|engine_gpu_context| Arc::clone(&engine_gpu_context.device().inner))
     }
 
     /// Hold the surface-sharing service's checkouts back and serve viewers'

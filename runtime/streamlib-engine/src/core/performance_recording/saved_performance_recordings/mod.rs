@@ -38,7 +38,7 @@ const LIMITS_FILE_NAME: &str = "limits.json";
 
 /// The form recordings are written in: raised with each change a reader of the form before it would
 /// misread or refuse, a new kind of track or event among them.
-const FORM_OF_A_RECORDING: u32 = 2;
+const FORM_OF_A_RECORDING: u32 = 3;
 
 /// How many announcements a listener may fall behind by before it misses one.
 const CHANGE_ANNOUNCEMENTS_HELD: usize = 256;
@@ -556,6 +556,7 @@ impl SavedPerformanceRecordings {
                 }),
                 events: None,
                 because: WhyARecordingEndedOnTheWire::Interrupted,
+                graphics_card: None,
             })
         });
         let WhatARecordingIsOf {

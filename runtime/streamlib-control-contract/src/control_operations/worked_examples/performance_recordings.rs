@@ -76,6 +76,10 @@ fn the_recording(name: &str, is_kept: bool) -> Value {
             "recorded_for_ms": 5012,
             "events": { "recorded": 602, "lost": 0 },
             "because": "stopped",
+            "graphics_card": {
+                "clock_mhz": { "lowest": 1_695, "highest": 1_905 },
+                "temperature_celsius": { "lowest": 64, "highest": 71 },
+            },
         },
     })
 }
