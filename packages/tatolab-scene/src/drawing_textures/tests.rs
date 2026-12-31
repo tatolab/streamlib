@@ -593,7 +593,7 @@ fn each_camera_card_is_a_grid_drawn_last_after_the_meshes_and_each_shadow() {
     assert_eq!(textures.corner_count, 3 + 3 * CORNERS_PER_CARD);
     assert_eq!(textures.card_paths, ["/World/Presenter", "/World/Guest"]);
     assert_eq!(
-        textures.mesh_paths,
+        *textures.mesh_paths,
         [
             "/World/Shard",
             "/World/Presenter",
@@ -751,7 +751,7 @@ fn a_background_is_drawn_first_then_each_occluder_then_the_meshes_and_cards() {
     let textures = DrawingTextures::of(&a_face_filter_drawing(), EarlierLayout::default());
 
     assert_eq!(
-        textures.mesh_paths,
+        *textures.mesh_paths,
         [
             "/World/Video",
             "/World/Face/Head",

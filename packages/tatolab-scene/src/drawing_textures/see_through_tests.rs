@@ -34,7 +34,7 @@ fn a_partly_transparent_blended_mesh_is_drawn_after_the_opaque_ones_in_stage_ord
     let textures = DrawingTextures::of(&glasses(), EarlierLayout::default());
 
     assert_eq!(
-        textures.mesh_paths,
+        *textures.mesh_paths,
         [
             "/World/Leaf",
             "/World/Frame",
@@ -135,7 +135,7 @@ fn a_camera_card_is_drawn_with_the_see_through_meshes_after_its_shadow() {
     let textures = DrawingTextures::of(&the_glasses_before_a_presenter(), EarlierLayout::default());
 
     assert_eq!(
-        textures.mesh_paths,
+        *textures.mesh_paths,
         [
             "/World/Leaf",
             "/World/Frame",

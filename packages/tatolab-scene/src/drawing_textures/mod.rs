@@ -267,9 +267,9 @@ pub struct DrawingTextures {
     pub up_axis: UpAxis,
     /// The prim path of every mesh by the index its corners name, as an editor names the one a
     /// pick pass drew; a camera card and its shadow name the card.
-    pub mesh_paths: Vec<String>,
+    pub mesh_paths: Arc<Vec<String>>,
     /// The instance each mesh inside one is placed by, by the mesh's path.
-    pub instance_of_mesh: HashMap<String, String>,
+    pub instance_of_mesh: Arc<HashMap<String, String>>,
     /// The prim path of every camera card, then every camera background, by its number less one,
     /// as its mesh record names it.
     pub card_paths: Vec<String>,
@@ -883,8 +883,8 @@ impl DrawingTextures {
             cameras: drawing.cameras.clone(),
             holds_a_face_anchor: drawing.holds_a_face_anchor,
             up_axis: drawing.up_axis,
-            mesh_paths,
-            instance_of_mesh: drawing.instance_of_mesh.clone(),
+            mesh_paths: Arc::new(mesh_paths),
+            instance_of_mesh: Arc::new(drawing.instance_of_mesh.clone()),
             card_paths: drawing
                 .cards
                 .iter()
@@ -916,6 +916,8 @@ impl DrawingTextures {
 }
 
 #[cfg(test)]
+mod alike_materials_tests;
+#[cfg(test)]
 mod face_grid_tests;
 #[cfg(test)]
 mod glowing_objects_tests;
@@ -929,5 +931,3 @@ mod see_through_tests;
 mod skinning_tests;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod alike_materials_tests;

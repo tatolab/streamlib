@@ -147,7 +147,7 @@ fn a_see_through_part_is_laid_out_after_the_solid_ones() {
 
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
 
-    assert_eq!(textures.mesh_paths, ["/World/Wall"; 3]);
+    assert_eq!(*textures.mesh_paths, ["/World/Wall"; 3]);
     assert_eq!(textures.see_through.len(), 1);
     assert_eq!(textures.see_through[0].first_corner, 6);
 }
