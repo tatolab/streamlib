@@ -82,6 +82,9 @@ pub struct GraphLinkComponentsOnTheWire {
     /// `true` on a link a disconnect is removing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_deletion: Option<bool>,
+    /// What became of the messages sent on the link; absent on one no node reads from a channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messages: Option<GraphLinkMessagesOnTheWire>,
     /// On a link from a function node island into a reader that cannot evaluate it, the ports of
     /// the project's function node pool it is carried through.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -98,6 +101,30 @@ pub struct GraphLinkComponentsOnTheWire {
     /// On a link with an end on a graph variable's node, the variable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph_variable: Option<GraphVariableOnTheWire>,
+}
+
+/// What became of the messages sent on a link while its reader was connected: `sent` is the sum of
+/// the other four. A link into a function node several readers evaluate counts each reader's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct GraphLinkMessagesOnTheWire {
+    /// The messages sent while its reader was connected.
+    pub sent: u64,
+    /// The messages its reader read.
+    pub read: u64,
+    /// The messages an input that reads the newest passed over for a newer one, and those that
+    /// brought a bundle a member while it still lacked another.
+    pub passed_over: u64,
+    /// The messages lost on their way to an input that reads each in turn, or read too late for
+    /// what they named.
+    pub dropped: u64,
+    /// The messages its reader has not come to yet; one already overwritten is among them until
+    /// the next read, which counts it as dropped or passed over.
+    pub waiting: u64,
+    /// How long ago the first drop was noticed, which is when its reader next read; absent when
+    /// none was dropped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_drop_noticed_ms_ago: Option<u64>,
 }
 
 /// A link's state as wiring stamped it on the link, spelled with a capital: the key a reader

@@ -24,6 +24,7 @@ pub(crate) use listener_waited_descriptor::ListenerAThreadCanWaitOn;
 mod loss_counters;
 mod mailbox;
 mod message_group_loss_recovery_gate;
+mod messages_of_a_link;
 mod node;
 mod output;
 mod payload;
@@ -97,6 +98,8 @@ pub use mailbox::{
 pub use message_group_loss_recovery_gate::{
     MessageGroupLossRecoveryDisposition, MessageGroupLossRecoveryGate,
 };
+pub(crate) use messages_of_a_link::messages_of_a_link;
+pub use messages_of_a_link::{MessagesOfALinkAtItsReaders, NumberingOfAnOutputPort};
 pub use payload::MessageGroupBoundary;
 pub use streamlib_ipc_types::BREADCRUMB_NUMBER_OF_THE_FUNCTION_NODE_A_HELPER_RUNS_AS_A_STANDALONE_NODE;
 pub(crate) use streamlib_ipc_types::bind_an_iceoryx2_listener_outside_every_child_process_start;

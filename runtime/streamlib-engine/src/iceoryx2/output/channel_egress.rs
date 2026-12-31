@@ -91,6 +91,8 @@ pub(super) struct ChannelEgress {
     /// Every subscriber connected to the channel just before the last send
     /// that may have delivered; empty before the first.
     pub(super) subscribers_connected_at_the_last_send: Vec<UniqueSubscriberId>,
+    /// The subscribers the port's numbering was last noted for.
+    pub(super) readers_noted_on_its_numbering: Vec<UniqueSubscriberId>,
     /// The sequence number the next send that may deliver carries in its user
     /// header, counted from zero for this publisher's life.
     pub(super) next_sequence_number: u64,
@@ -317,11 +319,24 @@ impl ChannelEgress {
                 None => self.subscribers_connected_at_the_last_send.clear(),
             }
         }
+        if may_have_delivered
+            && self.readers_noted_on_its_numbering != self.subscribers_connected_at_the_last_send
+        {
+            self.readers_noted_on_its_numbering
+                .clone_from(&self.subscribers_connected_at_the_last_send);
+            self.bag_counters.note_a_send_to(
+                self.publisher.id(),
+                sequence_number,
+                &self.subscribers_connected_at_the_last_send,
+            );
+        }
         if takes_the_next_number {
             self.next_sequence_number =
                 sequence_number_following_a_send(self.next_sequence_number, may_have_delivered);
             if may_have_delivered {
                 self.messages_lost_upstream_before_the_next_send = 0;
+                self.bag_counters
+                    .note_the_next_number(self.next_sequence_number);
             }
         }
         // One sent again is the message it was, already recorded as sent.

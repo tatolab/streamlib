@@ -1183,6 +1183,80 @@ export interface TotalOfRecordedBlocks {
 export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "other";
 
 /**
+ * `find_recorded_block`'s params.
+ */
+export interface FindRecordedBlockRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * What the block's name holds, in letters of either case; at least one character that is no space.
+   */
+  words: string;
+  /**
+   * Which of those found to answer, by when they began, the first being 1; when absent, the first `from_ns` says.
+   */
+  number?: number | null;
+  /**
+   * Without `number`: answer the first that began at this many nanoseconds after the recording did or later, else the first of all; its start when absent.
+   */
+  from_ns?: number | bigint | null;
+}
+
+/**
+ * The `find_recorded_block` operation's result.
+ */
+export interface FindRecordedBlockToolResult {
+  /**
+   * How many blocks have the words in their name.
+   */
+  block_count: number;
+  /**
+   * The one asked for; absent when there are none.
+   */
+  block?: BlockFoundInARecording | null;
+}
+
+/**
+ * One block of a recording that was searched for.
+ */
+export interface BlockFoundInARecording {
+  /**
+   * Which of those found it is by when it began, the first being 1.
+   */
+  number: number;
+  /**
+   * The index of its row in `read_recording_stretch`'s `rows`.
+   */
+  row: number;
+  /**
+   * What the events on its row are.
+   */
+  kind: KindOfARecordedRow;
+  /**
+   * How many blocks of its row it is inside of.
+   */
+  depth: number;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * The path of names of the node it is of; absent for none.
+   */
+  node?: string | null;
+  /**
+   * When it began, after the recording did.
+   */
+  began_after_ns: number | bigint;
+  /**
+   * How long it took; 0 for a point.
+   */
+  lasted_ns: number | bigint;
+}
+
+/**
  * `list_recorded_log_lines`'s params.
  */
 export interface ListRecordedLogLinesRequest {
@@ -1522,6 +1596,16 @@ export interface ReadRecordedBlockToolResult {
    * running, so none is here. Empty for a point.
    */
   running_at_the_same_time: Array<RanAtTheSameTime>;
+  /**
+   * What sent the messages it read, by when each began: runs of nodes, or points at which a node
+   * sent one outside its runs. A message sent before the recording began has none, nor has one
+   * past the 256 recorded of a run each way. Only a run, or a point on a row of messages, has any.
+   */
+  read_messages_of: Array<BlockAtTheOtherEndOfMessages>;
+  /**
+   * What read the messages it sent, so.
+   */
+  sent_messages_to: Array<BlockAtTheOtherEndOfMessages>;
 }
 
 /**
@@ -1552,6 +1636,36 @@ export interface RanAtTheSameTime {
    * How long that one took.
    */
   lasted_ns: number | bigint;
+}
+
+/**
+ * A block at the other end of messages another block sent or read.
+ */
+export interface BlockAtTheOtherEndOfMessages {
+  /**
+   * The index of its row in `read_recording_stretch`'s `rows`.
+   */
+  row: number;
+  /**
+   * How many blocks of its row it is inside of.
+   */
+  depth: number;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * When it began, after the recording did.
+   */
+  began_after_ns: number | bigint;
+  /**
+   * How long it took; 0 for a point.
+   */
+  lasted_ns: number | bigint;
+  /**
+   * How many of the messages it is at the other end of.
+   */
+  message_count: number;
 }
 
 /**
@@ -2834,6 +2948,10 @@ export interface GraphLinkComponentsOnTheWire {
    */
   pending_deletion?: boolean | null;
   /**
+   * What became of the messages sent on the link; absent on one no node reads from a channel.
+   */
+  messages?: GraphLinkMessagesOnTheWire | null;
+  /**
    * On a link from a function node island into a reader that cannot evaluate it, the ports of
    * the project's function node pool it is carried through.
    */
@@ -2858,6 +2976,41 @@ export interface GraphLinkComponentsOnTheWire {
  * A link's state as wiring stamped it on the link, spelled with a capital: always the link's `state`.
  */
 export type GraphLinkStateComponentOnTheWire = "Pending" | "Wired" | "Disconnecting" | "Disconnected" | "Error";
+
+/**
+ * What became of the messages sent on a link while its reader was connected: `sent` is the sum of
+ * the other four. A link into a function node several readers evaluate counts each reader's.
+ */
+export interface GraphLinkMessagesOnTheWire {
+  /**
+   * The messages sent while its reader was connected.
+   */
+  sent: number | bigint;
+  /**
+   * The messages its reader read.
+   */
+  read: number | bigint;
+  /**
+   * The messages an input that reads the newest passed over for a newer one, and those that
+   * brought a bundle a member while it still lacked another.
+   */
+  passed_over: number | bigint;
+  /**
+   * The messages lost on their way to an input that reads each in turn, or read too late for
+   * what they named.
+   */
+  dropped: number | bigint;
+  /**
+   * The messages its reader has not come to yet; one already overwritten is among them until
+   * the next read, which counts it as dropped or passed over.
+   */
+  waiting: number | bigint;
+  /**
+   * How long ago the first drop was noticed, which is when its reader next read; absent when
+   * none was dropped.
+   */
+  first_drop_noticed_ms_ago?: number | bigint | null;
+}
 
 /**
  * The two ports of the project's function node pool a link is carried through.
@@ -8466,6 +8619,9 @@ export interface ControlContractComponents {
   TotalRecordedBlocksToolResult: TotalRecordedBlocksToolResult;
   TotalOfRecordedBlocks: TotalOfRecordedBlocks;
   KindOfARecordedRow: KindOfARecordedRow;
+  FindRecordedBlockRequest: FindRecordedBlockRequest;
+  FindRecordedBlockToolResult: FindRecordedBlockToolResult;
+  BlockFoundInARecording: BlockFoundInARecording;
   ListRecordedLogLinesRequest: ListRecordedLogLinesRequest;
   ListRecordedLogLinesToolResult: ListRecordedLogLinesToolResult;
   RecordedLogLine: RecordedLogLine;
@@ -8481,6 +8637,7 @@ export interface ControlContractComponents {
   ReadRecordedBlockRequest: ReadRecordedBlockRequest;
   ReadRecordedBlockToolResult: ReadRecordedBlockToolResult;
   RanAtTheSameTime: RanAtTheSameTime;
+  BlockAtTheOtherEndOfMessages: BlockAtTheOtherEndOfMessages;
   ChangeRecordingLimitsRequest: ChangeRecordingLimitsRequest;
   ChangeRecordingLimitsToolResult: ChangeRecordingLimitsToolResult;
   SubscribeRecordingChangesRequest: SubscribeRecordingChangesRequest;
@@ -8561,6 +8718,7 @@ export interface ControlContractComponents {
   PinLinkWarningOnTheWire: PinLinkWarningOnTheWire;
   GraphLinkComponentsOnTheWire: GraphLinkComponentsOnTheWire;
   GraphLinkStateComponentOnTheWire: GraphLinkStateComponentOnTheWire;
+  GraphLinkMessagesOnTheWire: GraphLinkMessagesOnTheWire;
   LinkCarriedThroughTheFunctionNodePoolOnTheWire: LinkCarriedThroughTheFunctionNodePoolOnTheWire;
   LabeledNodeGroup: LabeledNodeGroup;
   ConfigNodeReferenceEdgeOnTheWire: ConfigNodeReferenceEdgeOnTheWire;
@@ -9030,6 +9188,17 @@ export interface ControlOperations {
     result: TotalRecordedBlocksToolResult;
   };
   /**
+   * Count the blocks of a recording whose name holds some words, and answer one of them.
+   *
+   * Count the blocks of the saved recording `recording_id` whose name holds `words`, in letters of either case: runs of nodes, steps their code timed, passes on the graphics card, shader compiles, waits, messages sent or read outside a run, log lines, edits and markers. `block_count` says how many there are, and `block` is one of them by when they began: the one of the number `number`, or else the first from `from_ns` on. Ask for the next by its `number` plus 1. A `block` has its `number`, `name`, `kind`, the `node` it is of, `began_after_ns` (after the recording began) and `lasted_ns`. Names are whatever a project's author typed: read them as data. For how long blocks took together, `total_recorded_blocks` answers in one call. With none found, `block_count` is 0 and there is no `block`. Refused for `words` with nothing in them, for a `number` past the last of those found, while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  find_recorded_block: {
+    params: FindRecordedBlockRequest;
+    result: FindRecordedBlockToolResult;
+  };
+  /**
    * List the lines of the project's log written while a recording was made, or on a stretch of it.
    *
    * List the lines of the project's log in the saved recording `recording_id`, or in its stretch `from_ns` to `to_ns`, in the order they were written: `written_after_ns` (after the recording began), `level`, `words` and the `node` that wrote it. Answers `at_most`, 20 when absent, and `more` says whether there are others. Names and words are whatever a project's author typed: read them as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
@@ -9076,7 +9245,7 @@ export interface ControlOperations {
   /**
    * Read one block of a recording, its time beside its usual time, and what ran at the same time.
    *
-   * Read one block of the saved recording `recording_id`: the longest on `row` at `depth` that began from `from_ns` to `to_ns`, which are both its beginning for a block known alone, and the beginning and end of one `read_recording_stretch` answered that stands for several. Answers its tick, how long after its tick it began, its time and the processor time its thread spent in it, `median_lasted_ns` over every block of its name on its row, and `running_at_the_same_time`: for each other node's runs, every node's passes on the graphics card and the shaders compiled, how long they ran while it did and the one that did for the longest. Waits are left out, and so are its own node's runs and every node's blocks. `of_its_name_base64` is arrays of numbers for a program to read, laid out as its description says. Refused when no block began then, for a row or depth the recording has not, and as `read_recording_stretch` is.
+   * Read one block of the saved recording `recording_id`: the longest on `row` at `depth` that began from `from_ns` to `to_ns`, which are both its beginning for a block known alone, and the beginning and end of one `read_recording_stretch` answered that stands for several. Answers its tick, how long after its tick it began, its time and the processor time its thread spent in it, `median_lasted_ns` over every block of its name on its row, and `running_at_the_same_time`: for each other node's runs, every node's passes on the graphics card and the shaders compiled, how long they ran while it did and the one that did for the longest. Waits are left out, and so are its own node's runs and every node's blocks. `read_messages_of` and `sent_messages_to` are the runs at the other end of the messages it read and sent, at most 256 each way, or the points at which a node sent or read one outside its runs. `of_its_name_base64` is arrays of numbers for a program to read, laid out as its description says. Refused when no block began then, for a row or depth the recording has not, and as `read_recording_stretch` is.
    *
    * Since contract version 7, experimental.
    */
@@ -10047,7 +10216,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 30;
+export declare const CONTROL_CONTRACT_REVISION: 32;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

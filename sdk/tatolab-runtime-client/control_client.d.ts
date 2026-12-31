@@ -92,6 +92,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   total_recorded_blocks(params: ControlOperations["total_recorded_blocks"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_blocks"]["result"]>;
   /**
+   * Count the blocks of a recording whose name holds some words, and answer one of them.
+   */
+  find_recorded_block(params: ControlOperations["find_recorded_block"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["find_recorded_block"]["result"]>;
+  /**
    * List the lines of the project's log written while a recording was made, or on a stretch of it.
    */
   list_recorded_log_lines(params: ControlOperations["list_recorded_log_lines"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_recorded_log_lines"]["result"]>;

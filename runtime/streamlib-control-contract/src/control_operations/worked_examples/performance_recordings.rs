@@ -213,6 +213,27 @@ pub(in crate::control_operations) const TOTAL_RECORDED_BLOCKS: ControlOperationE
         refusal: None,
     };
 
+pub(in crate::control_operations) const FIND_RECORDED_BLOCK: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "recording_id": RECORDING, "words": "find people", "number": 2 }),
+        answer: Some(|| {
+            json!({
+                "block_count": 300,
+                "block": {
+                    "number": 2,
+                    "row": 14,
+                    "kind": "blocks",
+                    "depth": 0,
+                    "name": "find people",
+                    "node": "camera_people",
+                    "began_after_ns": 34_118_204,
+                    "lasted_ns": 6_201_339,
+                },
+            })
+        }),
+        refusal: None,
+    };
+
 pub(in crate::control_operations) const LIST_RECORDED_LOG_LINES: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "recording_id": RECORDING }),

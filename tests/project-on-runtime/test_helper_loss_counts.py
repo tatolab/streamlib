@@ -134,12 +134,40 @@ def NewestSink(
         bags.read()
 
     return each_frame
+
+
+@node(execution="reactive")
+def SlowNewestSink(
+    *,
+    bags: InputPin[Annotated[EncodedVideo, StreamDelivery("newest")]],
+) -> Callable[[RuntimeContextLimitedAccess], None]:
+    """Takes the newest message only, far less often than they arrive."""
+
+    def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
+        bags.read()
+        time.sleep(0.05)
+
+    return each_frame
+
+
+@node(execution="manual")
+def NeverReadingSink(
+    *,
+    bags: InputPin[Annotated[EncodedVideo, StreamDelivery("ordered")]],
+) -> None:
+    """Has an input that nothing ever reads."""
 '''
 
 LOSS_COUNTING_STREAM_SOURCE = f'''\
 from tatolab.sdk import CompBuilder, graph_generator
 
-from {LOSS_COUNTING_NODES_MODULE} import FastBagSource, NewestSink, SlowOrderedSink
+from {LOSS_COUNTING_NODES_MODULE} import (
+    FastBagSource,
+    NeverReadingSink,
+    NewestSink,
+    SlowNewestSink,
+    SlowOrderedSink,
+)
 
 
 @graph_generator
@@ -147,7 +175,11 @@ def main(comp_builder: CompBuilder) -> None:
     source = comp_builder.add(FastBagSource, name="source")
     slow_sink = comp_builder.add(SlowOrderedSink, name="slow-sink")
     oversized_sink = comp_builder.add(NewestSink, name="oversized-sink")
+    slow_newest_sink = comp_builder.add(SlowNewestSink, name="slow-newest-sink")
+    never_reading_sink = comp_builder.add(NeverReadingSink, name="never-reading-sink")
     comp_builder.connect(source.output("bags"), slow_sink.input("bags"))
+    comp_builder.connect(source.output("bags"), slow_newest_sink.input("bags"))
+    comp_builder.connect(source.output("bags"), never_reading_sink.input("bags"))
     comp_builder.connect(source.output("oversized_bags"), oversized_sink.input("bags"))
 '''
 
@@ -264,6 +296,51 @@ def test_an_overrun_helper_placed_ordered_destination_renders_its_dropped_bags_p
     assert list(metrics["dropped_bags_by_link"]) == [link_id]
     assert metrics["frames_dropped"] == metrics["dropped_bags_by_link"][link_id]
     assert metrics["refused_bags_by_output_port"] == {}
+
+
+def test_a_link_says_how_many_messages_were_read_passed_over_dropped_and_wait(
+    make_tatolab_project, start_tatolabd
+):
+    """Fail-without-fix: count what a `newest` read drains as read, and a node that reads 20 of the
+    thousands of messages a second it is sent looks as if it read them all."""
+    loss_counting_stream = launch_the_loss_counting_node(make_tatolab_project, start_tatolabd)
+
+    def messages_into(name: str) -> "dict[str, int]":
+        graph = loss_counting_stream.graph()
+        link_id = the_link_into(graph, name)
+        return next(
+            link["components"]["messages"] for link in graph["links"] if link["id"] == link_id
+        )
+
+    deadline = time.monotonic() + COUNT_TIMEOUT_SECONDS
+    ordered, newest = messages_into("slow-sink"), messages_into("slow-newest-sink")
+    while (ordered["dropped"] == 0 or newest["read"] < 10) and time.monotonic() < deadline:
+        time.sleep(0.2)
+        ordered, newest = messages_into("slow-sink"), messages_into("slow-newest-sink")
+
+    for messages in (ordered, newest):
+        assert messages["sent"] == sum(
+            messages[what_became] for what_became in ("read", "passed_over", "dropped", "waiting")
+        ), messages
+    assert ordered["dropped"] > ordered["read"] > 0, ordered
+    assert ordered["passed_over"] == 0, ordered
+    assert ordered["first_drop_noticed_ms_ago"] >= 0, ordered
+    assert newest["passed_over"] > newest["read"] >= 10, newest
+    assert newest["dropped"] == 0, newest
+    assert "first_drop_noticed_ms_ago" not in newest, newest
+
+    written = loss_counting_stream.metrics_of("source")["written_bags_by_output_port"]["bags"]
+    sent_after = messages_into("slow-newest-sink")["sent"]
+    assert newest["sent"] < written + 1, (newest, written)
+    assert sent_after > written * 0.5, (
+        f"the link counts what the source sent on it: {sent_after} of {written}"
+    )
+
+    unread = messages_into("never-reading-sink")
+    assert unread["read"] == unread["passed_over"] == unread["dropped"] == 0, unread
+    assert unread["waiting"] > written * 0.5, (
+        f"what the source sent a reader that never reads waits: {unread} of {written}"
+    )
 
 
 def test_a_helper_placed_ordered_reader_is_told_its_links_losses_and_the_group_flag(

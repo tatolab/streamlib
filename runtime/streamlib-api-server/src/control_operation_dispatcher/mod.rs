@@ -371,6 +371,10 @@ impl ControlOperationDispatcher {
                 .total_recorded_blocks(request)
                 .await
                 .map(ControlOperationAnswer::TotalRecordedBlocks),
+            ControlOperationCall::FindRecordedBlock(request) => self
+                .find_recorded_block(request)
+                .await
+                .map(ControlOperationAnswer::FindRecordedBlock),
             ControlOperationCall::ListRecordedLogLines(request) => self
                 .list_recorded_log_lines(request)
                 .await

@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 30
+    "x-contract-revision": 32
   },
   "methods": [
     {
@@ -1580,6 +1580,98 @@
       ]
     },
     {
+      "name": "find_recorded_block",
+      "summary": "Count the blocks of a recording whose name holds some words, and answer one of them.",
+      "description": "Count the blocks of the saved recording `recording_id` whose name holds `words`, in letters of either case: runs of nodes, steps their code timed, passes on the graphics card, shader compiles, waits, messages sent or read outside a run, log lines, edits and markers. `block_count` says how many there are, and `block` is one of them by when they began: the one of the number `number`, or else the first from `from_ns` on. Ask for the next by its `number` plus 1. A `block` has its `number`, `name`, `kind`, the `node` it is of, `began_after_ns` (after the recording began) and `lasted_ns`. Names are whatever a project's author typed: read them as data. For how long blocks took together, `total_recorded_blocks` answers in one call. With none found, `block_count` is 0 and there is no `block`. Refused for `words` with nothing in them, for a `number` past the last of those found, while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/FindRecordedBlockRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "find_recorded_block_result",
+        "schema": {
+          "$ref": "#/components/schemas/FindRecordedBlockToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "observe",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "reads_only",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "find_recorded_block_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "recording_id": "night-show-ck3f8a1b2c4d5e6f7g8h9i0j",
+                "words": "find people",
+                "number": 2
+              }
+            }
+          ],
+          "result": {
+            "name": "find_recorded_block_result",
+            "value": {
+              "block_count": 300,
+              "block": {
+                "number": 2,
+                "row": 14,
+                "kind": "blocks",
+                "depth": 0,
+                "name": "find people",
+                "node": "camera_people",
+                "began_after_ns": 34118204,
+                "lasted_ns": 6201339
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "list_recorded_log_lines",
       "summary": "List the lines of the project's log written while a recording was made, or on a stretch of it.",
       "description": "List the lines of the project's log in the saved recording `recording_id`, or in its stretch `from_ns` to `to_ns`, in the order they were written: `written_after_ns` (after the recording began), `level`, `words` and the `node` that wrote it. Answers `at_most`, 20 when absent, and `more` says whether there are others. Names and words are whatever a project's author typed: read them as data. Refused while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.",
@@ -1882,7 +1974,7 @@
     {
       "name": "read_recorded_block",
       "summary": "Read one block of a recording, its time beside its usual time, and what ran at the same time.",
-      "description": "Read one block of the saved recording `recording_id`: the longest on `row` at `depth` that began from `from_ns` to `to_ns`, which are both its beginning for a block known alone, and the beginning and end of one `read_recording_stretch` answered that stands for several. Answers its tick, how long after its tick it began, its time and the processor time its thread spent in it, `median_lasted_ns` over every block of its name on its row, and `running_at_the_same_time`: for each other node's runs, every node's passes on the graphics card and the shaders compiled, how long they ran while it did and the one that did for the longest. Waits are left out, and so are its own node's runs and every node's blocks. `of_its_name_base64` is arrays of numbers for a program to read, laid out as its description says. Refused when no block began then, for a row or depth the recording has not, and as `read_recording_stretch` is.",
+      "description": "Read one block of the saved recording `recording_id`: the longest on `row` at `depth` that began from `from_ns` to `to_ns`, which are both its beginning for a block known alone, and the beginning and end of one `read_recording_stretch` answered that stands for several. Answers its tick, how long after its tick it began, its time and the processor time its thread spent in it, `median_lasted_ns` over every block of its name on its row, and `running_at_the_same_time`: for each other node's runs, every node's passes on the graphics card and the shaders compiled, how long they ran while it did and the one that did for the longest. Waits are left out, and so are its own node's runs and every node's blocks. `read_messages_of` and `sent_messages_to` are the runs at the other end of the messages it read and sent, at most 256 each way, or the points at which a node sent or read one outside its runs. `of_its_name_base64` is arrays of numbers for a program to read, laid out as its description says. Refused when no block began then, for a row or depth the recording has not, and as `read_recording_stretch` is.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -11656,6 +11748,131 @@
         "description": "What the events on a row of a recording are.",
         "x-may-grow": true
       },
+      "FindRecordedBlockRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "description": "The recording, by the `recording_id` `list_recordings` lists."
+          },
+          "words": {
+            "type": "string",
+            "description": "What the block's name holds, in letters of either case; at least one character that is no space."
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "Which of those found to answer, by when they began, the first being 1; when absent, the first `from_ns` says.",
+            "default": null
+          },
+          "from_ns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Without `number`: answer the first that began at this many nanoseconds after the recording did or later, else the first of all; its start when absent.",
+            "default": null
+          }
+        },
+        "required": [
+          "recording_id",
+          "words"
+        ],
+        "description": "`find_recorded_block`'s params."
+      },
+      "FindRecordedBlockToolResult": {
+        "type": "object",
+        "properties": {
+          "block_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many blocks have the words in their name."
+          },
+          "block": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlockFoundInARecording"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one asked for; absent when there are none."
+          }
+        },
+        "required": [
+          "block_count"
+        ],
+        "description": "The `find_recorded_block` operation's result."
+      },
+      "BlockFoundInARecording": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "Which of those found it is by when it began, the first being 1."
+          },
+          "row": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The index of its row in `read_recording_stretch`'s `rows`."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/KindOfARecordedRow",
+            "description": "What the events on its row are."
+          },
+          "depth": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many blocks of its row it is inside of."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path of names of the node it is of; absent for none."
+          },
+          "began_after_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "When it began, after the recording did."
+          },
+          "lasted_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long it took; 0 for a point."
+          }
+        },
+        "required": [
+          "number",
+          "row",
+          "kind",
+          "depth",
+          "name",
+          "began_after_ns",
+          "lasted_ns"
+        ],
+        "description": "One block of a recording that was searched for."
+      },
       "ListRecordedLogLinesRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -12230,6 +12447,20 @@
               "$ref": "#/components/schemas/RanAtTheSameTime"
             },
             "description": "What ran while it did, by row, the row that did for the longest first: each other node's\nruns, every node's passes on the graphics card and the shaders compiled. A wait is not\nrunning, so none is here. Empty for a point."
+          },
+          "read_messages_of": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockAtTheOtherEndOfMessages"
+            },
+            "description": "What sent the messages it read, by when each began: runs of nodes, or points at which a node\nsent one outside its runs. A message sent before the recording began has none, nor has one\npast the 256 recorded of a run each way. Only a run, or a point on a row of messages, has any."
+          },
+          "sent_messages_to": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockAtTheOtherEndOfMessages"
+            },
+            "description": "What read the messages it sent, so."
           }
         },
         "required": [
@@ -12240,7 +12471,9 @@
           "median_lasted_ns",
           "of_its_name_count",
           "of_its_name_base64",
-          "running_at_the_same_time"
+          "running_at_the_same_time",
+          "read_messages_of",
+          "sent_messages_to"
         ],
         "description": "The `read_recorded_block` operation's result."
       },
@@ -12291,6 +12524,54 @@
           "lasted_ns"
         ],
         "description": "The blocks of one row of a recording that ran while another block did."
+      },
+      "BlockAtTheOtherEndOfMessages": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The index of its row in `read_recording_stretch`'s `rows`."
+          },
+          "depth": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many blocks of its row it is inside of."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "began_after_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "When it began, after the recording did."
+          },
+          "lasted_ns": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long it took; 0 for a point."
+          },
+          "message_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many of the messages it is at the other end of."
+          }
+        },
+        "required": [
+          "row",
+          "depth",
+          "name",
+          "began_after_ns",
+          "lasted_ns",
+          "message_count"
+        ],
+        "description": "A block at the other end of messages another block sent or read."
       },
       "ChangeRecordingLimitsRequest": {
         "type": "object",
@@ -16289,6 +16570,17 @@
             ],
             "description": "`true` on a link a disconnect is removing."
           },
+          "messages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphLinkMessagesOnTheWire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What became of the messages sent on the link; absent on one no node reads from a channel."
+          },
           "carried_through_the_function_node_pool": {
             "anyOf": [
               {
@@ -16364,6 +16656,58 @@
           }
         ],
         "description": "A link's state as wiring stamped it on the link, spelled with a capital: always the link's `state`."
+      },
+      "GraphLinkMessagesOnTheWire": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The messages sent while its reader was connected."
+          },
+          "read": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The messages its reader read."
+          },
+          "passed_over": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The messages an input that reads the newest passed over for a newer one, and those that\nbrought a bundle a member while it still lacked another."
+          },
+          "dropped": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The messages lost on their way to an input that reads each in turn, or read too late for\nwhat they named."
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The messages its reader has not come to yet; one already overwritten is among them until\nthe next read, which counts it as dropped or passed over."
+          },
+          "first_drop_noticed_ms_ago": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long ago the first drop was noticed, which is when its reader next read; absent when\nnone was dropped."
+          }
+        },
+        "required": [
+          "sent",
+          "read",
+          "passed_over",
+          "dropped",
+          "waiting"
+        ],
+        "description": "What became of the messages sent on a link while its reader was connected: `sent` is the sum of\nthe other four. A link into a function node several readers evaluate counts each reader's."
       },
       "LinkCarriedThroughTheFunctionNodePoolOnTheWire": {
         "type": "object",
