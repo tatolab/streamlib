@@ -238,6 +238,7 @@ def test_a_cuda_method_call_is_named():
             "build_scene_of_triangle_meshes",
             None,
         ),
+        ("frame.build_meshes_again(scene, corners, meshes)", "build_meshes_again", None),
         ("ctx.gpu_full_access.export_dma_buf(surface)", "export_dma_buf", "export_iosurface"),
         ("ctx.gpu_full_access.export_opaque_fd(surface)", "export_opaque_fd", "export_iosurface"),
         ("ctx.gpu_full_access.import_dma_buf(fd, 64, 64)", "import_dma_buf", None),

@@ -182,15 +182,21 @@ _MOST_UNIFORM_BYTES = 16384
 #: Where the `cbuffer`'s first set of a surface's values starts, after how many sets it holds.
 _SLOTS_OFFSET = 16
 
+#: What reads a value of the surface drawn, before the value's name.
+READ_FROM_ITS_SLOT = "pixel_values[drawn_slot]."
+
 #: The bytes the index of one surface's material takes after the sets, four of them to a register.
 _MATERIAL_BYTES = 4
 _REGISTER_BYTES = 16
+
+#: The line of the entry point that finds which slot of the `cbuffer` its surface's values are in.
+SLOT_ENTRY_LINE = "    drawn_slot = slot_of_the_material(material_of(fragment));\n"
 
 #: The lines of the entry point that keep where the fragment is for the ambient occlusion, which slot
 #: of the `cbuffer` its surface's values are in, and what its color is multiplied by.
 OCCLUSION_ENTRY_LINES = (
     "    fragment_clip_position = fragment.clip_position;\n    fragment_camera_depth = fragment.camera_depth;\n"
-    "    drawn_slot = slot_of_the_material(material_of(fragment));\n"
+    f"{SLOT_ENTRY_LINE}"
     "    surface_tint = material_of(fragment) < 0 ? fragment.tint * fragment.display_color : fragment.tint;\n"
 )
 
@@ -375,7 +381,16 @@ def generated_preview_surface_shader(
     source = _without_what_counts_for_nothing(source, SURFACE_MODELS[model])
     read = {name: file for name, file in shader.textures.items() if name != _OCCLUSION_MAP}
     source = source.replace(f"Sampler2D {_OCCLUSION_MAP};\n", "", 1)
-    shader = with_its_images_values(dataclasses.replace(shader, pixel_source=source, textures=read))
+    return with_a_slot_for_each_surface(
+        with_its_images_values(dataclasses.replace(shader, pixel_source=source, textures=read)), most
+    )
+
+
+def with_a_slot_for_each_surface(
+    shader: GeneratedMaterialShader, most: int = MOST_SURFACES_A_DRAW
+) -> GeneratedMaterialShader:
+    """`shader` holding the values of up to `most` surfaces, or as many as a `cbuffer` has room for,
+    each read by the material of the fragment drawn, whose slot `SLOT_ENTRY_LINE` finds."""
     fitting = (_MOST_UNIFORM_BYTES - _SLOTS_OFFSET - _REGISTER_BYTES) // (shader.uniforms.size + _MATERIAL_BYTES)
     slots = max(1, min(most, fitting))
     return dataclasses.replace(shader, pixel_source=_values_for_each_slot(shader.pixel_source, slots), slots=slots)
@@ -539,7 +554,7 @@ def _values_for_each_slot(source: str, slots: int) -> str:
     members = re.findall(r"^\s*uniform\s+(\w+)\s+(\w+)\s*;\s*$", source[opened:closed], re.M)
     arrays = "".join(re.findall(r"^\s*uniform\s+\w+\s+\w+\s*\[[^\]]*\]\s*;\s*\n", source[opened:closed], re.M))
     declared = "".join(f"    {type_name} {name};\n" for type_name, name in members)
-    read = "".join(f"#define {name} pixel_values[drawn_slot].{name}\n" for _type_name, name in members)
+    read = "".join(f"#define {name} {READ_FROM_ITS_SLOT}{name}\n" for _type_name, name in members)
     replaced = (
         f"struct PixelValues\n{{\n{declared}}};\n"
         f"cbuffer {PIXEL_UNIFORM_BUFFER}\n{{\n    int surfaces_drawn;\n    PixelValues pixel_values[{slots}];\n"

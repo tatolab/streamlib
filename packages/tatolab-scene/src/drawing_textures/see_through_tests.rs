@@ -4,7 +4,8 @@
 //! A mesh whose blended material is partly transparent, and a camera card, see-through along its
 //! soft edge, are drawn after the rest, so the color pass lays each over what shows through it.
 
-use super::tests::{a_drawing_with_blend_shapes, a_material, a_read_of, a_triangle, texel};
+use super::blend_shape_tests::a_drawing_with_blend_shapes;
+use super::tests::{a_material, a_read_of, a_triangle, texel};
 use super::*;
 use crate::scene_drawing::{
     DrawnCard, GltfPbrInputs, GltfTransmission, MaterialShading, OpacityMode, TextureChannel,
@@ -34,7 +35,7 @@ fn a_partly_transparent_blended_mesh_is_drawn_after_the_opaque_ones_in_stage_ord
     let textures = DrawingTextures::of(&glasses(), EarlierLayout::default());
 
     assert_eq!(
-        textures.mesh_paths,
+        *textures.mesh_paths,
         [
             "/World/Leaf",
             "/World/Frame",
@@ -135,7 +136,7 @@ fn a_camera_card_is_drawn_with_the_see_through_meshes_after_its_shadow() {
     let textures = DrawingTextures::of(&the_glasses_before_a_presenter(), EarlierLayout::default());
 
     assert_eq!(
-        textures.mesh_paths,
+        *textures.mesh_paths,
         [
             "/World/Leaf",
             "/World/Frame",

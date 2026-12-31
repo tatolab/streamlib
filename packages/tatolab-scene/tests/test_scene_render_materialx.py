@@ -55,7 +55,8 @@ def test_a_material_is_drawn_matte_until_its_materialx_kernel_is_ready_over_the_
     assert set(request.arguments["samplers"]) == {
         "images", "clamped_images", "environment_specular", "dome_suns_specular", "shadow_atlas"
     }, "only what its stages read"
-    assert "#define parquet_color_file images[parquet_color_file_image]" in request.arguments["fragment_source"]
+    read = "#define parquet_color_file images[NonUniformResourceIndex(parquet_color_file_image)]"
+    assert read in request.arguments["fragment_source"], "by the material of the fragment"
     assert waiting.kernel.label == "scene-render-matte", "its meshes are drawn matte while its kernel builds"
     request.state = "ready"
     (drawn,) = drawn_by(materials, gpu, textures)

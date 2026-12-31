@@ -26,9 +26,9 @@ pub(super) struct TickToAnswerAtItsCollection {
     /// The one-off surfaces its helper named, which it may read or write
     /// through another request as soon as the tick is answered.
     one_offs_named: Vec<String>,
-    /// Whether it traces rays through a scene its helper may place anew as
-    /// soon as the tick is answered.
-    traces_rays: bool,
+    /// Whether it traces rays through a scene, or builds one's meshes again,
+    /// that its helper may place anew as soon as the tick is answered.
+    traces_or_builds_a_scene: bool,
 }
 
 impl TickToAnswerAtItsCollection {
@@ -49,7 +49,9 @@ impl TickToAnswerAtItsCollection {
             return None;
         }
         Some(Self {
-            traces_rays: passes.iter().any(|named| named.pass.traces_rays()),
+            traces_or_builds_a_scene: passes
+                .iter()
+                .any(|named| named.pass.traces_or_builds_a_scene()),
             one_offs_named: resources
                 .iter()
                 .filter_map(|resource| match resource {
@@ -137,11 +139,13 @@ impl TickToAnswerAtItsCollection {
                 &layouts_left,
                 value_reserved_for,
             ),
-            one_offs_held: (touches_one_with_no_value || self.traces_rays).then(|| {
-                registry
-                    .frame_programs_of_the_helper()
-                    .hold_the_one_offs_until_the_tick_is_submitted()
-            }),
+            one_offs_held: (touches_one_with_no_value || self.traces_or_builds_a_scene).then(
+                || {
+                    registry
+                        .frame_programs_of_the_helper()
+                        .hold_the_one_offs_until_the_tick_is_submitted()
+                },
+            ),
         })
     }
 }

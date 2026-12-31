@@ -6,6 +6,7 @@
 
 use super::super::graphics::every_subresource_of;
 use super::super::surface_bound_kernel_binding::TexturesResolvedOnce;
+use super::resources_of_a_list::FrameCopiedToBeSampled;
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, PassDeclaration, PassKind, PassStages, ResourceAccess,
     SubresourceRange,
@@ -126,4 +127,22 @@ pub(super) fn declare_a_mip_chain_fill(
             }),
         ],
     })
+}
+
+/// Refuse a copy into the resource at `destination` where it is an import that
+/// reads its frame through a copy: what is written there reaches no one.
+pub(super) fn refuse_a_copy_into_an_import_sampled_from_a_copy(
+    frames_copied_first: &[FrameCopiedToBeSampled],
+    destination: u32,
+) -> Result<()> {
+    if frames_copied_first
+        .iter()
+        .any(|copied| copied.resource == destination)
+    {
+        return Err(Error::GpuError(format!(
+            "the imported resource {destination} is read through a copy this tick, so nothing \
+             written to it would reach its frame"
+        )));
+    }
+    Ok(())
 }

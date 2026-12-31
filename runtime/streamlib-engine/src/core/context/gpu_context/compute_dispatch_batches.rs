@@ -159,7 +159,7 @@ impl BatchedComputeKernelDispatchBinding {
         &self,
         bound: &mut super::pass_lowering::PassListBoundForOneSubmission,
         bindings_of_the_kernel: &[crate::core::rhi::ComputeBindingSpec],
-    ) -> DeclaredBindingOfADispatch {
+    ) -> super::pass_declaration::ResourceAccess {
         use super::pass_declaration::{
             AccessUsage, PassStages, ResourceAccess, StorageAccess, SubresourceRange,
         };
@@ -200,7 +200,7 @@ impl BatchedComputeKernelDispatchBinding {
             SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => (
                 bound.resource_of_the_surface(
                     &format!("storage buffer {:?}", buffer.vk_buffer()),
-                    BoundResource::StorageBuffer(buffer.clone()),
+                    BoundResource::of_a_buffer_a_shader_binds(buffer.clone()),
                 ),
                 AccessUsage::StorageBuffer {
                     binding: self.binding,
@@ -214,22 +214,13 @@ impl BatchedComputeKernelDispatchBinding {
                 SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER,
             ),
             SurfaceBoundKernelBindingResource::AccelerationStructure(top_level) => {
-                return DeclaredBindingOfADispatch::Traced(
-                    bound.trace_through_the_acceleration_structure(self.binding, top_level.clone()),
-                );
+                return bound
+                    .trace_through_the_acceleration_structure(self.binding, top_level.clone());
             }
         };
-        DeclaredBindingOfADispatch::Accessed(
-            ResourceAccess::of(resource, usage, PassStages::COMPUTE_SHADER)
-                .of_subresources(subresources),
-        )
+        ResourceAccess::of(resource, usage, PassStages::COMPUTE_SHADER)
+            .of_subresources(subresources)
     }
-}
-
-/// How a compute pass declares one binding of a dispatch.
-enum DeclaredBindingOfADispatch {
-    Accessed(super::pass_declaration::ResourceAccess),
-    Traced(super::pass_declaration::AccelerationStructureTraced),
 }
 
 /// The key a pass list's table binds `registration` under: the registration
@@ -265,16 +256,11 @@ impl super::pass_lowering::PassListBoundForOneSubmission {
                 "a batched compute kernel",
                 BoundKernel::Compute(Arc::clone(&dispatch.kernel)),
             );
-            let mut accesses = Vec::with_capacity(dispatch.bindings.len());
-            let mut acceleration_structures = Vec::new();
-            for binding in &dispatch.bindings {
-                match binding.declared_in(&mut bound, bindings_of_the_kernel) {
-                    DeclaredBindingOfADispatch::Accessed(access) => accesses.push(access),
-                    DeclaredBindingOfADispatch::Traced(traced) => {
-                        acceleration_structures.push(traced)
-                    }
-                }
-            }
+            let accesses = dispatch
+                .bindings
+                .iter()
+                .map(|binding| binding.declared_in(&mut bound, bindings_of_the_kernel))
+                .collect();
             bound.push(PassDeclaration {
                 name,
                 kind: PassKind::Compute(ComputePass {
@@ -291,7 +277,6 @@ impl super::pass_lowering::PassListBoundForOneSubmission {
                     ],
                     push_constants: dispatch.push_constants.clone(),
                     uniform_buffers: Vec::new(),
-                    acceleration_structures,
                 }),
                 accesses,
             })?;

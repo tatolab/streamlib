@@ -259,21 +259,29 @@ class ListsWalked:
 
     And the passes the plans hold, each walked once for as long as plans hand on the same pass: a
     `FramePass` and its arguments never change once a plan has taken them, but for what the markers
-    within them hold."""
+    within them hold. A pass made anew that differs from the one at its place in the plan before by
+    nothing but its markers is compared with that one's walk, and not walked."""
 
     def __init__(self) -> None:
         # By its id, each pass and its walk: those of the plan before and of this one.
         self._passes_before: "dict[int, tuple[Any, _PassWalked]]" = {}
         self._passes_now: "dict[int, tuple[Any, _PassWalked]]" = {}
+        # The walk of the pass at each place of the plan before.
+        self._in_order: "list[_PassWalked]" = []
         # By its id, each list, what it held, and what it was walked to, or nothing where it must
         # be walked each time; those of the plan before and of this one.
         self._before: "dict[int, tuple[Any, tuple[Any, ...], tuple[_Same, ...] | None]]" = {}
         self._now: "dict[int, tuple[Any, tuple[Any, ...], tuple[_Same, ...] | None]]" = {}
 
-    def begin_a_plan(self) -> None:
-        """Let go of the lists and the passes the plan before did not take."""
+    def begin_a_plan(self, plan: FramePlan) -> None:
+        """Let go of the lists and the passes the plan before did not take, and take up those `plan`
+        hands on."""
         self._before, self._now = self._now, {}
         self._passes_before, self._passes_now = self._passes_now, {}
+        for each, before in zip(plan.passes, self._in_order):
+            if id(each) not in self._passes_before and (alike := _walked_as(before, each, self)) is not None:
+                self._passes_now[id(each)] = (each, alike)
+        self._in_order = [self.walk_of(each) for each in plan.passes]
 
     def walk_of(self, each: Any) -> "_PassWalked":
         """What is known of the pass `each`, the same from plan to plan while they hand it on."""
@@ -438,6 +446,66 @@ def _walked(value: Any, marked: _Marked, mark: "Callable[[Any], Any] | None") ->
     return value if mark else _Same(value)
 
 
+def _walked_as(walk: _PassWalked, each: Any, lists: ListsWalked) -> "_PassWalked | None":
+    """The walk of the pass `each` where it differs from the pass of `walk` by nothing but the markers
+    it holds at the same places, each of the same size, and `None` where it differs otherwise."""
+    if walk.structure is None:
+        return None
+    _, name, enabled_by, kernel, arguments = walk.structure
+    if each.name != name or each.enabled_by != enabled_by or each.kernel is not kernel.held:
+        return None
+    alike = _PassWalked(structure=walk.structure, textures=walk.textures)
+    met: "dict[int, tuple[PerFrame, int, int]]" = {}
+    if not _is_as_walked(each.arguments, arguments, alike, met, lists):
+        return None
+    alike.values = list(met.values())
+    # In the order a walk meets them; a value within a choice is counted otherwise.
+    if walk.per_frame is not None and len(walk.per_frame) == len(alike.values) and len(walk.draw_counts) == len(alike.counts):
+        alike.per_frame = [(value, place) for (value, _, _), (_, place) in zip(alike.values, walk.per_frame)]
+        alike.draw_counts = alike.counts
+    return alike
+
+
+def _is_as_walked(value: Any, walked: Any, alike: _PassWalked, met: "dict[int, tuple[PerFrame, int, int]]", lists: ListsWalked) -> bool:
+    """Whether `value` is walked to `walked`, noting in `alike` and `met`, by the place `walked` gives
+    each, the markers it holds, in the order `_walked` meets them."""
+    if type(walked) is _Same:
+        return walked.held is value
+    if type(walked) is not tuple:
+        return type(value) is type(walked) and value == walked
+    if isinstance(value, dict):
+        return len(value) == len(walked) and all(
+            name == known and _is_as_walked(each, held, alike, met, lists) for (name, each), (known, held) in zip(value.items(), walked)
+        )
+    if isinstance(value, (list, tuple)):
+        held = lists.walked(value)
+        if held is not None:
+            return held is walked
+        return len(value) == len(walked) and all(_is_as_walked(each, part, alike, met, lists) for each, part in zip(value, walked))
+    if isinstance(value, PerFrame):
+        if walked[0] != "per frame" or walked[2] != len(value.data):
+            return False
+        return met.setdefault(id(value), (value, walked[1], walked[2]))[1] == walked[1]
+    if isinstance(value, PerFrameAt):
+        return walked[0] == "per frame at" and (
+            walked[3] == tuple(value.at) and _is_as_walked(value.value, walked[2], alike, met, lists) and walked[1] == value.declared_once()
+        )
+    if isinstance(value, Choice):
+        if walked[0] != "choice" or not _is_as_walked(value.candidates, walked[1], alike, met, lists):
+            return False
+        alike.choices.append(value)
+        return True
+    if isinstance(value, Counts):
+        alike.counts.append(value)
+        return walked == ("counts", tuple(value.counts))
+    if isinstance(value, Groups):
+        alike.counts.append(value)
+        return walked == ("groups",)
+    if isinstance(value, HistoryView):
+        return type(walked[0]) is _Same and walked[0].held is value.texture and walked[1] == value.view
+    return isinstance(value, ExtentOf) and walked == ("extent of", value.shift, value.of_the_picture)
+
+
 def _structure_of_a_pass(each: Any, marked: _Marked) -> "tuple[Any, ...]":
     """What of the pass `each` declares it, and what it marks noted in `marked`: walked once, and
     the same again for as long as its values keep their places in the plan and their sizes."""
@@ -582,7 +650,7 @@ def structure_of(plan: FramePlan, lists: "ListsWalked | None" = None) -> "tuple[
     budget are declared as they are, as part of the structure. `lists` holds the long lists of the
     plan before, walked."""
     lists = ListsWalked() if lists is None else lists
-    lists.begin_a_plan()
+    lists.begin_a_plan(plan)
     as_they_are, bytes_needed = _declare_those_taking_the_most_of_the_arena_as_they_are(plan, lists)
     marked = _Marked(
         lists=lists,
@@ -811,6 +879,9 @@ class SceneFrameProgram:
                     declaration.copy(source, destination, name=entry.name, enabled_by=entry.enabled_by)
                     continue
                 arguments = _walked(entry.arguments, walk, declared)
+                if entry.kernel is None:
+                    declaration.build_meshes_again(**arguments, name=entry.name, enabled_by=entry.enabled_by)
+                    continue
                 if "group_count" in arguments:
                     declaration.dispatch(entry.kernel, **arguments, name=entry.name, enabled_by=entry.enabled_by)
                     continue

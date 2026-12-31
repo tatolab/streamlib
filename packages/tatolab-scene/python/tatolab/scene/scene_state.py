@@ -254,6 +254,46 @@ class AddedLight:
 
 
 @dataclass(frozen=True)
+class AddedParticles:
+    """Particles a Particles node down the scene wire adds: its node's name for them, where the box they
+    are born in stands as a `Transform`'s 16 numbers, and how they are born, move and look, as its inputs
+    say. Their `color` is linear light. A frame draws them from these and the time alone."""
+
+    name: str
+    placement: "tuple[float, ...] | None" = None
+    area: "tuple[float, float, float]" = (16.0, 8.0, 16.0)
+    around_the_camera: bool = True
+    count: int = 0
+    lifetime: float = 1.0
+    velocity: "tuple[float, float, float]" = (0.0, 0.0, 0.0)
+    spread: float = 0.0
+    pull: "tuple[float, float, float]" = (0.0, 0.0, 0.0)
+    swirl: float = 0.0
+    size: float = 0.01
+    size_at_end: float = 0.01
+    stretch: float = 0.0
+    softness: float = 0.0
+    color: "tuple[float, float, float]" = (1.0, 1.0, 1.0)
+    opacity: float = 1.0
+    glow: float = 0.0
+    onward: float = 0.0
+    splashes: float = 0.0
+    splash_size: float = 0.05
+    ripples: float = 0.0
+    #: The UUID of the node adding them, empty where it is not known.
+    node: str = ""
+
+    def __post_init__(self) -> None:
+        if self.placement is not None and len(self.placement) != 16:
+            raise ValueError(f"added particles' placement is 16 numbers, not {len(self.placement)}")
+
+    @classmethod
+    def from_packed(cls, packed: Any) -> "AddedParticles":
+        held: "dict[str, Any]" = {name: tuple(value) if isinstance(value, list) else value for name, value in packed.items()}
+        return cls(**held)
+
+
+@dataclass(frozen=True)
 class AddedCamera:
     """A camera a Scene Camera node down the scene wire adds: its node's name for it, where it
     stands and which way it faces as a `Transform`'s 16 numbers, and how much it sees along the
@@ -293,8 +333,8 @@ class SceneState:
     """A Scene node's stage as a node opens it again: the scene file's path, the override layer's
     USDA text, and what the nodes down the scene wire add or drive, traveling as UTF-8 JSON.
 
-    `copies` places the copies of each instanced object this frame, and `pictures` are the
-    frames its materials read. Two states that differ in them alone are equal: what the stage
+    `copies` places the copies of each instanced object this frame, `pictures` are the frames
+    its materials read, and `particles` are drawn in the air over the finished light. Two states that differ in them alone are equal: what the stage
     lays out is the same, so a renderer takes both up each frame without laying the stage out
     again.
 
@@ -312,6 +352,7 @@ class SceneState:
     animated_at: "float | None" = None
     #: The live pictures the materials read, each after its material's name.
     pictures: "tuple[tuple[str, PictureOfAMaterial], ...]" = field(default_factory=tuple, compare=False)
+    particles: "tuple[AddedParticles, ...]" = field(default_factory=tuple, compare=False)
 
     def holding(self, material: MaterialState) -> "SceneState":
         """This scene with `material` for its objects to name, and the frames it reads."""
@@ -343,6 +384,7 @@ class SceneState:
             ),
             lights=tuple(AddedLight.from_packed(light) for light in packed.get("lights", [])),
             cameras=tuple(AddedCamera.from_packed(camera) for camera in packed.get("cameras", [])),
+            particles=tuple(AddedParticles.from_packed(particles) for particles in packed.get("particles", [])),
             animated_at=None if packed.get("animated_at") is None else float(packed["animated_at"]),
         )
 
@@ -354,6 +396,7 @@ class SceneState:
                 **({"added": [object_.packed() for object_ in self.added]} if self.added else {}),
                 **({"copies": [copies.packed() for copies in self.copies]} if self.copies else {}),
                 **({"lights": [asdict(light) for light in self.lights]} if self.lights else {}),
+                **({"particles": [asdict(particles) for particles in self.particles]} if self.particles else {}),
                 **({"cameras": [asdict(camera) for camera in self.cameras]} if self.cameras else {}),
                 **({"materials": [material.packed() for material in self.materials]} if self.materials else {}),
                 **({} if self.animated_at is None else {"animated_at": self.animated_at}),

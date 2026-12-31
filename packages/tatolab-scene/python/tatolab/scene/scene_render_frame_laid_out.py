@@ -45,6 +45,8 @@ from .scene_render_frame_program import (
     PerFrameAt,
     ProgramExport,
 )
+from .scene_render_haze import Haze
+from .scene_render_particles import ParticlesDrawn, ParticlesOfAFrame
 from .scene_render_labels import SceneLabels
 from .scene_render_light_wrap import LightWrap
 from .scene_render_motion import SceneMotion
@@ -56,6 +58,7 @@ from .scene_render_copies_shadows import CopiesShadows
 from .scene_render_shadows import Shadows
 from .scene_render_traced_light import TracedLight
 from .scene_render_traced_shadows import TracedShadows
+from .scene_render_same_from_frame_to_frame import with_images
 from .scene_render_surfaces import CardsLaidOver
 
 #: The part of the frame its own targets belong to, which it cannot be drawn without.
@@ -126,6 +129,7 @@ class FrameParts:
     traced: TracedLight
     finish: PictureFinish
     wrap: LightWrap
+    haze: Haze
     materialx: Any
     copies: Any
     labels: SceneLabels
@@ -137,6 +141,7 @@ class FrameParts:
     video_mask: ProgramExport
     depth: ProgramExport
     materialx_values: "ValuesAWireChanges" = field(default_factory=lambda: ValuesAWireChanges())
+    particles: ParticlesDrawn = field(default_factory=ParticlesDrawn)
     # The color pass's constants for each of its two parts, the same markers every frame, so the
     # passes taking them hold from frame to frame.
     color_constants: "tuple[PerFrame, PerFrame]" = field(default_factory=lambda: (PerFrame(b""), PerFrame(b"")))
@@ -145,12 +150,13 @@ class FrameParts:
         """The part of the frame each texture the program holds belongs to, by its name."""
         owned = {name: THE_FRAME for name in self.targets.names()}
         owned.update({name: AmbientOcclusion.PART for name in self.occlusion.targets.names()})
-        owned.update({name: SceneReflections.PART for name in self.reflections.names()})
+        owned.update({name: SceneReflections.PART for name in (*self.reflections.names(), *self.traced.reflections.names())})
         owned.update({name: BouncedLight.PART for name in (*self.bounced.names(), *self.traced.bounce.names())})
         owned.update({name: TracedShadows.PART for name in self.traced.shadows.names()})
         finish = self.finish
         owned.update({texture.name: PictureFinish.ANTI_ALIASING for texture in finish.anti_aliasing_textures})
         owned.update({texture.name: LightWrap.PART for texture in self.wrap.steps})
+        owned.update({name: Haze.PART for name in self.haze.names()})
         return owned
 
     def refused(self, part: str, extent: "tuple[int, int]", reason: str) -> None:
@@ -166,6 +172,8 @@ class FrameParts:
             self.traced.shadows.refused(extent, reason)
         elif part == LightWrap.PART:
             self.wrap.refused(extent, reason)
+        elif part == Haze.PART:
+            self.haze.refused(extent, reason)
         else:
             self.finish.refused(part, extent, reason)
 
@@ -176,13 +184,13 @@ class FrameParts:
         self.finish.drawn(drawn_with, extent)
         self.motion.drawn()
         self.copies.drawn()
-        self.traced.shadows.drawn(TracedShadows.PART in drawn_with)
-        self.traced.bounce.drawn(BouncedLight.PART in drawn_with)
+        self.traced.drawn(TracedShadows.PART in drawn_with, BouncedLight.PART in drawn_with)
         for part, drawn_as in (
             (SceneReflections.PART, self.reflections),
             (BouncedLight.PART, self.bounced),
             (AmbientOcclusion.PART, self.occlusion),
             (LightWrap.PART, self.wrap),
+            (Haze.PART, self.haze),
         ):
             if part in drawn_with:
                 drawn_as.drawn()
@@ -217,6 +225,9 @@ class FrameInputs:
     in_view: "dict[str, Any]"
     # Each live picture that is a surface's glow, and the number of its material, for the light standing on it.
     glowing_pictures: "list[tuple[Any, int]]"
+    # How thick the air's haze is, and the linear color it sends light on in.
+    haze: "tuple[float, tuple[float, float, float]]"
+    particles: ParticlesOfAFrame = field(default_factory=ParticlesOfAFrame)
 
 
 #: How soon after a pass's values changed they change again for a wire to be what changes them, and
@@ -341,12 +352,18 @@ def lay_out_the_frame(
         before = (light_before, viewed_before if parts.motion.view_before is not None else None)
     else:
         finish.let_go_of_the_light_kept()
+    scene_bindings = {**frame.draw_arguments["bindings"], **frame.lit_by}
+    hazed = Haze.PART in drawn_with
     reflection_passes, traced = (
-        reflections.passes(targets, extent, view, before, finish.anti_aliases_this_frame)
+        reflections.passes(
+            targets, extent, view, before, finish.anti_aliases_this_frame,
+            parts.traced.reflections.of_a_frame(
+                targets, extent, view, before, scene_bindings, frame.constants, frame.haze if hazed else (0.0, (0.0, 0.0, 0.0))
+            ),
+        )
         if SceneReflections.PART in drawn_with
         else ([], False)
     )
-    scene_bindings = {**frame.draw_arguments["bindings"], **frame.lit_by}
     bounce_passes, bounced = (
         parts.bounced.passes(
             targets, extent, view, before, frame.exposure, glowing_parts,
@@ -401,6 +418,12 @@ def lay_out_the_frame(
         ),
         parts.materialx_values,
     )
+    haze_passes = parts.haze.passes(targets, extent, view, frame.haze, scene_bindings, constants) if hazed else []
+    # Over the finished light, as they are gone too soon for the anti-aliasing to follow.
+    particle_passes = parts.particles.passes(
+        gpu, frame.particles, targets, finished_light.light, targets[NEARNESS] if rebuilt_at is None else finish.enlarged_nearness,
+        frame.picture_extent, view, frame.haze[0] if hazed else 0.0, scene_bindings, constants,
+    )
     tone_mapped = tone_map_pass(
         kernels.tone_map,
         parts.render,
@@ -423,9 +446,13 @@ def lay_out_the_frame(
         )
         depths.insert(0, (targets[NEARNESS_BEHIND_THE_GLASS], PerFrame(behind)))
     # Each pass drawing the scene draws each instanced object's copies after it.
+    # A shadow is of a surface's shape, whatever its colors, and the shadows take the most draws.
+    cast_from = with_images(scene_draw_arguments["bindings"], [0, *frame.textures.images_of_the_shapes])
+    casting = {**scene_draw_arguments, "bindings": cast_from}
     passes = [
-        *parts.shadows.pass_while_stale(scene_draw_arguments, constants),
-        *parts.copies_shadows.passes(copies, parts.shadows, scene_draw_arguments, constants),
+        *parts.traced.passes(scene_draw_arguments["bindings"]),
+        *parts.shadows.pass_while_stale(casting, constants),
+        *parts.copies_shadows.passes(copies, parts.shadows, casting, constants),
         *parts.card_shadows.passes(scene_draw_arguments, constants),
         *parts.area_lights.passes(frame.glowing_pictures),
         *(
@@ -454,6 +481,7 @@ def lay_out_the_frame(
             else []
         ),
         *occlusion_passes,
+        *parts.particles.ripple_passes(gpu, frame.particles, targets, targets[NEARNESS], extent, whole, view, scene_bindings, constants),
         *reflection_passes,
         *bounce_passes,
         *traced_passes,
@@ -461,7 +489,9 @@ def lay_out_the_frame(
             color_pass(kernels.color, targets, whole, color_constants, {**scene_draw_arguments, **frame.in_view})
         ),
         *surface_passes,
+        *haze_passes,
         *anti_aliasing_passes,
+        *particle_passes,
         *wrap_passes,
         tone_mapped,
         # A card's video as that picture shows it, taken through the inverse of the view the
@@ -490,6 +520,7 @@ def lay_out_the_frame(
     drawn |= {BouncedLight.PART} if bounce_passes else set()
     drawn |= {TracedShadows.PART} if traces else set()
     drawn |= {LightWrap.PART} if wrapped else set()
+    drawn |= {Haze.PART} if hazed else set()
     return FramePlan(
         passes,
         # The cards' newest frames, landed ahead of the passes that read them.
@@ -499,8 +530,8 @@ def lay_out_the_frame(
         extent=extent,
         picture_extent=rebuilt_at,
         enabled={
-            Shadows.FLAG: parts.shadows.stale,
-            Shadows.COPIES_FLAG: parts.shadows.the_copies_must_be_drawn,
+            **parts.shadows.enabled,
+            **parts.traced.enabled,
             SceneReflections.FLAG: traced,
             BouncedLight.FLAG: bounced,
             **surfaces.enabled,

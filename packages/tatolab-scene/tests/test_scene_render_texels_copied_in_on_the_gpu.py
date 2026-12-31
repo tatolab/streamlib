@@ -12,6 +12,7 @@ from scene_render_stand_ins import GpuStandIn
 
 from tatolab.scene.scene_render_texels_copied_in_on_the_gpu import (
     COPIED_INTO_AND_SAMPLED_USAGE,
+    CopiesSubmittedTogether,
     PIXEL_BUFFERS_FILLED_IN_TURN,
     TexelsCopiedInOnTheGpu,
 )
@@ -77,3 +78,34 @@ def test_a_refused_pixel_buffer_keeps_the_ones_held_and_lets_go_of_those_made():
     assert not any(pixel_buffer.closed for pixel_buffer in held)
     filled.fill(gpu, texture, texels_of(3.0), numpy.float32)
     assert (texture.pixels == 3.0).all(), "the texture held before goes on being filled"
+
+
+def test_the_fills_of_one_frame_reach_the_gpu_in_one_submission():
+    gpu, copies = GpuStandIn(), CopiesSubmittedTogether()
+    first, second = a_float_texture(gpu), a_float_texture(gpu)
+    filled, never_copied = {id(each): TexelsCopiedInOnTheGpu() for each in (first, second)}, []
+
+    def fill(texture, value: float, name: str) -> None:
+        together = (copies, lambda: never_copied.append(name))
+        filled[id(texture)].fill(gpu, texture, texels_of(value), numpy.float32, together)
+
+    fill(first, 1.0, "first")
+    fill(second, 2.0, "second")
+    fill(first, 3.0, "first, again")
+    assert gpu.fills == []
+    copies.submit(gpu)
+    assert gpu.fills == [[second, first]], "the later fill of a texture takes the place of the one before"
+    assert (first.pixels == 3.0).all() and (second.pixels == 2.0).all() and never_copied == []
+    copies.submit(gpu)
+    assert len(gpu.fills) == 1, "nothing is left to copy"
+
+    fill(first, 4.0, "first")
+    fill(second, 5.0, "second")
+    copies.let_go_of(first)
+    assert never_copied == ["first"]
+    gpu.refusing = "fill"
+    with pytest.raises(RuntimeError):
+        copies.submit(gpu)
+    assert never_copied == ["first", "second"]
+    copies.submit(gpu)
+    assert len(gpu.fills) == 1, "one refused is written again by whom it was for"

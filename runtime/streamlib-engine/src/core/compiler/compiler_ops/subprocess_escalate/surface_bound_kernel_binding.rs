@@ -346,7 +346,8 @@ pub(super) fn resolve_top_level_acceleration_structure(
     Ok(structure.as_ref().clone())
 }
 
-/// The tensor storage buffer the parent-wide map holds under `surface_id`.
+/// The tensor storage buffer the parent-wide map holds under `surface_id`, or
+/// the geometry buffer a kernel may bind as one.
 fn resolve_tensor_storage_buffer(
     host_gpu_context: &crate::core::context::GpuContext,
     binding_name: &str,
@@ -359,6 +360,18 @@ fn resolve_tensor_storage_buffer(
                 "binding `{binding_name}` names surface {surface_id:?}, which this graph \
                  cannot resolve to a tensor storage buffer: {e}"
             ))
+        })
+        .and_then(|buffer| {
+            if buffer
+                .usages()
+                .contains(crate::core::rhi::BufferUsages::STORAGE)
+            {
+                return Ok(buffer);
+            }
+            Err(crate::core::error::Error::GpuError(format!(
+                "binding `{binding_name}` names surface {surface_id:?}, a geometry buffer created \
+                 without `storage` among its usages"
+            )))
         })
 }
 

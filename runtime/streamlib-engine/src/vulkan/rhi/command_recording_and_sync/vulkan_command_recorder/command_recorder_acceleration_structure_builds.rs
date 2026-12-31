@@ -35,6 +35,16 @@ impl RhiCommandRecorderInner {
                     | vk::AccessFlags2::SHADER_READ,
             ),
         );
+        self.record_acceleration_structure_builds_behind_no_barrier(builds);
+        Ok(())
+    }
+
+    /// Record `builds` as [`Self::record_acceleration_structure_builds`] does,
+    /// behind only what the caller recorded. The command buffer is recording.
+    fn record_acceleration_structure_builds_behind_no_barrier(
+        &self,
+        builds: &[AccelerationStructureBuildToRecord],
+    ) {
         let geometry_infos: Vec<vk::AccelerationStructureBuildGeometryInfoKHR> = builds
             .iter()
             .map(|build| {
@@ -70,6 +80,38 @@ impl RhiCommandRecorderInner {
                 );
             }
         }
+    }
+
+    /// Record each of `groups`, whose builds run in no order among themselves,
+    /// after the builds recorded before it, and then `top_level`, which
+    /// instances what they built: what waits is the builds after them and the
+    /// rays traced later, and nothing else. The caller has ordered what the
+    /// builds read, and the rays traced earlier, ahead of them; `top_level`
+    /// itself is made visible to nothing here.
+    pub(crate) fn record_meshes_built_again_and_placed(
+        &mut self,
+        groups: &[Vec<AccelerationStructureBuildToRecord>],
+        top_level: AccelerationStructureBuildToRecord,
+    ) -> Result<()> {
+        self.expect_recording("record_meshes_built_again_and_placed")?;
+        let builds = vk::PipelineStageFlags2::ACCELERATION_STRUCTURE_BUILD_KHR;
+        let read = vk::AccessFlags2::ACCELERATION_STRUCTURE_READ_KHR;
+        let written = vk::AccessFlags2::ACCELERATION_STRUCTURE_WRITE_KHR;
+        for group in groups {
+            // Each group works in the scratch the one before it did.
+            self.record_a_memory_barrier((builds, read | written), (builds, read | written));
+            self.record_acceleration_structure_builds_behind_no_barrier(group);
+        }
+        self.record_a_memory_barrier(
+            (builds, read | written),
+            (
+                builds
+                    | vk::PipelineStageFlags2::COMPUTE_SHADER
+                    | vk::PipelineStageFlags2::RAY_TRACING_SHADER_KHR,
+                read | written,
+            ),
+        );
+        self.record_acceleration_structure_builds_behind_no_barrier(&[top_level]);
         Ok(())
     }
 

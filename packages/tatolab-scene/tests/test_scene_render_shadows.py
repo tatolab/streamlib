@@ -19,28 +19,31 @@ from scene_render_stand_ins import THE_FLOOR_RAISED, GpuStandIn, ValueInput, a_s
 from tatolab.scene import SceneState, _native, scene_render_shadows
 from tatolab.scene.scene_render_dome_suns import DomeSun
 from tatolab.scene.scene_render_shadow_shaders import SCENE_RENDER_SHADOW_VERTEX_SLANG
-from tatolab.scene.scene_render_shadows import (
+from tatolab.scene.scene_render_shadow_tiles import TilesInTurns
+from tatolab.scene.scene_render_lights_casting_shadows import (
     DISTANT,
     FAINTEST_SHADOWED_SHARE,
+    MOST_SHADOW_TILES,
+    RECT,
+    SPHERE,
+    ShadowedLight,
+    lights_of,
+    casting_shadows,
+    meshes_measured_at,
+)
+from tatolab.scene.scene_render_shadows import (
     FIRST_TILE_AFTER_THE_LIGHTS,
     FOCAL_OF_A_CUBE_FACE,
-    MOST_SHADOW_TILES,
     SHADOW_READ_SLANG,
-    RECT,
     SHADOW_ATLAS_BINDING,
     SHADOW_ATLAS_FORMAT,
     SHADOW_ATLAS_SIZE,
     SHADOW_VIEWS_BINDING,
-    SPHERE,
     TEXELS_PER_SHADOW_TILE,
     VIEWS_OF_A_HALF,
     Shadows,
-    ShadowedLight,
     ShadowViews,
-    lights_of,
     orthographic_tile,
-    casting_shadows,
-    meshes_measured_at,
     perspective_tile,
     tiles_of,
     views_of_each,
@@ -409,7 +412,7 @@ def test_views_of_a_new_height_whose_fill_fails_leave_the_views_handed_out_last_
 ):
     gpu = GpuStandIn()
     drawing = SimpleNamespace(instanced=[])
-    shadows = Shadows(kernel=None, suns=SimpleNamespace(in_the_stage=lambda textures: []))
+    shadows = Shadows(kernel=None, suns=SimpleNamespace(in_the_stage=lambda textures: []), in_turns=TilesInTurns(SimpleNamespace(create_graphics_kernel=lambda **arguments: None), {}))
     monkeypatch.setattr(scene_render_shadows, "shadow_views_of", lambda textures, suns, casting=True: views_of_rows(1))
     handed_out = shadows.take_up(gpu, drawing)[SHADOW_VIEWS_BINDING]
     monkeypatch.setattr(scene_render_shadows, "shadow_views_of", lambda textures, suns, casting=True: views_of_rows(2))

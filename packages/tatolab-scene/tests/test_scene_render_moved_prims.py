@@ -16,7 +16,7 @@ import pytest
 import tatolab.scene.scene_render_opened_stage
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import THE_FLOOR_RAISED, a_scene_render, driving, the_room, uploaded
-from tatolab.scene import SceneState, _native
+from tatolab.scene import SceneState, _native, scene_render_surfaces
 from tatolab.scene.scene_render_opened_stage import OpenedStage
 from tatolab.scene.scene_state import AddedObject
 
@@ -57,6 +57,57 @@ def Xform "World"
 }
 """
 
+A_WALKER_USDA = """#usda 1.0
+(
+    timeCodesPerSecond = 1
+    upAxis = "Y"
+)
+
+def SkelRoot "Walker"
+{
+    double3 xformOp:translate.timeSamples = { 0: (0, 0, 0), 4: (0, 0, 8) }
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+
+    def Skeleton "Skeleton"
+    {
+        rel skel:animationSource = </Walker/Walk>
+        uniform token[] joints = ["Hip", "Hip/Knee"]
+        uniform matrix4d[] bindTransforms = [( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 2, 0, 1) ), ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1) )]
+    }
+
+    def SkelAnimation "Walk"
+    {
+        uniform token[] joints = ["Hip", "Hip/Knee"]
+        float3[] translations = [(0, 2, 0), (0, -1, 0)]
+        quatf[] rotations.timeSamples = { 0: [(1, 0, 0, 0), (1, 0, 0, 0)], 4: [(1, 0, 0, 0), (0, 1, 0, 0)] }
+        half3[] scales = [(1, 1, 1), (1, 1, 1)]
+    }
+
+    def Mesh "Leg"
+    {
+        rel skel:skeleton = </Walker/Skeleton>
+        int[] primvars:skel:jointIndices = [0, 1, 1] (
+            elementSize = 1
+            interpolation = "vertex"
+        )
+        float[] primvars:skel:jointWeights = [1, 1, 1] (
+            elementSize = 1
+            interpolation = "vertex"
+        )
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 2, 0), (0, 1, 0), (0, 0, 1)]
+    }
+}
+
+def SphereLight "Lamp"
+{
+    float inputs:intensity = 10
+    double3 xformOp:translate = (0, 5, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+}
+"""
+
 
 class CountedStage:
     """A stage that counts the drawings it lays out whole and those it places from the last."""
@@ -69,9 +120,9 @@ class CountedStage:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.stage, name)
 
-    def drawing_textures(self) -> Any:
+    def drawing_textures(self, *told_apart: Any) -> Any:
         self.laid_out += 1
-        return self.stage.drawing_textures()
+        return self.stage.drawing_textures(*told_apart)
 
     def drawing_textures_with_moved_prims(self, earlier: Any, driven: "list[tuple[str, str]]") -> Any:
         textures = self.stage.drawing_textures_with_moved_prims(earlier, driven)
@@ -124,6 +175,52 @@ def test_a_prim_a_wire_moves_each_frame_is_placed_again_without_laying_out_or_de
     assert records.pixels[0, 3].tolist() == [3.0, 3.0, 3.0, 1.0]
 
 
+def test_a_character_walking_a_loop_is_posed_without_laying_out_or_declaring_again(
+    tmp_path: Path, counted: "list[CountedStage]"
+):
+    each_frame, ctx, states, render, _ = a_scene_render()
+    walker = tmp_path / "walker.usda"
+    walker.write_text(A_WALKER_USDA)
+    seconds = [0.0, 1.0, 2.0, 3.0, 4.0, 0.0, 1.0]
+    held = []
+    for at in seconds:
+        states.waiting.append(SceneState(str(walker), "", animated_at=at))
+        each_frame(ctx)
+        records = uploaded(ctx, "rgba32_float", _native.DrawingTextures.DATA_TEXTURE_WIDTH)[0]
+        held.append(records.pixels.copy())
+
+    (stage,) = counted
+    assert (stage.laid_out, stage.placed_again) == (1, len(seconds) - 1)
+    assert declarations(ctx) == 1
+    assert len(render.writes) == len(seconds)
+    assert [where[0, 3, 2] for where in held] == [2.0 * at for at in seconds], "where the skeleton stands"
+    # The record's eleventh texel says where the joints are, three texels each.
+    first_joint = int(held[0][0, 10, 2])
+    knees = [where[0, first_joint + 3 : first_joint + 6].tolist() for where in held]
+    assert all(one != other for one, other in zip(knees, knees[1:]))
+    assert knees[:2] == knees[5:], "the loop begins again"
+
+
+def test_a_move_reads_no_surface_of_the_drawing_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    read: "list[None]" = []
+    named = scene_render_surfaces.names_of_materials
+    monkeypatch.setattr(
+        scene_render_surfaces, "names_of_materials", lambda paths: read.append(None) or named(paths)
+    )
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    for height in (0.5, 1.0, 1.5):
+        states.waiting.append(the_floor_at(room, height))
+        each_frame(ctx)
+
+    assert len(read) == 1, "a move changes no material, so its passes stay as they were made"
+
+    states.waiting.append(replace(the_floor_at(room, 1.5), overrides=""))
+    each_frame(ctx)
+
+    assert len(read) == 2, "the stage laid out again may hold others"
+
+
 def test_a_move_whose_fill_is_dropped_at_the_frames_in_flight_budget_is_drawn_by_the_next_frame(tmp_path: Path):
     each_frame, ctx, states, render, _ = a_scene_render()
     room = str(the_room(tmp_path))
@@ -166,7 +263,7 @@ def test_a_light_changed_in_a_dropped_frame_writes_no_corners_again(tmp_path: Pa
     assert written == [], "a scene has millions of corners, which a light changes none of"
 
 
-def test_a_move_of_a_prim_holding_a_light_lays_the_stage_out_again(tmp_path: Path, counted: "list[CountedStage]"):
+def test_a_move_of_a_prim_holding_a_light_places_it_in_the_drawing_before(tmp_path: Path, counted: "list[CountedStage]"):
     each_frame, ctx, states, render, _ = a_scene_render()
     stand = tmp_path / "stand.usda"
     stand.write_text(A_LAMP_ON_A_STAND_USDA)
@@ -175,7 +272,7 @@ def test_a_move_of_a_prim_holding_a_light_lays_the_stage_out_again(tmp_path: Pat
         each_frame(ctx)
 
     (stage,) = counted
-    assert (stage.laid_out, stage.placed_again) == (3, 0)
+    assert (stage.laid_out, stage.placed_again) == (1, 2)
     assert len(render.writes) == 3
 
 

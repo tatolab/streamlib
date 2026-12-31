@@ -102,6 +102,9 @@ class MaterialXMaterials:
         self.in_the_editor_view = SurfacesSeen(self.surfaces, shows_far_sides=False)
         #: Where the meshes of the drawing drawn stand, which each view draws those it sees of.
         self.meshes = MeshesShown()
+        # The path and the index of each material of the drawing they were last read from.
+        self._numbered: "list[tuple[str, int]]" = []
+        self._numbered_of: Any = None
 
     def _warn_once(self, words: str) -> None:
         if words not in self._warned:
@@ -121,18 +124,30 @@ class MaterialXMaterials:
         self.meshes.take_up(textures)
         seen.plan(gpu, self.surfaces.see_through, view, copies, turns, self.meshes)
 
-    @staticmethod
-    def numbers_of(textures: Any, paths: "set[str]") -> "list[int]":
+    def placed_again(self, before: Any, now: Any) -> None:
+        """`now`, drawn from now on, is the drawing `before` with some of its meshes, lights or cameras
+        moved: its materials are the same."""
+        self.surfaces.placed_again(before, now)
+        if self._numbered_of is before:
+            self._numbered_of = now
+
+    def numbers_of(self, textures: Any, paths: "set[str]") -> "list[int]":
         """The index in the drawing of `textures` of each material at one of `paths`."""
         if not paths:
             return []
-        rows = [*textures.materialx_materials, *textures.preview_surface_materials]
-        return [row["index"] for row in rows if row["path"] in paths]
+        return [index for path, index in self._numbers(textures) if path in paths]
+
+    def _numbers(self, textures: Any) -> "list[tuple[str, int]]":
+        """The path and the index of each material of `textures`, read from it once."""
+        if self._numbered_of is not textures:
+            rows = [*textures.materialx_materials, *textures.preview_surface_materials]
+            self._numbered, self._numbered_of = [(row["path"], row["index"]) for row in rows], textures
+        return self._numbered
 
     def _warn_of_pictures_no_material_reads(self, textures: Any) -> None:
         if not self.pictures:
             return
-        held = {row["path"] for row in [*textures.materialx_materials, *textures.preview_surface_materials]}
+        held = {path for path, _ in self._numbers(textures)}
         for path in {path for path, _ in self.pictures} - held:
             self._warn_once(
                 f"Scene Render's `material_pictures` names {path!r}, which no object it draws is drawn with"

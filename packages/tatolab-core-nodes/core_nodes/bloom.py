@@ -9,6 +9,10 @@ Duty: Advanced Warfare", 2014). Only the light brighter than the threshold goes 
 its first level averaged by brightness so a single bright pixel does not shimmer. The top of the
 chain is added, by the strength, to the picture's own light.
 
+Two more things light does in a film camera are drawn from the same chain. Streaks are the chain's
+second level spread along its rows alone, as an anamorphic lens draws light out. Halation is the
+glow the chain holds near the light, in the red-orange that comes back through film from its base.
+
 A 16-bit float picture holds light, as Scene Render's `scene_linear` does, and an 8-bit one is
 sRGB: its light is worked out to bloom it, and the result encoded again, so a picture is handed on
 in the format and color it came in. The passes are one frame program, declared once for the
@@ -23,6 +27,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any
 
 from tatolab.sdk import (
+    Color,
     Description,
     FinishOff,
     Input,
@@ -57,10 +62,18 @@ BLOOM_LEVELS = 4
 #: The enable flag that runs the chain, off while the strength is 0.
 GLOWS = "glows"
 
+#: The level of the chain light is drawn out into streaks at, a quarter of the picture each way.
+STREAKS_LEVEL = 1
+#: How far apart, in texels, each pass of the streaks reads: together they reach a quarter of a
+#: 1920 pixel wide picture either way.
+STREAK_STRIDES = (1, 5, 25)
+#: The enable flag that draws streaks, off while `streaks` is 0.
+STREAKS = "streaks"
+
 #: `float threshold; uint picture_is_srgb; uint has_a_mask;`.
 _BRIGHT_LIGHT_SETTINGS = struct.Struct("<fII")
-#: `float strength; uint picture_is_srgb;`.
-_ADD_GLOW_SETTINGS = struct.Struct("<fI")
+#: `float strength; uint picture_is_srgb; float halation; float streaks; float4 streak_color;`.
+_ADD_GLOW_SETTINGS = struct.Struct("<fIff4f")
 
 
 def bloom_down_slang(level: int) -> str:
@@ -163,6 +176,30 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 """
 
 
+def streak_slang(pass_index: int) -> str:
+    """A pass drawing light out along its row: nine reads, each fainter than the one nearer, further
+    apart each pass. Each pass reads through a binding number of its own, as going down does."""
+    return f"""
+[[vk::binding({pass_index}, 0)]] Sampler2D drawn_out;
+
+float4 main(float4 position : SV_Position) : SV_Target0 {{
+    uint width, height;
+    drawn_out.GetDimensions(width, height);
+    float2 size = float2(float(width), float(height));
+    float3 sum = float3(0.0, 0.0, 0.0);
+    float weights = 0.0;
+    for (int step = -4; step <= 4; step++) {{
+        float weight = pow(0.72, float(abs(step)));
+        float2 at = position.xy + float2(float(step) * {STREAK_STRIDES[pass_index]}.0, 0.0);
+        // Nothing shines in from beyond the picture's sides.
+        if (at.x > 0.0 && at.x < size.x) sum += drawn_out.SampleLevel(at / size, 0).rgb * weight;
+        weights += weight;
+    }}
+    return float4(sum / weights, 1.0);
+}}
+"""
+
+
 #: Adds the top of the chain to the picture. A pixel no glow reaches is handed on as it came, and
 #: over nothing a glow shows as much as it is bright.
 ADD_GLOW_SLANG = f"""
@@ -170,23 +207,40 @@ ADD_GLOW_SLANG = f"""
 struct AddGlow {{
     float strength;
     uint picture_is_srgb;
+    float halation;
+    float streaks;
+    float4 streak_color;
 }};
 [[vk::push_constant]] ConstantBuffer<AddGlow> add;
 
 [[vk::binding(0, 0)]] Sampler2D picture;
 [[vk::binding(1, 0)]] Sampler2D glow;
+[[vk::binding(2, 0)]] Sampler2D near_glow;
+[[vk::binding(3, 0)]] Sampler2D streaked;
+
+float brightest_of(float3 light) {{
+    return max(light.r, max(light.g, light.b));
+}}
 
 float4 main(float4 position : SV_Position) : SV_Target0 {{
     float4 pixel = picture.Load(int3(int2(position.xy), 0));
-    if (add.strength <= 0.0) return pixel;
+    if (add.strength <= 0.0 && add.halation <= 0.0 && add.streaks <= 0.0) return pixel;
     uint width, height;
     picture.GetDimensions(width, height);
     float2 uv = position.xy / float2(float(width), float(height));
     float3 added = max(glow.SampleLevel(uv, 0).rgb, 0.0) * add.strength;
+    if (add.halation > 0.0) {{
+        // Film's red layer lies deepest, so what comes back off its base reaches that one most.
+        float3 back = max(near_glow.SampleLevel(uv, 0).rgb, 0.0);
+        added += dot(back, float3(0.6, 0.3, 0.1)) * float3(1.0, 0.22, 0.04) * add.halation;
+    }}
+    if (add.streaks > 0.0) {{
+        added += brightest_of(streaked.SampleLevel(uv, 0).rgb) * srgb_to_linear(add.streak_color.rgb) * add.streaks;
+    }}
     if (all(added <= 0.0)) return pixel;
     bool picture_is_srgb = add.picture_is_srgb != 0u;
     float3 light = min(light_of(pixel, picture_is_srgb) + added, {BRIGHTEST_LIGHT});
-    float alpha = pixel.a > 0.0 ? pixel.a : saturate(max(light.r, max(light.g, light.b)));
+    float alpha = pixel.a > 0.0 ? pixel.a : saturate(brightest_of(light));
     if (picture_is_srgb) light = linear_to_srgb(light / alpha) * alpha;
     return float4(light, alpha);
 }}
@@ -215,6 +269,9 @@ class _BloomKernels:
         ]
         self.up = [
             kernel(f"bloom-up-{level}", bloom_up_slang(level), GLOW_FORMAT, None) for level in range(BLOOM_LEVELS - 1)
+        ]
+        self.streaks = [
+            kernel(f"bloom-streaks-{index}", streak_slang(index), GLOW_FORMAT, None) for index in range(len(STREAK_STRIDES))
         ]
         self.add_glow_by_picture_format = {
             picture_format: kernel(f"bloom-add-glow-{picture_format}", ADD_GLOW_SLANG, picture_format, _ADD_GLOW_SETTINGS)
@@ -256,6 +313,9 @@ class _BloomProgram:
         mask: "Texture | None",
         strength: float,
         threshold: float,
+        halation: float,
+        streaks: float,
+        streak_color: Color,
     ) -> "tuple[Any, PictureRead] | None":
         """Bloom `picture`, and answer the texture drawn into and the picture it was drawn from. A
         `picture` of a node on another rate that the GPU still writes is not waited for: the one
@@ -275,13 +335,24 @@ class _BloomProgram:
                 self.pictures.name(this_frame, declared.picture, picture)
                 if mask is not None:
                     this_frame.import_frame(declared.mask, mask.surface_id)
-                this_frame.enable(GLOWS, strength > 0.0)
+                this_frame.enable(GLOWS, max(strength, halation, streaks) > 0.0)
+                this_frame.enable(STREAKS, streaks > 0.0)
                 this_frame.set(
                     declared.bright_light_settings,
                     _BRIGHT_LIGHT_SETTINGS.pack(threshold, picture_is_srgb, int(mask is not None)),
                 )
                 this_frame.set(
-                    declared.add_glow_settings, _ADD_GLOW_SETTINGS.pack(strength / BLOOM_LEVELS, picture_is_srgb)
+                    declared.add_glow_settings,
+                    _ADD_GLOW_SETTINGS.pack(
+                        strength / BLOOM_LEVELS,
+                        picture_is_srgb,
+                        halation / (BLOOM_LEVELS - 1),
+                        streaks,
+                        streak_color.red,
+                        streak_color.green,
+                        streak_color.blue,
+                        streak_color.alpha,
+                    ),
                 )
         except Exception as failure:
             self.pictures.the_frame_failed()
@@ -309,7 +380,7 @@ class _BloomProgram:
             def level_held(name: str, level: int) -> Any:
                 return declaration.transient_of_the_extent(name, GLOW_FORMAT, _DRAWN_AND_SAMPLED_USAGE, shift=level + 1)
 
-            def draw_a_level(kernel: Any, bindings: "dict[str, Any]", target: Any, level: int, settings: Any) -> None:
+            def draw_a_level(kernel: Any, bindings: "dict[str, Any]", target: Any, level: int, settings: Any, enabled_by: str = GLOWS) -> None:
                 declaration.draw(
                     kernel,
                     bindings=bindings,
@@ -318,21 +389,26 @@ class _BloomProgram:
                     vertex_count=3,
                     push_constants=settings,
                     name="bloom",
-                    enabled_by=GLOWS,
+                    enabled_by=enabled_by,
                 )
 
             down = [level_held(f"down {level}", level) for level in range(BLOOM_LEVELS)]
             draw_a_level(self._kernels.down[0], {"above": picture, "mask": mask}, down[0], 0, bright_light_settings)
             for level in range(1, BLOOM_LEVELS):
                 draw_a_level(self._kernels.down[level], {"above": down[level - 1]}, down[level], level, None)
-            glow = down[-1]
+            streaked = down[STREAKS_LEVEL]
+            for index, kernel in enumerate(self._kernels.streaks):
+                drawn_out = level_held(f"streaks {index}", STREAKS_LEVEL)
+                draw_a_level(kernel, {"drawn_out": streaked}, drawn_out, STREAKS_LEVEL, None, STREAKS)
+                streaked = drawn_out
+            glow = near_glow = down[-1]
             for level in reversed(range(BLOOM_LEVELS - 1)):
                 raised = level_held(f"up {level}", level)
                 draw_a_level(self._kernels.up[level], {"below": glow, "here": down[level]}, raised, level, None)
-                glow = raised
+                near_glow, glow = glow, raised
             declaration.draw(
                 self._kernels.add_glow_by_picture_format[picture_format],
-                bindings={"picture": picture, "glow": glow},
+                bindings={"picture": picture, "glow": glow, "near_glow": near_glow, "streaked": streaked},
                 color_targets=[declaration.export_of_the_extent(output_ring)],
                 extent=declaration.of_the_extent(),
                 vertex_count=3,
@@ -352,6 +428,8 @@ class _BloomProgram:
         "as light, as Scene Render's `scene_linear` is, where 1 is white and light sources are "
         "brighter: put this node before the Output transform. An 8-bit one is read as sRGB and is "
         "never brighter than 1, so it glows only with a `threshold` under 1.\n\n"
+        "`streaks` draws bright light out into long level lines, as an anamorphic lens does, in "
+        "`streak_color`, and `halation` rings it in red-orange, as film does. Both start off.\n\n"
         "What `mask` covers in white does not glow: link Scene Render's `video_mask` to keep a "
         "presenter's video as it was shot, while the set's glow still falls over it."
     ),
@@ -389,6 +467,27 @@ def Bloom[Picture: Texture](
             Label("Threshold"),
         ]
     ] = Input(0.8),
+    streaks: Input[
+        Annotated[
+            float,
+            NumberRange(minimum=0.0),
+            FinishOff(0.0),
+            Description("How strongly bright light is drawn out into level lines; 0 draws none"),
+            Label("Streaks"),
+        ]
+    ] = Input(0.0),
+    streak_color: Input[
+        Annotated[Color, Description("The color of the streaks, whatever light they come from"), Label("Streak color")]
+    ] = Input(Color(0.35, 0.6, 1.0, 1.0)),
+    halation: Input[
+        Annotated[
+            float,
+            NumberRange(minimum=0.0),
+            FinishOff(0.0),
+            Description("How strongly film's red-orange halo rings bright light; 0 draws none"),
+            Label("Halation"),
+        ]
+    ] = Input(0.0),
     bloomed: OutputPin[
         Annotated[Picture, Description("The picture with its glow, in the format and color it came in"), Label("Bloomed")]
     ],
@@ -413,7 +512,14 @@ def Bloom[Picture: Texture](
             )
         try:
             bloomed_picture = program.bloom(
-                frame_ctx, frame, newest_mask, max(strength.get(), 0.0), max(threshold.get(), 0.0)
+                frame_ctx,
+                frame,
+                newest_mask,
+                max(strength.get(), 0.0),
+                max(threshold.get(), 0.0),
+                max(halation.get(), 0.0),
+                max(streaks.get(), 0.0),
+                streak_color.get(),
             )
         except Exception:
             # The frame may have been refused for its mask, which every frame after would name.

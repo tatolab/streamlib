@@ -7,7 +7,7 @@ behind every frame already submitted that reads it."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 import numpy
 
@@ -21,6 +21,41 @@ COPIED_INTO_AND_SAMPLED_USAGE = ["texture_binding", "copy_dst"]
 PIXEL_BUFFERS_FILLED_IN_TURN = 3
 
 
+class CopiesSubmittedTogether:
+    """The copies into textures one frame reads, handed to the GPU in one submission ahead of it."""
+
+    def __init__(self) -> None:
+        self._waiting: "list[tuple[Any, Any, Callable[[], None]]]" = []
+
+    def add(self, source: Any, texture: Any, never_copied: "Callable[[], None]") -> None:
+        """Copy `source` into `texture` with the next submission, after those added before it, in
+        place of one added before into the same texture; `never_copied` is called should it not
+        reach the GPU."""
+        self._waiting = [each for each in self._waiting if each[1] is not texture]
+        self._waiting.append((source, texture, never_copied))
+
+    def let_go_of(self, texture: Any) -> None:
+        """Copy nothing into or out of `texture`, which is about to be closed."""
+        gone = [each for each in self._waiting if texture is each[0] or texture is each[1]]
+        self._waiting = [each for each in self._waiting if each not in gone]
+        for _, _, never_copied in gone:
+            never_copied()
+
+    def submit(self, gpu: Any) -> None:
+        """Submit every copy added since the last submission, without waiting on the GPU."""
+        waiting, self._waiting = self._waiting, []
+        if not waiting:
+            return
+        try:
+            with gpu.pass_list() as copies:
+                for source, texture, _ in waiting:
+                    copies.copy(source, texture)
+        except BaseException:
+            for _, _, never_copied in waiting:
+                never_copied()
+            raise
+
+
 class TexelsCopiedInOnTheGpu:
     """The pixel buffers one texture is filled through, each of the texture's width, height and
     format, made again when the texture changes shape."""
@@ -30,11 +65,20 @@ class TexelsCopiedInOnTheGpu:
         self._shape: "tuple[int, int, str] | None" = None
         self._next = 0
 
-    def fill(self, gpu: Any, texture: Any, texels: bytes, dtype: Any) -> None:
+    def fill(
+        self,
+        gpu: Any,
+        texture: Any,
+        texels: bytes,
+        dtype: Any,
+        together: "tuple[CopiesSubmittedTogether, Callable[[], None]] | None" = None,
+    ) -> None:
         """Have the GPU copy `texels`, every texel of `texture` as four components of `dtype`
         row after row, into `texture` once every frame submitted before it is done reading it.
         The copy is submitted without waiting on the GPU; the write lock on the pixel buffer may
-        still wait for the GPU's copy out of it of the fill that last went through it."""
+        still wait for the GPU's copy out of it of the fill that last went through it. `together`
+        names the copies to submit it with, rather than at once, and what to call should it not
+        reach the GPU."""
         pixel_buffer = self._next_pixel_buffer(gpu, texture)
         pixel_buffer.lock(read_only=False)
         try:
@@ -43,6 +87,10 @@ class TexelsCopiedInOnTheGpu:
             )
         finally:
             pixel_buffer.unlock()
+        if together is not None:
+            copies, never_copied = together
+            copies.add(pixel_buffer, texture, never_copied)
+            return
         with gpu.pass_list() as copy:
             copy.copy(pixel_buffer, texture)
 
