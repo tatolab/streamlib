@@ -92,7 +92,7 @@
     <input name="mix" type="float" nodename="tire" />
   </mix>
   <mix name="slick" type="float">
-    <input name="fg" type="float" value="0.24" />
+    <input name="fg" type="float" value="0.36" />
     <input name="bg" type="float" nodename="worn" />
     <input name="mix" type="float" nodename="wet" />
   </mix>

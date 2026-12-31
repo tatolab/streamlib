@@ -167,7 +167,7 @@ def coated_paint(look, flakes=0.10, beads=0.5):
                       geometry_coat_normal=g.bumped("beaded", normals, bead, beads), **glow_of(g, look))
 
 
-def leather(look, grained=0.9, beads=0.7):
+def leather(look, grained=0.9, beads=0.35):
     """Leather: its own grain over the seams and folds of the look's normals, waxed and wet. Skin and what is
     metal in the same picture stay as they are."""
     g = Graph()
@@ -175,11 +175,11 @@ def leather(look, grained=0.9, beads=0.7):
     worn = g.node("extract", "worn", "float", in_=g.picture("parts", "color3", look["parts"]), index=Index(0))
     grain = g.picture("grain", "vector3", "leather_grain.png", tiles=look["tiles"])
     bead = g.picture("bead", "vector3", "beads.png", tiles=look["tiles"] * 0.6)
-    waxed = g.times("waxed", "float", worn, 0.95)
+    waxed = g.times("waxed", "float", worn, 0.45)
     return g.document(base_color=g.mix("dyed", "color3", g.node("multiply", "dye", "color3", in1=color, in2=look["dye"]), color, worn), base_metalness=metal,
-                      specular_roughness=g.mix("polished", "float", g.times("smoother", "float", rough, 0.55), rough, worn),
+                      specular_roughness=g.mix("polished", "float", g.times("smoother", "float", rough, 0.8), rough, worn),
                       geometry_normal=g.bumped("grained", normals, grain, g.times("grain_part", "float", worn, grained)),
-                      coat_weight=waxed, coat_ior=1.5, coat_roughness=0.07, coat_darkening=0.5,
+                      coat_weight=waxed, coat_ior=1.5, coat_roughness=0.2, coat_darkening=0.3,
                       geometry_coat_normal=g.bumped("beaded", normals, bead, g.times("bead_part", "float", worn, beads)), **glow_of(g, look))
 
 
@@ -192,8 +192,8 @@ def cloth(look, woven=0.9, fuzz=0.35, soaked=0.85):
     worn = g.node("extract", "worn", "float", in_=g.picture("parts", "color3", look["parts"]), index=Index(0))
     ran = g.node("extract", "ran", "float", in_=g.picture("streaks", "color3", "rain_streaks.jpg", tiles=look["tiles"] * 0.12), index=Index(0))
     wet = g.times("wet", "float", worn, g.node("smoothstep", "ran_down", "float", in_=ran, low=0.05, high=1.0 / soaked - 0.5))
-    return g.document(base_color=g.mix("soaked", "color3", g.times("dark", "color3", color, 0.45), color, wet), base_metalness=metal, base_diffuse_roughness=0.7,
-                      specular_roughness=g.mix("shine", "float", 0.32, rough, wet), specular_weight=g.mix("shown", "float", 1.0, 0.6, wet),
+    return g.document(base_color=g.mix("soaked", "color3", g.times("dark", "color3", color, 0.62), color, wet), base_metalness=metal, base_diffuse_roughness=0.7,
+                      specular_roughness=g.mix("shine", "float", 0.52, rough, wet), specular_weight=g.mix("shown", "float", 0.8, 0.6, wet),
                       geometry_normal=g.bumped("threads", normals, weave, g.times("woven", "float", worn, woven)), fuzz_weight=g.times("fuzz", "float", worn, fuzz), fuzz_roughness=0.45,
                       fuzz_color=g.mix("fiber", "color3", color, g.node("constant", "pale", "color3", value=Color((0.5, 0.5, 0.5))), 0.5), **glow_of(g, look))
 
@@ -218,7 +218,7 @@ def rubber(look, treaded=0.9):
     wet = g.times("wet", "float", tire, ran)
     tread = g.picture("tread", "vector3", "tread.png", tiles=look["tiles"])
     return g.document(base_color=g.mix("black", "color3", g.times("dark", "color3", color, 0.3), color, tire), base_metalness=metal, base_diffuse_roughness=0.4,
-                      specular_roughness=g.mix("slick", "float", 0.24, g.mix("worn", "float", 0.62, rough, tire), wet),
+                      specular_roughness=g.mix("slick", "float", 0.36, g.mix("worn", "float", 0.62, rough, tire), wet),
                       geometry_normal=g.bumped("grooved", normals, tread, g.times("tread_part", "float", tire, treaded)))
 
 
@@ -362,7 +362,7 @@ KINDS = (
     ("Neon.*|Edge(Cyan|Pink|Amber|Violet)|TowerEdge", glass_tube, {}),
 )
 #: How deep the dye of a leather look makes its picture's color.
-DYES = {"StreetwearRider": (0.17, 0.16, 0.18)}
+DYES = {"StreetwearRider": (0.32, 0.30, 0.34)}
 #: The cars whose own picture says their paint is bare metal all over, which at night is as dark as the
 #: street it mirrors, and how much of one their paint is.
 PAINTED = {"Taxi": 0.12, "Flyer": 0.12}

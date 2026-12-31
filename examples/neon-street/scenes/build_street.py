@@ -537,15 +537,16 @@ def movement(street: Street):
     it.CreateIntensityAttr(38.0)
     it.CreateColorAttr(Gf.Vec3f(1, .05, .03))
     it.AddTranslateOp().Set(Gf.Vec3d(0, 0.92, 0.76))
-    # A film crew's two lamps, out of the picture, that draw the rider's edges in the colors of the signs.
-    for name, at, color, bright in (("EdgeLeft", (-2.6, 3.0, -1.3), (0.25, 0.75, 1.0), 6500.0), ("EdgeRight", (2.6, 3.0, 0.9), (1.0, 0.25, 0.45), 5000.0)):
+    # A film crew's two lamps, out of the picture, that draw the rider's edges in the colors of the signs. They
+    # hang high and narrow, so that they color nobody who walks past.
+    for name, at, color, bright in (("EdgeLeft", (-1.5, 4.4, -0.8), (0.25, 0.75, 1.0), 7500.0), ("EdgeRight", (1.5, 4.4, 0.7), (1.0, 0.25, 0.45), 6000.0)):
         it = UsdLux.SphereLight.Define(street.stage, f"/Street/Moving/Rider/{name}")
         it.CreateRadiusAttr(0.12)
         it.CreateNormalizeAttr(False)
         it.CreateIntensityAttr(bright)
         it.CreateColorAttr(Gf.Vec3f(*color))
         shaping = UsdLux.ShapingAPI.Apply(it.GetPrim())
-        shaping.CreateShapingConeAngleAttr(26.0)
+        shaping.CreateShapingConeAngleAttr(16.0)
         shaping.CreateShapingConeSoftnessAttr(0.8)
         it.AddTranslateOp().Set(Gf.Vec3d(*at))
         to = np.array([0, 1.0, 0.1]) - np.array(at)
@@ -580,8 +581,8 @@ def movement(street: Street):
         ("suited_pink", "umbrellablack", (7.4, -20.0), 180, 1.0, 1.0, 0.7), ("hooded_red", "umbrellaclear", (-7.0, -22.0), 0, 0.9, 0.97, 0.9), ("runner_yellow", None, (6.9, -12.5), 0, 0.85, 1.0, 0.5),
         ("hooded", "umbrellablack", (-7.7, -34.0), 180, 1.05, 1.0, 0.15), ("masked", None, (7.5, -36.0), 180, 1.1, 1.04, 0.35), ("suited", "umbrellared", (5.4, -8.9), 90, 1.15, 0.98, 0.8),
         ("hooded_teal", "umbrellaclear", (4.1, -36.0), 180, 0.9, 0.99, 0.25), ("runner", None, (-4.5, -41.0), 180, 1.0, 1.0, 0.65), ("suited_pink", "umbrellaclear", (3.3, -43.0), 180, 0.95, 1.02, 0.05),
-        ("hooded_red", "umbrellared", (-5.8, -30.5), -90, 0.32, 0.98, 0.6), ("hooded_teal", "umbrellaclear", (7.3, -47.0), 180, 0.8, 0.97, 0.1), ("masked_sand", None, (-7.4, -52.0), 180, 1.0, 1.0, 0.45),
-        ("plain_red", None, (7.7, -31.0), 180, 0.45, 1.03, 0.3), ("suited", "umbrellateal", (-7.2, -44.0), 180, 0.7, 1.0, 0.75), ("plain_sand", "umbrellared", (1.6, -52.0), 180, 0.85, 0.96, 0.5),
+        ("hooded_red", "umbrellared", (-5.8, -33.5), -90, 0.32, 0.98, 0.6), ("hooded_teal", "umbrellaclear", (7.3, -47.0), 180, 0.8, 0.97, 0.1), ("masked_sand", None, (-7.4, -52.0), 180, 1.0, 1.0, 0.45),
+        ("plain_red", None, (7.7, -31.0), 180, 0.45, 1.03, 0.3), ("suited", "umbrellateal", (-7.2, -44.0), 180, 0.7, 1.0, 0.75), ("plain_sand", "umbrellared", (1.6, -52.0), 180, 0.66, 0.96, 0.5),
     ]  # fmt: skip
     for i, (who, umbrella, start, heading, speed, height, first) in enumerate(walkers):
         person(street, f"Walker{i}", who, umbrella, start, heading, speed, height, first)

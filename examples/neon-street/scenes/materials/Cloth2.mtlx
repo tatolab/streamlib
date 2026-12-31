@@ -94,7 +94,7 @@
   </multiply>
   <multiply name="dark" type="color3">
     <input name="in1" type="color3" nodename="tinted" />
-    <input name="in2" type="float" value="0.45" />
+    <input name="in2" type="float" value="0.62" />
   </multiply>
   <mix name="soaked" type="color3">
     <input name="fg" type="color3" nodename="dark" />
@@ -102,12 +102,12 @@
     <input name="mix" type="float" nodename="wet" />
   </mix>
   <mix name="shine" type="float">
-    <input name="fg" type="float" value="0.32" />
+    <input name="fg" type="float" value="0.52" />
     <input name="bg" type="float" nodename="rough_of" />
     <input name="mix" type="float" nodename="wet" />
   </mix>
   <mix name="shown" type="float">
-    <input name="fg" type="float" value="1" />
+    <input name="fg" type="float" value="0.8" />
     <input name="bg" type="float" value="0.6" />
     <input name="mix" type="float" nodename="wet" />
   </mix>

@@ -732,7 +732,7 @@
       "input_values": {
         "width": 1920,
         "height": 1080,
-        "haze": 0.018,
+        "haze": 0.008,
         "material_pictures.0.material": "/Street/Looks/Tower",
         "material_pictures.0.input": "emissiveColor",
         "material_pictures.1.material": "/Street/Looks/ScreenWall",
@@ -848,7 +848,7 @@
         "vignette_amount": 0.45,
         "vignette_size": 0.62,
         "vignette_softness": 0.7,
-        "grain_amount": 0.08,
+        "grain_amount": 0.05,
         "grain_size": 1.4,
         "grain_like_film": 1.0
       },

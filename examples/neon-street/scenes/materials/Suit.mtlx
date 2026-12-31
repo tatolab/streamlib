@@ -81,7 +81,7 @@
   </image>
   <multiply name="waxed" type="float">
     <input name="in1" type="float" nodename="worn" />
-    <input name="in2" type="float" value="0.95" />
+    <input name="in2" type="float" value="0.45" />
   </multiply>
   <multiply name="dye" type="color3">
     <input name="in1" type="color3" nodename="tinted" />
@@ -94,7 +94,7 @@
   </mix>
   <multiply name="smoother" type="float">
     <input name="in1" type="float" nodename="rough_of" />
-    <input name="in2" type="float" value="0.55" />
+    <input name="in2" type="float" value="0.8" />
   </multiply>
   <mix name="polished" type="float">
     <input name="fg" type="float" nodename="smoother" />
@@ -122,7 +122,7 @@
   </normalmap>
   <multiply name="bead_part" type="float">
     <input name="in1" type="float" nodename="worn" />
-    <input name="in2" type="float" value="0.7" />
+    <input name="in2" type="float" value="0.35" />
   </multiply>
   <subtract name="beaded_off" type="vector3">
     <input name="in1" type="vector3" nodename="bead" />
@@ -163,8 +163,8 @@
     <input name="geometry_normal" type="vector3" nodename="grained" />
     <input name="coat_weight" type="float" nodename="waxed" />
     <input name="coat_ior" type="float" value="1.5" />
-    <input name="coat_roughness" type="float" value="0.07" />
-    <input name="coat_darkening" type="float" value="0.5" />
+    <input name="coat_roughness" type="float" value="0.2" />
+    <input name="coat_darkening" type="float" value="0.3" />
     <input name="geometry_coat_normal" type="vector3" nodename="beaded" />
     <input name="emission_luminance" type="float" value="1" />
     <input name="emission_color" type="color3" nodename="glow" />
