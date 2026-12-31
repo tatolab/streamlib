@@ -6,8 +6,10 @@ keeps what it is handed, and the rooms they open."""
 
 from __future__ import annotations
 
+import contextlib
 import re
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Callable
 
@@ -560,18 +562,17 @@ class ContextStandIn:
     def report_timing(self, name: str, milliseconds: float) -> None:
         self.timings.append((name, milliseconds))
 
-    def begin_a_timed_block(self, name: object, *, async_task: "int | None") -> "tuple[str, float]":
-        del async_task
-        self.under_way.append(str(name))
-        return str(name), time.perf_counter()
-
-    def finish_a_timed_block(self, block: "tuple[str, float]", *, raised: bool) -> None:
+    @contextlib.contextmanager
+    def timed_block(self, name: str) -> "Iterator[None]":
         """Keep the block, and its time as a timing too, as the graph shows it."""
-        del raised
-        name, began = block
-        assert self.under_way.pop() == name
-        self.blocks.append((name, tuple(self.under_way)))
-        self.timings.append((name, (time.perf_counter() - began) * 1000.0))
+        self.under_way.append(name)
+        began = time.perf_counter()
+        try:
+            yield
+        finally:
+            assert self.under_way.pop() == name
+            self.blocks.append((name, tuple(self.under_way)))
+            self.timings.append((name, (time.perf_counter() - began) * 1000.0))
 
     def report_a_value(self, name: object, value: float) -> None:
         self.values.setdefault(str(name), []).append(value)

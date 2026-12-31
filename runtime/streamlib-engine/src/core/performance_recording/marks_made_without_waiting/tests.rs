@@ -191,6 +191,7 @@ fn a_block_of_a_project_that_is_not_recorded_is_a_timing_of_the_node_alone() {
         let block = writer.begin_a_block_without_waiting(b"fill the device", false);
         std::thread::sleep(A_MILLISECOND);
         writer.finish_a_block_without_waiting(block.unwrap(), false, RECORDED);
+        writer.write_what_each_name_came_to();
     }
 
     let of_each_name = board.blocks_and_values_of_each_name();

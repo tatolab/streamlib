@@ -47,7 +47,7 @@ mod input_port_reads;
 mod output_port_writes_and_loans;
 
 pub(crate) use blocks_and_values_of_a_node::{
-    PythonBlocksAndValuesOfThisHelpersNode, PythonTimedBlockUnderWay,
+    PythonBlocksAndValuesOfThisHelpersNode, PythonGarbageCollectionUnderWay, PythonTimedBlock,
 };
 pub(crate) use input_port_reads::{
     MessageKindOfTheRead, MessageKindsOfTheRead, PicturesTheInputTakes, PortPayloadReadShape,
@@ -263,6 +263,7 @@ impl PythonNodeLinkDataAccess {
             );
         }
         let board_writer = Arc::new(board_writer);
+        board_writer.start_writing_what_each_name_came_to();
         if let Some(output_writer) = self.output_writer.get() {
             output_writer.record_messages_on_the_board(
                 Arc::clone(&board_writer),

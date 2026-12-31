@@ -237,7 +237,8 @@ pub(super) struct FinishedBlockOrValueOfANode {
 /// parent: what each name came to, and the blocks under way, which are for a process that dies.
 pub(crate) trait TakesTheBlocksAndValuesOfANode {
     /// The blocks and values of the name numbered `name_number` came to `came_to`, told before any
-    /// of them is taken by that number and each time it changes.
+    /// of them is taken by that number, then by
+    /// [`BlocksAndValuesOfANode::tell_what_each_name_came_to`].
     fn keep_what_one_name_came_to(
         &self,
         _name_number: u32,
@@ -273,6 +274,15 @@ pub struct BlockUnderWay {
 }
 
 impl BlockUnderWay {
+    /// Whether this thread runs it, or the async task numbered `async_task`.
+    pub fn is_run_here(&self, async_task: Option<u64>) -> bool {
+        self.runs_on
+            == async_task.map_or_else(
+                || WhatRunsABlock::Thread(ThreadOfThisProcess::this_one()),
+                WhatRunsABlock::AsyncTask,
+            )
+    }
+
     /// Now on this thread, with what is measured as this block finishes.
     pub(crate) fn now_as_it_finishes(&self) -> MomentOfAThread {
         MomentOfAThread::now(
@@ -355,6 +365,8 @@ struct FinishedOnItsLane {
 struct NameOfBlocksAndValues {
     name: Arc<str>,
     came_to: BlocksAndValuesOfOneNameBoardEntry,
+    /// Whether `came_to` changed since [`BlocksAndValuesOfANode::tell_what_each_name_came_to`].
+    changed_since_told: bool,
 }
 
 impl NameOfBlocksAndValues {
@@ -362,6 +374,7 @@ impl NameOfBlocksAndValues {
         Self {
             name: name.into(),
             came_to: BlocksAndValuesOfOneNameBoardEntry::named(name),
+            changed_since_told: false,
         }
     }
 }
@@ -651,15 +664,18 @@ impl BlocksAndValuesOfANode {
         );
         let elapsed_ns = finished_at_ns - block.began_at_ns;
         // `None` for a block another node's names were asked for.
-        let Some(NameOfBlocksAndValues { name, came_to }) =
-            state.names.get_mut(block.name_number as usize)
+        let Some(NameOfBlocksAndValues {
+            name,
+            came_to,
+            changed_since_told,
+        }) = state.names.get_mut(block.name_number as usize)
         else {
             return;
         };
         if block.whose == WhoseBlockItIs::TheNodesOwnCode && !raised {
             let own_ns = elapsed_ns.saturating_sub(in_blocks_inside_ns);
             came_to.count_a_block(finished_at_ns, elapsed_ns, own_ns);
-            goes_to.keep_what_one_name_came_to(block.name_number, came_to);
+            *changed_since_told = true;
         }
         let Some(recorded) = block.recorded else {
             return;
@@ -719,9 +735,11 @@ impl BlocksAndValuesOfANode {
         let elapsed_ns = (milliseconds * 1_000_000.0).round() as u64;
         let mut state = self.0.lock();
         let number = state.number_of(name, goes_to);
-        let came_to = &mut state.names[number as usize].came_to;
-        came_to.count_a_block(reported_at_ns, elapsed_ns, elapsed_ns);
-        goes_to.keep_what_one_name_came_to(number, came_to);
+        let named = &mut state.names[number as usize];
+        named
+            .came_to
+            .count_a_block(reported_at_ns, elapsed_ns, elapsed_ns);
+        named.changed_since_told = true;
         Ok(())
     }
 
@@ -759,14 +777,18 @@ impl BlocksAndValuesOfANode {
         }
         let mut state = self.0.lock();
         let number = state.number_of(&name_as_recorded(Cow::Borrowed(name)), goes_to);
-        let NameOfBlocksAndValues { name, came_to } = &mut state.names[number as usize];
+        let NameOfBlocksAndValues {
+            name,
+            came_to,
+            changed_since_told,
+        } = &mut state.names[number as usize];
         let value = if number == NUMBER_OF_OTHER_NAMES {
             (came_to.values_reported + 1) as f64
         } else {
             value
         };
         came_to.note_a_value(value);
-        goes_to.keep_what_one_name_came_to(number, came_to);
+        *changed_since_told = true;
         if let Some((at, tick)) = recorded_at {
             goes_to.take(
                 number,
@@ -777,6 +799,18 @@ impl BlocksAndValuesOfANode {
                     what: BlockOrValue::Value(value),
                 },
             );
+        }
+    }
+
+    /// Tell `goes_to` what each name came to whose blocks or values came to more since it was told.
+    pub(crate) fn tell_what_each_name_came_to(
+        &self,
+        goes_to: &impl TakesTheBlocksAndValuesOfANode,
+    ) {
+        for (number, named) in self.0.lock().names.iter_mut().enumerate() {
+            if std::mem::take(&mut named.changed_since_told) {
+                goes_to.keep_what_one_name_came_to(number as u32, &named.came_to);
+            }
         }
     }
 

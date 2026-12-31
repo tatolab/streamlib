@@ -660,6 +660,7 @@ fn the_parent_reads_what_each_of_a_nodes_names_came_to_and_past_256_the_rest_as_
     writer.note_a_node_timing_at("frame", 14.0, 1).unwrap();
     writer.write_a_value_of_its_node("people", 3.0, &project_clock, false);
     writer.write_a_value_of_its_node("people", 2.0, &project_clock, false);
+    writer.write_what_each_name_came_to();
     let [frame, people] = &counts.blocks_and_values_of_each_name()[..] else {
         panic!("two names were given");
     };
@@ -675,6 +676,7 @@ fn the_parent_reads_what_each_of_a_nodes_names_came_to_and_past_256_the_rest_as_
             .note_a_node_timing_at(&format!("pass {pass}"), 1.0, 0)
             .unwrap();
     }
+    writer.write_what_each_name_came_to();
     let of_each_name = counts.blocks_and_values_of_each_name();
     assert_eq!(
         of_each_name.len(),

@@ -19,9 +19,9 @@ use crate::core::logging::polled_in_a_project_log_route_entry;
 use crate::core::media_clock::MediaClock;
 use crate::core::pubsub::RuntimeEvent;
 
-/// How long after a second ended all that finished in it is counted: a helper takes the marks its
-/// native code made every five milliseconds.
-const LATE_COUNTS_ARE_IN_WITHIN: Duration = Duration::from_millis(10);
+/// How long after a second ended every helper has written what its node's steps and values came to
+/// in it, which it does seven milliseconds after.
+const LATE_COUNTS_ARE_IN_WITHIN: Duration = Duration::from_millis(25);
 
 impl LoadedProjectInThisRuntime {
     /// Start measuring what this project does as each second ends, on `runtime_context`'s async

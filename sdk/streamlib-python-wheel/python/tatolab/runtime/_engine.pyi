@@ -21,8 +21,9 @@ conformance gate prints as its allowlist.
 """
 
 import sys
+import types
 from collections.abc import Callable, Sequence
-from typing import Any, Literal, final
+from typing import Any, Literal, TypeVar, final
 
 from tatolab.sdk import _message
 from tatolab.sdk import _node_context_protocols as _project_protocols
@@ -36,6 +37,7 @@ __all__ = [
     "DeviceOpenedInAFrame",
     "FrameDroppedAtTheFramesInFlightBudget",
     "FunctionNodeEvaluatedAsAStandaloneNode",
+    "GarbageCollectionUnderWay",
     "GraphicsKernelNotReady",
     "GraphicsKernelRefused",
     "KernelCreatedInAFrame",
@@ -50,7 +52,7 @@ __all__ = [
     "NodeScopeReadOutsideABuildOrAFrame",
     "RunningNodeScope",
     "SessionStartedInAFrame",
-    "TimedBlockUnderWay",
+    "TimedBlock",
     "capture_this_helper_processes_engine_log_records",
     "drain_the_engine_log_records_this_helper_captured",
     "engine_build_id_compiled_into_this_extension",
@@ -81,6 +83,8 @@ __all__ = [
     "write_the_named_value_on_an_output_port",
     "write_the_stored_value_on_an_output_port",
 ]
+
+_TimedFunction = TypeVar("_TimedFunction", bound=Callable[..., Any])
 
 MODULE_HOST_TABLE_ABI_MAJOR: int
 """The module host table major this runtime serves; a module's native code built for another is refused."""
@@ -433,23 +437,38 @@ class BlocksAndValuesOfThisHelpersNode:
     def __new__(
         cls, link_data_access: _project_protocols.NodeLinkDataAccess
     ) -> BlocksAndValuesOfThisHelpersNode: ...
-    def begin_a_timed_block(
-        self, name: object, *, async_task: int | None
-    ) -> TimedBlockUnderWay | None:
-        """Begin the block `name` on this thread, or in the async task numbered `async_task`; `None` before the helper is set up."""
+    def timed_block(self, name: object) -> TimedBlock:
+        """What times a block `name` of this helper's node."""
 
-    def begin_a_garbage_collection(self, generation: int) -> TimedBlockUnderWay | None:
+    def begin_a_garbage_collection(self, generation: int) -> GarbageCollectionUnderWay | None:
         """Begin a garbage collection of `generation` on this thread; `None` while the project is not recorded."""
 
-    def finish_a_timed_block(self, block: TimedBlockUnderWay, *, raised: bool) -> None:
-        """Finish `block`, `raised` saying whether it ended by raising."""
+    def finish_a_garbage_collection(self, collection: GarbageCollectionUnderWay) -> None:
+        """Finish `collection`."""
 
     def report_a_value(self, name: object, value: float) -> None:
         """Report that what `name` names is `value` now."""
 
+    def tell_nobody(self) -> None:
+        """Tell nothing more from here on, as in a process the node forked, blocks under way included."""
+
 @final
-class TimedBlockUnderWay:
-    """A block a node began, for `finish_a_timed_block`."""
+class TimedBlock:
+    """Times a block of a helper's node's own code, as `tatolab.sdk.performance.timed_block` says."""
+
+    def __enter__(self) -> None: ...
+    def __exit__(
+        self,
+        raised_type: type[BaseException] | None,
+        raised: BaseException | None,
+        traceback: types.TracebackType | None,
+        /,
+    ) -> None: ...
+    def __call__(self, function: _TimedFunction, /) -> _TimedFunction: ...
+
+@final
+class GarbageCollectionUnderWay:
+    """A garbage collection under way, for `finish_a_garbage_collection`."""
 
 def open_node_link_data_access_for_helper_process() -> _project_protocols.NodeLinkDataAccess:
     """A helper process's own data plane, opened in the iceoryx2 domain its parent handed it.

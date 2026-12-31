@@ -436,6 +436,7 @@ mod tests {
         writer
             .note_a_node_timing_at("color", 4.25, a_second_ago)
             .unwrap();
+        writer.write_what_each_name_came_to();
 
         let rendered = NodeMetrics {
             loss_counts: NodeLossCounts::CountedInItsHelperProcess(helper_placed),

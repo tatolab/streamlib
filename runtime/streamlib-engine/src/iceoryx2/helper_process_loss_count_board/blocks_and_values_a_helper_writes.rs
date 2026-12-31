@@ -6,7 +6,8 @@
 //! each block under way in a place of its own, so one a helper died in is known to its parent.
 
 use std::borrow::Cow;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use iceoryx2::port::reader::{EntryHandle, EntryHandleError, Reader};
 use iceoryx2::port::writer::{EntryHandleMut, EntryHandleMutError, Writer};
@@ -23,6 +24,7 @@ use super::pages_a_helper_fills_in_turn::{PageAHelperFillsInTurn, PagesBeingWrit
 use super::{HelperProcessLossCountBoard, HelperProcessLossCountBoardWriter};
 use crate::core::error::Result as CoreResult;
 use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
+use crate::core::live_performance::until_the_second_ends;
 use crate::core::media_clock::MediaClock;
 use crate::core::performance_recording::{
     BlockUnderWay, FinishedBlockOrValue, TakesTheBlocksAndValuesOfANode, WhoseBlockItIs,
@@ -145,7 +147,34 @@ impl BlocksAndValuesReadHandles {
     }
 }
 
+/// How long after a second ended the board is told what its names came to: late enough for the
+/// marks native code made in it, taken every five milliseconds.
+const AFTER_A_SECOND_ENDED: Duration = Duration::from_millis(7);
+
 impl HelperProcessLossCountBoardWriter {
+    /// Start the thread that writes to this board, as each second ends, what the blocks and values
+    /// of each name came to, so a block costs its node no write of them. Where the machine refuses
+    /// the thread, a warning says that they are missing: a node runs without them.
+    pub fn start_writing_what_each_name_came_to(self: &Arc<Self>) {
+        let board = Arc::downgrade(self);
+        let started = std::thread::Builder::new()
+            .name("names-to-board".to_string())
+            .spawn(move || write_what_each_name_came_to_until_the_board_is_gone(&board));
+        if let Err(refusal) = started {
+            tracing::warn!(
+                "the steps a node times and the values it reports are missing from its live \
+                 performance, since the thread that writes them did not start: {refusal}"
+            );
+        }
+    }
+
+    /// Write to this board what each name came to whose blocks or values came to more since it was
+    /// written.
+    pub(crate) fn write_what_each_name_came_to(&self) {
+        self.blocks_and_values_of_its_node()
+            .tell_what_each_name_came_to(self.blocks_and_values_write_handles());
+    }
+
     /// Begin the block `name` of the helper's node, or of its interpreter as `whose` says, on this
     /// thread or in the async task numbered `async_task`, for [`Self::finish_a_block_of_its_node`].
     pub fn begin_a_block_of_its_node(
@@ -228,6 +257,18 @@ impl HelperProcessLossCountBoardWriter {
             self.blocks_and_values_write_handles(),
             its_project_is_recorded,
         );
+    }
+}
+
+fn write_what_each_name_came_to_until_the_board_is_gone(
+    board: &Weak<HelperProcessLossCountBoardWriter>,
+) {
+    loop {
+        std::thread::sleep(until_the_second_ends() + AFTER_A_SECOND_ENDED);
+        let Some(board) = board.upgrade() else {
+            return;
+        };
+        board.write_what_each_name_came_to();
     }
 }
 
