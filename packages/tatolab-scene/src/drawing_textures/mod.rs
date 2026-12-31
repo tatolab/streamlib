@@ -929,3 +929,5 @@ mod see_through_tests;
 mod skinning_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod alike_materials_tests;

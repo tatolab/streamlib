@@ -304,7 +304,7 @@ class DrawingRefused:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.stage, name)
 
-    def drawing_textures(self) -> Any:
+    def drawing_textures(self, *told_apart: Any) -> Any:
         raise ValueError("the drawing is refused")
 
 
@@ -475,8 +475,8 @@ class StageWithTallerRecords:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.stage, name)
 
-    def drawing_textures(self) -> Any:
-        return TallerRecords(self.stage.drawing_textures())
+    def drawing_textures(self, *told_apart: Any) -> Any:
+        return TallerRecords(self.stage.drawing_textures(*told_apart))
 
 
 def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_it_holds(

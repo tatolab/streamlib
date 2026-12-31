@@ -23,6 +23,7 @@ from materialx_stand_ins import (
     values_of_the_draw,
 )
 from scene_render_stand_ins import ValueInput, a_scene_render
+from tatolab.scene import _native, scene_render_opened_stage
 from tatolab.scene.preview_surface_materialx import fed_by_pictures, shape_of
 from tatolab.scene.scene_render_material_pictures import MOST_MATERIAL_PICTURES, MaterialPictures
 from tatolab.scene.materialx_relief import generated_material_shader
@@ -92,6 +93,90 @@ def test_a_picture_of_another_size_or_for_another_input_lets_go_of_the_frames_be
     pictures.value = [PictureElement(SCREEN, "roughness")]
     each_frame(ctx)
     assert large.closed and large not in images_bound(ctx)
+
+
+TWO_SCREENS_USDA = """#usda 1.0
+
+def Xform "World"
+{
+    def Scope "Looks"
+    {
+        def Material "Left"
+        {
+            token outputs:surface.connect = </World/Looks/Left/Surface.outputs:surface>
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:emissiveColor = (1, 1, 1)
+                token outputs:surface
+            }
+        }
+
+        def Material "Right"
+        {
+            token outputs:surface.connect = </World/Looks/Right/Surface.outputs:surface>
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:emissiveColor = (1, 1, 1)
+                token outputs:surface
+            }
+        }
+    }
+
+    def Mesh "LeftScreen" (prepend apiSchemas = ["MaterialBindingAPI"])
+    {
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(-2, 0, 0), (-1, 0, 0), (-2, 1, 0)]
+        rel material:binding = </World/Looks/Left>
+    }
+
+    def Mesh "RightScreen" (prepend apiSchemas = ["MaterialBindingAPI"])
+    {
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(1, 0, 0), (2, 0, 0), (1, 1, 0)]
+        rel material:binding = </World/Looks/Right>
+    }
+}
+"""
+
+
+def test_a_material_a_picture_feeds_is_told_apart_from_one_like_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    told_apart: "list[list[str]]" = []
+    alike: "list[int]" = []
+    opened = _native.SceneStage
+
+    class Stage:
+        def __init__(self, *arguments: Any) -> None:
+            self.stage = opened(*arguments)
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.stage, name)
+
+        def drawing_textures(self, paths: "list[str]") -> Any:
+            told_apart.append(paths)
+            textures = self.stage.drawing_textures(paths)
+            alike.append(sum(row["path"].startswith("/World/Looks") for row in textures.preview_surface_materials))
+            return textures
+
+    monkeypatch.setattr(scene_render_opened_stage._native, "SceneStage", Stage)
+    screens = tmp_path / "screens.usda"
+    screens.write_text(TWO_SCREENS_USDA)
+    pictures = ValueInput([])
+    each_frame, ctx, states, _, _ = a_scene_render(material_pictures=pictures)
+    states.waiting.append(SceneState(str(screens)))
+    each_frame(ctx)
+    each_frame(ctx)
+
+    assert (told_apart, alike) == ([[]], [1]), "two materials alike are drawn as one"
+
+    pictures.value = [PictureElement("/World/Looks/Right", "emissiveColor", Frame("picture-1"))]
+    each_frame(ctx)
+    each_frame(ctx)
+
+    assert (told_apart[1:], alike[1:]) == ([["/World/Looks/Right"]], [2]), "a picture shows on its own material alone"
 
 
 def test_unwiring_a_picture_or_wiring_another_lets_go_of_the_frames_before(tmp_path: Path, warned: "list[str]"):
