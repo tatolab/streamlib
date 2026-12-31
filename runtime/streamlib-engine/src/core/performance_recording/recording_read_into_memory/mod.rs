@@ -133,7 +133,24 @@ impl ProcessorTimeInMemory {
     }
 }
 
+/// Which tick of a recording a block was on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct TickOfABlock {
+    index: i64,
+    beat_epoch: u32,
+    counts: u8,
+}
+
 impl BlockInMemory {
+    /// The tick it was on, told apart from every other of the recording.
+    pub(super) fn tick_of_the_recording(&self) -> Option<TickOfABlock> {
+        self.tick().map(|index| TickOfABlock {
+            index,
+            beat_epoch: self.beat_epoch,
+            counts: self.tick_counts,
+        })
+    }
+
     /// The index of the tick it was on.
     pub(super) fn tick(&self) -> Option<i64> {
         (self.tick_counts != 0).then_some(self.tick_index)

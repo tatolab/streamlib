@@ -86,6 +86,37 @@ fn a_recording_compared_with_itself_has_no_difference_in_any_row() {
     }
 }
 
+#[test]
+fn a_pass_that_runs_several_times_on_a_tick_compares_by_what_a_tick_of_it_took() {
+    let a_long_and_a_short_one = |long_ns: u64, short_ns: u64| {
+        let ticks: Vec<_> = (0..4)
+            .flat_map(|tick| {
+                let began_ns = tick * 1_000;
+                let on = || beat(tick as i64);
+                let passes = [(began_ns + 100, long_ns), (began_ns + 500, short_ns)];
+                [
+                    a_run(0, on(), began_ns, began_ns + 100),
+                    passes_of(0, on(), &passes),
+                ]
+            })
+            .collect();
+        a_recording_of(&ticks, 5_000)
+    };
+    let (_, times) = compared(
+        &a_long_and_a_short_one(300, 5),
+        &a_long_and_a_short_one(150, 20),
+    );
+    let passes = times
+        .iter()
+        .find(|row| row.kind == KindOfARecordedRow::GraphicsPasses)
+        .unwrap();
+    let (a, b) = (passes.a.unwrap(), passes.b.unwrap());
+    assert_eq!((a.block_count, a.lasted_ns_in_all), (8, 1_220));
+    assert_eq!((a.median_lasted_ns, a.longest_lasted_ns), (305, 305));
+    assert_eq!((b.median_lasted_ns, b.ninety_ninth_lasted_ns), (170, 170));
+    assert_eq!(passes.median_lasted_ns_difference, Some(-135));
+}
+
 /// The node ran on two rows, as one made anew while it is recorded does, and finished last on the
 /// second.
 #[test]
