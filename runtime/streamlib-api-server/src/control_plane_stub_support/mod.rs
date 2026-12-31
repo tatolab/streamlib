@@ -940,9 +940,9 @@ mod captured_tracing_targets;
 pub(crate) use captured_tracing_targets::CapturedTracingTargets;
 
 mod local_api_served_on_a_socket;
-pub(crate) use local_api_served_on_a_socket::{
-    LocalApiServedOnAFreshSocket, serve_the_control_plane_router_at,
-};
+pub(crate) use local_api_served_on_a_socket::LocalApiServedOnAFreshSocket;
+#[cfg(unix)]
+pub(crate) use local_api_served_on_a_socket::serve_the_control_plane_router_at;
 
 mod local_api_test_client;
 pub(crate) use local_api_test_client::{
