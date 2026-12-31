@@ -94,20 +94,34 @@ float sent_onward(float cosine, float onward) {{
     return (1.0 - onward * onward) / max(across * sqrt(across), 1e-4);
 }}
 
+// Where in a puff `wide` across its light is read, off its middle by that much: past a shadow's edge or
+// a lit face's plane, some of the four are before the others, so it dims a part at a time.
+static const uint POINTS_OF_A_PUFF = 4u;
+static const float3 IN_A_PUFF[POINTS_OF_A_PUFF] = {{
+    float3(0.2, 0.2, 0.2), float3(0.2, -0.2, -0.2), float3(-0.2, 0.2, -0.2), float3(-0.2, -0.2, 0.2)
+}};
+
 float3 sent_by_a_light<Records : LightRecords>(uint light, float3 p, float wide, float3 from_the_eye, float onward) {{
     float4 kind_intensity_cone_size = Records::texel(light, 0u);
     if (kind_intensity_cone_size.x > 3.5) return float3(0.0, 0.0, 0.0);
     float3 center = Records::texel(light, 2u).xyz;
     bool distant = kind_intensity_cone_size.x < 0.5;
-    float3 arrives = distant ? Records::texel(light, 1u).rgb * kind_intensity_cone_size.y
-                             : sent_to_the_air<Records>(light, kind_intensity_cone_size, p);
+    float3 arrives = float3(0.0, 0.0, 0.0);
+    // What is drawn thin is small, and read at its middle alone.
+    uint points = sizes_stretch_and_softness.w > 0.0 ? POINTS_OF_A_PUFF : 1u;
+    for (uint point = 0u; point < points; point++) {{
+        float3 at = points > 1u ? p + IN_A_PUFF[point] * wide : p;
+        float3 there = distant ? Records::texel(light, 1u).rgb * kind_intensity_cone_size.y
+                               : sent_to_the_air<Records>(light, kind_intensity_cone_size, at);
+        if (any(there > 0.0)) arrives += there * reaches_the_air(light, at, center) / float(points);
+    }}
     if (all(arrives <= 0.0)) return float3(0.0, 0.0, 0.0);
     float3 to_the_light = distant ? center : center - p;
     // A lamp nearer than a puff is wide lights a part of it: what arrives is spread over the whole.
     if (!distant) arrives *= dot(to_the_light, to_the_light) / (dot(to_the_light, to_the_light) + 0.25 * wide * wide + 1e-6);
     // Straight on is light from a light behind the particle, as the eye sees it.
     float cosine = dot(from_the_eye, normalize(to_the_light));
-    return arrives * reaches_the_air(light, p, center) * sent_onward(cosine, onward);
+    return arrives * sent_onward(cosine, onward);
 }}
 
 // The light a particle at `p`, `wide` across, sends the eye of the scene's.
@@ -242,14 +256,22 @@ ParticleToFragment main(uint corner : SV_VulkanVertexID) {
     float wide = lerp(sizes_stretch_and_softness.x, sizes_stretch_and_softness.y, share);
     float soft = sizes_stretch_and_softness.w;
     float opacity = color_and_opacity.a;
+    // Drops are of many sizes, more of them small, and fall into the view for longer or shorter.
+    float3 of_its_own = random3(particle, life, 10u);
+    bool streaks = sizes_stretch_and_softness.z > 0.0;
+    if (streaks) {
+        wide *= 0.6 + 0.9 * of_its_own.x * of_its_own.x;
+        opacity *= 0.4 + 1.1 * of_its_own.y * of_its_own.y;
+    }
     // Born and gone softly. One around the eye fades towards its box's sides, where it would jump.
     opacity *= saturate(share * 8.0) * saturate((1.0 - share) * 4.0);
     if (counts.w != 0u) {
         float3 out = abs(p - view.eye) / (0.5 * max(area_and_lifetime.xyz, 1e-3));
         opacity *= saturate((1.0 - max(out.x, max(out.y, out.z))) * 5.0);
     }
-    // One as near as it is wide would cover the picture.
-    opacity *= saturate((depth - near) / max(2.0 * wide, 1e-4) - 0.25);
+    // One as near as it is wide would cover the picture. A puff thins out from farther off, as the eye
+    // may ride up to it.
+    opacity *= saturate((depth - near) / max((soft > 0.0 ? 5.0 : 2.0) * wide, 1e-4) - 0.25);
     // Thinner than a pixel, it covers a part of one.
     float pixel = pixel_at(depth);
     float drawn_wide = max(wide, 1.2 * pixel);
@@ -258,7 +280,7 @@ ParticleToFragment main(uint corner : SV_VulkanVertexID) {
 
     float3 seen_along = way_from_the_eye(p);
     // Along its way as far as it is drawn out, or any way round.
-    float3 trail = moves * sizes_stretch_and_softness.z;
+    float3 trail = moves * sizes_stretch_and_softness.z * (streaks ? 0.5 + of_its_own.z : 1.0);
     float3 across_the_view = trail - seen_along * dot(trail, seen_along);
     float drawn_out = length(across_the_view);
     float3 along;
@@ -390,7 +412,7 @@ bool falls_on(float3 random, float3 up, out float3 p, out int2 pixel) {{
 }}
 """
 
-#: Draws each splash, twelve corners apiece: a ring that widens over what it fell on, then the drops it
+#: Draws each splash, twelve corners apiece: on level ground a ring that widens over it, then the drops it
 #: throws up.
 SPLASHES_VERTEX_SLANG = (
     SCENE_RENDER_SHARED_SLANG
@@ -425,6 +447,11 @@ ParticleToFragment main(uint corner : SV_VulkanVertexID) {{
     float opacity = saturate(wide / pixel_at(depth) / 4.0 - 0.5) * left_by_the_haze(p);
     if (opacity < 0.01) return not_drawn();
     bool drops = corner % 12u >= 6u;
+    // A ring runs over level ground alone: on a back or a tire a drop only bursts, into less.
+    float level = smoothstep(0.85, 0.97, dot(normal, up));
+    if (!drops) opacity *= level;
+    if (opacity < 0.01) return not_drawn();
+    wide *= lerp(0.4, 1.0, level);
     float3 sideways = normalize(cross(up, abs(view.forward.x) < 0.9 ? float3(1.0, 0.0, 0.0) : float3(0.0, 0.0, 1.0).yzx));
     float2 at = CORNERS[corner % 6u];
     float3 seen_along = way_from_the_eye(p);
