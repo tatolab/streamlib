@@ -1367,7 +1367,8 @@ export interface ComparedTimesOfRecordedBlocks {
 }
 
 /**
- * How long some blocks of one recording took.
+ * How long some blocks of one recording took. Those that were on one tick count together, so a
+ * pass drawn several times on each is told by what a tick of it took.
  */
 export interface TimesOfRecordedBlocks {
   /**
@@ -1379,15 +1380,15 @@ export interface TimesOfRecordedBlocks {
    */
   lasted_ns_in_all: number | bigint;
   /**
-   * The time half of them took no longer than.
+   * The time half of the ticks they were on took no longer than; a block on none is counted alone.
    */
   median_lasted_ns: number | bigint;
   /**
-   * The time 99 in 100 of them took no longer than.
+   * The time 99 in 100 of those ticks took no longer than.
    */
   ninety_ninth_lasted_ns: number | bigint;
   /**
-   * How long the longest took.
+   * How long the longest of those ticks took.
    */
   longest_lasted_ns: number | bigint;
 }

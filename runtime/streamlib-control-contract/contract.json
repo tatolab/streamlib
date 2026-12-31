@@ -12341,19 +12341,19 @@
             "type": "integer",
             "format": "uint64",
             "minimum": 0,
-            "description": "The time half of them took no longer than."
+            "description": "The time half of the ticks they were on took no longer than; a block on none is counted alone."
           },
           "ninety_ninth_lasted_ns": {
             "type": "integer",
             "format": "uint64",
             "minimum": 0,
-            "description": "The time 99 in 100 of them took no longer than."
+            "description": "The time 99 in 100 of those ticks took no longer than."
           },
           "longest_lasted_ns": {
             "type": "integer",
             "format": "uint64",
             "minimum": 0,
-            "description": "How long the longest took."
+            "description": "How long the longest of those ticks took."
           }
         },
         "required": [
@@ -12363,7 +12363,7 @@
           "ninety_ninth_lasted_ns",
           "longest_lasted_ns"
         ],
-        "description": "How long some blocks of one recording took."
+        "description": "How long some blocks of one recording took. Those that were on one tick count together, so a\npass drawn several times on each is told by what a tick of it took."
       },
       "ComparedInputValues": {
         "type": "object",
