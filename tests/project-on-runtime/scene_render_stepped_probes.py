@@ -10,8 +10,11 @@ import os
 import traceback
 from typing import Annotated, Callable
 
-import numpy
-from scene_render_frame_program_probes import PICTURES_IN_A_ROW_FOR_A_STEADY_ONE, STEADY_PICTURE_MARKER
+from scene_render_frame_program_probes import (
+    PICTURES_IN_A_ROW_FOR_A_STEADY_ONE,
+    STEADY_PICTURE_MARKER,
+    pixels_once_drawn,
+)
 from tatolab.sdk import (
     InputPin,
     RuntimeContextLimitedAccess,
@@ -52,12 +55,11 @@ def HashesEachPicture(
         if frame is None or reported:
             return
         try:
-            with frame.cpu() as pixels:
-                held = numpy.ascontiguousarray(pixels)
-                if newest is None and not held.any():
-                    return
-                sha256 = hashlib.sha256(held.tobytes()).hexdigest()
-                seen = {"project_time_ns": frame.timestamp_ns, "shape": list(held.shape), "sha256": sha256}
+            held = pixels_once_drawn(frame)
+            if newest is None and not held.any():
+                return
+            sha256 = hashlib.sha256(held.tobytes()).hexdigest()
+            seen = {"project_time_ns": frame.timestamp_ns, "shape": list(held.shape), "sha256": sha256}
         except BaseException:  # noqa: BLE001 — reported for the asserting test
             reported = True
             report({"failure": traceback.format_exc()})
