@@ -341,8 +341,9 @@ class SceneMotion:
     def drawn(self) -> None:
         """The frame taken up last was drawn, and is the one before the next."""
         before, now = self._before, self._now
-        goes_on = before is not None and now is not None and self.view_before is not None
-        self._move_before = moved_between(before, now) if goes_on else 0.0
+        self._move_before = 0.0
+        if before is not None and now is not None and self.view_before is not None:
+            self._move_before = moved_between(before, now)
         self._before = now
 
     def bindings(
