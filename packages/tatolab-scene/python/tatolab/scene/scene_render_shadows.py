@@ -293,6 +293,14 @@ class ShadowViews:
     lights: int = 0
 
 
+def _on_a_grid(lowest: "numpy.ndarray", highest: "numpy.ndarray") -> "tuple[numpy.ndarray, numpy.ndarray]":
+    """The box from `lowest` to `highest` widened to a grid of up to a sixteenth of its diagonal, so the
+    views, which reach over the scene, stay as they are while something at its edge moves a little."""
+    across = float(numpy.linalg.norm(highest - lowest))
+    step = 2.0 ** math.floor(math.log2(across / 16.0)) if across > 0.0 else 1.0
+    return numpy.floor(lowest / step) * step, numpy.ceil(highest / step) * step
+
+
 def shadow_views_of(
     textures: Any,
     suns: "Sequence[DomeSun]" = (),
@@ -304,7 +312,8 @@ def shadow_views_of(
     """The views of `textures`' shadowed lights and of the suns of its dome, `suns`, which share
     the atlas's tiles by how much each counts for in the scene; with `casting` false, every light
     and sun without a shadow. While the shadows of the rect and disk lights, `faces_are_traced`, are
-    found by rays, those of the others come first, and each keeps the tiles it had in `held_before`.
+    found by rays, those of the others come first, each keeps the tiles it had in `held_before`, and the
+    views reach over a little more than the scene.
     `tiles_held` holds the views of the lights laid out before."""
     entries = numpy.zeros((len(textures.lights), 4), numpy.float32)
     entries[:, 0] = -1.0
@@ -316,6 +325,8 @@ def shadow_views_of(
     dome_softness = shadow_softness_of_the_dome(textures) if suns else 1.0
     if casting and bounds is not None:
         lowest, highest = (numpy.array(corner, float) for corner in bounds)
+        if faces_are_traced:
+            lowest, highest = _on_a_grid(lowest, highest)
         sphere = ((lowest + highest) / 2.0, float(numpy.linalg.norm(highest - lowest)) / 2.0)
         dome_radiance = textures.environment_radiance or (0.0, 0.0, 0.0)
         chosen_lights, chosen_suns = casting_shadows(
