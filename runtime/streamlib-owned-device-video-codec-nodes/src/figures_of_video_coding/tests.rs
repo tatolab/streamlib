@@ -98,7 +98,6 @@ fn a_decoder_tells_what_it_threw_away_from_what_it_lost() {
     figures.received_a_picture(10, 3);
     figures.threw_a_picture_away();
     figures.received_a_picture(10, 0);
-    figures.lost_a_picture();
     figures.show(Instant::now());
     let last = [
         "pictures received",
@@ -107,6 +106,10 @@ fn a_decoder_tells_what_it_threw_away_from_what_it_lost() {
         "pictures thrown away, waiting for a full picture",
     ]
     .map(|name| shown.last(name));
-    assert_eq!(last, [6.0, 1.0, 4.0, 1.0]);
+    assert_eq!(
+        last,
+        [3.0, 1.0, 4.0, 1.0],
+        "the last one read came to no picture, and three never arrived"
+    );
     assert_eq!(shown.blocks_ended("decode a picture"), [0]);
 }
