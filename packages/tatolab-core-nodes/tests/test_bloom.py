@@ -14,13 +14,20 @@ from typing import Any
 
 import pytest
 
-from tatolab.sdk import FrameProgramRefused
+from tatolab.sdk import Color, FrameProgramRefused
 
 from core_nodes import bloom
-from core_nodes.bloom import BLOOM_LEVELS, GLOWS, Bloom
+from core_nodes.bloom import BLOOM_LEVELS, GLOWS, STREAKS, Bloom
 from test_color_grade import NamingTextureRing, PictureInputPin, RecordingGpu, RecordingOutputPin, ValueInput
 
 COLOR = SimpleNamespace(space="ACEScg", range=None)
+STREAK_COLOR = Color(0.25, 0.5, 1.0, 1.0)
+
+
+def the_glow_added(strength: float, picture_is_srgb: int, halation: float = 0.0, streaks: float = 0.0) -> bytes:
+    return bloom._ADD_GLOW_SETTINGS.pack(
+        strength / BLOOM_LEVELS, picture_is_srgb, halation / (BLOOM_LEVELS - 1), streaks, 0.25, 0.5, 1.0, 1.0
+    )
 
 
 class RecordingDeclaration:
@@ -125,6 +132,7 @@ def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     gpu.frame_program = lambda name: {"bloom": program}[name]
     picture, mask, bloomed = PictureInputPin(), PictureInputPin(), RecordingOutputPin()
     strength, threshold = ValueInput(0.4), ValueInput(3.0)
+    streaks, halation = ValueInput(0.0), ValueInput(0.0)
     timings: "list[tuple[str, float]]" = []
     each_frame = Bloom.__wrapped__(
         ctx=SimpleNamespace(gpu_full_access=gpu),
@@ -132,6 +140,9 @@ def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         mask=mask,
         strength=strength,
         threshold=threshold,
+        streaks=streaks,
+        streak_color=ValueInput(STREAK_COLOR),
+        halation=halation,
         bloomed=bloomed,
     )
 
@@ -146,7 +157,14 @@ def running_node(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         )
 
     return SimpleNamespace(
-        one_frame=one_frame, program=program, bloomed=bloomed, strength=strength, threshold=threshold, timings=timings
+        one_frame=one_frame,
+        program=program,
+        bloomed=bloomed,
+        strength=strength,
+        threshold=threshold,
+        streaks=streaks,
+        halation=halation,
+        timings=timings,
     )
 
 
@@ -154,14 +172,16 @@ def test_the_chain_halves_the_picture_level_by_level_and_adds_each_back_on_the_w
     running_node.one_frame()
 
     (declared,) = running_node.program.declarations
-    chain, (last, add_glow) = declared.draws[:-1], declared.draws[-1]
+    chain = [drawn for drawn in declared.draws[:-1] if drawn[1]["enabled_by"] == GLOWS]
+    last, add_glow = declared.draws[-1]
     assert [arguments["extent"] for _, arguments in chain] == [1, 2, 3, 4, 3, 2, 1]
     for _, arguments in chain:
         (target,) = arguments["color_targets"]
         assert declared.shift_by_transient[target] == arguments["extent"]
-        assert arguments["enabled_by"] == GLOWS
     assert last == "bloom-add-glow-rgba16_float"
-    assert add_glow["bindings"] == {"picture": "picture", "glow": "up 0"}
+    assert add_glow["bindings"] == {
+        "picture": "picture", "glow": "up 0", "near_glow": "up 1", "streaked": "streaks 2",
+    }
     assert "enabled_by" not in add_glow, "with no strength the picture is still handed on"
 
 
@@ -175,7 +195,7 @@ def test_a_frame_names_its_picture_size_and_settings_and_declares_nothing_again(
     assert (first.extent, second.extent) == ((64, 36), (32, 18))
     assert first.settings["bright light settings"] == bloom._BRIGHT_LIGHT_SETTINGS.pack(3.0, 0, 0)
     assert second.settings["bright light settings"] == bloom._BRIGHT_LIGHT_SETTINGS.pack(1.5, 0, 0)
-    assert second.settings["add glow settings"] == bloom._ADD_GLOW_SETTINGS.pack(0.8 / BLOOM_LEVELS, 0)
+    assert second.settings["add glow settings"] == the_glow_added(0.8, 0)
     assert running_node.bloomed.writes == [(("bloomed in rgba16_float", COLOR), 7)] * 2
     assert running_node.timings == [("bloom", 0.75)] * 2
 
@@ -185,8 +205,32 @@ def test_no_strength_draws_no_glow(running_node):
     running_node.one_frame()
 
     (frame,) = running_node.program.frames
-    assert frame.enabled == {GLOWS: False}
+    assert frame.enabled == {GLOWS: False, STREAKS: False}
     assert len(running_node.bloomed.writes) == 1
+
+
+def test_streaks_are_drawn_out_of_the_chain_s_second_level_only_while_they_are_asked_for(running_node):
+    running_node.one_frame()
+    running_node.strength.value, running_node.streaks.value = 0.0, 0.5
+    running_node.one_frame()
+
+    (declared,) = running_node.program.declarations
+    drawn_out = [arguments for _, arguments in declared.draws[:-1] if arguments["enabled_by"] == STREAKS]
+    assert [arguments["bindings"]["drawn_out"] for arguments in drawn_out] == ["down 1", "streaks 0", "streaks 1"]
+    assert {declared.shift_by_transient[arguments["color_targets"][0]] for arguments in drawn_out} == {2}
+    without, with_streaks = running_node.program.frames
+    assert without.enabled == {GLOWS: True, STREAKS: False}
+    assert with_streaks.enabled == {GLOWS: True, STREAKS: True}, "streaks need the chain, glow or none"
+    assert with_streaks.settings["add glow settings"] == the_glow_added(0.0, 0, streaks=0.5)
+
+
+def test_halation_needs_the_chain_and_no_streaks(running_node):
+    running_node.strength.value, running_node.halation.value = 0.0, 0.6
+    running_node.one_frame()
+
+    (frame,) = running_node.program.frames
+    assert frame.enabled == {GLOWS: True, STREAKS: False}
+    assert frame.settings["add glow settings"] == the_glow_added(0.0, 0, halation=0.6)
 
 
 def test_an_8_bit_picture_leaves_as_one_and_is_read_as_srgb(running_node):
@@ -198,7 +242,7 @@ def test_an_8_bit_picture_leaves_as_one_and_is_read_as_srgb(running_node):
     assert declared[1].draws[-1][0] == "bloom-add-glow-rgba8_unorm"
     frame = running_node.program.frames[-1]
     assert frame.settings["bright light settings"] == bloom._BRIGHT_LIGHT_SETTINGS.pack(3.0, 1, 0)
-    assert frame.settings["add glow settings"] == bloom._ADD_GLOW_SETTINGS.pack(0.4 / BLOOM_LEVELS, 1)
+    assert frame.settings["add glow settings"] == the_glow_added(0.4, 1)
 
 
 def test_the_newest_mask_is_held_for_the_pictures_after_it(running_node):
@@ -237,6 +281,7 @@ def test_a_picture_in_another_format_says_which_formats_it_takes(running_node):
     [
         *(pytest.param(bloom.bloom_down_slang(level), id=f"down-{level}") for level in range(BLOOM_LEVELS)),
         *(pytest.param(bloom.bloom_up_slang(level), id=f"up-{level}") for level in range(BLOOM_LEVELS - 1)),
+        *(pytest.param(bloom.streak_slang(index), id=f"streaks-{index}") for index in range(3)),
         pytest.param(bloom.ADD_GLOW_SLANG, id="add-glow"),
     ],
 )
