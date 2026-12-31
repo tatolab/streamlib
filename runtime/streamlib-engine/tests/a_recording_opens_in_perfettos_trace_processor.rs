@@ -180,6 +180,11 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         "select count(*) from counter join track on counter.track_id = track.id \
          join track card on track.parent_id = card.id where card.name = 'graphics card'",
     );
+    let times_of_threads = answered_a_count(
+        "select count(*) from slice join track on slice.track_id = track.id \
+         join track threads on track.parent_id = threads.id \
+         where threads.name = 'this project''s threads'",
+    );
     assert_eq!(
         saved.events_recorded,
         runs_of("source")
@@ -188,7 +193,27 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
             + marked_messages
             + moments
             + readings_of_the_card
+            + times_of_threads
     );
+    // Where the system refuses to say when a thread is on a core, there are no such times.
+    if times_of_threads > 0 {
+        assert_eq!(
+            rows(
+                "with on_a_core as (select time.ts, time.dur from slice time \
+                 join track on time.track_id = track.id \
+                 join track threads on track.parent_id = threads.id \
+                 where threads.name = 'this project''s threads' and track.name = 'sink'), \
+                 runs as (select run.ts, run.dur, coalesce(sum( \
+                 max(0, min(run.ts + run.dur, on_a_core.ts + on_a_core.dur) \
+                 - max(run.ts, on_a_core.ts))), 0) as on_one \
+                 from slice run left join on_a_core on on_a_core.ts < run.ts + run.dur \
+                 and on_a_core.ts + on_a_core.dur > run.ts where run.name = 'sink' group by run.id) \
+                 select count(*) from runs where dur - on_one < 900000"
+            ),
+            ["0"],
+            "the sink is off every core for the millisecond it sleeps"
+        );
+    }
     assert!(
         answered_a_count(
             "select count(distinct run.id) from slice line \

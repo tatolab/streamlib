@@ -1,7 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The messages Python nodes, each in a process of its own, send one another, in a recording.
+"""The messages Python nodes, each in a process of its own, send one another, and when their threads
+ran, in a recording.
 
 Asserted from outside, off the runtime's own answers about the recording it saved.
 """
@@ -95,6 +96,21 @@ left join track node on track.parent_id = node.id and track.name = 'messages'
 where sent.name = 'main-counts' group by reader order by reader
 """
 
+#: Each run of the slow node, how long it took and how much of that its thread was on a core.
+RUNS_OF_THE_SLOW_NODE = """
+with on_a_core as (
+  select time.ts, time.dur from slice time join track on time.track_id = track.id
+  join track threads on track.parent_id = threads.id
+  where threads.name = 'this project''s threads' and track.name = 'main-slow'
+    and time.name glob 'core *'
+)
+select run.dur, sum(min(run.ts + run.dur, on_a_core.ts + on_a_core.dur) - max(run.ts, on_a_core.ts)),
+       min(extract_arg(run.arg_set_id, 'debug.core_it_began_on'))
+from slice run join on_a_core
+  on on_a_core.ts < run.ts + run.dur and on_a_core.ts + on_a_core.dur > run.ts
+where run.name = 'main-slow' group by run.id
+"""
+
 
 def test_each_message_is_an_arrow_to_each_node_that_read_it_and_one_passed_over_is_marked(
     make_tatolab_project: "Callable[..., Any]",
@@ -152,3 +168,16 @@ def test_each_message_is_an_arrow_to_each_node_that_read_it_and_one_passed_over_
         "select count(*) from slice join flow on flow.slice_in = slice.id "
         "where slice.name = 'messages passed over'"
     ) == [[0]]
+
+    [[threads_on_cores]] = ask(
+        "select extract_arg(arg_set_id, 'debug.threads_on_cores') from slice "
+        "where name = 'Recording'"
+    )
+    if threads_on_cores == "as_each_run_began_and_ended":
+        return  # This machine lets an ordinary user see no more.
+    assert threads_on_cores == "at_each_switch"
+    slow_runs = ask(RUNS_OF_THE_SLOW_NODE)
+    assert len(slow_runs) > 10, slow_runs
+    for took_ns, on_a_core_ns, core_it_began_on in slow_runs:
+        assert took_ns - on_a_core_ns >= 95_000_000, "it sleeps 100 ms, off every core"
+        assert core_it_began_on is not None

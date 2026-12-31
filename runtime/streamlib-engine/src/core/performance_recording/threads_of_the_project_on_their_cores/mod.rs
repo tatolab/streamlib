@@ -12,6 +12,10 @@ use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 
 /// What a thread did with a core.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(any(target_os = "linux", test)),
+    allow(dead_code, reason = "only Linux tells an ordinary user")
+)]
 pub(crate) enum WhatAThreadDid {
     WentOnIt,
     /// It had nothing to do until something it waits for.
@@ -31,6 +35,10 @@ pub(crate) struct ChangeOfAThreadOnItsCore {
 
 /// What is seen of a thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(any(target_os = "linux", test)),
+    allow(dead_code, reason = "only Linux tells an ordinary user")
+)]
 pub(crate) enum SeenOfAThread {
     Changed(ChangeOfAThreadOnItsCore),
     /// This many changes happened that are not told.
