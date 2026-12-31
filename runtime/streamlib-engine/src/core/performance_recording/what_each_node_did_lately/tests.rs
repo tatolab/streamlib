@@ -1,7 +1,6 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use super::WhichRunASubmissionIsFor::{NotedAt, OnTheTick};
 use std::sync::Arc;
 
 use uuid::Uuid;
@@ -81,7 +80,8 @@ fn a_long_gap_between_pictures_is_at_the_tick_whose_graphics_finished_late() {
         the_one_before_finished_at_ns = finished_at_ns;
         lately.note_a_submission_is_over(
             RENDER,
-            OnTheTick(tick(index)),
+            Some(tick(index)),
+            0,
             HowASubmissionEnded::Timed {
                 finished_at_ns,
                 took_ns: graphics_took_ns,
@@ -122,7 +122,8 @@ fn a_picture_waits_for_its_graphics_and_so_do_those_after_it() {
     let done = |index, finished_at_ns| {
         lately.note_a_submission_is_over(
             RENDER,
-            OnTheTick(tick(index)),
+            Some(tick(index)),
+            0,
             HowASubmissionEnded::Timed {
                 finished_at_ns,
                 took_ns: MS,
@@ -154,7 +155,8 @@ fn a_run_of_a_node_that_does_graphics_work_waits_for_a_submission_made_after_it(
     lately.note_a_run(RENDER, a_run(now_ns, MS, Some(tick(0))));
     lately.note_a_submission_is_over(
         RENDER,
-        OnTheTick(tick(0)),
+        Some(tick(0)),
+        0,
         HowASubmissionEnded::Timed {
             finished_at_ns: now_ns + 2 * MS,
             took_ns: MS,
@@ -178,7 +180,7 @@ fn a_picture_the_card_told_no_times_of_is_counted_and_one_that_submitted_nothing
     ] {
         lately.note_a_submission_about_to_be_made(RENDER, Some(tick(index)), now_ns);
         lately.note_a_run(RENDER, a_run(now_ns, MS, Some(tick(index))));
-        lately.note_a_submission_is_over(RENDER, OnTheTick(tick(index)), ended);
+        lately.note_a_submission_is_over(RENDER, Some(tick(index)), 0, ended);
     }
     let finished = lately.pictures_of(RENDER, 0, now_ns + 1_000 * MS);
     assert_eq!(finished.untimed, 1);
@@ -206,7 +208,8 @@ fn a_tick_tells_what_every_node_that_ran_in_it_did_and_no_node_on_an_interval_of
         lately.note_a_submission_about_to_be_made(RENDER, Some(tick(7)), MS);
         lately.note_a_submission_is_over(
             RENDER,
-            OnTheTick(tick(7)),
+            Some(tick(7)),
+            0,
             HowASubmissionEnded::Timed {
                 finished_at_ns: 9 * MS,
                 took_ns,
@@ -252,8 +255,7 @@ fn a_run_on_no_tick_of_the_projects_is_finished_when_what_it_submitted_as_it_ran
     };
     for (index, tick) in [(1, Some(its_own(1))), (2, None)] {
         let began_at_ns = index as u64 * 100 * MS;
-        let run = lately.note_a_submission_about_to_be_made(RENDER, None, began_at_ns + MS);
-        assert_eq!(run, NotedAt(began_at_ns + MS));
+        lately.note_a_submission_about_to_be_made(RENDER, tick, began_at_ns + MS);
         lately.note_a_run(RENDER, a_run(began_at_ns, 2 * MS, tick));
         assert!(
             lately
@@ -264,7 +266,8 @@ fn a_run_on_no_tick_of_the_projects_is_finished_when_what_it_submitted_as_it_ran
         );
         lately.note_a_submission_is_over(
             RENDER,
-            run,
+            tick,
+            began_at_ns + MS,
             HowASubmissionEnded::Timed {
                 finished_at_ns: began_at_ns + 30 * MS,
                 took_ns: 20 * MS,

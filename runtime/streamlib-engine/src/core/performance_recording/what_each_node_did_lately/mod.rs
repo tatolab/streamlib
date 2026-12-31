@@ -80,15 +80,6 @@ impl GraphicsOfARun {
     }
 }
 
-/// Which of a node's runs a submission is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum WhichRunASubmissionIsFor {
-    /// Those on this tick of the project's.
-    OnTheTick(TickOfARecordedRun),
-    /// The one it was noted in, at this moment.
-    NotedAt(u64),
-}
-
 /// The runs of one node, and its graphics work.
 #[derive(Debug, Default)]
 struct RunsOfANodeLately {
@@ -191,53 +182,43 @@ impl WhatEachNodeDidLately {
         }
     }
 
-    /// Note a submission the node of `row` is about to make at `now_ns` for its run on `tick`, and
-    /// answer what tells its run.
+    /// Note a submission the node of `row` is about to make at `now_ns` for its run on `tick`, or
+    /// for the run under way where that is on no tick of the project's.
     pub(super) fn note_a_submission_about_to_be_made(
         &self,
         row: RowOfANodeInRecordings,
         tick: Option<TickOfARecordedRun>,
         now_ns: u64,
-    ) -> WhichRunASubmissionIsFor {
+    ) {
         let mut by_row = self.by_row.lock();
         let node = by_row.entry(row).or_default();
         node.does_graphics_work = true;
-        match tick.filter(|tick| ProjectTickOfARun::of(*tick).is_some()) {
-            Some(tick) => {
-                node.graphics_by_tick
-                    .entry(tick)
-                    .or_insert_with(|| {
-                        node.ticks_noted.push_back(tick);
-                        GraphicsOfARun::default()
-                    })
-                    .about_to_submit(now_ns);
-                WhichRunASubmissionIsFor::OnTheTick(tick)
-            }
-            None => {
-                node.graphics_by_moment
-                    .entry(now_ns)
-                    .or_default()
-                    .about_to_submit(now_ns);
-                WhichRunASubmissionIsFor::NotedAt(now_ns)
-            }
-        }
+        let graphics = match tick.filter(|tick| ProjectTickOfARun::of(*tick).is_some()) {
+            Some(tick) => node.graphics_by_tick.entry(tick).or_insert_with(|| {
+                node.ticks_noted.push_back(tick);
+                GraphicsOfARun::default()
+            }),
+            None => node.graphics_by_moment.entry(now_ns).or_default(),
+        };
+        graphics.about_to_submit(now_ns);
     }
 
-    /// Note that a submission for `run`, as [`Self::note_a_submission_about_to_be_made`] answered
-    /// it, is over, having ended as `ended` says.
+    /// Note that a submission is over, having ended as `ended` says: the one
+    /// [`Self::note_a_submission_about_to_be_made`] noted at `noted_at_ns` for `row` and `tick`.
     pub(super) fn note_a_submission_is_over(
         &self,
         row: RowOfANodeInRecordings,
-        run: WhichRunASubmissionIsFor,
+        tick: Option<TickOfARecordedRun>,
+        noted_at_ns: u64,
         ended: HowASubmissionEnded,
     ) {
         let mut by_row = self.by_row.lock();
         let Some(node) = by_row.get_mut(&row) else {
             return;
         };
-        let graphics = match run {
-            WhichRunASubmissionIsFor::OnTheTick(tick) => node.graphics_by_tick.get_mut(&tick),
-            WhichRunASubmissionIsFor::NotedAt(at_ns) => node.graphics_by_moment.get_mut(&at_ns),
+        let graphics = match tick.filter(|tick| ProjectTickOfARun::of(*tick).is_some()) {
+            Some(tick) => node.graphics_by_tick.get_mut(&tick),
+            None => node.graphics_by_moment.get_mut(&noted_at_ns),
         };
         // Gone where the submission took longer than what is kept, or the project started again.
         if let Some(graphics) = graphics {

@@ -399,7 +399,7 @@ pub(crate) struct PassListInFlight {
     /// order.
     names_of_the_timed_passes: Vec<String>,
     /// The run the list was submitted for, by a node.
-    submitted_for: Option<SubmissionForARun>,
+    submitted_for: Option<Box<SubmissionForARun>>,
     holds: Arc<PassListHolds>,
 }
 
@@ -646,7 +646,7 @@ impl GpuContext {
                 .filter(|named| named.pass.is_timed_on_its_own())
                 .map(|named| named.name.clone())
                 .collect(),
-            submitted_for: submitted_for.map(|run| run.submitted(the_card_times_it)),
+            submitted_for: submitted_for.map(|run| Box::new(run.submitted(the_card_times_it))),
             holds: Arc::clone(&self.pass_list_holds),
         }
     }
@@ -916,7 +916,7 @@ impl GpuContext {
                         whose_reader_went_away.in_flight.submitted_for.take()
                     {
                         passes_of_the_run_it_is_for::record_the_passes_of_a_list(
-                            submitted_for,
+                            *submitted_for,
                             &whose_reader_went_away.in_flight.names_of_the_timed_passes,
                             &submitted_through.recorder,
                             &submitted_through.submitted,

@@ -19,7 +19,7 @@ impl PassListInFlight {
     ) -> PassListGpuTimes {
         if let Some(submitted_for) = self.submitted_for.take() {
             record_the_passes_of_a_list(
-                submitted_for,
+                *submitted_for,
                 &self.names_of_the_timed_passes,
                 recorder,
                 submitted,
