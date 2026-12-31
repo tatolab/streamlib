@@ -45,6 +45,10 @@ pub struct WorkOfAGraphicsPass {
     /// How many times the compute shader ran, once for each invocation in a workgroup.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compute_shader_runs: Option<u64>,
+    /// How many rays its compute shader traced, each ray query it started counted once. Absent for a
+    /// pass whose shader traces none, and for rays another kind of shader traces.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rays_traced: Option<u64>,
     /// How many bytes it copied from memory the processor writes into the card's own. What a node
     /// writes straight into memory the card reads is no copy, and is not in it.
     #[serde(skip_serializing_if = "Option::is_none")]

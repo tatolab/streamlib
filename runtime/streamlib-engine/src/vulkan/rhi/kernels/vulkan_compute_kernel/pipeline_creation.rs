@@ -92,10 +92,9 @@ pub(super) fn create_descriptor_set_layout(
 
 pub(super) fn create_pipeline_layout(
     device: &vulkanalia::Device,
-    set_layout: vk::DescriptorSetLayout,
+    set_layouts: &[vk::DescriptorSetLayout],
     push_constant_size: u32,
 ) -> Result<vk::PipelineLayout> {
-    let set_layouts = [set_layout];
     let push_constant_ranges: Vec<vk::PushConstantRange> = if push_constant_size > 0 {
         vec![
             vk::PushConstantRange::builder()
@@ -109,7 +108,7 @@ pub(super) fn create_pipeline_layout(
     };
 
     let info = vk::PipelineLayoutCreateInfo::builder()
-        .set_layouts(&set_layouts)
+        .set_layouts(set_layouts)
         .push_constant_ranges(&push_constant_ranges)
         .build();
 

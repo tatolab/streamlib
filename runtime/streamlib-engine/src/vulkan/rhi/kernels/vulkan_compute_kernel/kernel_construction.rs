@@ -17,6 +17,7 @@ use crate::vulkan::rhi::kernels::vulkan_kernel_samplers::{
 };
 
 use super::descriptor_sets_of_its_own::ComputeKernelDescriptorSets;
+use super::pipeline_counting_rays::PipelineCountingRaysOnceBuilt;
 use super::pipeline_creation::{
     create_compute_pipeline_with_cache, create_descriptor_set_layout, create_pipeline_layout,
     create_shader_module,
@@ -156,7 +157,7 @@ impl VulkanComputeKernelInner {
 
         let pipeline_layout = match create_pipeline_layout(
             device,
-            descriptor_set_layout,
+            &[descriptor_set_layout],
             descriptor.push_constant_size,
         ) {
             Ok(layout) => layout,
@@ -210,6 +211,13 @@ impl VulkanComputeKernelInner {
                 format!("Compute kernel '{}'", descriptor.label),
             ),
         });
+        let counting_rays = PipelineCountingRaysOnceBuilt::of(
+            vulkan_device,
+            descriptor,
+            spirv,
+            entry_point,
+            pipeline_cache_directory_of_its_project.map(Path::to_path_buf),
+        );
         let ComputeKernelDescriptorSets {
             descriptor_pool,
             record_descriptor_set,
@@ -230,6 +238,7 @@ impl VulkanComputeKernelInner {
             bindings: reconciled_bindings,
             push_constant_size: descriptor.push_constant_size,
             shared_pipeline,
+            counting_rays,
             descriptor_pool,
             record_descriptor_set,
             batch_descriptor_sets,

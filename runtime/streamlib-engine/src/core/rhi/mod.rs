@@ -34,6 +34,9 @@ mod shader_specialization_constants;
 #[cfg(test)]
 mod shader_specialization_constants_tests;
 mod slang_shader_source_compiler;
+mod spirv_counting_the_rays_it_traces;
+#[cfg(test)]
+mod spirv_counting_the_rays_it_traces_tests;
 #[cfg(test)]
 pub(crate) mod spirv_module_rewriting_for_tests;
 mod spirv_set_0_variables;
@@ -120,6 +123,9 @@ pub(crate) use shader_specialization_constants::{
 pub use slang_shader_source_compiler::{
     DEFAULT_SHADER_ENTRY_POINT, ShaderCompilationBackend, ShaderCompilationTargetStage,
     SlangShaderSourceCompiler,
+};
+pub(crate) use spirv_counting_the_rays_it_traces::{
+    BINDING_OF_THE_RAY_COUNT, DESCRIPTOR_SET_OF_THE_RAY_COUNT, spirv_counting_the_rays_it_traces,
 };
 pub(crate) use storage_buffers_no_shader_writes::storage_buffers_declared_never_written_in_set_0;
 pub use tensor_storage_buffer_layout::{TensorElementType, TensorStorageBufferLayout};
