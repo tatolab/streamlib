@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use openusd::gf::{Mat4d, Range3d, Vec3d};
 
-use super::glow_a_light_stands_on::stands_on_the_grid;
+use super::glow_a_light_stands_on::{may_stand_in_the_box, stands_on_the_grid};
 use super::light_records::{
     FIRST_PLACED_LIGHT_TEXEL, PLACED_LIGHT_TEXELS, TEXELS_PER_LIGHT, placed_light_texels,
 };
@@ -169,10 +169,10 @@ impl DrawingTextures {
     /// Whether each rect and disk light stands on the glowing surfaces it stood on in `before`,
     /// which this drawing placed again.
     fn lights_stand_where_they_did(&self, before: &Self) -> bool {
-        let lights = || self.placed_lights.iter().zip(&before.placed_lights);
-        if !lights().any(|(light, _)| light.half_sides[0] > 0.0) {
-            return true;
-        }
+        // Only a light with a face stands on anything.
+        let faces: Vec<_> = (self.placed_lights.iter().zip(&before.placed_lights))
+            .filter(|(light, _)| light.shines && light.half_sides[0] > 0.0)
+            .collect();
         self.placed_records
             .iter()
             .zip(&before.placed_records)
@@ -183,12 +183,13 @@ impl DrawingTextures {
                     grid.corners.start * FLOATS_PER_CORNER..grid.corners.end * FLOATS_PER_CORNER;
                 let corners = self.vertices.floats.get(floats).unwrap_or_default();
                 let is_on = |light, record: &PlacedRecord| {
-                    record.placed_bounds().is_some_and(|placed| {
-                        stands_on_the_grid(light, corners, &record.world, placed)
-                    })
+                    may_stand_in_the_box(light, &record.local_bounds, &record.world)
+                        && stands_on_the_grid(light, corners, &record.world)
                 };
-                lights()
-                    .filter(|(light, before)| light.world != before.world || now.world != was.world)
+                let mesh_moved = now.world != was.world;
+                faces
+                    .iter()
+                    .filter(|(light, before)| mesh_moved || light.world != before.world)
                     .all(|(light, before)| is_on(light, now) == is_on(before, was))
             })
     }
