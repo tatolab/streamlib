@@ -19,7 +19,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from pxr import Gf, UsdGeom, UsdLux
-from street_figures import LAST, blown_papers, drive, flight, people_shapes, person, vehicle_shapes
+import street_ride as ride
+from street_figures import LAST, blown_papers, drive, flight, people_shapes, person, rides, vehicle_shapes, wheels
 from street_life import (
     BAY,
     FLOOR,
@@ -442,6 +443,13 @@ def street_lamp(street: Street, side, z, cold=True, shines=True):
         it.AddRotateXYZOp().Set(Gf.Vec3f(-90, 0, 0))
 
 
+def shop_light(street: Street):
+    """What the lit shops throw over the pavement and the road, one light for each few of them."""
+    warm, cold, pink = (1.0, 0.74, 0.46), (0.66, 0.88, 1.0), (1.0, 0.36, 0.66)
+    for side, z, color in ((-1, 5, warm), (-1, -11.5, pink), (-1, -22, warm), (-1, -47, cold), (1, -1.5, cold), (1, -12, warm), (1, -24, cold), (1, -49, warm), (-1, -63, pink), (1, -65, cold), (-1, -78, warm), (1, -80, warm)):
+        street.rect_light("ShopLight", (side * 8.55, 1.5, z), 8.5, 2.1, 90 * side, color, 5.2)
+
+
 def lanterns(street: Street):
     paper = np.zeros((512, 1024, 3), "f4")
     up = np.linspace(1, 0, 512)[:, None]
@@ -518,8 +526,7 @@ def left_about(street: Street):
 def movement(street: Street):
     people_shapes(street)
     vehicle_shapes(street)
-    drive(street, "Rider", "motorbike", -0.35, 2.3, 1.45, sway=0.35)
-    street.moving("Rider/Person", "rider")
+    rides(street)
     # Its headlight ahead of it and its tail light behind.
     it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Rider/Headlight")
     it.CreateRadiusAttr(0.05)
@@ -537,27 +544,15 @@ def movement(street: Street):
     it.CreateIntensityAttr(38.0)
     it.CreateColorAttr(Gf.Vec3f(1, .05, .03))
     it.AddTranslateOp().Set(Gf.Vec3d(0, 0.92, 0.76))
-    # A film crew's two lamps, out of the picture, that draw the rider's edges in the colors of the signs. They
-    # hang high and narrow, so that they color nobody who walks past.
-    for name, at, color, bright in (("EdgeLeft", (-1.5, 4.4, -0.8), (0.25, 0.75, 1.0), 7500.0), ("EdgeRight", (1.5, 4.4, 0.7), (1.0, 0.25, 0.45), 6000.0)):
-        it = UsdLux.SphereLight.Define(street.stage, f"/Street/Moving/Rider/{name}")
-        it.CreateRadiusAttr(0.12)
-        it.CreateNormalizeAttr(False)
-        it.CreateIntensityAttr(bright)
-        it.CreateColorAttr(Gf.Vec3f(*color))
-        shaping = UsdLux.ShapingAPI.Apply(it.GetPrim())
-        shaping.CreateShapingConeAngleAttr(16.0)
-        shaping.CreateShapingConeSoftnessAttr(0.8)
-        it.AddTranslateOp().Set(Gf.Vec3d(*at))
-        to = np.array([0, 1.0, 0.1]) - np.array(at)
-        it.AddRotateXYZOp().Set(Gf.Vec3f(math.degrees(math.atan2(to[1], math.hypot(to[0], to[2]))), math.degrees(math.atan2(-to[0], -to[2])), 0))
     drive(street, "CarAhead", "sportscar", -2.6, -21.0, 2.1)
-    drive(street, "CarFarther", "sedan", -2.5, -44.0, 2.6)
+    drive(street, "CarFarther", "sedan", -2.5, -44.0, 1.8)
     drive(street, "CarComing", "taxi", 2.7, -48.0, 3.1, heading=180.0)
     drive(street, "CarComingLater", "sedan", 2.8, -76.0, 3.0, heading=180.0)
     # Parked at the curb.
     for i, (shape, side, z, heading) in enumerate((("sedan", -1, -19.5, 0.0), ("sportscar", 1, -27.0, 180.0), ("taxi", -1, -37.5, 0.0), ("sedan", 1, -45.0, 180.0))):
-        street.moving(f"Parked{i}", shape, at=(side * (CURB - 1.15), 0.0, z), turn=(0, heading, 0))
+        street.moving(f"Parked{i}", at=(side * (CURB - 1.15), 0.0, z), turn=(0, heading, 0))
+        street.moving(f"Parked{i}/Shape", shape)
+        wheels(street, f"Parked{i}", shape)
     flight(street, "Flyer", (-1.0, 9.2, -5.5), 3.8, 0.0, 9.0, dives=3.8)
     flight(street, "FlyerComing", (2.4, 12.5, -88.0), 4.4, 180.0, 4.0)
     # The lamp under the first one, which sweeps the road.
@@ -575,17 +570,23 @@ def movement(street: Street):
         t = code / 60
         swept.Set(Gf.Vec3f(-62 + 9 * math.sin(0.8 * t), 15 * math.sin(0.55 * t), 0), code)
     blown_papers(street)
+    # Who crosses ahead of the motorbike as it slows, who crosses further on, and who goes along the pavements.
     walkers = [
-        ("hooded", "umbrellaclear", (-5.5, -8.3), -90, 0.35, 1.0, 0.1), ("runner", None, (-5.6, -9.2), -90, 1.1, 0.96, 0.55), ("plain_sand", "umbrellateal", (5.6, -9.7), 90, 1.0, 1.03, 0.3),
-        ("plain_red", "umbrellablack", (-7.3, 0.4), 3, 1.0, 1.0, 0.0), ("hooded_teal", "umbrellared", (7.0, 3.0), -2, 1.05, 0.98, 0.4), ("masked_sand", None, (-7.6, -16.0), 180, 0.95, 1.02, 0.2),
-        ("suited_pink", "umbrellablack", (7.4, -20.0), 180, 1.0, 1.0, 0.7), ("hooded_red", "umbrellaclear", (-7.0, -22.0), 0, 0.9, 0.97, 0.9), ("runner_yellow", None, (6.9, -12.5), 0, 0.85, 1.0, 0.5),
-        ("hooded", "umbrellablack", (-7.7, -34.0), 180, 1.05, 1.0, 0.15), ("masked", None, (7.5, -36.0), 180, 1.1, 1.04, 0.35), ("suited", "umbrellared", (5.4, -8.9), 90, 1.15, 0.98, 0.8),
-        ("hooded_teal", "umbrellaclear", (4.1, -36.0), 180, 0.9, 0.99, 0.25), ("runner", None, (-4.5, -41.0), 180, 1.0, 1.0, 0.65), ("suited_pink", "umbrellaclear", (3.3, -43.0), 180, 0.95, 1.02, 0.05),
-        ("hooded_red", "umbrellared", (-5.8, -33.5), -90, 0.32, 0.98, 0.6), ("hooded_teal", "umbrellaclear", (7.3, -47.0), 180, 0.8, 0.97, 0.1), ("masked_sand", None, (-7.4, -52.0), 180, 1.0, 1.0, 0.45),
-        ("plain_red", None, (7.7, -31.0), 180, 0.45, 1.03, 0.3), ("suited", "umbrellateal", (-7.2, -44.0), 180, 0.7, 1.0, 0.75), ("plain_sand", "umbrellared", (1.6, -52.0), 180, 0.66, 0.96, 0.5),
+        ("hooded", "umbrellaclear", "Neutral", [(-6.3, -8.5), (5.8, -8.9), (7.2, -10.4), (7.2, -45)], 1.0, 0.1), ("runner", None, "Proud", [(-7.4, -9.2), (6.4, -9.5), (7.6, -8), (7.6, 30)], 0.98, 0.55),
+        ("plain_sand", "umbrellateal", "HandsInPockets", [(5.4, -10.6), (-6.0, -10.3), (-7.3, -12), (-7.3, -50)], 1.03, 0.3), ("suited", "umbrellared", "Strutting", [(3.7, -11.8), (-6.0, -11.6), (-7.0, -10), (-7.0, 25)], 0.98, 0.8),
+        ("plain_red", "umbrellablack", "Heavyset", [(-7.3, 0.4), (-7.0, -40)], 1.0, 0.0), ("hooded_teal", "umbrellared", "Proud", [(7.0, 1.0), (7.3, -40)], 0.98, 0.4),
+        ("masked_sand", None, "Rushed", [(-7.6, -21.0), (-7.2, 30)], 1.02, 0.2), ("suited_pink", "umbrellablack", "Strutting", [(7.4, -20.0), (7.2, 10)], 1.0, 0.7),
+        ("hooded_red", "umbrellaclear", "HandsInPockets", [(-6.8, -18.0), (-7.4, -60)], 0.97, 0.9), ("runner_yellow", None, "SwingShoulders", [(6.9, -13.5), (7.4, -50)], 1.0, 0.5),
+        ("hooded", "umbrellablack", "Depressed", [(-7.7, -31.0), (-7.2, 10)], 1.0, 0.15), ("masked", None, "OnPhoneRight", [(7.5, -33.0), (6.9, 10)], 1.04, 0.35),
+        ("hooded_teal", "umbrellaclear", "Neutral", [(6.8, -40.0), (7.2, 10)], 0.99, 0.25), ("runner", None, "Neutral", [(-6.9, -42.0), (-7.2, 10)], 1.0, 0.65),
+        ("suited_pink", "umbrellaclear", "Proud", [(-7.4, -43.0), (-7.4, -34.6), (-6.0, -33.3), (6.4, -33.4), (7.4, -31.5), (7.4, 10)], 1.02, 0.05),
+        ("plain_red", None, "OnPhoneRight", [(7.6, -28.6), (7.3, -33.0), (6.0, -34.6), (-6.0, -34.8), (-7.5, -36.5), (-7.5, -80)], 1.03, 0.3),
+        ("hooded_red", "umbrellared", "Heavyset", [(-6.9, -52.0), (-7.4, 10)], 0.98, 0.6), ("masked_sand", None, "HandsInPockets", [(7.3, -50.0), (7.3, 10)], 1.0, 0.45),
+        ("suited", "umbrellateal", "Neutral", [(-7.2, -60.0), (-7.2, 10)], 1.0, 0.75), ("plain_sand", "umbrellared", "LookUp", [(7.0, -58.0), (7.0, 10)], 0.96, 0.5),
+        ("hooded", "umbrellaclear", "Proud", [(6.4, -56.0), (-6.2, -56.4), (-7.0, -58), (-7.0, -100)], 1.01, 0.1),
     ]  # fmt: skip
-    for i, (who, umbrella, start, heading, speed, height, first) in enumerate(walkers):
-        person(street, f"Walker{i}", who, umbrella, start, heading, speed, height, first)
+    for i, (who, umbrella, walk, points, height, first) in enumerate(walkers):
+        person(street, f"Walker{i}", who, umbrella, walk, points, height, first)
 
 
 def build(downloads: Path):
@@ -624,12 +625,13 @@ def build(downloads: Path):
     for side, z, cold, shines in ((-1, -1.5, True, True), (1, -11.8, False, True), (-1, -23.5, True, True), (1, -35, True, False), (-1, -46, False, False), (1, -58, True, False)):
         street_lamp(street, side, z, cold, shines)
     lanterns(street)
+    shop_light(street)
     left_about(street)
     movement(street)
 
     sky = UsdLux.DomeLight.Define(stage, "/Street/Lights/Sky")
     sky.CreateIntensityAttr(1.0)
-    sky.CreateColorAttr(Gf.Vec3f(0.016, 0.034, 0.055))
+    sky.CreateColorAttr(Gf.Vec3f(0.035, 0.06, 0.1))
     camera = UsdGeom.Camera.Define(stage, "/Street/Shot")
     # A large-format camera's: a 40 mm lens before a 54 mm wide sensor, in USD's tenths of the stage's meter.
     camera.CreateFocalLengthAttr(0.40)
@@ -638,18 +640,21 @@ def build(downloads: Path):
     camera.CreateClippingRangeAttr(Gf.Vec2f(0.05, 260))
     camera.CreateFStopAttr(2.4)
     camera.CreateFocusDistanceAttr(3.5)
-    # It stands still, and follows the motorbike, held by hand, while its time samples play, one a frame drawn.
-    place, turn = camera.AddTranslateOp(), camera.AddRotateXYZOp()
-    place.Set(Gf.Vec3d(1.2, 0.82, 5.5))
-    turn.Set(Gf.Vec3f(6.0, 13.0, 0))
+    # It stands still, and goes round the motorbike, held by hand, while its time samples play, one a frame drawn.
+    # Rolled first, then tilted, then turned.
+    place, turn, focus = camera.AddTranslateOp(), camera.AddRotateZXYOp(), camera.GetFocusDistanceAttr()
+    at, turned, focused = ride.shot(0.0)
+    place.Set(Gf.Vec3d(*at))
+    turn.Set(Gf.Vec3f(*turned))
+    focus.Set(focused)
     stage.SetStartTimeCode(0)
     stage.SetEndTimeCode(LAST)
     stage.SetTimeCodesPerSecond(60)
-    for code in range(0, LAST + 1, 6):
-        t = code / 60
-        shake = lambda *ways: sum(a * math.sin(2 * math.pi * f * t + p) for a, f, p in ways)
-        place.Set(Gf.Vec3d(1.2 + shake((.05, .11, 0), (.012, .7, 1)), 0.82 + 0.3 * t / 25 + shake((.012, 1.3, 2), (.02, .23, 0)), 5.5 - 1.42 * t), code)
-        turn.Set(Gf.Vec3f(6.0 - 1.5 * t / 25 + shake((.25, .37, 1), (.08, 1.1, 0)), 13.0 + shake((.5, .19, 0), (.1, .83, 2)), shake((.35, .16, 1))), code)
+    for code in range(0, LAST + 1, 5):
+        at, turned, focused = ride.shot(code / 60)
+        place.Set(Gf.Vec3d(*at), code)
+        turn.Set(Gf.Vec3f(*turned), code)
+        focus.Set(focused, code)
     street.write()
     dress_the_street()
 

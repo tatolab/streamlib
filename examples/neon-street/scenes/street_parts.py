@@ -477,14 +477,15 @@ class Street:
         if scale != (1.0,) * 3:
             it.AddScaleOp().Set(Gf.Vec3f(*scale))
 
-    def shape(self, name, parts):
-        """Writes `parts`, pieces by the look each has, once as a file placed many times."""
+    def shape(self, name, parts, skeleton=None):
+        """Writes `parts`, pieces by the look each has, once as a file placed many times, with what `skeleton`
+        writes beside them where they bend."""
         folder = HERE / "props" / "made"
         folder.mkdir(parents=True, exist_ok=True)
         stage = Usd.Stage.CreateNew(str(folder / f"{name}.usdc"))
         UsdGeom.SetStageUpAxis(stage, "Y")
         UsdGeom.SetStageMetersPerUnit(stage, 1.0)
-        stage.SetDefaultPrim(UsdGeom.Xform.Define(stage, "/Prop").GetPrim())
+        stage.SetDefaultPrim(stage.DefinePrim("/Prop", "SkelRoot" if skeleton else "Xform"))
         UsdGeom.Scope.Define(stage, "/Prop/Looks")
 
         def from_the_file(value):
@@ -496,6 +497,8 @@ class Street:
             args, kw = self.looks[look]
             material(stage, f"/Prop/Looks/{look}", *map(from_the_file, args), **{k: from_the_file(v) for k, v in kw.items()})
             pieces.write(stage, f"/Prop/{look}", f"/Prop/Looks/{look}")
+        if skeleton:
+            skeleton(stage)
         stage.GetRootLayer().Save()
 
     def moving(self, path, shape=None, at=(0.0, 0.0, 0.0), turn=(0.0, 0.0, 0.0), places=None, turns=None):

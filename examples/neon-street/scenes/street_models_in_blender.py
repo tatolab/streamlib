@@ -9,8 +9,8 @@
 with the `bpy` package. DOWNLOADS/m holds each model's glTF file, `<id>.glb`, by the ids `CREDITS.md` lists.
 `build_street.py` reads what this writes. Blender's Z is up; what is written is Y up, facing -Z, in meters.
 
-Everyone is still bodies the street moves: a trunk, thighs, knees, shins and feet, each cut a little past
-its joint, so no body bends while the street runs."""
+Everyone is one body on their own joints, which the street bends as they walk; `DOWNLOADS/walks` holds the
+recordings of the walks, BVH files that `CREDITS.md` lists."""
 
 from __future__ import annotations
 
@@ -24,12 +24,13 @@ from pathlib import Path
 
 import bpy
 import numpy as np
+from mathutils.kdtree import KDTree
 from PIL import Image, ImageDraw, ImageFilter
+from street_ride import LOOKS, SECONDS, eased, lean, pace
+from street_walks import FOLLOWS, Recording, Walk, walked
 
 HERE = Path(__file__).resolve().parent
 KEPT: dict[str, np.ndarray] = {}
-#: The bodies of a knee, by how much of its bend each turns with.
-KNEES = (0.25, 0.5, 0.75)
 X, Y, Z = np.eye(3)
 
 
@@ -118,11 +119,15 @@ def triangles(o, share=1.0):
     return points[vertex], ways[first], st[first], back.reshape(-1)[faces].reshape(-1, 3).astype("i4"), vertex
 
 
-def keep(name, look, points, ways, st, faces):
-    """Adds a body of one look to the shape `name`, only the corners its faces use."""
+def keep(name, look, points, ways, st, faces, joints=None, shares=None):
+    """Adds a body of one look to the shape `name`, only the corners its faces use, with the joints each
+    corner follows where it has any."""
     used, back = np.unique(faces, return_inverse=True)
-    number = sum(k.startswith(f"{name}|{look}|") for k in KEPT) // 4
-    for kind, held in (("points", points[used].astype("f4")), ("ways", ways[used].astype("f2")), ("st", st[used].astype("f4")), ("faces", back.reshape(-1, 3).astype("i4"))):
+    number = sum(k.startswith(f"{name}|{look}|") and k.endswith("|points") for k in KEPT)
+    kinds = [("points", points[used].astype("f4")), ("ways", ways[used].astype("f2")), ("st", st[used].astype("f4")), ("faces", back.reshape(-1, 3).astype("i4"))]
+    if joints is not None:
+        kinds += [("joints", joints[used]), ("shares", shares[used].astype("f4"))]
+    for kind, held in kinds:
         KEPT[f"{name}|{look}|{number}|{kind}"] = held
 
 
@@ -209,28 +214,41 @@ class Person:
         for look, at, ways, st, faces, _ in self.posed():
             keep(name, look, at, ways, st, faces)
 
-    def cut(self, name):
-        """Writes the trunk, thighs, shins, feet and the bodies between them apart, each about its own joint."""
+    def rigged(self, name):
+        """Writes everyone's bodies as they are posed, with the joints that walk and how much each corner
+        follows them: a finger's corners follow its hand."""
+        kept = [j for j in self.names if j.split(" ")[-1] in (*FOLLOWS, "hand")]
+        leads = {}
+        for joint in self.names:
+            lead = joint
+            while lead not in kept:
+                lead = self.parents[lead]
+            leads[joint] = kept.index(lead)
         for look, at, ways, st, faces, follows in self.posed():
-            legs = [self.follow(follows, *(f"{s} {j}" for j in ("leg", "knee", "foot", "toes"))) for s in "lr"]
-            inside = lambda held: faces[held[faces].mean(1) > 0.3]  # One corner is enough, so neighbors overlap.
-            body = inside((legs[0] + legs[1] < 0.42).astype("f4"))
-            if len(body):
-                keep(f"{name}_body", look, at, ways, st, body)
-            for s, mine in zip("lr", legs):
-                of_mine = np.maximum(mine, 1e-6)
-                shin = self.follow(follows, f"{s} knee", f"{s} foot", f"{s} toes") / of_mine
-                foot = self.follow(follows, f"{s} foot", f"{s} toes") / of_mine
-                parts = {"hip": ("leg", (mine > 0.18) & (mine < 0.82)), "thigh": ("leg", (mine > 0.6) & (shin < 0.24)), "shin": ("knee", (mine > 0.5) & (shin > 0.76) & (foot < 0.7)), "foot": ("foot", (mine > 0.5) & (foot > 0.3))}
-                for i, share in enumerate(KNEES):
-                    parts[f"knee{i}"] = ("knee", (mine > 0.5) & (np.abs(shin - share) < 0.2))
-                for part, (joint, held) in parts.items():
-                    those = inside(held.astype("f4"))
-                    if len(those):
-                        keep(f"{name}_{part}_{s}", look, at - self.joints[f"{s} {joint}"], ways, st, those)
-        for s in "lr":
-            for joint in ("leg", "knee", "foot"):
-                KEPT[f"{name}@{s}_{joint}"] = np.asarray(self.joints[f"{s} {joint}"], "f4")
+            of_kept = np.zeros((len(at), len(kept)), "f4")
+            for i, joint in enumerate(self.names):
+                of_kept[:, leads[joint]] += follows[:, i]
+            most = np.argsort(-of_kept, axis=1)[:, :4]
+            shares = np.take_along_axis(of_kept, most, 1)
+            keep(name, look, at, ways, st, faces, most.astype("i4"), shares / shares.sum(1, keepdims=True))
+        parents = [leads[self.parents[j]] if j in self.parents else -1 for j in kept]
+        KEPT[f"{name}@joints"] = np.array(kept)
+        KEPT[f"{name}@places"] = np.array([self.joints[j] for j in kept])
+        KEPT[f"{name}@parents"] = np.array(parents)
+        return {j: self.joints[j] for j in kept}, {j: kept[p] for j, p in zip(kept, parents) if p >= 0}
+
+
+def pieces_of(faces) -> np.ndarray:
+    """The connected piece each of `faces` is of, by the least corner in it."""
+    leads = np.arange(faces.max() + 1)
+    while True:
+        least = leads[faces].min(1)
+        before = leads.copy()
+        for corner in range(3):
+            np.minimum.at(leads, faces[:, corner], least)
+        leads = leads[leads]
+        if (leads == before).all():
+            return leads[faces[:, 0]]
 
 
 def legs_of(it: Person, look) -> np.ndarray:
@@ -238,21 +256,30 @@ def legs_of(it: Person, look) -> np.ndarray:
     points, _, st, faces, _ = it.bodies[look]
     _, same = np.unique(np.round(np.concatenate([points, st], 1), 4), axis=0, return_inverse=True)
     same = same.reshape(-1)[faces]
-    leads = np.arange(same.max() + 1)
-    while True:
-        least = leads[same].min(1)
-        before = leads.copy()
-        for corner in range(3):
-            np.minimum.at(leads, same[:, corner], least)
-        leads = leads[leads]
-        if (leads == before).all():
-            break
-    low = np.unique(leads[same[points[faces][:, :, 1].min(1) < points[:, 1].min() + 0.4]])
-    return st[faces[np.isin(leads[same[:, 0]], low)]]
+    pieces = pieces_of(same)
+    low = np.unique(pieces[points[faces][:, :, 1].min(1) < points[:, 1].min() + 0.4])
+    return st[faces[np.isin(pieces, low)]]
+
+
+def near_to(points, whose, count):
+    """The `count` nearest of the corners `whose` to each of `points`, as rows of which and how far."""
+    tree = KDTree(len(whose))
+    for i, at in enumerate(whose):
+        tree.insert(at, i)
+    tree.balance()
+    found = [[(which, away) for _, which, away in tree.find_n(at, count)] for at in points]
+    return np.array(found)[:, :, 0].astype("i4"), np.array(found)[:, :, 1]
 
 
 def joined(bodies):
-    """Each look's bodies as one."""
+    """Each look's bodies as one. What follows no joint, as someone's glasses, follows what is nearest to it."""
+    every = [b for each in bodies.values() for b in each]
+    points, follows = np.concatenate([b[0] for b in every]), np.concatenate([b[4] for b in every])
+    led = follows.sum(1) > 0
+    for points_of, _, _, _, follows_of in every:
+        loose = follows_of.sum(1) <= 0
+        if loose.any():
+            follows_of[loose] = follows[led][near_to(points_of[loose], points[led], 1)[0][:, 0]]
     held = {}
     for look, each in bodies.items():
         starts = np.cumsum([0] + [len(b[0]) for b in each])
@@ -352,6 +379,27 @@ MOTORBIKE = "158b48d550144451a59731720f63650a"
 BIKE_SIZE = 0.9
 
 
+#: Its wheels, by where along it and how high their axles are and how far their tires reach, in the model's meters.
+WHEELS = {"front": (-0.823, 0.314, 0.32), "rear": (0.829, 0.334, 0.352)}
+
+
+def turning(points, faces, along, high, reach):
+    """Which of `faces` turn with the wheel there: the pieces round its axle, no fork, chain or brake."""
+    _, same = np.unique(np.round(points, 4), axis=0, return_inverse=True)
+    pieces = pieces_of(same.reshape(-1)[faces])
+    turns = np.zeros(len(faces), bool)
+    for piece in np.unique(pieces):
+        mine = pieces == piece
+        at = points[faces[mine]].reshape(-1, 3)[:, 1:] - (along, high)
+        away = np.hypot(*at.T)
+        if away.max() > reach + 0.012:
+            continue
+        # Round its axle on every side, or one of the spokes and bolts that are.
+        ways = np.histogram(np.arctan2(at[:, 1], at[:, 0]), 8, (-np.pi, np.pi), weights=away > 0.004)[0]
+        turns |= mine & bool((ways > 0).all())
+    return turns
+
+
 def motorbike(downloads: Path):
     meshes = opened(downloads / f"{MOTORBIKE}.glb")
     upright = turn(Y, -5.3)
@@ -365,35 +413,70 @@ def motorbike(downloads: Path):
         name = "Bike" + re.search(r"(\d+)SG", o.data.materials[0].name).group(1)
         looks[o.data.materials[0].name] = name
         around = np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]]).T
+        for wheel, (along, high, reach) in WHEELS.items():
+            turns = turning(points, faces, along, high, reach)
+            if turns.any():
+                axle = np.array([0, along, high]) @ around * BIKE_SIZE
+                keep(f"motorbike_{wheel}", name, points @ around * BIKE_SIZE - axle, ways @ around, st, faces[turns])
+                KEPT[f"motorbike@{wheel}"] = np.array([*axle, reach * BIKE_SIZE])
+            faces = faces[~turns]
         keep("motorbike", name, points @ around * BIKE_SIZE, ways @ around, st, faces)
-    lowest = min(v[:, 1].min() for k, v in KEPT.items() if k.startswith("motorbike|") and k.endswith("points"))
+    lowest = min(KEPT[f"motorbike@{wheel}"][1] - KEPT[f"motorbike@{wheel}"][3] for wheel in WHEELS)
     for k, v in KEPT.items():
-        if k.startswith("motorbike|") and k.endswith("points"):
-            v[:, 1] -= lowest
+        if k.startswith("motorbike|") and k.endswith("points") or k.startswith("motorbike@"):
+            v[..., 1] -= lowest
     pictures(downloads / f"{MOTORBIKE}.glb", looks)
 
 
-def rider(downloads: Path, which="hooded"):
-    it = streetwear(downloads, which)
-    standing(it)
-    seat = np.array([0.0, 0.905, 0.235])
+def riding(it: Person, t):
+    """Puts someone on the motorbike as they sit at `t` seconds: their hands stay on its bars and their feet on
+    its pegs while they breathe, shift their weight into its lean and look about them."""
+    left, up = eased(t, LOOKS)
+    slow = 1 - min(pace(t) / 2.6, 1)
+    wave = lambda hertz, off: math.sin(2 * math.pi * round(hertz * SECONDS) / SECONDS * t + off)
+    breath, leans = wave(0.3, 0), lean(t)
+    jolt = 0.0035 * wave(3.1, 1) * wave(1.4, 0) + 0.002 * wave(5.3, 2)
+    seat = np.array([0.012 * wave(0.12, 1) - 0.0016 * leans, 0.905 + jolt, 0.235 - 0.012 * slow])
     middle = (it.joints["l leg"] + it.joints["r leg"]) / 2
     it.shift(seat - middle)
-    it.spin("hips", turn(X, -26))
+    it.spin("hips", turn(X, -26 + 5 * slow))
     it.shift(seat - (it.joints["l leg"] + it.joints["r leg"]) / 2)
+    # They sit up as they slow down, and stay more upright than the motorbike leans.
     for spine, by in zip(SPINES, (-7, -9, -9)):
-        it.spin(spine, turn(X, by))
-    it.spin("neck", turn(X, 16))
-    it.spin("head", turn(X, 20))
+        it.spin(spine, turn(X, by + 3.4 * slow + 0.8 * breath + 0.5 * wave(1.7, 2)) @ turn(Z, -0.2 * leans + 1.1 * wave(0.16, 2)) @ turn(Y, 0.07 * left))
+    it.spin("neck", turn(Y, 0.33 * left) @ turn(X, 16 - 4 * slow + 0.3 * up - 0.8 * breath))
+    it.spin("head", turn(Y, 0.5 * left) @ turn(X, 20 - 4 * slow + 0.6 * up + 0.7 * wave(0.9, 0)) @ turn(Z, -0.12 * leans))
     for s in "lr":
         x = side(it, s)
-        it.reach(f"{s} leg", f"{s} knee", f"{s} foot", (x * 0.205, 0.49, 0.36), (x * 0.45, 0.35, -1))
+        it.reach(f"{s} leg", f"{s} knee", f"{s} foot", (x * 0.205, 0.49, 0.36), (x * (0.45 + 0.05 * wave(0.2, x)), 0.35, -1))
         it.aim(f"{s} foot", f"{s} toes", (x * 0.12, -0.42, -1))
         high, ahead = (0.955, -0.455) if x > 0 else (0.905, -0.375)  # Its bars are turned a little.
-        it.reach(f"{s} arm", f"{s} forearm", f"{s} hand", (x * 0.262, high, ahead), (x * 1.0, -0.35, 0.35))
+        it.reach(f"{s} arm", f"{s} forearm", f"{s} hand", (x * 0.262, high, ahead), (x * 1.0, -0.35 - 0.1 * breath, 0.35))
         it.aim(f"{s} hand", f"{s} middle1", (0, -0.22, -1))
-        curled(it, s, -48, X)
-    it.whole("rider")
+    return it
+
+
+def rider(downloads: Path, which="hooded"):
+    it = standing(streetwear(downloads, which))
+    held = {j: p.copy() for j, p in it.joints.items()}, {j: m.copy() for j, m in it.placed.items()}
+
+    def seated(t):
+        it.joints, it.placed = ({j: v.copy() for j, v in each.items()} for each in held)
+        return riding(it, t)
+
+    # Their fingers round the bars, from the first pose, are bent once: they go with their hands.
+    first = seated(0.0)
+    for s in "lr":
+        curled(first, s, -48, X)
+    joints, _ = first.rigged("rider")
+    rest = {j: first.placed[j][:3, :3].copy() for j in joints}
+    times = np.arange(0, SECONDS + 1e-6, 0.1)
+    turns, places = np.zeros((len(times), len(joints), 3, 3)), np.zeros((len(times), len(joints), 3))
+    for i, t in enumerate(times):
+        now = seated(t)
+        for k, j in enumerate(joints):
+            turns[i, k], places[i, k] = now.placed[j][:3, :3] @ rest[j].T, now.joints[j]
+    KEPT["rider@ride@turns"], KEPT["rider@ride@places"] = turns.astype("f4"), places.astype("f4")
 
 
 #: Each car: its file, the way its front looks in it, how long it is, and what its materials are called here.
@@ -417,17 +500,29 @@ def cars(downloads: Path):
                 held.append((look, points @ around, ways @ around, st, faces))
         low, high = np.min([h[1].min(0) for h in held], 0), np.max([h[1].max(0) for h in held], 0)
         middle = np.array([(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2])
+        held = [(look, (points - middle) * long / (high - low)[2], *rest) for look, points, *rest in held]
+        wheeled = [points[faces] for look, points, _, _, faces in held if look.endswith("Wheels")]
+        for i, (x, z) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1)) if wheeled else ()):
+            of_this = lambda corners: (corners.mean(1)[:, 0] * x > 0) & (corners.mean(1)[:, 2] * z > 0)
+            corners = np.concatenate([each[of_this(each)].reshape(-1, 3) for each in wheeled])
+            axle = (corners.min(0) + corners.max(0)) / 2
+            KEPT[f"{name}@wheel{i}"] = np.array([*axle, corners[:, 1].max() - axle[1]])
+            for look, points, ways, st, faces in held:
+                mine = faces[of_this(points[faces])]
+                if look.endswith("Wheels") and len(mine):
+                    keep(f"{name}_wheel{i}", look, points - axle, ways, st, mine)
         for look, points, *rest in held:
-            keep(name, look, (points - middle) * long / (high - low)[2], *rest)
+            if not look.endswith("Wheels"):
+                keep(name, look, points, *rest)
         pictures(downloads / f"{file}.glb", {k: v for k, v in looks.items() if v != "CarGlass"})
 
 
 RUNNER = "bd161bb708a941f0b436c2e95eafc755"
 
 
-def runner(downloads: Path):
-    """Someone without joints of their own: their legs follow joints put where theirs are, and they wear the
-    hat of the other model."""
+def runner(downloads: Path, like: Person):
+    """Someone without joints of their own, who gets those of `like`, standing the same: each corner follows
+    what the nearest of theirs does. They wear the hat of the other model."""
     hat = opened(downloads / f"{STREETWEAR}.glb")["Object_10"]
     h_points, h_ways, h_st, h_faces, _ = triangles(hat)
     h_points = h_points * 0.56 @ np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]])
@@ -435,24 +530,19 @@ def runner(downloads: Path):
     meshes = opened(downloads / f"{RUNNER}.glb")
     around = np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]]).T
     looks = {"Head1": "RunnerHead", "Mask1": "RunnerMask", "Chest2": "RunnerJacket", "Legs2": "RunnerLegs", "material": "RunnerEyes"}
-    joints = {"hips": np.array([0, 0.98, 0.0]), **{f"{s} {j}": np.array([x * w, y, z]) for s, x in (("l", -1), ("r", 1)) for j, w, y, z in (("leg", 0.1, 0.93, 0.0), ("knee", 0.115, 0.52, -0.01), ("foot", 0.12, 0.12, 0.03), ("toes", 0.13, 0.03, -0.12))}}
-    parents = {f"{s} {j}": p if p == "hips" else f"{s} {p}" for s in "lr" for j, p in (("leg", "hips"), ("knee", "leg"), ("foot", "knee"), ("toes", "foot"))}
-    order, held = {j: i for i, j in enumerate(joints)}, {}
-    step = lambda y, high, low: np.clip((high - y) / (high - low), 0, 1)
+    theirs = [(at, follows) for _, at, _, _, _, follows in like.posed()]
+    near, follows_near = np.concatenate([at for at, _ in theirs]), np.concatenate([f for _, f in theirs])
+    tall = max(triangles(o)[0][:, 2].max() for o in meshes.values()) / near[:, 1].max()
+    joints, held = {j: p * tall for j, p in like.joints.items()}, {}
     for o in meshes.values():
         name = o.data.materials[0].name.split(".")[0]
         if name not in looks:
             continue
         points, ways, st, faces, _ = triangles(o)
         points, ways = points @ around, ways @ around
-        follows = np.zeros((len(points), len(joints)), "f4")
-        y = points[:, 1]
-        on = step(y, 1.0, 0.86) if name == "Legs2" else np.zeros(len(y))
-        shin, foot = step(y, 0.60, 0.44), step(y, 0.18, 0.09)
-        follows[:, 0] = 1 - on
-        for s, mine in (("l", points[:, 0] < 0), ("r", points[:, 0] >= 0)):
-            for joint, share in (("leg", 1 - shin), ("knee", shin - foot), ("foot", foot)):
-                follows[:, order[f"{s} {joint}"]] = on * share * mine
+        which, away = near_to(points, near * tall, 6)
+        share = 1 / (away + 0.004)
+        follows = np.einsum("nk,nkj->nj", share / share.sum(1, keepdims=True), follows_near[which]).astype("f4")
         held.setdefault(looks[name], []).append((points, ways, st, faces, follows))
     crown = np.concatenate([b[0] for b in held["RunnerHead"]])
     crown = crown[crown[:, 1] > crown[:, 1].max() - 0.12]
@@ -461,10 +551,10 @@ def runner(downloads: Path):
     at[:, 1] += crown[:, 1].max() + 0.02 - at[:, 1].max()
     at[:, 2] -= 0.006
     follows = np.zeros((len(at), len(joints)), "f4")
-    follows[:, 0] = 1
+    follows[:, list(joints).index("head")] = 1
     held["StreetwearParts"] = [(at, h_ways @ np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]]), h_st, h_faces, follows)]
     pictures(downloads / f"{RUNNER}.glb", looks)
-    it = Person(joined(held), joints, parents)
+    it = Person(joined(held), joints, like.parents)
     it.shift(np.array([0, -min(b[0][:, 1].min() for b in it.bodies.values()), 0]))
     return it
 
@@ -534,25 +624,52 @@ def main():
     (HERE / "textures").mkdir(exist_ok=True)
     motorbike(downloads)
     rider(downloads)
+    recordings = [Walk(Recording(path)) for path in sorted((downloads.parent / "walks").glob("*.bvh"))]
+    names = [path.stem.removesuffix("_FW") for path in sorted((downloads.parent / "walks").glob("*.bvh"))]
+
+    def on_their_joints(name, it, holding=None):
+        """Writes someone and how their joints go through each walk, holding an umbrella on the side `holding` and,
+        for whoever has none, without."""
+        joints, parents = it.rigged(name)
+        for walk, called in zip(recordings, names):
+            for held in {None, holding}:
+                turns, places, size = walked(walk, joints, parents, held)
+                # Their soles rest on the ground: the joints' own way leaves them a little off it.
+                every = np.concatenate([at for _, at, *_ in it.posed()])
+                follows = np.concatenate([b[5] for b in it.posed()])
+                soles = every[:, 1] < 0.03
+                feet = [f"{s} {j}" for s in "lr" for j in ("foot", "toes")]
+                shares = np.stack([it.follow(follows[soles], j) for j in feet], 1)
+                shares /= np.maximum(shares.sum(1, keepdims=True), 1e-6)
+                high = sum(shares[:, i] * (np.einsum("fi,ni->fn", turns[j][:, 1], every[soles] - joints[j]) + places[j][:, 1:2]) for i, j in enumerate(feet))
+                off = np.median(high.min(1))
+                places = {j: at - [0, off, 0] for j, at in places.items()}
+                key = f"{name}@{called}" + ("@held" if held else "")
+                KEPT[f"{key}@turns"] = np.stack([turns[j] for j in joints], 1).astype("f4")
+                KEPT[f"{key}@places"] = np.stack([places[j] for j in joints], 1).astype("f4")
+                KEPT[f"{key}@speed"] = np.array(walk.speed * size)
+
     legs = []
     for which in WEARS:
         it = standing(streetwear(downloads, which))
         legs.append(legs_of(it, "Streetwear"))
-        if which == "masked":
-            hanging_arm(it, "l", 0.07)
-            hanging_arm(it, "r", -0.03)
-        else:
-            s = "l" if which == "hooded" else "r"
+        s = {"hooded": "l", "plain": "r"}.get(which)
+        for each in "lr":
+            if each != s:
+                hanging_arm(it, each)
+        if s:
             umbrella_arm(it, s, (side(it, s) * 0.23, 1.17, -0.25))
             KEPT[f"{which}@hand"] = np.asarray((side(it, s) * 0.22, 1.2, -0.3), "f4")
-            hanging_arm(it, "r" if s == "l" else "l")
-        it.cut(which)
-    runner(downloads).cut("runner")
+        on_their_joints(which, it, s)
+    it = standing(suited(downloads))
+    for s in "lr":
+        hanging_arm(it, s)
+    on_their_joints("runner", runner(downloads, it))
     it = standing(suited(downloads))
     umbrella_arm(it, "r", (side(it, "r") * 0.23, 1.13, -0.25))
     KEPT["suited@hand"] = np.asarray((side(it, "r") * 0.22, 1.16, -0.3), "f4")
     hanging_arm(it, "l")
-    it.cut("suited")
+    on_their_joints("suited", it, "r")
     cars(downloads)
     pictures(downloads / f"{STREETWEAR}.glb", {"material": "Streetwear", "material_1": "StreetwearParts"})
     # The taxi's license plates, their letters and numbers painted over.

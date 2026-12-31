@@ -1,17 +1,18 @@
 # Credits
 
-Every third-party asset this example uses, where it comes from and its license. The people, the motorbike and the cars are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), which asks for this credit. All else is CC0 (public domain): no attribution is required, and it is given anyway.
+Every third-party asset this example uses, where it comes from and its license. The people, their walks, the motorbike and the cars are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), which asks for this credit. All else is CC0 (public domain): no attribution is required, and it is given anyway.
 
 | Asset | Kind | Author | Source | License |
 |---|---|---|---|---|
-| SPY-HYPERSPORT | Model, changed: made upright, its stand removed, fewer triangles, a lit tail light added | Amvall | [Sketchfab](https://sketchfab.com/3d-models/spy-hypersport-158b48d550144451a59731720f63650a) | CC BY 4.0 |
-| Cyberpunk character | Model, changed: posed as the rider and as people who walk, cut at the joints, some jackets recolored | 4d_Bob | [Sketchfab](https://sketchfab.com/3d-models/cyberpunk-character-019f4b3fd3c74ed0bc6c8dbe9cd50d51) | CC BY 4.0 |
-| CyberPunk Character | Model, changed: cut at the joints to walk, given the hat of the model above, one jacket recolored | AlekseiPresnaykov | [Sketchfab](https://sketchfab.com/3d-models/cyberpunk-character-bd161bb708a941f0b436c2e95eafc755) | CC BY 4.0 |
+| SPY-HYPERSPORT | Model, changed: made upright, its stand removed, fewer triangles, its wheels apart, a lit tail light added | Amvall | [Sketchfab](https://sketchfab.com/3d-models/spy-hypersport-158b48d550144451a59731720f63650a) | CC BY 4.0 |
+| Cyberpunk character | Model, changed: posed as the rider and as people who walk, some jackets recolored | 4d_Bob | [Sketchfab](https://sketchfab.com/3d-models/cyberpunk-character-019f4b3fd3c74ed0bc6c8dbe9cd50d51) | CC BY 4.0 |
+| CyberPunk Character | Model, changed: given joints to walk and the hat of the model above, one jacket recolored | AlekseiPresnaykov | [Sketchfab](https://sketchfab.com/3d-models/cyberpunk-character-bd161bb708a941f0b436c2e95eafc755) | CC BY 4.0 |
 | Cyberpunk car | Model, changed: lit headlights added | 4d_Bob | [Sketchfab](https://sketchfab.com/3d-models/cyberpunk-car-b4301ff99d214d16a7a43708a5866bf0) | CC BY 4.0 |
 | Game character, Girl. Rigged, textured, animated | Model, changed: posed, its seams lit, and a second one with pink seams | gbarzu | [Sketchfab](https://sketchfab.com/3d-models/game-character-girl-rigged-textured-animated-e304748a4d704299bb1c37bb6f8cf40e) | CC BY 4.0 |
 | Dirty car | Model, changed: dark windows, lit lamps added | 3D Error 404 | [Sketchfab](https://sketchfab.com/3d-models/dirty-car-da77a8c75ddd4d7a8391912ba35735b8) | CC BY 4.0 |
 | Futuristic racing car - "Molnia" | Model, changed: lit lamps added | TuppsM | [Sketchfab](https://sketchfab.com/3d-models/futuristic-racing-car-molnia-738a78a4c9154614b90029bf8bb80d61) | CC BY 4.0 |
 | Canyon '75 Taxi - Low poly model | Model, changed: dark windows, lit lamps in place of its lamp glass | Daniel Zhabotinsky | [Sketchfab](https://sketchfab.com/3d-models/canyon-75-taxi-low-poly-model-9e8f92a215784f3d8aaaaeab1bef54c4) | CC BY 4.0 |
+| 100STYLE | Motion, changed: a few steps of ten recorded walks, repeated and fitted to the people above | Ian Mason, Sebastian Starke, Taku Komura | [Zenodo](https://zenodo.org/records/8127870) | CC BY 4.0 |
 | Exterior Aircon Unit | Model | Monsta3D | [Poly Haven](https://polyhaven.com/a/exterior_aircon_unit) | CC0 |
 | Utility Box 01 | Model | James Ray Cock | [Poly Haven](https://polyhaven.com/a/utility_box_01) | CC0 |
 | Trashbag | Model | Benny Weimer | [Poly Haven](https://polyhaven.com/a/trashbag) | CC0 |

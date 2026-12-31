@@ -20,7 +20,7 @@ road mirrors, and bloom, motion blur, a grade and film grain finish the picture.
 | `motion_blur`, `bloom`, `output_transform`, `color_grade`, `rgb_split`, `film_finish` | core nodes | The finish, in this order. |
 | `preview` | Preview | Shows `film_finish`'s result. |
 
-`play` on `scene` also rides the camera behind the motorbike. Turn it off and all of the street stands
+`play` on `scene` also moves the camera. Turn it off and all of the street stands
 still, seen from its near end.
 
 `looks/` holds three film looks for `color_grade`'s `look`: `neon_noir`, which the comp starts with,
@@ -37,10 +37,12 @@ its props from the assets `CREDITS.md` names, downloaded beside it.
   rooms behind the windows; the shops are rooms with goods, machines or a counter in them.
 - `scenes/street_shapes_in_blender.py` makes what is soft or crushed, the washing, awnings, plants and
   paper, with Blender's cloth and modifiers, into `scenes/shapes.npz`; `scenes/street_life.py` places it.
-- `scenes/street_models_in_blender.py` poses the downloaded people, puts the rider on the motorbike and cuts
-  the walkers at their joints; `scenes/street_figures.py` moves them. Nobody's body bends, so every
-  shadow stays traced.
-- `Shot` is a large-format camera: 40 mm before a 54 mm wide sensor at f/2.4, focused on the motorbike.
+- `scenes/street_models_in_blender.py` gives the downloaded people one set of joints and the vehicles
+  wheels that turn; `scenes/street_walks.py` fits recorded walks to those joints, so any person takes any
+  walk; `scenes/street_ride.py` holds the motorbike's way, the rider's looks around and the camera's shot.
+  `scenes/street_figures.py` places them.
+- `Shot` is a large-format camera: 40 mm before a 54 mm wide sensor at f/2.4. It swings
+  around the motorbike, waits with it while people cross and rises after it, pulling its focus as it goes.
 
 ## Run it
 

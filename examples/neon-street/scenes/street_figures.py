@@ -2,22 +2,23 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """Who and what moves along the neon street: people, some under umbrellas, a motorbike and its rider,
-cars, flying cars and paper in the wind. Their bodies are downloaded models, posed by `street_models_in_blender.py`. Each
-faces -Z and is written as shapes placed many times."""
+cars, flying cars and paper in the wind. Their bodies are downloaded models, made ready by `street_models_in_blender.py`,
+and each faces -Z. People and the rider bend on their own joints, by recordings of people who walked; the rest are shapes
+placed many times."""
 
 from __future__ import annotations
 
 import math
 
 import numpy as np
+import street_ride as ride
+from pxr import Gf, Usd, UsdGeom, UsdSkel, Vt
 from street_parts import CURB_HEIGHT, HERE, Pieces, Street, mesh
 
 #: The frames, at 60 a second, the street moves through before it starts again.
 LAST = 1500
 #: The arrays `street_models_in_blender.py` writes, by their names.
 MODELS: dict[str, np.ndarray] = {}
-#: The bodies of a knee, by how much of its bend each turns with.
-KNEES = (0.25, 0.5, 0.75)
 UMBRELLAS = {
     "UmbrellaBlack": ((0.01, 0.01, 0.012), 0.22),
     "UmbrellaTeal": ((0.008, 0.075, 0.08), 0.24),
@@ -37,13 +38,18 @@ GLOWS = {"Suit": 5.0, "Bike11": 9.0, "Bike12": 9.0, "Bike6": 14.0, "Bike7": 40.0
 
 
 class Body:
-    """Triangles that share one look."""
+    """Triangles that share one look, and for someone who bends the joints each corner follows and how much."""
 
-    def __init__(self, points, faces, st, ways):
-        self.held = points, faces, st, ways
+    def __init__(self, points, faces, st, ways, follows=None):
+        self.held, self.follows = (points, faces, st, ways), follows
 
     def write(self, stage, path, look):
-        mesh(stage, path, *self.held[:3], look, self.held[3])
+        it = mesh(stage, path, *self.held[:3], look, self.held[3])
+        if self.follows is not None:
+            bound, (joints, shares) = UsdSkel.BindingAPI.Apply(it.GetPrim()), self.follows
+            bound.CreateJointIndicesPrimvar(False, 4).Set(Vt.IntArray.FromNumpy(joints.reshape(-1).astype("i4")))
+            bound.CreateJointWeightsPrimvar(False, 4).Set(Vt.FloatArray.FromNumpy(shares.reshape(-1).astype("f4")))
+            bound.CreateSkeletonRel().SetTargets(["/Prop/Skeleton"])
 
 
 def bodies(name):
@@ -53,7 +59,8 @@ def bodies(name):
         shape, _, rest = key.partition("|")
         if shape == name and rest.endswith("|points"):
             at = key.removesuffix("points")
-            held.setdefault(rest.split("|")[0], []).append([MODELS[at + kind] for kind in ("points", "faces", "st", "ways")])
+            kinds = ("points", "faces", "st", "ways", *(("joints", "shares") if f"{at}joints" in MODELS else ()))
+            held.setdefault(rest.split("|")[0], []).append([MODELS[at + kind] for kind in kinds])
     joined = {}
     for look, each in held.items():
         starts = np.cumsum([0] + [len(b[0]) for b in each])
@@ -61,7 +68,8 @@ def bodies(name):
         # A model's part this shape shows nothing of is folded to a point.
         if np.ptp(points, axis=0).max() == 0:
             continue
-        joined[look] = Body(points, np.concatenate([b[1] + s for b, s in zip(each, starts)]), *(np.concatenate([b[i] for b in each]) for i in (2, 3)))
+        rest = [np.concatenate([b[i] for b in each]) for i in range(2, len(each[0]))]
+        joined[look] = Body(points, np.concatenate([b[1] + s for b, s in zip(each, starts)]), *rest[:2], rest[2:] or None)
     return joined
 
 
@@ -76,6 +84,76 @@ def pictured(street: Street, name, wearing=None):
                 emissive=of(wearing, "glow") or of(name, "glow"), glow=GLOWS.get(name, 1.0))
 
 
+def _matrices(places):
+    return Vt.Matrix4dArray([Gf.Matrix4d().SetTranslate(Gf.Vec3d(*map(float, at))) for at in places])
+
+
+def _joints_of(model):
+    """Someone's joints as USD names them, each by the way to it, where they are, and which each hangs from."""
+    parents, paths = MODELS[f"{model}@parents"], []
+    for joint, up in zip(MODELS[f"{model}@joints"], parents):
+        name = str(joint).replace(" ", "_")
+        paths.append(f"{paths[up]}/{name}" if up >= 0 else name)
+    return paths, MODELS[f"{model}@places"], parents
+
+
+def skeleton_of(model):
+    """Writes the joints of `model` beside its bodies, in the file of the shape."""
+
+    def write(stage):
+        it, (paths, places, parents) = UsdSkel.Skeleton.Define(stage, "/Prop/Skeleton"), _joints_of(model)
+        it.CreateJointsAttr(paths)
+        it.CreateBindTransformsAttr(_matrices(places))
+        it.CreateRestTransformsAttr(_matrices([at - (places[up] if up >= 0 else 0) for at, up in zip(places, parents)]))
+
+    return write
+
+
+def _quaternions(turns):
+    """Rotation matrices as quaternions, their real part first."""
+    m, held = turns, np.empty((*turns.shape[:-2], 4))
+    trace = m[..., 0, 0] + m[..., 1, 1] + m[..., 2, 2]
+    sizes = np.stack([trace, *(2 * m[..., i, i] - trace for i in range(3))], -1)
+    most = sizes.argmax(-1)
+    for case in range(4):
+        i, j, k = (case - 1) % 3, case % 3, (case + 1) % 3
+        if case == 0:
+            row = [1 + trace, m[..., 2, 1] - m[..., 1, 2], m[..., 0, 2] - m[..., 2, 0], m[..., 1, 0] - m[..., 0, 1]]
+        else:
+            row = [m[..., k, j] - m[..., j, k], None, None, None]
+            row[1 + i], row[1 + j], row[1 + k] = 1 + 2 * m[..., i, i] - trace, m[..., j, i] + m[..., i, j], m[..., k, i] + m[..., i, k]
+        held[most == case] = np.stack(row, -1)[most == case]
+    return held / np.linalg.norm(held, axis=-1, keepdims=True)
+
+
+def bending(street: Street, path, shape, model, turns, places, codes):
+    """Puts the shape `shape` of `model` at `path`, its joints turned by `turns` from how they stand and at
+    `places`, a row at each of the time `codes`. What they do is a file of its own beside the shapes."""
+    paths, _, parents = _joints_of(model)
+    folder, name = HERE / "props" / "motions", path.replace("/", "_")
+    folder.mkdir(parents=True, exist_ok=True)
+    stage = Usd.Stage.CreateNew(str(folder / f"{name}.usdc"))
+    it = UsdSkel.Animation.Define(stage, "/Motion")
+    stage.SetDefaultPrim(it.GetPrim())
+    stage.SetTimeCodesPerSecond(60)
+    it.CreateJointsAttr(paths)
+    it.CreateScalesAttr(Vt.Vec3hArray(len(paths), Gf.Vec3h(1, 1, 1)))
+    ups = [None if up < 0 else up for up in parents]
+    own = np.stack([turns[:, i] if up is None else np.einsum("nji,njk->nik", turns[:, up], turns[:, i]) for i, up in enumerate(ups)], 1)
+    at = np.stack([places[:, i] if up is None else np.einsum("nji,nj->ni", turns[:, up], places[:, i] - places[:, up]) for i, up in enumerate(ups)], 1)
+    spun, moved = it.CreateRotationsAttr(), it.CreateTranslationsAttr()
+    for code, q, p in zip(codes, _quaternions(own).astype("f4"), at.astype("f4")):
+        spun.Set(Vt.QuatfArray([Gf.Quatf(float(a), float(b), float(c), float(d)) for a, b, c, d in q]), float(code))
+        moved.Set(Vt.Vec3fArray.FromNumpy(p), float(code))
+    stage.GetRootLayer().Save()
+    figure = f"/Street/Moving/{path}"
+    UsdSkel.Root.Define(street.stage, figure).GetPrim().GetReferences().AddReference(f"./props/made/{shape}.usdc")
+    motion = street.stage.DefinePrim(f"{figure}/Motion", "SkelAnimation")
+    motion.GetReferences().AddReference(f"./props/motions/{name}.usdc")
+    skeleton = street.stage.OverridePrim(f"{figure}/Skeleton")
+    UsdSkel.BindingAPI.Apply(skeleton).CreateAnimationSourceRel().SetTargets([motion.GetPath()])
+
+
 def modeled(street: Street, shape, name, wearing=None, more=None):
     parts = {}
     for look, body in bodies(name).items():
@@ -84,19 +162,15 @@ def modeled(street: Street, shape, name, wearing=None, more=None):
         worn = (wearing or {}).get(look, look)
         pictured(street, look, worn)
         parts[worn] = body
-    street.shape(shape, {**parts, **(more or {})})
+    street.shape(shape, {**parts, **(more or {})}, skeleton_of(name) if f"{name}@joints" in MODELS else None)
 
 
 def people_shapes(street: Street):
     MODELS.update(np.load(street.downloads / "models.npz"))
     for name, (color, rough) in UMBRELLAS.items():
         street.look(name, color, roughness=rough)
-    legs = {name.split("|")[0] for name in MODELS}
     for shape, (name, wearing) in PEOPLE.items():
-        modeled(street, f"{shape}_body", f"{name}_body", wearing)
-    for name in {name for name, _ in PEOPLE.values()}:
-        for part in sorted(each for each in legs if each.startswith(f"{name}_") and not each.endswith("_body")):
-            modeled(street, part, part)
+        modeled(street, shape, name, wearing)
     for umbrella in UMBRELLAS:
         canopy, metal, center = Pieces(), Pieces(), (0.12, -0.24)
         # Cloth held taut between eight ribs, each panel's middle a little lower and nearer than they are.
@@ -120,55 +194,57 @@ def people_shapes(street: Street):
         street.shape(umbrella.lower(), {umbrella: canopy, "Metal": metal})
 
 
-def person(street: Street, name, who, umbrella, start, heading, speed, height=1.0, first=0.0):
-    """Someone who walks from `start`, x and z, `heading` degrees about Y from -Z, `speed` meters a second,
-    their first step `first` of a stride along."""
+def along(points):
+    """The way through `points`, x and z, its corners walked round: places 5 cm apart and how far along each is."""
+    points = np.asarray(points, "f8")
+    far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))])
+    every = np.arange(0, far[-1], 0.05)
+    way = np.stack([np.interp(every, far, points[:, i]) for i in (0, 1)], 1)
+    for _ in range(3):
+        padded = np.concatenate([way[:1].repeat(9, 0), way, way[-1:].repeat(9, 0)])
+        way = np.stack([np.convolve(padded[:, i], np.full(19, 1 / 19), "valid") for i in (0, 1)], 1)
+    return way, np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1))])
+
+
+def person(street: Street, name, who, umbrella, walk, points, height=1.0, first=0.0, haste=1.12):
+    """Someone who goes through `points`, x and z, as the recording `walk` walks, `haste` times as fast, from
+    `first` of the way through it."""
     model = PEOPLE[who][0]
-    a = math.radians(heading)
-    ground = CURB_HEIGHT if abs(start[0]) > 6.0 and abs(start[0] - math.sin(a) * speed * 25) > 6.0 else 0.01
-    at = np.array([start[0], ground, start[1]])
-    ahead = np.array([-math.sin(a), 0, -math.cos(a)])
-    stride = 1.32 * height
-    turns = 2 * math.pi * speed / 60 / stride
+    key = f"{model}@{walk}" + ("@held" if umbrella else "")
+    turns, places = MODELS[f"{key}@turns"], MODELS[f"{key}@places"].astype("f8")
+    speed = float(MODELS[f"{key}@speed"]) * haste * height
+    way, far = along(points)
+    if far[-1] < speed * LAST / 60:
+        raise ValueError(f"{name} walks {speed * LAST / 60:.1f} m, and the way is {far[-1]:.1f} m")
+    ways = np.gradient(way, axis=0)
+    headings = np.degrees(np.unwrap(np.arctan2(-ways[:, 0], -ways[:, 1])))
 
-    def way(code):
-        walked = turns * code + 2 * math.pi * first
-        return at + ahead * speed * code / 60 + np.array([0, 0.018 * math.cos(2 * walked) - 0.012, 0])
+    def at(code):
+        gone = speed * code / 60
+        x, z = (float(np.interp(gone, far, way[:, i])) for i in (0, 1))
+        return (x, 0.01 + (CURB_HEIGHT - 0.01) * min(max((abs(x) - 5.85) / 0.3, 0), 1), z)
 
-    codes = range(0, LAST + 1, 6)
-    street.moving(name, at=way(0), turn=(0, heading, 0), places={c: way(c) for c in codes})
+    def turned(code):
+        return (0, float(np.interp(speed * code / 60, far, headings)), 0)
+
+    codes = range(0, LAST + 1, 10)
+    street.moving(name, at=at(0), turn=turned(0), places={c: at(c) for c in codes}, turns={c: turned(c) for c in codes})
     if height != 1.0:
         street.sized(name, height)
-
-    def swung(c, by):
-        return (0, by * math.sin(turns * c + 2 * math.pi * first), 0)
-
-    street.moving(f"{name}/Body", f"{who}_body", turn=swung(0, 3.5), turns={c: swung(c, 3.5) for c in codes})
+    codes = np.arange(0, LAST + 1, 3)
+    poses = (first * len(turns) + codes / 2 * haste) % len(turns)
+    before, share = np.floor(poses).astype(int), (poses % 1)[:, None, None]
+    after = (before + 1) % len(turns)
+    mixed = turns[before] * (1 - share[..., None]) + turns[after] * share[..., None]
+    now = places[before] * (1 - share) + places[after] * share
+    bending(street, f"{name}/Figure", who, model, mixed, now, codes)
     if umbrella:
         hand = MODELS[f"{model}@hand"]
-        street.moving(f"{name}/Umbrella", umbrella, at=(hand[0] - 0.12, 0, 0))
-    for side, s in (("Left", "l"), ("Right", "r")):
-        hip_at, knee_at, foot_at = (MODELS[f"{model}@{s}_{joint}"].astype("f8") for joint in ("leg", "knee", "foot"))
-        behind = 0.0 if s == "l" else math.pi
-
-        def hip(c, share=1.0):
-            return (share * (24 * math.sin(turns * c + 2 * math.pi * first + behind) + 3), 0, 0)
-
-        def knee(c, share=1.0):
-            walked = turns * c + 2 * math.pi * first + behind
-            return (-share * (8 + 50 * max(math.sin(walked - 1.15 + math.pi / 2), 0) ** 2 * (1 if math.cos(walked) > -0.2 else 0.4)), 0, 0)
-
-        def foot(c):
-            return (-0.7 * (hip(c)[0] + knee(c)[0]), 0, 0)
-
-        street.moving(f"{name}/{side}Hip", f"{model}_hip_{s}", at=hip_at, turn=hip(0, 0.5), turns={c: hip(c, 0.5) for c in codes})
-        street.moving(f"{name}/{side}", at=hip_at, turn=hip(0), turns={c: hip(c) for c in codes})
-        street.moving(f"{name}/{side}/Thigh", f"{model}_thigh_{s}")
-        for i, share in enumerate(KNEES):
-            street.moving(f"{name}/{side}/Knee{i}", f"{model}_knee{i}_{s}", at=knee_at - hip_at, turn=knee(0, share), turns={c: knee(c, share) for c in codes})
-        street.moving(f"{name}/{side}/Shin", at=knee_at - hip_at, turn=knee(0), turns={c: knee(c) for c in codes})
-        street.moving(f"{name}/{side}/Shin/Leg", f"{model}_shin_{s}")
-        street.moving(f"{name}/{side}/Shin/Foot", f"{model}_foot_{s}", at=foot_at - knee_at, turn=foot(0), turns={c: foot(c) for c in codes})
+        joints = [str(j) for j in MODELS[f"{model}@joints"]]
+        mine = next(i for i, j in enumerate(joints) if j.endswith(" hand") and MODELS[f"{model}@places"][i][0] * hand[0] > 0)
+        off = now[:, mine] - MODELS[f"{model}@places"][mine]
+        tips = {int(c): (40 * o[2], 0, -70 * (o[0] - off[:, 0].mean())) for c, o in zip(codes, off)}
+        street.moving(f"{name}/Umbrella", umbrella, at=(hand[0] - 0.12, 0, 0), turn=tips[0], places={int(c): (hand[0] - 0.12 + o[0], o[1], o[2]) for c, o in zip(codes, off)}, turns=tips)
 
 
 #: Each car's lamps: which end, their look, and each lamp's middle, x and y, and half its width and height.
@@ -223,27 +299,42 @@ def vehicle_shapes(street: Street):
     tail = Pieces()
     tail.tube([(0.075, 0.955, 0.60), (0.045, 0.94, 0.668), (-0.045, 0.94, 0.668), (-0.075, 0.955, 0.60)], 0.008, 8)
     modeled(street, "motorbike", "motorbike", more={"TailLamp": tail})
+    for wheel in ("motorbike_front", "motorbike_rear", *(f"{car}_wheel{i}" for car in ("sedan", "taxi") for i in range(4))):
+        modeled(street, wheel, wheel)
     modeled(street, "rider", "rider", {"Streetwear": "StreetwearRider"})
     for name in LAMPS:
         modeled(street, name, name, more={**lamps(name), **(lifts() if name == "flyer" else {})})
 
 
-def drive(street: Street, name, shape, x, start, speed, heading=0.0, sway=0.0):
+def wheels(street: Street, name, shape, gone=None):
+    """The wheels of `shape` on what is at `name`, turned by the meters `gone` at each time code."""
+    for key in sorted(k for k in MODELS if k.startswith(f"{shape}@") and len(MODELS[k]) == 4):
+        *axle, reach = map(float, MODELS[key])
+        wheel = key.split("@")[1]
+        turns = {c: (-math.degrees(far / reach), 0, 0) for c, far in (gone or {0: 0.0}).items()}
+        street.moving(f"{name}/{wheel.capitalize()}", f"{shape}_{wheel}", at=axle, turn=turns[0], turns=turns if gone else None)
+
+
+def rides(street: Street):
+    """The motorbike and its rider."""
+    codes = range(0, LAST + 1, 6)
+    ways = {c: (lambda x, z: (x, 0.0, z))(*ride.place(c / 60)) for c in codes}
+    leans = {c: (0, ride.heading(c / 60), ride.lean(c / 60)) for c in codes}
+    street.moving("Rider", at=ways[0], turn=leans[0], places=ways, turns=leans)
+    street.moving("Rider/Shape", "motorbike")
+    wheels(street, "Rider", "motorbike", {c: ride.gone(c / 60) for c in range(0, LAST + 1, 5)})
+    bending(street, "Rider/Person", "rider", "rider", MODELS["rider@ride@turns"], MODELS["rider@ride@places"].astype("f8"), codes)
+
+
+def drive(street: Street, name, shape, x, start, speed, heading=0.0):
     """`shape` driving from `start` along the street, `speed` meters a second, away from the camera at a
-    `heading` of 0 and towards it at 180, moved aside and leaning by `sway`."""
+    `heading` of 0 and towards it at 180."""
     ahead = -1.0 if heading == 0.0 else 1.0
 
-    def way(code):
-        t = 2 * math.pi * 2 * code / LAST
-        return (x + sway * math.sin(t), 0.0, start + ahead * speed * code / 60)
-
-    def lean(code):
-        t = 2 * math.pi * 2 * code / LAST
-        return (0, heading - 6 * sway * math.cos(t), 14 * sway * math.sin(t))
-
-    codes = range(0, LAST + 1, 15) if sway else (0, LAST)
-    street.moving(name, at=way(0), turn=lean(0), places={c: way(c) for c in codes}, turns={c: lean(c) for c in codes} if sway else None)
+    ways = {0: (x, 0.0, start), LAST: (x, 0.0, start + ahead * speed * LAST / 60)}
+    street.moving(name, at=ways[0], turn=(0, heading, 0), places=ways)
     street.moving(f"{name}/Shape", shape)
+    wheels(street, name, shape, {c: speed * c / 60 for c in (0, LAST)})
 
 
 def flight(street: Street, name, start, speed, heading, climbs, dives=0.0):
