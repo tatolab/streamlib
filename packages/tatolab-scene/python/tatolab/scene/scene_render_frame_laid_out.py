@@ -145,7 +145,7 @@ class FrameParts:
         """The part of the frame each texture the program holds belongs to, by its name."""
         owned = {name: THE_FRAME for name in self.targets.names()}
         owned.update({name: AmbientOcclusion.PART for name in self.occlusion.targets.names()})
-        owned.update({name: SceneReflections.PART for name in self.reflections.names()})
+        owned.update({name: SceneReflections.PART for name in (*self.reflections.names(), *self.traced.reflections.names())})
         owned.update({name: BouncedLight.PART for name in (*self.bounced.names(), *self.traced.bounce.names())})
         owned.update({name: TracedShadows.PART for name in self.traced.shadows.names()})
         finish = self.finish
@@ -341,12 +341,15 @@ def lay_out_the_frame(
         before = (light_before, viewed_before if parts.motion.view_before is not None else None)
     else:
         finish.let_go_of_the_light_kept()
+    scene_bindings = {**frame.draw_arguments["bindings"], **frame.lit_by}
     reflection_passes, traced = (
-        reflections.passes(targets, extent, view, before, finish.anti_aliases_this_frame)
+        reflections.passes(
+            targets, extent, view, before, finish.anti_aliases_this_frame,
+            parts.traced.reflections.of_a_frame(targets, extent, view, before, scene_bindings, frame.constants),
+        )
         if SceneReflections.PART in drawn_with
         else ([], False)
     )
-    scene_bindings = {**frame.draw_arguments["bindings"], **frame.lit_by}
     bounce_passes, bounced = (
         parts.bounced.passes(
             targets, extent, view, before, frame.exposure, glowing_parts,

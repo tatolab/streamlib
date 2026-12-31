@@ -18,15 +18,15 @@ import pytest
 from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled
 from tatolab.scene import SceneState, _native, scene_render_traced_light
 from tatolab.scene.scene_render_bounce import BOUNCE_VIEW_BINDING
-from tatolab.scene.scene_render_traced_bounce import triangles_told
 from tatolab.scene.scene_render_traced_bounce_shaders import (
     BOUNCE_LIGHT_RAYS_SLANG,
     BOUNCE_MET_FRAGMENT_SLANG,
     BOUNCE_OVER_THE_FRAMES_FRAGMENT_SLANG,
     BOUNCE_RAYS_SLANG,
-    PACKED_STEPS,
 )
 from tatolab.scene.scene_render_traced_scene import Casters, placed_where_they_are
+from tatolab.scene.scene_render_traced_surfaces import triangles_told
+from tatolab.scene.scene_render_what_rays_meet import LEAST_DOUBLINGS, NORMAL_STEPS, PACKED_STEPS
 from test_scene_render_traced_shadows import a_room
 
 GATHER = "scene-render-bounce"
@@ -36,7 +36,7 @@ OVER_THE_FRAMES = "scene-render-bounce-over-the-frames"
 
 def rays_of_the_bounce(ctx: Any) -> "tuple[Any, Any]":
     """The kernels tracing each pixel's ray, and the one from what it met to a light."""
-    first, second = [k for k in ctx.gpu_limited_access.compute_kernels if "bounce_scene" in k.arguments["source"]]
+    first, second = [k for k in ctx.gpu_limited_access.compute_kernels if "order_in_its_block" in k.arguments["source"]]
     return first, second
 
 
@@ -58,7 +58,7 @@ def test_rays_take_the_place_of_the_scan_from_the_second_frame_on(tmp_path: Path
     assert places == sorted(places)
     assert not drew(ctx, GATHER)
     assert tuple(first.dispatches[-1]["group_count"]) == (4, 2, 1), "32x16 rays in groups of eight"
-    assert first.dispatches[-1]["bindings"]["bounce_scene"] is ctx.gpu_limited_access.traced_scenes[-1]
+    assert first.dispatches[-1]["bindings"]["rays_scene"] is ctx.gpu_limited_access.traced_scenes[-1]
 
 
 def test_the_average_goes_on_from_a_frame_whose_light_rays_found(tmp_path: Path):
@@ -114,26 +114,45 @@ def test_what_rays_cannot_find_is_scanned_for(tmp_path: Path, why: str, monkeypa
 
 
 def unfolded(packed: float) -> "numpy.ndarray":
-    """The normal `BOUNCE_MET_FRAGMENT_SLANG` reads from its two packed numbers."""
-    x, y = (int(packed) & PACKED_STEPS) / PACKED_STEPS * 2 - 1, (int(packed) >> 12) / PACKED_STEPS * 2 - 1
+    """The normal `surface_met` reads from its packed numbers."""
+    x, y = (int(packed) & NORMAL_STEPS) / NORMAL_STEPS * 2 - 1, ((int(packed) >> 10) & NORMAL_STEPS) / NORMAL_STEPS * 2 - 1
     z = 1 - abs(x) - abs(y)
     if z < 0:
         x, y = (1 - abs(y)) * (1 if x >= 0 else -1), (1 - abs(x)) * (1 if y >= 0 else -1)
     return numpy.array([x, y, z]) / numpy.linalg.norm([x, y, z])
 
 
-def test_a_triangle_is_told_by_its_normal_and_the_place_on_its_image_of_its_middle():
+def corners_told(told: "numpy.ndarray") -> "list[tuple[float, float]]":
+    """The place on its image of each of a triangle's corners, as `surface_met` reads it."""
+    size = 2.0 ** ((int(told[0]) >> 20) - LEAST_DOUBLINGS)
+    return [((int(each) & PACKED_STEPS) / PACKED_STEPS * size, (int(each) >> 12) / PACKED_STEPS * size) for each in told[1:]]
+
+
+def test_a_triangle_is_told_by_its_normal():
     normals = numpy.random.default_rng(3).normal(size=(200, 3))
     normals = numpy.concatenate([normals / numpy.linalg.norm(normals, axis=1, keepdims=True), numpy.eye(3), -numpy.eye(3)])
     corners = numpy.zeros((len(normals), 3, _native.DrawingTextures.FLOATS_PER_CORNER), dtype="<f4")
     corners[:, :, 9:12] = normals[:, None]
-    corners[:, :, 7:9] = [(2.1, 0.0), (2.4, 0.0), (2.4, 0.3)]
-
     told = triangles_told(corners.tobytes())
+    assert all(float(unfolded(packed) @ normal) > 0.99999 for packed, normal in zip(told[:, 0], normals))
 
-    assert all(float(unfolded(packed) @ normal) > 0.999998 for packed, normal in zip(told[:, 0], normals))
-    s, t = int(told[0, 1]) & PACKED_STEPS, int(told[0, 1]) >> 12
-    assert (s / PACKED_STEPS, t / PACKED_STEPS) == pytest.approx((0.3, 0.1), abs=2e-4)
+
+@pytest.mark.parametrize(
+    ("places", "wanted"),
+    [
+        ([(2.1, 0.0), (2.4, 0.0), (2.4, 0.3)], [(0.1, 0.0), (0.4, 0.0), (0.4, 0.3)]),
+        ([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)], [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]),
+        ([(-0.5, 0.25), (7.5, 0.25), (7.5, 6.25)], [(0.5, 0.25), (8.5, 0.25), (8.5, 6.25)]),
+        ([(0.01, 0.02), (0.011, 0.02), (0.011, 0.021)], [(0.01, 0.02), (0.011, 0.02), (0.011, 0.021)]),
+    ],
+    ids=["images off", "the whole image", "repeated", "a small part"],
+)
+def test_a_triangle_is_told_by_where_on_its_image_its_corners_lie(places: "list[tuple[float, float]]", wanted: "list[tuple[float, float]]"):
+    corners = numpy.zeros((1, 3, _native.DrawingTextures.FLOATS_PER_CORNER), dtype="<f4")
+    corners[0, :, 7:9], corners[0, :, 11] = places, 1.0
+    told = triangles_told(corners.tobytes())[0]
+    largest = max(max(place) for place in wanted)
+    assert numpy.allclose(corners_told(told), wanted, atol=largest / PACKED_STEPS)
     assert told.max() < 1 << 24, "a 32-bit float holds each exactly"
 
 

@@ -11,8 +11,10 @@ from typing import Any
 from tatolab.sdk import log
 
 from .scene_render_traced_bounce import TracedBounce
+from .scene_render_traced_reflections import TracedReflections
 from .scene_render_traced_scene import TRACED_USAGE, TracedScene
 from .scene_render_traced_shadows import TracedShadows
+from .scene_render_traced_surfaces import TracedSurfaces
 
 
 class TracedLight:
@@ -24,6 +26,8 @@ class TracedLight:
         self._scene = TracedScene()
         self.shadows = TracedShadows(gpu, frame_gpu, self._scene)
         self.bounce = TracedBounce(gpu, frame_gpu)
+        self.reflections = TracedReflections(gpu, frame_gpu)
+        self._surfaces = TracedSurfaces()
         self._warned = False
 
     @property
@@ -31,30 +35,36 @@ class TracedLight:
         """What the drawing's vertex buffer is used as."""
         return ["vertex", TRACED_USAGE] if self.shadows.served else ["vertex"]
 
-    def follow(self, gpu: Any, textures: Any, vertices: Any, copies: Any, casting: bool, bouncing: bool) -> "set[str]":
+    def follow(
+        self, gpu: Any, textures: Any, vertices: Any, copies: Any, casting: bool, bouncing: bool, reflecting: bool
+    ) -> "set[str]":
         """Have this frame's rays meet what `textures` draws, from the geometry buffer `vertices`,
-        and its `copies`, for the lights' shadows while they are `casting` them and for the bounced
-        light while the picture is `bouncing` it; the part of the frame tracing the shadows draws, where
-        there are any to trace. A GPU
-        without room for the scene leaves the lights the shadows of the atlas and the bounced light to
-        the scan of the picture, warning once."""
-        self.bounce.let_go()
+        and its `copies`, for the lights' shadows while they are `casting` them, for the bounced light
+        while the picture is `bouncing` it and for the reflections while it is `reflecting`; the part of
+        the frame tracing the shadows draws, where there are any to trace. A GPU without room for the
+        scene leaves the lights the shadows of the atlas, and the bounced light and the reflections to
+        what the picture shows, warning once."""
+        self.bounce.follow(None)
+        self.reflections.follow(None)
         if not self.shadows.served:
             return set()
         casting = self.shadows.has_lights_to_trace(textures) and casting
-        bouncing = bouncing and self.bounce.served and self._scene.casters_of(textures).are_every_mesh
-        if not casting and not bouncing:
+        every_mesh = self._scene.casters_of(textures).are_every_mesh
+        bouncing = bouncing and self.bounce.served and every_mesh
+        reflecting = reflecting and self.reflections.served and every_mesh
+        if not casting and not bouncing and not reflecting:
             self._scene.let_go()
             return set()
         try:
             moved = self._scene.follow(gpu, textures, vertices, copies)
-            if bouncing:
-                self.bounce.follow(gpu, textures, self._scene)
+            if (bouncing or reflecting) and self._surfaces.follow(gpu, textures, self._scene):
+                self.bounce.follow(self._surfaces if bouncing else None)
+                self.reflections.follow(self._surfaces if reflecting else None)
         except RuntimeError as refusal:
             self._scene.let_go()
             if not self._warned:
                 self._warned = True
-                log.warning(f"Scene Render traces no shadows or bounced light: {refusal}")
+                log.warning(f"Scene Render traces no shadows, bounced light or reflections: {refusal}")
             return set()
         if not casting or self._scene.structure is None:
             return set()
