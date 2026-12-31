@@ -60,13 +60,18 @@ def opened(path: Path):
     return {o.name: o for o in bpy.data.objects if o.type == "MESH"}
 
 
+def named(called: dict[str, str], material):
+    """What `called` has for the material whose name is one of its names, or starts with it."""
+    return called.get(material) or next((to for name, to in called.items() if len(name) > 10 and material.startswith(name)), None)
+
+
 def pictures(path: Path, called: dict[str, str], most=1024, recolor=None):
     """Writes the pictures of the materials `called` names, as `<name>_color.jpg` and so on."""
     raw = path.read_bytes()
     long = struct.unpack_from("<I", raw, 12)[0]
     gltf, data = json.loads(raw[20:20 + long]), raw[28 + long:]
     for held in gltf["materials"]:
-        name = called.get(held["name"])
+        name = named(called, held["name"])
         if name is None:
             continue
         rough = held.get("pbrMetallicRoughness", {})
@@ -369,7 +374,7 @@ def rider(downloads: Path, which="hooded"):
 CARS = {
     "sportscar": ("b4301ff99d214d16a7a43708a5866bf0", 180, 4.6, {"Vehicle": "SportsCar"}),
     "sedan": ("da77a8c75ddd4d7a8391912ba35735b8", 0, 4.4, {"large_car_body_mat": "Sedan", "large_car_glass_mat": "CarGlass", "large_car_wheels_mat": "SedanWheels"}),
-    "taxi": ("9e8f92a215784f3d8aaaaeab1bef54c4", 90, 4.9, {"Taxi_old_bodycolour": "Taxi", "UCB_BOTTOM": "TaxiBottom", "UCB_GLASS_CLEAN": "CarGlass", "RIMSTOCK_05": "TaxiWheels", "GEN4DR_INTERIOR": "TaxiInside", "Numberplates": "TaxiPlates"}),
+    "taxi": ("9e8f92a215784f3d8aaaaeab1bef54c4", 90, 4.9, {"Taxi_old_body": "Taxi", "UCB_BOTTOM": "TaxiBottom", "UCB_GLASS_CLEAN": "CarGlass", "RIMSTOCK_05": "TaxiWheels", "GEN4DR_INTERIOR": "TaxiInside", "Numberplates": "TaxiPlates"}),
 }
 
 
@@ -379,7 +384,7 @@ def cars(downloads: Path):
         around = turn(Z, facing).T @ np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]]).T
         held = []
         for o in meshes.values():
-            look = looks.get(o.data.materials[0].name)
+            look = named(looks, o.data.materials[0].name)
             if look is not None:
                 points, ways, st, faces, _ = triangles(o)
                 held.append((look, points @ around, ways @ around, st, faces))
