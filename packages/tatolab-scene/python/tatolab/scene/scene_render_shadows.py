@@ -414,7 +414,7 @@ class Shadows:
         # the drawing taken up last.
         self.casting = True
         self._casting_as_taken_up = True
-        self._warned = False
+        self._warned = self._still_was_refused = False
         # Whether the drawing taken up last holds an instanced object.
         self._holds_copies = False
 
@@ -488,6 +488,8 @@ class Shadows:
         `faces_are_traced`; and the whole atlas after a change else, as where it holds instanced
         objects, whose shadows are drawn over the whole."""
         in_turns = faces_are_traced and self.casting and self._atlas is not None and not self._holds_copies
+        if in_turns and self.in_turns.still is None:
+            in_turns = self._holds_what_stands_still(gpu)
         if in_turns != self.draws_in_turns:
             self.draws_in_turns = in_turns
             self.in_turns.forget_what_is_drawn()
@@ -501,6 +503,16 @@ class Shadows:
         texels = self._laid_out.texels.copy()
         texels[self._first_of_the_tiles :][: self.tiles * TEXELS_PER_SHADOW_TILE] = self.in_turns.views().reshape(-1, 4)
         self._fill_the_views(gpu, texels)
+
+    def _holds_what_stands_still(self, gpu: Any) -> bool:
+        """Acquire the atlas the tiles drawn in turns keep what stands still in, unless it was refused."""
+        if not self._still_was_refused:
+            try:
+                self.in_turns.still = self._an_atlas(gpu)
+            except RuntimeError as refusal:
+                self._still_was_refused = True
+                log.warning(f"Scene Render draws its whole shadow atlas after each change: {refusal}")
+        return self.in_turns.still is not None
 
     def _views_of(self, textures: Any) -> ShadowViews:
         suns = self._suns.in_the_stage(textures)
@@ -614,10 +626,10 @@ class Shadows:
         self.in_turns.drawn()
 
     def _let_go_of_the_atlas(self) -> None:
-        for texture in (self._atlas, self._depth_attachment, self.with_copies):
+        for texture in (self._atlas, self._depth_attachment, self.with_copies, self.in_turns.still):
             if texture is not None:
                 texture.close()
-        self._atlas = self._depth_attachment = self.with_copies = None
+        self._atlas = self._depth_attachment = self.with_copies = self.in_turns.still = None
 
 
 #: The surfaces' reading of the shadows, inserted after the slang every stage shares, with

@@ -412,7 +412,7 @@ def test_views_of_a_new_height_whose_fill_fails_leave_the_views_handed_out_last_
 ):
     gpu = GpuStandIn()
     drawing = SimpleNamespace(instanced=[])
-    shadows = Shadows(kernel=None, suns=SimpleNamespace(in_the_stage=lambda textures: []), in_turns=TilesInTurns(SimpleNamespace(create_graphics_kernel=lambda **arguments: None)))
+    shadows = Shadows(kernel=None, suns=SimpleNamespace(in_the_stage=lambda textures: []), in_turns=TilesInTurns(SimpleNamespace(create_graphics_kernel=lambda **arguments: None), {}))
     monkeypatch.setattr(scene_render_shadows, "shadow_views_of", lambda textures, suns, casting=True: views_of_rows(1))
     handed_out = shadows.take_up(gpu, drawing)[SHADOW_VIEWS_BINDING]
     monkeypatch.setattr(scene_render_shadows, "shadow_views_of", lambda textures, suns, casting=True: views_of_rows(2))

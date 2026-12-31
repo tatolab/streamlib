@@ -514,14 +514,15 @@ def SceneRender(
     )
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
     dome_suns, copies_together = DomeSuns(), CopiesSubmittedTogether()
+    casts_shadows = {
+        **kernel_arguments,
+        "color_attachment_formats": [SHADOW_ATLAS_FORMAT],
+        "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG,
+        "fragment_source": SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
+    }
     scene_shadows = Shadows(
-        ctx.gpu_full_access.create_graphics_kernel(
-            color_attachment_formats=[SHADOW_ATLAS_FORMAT],
-            fragment_source=SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
-            label="scene-render-shadows",
-            **{**kernel_arguments, "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG},
-        ),
-        dome_suns, TilesInTurns(ctx.gpu_full_access), copies_together,
+        ctx.gpu_full_access.create_graphics_kernel(**casts_shadows, label="scene-render-shadows"),
+        dome_suns, TilesInTurns(ctx.gpu_full_access, casts_shadows), copies_together,
     )
     card_shadows = CardShadows(ctx.gpu_full_access, kernel_arguments)
     materialx = MaterialXMaterials(ctx.gpu_full_access, ctx.project_directory, kernel_arguments)
