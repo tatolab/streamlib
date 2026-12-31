@@ -115,9 +115,19 @@ def timed_at_each_call(name: str, function: _Function) -> _Function:
 
         return cast(_Function, timed_coroutine)
 
+    # One block for every call, as making one costs a quarter of what timing it does.
+    block: "Optional[TimedBlock]" = None
+    told_to: "Optional[HelperProcessPerformanceSink]" = None
+
     @functools.wraps(function)
     def timed(*args: Any, **keywords: Any) -> Any:
-        with timed_block(name):
+        nonlocal block, told_to
+        block_now = block
+        if block_now is None or told_to is not _helper_process_sink:
+            sink = _helper_process_sink
+            block = block_now = timed_block(name)
+            told_to = sink
+        with block_now:
             return function(*args, **keywords)
 
     return cast(_Function, timed)
