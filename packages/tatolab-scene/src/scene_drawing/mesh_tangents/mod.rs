@@ -35,7 +35,11 @@ pub fn generated_tangents(
         texture_coordinates,
         tangents: vec![[0.0; 4]; positions.len()],
     };
-    mikktspace::generate_tangents(&mut triangles);
+    // MikkTSpace sorts the corners along the mesh's longest side, and panics where every corner is at
+    // one place.
+    if positions.iter().any(|position| *position != positions[0]) {
+        mikktspace::generate_tangents(&mut triangles);
+    }
     triangles
         .tangents
         .iter()
