@@ -29,6 +29,8 @@ class TracedLight:
         self.reflections = TracedReflections(gpu, frame_gpu)
         self._surfaces = TracedSurfaces()
         self._warned = False
+        #: Whether this frame's rays find every shadow of the rect and disk lights that the picture shows.
+        self.finds_every_shadow = False
 
     @property
     def vertex_usage(self) -> "list[str]":
@@ -49,6 +51,7 @@ class TracedLight:
         self.bounce.follow(None)
         self.reflections.follow(None)
         self._surfaces.lights_cast = casting
+        self.finds_every_shadow = False
         if not self.shadows.served:
             return set()
         casting = casting and shadows_traced and self.shadows.has_lights_to_trace(textures)
@@ -72,4 +75,5 @@ class TracedLight:
         if not casting or self._scene.structure is None:
             return set()
         self.shadows.follow(moved)
+        self.finds_every_shadow = self._scene.holds_every_caster
         return {TracedShadows.PART}

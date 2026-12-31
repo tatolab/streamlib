@@ -524,8 +524,7 @@ def lay_out_the_frame(
         extent=extent,
         picture_extent=rebuilt_at,
         enabled={
-            Shadows.FLAG: parts.shadows.stale,
-            Shadows.COPIES_FLAG: parts.shadows.the_copies_must_be_drawn,
+            **parts.shadows.enabled,
             SceneReflections.FLAG: traced,
             BouncedLight.FLAG: bounced,
             **surfaces.enabled,

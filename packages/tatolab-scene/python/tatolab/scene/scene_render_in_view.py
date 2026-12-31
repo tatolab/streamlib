@@ -43,8 +43,9 @@ class MeshesShown:
         self._of: Any = None
         #: The first corner of each mesh, in the order they are laid out.
         self.first_corners = numpy.zeros(0, dtype=numpy.int64)
-        self._shown = numpy.zeros(0, dtype=numpy.uint8)
-        self._middles = self._halves = numpy.zeros((0, 3))
+        #: Where a draw of the scene shows each, and the middle and half the widths of the box it does in.
+        self.shown = numpy.zeros(0, dtype=numpy.uint8)
+        self.middles = self.halves = numpy.zeros((0, 3))
         # The clip columns last looked through, and what they see and what a little beside it.
         self._seen: "tuple[Any, tuple[numpy.ndarray, numpy.ndarray]] | None" = None
 
@@ -56,9 +57,9 @@ class MeshesShown:
         corners = numpy.frombuffer(first_corners, dtype="<u4").astype(numpy.int64)
         if not numpy.array_equal(corners, self.first_corners):
             self.first_corners = corners
-        self._shown = numpy.frombuffer(shown, dtype=numpy.uint8)
+        self.shown = numpy.frombuffer(shown, dtype=numpy.uint8)
         placed = numpy.frombuffer(boxes, dtype="<f8").reshape(-1, 6)
-        self._middles, self._halves = placed[:, :3], placed[:, 3:]
+        self.middles, self.halves = placed[:, :3], placed[:, 3:]
         self._of, self._seen = textures, None
 
     def seen_through(self, view: Any) -> "tuple[numpy.ndarray, numpy.ndarray]":
@@ -75,24 +76,27 @@ class MeshesShown:
         # Each plane bounding what is seen, a point on its inner side where the plane times it is
         # not negative: the picture's edges, then nearest and farthest.
         planes = numpy.array([far + across, far - across, far + down, far - down, along, far - along])
-        reaches = self._reaches(planes)
+        reaches = self.reach(planes)
         # An edge moves out by a share of how far in front of the eye the box reaches.
-        in_front = numpy.maximum(self._reaches(far[None]), 0.0)
+        in_front = numpy.maximum(self.reach(far[None]), 0.0)
         edges = numpy.array([1.0, 1.0, 1.0, 1.0, 0.0, 0.0])
         seen, beside = (
-            self._drawn_where((reaches + wider * in_front * edges < 0.0).any(axis=1))
+            self.drawn_where((reaches + wider * in_front * edges < 0.0).any(axis=1))
             for wider in (_WIDER_THAN_THE_PICTURE, _WIDER_ONCE_WRITTEN)
         )
         return seen, beside
 
-    def _reaches(self, planes: "numpy.ndarray") -> "numpy.ndarray":
+    def reach(self, planes: "numpy.ndarray") -> "numpy.ndarray":
         """How far to the inner side of each of `planes` each mesh's box reaches."""
-        return self._middles @ planes[:, :3].T + planes[:, 3] + self._halves @ numpy.abs(planes[:, :3]).T
+        return self.middles @ planes[:, :3].T + planes[:, 3] + self.halves @ numpy.abs(planes[:, :3]).T
 
-    def _drawn_where(self, outside: "numpy.ndarray") -> "numpy.ndarray":
+    def drawn_where(self, outside: "numpy.ndarray") -> "numpy.ndarray":
+        """Whether each mesh is drawn where its box lies wholly `outside` what is seen, a row for each,
+        and after them whether the corners of none are, which always are."""
         # A box that is no number is taken as seen.
-        drawn = numpy.ones(len(self._shown) + 1, dtype=bool)
-        drawn[:-1] = (self._shown != _SHOWN_NOWHERE) & ~((self._shown == _SHOWN_IN_ITS_BOX) & outside)
+        shown = self.shown.reshape(-1, *[1] * (outside.ndim - 1))
+        drawn = numpy.ones((len(shown) + 1, *outside.shape[1:]), dtype=bool)
+        drawn[:-1] = (shown != _SHOWN_NOWHERE) & ~((shown == _SHOWN_IN_ITS_BOX) & outside)
         return drawn
 
 

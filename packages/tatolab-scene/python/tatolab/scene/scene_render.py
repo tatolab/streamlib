@@ -133,6 +133,7 @@ from .scene_render_material_pictures import MaterialPicture, MaterialPictures, P
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from .scene_render_shadows import SHADOW_ATLAS_FORMAT, Shadows
+from .scene_render_shadow_tiles import TilesInTurns
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_what_a_frame_draws import report_what_the_frame_drew
 from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, time_the_frame_is_for
@@ -520,6 +521,7 @@ def SceneRender(
             **{**kernel_arguments, "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG},
         ),
         dome_suns,
+        TilesInTurns(ctx.gpu_full_access),
     )
     card_shadows = CardShadows(ctx.gpu_full_access, kernel_arguments)
     materialx = MaterialXMaterials(ctx.gpu_full_access, ctx.project_directory, kernel_arguments)
@@ -604,6 +606,7 @@ def SceneRender(
                 textures = following.stage.drawing_textures_with_moved_prims(drawing_textures, changed_values)
             if textures is None:
                 textures, changed_values = following.stage.drawing_textures(pictured), None
+                scene_shadows.in_turns.forget_what_is_drawn()
             framed = following.framed if following.framed is not None else textures.bounds
             try:
                 environment_light.hold_what_every_scene_reads(ctx.gpu_limited_access)
@@ -905,11 +908,9 @@ def SceneRender(
             camera_world = played_camera.camera_world_for_this_frame(play_camera_time_samples.get(), opened.stage, through)
             view = drawing_textures.view(frame_width, frame_height, opened.framed, camera_world, through, instanced_copies.box)
             constants = PerFrame(push_constants(drawing_textures, view, card_slots, held_face_points.count, drawn_share=finish.drawn_share))
-            draw_arguments = {
-                **drawn_this_frame,
-                "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view),
-            }
+            draw_arguments = {**drawn_this_frame, "index_buffer": uploaded.index_buffer_for("indices", drawing_textures, view)}
             materialx.meshes.take_up(drawing_textures)
+            scene_shadows.draw_in_turns(gpu, drawing_textures, materialx.meshes, traced_light.finds_every_shadow)
             in_view = uploaded.in_view(gpu, "indices", materialx.meshes, view)
             scene_motion.take_up(
                 FrameMeasured(view, extent, (opened.state.source, through), played_camera.time_code),
@@ -969,7 +970,7 @@ def SceneRender(
         frame_parts.drawn(drawn_with, extent)
         uploaded.drawn()
         report_the_passes(ctx, passes_drawn)
-        report_what_the_frame_drew(plan, len(drawing_textures.lights), [uploaded.ranges_in_view("indices"), materialx.in_the_picture.ranges_in_view])
+        report_what_the_frame_drew(plan, len(drawing_textures.lights), [uploaded.ranges_in_view("indices"), materialx.in_the_picture.ranges_in_view, scene_shadows.in_turns])
         frames_recorded.drawn(passes_drawn, passes_began)
         render.write(TextureToWrite.of_texture(frame_program.exported(render_ring), SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx))
         scene_linear.write(
