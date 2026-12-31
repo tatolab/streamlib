@@ -53,7 +53,6 @@
 1 no-inline-test-module runtime/streamlib-api-server/src/mcp_stdio_upgrade.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/new_node_file_template.rs
 1 no-inline-test-module runtime/streamlib-api-server/src/project_node_types_followed_for_changes.rs
-1 no-inline-test-module runtime/streamlib-api-server/src/comp_graph_drops_raises_and_link_states.rs
 1 no-inline-test-module runtime/streamlib-asset-media-facts/src/asset_media_facts_cache.rs
 1 no-inline-test-module runtime/streamlib-asset-media-facts/src/audio_file_media_facts.rs
 1 no-inline-test-module runtime/streamlib-asset-media-facts/src/cube_lut_file_media_facts.rs

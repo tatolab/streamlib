@@ -114,6 +114,7 @@ fn an_encode_comes_back_as_the_host_coded_it() {
         }],
         coded_extent: (1920, 1088),
         minted_a_session,
+        nanoseconds_on_the_encoder: minted_a_session.then_some(1_900_000),
     };
     let answers = [
         VideoEncodeAnswer {
@@ -238,6 +239,7 @@ fn a_decoded_picture(slot_index: usize, sent_with_it: bool) -> VideoPictureDecod
             matrix: Some(1),
             full_range: Some(false),
         },
+        nanoseconds_on_the_decoder: sent_with_it.then_some(700_000),
     }
 }
 

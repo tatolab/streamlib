@@ -109,6 +109,7 @@ pub use node_interpreters::helper_process_group_registry::{
     deregister_a_helper_process_group, register_a_helper_process_group,
 };
 pub(crate) use node_interpreters::helper_process_group_registry::{
+    a_helper_process_group_is_registered,
     kill_every_registered_helper_process_group,
     kill_every_registered_helper_process_group_of_one_project,
 };
@@ -138,7 +139,7 @@ pub use projects_loaded_in_this_runtime::function_node_states_carried_across_loa
     FunctionNodeStatesCarriedForOneProject, TheStoreOfEachNodeOfAProject,
 };
 pub use projects_loaded_in_this_runtime::loaded_project::{
-    HowALoadedProjectEnded, LoadedProjectInThisRuntime, LoadedProjectTag,
+    FinishedPicturesLastSent, HowALoadedProjectEnded, LoadedProjectInThisRuntime, LoadedProjectTag,
 };
 pub use projects_loaded_in_this_runtime::machine_state_directory::{
     PendingProjectActionKind, PendingProjectActionOnTheRecord, PROJECT_RECORD_SCHEMA_VERSION,

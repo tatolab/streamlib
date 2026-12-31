@@ -34,6 +34,7 @@ pub mod json_schema;
 pub(crate) mod live_performance;
 pub mod machine_global_unique_name;
 pub mod media_clock;
+pub(crate) mod memory_and_disk_use_of_a_process;
 pub mod nodes;
 pub(crate) mod nvidia_management_library;
 pub(crate) mod output_port_stream_facts;

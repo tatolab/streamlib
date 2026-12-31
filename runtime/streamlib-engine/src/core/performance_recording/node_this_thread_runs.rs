@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use super::finished_graphics_passes::RecordedRunGraphicsWorkIsFor;
+use super::finished_graphics_passes::RunGraphicsWorkIsFor;
 use super::performance_recorder_of_one_project::{
     PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
 };
@@ -72,11 +72,12 @@ pub(super) fn row_of_the_node_this_thread_runs() -> Option<RowOfANodeInRecording
 }
 
 /// The run in progress of the node this thread runs, or what the thread does between its runs;
-/// `None` where it runs none, or its project is not recorded.
-pub(crate) fn the_recorded_run_of_the_node_this_thread_runs() -> Option<RecordedRunGraphicsWorkIsFor>
-{
+/// `None` where it runs none.
+pub(crate) fn the_run_of_the_node_this_thread_runs() -> Option<RunGraphicsWorkIsFor> {
     of_the_node_this_thread_runs(|node| {
-        node.recorder
-            .run_in_progress_on_this_thread_of_the_node_of(node.row)
+        Some(
+            node.recorder
+                .run_in_progress_on_this_thread_of_the_node_of(node.row),
+        )
     })
 }

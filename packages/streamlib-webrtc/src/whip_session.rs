@@ -4,6 +4,7 @@
 //! Publishing encoded media to a WHIP endpoint.
 
 use crate::error::{Result, WebRtcExtensionError};
+use crate::figures_of_a_connection::{FiguresOfAPublisher, ShowingWhatASessionSends};
 use crate::http_signaling::WhipWhepSignalingClient;
 use crate::opus_packet::{OPUS_WIRE_SAMPLE_RATE_HZ, describe_opus_packet};
 use crate::session_description::opus_format_parameters_for_offer;
@@ -36,6 +37,15 @@ pub(crate) struct PublishedMediaSet {
     pub audio_channels: Option<u32>,
 }
 
+impl PublishedMediaSet {
+    fn mediums(self) -> impl Iterator<Item = TrackMedium> {
+        let video = self.video.then_some(TrackMedium::Video);
+        video
+            .into_iter()
+            .chain(self.audio.then_some(TrackMedium::Audio))
+    }
+}
+
 /// One connected WHIP session: at most one video track and one audio track.
 pub(crate) struct WhipPublishingSession {
     signaling: WhipWhepSignalingClient,
@@ -43,14 +53,17 @@ pub(crate) struct WhipPublishingSession {
     video_track: Option<Arc<TrackLocalStaticSample>>,
     audio_track: Option<Arc<TrackLocalStaticSample>>,
     session_url: String,
+    showing_what_it_sends: Option<ShowingWhatASessionSends>,
 }
 
 impl WhipPublishingSession {
-    /// Build the peer connection, offer it, and set the answer.
+    /// Build the peer connection, offer it, and set the answer, showing what it sends in
+    /// `figures`.
     pub(crate) async fn connect(
         endpoint_url: String,
         bearer_token: Option<String>,
         media: PublishedMediaSet,
+        figures: Option<Arc<FiguresOfAPublisher>>,
     ) -> Result<Self> {
         if !media.video && !media.audio {
             return Err(WebRtcExtensionError::Refused {
@@ -99,12 +112,20 @@ impl WhipPublishingSession {
         trickle_gathered_candidates(&signaling, &opened.session_url, gathered_candidates).await;
 
         tracing::info!(session_url = opened.session_url, "WHIP session connected");
+        let showing_what_it_sends = figures.map(|figures| {
+            ShowingWhatASessionSends::begin(
+                figures,
+                Arc::downgrade(&peer_connection),
+                media.mediums().collect(),
+            )
+        });
         Ok(Self {
             signaling,
             peer_connection,
             video_track,
             audio_track,
             session_url: opened.session_url,
+            showing_what_it_sends,
         })
     }
 
@@ -152,6 +173,9 @@ impl WhipPublishingSession {
     /// Close the peer connection and DELETE the session, bounded as a whole so
     /// the helper's five-second teardown budget cannot be overrun.
     pub(crate) async fn close(&self) {
+        if let Some(showing_what_it_sends) = &self.showing_what_it_sends {
+            showing_what_it_sends.show_the_last().await;
+        }
         close_the_session(
             &self.peer_connection,
             &self.signaling,

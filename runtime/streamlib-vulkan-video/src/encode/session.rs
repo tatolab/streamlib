@@ -373,7 +373,15 @@ impl SimpleEncoder {
             self.dpb_slots = dpb_slots;
             self.command_pool = command_pool;
             self.query_pool = Some(query_pool);
-            self.encodes_in_flight = Some(EncodesInFlight::new(encode_slots, encoded_timeline));
+            self.encodes_in_flight = Some(EncodesInFlight::new(
+                encode_slots,
+                crate::TimesOnAVideoQueue::on_the_queue_family(
+                    self.ctx.codec_device(),
+                    self.encode_queue_family,
+                    ENCODES_IN_FLIGHT as u32,
+                ),
+                encoded_timeline,
+            ));
             self.encode_config = Some(config.clone());
             self.configured = true;
             self.effective_quality_level = effective_quality_level;

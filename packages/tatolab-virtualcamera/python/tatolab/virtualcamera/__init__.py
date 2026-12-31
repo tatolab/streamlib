@@ -53,6 +53,7 @@ from tatolab.sdk import (
     computed,
     log,
     node,
+    performance,
 )
 
 from ._virtualcamera_native import HostCameraBackend
@@ -202,6 +203,12 @@ def neither_backend_opens_refusal(
     )
 
 
+PICTURES_WRITTEN = "pictures written"
+PICTURES_LOST = "pictures lost"
+#: Told by the PipeWire backend alone: the others are not told whether a program is watching.
+PICTURES_NOBODY_WATCHED = "pictures nobody watched"
+
+
 class _LatchedRefusal(Exception):
     """A frame the camera can never carry; every later frame is dropped."""
 
@@ -241,6 +248,10 @@ class VirtualCamera:
         self._frames_dropped_under_refusal = 0
         self._frames_that_failed_to_write = 0
         self._open(module_host_table)
+        performance.report_value(PICTURES_WRITTEN, 0)
+        performance.report_value(PICTURES_LOST, 0)
+        if self._host_backend_taken == "pipewire":
+            performance.report_value(PICTURES_NOBODY_WATCHED, 0)
 
     def _open(self, module_host_table: object) -> None:
         access = self._control_node.access()
@@ -328,6 +339,7 @@ class VirtualCamera:
     def _present_under_the_lock(self, ctx: RuntimeContextLimitedAccess, frame: Texture) -> None:
         if self._latched_refusal is not None:
             self._frames_dropped_under_refusal += 1
+            self._show_the_pictures_lost()
             return
         try:
             if self._host_camera is not None:
@@ -336,6 +348,8 @@ class VirtualCamera:
                 self._present_one_frame(ctx, frame)
         except _LatchedRefusal as refusal:
             self._latched_refusal = str(refusal)
+            self._frames_dropped_under_refusal += 1
+            self._show_the_pictures_lost()
             log.error(
                 f"{VIRTUAL_CAMERA_SINK_NODE_NAME}: every later frame is dropped: {refusal}",
                 camera=self._camera_name,
@@ -461,8 +475,17 @@ class VirtualCamera:
             return
         self._count_a_written_frame(frame)
 
+    def _show_the_pictures_lost(self) -> None:
+        performance.report_value(
+            PICTURES_LOST,
+            self._frames_dropped_every_buffer_queued
+            + self._frames_that_failed_to_write
+            + self._frames_dropped_under_refusal,
+        )
+
     def _count_a_frame_dropped_with_every_buffer_queued(self) -> None:
         self._frames_dropped_every_buffer_queued += 1
+        self._show_the_pictures_lost()
         if (
             self._frames_dropped_every_buffer_queued - 1
         ) % DROPPED_FRAMES_BETWEEN_REPORTS == 0:
@@ -474,6 +497,7 @@ class VirtualCamera:
 
     def _count_a_frame_that_failed_to_write(self, failure: RuntimeError) -> None:
         self._frames_that_failed_to_write += 1
+        self._show_the_pictures_lost()
         if (
             self._frames_that_failed_to_write - 1
         ) % DROPPED_FRAMES_BETWEEN_REPORTS == 0:
@@ -524,6 +548,9 @@ class VirtualCamera:
             self._count_a_written_frame(frame)
         elif presentation == "no_consumer_is_watching":
             self._frames_dropped_no_consumer_is_watching += 1
+            performance.report_value(
+                PICTURES_NOBODY_WATCHED, self._frames_dropped_no_consumer_is_watching
+            )
         else:
             self._count_a_frame_dropped_with_every_buffer_queued()
 
@@ -611,6 +638,7 @@ class VirtualCamera:
 
     def _count_a_written_frame(self, frame: Texture) -> None:
         self._frames_written += 1
+        performance.report_value(PICTURES_WRITTEN, self._frames_written)
         if self._frames_written == 1:
             log.info(
                 f"{VIRTUAL_CAMERA_SINK_NODE_NAME}: first frame presented",

@@ -27,6 +27,7 @@ use crate::VideoCodecNodeIdentity;
 use crate::encoded_video_group_entry_gate::{
     EncodedVideoGroupEntryDisposition, EncodedVideoGroupEntryGate,
 };
+use crate::figures_of_video_coding::{FiguresOfAVideoDecoder, ShowsBlocksAndValues};
 use crate::image_frame_on_the_video_port::{
     H273ColorVuiWireNames, image_frame_payload_descriptor_of_a_decoded_picture,
 };
@@ -116,19 +117,22 @@ impl VideoToolboxVideoDecoder {
         &mut self,
         media_frame: &ModuleHostReadMessage,
         video_output: &ModuleHostOutputPort,
+        figures: &mut FiguresOfAVideoDecoder<impl ShowsBlocksAndValues>,
     ) -> Result<(), String> {
         let disposition = self.group_entry_gate.admit_media_frame(
             media_frame.starts_group(),
             media_frame.lost_since_last_read(),
         );
         if disposition == EncodedVideoGroupEntryDisposition::DiscardUntilTheNextGroupStart {
+            figures.threw_a_picture_away();
             return Ok(());
         }
         if disposition == EncodedVideoGroupEntryDisposition::EnterAtThisGroupStart {
             self.decompression_session
                 .discard_in_flight_state_after_a_gap();
         }
-        let decoded = self.decode_and_publish_an_admitted_media_frame(media_frame, video_output);
+        let decoded =
+            self.decode_and_publish_an_admitted_media_frame(media_frame, video_output, figures);
         if decoded.is_err() {
             self.group_entry_gate
                 .discard_the_rest_of_the_current_group();
@@ -155,6 +159,7 @@ impl VideoToolboxVideoDecoder {
         &mut self,
         media_frame: &ModuleHostReadMessage,
         video_output: &ModuleHostOutputPort,
+        figures: &mut FiguresOfAVideoDecoder<impl ShowsBlocksAndValues>,
     ) -> Result<(), String> {
         let node_type_name = self.node.node_type_name;
         let annex_b_access_unit = media_frame.payload();
@@ -163,14 +168,16 @@ impl VideoToolboxVideoDecoder {
                 "{node_type_name}: an empty message is no access unit"
             ));
         }
-        let pictures = self
+        let decoding = figures.decoding_a_picture();
+        let decoded = self
             .decompression_session
-            .decode_annex_b_access_unit(annex_b_access_unit)
-            .map_err(|decode_failure| {
-                format!("{node_type_name}: decode failed: {decode_failure}")
-            })?;
+            .decode_annex_b_access_unit(annex_b_access_unit);
+        drop(decoding);
+        let pictures = decoded.map_err(|decode_failure| {
+            format!("{node_type_name}: decode failed: {decode_failure}")
+        })?;
         for picture in pictures {
-            self.publish_one_picture(&picture, media_frame.timestamp_ns(), video_output)?;
+            self.publish_one_picture(&picture, media_frame.timestamp_ns(), video_output, figures)?;
         }
         Ok(())
     }
@@ -180,7 +187,9 @@ impl VideoToolboxVideoDecoder {
         picture: &DecodedVideoToolboxPicture,
         timestamp_ns: i64,
         video_output: &ModuleHostOutputPort,
+        figures: &mut FiguresOfAVideoDecoder<impl ShowsBlocksAndValues>,
     ) -> Result<(), String> {
+        let _converting_and_sending = figures.converting_and_sending_a_picture();
         let node_type_name = self.node.node_type_name;
         let core_video_pixel_format = CVPixelBufferGetPixelFormatType(&picture.pixel_buffer);
         let pixel_format_wire_name = nv12_pixel_format_wire_name_of_core_video_format(
@@ -254,6 +263,7 @@ impl VideoToolboxVideoDecoder {
             .map_err(|refusal| format!("{node_type_name}: {refusal}"))?;
 
         self.frames_decoded += 1;
+        figures.sent_a_picture();
         if self.frames_decoded == 1 {
             tracing::info!(
                 width = picture.width,

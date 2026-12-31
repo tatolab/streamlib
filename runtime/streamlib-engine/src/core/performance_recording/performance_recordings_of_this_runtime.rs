@@ -17,11 +17,16 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 use super::performance_recorder_of_one_project::{
     NodeAsItsProjectNamesIt, PerformanceRecorderOfOneProject,
 };
-use super::performance_recording_written_to_its_file::PerformanceRecordingWrittenToItsFile;
+use super::performance_recording_written_to_its_file::{
+    PerformanceRecordingWrittenToItsFile, WhatARecordingAsksTheSystem,
+};
+use super::processes_of_the_project::what_a_process_uses;
 use super::questions_of_a_saved_recording::TraceProcessorFound;
 use super::readings_of_the_graphics_card::ReadsTheGraphicsCard;
 use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
+use super::threads_of_the_project_on_their_cores::what_sees_a_thread_here;
 use crate::core::graph::NodeRunId;
+use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
 
 /// Every project's recorder and every recording this runtime made.
@@ -31,6 +36,7 @@ pub(crate) struct PerformanceRecordingsOfThisRuntime {
     recordings_made: Mutex<RecordingsMadeByThisRuntime>,
     /// The recordings in the directory the host handed this runtime.
     saved: OnceLock<Arc<SavedPerformanceRecordings>>,
+    asks_the_system: WhatARecordingAsksTheSystem,
 }
 
 #[derive(Debug, Default)]
@@ -41,6 +47,18 @@ struct RecordingsMadeByThisRuntime {
 }
 
 impl PerformanceRecordingsOfThisRuntime {
+    /// Recordings that see each thread that runs a node go on a core and off it, where the
+    /// platform lets them, and read what its process uses.
+    pub(crate) fn that_ask_the_system() -> Self {
+        Self {
+            asks_the_system: WhatARecordingAsksTheSystem {
+                begins_to_see_a_thread: what_sees_a_thread_here(),
+                reads_what_a_process_uses: Some(what_a_process_uses),
+            },
+            ..Self::default()
+        }
+    }
+
     /// Save each recording in `directory`, and have `trace_processor` answer questions of it; a
     /// second call is refused.
     pub(crate) fn save_each_in(
@@ -69,14 +87,19 @@ impl PerformanceRecordingsOfThisRuntime {
         })
     }
 
-    /// The recorder of the project `project_id`, the same across the project's loads.
+    /// The recorder of the project `project_id`, the same across the project's loads. What a closed
+    /// project did more than an hour ago is let go of.
     pub(crate) fn recorder_of_the_project(
         &self,
         project_id: &str,
     ) -> Arc<PerformanceRecorderOfOneProject> {
+        let mut recorder_of_each_project = self.recorder_of_each_project.lock();
+        let now_ns = MediaClock::now().as_nanos() as u64;
+        for recorder in recorder_of_each_project.values() {
+            recorder.past_hour().let_go_of_what_is_old(now_ns);
+        }
         Arc::clone(
-            self.recorder_of_each_project
-                .lock()
+            recorder_of_each_project
                 .entry(project_id.to_owned())
                 .or_default(),
         )
@@ -133,6 +156,7 @@ impl PerformanceRecordingsOfThisRuntime {
             recording_id.clone(),
             what_it_is_of,
             reads_the_graphics_card,
+            self.asks_the_system,
             recorder,
             saved,
             at_most,

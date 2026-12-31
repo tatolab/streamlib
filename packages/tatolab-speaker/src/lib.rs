@@ -10,6 +10,7 @@
 mod audio_block_draining;
 mod audio_samples_awaiting_playback_ring;
 mod channels_block_to_play;
+mod figures_of_the_playback;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -29,6 +30,7 @@ use tatolab_module_sdk::{
 
 use audio_block_draining::{AudioBlockDraining, SPEAKER_LOG_TARGET};
 use audio_samples_awaiting_playback_ring::AudioSamplesAwaitingPlaybackRing;
+use figures_of_the_playback::PlaybackThatIsMeasured;
 
 /// The one port a block to play arrives on.
 const AUDIO_INPUT_PORT: &str = "audio";
@@ -280,6 +282,11 @@ impl SpeakerPlayback {
         let samples_awaiting_playback = Arc::new(
             AudioSamplesAwaitingPlaybackRing::with_byte_capacity(sizing.ring_byte_capacity),
         );
+        let measured_in_the_device_callback = PlaybackThatIsMeasured::begun(
+            self.module_host.clone(),
+            playback_stream_format,
+            Arc::clone(&samples_awaiting_playback),
+        );
         let is_draining = Arc::new(AtomicBool::new(true));
         let draining = AudioBlockDraining {
             module_host: self.module_host.clone(),
@@ -305,12 +312,10 @@ impl SpeakerPlayback {
                     "SpeakerSink: the drain thread could not start: {spawn_failure}"
                 ))
             })?;
-        let samples_awaiting_playback_in_the_device_callback =
-            Arc::clone(&samples_awaiting_playback);
         let started = python.detach(|| {
             playback_stream.start_requesting_from(Box::new(
                 move |requested_block: ModuleHostAudioBlockRequestedByDevice<'_>| {
-                    samples_awaiting_playback_in_the_device_callback
+                    measured_in_the_device_callback
                         .fill_one_device_period(requested_block.interleaved_sample_bytes_to_fill);
                 },
             ))

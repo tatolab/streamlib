@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::core::performance_recording::{
-    EngineWork, PerformanceRecorderOfOneProject, RecordedRunGraphicsWorkIsFor,
-    the_recorded_run_of_the_node_this_thread_runs,
+    EngineWork, PerformanceRecorderOfOneProject, RunGraphicsWorkIsFor,
+    the_run_of_the_node_this_thread_runs,
 };
 
 /// A node, by its run id, and the tick of the project's beat its run is on;
@@ -24,10 +24,10 @@ pub(crate) type NodeOnATickOfTheBeat = (String, Option<i64>);
 #[derive(Default)]
 struct NodesAThreadWorksFor {
     nodes: Vec<NodeOnATickOfTheBeat>,
-    /// What records their project, while it is recorded.
+    /// What records their project.
     recorder: Option<Arc<PerformanceRecorderOfOneProject>>,
-    /// The run of each, while their project is recorded.
-    recorded_runs: Vec<RecordedRunGraphicsWorkIsFor>,
+    /// The run of each its project has a row for.
+    runs: Vec<RunGraphicsWorkIsFor>,
 }
 
 thread_local! {
@@ -52,8 +52,7 @@ fn submissions_are_logged() -> bool {
 }
 
 /// Do `work` on this thread for the nodes `whose_work` answers, in place of
-/// those named around it. `recorder` is what records their project while it is
-/// recorded; where it is `None`, the one named around it stays. `whose_work` is
+/// those named around it. `recorder` is what records their project; where it is `None`, the one named around it stays. `whose_work` is
 /// asked only where either is some or submissions are logged; otherwise the
 /// nodes named around it stay. A thread whose locals are being torn down names
 /// no node.
@@ -72,11 +71,11 @@ pub(crate) fn naming_whose_work_this_thread_submits<Outcome>(
         return work();
     }
     let nodes = whose_work();
-    let recorded_runs = recorder.as_ref().map_or_else(Vec::new, |recorder| {
+    let runs = recorder.as_ref().map_or_else(Vec::new, |recorder| {
         nodes
             .iter()
             .filter_map(|(node_run_id, beat_tick)| {
-                recorder.recorded_run_graphics_work_is_for(node_run_id, *beat_tick)
+                recorder.run_graphics_work_is_for(node_run_id, *beat_tick)
             })
             .collect()
     });
@@ -84,22 +83,21 @@ pub(crate) fn naming_whose_work_this_thread_submits<Outcome>(
         NamedBefore(named.replace(NodesAThreadWorksFor {
             nodes,
             recorder,
-            recorded_runs,
+            runs,
         }))
     });
     work()
 }
 
-/// The recorded run this thread submits work for: the one it named, or, where
+/// The run this thread submits work for: the one it named, or, where
 /// it named no node, that of the node it runs. `None` where it named several
-/// or runs none, or their project is not recorded.
-pub(crate) fn the_one_recorded_run_this_thread_submits_for() -> Option<RecordedRunGraphicsWorkIsFor>
-{
+/// or runs none.
+pub(crate) fn the_one_run_this_thread_submits_for() -> Option<RunGraphicsWorkIsFor> {
     WHOSE_WORK_THIS_THREAD_DOES
         .try_with(|named| {
             let named = named.borrow();
-            match (named.nodes.as_slice(), named.recorded_runs.as_slice()) {
-                ([], _) => the_recorded_run_of_the_node_this_thread_runs(),
+            match (named.nodes.as_slice(), named.runs.as_slice()) {
+                ([], _) => the_run_of_the_node_this_thread_runs(),
                 ([_], [run]) => Some(run.clone()),
                 _ => None,
             }
@@ -109,7 +107,7 @@ pub(crate) fn the_one_recorded_run_this_thread_submits_for() -> Option<RecordedR
 }
 
 /// Record what `work` answers, done on this thread in the last `elapsed`, for
-/// each recorded run it works for: those it named, or, where it named no node,
+/// each run of a recorded project it works for: those it named, or, where it named no node,
 /// that of the node it runs.
 pub(super) fn record_engine_work_of_this_thread(work: impl Fn() -> EngineWork, elapsed: Duration) {
     let _ = WHOSE_WORK_THIS_THREAD_DOES.try_with(|named| {
@@ -117,10 +115,10 @@ pub(super) fn record_engine_work_of_this_thread(work: impl Fn() -> EngineWork, e
         let of_the_node_it_runs = named
             .nodes
             .is_empty()
-            .then(the_recorded_run_of_the_node_this_thread_runs)
+            .then(the_run_of_the_node_this_thread_runs)
             .flatten();
-        for run in named.recorded_runs.iter().chain(&of_the_node_it_runs) {
-            run.record_engine_work(work(), elapsed);
+        for run in named.runs.iter().chain(&of_the_node_it_runs) {
+            run.record_engine_work(&work, elapsed);
         }
     });
 }

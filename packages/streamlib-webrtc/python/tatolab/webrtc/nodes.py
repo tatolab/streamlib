@@ -193,12 +193,19 @@ class WhipSessionPublishing:
     """One WHIP session, publishing what the `tracks` pin of the node running it reads.
 
     `WhipPublisher` builds one at the endpoint its `url` names each time that changes, and a
-    node naming its endpoint another way builds one of its own.
+    node naming its endpoint another way builds one of its own. The node shows what the session
+    sends in `figures`, one for every session it builds, so a new one starts no count again.
     """
 
-    def __init__(self, url: str, bearer_token: "str | None") -> None:
+    def __init__(
+        self,
+        url: str,
+        bearer_token: "str | None",
+        figures: "_webrtc_native.WhipFigures | None" = None,
+    ) -> None:
         self._url = url
         self._bearer_token = bearer_token
+        self._figures = figures
         self._session: "_webrtc_native.WhipSession | None" = None
         self._inbound_links: "list[str]" = []
         self._track_by_inbound_link: "dict[str, PublishedTrack]" = {}
@@ -239,7 +246,9 @@ class WhipSessionPublishing:
             )
         self._inbound_links_awaiting_a_group_start = set(self._inbound_links)
 
-        self._session = _webrtc_native.WhipSession(self._url, self._bearer_token)
+        self._session = _webrtc_native.WhipSession(
+            self._url, self._bearer_token, self._figures
+        )
         if tracks_of_a_connected_session is not None and all(
             inbound_link in tracks_of_a_connected_session for inbound_link in self._inbound_links
         ):
@@ -432,6 +441,7 @@ def WhipPublisher(
         ]
     ] = Input(None),
     tracks: PublishedTracks,
+    ctx: RuntimeContextFullAccess,
 ) -> Callable[[RuntimeContextLimitedAccess], None]:
     """Media frames in, one WHIP session out.
 
@@ -463,12 +473,15 @@ def WhipPublisher(
 
     # Read once, as the node is set up: the links are wired before it is.
     inbound_links = tracks.inbound_link_names()
+    figures = _webrtc_native.WhipFigures(ctx.open_module_host_table())
     last_built: "WhipSessionPublishing | None" = None
 
     def publishing_at_the_endpoint() -> WhipSessionPublishing:
         nonlocal last_built
         publishing = WhipSessionPublishing(
-            _required_url(url.get(), "WhipPublisher"), _optional_bearer_token(bearer_token.get())
+            _required_url(url.get(), "WhipPublisher"),
+            _optional_bearer_token(bearer_token.get()),
+            figures,
         )
         try:
             # The first session connects on its first media frame, and so does one replacing a

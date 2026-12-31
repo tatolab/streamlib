@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use streamlib_project_repository::{ProjectTransactionAuthor, ProjectTransactionAuthorKind};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    GraphicsDeviceOfARecording, ProjectBeat, WhyARecordingEndedOnTheWire,
+    GraphicsDeviceOfARecording, KindOfARecordedRow, ProjectBeat, WhyARecordingEndedOnTheWire,
 };
 use uuid::Uuid;
 
@@ -16,10 +16,11 @@ use super::finished_events_awaiting_their_file::{
     FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
 };
 use super::finished_node_run::{
-    FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
+    FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts, WhereARunRan,
 };
 use super::messages_of_a_node::MessagesOfARun;
 use super::performance_recorder_of_one_project::{NodeAsItsProjectNamesIt, RowOfANodeInRecordings};
+use super::recording_read_into_memory::{WhereAFileMayStop, read_a_recording_into_memory};
 use super::saved_performance_recordings::WhatARecordingIsOf;
 use crate::core::Error;
 use crate::core::context::{ProjectClock, ProjectClockSpec};
@@ -246,7 +247,13 @@ pub(crate) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile>
 pub(crate) fn recordings_saved_in(
     directory: &std::path::Path,
 ) -> PerformanceRecordingsOfThisRuntime {
-    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    each_saved_in(directory, PerformanceRecordingsOfThisRuntime::default())
+}
+
+fn each_saved_in(
+    directory: &std::path::Path,
+    recordings: PerformanceRecordingsOfThisRuntime,
+) -> PerformanceRecordingsOfThisRuntime {
     recordings
         .save_each_in(
             directory.to_path_buf(),
@@ -293,6 +300,7 @@ fn a_run_of_row(row: RowOfANodeInRecordings) -> FinishedNodeRun {
     FinishedNodeRun {
         row,
         measured: MeasuredNodeRun {
+            ran_on: WhereARunRan::default(),
             ticks_skipped: 0,
             began_at_ns: 0,
             elapsed_ns: 1,
@@ -333,12 +341,18 @@ fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
     recorder.record_a_run_of_the_node(Some(camera_row), &project_clock, || ());
 
     assert_eq!(saved.path, started.path);
-    assert_eq!((saved.events_recorded, saved.events_lost), (4, 0));
     assert_eq!(saved.ended_because, WhyARecordingEndedOnTheWire::Stopped);
     let slices = slices_of_the_file_at(&saved.path);
+    assert_eq!(
+        (saved.events_recorded as usize, saved.events_lost),
+        (slices.len() - 1, 0),
+        "each but the recording itself"
+    );
     let camera_runs: Vec<_> = slices
         .iter()
-        .filter(|slice| slice.track_name == "camera")
+        .filter(|slice| {
+            slice.track_name == "camera" && slice.under_the_track.as_deref() == Some("The Show")
+        })
         .collect();
     assert_eq!(
         camera_runs
@@ -386,6 +400,116 @@ fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
         assert_eq!(end.fact(fact), Some(stated), "{fact}");
     }
     assert_eq!(end.fact("ended_because"), Some("stopped"));
+}
+
+#[test]
+fn a_run_names_its_cores_and_its_thread_is_off_every_core_while_it_sleeps() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = each_saved_in(
+        state_directory.path(),
+        PerformanceRecordingsOfThisRuntime::that_ask_the_system(),
+    );
+    let recorder = recordings.recorder_of_the_project("show");
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let row = recorder.row_of_the_node(&"camera-1".into(), None, "camera");
+    // Its thread is known by its last run as the recording begins.
+    recorder.record_a_run_of_the_node(Some(row), &project_clock, || ());
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    recorder.record_a_run_of_the_node(Some(row), &project_clock, || {
+        std::thread::sleep(Duration::from_millis(20));
+    });
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+
+    let slices = slices_of_the_file_at(&saved.path);
+    let under = |track: &str| -> Vec<_> {
+        slices
+            .iter()
+            .filter(|slice| slice.under_the_track.as_deref() == Some(track))
+            .collect()
+    };
+    let [run] = under("The Show")[..] else {
+        panic!("one run is recorded")
+    };
+    for core in ["core_it_began_on", "core_it_ended_on"] {
+        assert!(run.fact(core).unwrap().parse::<u32>().is_ok());
+    }
+    let on_a_core = under("this project's threads");
+    let how = slices.last().unwrap().fact("threads_on_cores");
+    if how == Some("as_each_run_began_and_ended") {
+        assert!(on_a_core.is_empty());
+        return;
+    }
+    assert_eq!(how, Some("at_each_switch"));
+    assert!(on_a_core.iter().all(|time| time.track_name == "camera"));
+    let run_ended_at_ns = run.began_at_ns + run.lasts_ns;
+    let on_one_within_the_run_ns: u64 = on_a_core
+        .iter()
+        .filter(|time| time.name.starts_with("core "))
+        .map(|time| {
+            (time.began_at_ns + time.lasts_ns)
+                .min(run_ended_at_ns)
+                .saturating_sub(time.began_at_ns.max(run.began_at_ns))
+        })
+        .sum();
+    assert!(on_one_within_the_run_ns > 0, "it ran before it slept");
+    assert!(
+        run.lasts_ns - on_one_within_the_run_ns >= 19_000_000,
+        "it slept for 20 ms of the run: {run:?} {on_a_core:?}"
+    );
+}
+
+#[test]
+fn a_recording_has_what_the_runtimes_process_uses_from_its_beginning_on() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = each_saved_in(
+        state_directory.path(),
+        PerformanceRecordingsOfThisRuntime::that_ask_the_system(),
+    );
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+    let recording = read_a_recording_into_memory(&saved.path, WhereAFileMayStop::AtItsEnd).unwrap();
+    let under = |under: Option<u32>| -> Vec<_> {
+        (0..)
+            .zip(&recording.rows)
+            .filter(|(_, row)| row.under == under)
+            .collect()
+    };
+    let [(processes, _)] = under(Some(0))
+        .into_iter()
+        .filter(|(_, row)| row.kind == KindOfARecordedRow::ProcessesOfTheProject)
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("one row holds them");
+    };
+    let [(the_runtimes, row)] = under(Some(processes))[..] else {
+        panic!("no node has a process of its own");
+    };
+    assert_eq!(
+        (&*row.name, row.kind),
+        ("runtime, every project", KindOfARecordedRow::Process)
+    );
+    let figures = under(Some(the_runtimes));
+    assert_eq!(figures.len(), 3);
+    for (_, figure) in figures {
+        assert_eq!(figure.kind, KindOfARecordedRow::FigureOfAProcess);
+        let (first_after_ns, _) = figure.numbers[0];
+        assert!(first_after_ns < 200_000_000, "{figure:?}");
+        if figure.name == "memory, GB" {
+            assert!(figure.numbers.iter().all(|(_, held)| *held > 0.001));
+        }
+    }
 }
 
 #[test]
@@ -699,10 +823,10 @@ fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_a
         .unwrap();
 
     assert!(!its_helpers_are_told_it_is_recorded());
-    assert_eq!((saved.events_recorded, saved.events_lost), (3, 0));
+    assert_eq!(saved.events_lost, 0);
     let runs: Vec<_> = slices_of_the_file_at(&saved.path)
         .into_iter()
-        .filter(|slice| slice.track_name == "glow")
+        .filter(|slice| slice.under_the_track.as_deref() == Some("The Show"))
         .collect();
     let mut ticks: Vec<_> = runs.iter().map(|run| run.fact("tick").unwrap()).collect();
     ticks.sort_unstable();
@@ -754,6 +878,7 @@ fn a_run_a_helper_writes_reads_back_as_it_was_measured() {
     ];
     for tick_counts in counted.map(Some).into_iter().chain([None]) {
         let measured = MeasuredNodeRun {
+            ran_on: WhereARunRan::default(),
             ticks_skipped: 0,
             began_at_ns: 5,
             elapsed_ns: 7,
@@ -765,7 +890,7 @@ fn a_run_a_helper_writes_reads_back_as_it_was_measured() {
             }),
         };
         assert_eq!(
-            MeasuredNodeRun::as_a_helper_wrote_it(&measured.as_a_helper_writes_it()),
+            MeasuredNodeRun::as_a_helper_wrote_it(&measured.as_a_helper_writes_it(true)),
             measured
         );
     }

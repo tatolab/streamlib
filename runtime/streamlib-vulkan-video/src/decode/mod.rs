@@ -137,6 +137,9 @@ pub struct SimpleDecoder {
     exported_decoded_picture_memory_ring:
         exported_decoded_picture_memory_ring::ExportedDecodedPictureMemoryRing,
 
+    // How long the decoder took over the frame in flight.
+    times_on_the_decode_queue: crate::TimesOnAVideoQueue,
+
     // Deferred readback: metadata for the frame whose GPU decode is in flight.
     // Drained at the start of the next handle_h265_slice call (or flush).
     pending_frame: Option<PendingFrame>,

@@ -476,10 +476,7 @@ fn each_pass_of_a_tick_is_in_a_recording_of_its_project() {
     ));
     let run_the_tick = |tick: u64| {
         naming_whose_work_this_thread_submits(
-            helper
-                .sandbox
-                .host_inner()
-                .recorder_of_its_project_while_recorded(),
+            helper.sandbox.host_inner().recorder_of_its_project(),
             || vec![(NODE.to_owned(), Some(tick as i64))],
             || helper.tick_ran(&a_delta_of(&kept, tick)),
         )
@@ -491,10 +488,7 @@ fn each_pass_of_a_tick_is_in_a_recording_of_its_project() {
         .expect("a recording starts");
     let make_a_kernel = || {
         naming_whose_work_this_thread_submits(
-            helper
-                .sandbox
-                .host_inner()
-                .recorder_of_its_project_while_recorded(),
+            helper.sandbox.host_inner().recorder_of_its_project(),
             || vec![(NODE.to_owned(), None)],
             || helper.a_paint_kernel_whose_ring_holds(3),
         )

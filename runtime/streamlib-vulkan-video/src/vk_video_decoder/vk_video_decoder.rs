@@ -833,16 +833,17 @@ impl VkVideoDecoder {
         }
     }
 
-    /// Record and submit the decode command buffer for one picture.
+    /// Record and submit the decode command buffer for one picture, timed in place 0 of `times`.
     ///
     /// # Safety
     ///
     /// The resources `submit` names must live on the decoder's device and stay
     /// alive until the decode completes.
     #[allow(unused_assignments, unused_mut, reason = "ported C++ control flow")]
-    pub unsafe fn decode_frame(
+    pub(crate) unsafe fn decode_frame(
         &mut self,
         submit: &DecodeSubmitInfo,
+        times: &crate::TimesOnAVideoQueue,
         output: &mut DecodedFrame,
     ) -> VideoResult<()> {
         unsafe {
@@ -1216,9 +1217,8 @@ impl VkVideoDecoder {
                 .video_session_parameters(submit.session_parameters)
                 .reference_slots(&begin_slots);
 
+            times.record_a_picture_begins(self.command_buffer, 0);
             device.cmd_begin_video_coding_khr(self.command_buffer, &begin_coding);
-
-            // Session reset on first decode
             if self.reset_decoder {
                 let control = vk::VideoCodingControlInfoKHR::builder()
                     .flags(vk::VideoCodingControlFlagsKHR::RESET);
@@ -1310,11 +1310,9 @@ impl VkVideoDecoder {
 
             device.cmd_decode_video_khr(self.command_buffer, &decode_info);
 
-            // --- End video coding ---
-            device.cmd_end_video_coding_khr(
-                self.command_buffer,
-                &vk::VideoEndCodingInfoKHR::default(),
-            );
+            let end_coding = vk::VideoEndCodingInfoKHR::default();
+            device.cmd_end_video_coding_khr(self.command_buffer, &end_coding);
+            times.record_a_picture_is_done(self.command_buffer, 0);
 
             // --- Inline readback (DPB → staging) ---
             if let Some(ref staging) = output.staging_buffer {

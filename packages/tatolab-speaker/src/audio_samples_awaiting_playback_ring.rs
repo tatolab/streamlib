@@ -60,6 +60,18 @@ pub enum AudioSamplesHandOffOutcome {
     StreamEnded,
 }
 
+/// What one device period was filled with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilledDevicePeriod {
+    /// The cushion was still filling, so the whole period is silence: the cost of starting.
+    BeforePlaybackBegan,
+    /// Playback has begun. Whatever was not queued in time is silence.
+    Playing {
+        silent_byte_count: usize,
+        still_queued_byte_count: usize,
+    },
+}
+
 /// Device periods that must be queued before the first one is served.
 ///
 /// Two rather than one: one leaves the cushion exactly empty the instant it is
@@ -161,8 +173,8 @@ impl AudioSamplesAwaitingPlaybackRing {
         }
     }
 
-    /// Fill a device period with whatever is queued, returning how many bytes
-    /// had to be silence instead.
+    /// Fill a device period with whatever is queued, and with silence for the
+    /// rest.
     ///
     /// Never waits: a callback that waited on a stalled graph would stall the
     /// device itself, which is the whole reason this ring exists. What it
@@ -172,7 +184,10 @@ impl AudioSamplesAwaitingPlaybackRing {
     ///
     /// Until the cushion has filled the answer is a whole period of silence,
     /// counted as the cost of starting rather than as an underrun.
-    pub fn fill_one_device_period(&self, interleaved_sample_bytes_to_fill: &mut [u8]) -> usize {
+    pub fn fill_one_device_period(
+        &self,
+        interleaved_sample_bytes_to_fill: &mut [u8],
+    ) -> FilledDevicePeriod {
         let mut awaiting = self.lock_samples_awaiting_playback();
         if !awaiting.the_cushion_has_filled {
             // Never more than the ring can hold: a cushion larger than the
@@ -189,7 +204,7 @@ impl AudioSamplesAwaitingPlaybackRing {
                         interleaved_sample_bytes_to_fill.len() as u64,
                         Ordering::Relaxed,
                     );
-                return interleaved_sample_bytes_to_fill.len();
+                return FilledDevicePeriod::BeforePlaybackBegan;
             }
             awaiting.the_cushion_has_filled = true;
         }
@@ -212,16 +227,20 @@ impl AudioSamplesAwaitingPlaybackRing {
                 .copy_from_slice(&newer_run[..filled - from_oldest]);
         }
         awaiting.interleaved_sample_bytes.drain(..filled);
+        let still_queued_byte_count = awaiting.interleaved_sample_bytes.len();
         drop(awaiting);
         self.room_was_made_or_playback_ended.notify_one();
 
-        let underran_by = interleaved_sample_bytes_to_fill.len() - filled;
-        if underran_by > 0 {
+        let silent_byte_count = interleaved_sample_bytes_to_fill.len() - filled;
+        if silent_byte_count > 0 {
             interleaved_sample_bytes_to_fill[filled..].fill(0);
             self.underrun_byte_count
-                .fetch_add(underran_by as u64, Ordering::Relaxed);
+                .fetch_add(silent_byte_count as u64, Ordering::Relaxed);
         }
-        underran_by
+        FilledDevicePeriod::Playing {
+            silent_byte_count,
+            still_queued_byte_count,
+        }
     }
 
     /// Declare that nothing further will be played, releasing a caller waiting
@@ -262,6 +281,20 @@ mod tests {
     const A_POLL_SHORT_ENOUGH_TO_LOOP_IN: Duration = Duration::from_millis(10);
     const A_WAIT_LONG_ENOUGH_TO_BE_WOKEN_FROM: Duration = Duration::from_secs(5);
 
+    /// How much of the period the device was handed is silence.
+    fn silent_byte_count_after_filling(
+        ring: &AudioSamplesAwaitingPlaybackRing,
+        period: &mut [u8],
+    ) -> usize {
+        let period_byte_count = period.len();
+        match ring.fill_one_device_period(period) {
+            FilledDevicePeriod::Playing {
+                silent_byte_count, ..
+            } => silent_byte_count,
+            FilledDevicePeriod::BeforePlaybackBegan => period_byte_count,
+        }
+    }
+
     /// A ring, already past its pre-roll, so a test about serving is not also a
     /// test about starting.
     fn a_playing_ring(
@@ -299,9 +332,26 @@ mod tests {
         );
 
         let mut period = [0u8; 6];
-        assert_eq!(ring.fill_one_device_period(&mut period), 0);
+        assert_eq!(silent_byte_count_after_filling(&ring, &mut period), 0);
         assert_eq!(period, [1, 2, 3, 4, 5, 6]);
         assert_eq!(ring.underrun_byte_count(), 0);
+    }
+
+    /// What a period leaves behind is how close the next one is to running dry.
+    #[test]
+    fn a_period_tells_what_it_left_queued() {
+        let ring = a_playing_ring(64, 4);
+        let _ = ring.hand_off_for_playback(&[1; 10], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
+        let mut period = [0u8; 4];
+        let told = [(); 4].map(|()| ring.fill_one_device_period(&mut period));
+        let playing = |silent_byte_count, still_queued_byte_count| FilledDevicePeriod::Playing {
+            silent_byte_count,
+            still_queued_byte_count,
+        };
+        assert_eq!(
+            told,
+            [playing(0, 6), playing(0, 2), playing(2, 0), playing(4, 0)]
+        );
     }
 
     /// A device period and a published block are different sizes, so a period
@@ -330,7 +380,7 @@ mod tests {
         let mut period = [0xAAu8; 8];
 
         let filling_began = Instant::now();
-        assert_eq!(ring.fill_one_device_period(&mut period), 8);
+        assert_eq!(silent_byte_count_after_filling(&ring, &mut period), 8);
         assert!(
             filling_began.elapsed() < A_POLL_SHORT_ENOUGH_TO_LOOP_IN,
             "filling a period from an empty ring waited {:?} — a device callback blocked",
@@ -353,7 +403,7 @@ mod tests {
         let _ = ring.hand_off_for_playback(&[7, 7, 7], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
 
         let mut period = [0xAAu8; 5];
-        assert_eq!(ring.fill_one_device_period(&mut period), 2);
+        assert_eq!(silent_byte_count_after_filling(&ring, &mut period), 2);
         assert_eq!(period, [7, 7, 7, 0, 0]);
         assert_eq!(ring.underrun_byte_count(), 2);
     }
@@ -372,7 +422,10 @@ mod tests {
 
         // One period queued is not enough to start on.
         let _ = ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
-        assert_eq!(ring.fill_one_device_period(&mut period), PERIOD_BYTES);
+        assert_eq!(
+            ring.fill_one_device_period(&mut period),
+            FilledDevicePeriod::BeforePlaybackBegan
+        );
         assert_eq!(period, [0; PERIOD_BYTES], "the cushion is still filling");
         assert_eq!(
             ring.underrun_byte_count(),
@@ -387,7 +440,7 @@ mod tests {
 
         // The second period fills the cushion, so the first one queued plays.
         let _ = ring.hand_off_for_playback(&[5, 6, 7, 8], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
-        assert_eq!(ring.fill_one_device_period(&mut period), 0);
+        assert_eq!(silent_byte_count_after_filling(&ring, &mut period), 0);
         assert_eq!(period, [1, 2, 3, 4]);
     }
 
@@ -399,10 +452,14 @@ mod tests {
         let ring = a_playing_ring(64, 4);
         let mut period = [0u8; 4];
 
-        assert_eq!(ring.fill_one_device_period(&mut period), 4, "starved");
+        assert_eq!(
+            silent_byte_count_after_filling(&ring, &mut period),
+            4,
+            "starved"
+        );
         let _ = ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
         assert_eq!(
-            ring.fill_one_device_period(&mut period),
+            silent_byte_count_after_filling(&ring, &mut period),
             0,
             "one period queued is enough to serve once the stream is playing"
         );
@@ -417,7 +474,7 @@ mod tests {
         let _ = ring.hand_off_for_playback(&[1, 2, 3, 4], A_POLL_SHORT_ENOUGH_TO_LOOP_IN, || true);
 
         let mut period = [0u8; 4];
-        assert_eq!(ring.fill_one_device_period(&mut period), 0);
+        assert_eq!(silent_byte_count_after_filling(&ring, &mut period), 0);
         assert_eq!(period, [1, 2, 3, 4]);
     }
 
@@ -441,7 +498,7 @@ mod tests {
         let mut first_period = [0u8; 4];
         let mut played = Vec::new();
         while played.len() < 8 {
-            let underran_by = ring.fill_one_device_period(&mut first_period);
+            let underran_by = silent_byte_count_after_filling(&ring, &mut first_period);
             played.extend_from_slice(&first_period[..first_period.len() - underran_by]);
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -477,7 +534,7 @@ mod tests {
         let mut period = [0u8; 3];
         let mut played = Vec::new();
         while played.len() < block.len() {
-            let underran_by = ring.fill_one_device_period(&mut period);
+            let underran_by = silent_byte_count_after_filling(&ring, &mut period);
             played.extend_from_slice(&period[..period.len() - underran_by]);
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -531,7 +588,7 @@ mod tests {
         );
         let mut period = [0xAAu8; 3];
         assert_eq!(
-            ring.fill_one_device_period(&mut period),
+            silent_byte_count_after_filling(&ring, &mut period),
             3,
             "nothing was queued, so the device gets silence"
         );

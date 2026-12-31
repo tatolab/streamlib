@@ -11,7 +11,7 @@
 //! target resized, none is freed while the GPU still reads it.
 
 mod gpu_times_of_a_pass_list;
-mod passes_of_a_recorded_run;
+mod passes_of_the_run_it_is_for;
 
 pub(crate) use gpu_times_of_a_pass_list::{GpuTimeOfAPass, PassListGpuTimes};
 
@@ -31,10 +31,12 @@ use crate::core::context::held_until_queue_submissions_complete::{
 use crate::core::context::texture_pools_and_rings::surface_completion_timeline::{
     SurfaceCompletionSignaled, SurfaceCompletionTimeline, a_value_signaled_is_reached,
 };
-use crate::core::performance_recording::{RecordedRunGraphicsWorkIsFor, SubmissionForARecordedRun};
+use crate::core::performance_recording::{
+    RunGraphicsWorkIsFor, SubmissionForARun, WhetherTheCardTimesASubmission,
+};
 use crate::core::rhi::GpuQueueSubmissionsSnapshot;
 use crate::vulkan::rhi::{
-    RhiCommandRecorder, the_one_recorded_run_this_thread_submits_for,
+    RhiCommandRecorder, the_one_run_this_thread_submits_for,
     timing_this_threads_host_waits_on_gpu_work,
 };
 
@@ -399,8 +401,8 @@ pub(crate) struct PassListInFlight {
     /// The name of each pass the list recorded timed on its own, in its
     /// order.
     names_of_the_timed_passes: Vec<String>,
-    /// The run the list was submitted for, in a project that is recorded.
-    recorded_for: Option<SubmissionForARecordedRun>,
+    /// The run the list was submitted for, by a node.
+    submitted_for: Option<Box<SubmissionForARun>>,
     holds: Arc<PassListHolds>,
 }
 
@@ -567,20 +569,19 @@ impl GpuContext {
         self.submit_the_lowered_passes_past_what_is_reserved(
             passes,
             compiles_kept,
-            the_one_recorded_run_this_thread_submits_for()
-                .and_then(RecordedRunGraphicsWorkIsFor::about_to_submit),
+            the_one_run_this_thread_submits_for().map(RunGraphicsWorkIsFor::about_to_submit),
             ReservedAheadOfALoneSubmission::default(),
         )
     }
 
     /// [`Self::submit_the_lowered_passes`] of a list left out of its
-    /// compile's submission, made for the run `recorded_for`, whose compile
+    /// compile's submission, made for the run `submitted_for`, whose compile
     /// and itself reserved `reserved`.
     pub(super) fn submit_the_lowered_passes_past_what_is_reserved(
         &self,
         passes: &[LoweredPassNamed],
         compiles_kept: Option<&RenderGraphCompilesKept>,
-        recorded_for: Option<SubmissionForARecordedRun>,
+        submitted_for: Option<SubmissionForARun>,
         reserved: ReservedAheadOfALoneSubmission<'_>,
     ) -> Result<PassListInFlight> {
         self.let_go_of_pass_list_holds_whose_submission_completed();
@@ -595,7 +596,7 @@ impl GpuContext {
             Ok(submitted) => Ok(self.pass_list_in_flight(
                 passes,
                 started,
-                recorded_for,
+                submitted_for,
                 Some((recorder, submitted)),
             )),
             // Nothing was submitted, so the recorder is free for the next batch.
@@ -606,25 +607,31 @@ impl GpuContext {
         }
     }
 
-    /// The list of `passes`, started at `started` for the run `recorded_for`, in flight: submitted
+    /// The list of `passes`, started at `started` for the run `submitted_for`, in flight: submitted
     /// through `submitted_through`'s recorder, as it says, or a list of
     /// nothing where it is `None`.
     pub(super) fn pass_list_in_flight(
         &self,
         passes: &[LoweredPassNamed],
         started: Instant,
-        recorded_for: Option<SubmissionForARecordedRun>,
+        submitted_for: Option<SubmissionForARun>,
         submitted_through: Option<(RhiCommandRecorder, PassListSubmitted)>,
     ) -> PassListInFlight {
-        let its_passes_are_timed =
-            submitted_through
-                .as_ref()
-                .is_some_and(|(recorder, submitted)| {
-                    !submitted.timed_passes_in_the_order_marked.is_empty()
-                        && recorder
-                            .host_inner()
-                            .tells_when_its_submissions_ran_on_the_machines_clock()
-                });
+        let the_card_times_it = match &submitted_through {
+            Some((recorder, submitted))
+                if !submitted.timed_passes_in_the_order_marked.is_empty() =>
+            {
+                if recorder
+                    .host_inner()
+                    .tells_when_its_submissions_ran_on_the_machines_clock()
+                {
+                    WhetherTheCardTimesASubmission::ItDoes
+                } else {
+                    WhetherTheCardTimesASubmission::ItCannot
+                }
+            }
+            _ => WhetherTheCardTimesASubmission::ThereIsNothingToTime,
+        };
         PassListInFlight {
             submitted_through: submitted_through.map(|(mut recorder, submitted)| {
                 let submission = GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(
@@ -642,7 +649,7 @@ impl GpuContext {
                 .filter(|named| named.pass.is_timed_on_its_own())
                 .map(|named| named.name.clone())
                 .collect(),
-            recorded_for: recorded_for.map(|run| run.submitted(its_passes_are_timed)),
+            submitted_for: submitted_for.map(|run| Box::new(run.submitted(the_card_times_it))),
             holds: Arc::clone(&self.pass_list_holds),
         }
     }
@@ -908,10 +915,11 @@ impl GpuContext {
             };
             match self.whether_a_pass_list_completed(submitted_through) {
                 Ok(true) => {
-                    if let Some(recorded_for) = whose_reader_went_away.in_flight.recorded_for.take()
+                    if let Some(submitted_for) =
+                        whose_reader_went_away.in_flight.submitted_for.take()
                     {
-                        passes_of_a_recorded_run::record_the_passes_of_a_list(
-                            recorded_for,
+                        passes_of_the_run_it_is_for::record_the_passes_of_a_list(
+                            *submitted_for,
                             &whose_reader_went_away.in_flight.names_of_the_timed_passes,
                             &submitted_through.recorder,
                             &submitted_through.submitted,

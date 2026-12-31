@@ -44,6 +44,8 @@ mod record;
 #[cfg(unix)]
 mod stdio_interceptor;
 mod worker;
+
+pub(crate) use worker::now_ns as clock_time_now_unix_ns;
 mod writer;
 
 #[cfg(test)]

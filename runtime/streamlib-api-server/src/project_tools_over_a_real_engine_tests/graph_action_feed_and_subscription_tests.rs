@@ -6,6 +6,7 @@
 
 use super::*;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
+use streamlib::sdk::runtime::graph_renders_and_commits_counted_for_a_test::graph_renders_of;
 use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowOnTheWire;
 
 /// The graph actions a `transact` is sent, and the one action a single-operation tool is sent,
@@ -209,6 +210,58 @@ async fn an_added_import_has_the_venv_synced_and_its_subscriber_is_sent_venv_mad
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn read_project_changes_reads_every_change_since_a_time_past_the_newest_64() {
+    const EDITS: usize = 66;
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_one_source();
+    engine.a_comp_loaded_from_its_graph_document(&project, "main");
+    let comp_asset = project.comp_asset_of("main");
+    let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
+        engine.operations_on_the_loaded_projects(),
+    )
+    .await;
+    let began_at_unix_ms =
+        crate::mcp_project_change_feed::the_wall_clock_in_unix_seconds() as u64 * 1_000;
+    for edit in 0..EDITS {
+        tool_answer(
+            &served
+                .mcp_tool_result(
+                    "transact",
+                    json!({
+                        "author": an_agent_named("alice"),
+                        "operations": [{ "operation": "rename_node", "comp": comp_asset,
+                                         "node": SOURCE_NODE_UUID, "name": format!("camera_{edit}") }],
+                    }),
+                )
+                .await,
+        )
+        .expect("the transaction applies");
+    }
+    let mut read = Vec::new();
+    for since_unix_ms in [
+        None,
+        Some(began_at_unix_ms),
+        Some(began_at_unix_ms + 3_600_000),
+    ] {
+        let answer = served
+            .control_call(
+                "read_project_changes",
+                json!({ "project_directory": project.path(), "since_unix_ms": since_unix_ms }),
+            )
+            .await;
+        read.push(
+            answer["result"]["transactions"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{answer}"))
+                .iter()
+                .filter(|change| change["operations"][0]["operation"] == "rename_node")
+                .count(),
+        );
+    }
+    assert_eq!(read, [64, EDITS, 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn read_project_changes_over_control_answers_the_change_feed_its_resource_renders() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_one_source();
@@ -266,9 +319,9 @@ async fn read_project_changes_over_control_answers_the_change_feed_its_resource_
     assert_eq!(*change_feed, change_feed_over_mcp);
 }
 
-/// The params of the next `graph_changed` that is neither a sample of drops, raises and
-/// link states, which a subscriber is sent on each project's first sample, nor a node of the
-/// running project changing its state.
+/// The params of the next `graph_changed` that is neither of what the nodes report and the links'
+/// states, first told of as the project starts, nor of a node of the running project changing its
+/// state.
 async fn the_next_comp_graph_edit(
     subscriber: &mut crate::control_json_rpc_adapter::tests::ControlWebSocketMessages,
 ) -> Value {
@@ -401,16 +454,25 @@ async fn a_comp_graph_subscriber_is_sent_each_edit_and_follows_its_comp_to_its_n
     }
 }
 
-/// A native source whose every `process()` raises the same words.
+/// A native source whose every `process()` raises the same words, once the test has read a graph in
+/// which it does not ([`THE_TEST_READ_NO_RAISE`]).
 #[streamlib::sdk::node(execution = continuous(interval_ms = 5), output("video", pin_type = Texture, formats = ["rgba8_unorm"]))]
 pub(super) fn project_tools_test_source_whose_process_raises()
 -> impl FnMut(&streamlib::sdk::context::RuntimeContextLimitedAccess<'_>) -> Result<()> {
     move |_ctx| {
+        if !THE_TEST_READ_NO_RAISE.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(());
+        }
         Err(streamlib::sdk::error::Error::Runtime(
             WHAT_THE_RAISING_SOURCE_RAISES.to_owned(),
         ))
     }
 }
+
+/// Whether the test has read a graph in which [`ProjectToolsTestSourceWhoseProcessRaises`] raises
+/// nothing, which is when it starts to, so the raise is never in the graph first read.
+static THE_TEST_READ_NO_RAISE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// What [`ProjectToolsTestSourceWhoseProcessRaises`] raises.
 const WHAT_THE_RAISING_SOURCE_RAISES: &str = "the test source raises on every process";
@@ -441,7 +503,7 @@ pub(super) fn project_tools_test_source_whose_contents_change()
 
 /// Whether the test has read a graph in which [`ProjectToolsTestSourceWhoseContentsChange`]
 /// holds the chair, which is when the source renames it, so the rename always comes after a
-/// sample of the chair however slowly the project starts.
+/// read of the chair however slowly the project starts.
 static THE_TEST_READ_THE_CHAIR: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
@@ -451,10 +513,15 @@ const WHAT_THE_SOURCE_HOLDS_FIRST: &str = "/World/Chair";
 /// The path [`ProjectToolsTestSourceWhoseContentsChange`] comes to hold.
 const WHAT_THE_SOURCE_COMES_TO_HOLD: &str = "/World/Armchair";
 
+/// What the project's `graph` answer renders of the one node its one comp holds.
+fn the_components_of_its_one_node(graph: &Value) -> &Value {
+    &graph["result"]["nodes"][0]["fragment"]["nodes"][0]["components"]
+}
+
 /// Whether a subscriber to the running comp `comp_name` of `nodes` reads a graph that
-/// `carries` what the test waits for after a `drops_raises_or_link_states_changed`, within ten
-/// seconds.
-async fn a_graph_read_after_a_sampled_change_carries(
+/// `carries` what the test waits for, once subscribed or after a
+/// `drops_raises_or_link_states_changed`, within ten seconds.
+async fn a_graph_read_by_a_subscriber_carries(
     nodes: Value,
     comp_name: &str,
     carries: impl Fn(&Value) -> bool,
@@ -480,8 +547,8 @@ async fn a_graph_read_after_a_sampled_change_carries(
                       "params": { "projects": [project_id] } }),
         )
         .await;
-    // The project's first sample can be sent before the subscription's answer, so a notification
-    // that comes first is kept for the wait below rather than passed over.
+    // A change can be sent before the subscription's answer, so a notification that comes first is
+    // kept for the wait below rather than passed over.
     let mut sent_before_the_answer = std::collections::VecDeque::new();
     let answer = loop {
         let message = subscriber.next_message().await;
@@ -495,6 +562,10 @@ async fn a_graph_read_after_a_sampled_change_carries(
         json!([project_id]),
         "{answer}"
     );
+    let the_graph = || served.control_call("graph", json!({ "comp": project_id }));
+    if carries(&the_graph().await) {
+        return true;
+    }
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let message = match sent_before_the_answer.pop_front() {
@@ -512,10 +583,7 @@ async fn a_graph_read_after_a_sampled_change_carries(
                 comp_graph_change["project_id"], project_id,
                 "{comp_graph_change}"
             );
-            let graph = served
-                .control_call("graph", json!({ "comp": project_id }))
-                .await;
-            if carries(&graph) {
+            if carries(&the_graph().await) {
                 return;
             }
         }
@@ -528,7 +596,7 @@ async fn a_graph_read_after_a_sampled_change_carries(
 /// node's `process()` raises, which no graph event reports, and the graph it reads then carries
 /// the raise.
 ///
-/// Mental-revert: without the sampling, the raise reaches a pushed client only on its next
+/// Mental-revert: without the telling of what nodes report, the raise reaches a pushed client only on its next
 /// unrelated change, and the wait below times out.
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(
@@ -539,7 +607,7 @@ async fn a_comp_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED
         .call_once(|| NODE_REGISTRY.register::<ProjectToolsTestSourceWhoseProcessRaises::Node>());
-    let a_graph_carried_the_raise = a_graph_read_after_a_sampled_change_carries(
+    let a_graph_carried_the_raise = a_graph_read_by_a_subscriber_carries(
         json!([{
             "id": SOURCE_NODE_UUID,
             "name": "source",
@@ -547,7 +615,11 @@ async fn a_comp_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
         }]),
         "raising",
         |graph| {
-            graph["result"]["nodes"][0]["components"]["process_raising_because"]
+            let raising_because = &the_components_of_its_one_node(graph)["process_raising_because"];
+            if raising_because.is_null() {
+                THE_TEST_READ_NO_RAISE.store(true, std::sync::atomic::Ordering::Release);
+            }
+            raising_because
                 .as_str()
                 .unwrap_or_default()
                 .contains(WHAT_THE_RAISING_SOURCE_RAISES)
@@ -561,12 +633,11 @@ async fn a_comp_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
 }
 
 /// A subscriber to a running project's graph is sent `drops_raises_or_link_states_changed` once a
-/// node that held a chair when the project's first sample was taken reports an armchair in its
+/// node that held a chair when the subscriber first read the graph reports an armchair in its
 /// place, which no graph event reports, and the graph it reads then holds the armchair.
 ///
-/// Mental-revert: without `contents` in the sample, only the project's first sample is sent, while
-/// the node still holds the chair, so the renamed prim reaches a pushed client only on its next
-/// unrelated change, and the wait below times out.
+/// Mental-revert: without `contents` among what is told of, the renamed prim reaches a pushed
+/// client only on its next unrelated change, and the wait below times out.
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(
     not(feature = "hardware-tests"),
@@ -576,9 +647,7 @@ async fn a_comp_graph_subscriber_is_sent_contents_a_node_comes_to_hold() {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
     REGISTERED
         .call_once(|| NODE_REGISTRY.register::<ProjectToolsTestSourceWhoseContentsChange::Node>());
-    // A first sample taken after the rename would pass without the fix, so the source renames
-    // the chair only once a graph read after an earlier change held it.
-    let a_graph_held_the_armchair = a_graph_read_after_a_sampled_change_carries(
+    let a_graph_held_the_armchair = a_graph_read_by_a_subscriber_carries(
         json!([{
             "id": SOURCE_NODE_UUID,
             "name": "room",
@@ -586,7 +655,7 @@ async fn a_comp_graph_subscriber_is_sent_contents_a_node_comes_to_hold() {
         }]),
         "room",
         |graph| {
-            let held = &graph["result"]["nodes"][0]["components"]["contents"][0]["path"];
+            let held = &the_components_of_its_one_node(graph)["contents"][0]["path"];
             if held == WHAT_THE_SOURCE_HOLDS_FIRST {
                 THE_TEST_READ_THE_CHAIR.store(true, std::sync::atomic::Ordering::Release);
             }
@@ -639,5 +708,68 @@ async fn a_stream_subscription_is_refused_off_the_websocket_and_for_a_stream_not
         assert_eq!(refused["id"], id, "{refused}");
         let refusal = refused["error"]["message"].as_str().unwrap_or_default();
         assert!(refusal.contains(&refusal_names), "{refused}");
+    }
+}
+
+/// Three clients that follow a running project no one edits have its graph rendered for the reads
+/// they make and never again, and are told of nothing.
+///
+/// Mental-revert: look for drops by rendering the graph for each connection, and three clients
+/// have it rendered six times a second.
+#[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — a project's start creates the engine's GPU context; run with --features hardware-tests"
+)]
+async fn three_clients_of_a_project_no_one_edits_have_its_graph_rendered_no_more() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_one_source();
+    let operations_on_the_loaded_projects = engine.operations_on_the_loaded_projects();
+    let opened =
+        the_run_of_the_project_once_finished(&operations_on_the_loaded_projects, project.path())
+            .await;
+    assert_eq!(opened["projects"][0]["state"], "running", "{opened}");
+    let project_id = project.project_id_of("main");
+    let loaded_project = operations_on_the_loaded_projects
+        .loaded_project_identity_of_the_project_a_call_names(&project_id)
+        .expect("the project is loaded");
+    let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
+        operations_on_the_loaded_projects,
+    )
+    .await;
+    let mut clients = [
+        served.control_websocket().await,
+        served.control_websocket().await,
+        served.control_websocket().await,
+    ];
+    // What the start itself changes is told within its first second.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    for client in &mut clients {
+        client
+            .send(
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "subscribe_graph_changes",
+                          "params": { "projects": [project_id] } }),
+            )
+            .await;
+        served
+            .control_call("graph", json!({ "comp": project_id }))
+            .await;
+    }
+    let rendered_for_their_reads = graph_renders_of(&loaded_project);
+
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    assert_eq!(graph_renders_of(&loaded_project), rendered_for_their_reads);
+    for client in &mut clients {
+        client
+            .send(json!({ "jsonrpc": "2.0", "id": 2, "method": "discover", "params": {} }))
+            .await;
+        loop {
+            let message = client.next_message().await;
+            if message["id"] == 2 {
+                break;
+            }
+            assert_ne!(message["method"], "graph_changed", "{message}");
+        }
     }
 }

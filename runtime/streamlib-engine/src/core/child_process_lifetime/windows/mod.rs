@@ -10,6 +10,7 @@ mod job_objects_holding_child_processes;
 mod tests;
 
 pub use job_objects_holding_child_processes::hold_the_child_and_what_it_starts_in_a_job_of_its_own;
+pub(crate) use job_objects_holding_child_processes::the_processes_in_the_job_of_the_child;
 
 use std::os::windows::io::{AsRawHandle as _, OwnedHandle};
 use std::os::windows::process::CommandExt as _;

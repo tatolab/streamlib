@@ -7,6 +7,7 @@
 use crate::hardware_test_codec_device::{
     owned_video_decode_device_on_the_first_gpu, owned_video_encode_device_on_the_first_gpu,
 };
+use crate::times_on_a_video_queue::tests::assert_a_picture_is_timed_where_its_queue_writes_times;
 use crate::{
     Codec, DecodedPictureDelivery, SimpleDecodedFrame, SimpleDecoder, SimpleDecoderConfig,
     SimpleEncoder, SimpleEncoderConfig,
@@ -53,8 +54,10 @@ const SIZES_THE_STREAM_TAKES: [PicturesOfOneSize; 4] = [
 /// The access units `size`'s pictures encode to, on a session of their own;
 /// `None` on a GPU with no encoder.
 fn encoded(codec: Codec, size: &PicturesOfOneSize) -> Option<Vec<Vec<u8>>> {
+    let owned_encode_device = owned_video_encode_device_on_the_first_gpu()?;
+    let encode_queue = owned_encode_device.video_encode_queue()?;
     let mut encoder = SimpleEncoder::new(
-        owned_video_encode_device_on_the_first_gpu()?,
+        owned_encode_device.clone(),
         SimpleEncoderConfig {
             width: size.width,
             height: size.height,
@@ -78,6 +81,13 @@ fn encoded(codec: Codec, size: &PicturesOfOneSize) -> Option<Vec<Vec<u8>>> {
         );
     }
     packets.extend(encoder.finish().expect("the last pictures encode"));
+    for packet in &packets {
+        assert_a_picture_is_timed_where_its_queue_writes_times(
+            owned_encode_device.as_ref(),
+            encode_queue.queue_family_index,
+            packet.time_on_the_encoder,
+        );
+    }
     Some(packets.into_iter().map(|packet| packet.data).collect())
 }
 

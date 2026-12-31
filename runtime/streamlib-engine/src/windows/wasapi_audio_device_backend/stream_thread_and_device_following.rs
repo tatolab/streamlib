@@ -62,7 +62,7 @@ pub(super) struct WasapiStream {
     /// Signaled each time the system default moves, where the stream follows it.
     the_default_moved: Arc<OwnedHandle>,
     _default_device_listener: Option<SystemDefaultDeviceListener>,
-    failure_recorder: DeviceStreamFailureRecorder,
+    pub(super) failure_recorder: DeviceStreamFailureRecorder,
     pub(super) liveness_report: DeviceStreamLivenessReport,
 }
 
@@ -102,8 +102,15 @@ impl WasapiStream {
             direction,
             FormatToOpenIn::Requested(request.requested_format),
         )?;
-        let (failure_recorder, liveness_report) =
-            DeviceStreamFailureRecorder::recording_into_a_new_report();
+        // Windows marks a captured packet that follows lost sound, and says nothing on playback.
+        let (failure_recorder, liveness_report) = match direction {
+            WasapiStreamDirection::Capture => {
+                DeviceStreamFailureRecorder::recording_into_a_new_report_that_counts_lost_sound()
+            }
+            WasapiStreamDirection::Playback => {
+                DeviceStreamFailureRecorder::recording_into_a_new_report()
+            }
+        };
         Ok(Self {
             endpoints: Arc::clone(endpoints),
             direction,

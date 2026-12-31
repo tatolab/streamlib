@@ -12,6 +12,7 @@ use super::blocks_and_values_of_a_node::{
     BlockOrValue, FinishedBlockOrValue, FinishedBlockOrValueOfANode, HowABlockEnded, OTHER_NAMES,
     ProcessOfANodesBlocks,
 };
+use super::finished_node_run::MeasuredNodeRun;
 use super::messages_of_a_node::{MarkedMessage, MessagesOfARun};
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use crate::core::media_clock::MediaClock;
@@ -33,6 +34,8 @@ struct HelperBoardOfARow {
     /// until its last runs are taken.
     held_for_the_recording: Option<Arc<HelperProcessLossCountBoard>>,
     runs_taken: u64,
+    /// How many of its runs were taken for what each node did lately.
+    runs_taken_for_lately: u64,
     blocks_and_values_taken: u64,
     /// How many the helper had left out as this last asked.
     blocks_and_values_left_out: u32,
@@ -136,6 +139,7 @@ impl WorkReadOffHelperBoards {
                 .load(Ordering::Relaxed)
                 .then(|| Arc::clone(board)),
             runs_taken: 0,
+            runs_taken_for_lately: 0,
             blocks_and_values_taken: 0,
             blocks_and_values_left_out: 0,
             messages_taken: 0,
@@ -170,6 +174,23 @@ impl WorkReadOffHelperBoards {
         a_recording_is_under_way.store(true, Ordering::Relaxed);
     }
 
+    /// Hand `take` every run the helpers wrote since this last did, recorded or not.
+    pub(super) fn take_the_runs_since_this_last_did(
+        &self,
+        mut take: impl FnMut(RowOfANodeInRecordings, MeasuredNodeRun),
+    ) {
+        for helper in self.helpers.lock().boards.iter_mut() {
+            let Some(board) = helper.board.upgrade() else {
+                continue;
+            };
+            board.take_the_finished_node_runs_after(
+                &mut helper.runs_taken_for_lately,
+                board.finished_node_runs_written(),
+                |written| take(helper.row, MeasuredNodeRun::as_a_helper_wrote_it(&written)),
+            );
+        }
+    }
+
     /// Let go of every board, the recording over.
     pub(super) fn let_go_of_every_board(&self) {
         let mut helpers = self.helpers.lock();
@@ -182,8 +203,8 @@ impl WorkReadOffHelperBoards {
     }
 
     /// Hand `take` every run, block, value and message the helpers wrote since this last did, and
-    /// answer how many were lost, overwritten first or left out by the helper. The board of a helper that ended is let go of once
-    /// its last are taken, among them the blocks it died in.
+    /// answer how many were lost, overwritten first or left out by the helper. The board of a helper
+    /// that ended is let go of once its last are taken, among them the blocks it died in.
     pub(super) fn take_all_that_waits(
         &self,
         mut take: impl FnMut(RowOfANodeInRecordings, WhatAHelperWrote<'_>),
@@ -223,6 +244,9 @@ impl WorkReadOffHelperBoards {
                 }
             });
             lost += board.take_the_finished_node_runs_after(runs_taken, runs_written, |written| {
+                if written.its_project_was_recorded == 0 {
+                    return;
+                }
                 // Those of earlier runs are of ones overwritten before they were taken.
                 *messages_of_runs_to_come =
                     messages_of_runs_to_come.split_off(&written.began_at_monotonic_ns);

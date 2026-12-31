@@ -12,9 +12,9 @@ use streamlib::sdk::runtime::{OperationsOnTheProjectsLoadedInThisRuntime, Projec
 use streamlib_control_contract::{
     ControlContractVersionMismatch, ControlOperationCall, DescribeRuntimeRequest, DiscoverRequest,
     GraphEditMode, GraphRequest, ListAudioCaptureDevicesRequest, ListOpenProjectsRequest,
-    ListVideoCaptureDevicesRequest, OneProjectByItsDirectoryRequest,
-    ProjectTransactionAuthorArgument, ProjectTransactionAuthorKindArgument,
-    ProjectTransactionRequestArgument, SubscribeGraphChangesRequest,
+    ListVideoCaptureDevicesRequest, ProjectTransactionAuthorArgument,
+    ProjectTransactionAuthorKindArgument, ProjectTransactionRequestArgument,
+    SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
     SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
     SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
     SubscribeProjectLogRecordsRequest,
@@ -316,6 +316,21 @@ impl ControlOperationDispatcher {
                 .subscribe_to_live_performance(projects, request_origin)
                 .await
                 .map(ControlOperationAnswer::SubscribeLivePerformance),
+            ControlOperationCall::SubscribeFinishedPictures(SubscribeFinishedPicturesRequest {
+                project_id,
+                node,
+            }) => self
+                .subscribe_to_finished_pictures(project_id, node, request_origin)
+                .await
+                .map(ControlOperationAnswer::SubscribeFinishedPictures),
+            ControlOperationCall::ReadProjectTick(request) => self
+                .read_project_tick(request)
+                .await
+                .map(ControlOperationAnswer::ReadProjectTick),
+            ControlOperationCall::ReadPastHour(request) => self
+                .read_past_hour(request)
+                .await
+                .map(ControlOperationAnswer::ReadPastHour),
             ControlOperationCall::SubscribeProjectActionChanges(
                 SubscribeProjectActionChangesRequest {},
             ) => self
@@ -535,10 +550,8 @@ impl ControlOperationDispatcher {
                 .list_comps(request)
                 .await
                 .map(ControlOperationAnswer::ListComps),
-            ControlOperationCall::ReadProjectChanges(OneProjectByItsDirectoryRequest {
-                project_directory,
-            }) => self
-                .read_project_changes(project_directory)
+            ControlOperationCall::ReadProjectChanges(request) => self
+                .read_project_changes(request)
                 .await
                 .map(ControlOperationAnswer::ReadProjectChanges),
             ControlOperationCall::DescribeAsset(request) => self

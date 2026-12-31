@@ -87,7 +87,7 @@ fn get_rtkit_property(props: &Proxy<'static>, name: &str) -> zbus::Result<OwnedV
 
 /// `gettid()` — Linux-specific kernel thread id. `pthread_self()` is a
 /// libc handle, not what rtkit / `sched_setscheduler` expect.
-fn current_tid() -> u64 {
+pub(crate) fn current_tid() -> u64 {
     // SAFETY: `SYS_gettid` is parameter-less and infallible.
     unsafe { libc::syscall(libc::SYS_gettid) as u64 }
 }

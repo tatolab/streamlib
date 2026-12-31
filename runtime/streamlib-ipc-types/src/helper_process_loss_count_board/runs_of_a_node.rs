@@ -44,6 +44,13 @@ impl CountOfEachLengthOfTime {
         *of_its_length = of_its_length.saturating_add(1);
     }
 
+    /// Count each time `other` counted.
+    pub fn add(&mut self, other: &Self) {
+        for (count, others) in self.counts.iter_mut().zip(&other.counts) {
+            *count = count.saturating_add(*others);
+        }
+    }
+
     /// The nanoseconds `percent` in 100 of the times counted in all of `counted` were within; zero
     /// where none was.
     pub fn nanoseconds_as_many_were_within<'counted>(
@@ -114,7 +121,8 @@ pub struct RunsOfANodeInOneSecond {
     runs_processor_time_was_measured_of: u64,
     /// The ticks skipped before the runs.
     pub ticks_skipped: u64,
-    count_of_each_length: CountOfEachLengthOfTime,
+    /// How many took each length of time.
+    pub count_of_each_length: CountOfEachLengthOfTime,
 }
 
 impl RunsOfANodeInOneSecond {

@@ -124,6 +124,20 @@ impl ProjectRepository {
             .collect()
     }
 
+    /// Every transaction applied since `since_unix_seconds`, newest first.
+    pub fn transactions_applied_since_newest_first(
+        &self,
+        since_unix_seconds: i64,
+    ) -> Result<Vec<AppliedProjectTransaction>, ProjectRepositoryRefusal> {
+        self.each_applied_transaction_newest_first()?
+            .take_while(|applied| {
+                applied.as_ref().map_or(true, |applied| {
+                    applied.applied_at_unix_seconds >= since_unix_seconds
+                })
+            })
+            .collect()
+    }
+
     /// The transaction history holds under the key a caller sent, which an action sent again
     /// under that key answers instead of applying again; `None` when the caller sent no key.
     pub fn the_transaction_applied_under_a_key_the_caller_sent(

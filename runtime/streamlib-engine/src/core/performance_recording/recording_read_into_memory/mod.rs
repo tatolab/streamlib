@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
+use std::num::NonZeroU16;
 use std::path::Path;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -19,6 +20,7 @@ use streamlib_runtime_client_contract::runtime_log_event::LogLevel;
 
 use messages_between_blocks::{BlockByItsPlace, EndsOfAMessage, MessagesBetweenBlocks};
 
+use super::core_a_thread_is_on::CoresOfARun;
 use super::perfetto_trace_encoding::perfetto_field_numbers::{
     debug_annotation_field, interned_data_field, interned_name_field, trace_field,
     trace_packet_field, track_descriptor_field, track_event_field,
@@ -42,7 +44,7 @@ const BYTE_BEFORE_EACH_PACKET: u8 = tag_of_a_length_delimited_field(trace_field:
 const MOST_BYTES_READ: u64 = 1_000_000_000;
 
 /// The facts a block keeps, of all its packet states.
-const FACTS_READ: [FactName; 10] = [
+const FACTS_READ: [FactName; 12] = [
     FactName::Tick,
     FactName::TickCounts,
     FactName::BeatEpoch,
@@ -53,6 +55,8 @@ const FACTS_READ: [FactName; 10] = [
     FactName::EventsLost,
     FactName::Node,
     FactName::Level,
+    FactName::CoreItBeganOn,
+    FactName::CoreItEndedOn,
 ];
 
 /// What a tick may count.
@@ -72,6 +76,8 @@ pub(super) struct RecordingInMemory {
     /// The names its blocks refer to by index.
     pub(super) names: Vec<String>,
     pub(super) messages: MessagesBetweenBlocks,
+    /// Each pair of cores a run began and ended on, once.
+    cores_of_runs: Vec<CoresOfARun>,
 }
 
 #[derive(Debug)]
@@ -104,6 +110,9 @@ pub(super) struct BlockInMemory {
     pub(super) marks: u8,
     /// How severe the line it is of the project's log is.
     pub(super) level: Option<LogLevel>,
+    /// The place of its cores among the recording's `cores_of_runs`, which every other block
+    /// shares: a block is kept small, as a recording holds millions.
+    pub(super) place_of_its_cores: Option<NonZeroU16>,
 }
 
 /// The processor time a thread spent in a block, in the six bytes a [`BlockInMemory`] has to spare:
@@ -277,6 +286,7 @@ struct RecordingBeingRead {
     row_of_each_track: HashMap<u64, u32>,
     /// The index in the recording's names of the one each number stands for.
     names_by_number: HashMap<u64, u32>,
+    place_of_each_pair_of_cores: HashMap<CoresOfARun, NonZeroU16>,
     facts_by_number: HashMap<u64, FactName>,
     texts_by_number: HashMap<u64, String>,
     /// The blocks and points of each row, in the order they were written.
@@ -295,6 +305,7 @@ struct EventInAPacket<'a> {
     name: Option<&'a [u8]>,
     number: Option<f64>,
     block: BlockInMemory,
+    cores: CoresOfARun,
     node_id: Option<String>,
     messages: EndsOfAMessage<Vec<u64>>,
 }
@@ -479,6 +490,8 @@ impl RecordingBeingRead {
                 block.processor_time = ProcessorTimeInMemory::of_ns(number);
             }
             Some(FactName::BeatEpoch) => block.beat_epoch = at_most_32_bits,
+            Some(FactName::CoreItBeganOn) => event.cores.it_began_on = number.try_into().ok(),
+            Some(FactName::CoreItEndedOn) => event.cores.it_ended_on = number.try_into().ok(),
             Some(FactName::Raised) => block.marks |= MARK_OF_A_BLOCK_THAT_RAISED,
             Some(FactName::ItsProcessDied) => block.marks |= MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED,
             Some(FactName::Messages | FactName::EventsLost) => block.messages = at_most_32_bits,
@@ -529,6 +542,7 @@ impl RecordingBeingRead {
         let mut block = BlockInMemory {
             began_after_ns: at_ns,
             name,
+            place_of_its_cores: self.place_of(event.cores),
             ..event.block
         };
         match event.event_type {
@@ -546,6 +560,21 @@ impl RecordingBeingRead {
             _ => return Err("an event of no kind known"),
         }
         Ok(())
+    }
+
+    /// The place of `cores` among the recording's, one past its index; `None` for a block that says
+    /// none, and past the most a block has room to tell apart.
+    fn place_of(&mut self, cores: CoresOfARun) -> Option<NonZeroU16> {
+        if cores == CoresOfARun::default() {
+            return None;
+        }
+        if let Some(place) = self.place_of_each_pair_of_cores.get(&cores) {
+            return Some(*place);
+        }
+        let place = NonZeroU16::new(u16::try_from(self.recording.cores_of_runs.len() + 1).ok()?)?;
+        self.recording.cores_of_runs.push(cores);
+        self.place_of_each_pair_of_cores.insert(cores, place);
+        Some(place)
     }
 
     fn end_the_block_begun(&mut self, row: u32, at_ns: u64) -> Result<(), &'static str> {
@@ -583,6 +612,15 @@ impl RecordingInMemory {
     pub(super) fn row_of_the_node_of(&self, row: u32) -> Option<u32> {
         std::iter::successors(Some(row), |row| self.rows[*row as usize].under)
             .find(|row| self.rows[*row as usize].kind == KindOfARecordedRow::Node)
+    }
+
+    /// The cores `block` began and ended on, where it is a run whose platform said.
+    pub(super) fn cores_of(&self, block: &BlockInMemory) -> CoresOfARun {
+        block
+            .place_of_its_cores
+            .and_then(|place| self.cores_of_runs.get(usize::from(place.get()) - 1))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// The name of the node `row` is of.

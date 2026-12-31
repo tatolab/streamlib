@@ -15,11 +15,13 @@ use tatolab_module_sdk::{
 };
 
 pub mod error;
+mod figures_of_a_connection;
 pub mod h264_rtp_depacketiser;
 pub mod h264_sequence_parameter_set;
 mod h264_test_bitstreams;
 pub mod http_signaling;
 mod http_test_responder;
+mod lossy_path_for_tests;
 pub mod monotonic_clock;
 pub mod opus_identification_header;
 pub mod opus_packet;
@@ -33,6 +35,9 @@ mod whip_publish_loopback;
 pub mod whip_session;
 
 use crate::error::WebRtcExtensionError;
+use crate::figures_of_a_connection::{
+    FiguresOfAPublisher, ReceivedByAPlayer, ShowingWhatAPlayerReceives,
+};
 use crate::whep_player::{
     ENCODED_AUDIO_OUTPUT_PORT, ENCODED_VIDEO_OUTPUT_PORT, MessageTheWhepPlayerWrites,
     WhepPlayerCommand, WhepPlayerConnectedSession, WhepPlayerLogLevel, WhepPlayerOutputPort,
@@ -101,7 +106,27 @@ const FIRST_FRAME_NOMINAL_DURATION: Duration = Duration::from_nanos(1_000_000_00
 struct WhipSession {
     endpoint_url: String,
     bearer_token: Option<String>,
+    figures: Option<Arc<FiguresOfAPublisher>>,
     publishing: Mutex<PublishingState>,
+}
+
+/// What a node shows of every WHIP session it opens, live and in a recording: what each stream
+/// sent, what its receiver lost and asked for again, and how long a round trip takes.
+#[pyclass(frozen)]
+struct WhipFigures {
+    figures: Arc<FiguresOfAPublisher>,
+}
+
+#[pymethods]
+impl WhipFigures {
+    /// Show them on the node `module_host_table` belongs to.
+    #[new]
+    fn shown_on(module_host_table: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let module_host = ModuleHost::from_python_module_host_table_capsule(module_host_table)?;
+        Ok(Self {
+            figures: Arc::new(FiguresOfAPublisher::shown_on(module_host)),
+        })
+    }
 }
 
 #[derive(Default)]
@@ -115,11 +140,16 @@ impl WhipSession {
     /// Constructs without connecting: opening the session is what the first
     /// media frame does, so a relay round trip never runs inside `setup()`.
     #[new]
-    #[pyo3(signature = (endpoint_url, bearer_token=None))]
-    fn new(endpoint_url: String, bearer_token: Option<String>) -> Self {
+    #[pyo3(signature = (endpoint_url, bearer_token=None, figures=None))]
+    fn new(
+        endpoint_url: String,
+        bearer_token: Option<String>,
+        figures: Option<&Bound<'_, WhipFigures>>,
+    ) -> Self {
         Self {
             endpoint_url,
             bearer_token,
+            figures: figures.map(|figures| Arc::clone(&figures.get().figures)),
             publishing: Mutex::new(PublishingState::default()),
         }
     }
@@ -136,6 +166,7 @@ impl WhipSession {
     ) -> PyResult<()> {
         let endpoint_url = self.endpoint_url.clone();
         let bearer_token = self.bearer_token.clone();
+        let figures = self.figures.clone();
         let media = PublishedMediaSet {
             video,
             audio,
@@ -151,7 +182,7 @@ impl WhipSession {
                     });
                 }
                 publishing.session = Some(transport_stack::transport_runtime()?.block_on(
-                    WhipPublishingSession::connect(endpoint_url, bearer_token, media),
+                    WhipPublishingSession::connect(endpoint_url, bearer_token, media, figures),
                 )?);
                 Ok(())
             })
@@ -281,6 +312,8 @@ struct WhepPlayerThread {
     endpoints_opened: AtomicU64,
     /// Whether the endpoint the thread plays has a session connected, which the thread says.
     playing: Arc<AtomicBool>,
+    received: Arc<ReceivedByAPlayer>,
+    _showing_what_it_receives: ShowingWhatAPlayerReceives,
     stop_signal: Arc<WhepPlayerStopSignal>,
     reading_thread: Mutex<Option<ReadingThreadEnding>>,
 }
@@ -304,6 +337,12 @@ impl WhepPlayerThread {
         )?;
         let output_ports = WhepPlayerOutputPortsLentByTheModuleHost::open(&module_host)?;
         forward_this_modules_tracing_records_to(&module_host);
+        let received = Arc::new(ReceivedByAPlayer::default());
+        let showing_what_it_receives = ShowingWhatAPlayerReceives::begin(
+            transport_stack::transport_runtime()?,
+            Arc::clone(&received),
+            module_host.clone(),
+        );
         let module_host_for_the_stop_flag = module_host.clone();
         let stop_signal = Arc::new(WhepPlayerStopSignal::also_set_when(Box::new(move || {
             module_host_for_the_stop_flag.stop_requested()
@@ -342,6 +381,8 @@ impl WhepPlayerThread {
             commands,
             endpoints_opened: AtomicU64::new(0),
             playing,
+            received,
+            _showing_what_it_receives: showing_what_it_receives,
             stop_signal,
             reading_thread: Mutex::new(Some(ReadingThreadEnding { join_handle, ended })),
         })
@@ -366,6 +407,7 @@ impl WhepPlayerThread {
         let dialer = WhepSessionDialer {
             endpoint_url,
             bearer_token,
+            received: Arc::clone(&self.received),
         };
         let another_plays = self.playing.load(Ordering::Acquire);
         let command = python
@@ -518,15 +560,19 @@ impl WhepPlayerOutputPorts for WhepPlayerOutputPortsLentByTheModuleHost {
 struct WhepSessionDialer {
     endpoint_url: String,
     bearer_token: Option<String>,
+    received: Arc<ReceivedByAPlayer>,
 }
 
 impl WhepPlayerSessionDialer for WhepSessionDialer {
     type Session = ConnectedWhepPlayingSession;
 
     fn dial(&self) -> Result<ConnectedWhepPlayingSession, WebRtcExtensionError> {
-        let session = transport_stack::transport_runtime()?.block_on(
-            WhepPlayingSession::connect(self.endpoint_url.clone(), self.bearer_token.clone()),
-        )?;
+        let session =
+            transport_stack::transport_runtime()?.block_on(WhepPlayingSession::connect(
+                self.endpoint_url.clone(),
+                self.bearer_token.clone(),
+                Arc::clone(&self.received),
+            ))?;
         Ok(ConnectedWhepPlayingSession {
             session,
             closed: false,
@@ -589,6 +635,7 @@ fn this_wheels_monotonic_now_ns() -> i64 {
 #[pymodule]
 fn _webrtc_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(this_wheels_monotonic_now_ns, module)?)?;
+    module.add_class::<WhipFigures>()?;
     module.add_class::<WhipSession>()?;
     module.add_class::<WhepPlayerThread>()?;
     module.add_class::<WhepPlayerSession>()?;

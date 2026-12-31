@@ -48,8 +48,9 @@ use crate::avfoundation_video_output_settings::{
 };
 use crate::camera_delivered_extent::{CameraDeliveredExtent, CameraDeliveredExtentOfAFrame};
 use crate::camera_frame_publication::{
-    CAMERA_LOG_TARGET, CAMERA_SOURCE, CONVERTED_FRAME_POOL_KEY, CONVERTED_FRAME_TEXTURE_FORMAT,
-    CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal, FramesReportedToTheLog,
+    CAMERA_LOG_TARGET, CAMERA_SOURCE, CONVERT, CONVERTED_FRAME_POOL_KEY,
+    CONVERTED_FRAME_TEXTURE_FORMAT, CONVERTED_FRAME_TEXTURE_USAGE, CameraCaptureRefusal,
+    FramesOfACapture, HowLostPicturesAreKnown, SEND, TAKE_FROM_THE_CAMERA,
 };
 use crate::camera_image_frame::image_frame_payload_descriptor_of_a_converted_frame;
 use crate::capture_timestamp::{monotonic_now_ns, resolve_a_monotonic_device_stamp};
@@ -529,7 +530,7 @@ unsafe impl Send for IOSurfaceAdoptedAsSurface {}
 /// stop that drained it.
 struct AvFoundationCaptureProgress {
     adopted_by_iosurface_id: HashMap<IOSurfaceID, IOSurfaceAdoptedAsSurface>,
-    frames_reported: FramesReportedToTheLog,
+    frames_reported: FramesOfACapture,
     delivered_extent: CameraDeliveredExtent,
     place_in_the_cameras_sequence: PlaceInTheCamerasSequence,
 }
@@ -571,6 +572,9 @@ impl AvFoundationFrameDelivery {
         let place = capture_progress
             .place_in_the_cameras_sequence
             .of_a_delivered_frame(device_stamp_ns, dequeue_instant_ns);
+        capture_progress
+            .frames_reported
+            .count_a_captured_frame(&self.module_host, place);
         let published =
             self.module_host
                 .write_on_a_device_frame(place, timestamp.timestamp_ns(), || {
@@ -625,8 +629,11 @@ impl AvFoundationFrameDelivery {
         let iosurface = CVPixelBufferGetIOSurface(Some(&pixel_buffer))
             .ok_or("AVFoundation delivered a pixel buffer with no IOSurface")?;
         let color = color_description_of_core_video_pixel_buffer(&pixel_buffer);
-        let adopted_surface =
-            self.adopted_surface_of(capture_progress, iosurface, width, height)?;
+        let adopted_surface = {
+            let _taken_from_the_camera = self.module_host.timed_block(TAKE_FROM_THE_CAMERA);
+            self.adopted_surface_of(capture_progress, iosurface, width, height)?
+        };
+        let converting = self.module_host.timed_block(CONVERT);
         let converted_frame_texture = self
             .module_host
             .acquire_texture_from_node_output_pool(&ModuleHostNodeOutputTextureRequest {
@@ -654,7 +661,9 @@ impl AvFoundationFrameDelivery {
                 },
             )
             .map_err(|refusal| refusal.to_string())?;
+        drop(converting);
         publish_unless_the_capture_stopped(&self.is_delivering, || {
+            let _sending = self.module_host.timed_block(SEND);
             let timestamp_ns = self
                 .module_host
                 .project_time_ns_of_a_machine_instant(capture_instant_ns);
@@ -917,7 +926,10 @@ impl AvFoundationZeroCopyCameraCapture {
             synchronization_clock: OnceLock::new(),
             capture_progress: Mutex::new(AvFoundationCaptureProgress {
                 adopted_by_iosurface_id: HashMap::new(),
-                frames_reported: FramesReportedToTheLog::default(),
+                frames_reported: FramesOfACapture::counted_from_zero(
+                    &module_host,
+                    HowLostPicturesAreKnown::EstimatedFromTheirTimes,
+                ),
                 delivered_extent: CameraDeliveredExtent::negotiated(format.width, format.height),
                 place_in_the_cameras_sequence: PlaceInTheCamerasSequence::default(),
             }),

@@ -18,6 +18,7 @@ pub mod input_values;
 mod links_an_end_refused;
 mod messages_of_each_link;
 mod node_health_with_its_links;
+mod node_reports_and_link_states;
 mod node_state_ecs_component;
 mod nodes;
 mod pin_type_link_checks;
@@ -51,6 +52,7 @@ pub(crate) use data_structure::{
 pub use graph_readiness::ObservableGraphReadiness;
 pub(crate) use links_an_end_refused::an_end_refused_the_link;
 pub(crate) use messages_of_each_link::{LinkAsGiven, MessagesOfEachLinkOfAGraph};
+pub(crate) use node_reports_and_link_states::NodeReportsAndLinkStates;
 pub use node_state_ecs_component::{NodeState, NodeStateComponent};
 pub(crate) use pin_type_link_checks::{
     ALinkConnected, LinksATypeChoiceJudgedAgain, TheEndsALinkIsJudgedBy,

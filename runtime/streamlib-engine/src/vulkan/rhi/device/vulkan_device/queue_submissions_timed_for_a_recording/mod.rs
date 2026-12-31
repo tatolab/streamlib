@@ -17,14 +17,14 @@ use vulkanalia::vk;
 
 use super::{HostVulkanDevice, TicksOfAQueuesTimestamps};
 use crate::core::performance_recording::{
-    QueueARecordedPassRanOn, ReadsTheGraphicsWorkItTimedForARecording, SubmissionForARecordedRun,
-    WhenGraphicsPassesRan,
+    QueueARecordedPassRanOn, ReadsTheGraphicsWorkItTimedForARecording, RunGraphicsWorkIsFor,
+    SubmissionForARun, WhenGraphicsPassesRan, WhetherTheCardTimesASubmission,
 };
 use crate::core::{Error, Result};
 use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::{
     HostVulkanQueueSubmissionsSnapshot, HostVulkanSubmissionQueue,
 };
-use crate::vulkan::rhi::device::whose_work_a_queue_submission_carries::the_one_recorded_run_this_thread_submits_for;
+use crate::vulkan::rhi::device::whose_work_a_queue_submission_carries::the_one_run_this_thread_submits_for;
 
 /// The most submissions to one queue timed at once, past which one is counted lost: more than the
 /// engine ever has with the GPU, unless that is stuck.
@@ -53,7 +53,7 @@ struct TimestampsAroundASubmission {
 /// A submission about to be made with timestamps around it.
 pub(super) struct SubmissionAboutToBeTimed {
     timestamps: TimestampsAroundASubmission,
-    made_for: SubmissionForARecordedRun,
+    made_for: SubmissionForARun,
     name: String,
     queue: HostVulkanSubmissionQueue,
 }
@@ -61,7 +61,7 @@ pub(super) struct SubmissionAboutToBeTimed {
 /// A submission the GPU has, with timestamps around it.
 struct SubmissionBeingTimed {
     timestamps: TimestampsAroundASubmission,
-    made_for: SubmissionForARecordedRun,
+    made_for: SubmissionForARun,
     name: String,
     submission: HostVulkanQueueSubmissionsSnapshot,
     submitted_at: Instant,
@@ -181,7 +181,8 @@ impl HostVulkanDevice {
         let HowARecordingTimesASubmission::AsOneSliceNamed(name) = how else {
             return None;
         };
-        let run = the_one_recorded_run_this_thread_submits_for()?;
+        let run =
+            the_one_run_this_thread_submits_for().filter(RunGraphicsWorkIsFor::is_recorded)?;
         if !self.resets_queries_from_the_host || !self.reads_its_gpus_clock() {
             return None;
         }
@@ -360,7 +361,9 @@ impl HostVulkanDevice {
         if let Some(on_the_queue) = &mut on_each_queue[timed.queue.index()] {
             on_the_queue.with_the_gpu.push_back(SubmissionBeingTimed {
                 timestamps: timed.timestamps,
-                made_for: timed.made_for.submitted(true),
+                made_for: timed
+                    .made_for
+                    .submitted(WhetherTheCardTimesASubmission::ItDoes),
                 name: timed.name,
                 submission,
                 submitted_at,
