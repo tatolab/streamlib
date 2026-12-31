@@ -458,10 +458,11 @@ def street_lamp(street: Street, side, z, cold=True, shines=True):
 
 
 def shop_light(street: Street):
-    """What the lit shops throw over the pavement and the road, one light for each few of them."""
+    """What the lit shops throw over the pavement and the road, one light for each few of them, whose windows
+    themselves are what the wet road mirrors."""
     warm, cold, pink = (1.0, 0.74, 0.46), (0.66, 0.88, 1.0), (1.0, 0.36, 0.66)
     for side, z, color in ((-1, 5, warm), (-1, -11.5, pink), (-1, -22, warm), (-1, -47, cold), (1, -1.5, cold), (1, -12, warm), (1, -24, cold), (1, -49, warm), (-1, -63, pink), (1, -65, cold), (-1, -78, warm), (1, -80, warm)):
-        street.rect_light("ShopLight", (side * 8.55, 1.5, z), 8.5, 2.1, 90 * side, color, 5.2)
+        street.rect_light("ShopLight", (side * 8.55, 1.5, z), 8.5, 2.1, 90 * side, color, 5.2, mirrored=False)
 
 
 def lanterns(street: Street):
@@ -646,6 +647,9 @@ def build(downloads: Path):
     sky = UsdLux.DomeLight.Define(stage, "/Street/Lights/Sky")
     sky.CreateIntensityAttr(1.0)
     sky.CreateColorAttr(Gf.Vec3f(0.035, 0.06, 0.1))
+    # The sky's own color behind the far towers, which the haze lies before as it does before everything else.
+    street.look("NightSky", (0.0, 0.0, 0.0), emissive=(0.035, 0.06, 0.1), roughness=1.0)
+    mesh(stage, "/Street/Ground/Sky", [(-260, -4, -215), (260, -4, -215), (260, 240, -215), (-260, 240, -215)], [[0, 1, 2, 3]], [(0, 0), (1, 0), (1, 1), (0, 1)], "/Street/Looks/NightSky")
     camera = UsdGeom.Camera.Define(stage, "/Street/Shot")
     # A large-format camera's: a 40 mm lens before a 54 mm wide sensor, in USD's tenths of the stage's meter.
     camera.CreateFocalLengthAttr(0.40)

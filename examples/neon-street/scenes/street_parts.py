@@ -517,14 +517,17 @@ class Street:
     def sized(self, path, size):
         UsdGeom.Xformable(self.stage.GetPrimAtPath(f"/Street/Moving/{path}")).AddScaleOp().Set(Gf.Vec3f(size, size, size))
 
-    def rect_light(self, name, center, wide, high, facing, color, radiance):
-        """A light of the size of a glowing face, just ahead of it, facing along `facing` in degrees about Y."""
+    def rect_light(self, name, center, wide, high, facing, color, radiance, mirrored=True):
+        """A light of the size of a glowing face, just ahead of it, facing along `facing` in degrees about Y. What
+        is wet shows no shine of one that is not `mirrored`."""
         it = UsdLux.RectLight.Define(self.stage, f"/Street/Lights/{self.number(name)}")
         it.CreateWidthAttr(wide)
         it.CreateHeightAttr(high)
         it.CreateNormalizeAttr(False)
         it.CreateIntensityAttr(2.4 * radiance)
         it.CreateColorAttr(Gf.Vec3f(*color))
+        if not mirrored:
+            it.CreateSpecularAttr(0.0)
         it.AddTranslateOp().Set(Gf.Vec3d(*center))
         it.AddRotateXYZOp().Set(Gf.Vec3f(0, facing, 0))
 

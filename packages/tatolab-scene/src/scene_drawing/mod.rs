@@ -693,6 +693,8 @@ pub struct DrawnLight {
     /// How soft its shadow's edges are, as a multiple of how soft its size makes them: 1 as its
     /// size does, 0 for hard ones.
     pub shadow_softness: f32,
+    /// How much of its light a surface mirrors to the eye, beside what it scatters of it: 1 for all.
+    pub mirrored: f32,
     /// The index in `textures` of the image a rect light shows across its face, if it names one
     /// that can be read.
     pub texture: Option<usize>,

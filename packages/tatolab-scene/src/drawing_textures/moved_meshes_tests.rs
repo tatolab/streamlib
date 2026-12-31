@@ -368,6 +368,7 @@ fn a_moved_light_is_placed_as_it_comes_to_stand_on_a_glow_and_leaves_one() {
                 cone_softness: 0.0,
                 casts_shadow: true,
                 shadow_softness: 1.0,
+                mirrored: 1.0,
                 texture: None,
             }],
             ..SceneDrawing::default()

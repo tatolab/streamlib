@@ -194,6 +194,7 @@ fn a_copied_object_names_itself_and_what_does_not_glow_by_itself_is_left_out() {
             cone_softness: 0.0,
             casts_shadow: true,
             shadow_softness: 1.0,
+            mirrored: 1.0,
             texture: None,
         }],
         ..a_scene(vec![lamp("/Lamp")], MaterialInput::Value(LAMP))

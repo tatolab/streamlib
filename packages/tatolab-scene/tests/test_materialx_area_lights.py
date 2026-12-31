@@ -25,7 +25,7 @@ from tatolab.scene.scene_render_area_lights import AREA_LIGHT_FACES_SLANG
 NO_CONE = -2.0
 
 
-def a_light(kind: float, center, facing, across, up, cone: float = NO_CONE, image: bool = False, stands_on: "tuple[float, float]" = (0.0, 0.0), sent=(10.0, 1.0, 0.5, 0.25)) -> "list[tuple[float, ...]]":
+def a_light(kind: float, center, facing, across, up, cone: float = NO_CONE, image: bool = False, stands_on: "tuple[float, float]" = (0.0, 0.0), sent=(10.0, 1.0, 0.5, 0.25), mirrored: float = 1.0) -> "list[tuple[float, ...]]":
     """A rect (2) or disk (3) light's record as the drawing's textures lay it out."""
     return [
         (kind, sent[0], cone, 0.5),
@@ -33,7 +33,7 @@ def a_light(kind: float, center, facing, across, up, cone: float = NO_CONE, imag
         (*center, 0.3),
         (*facing, 1.0),
         (*across, 0.0),
-        (*up, 0.0),
+        (*up, mirrored),
         (0.0, stands_on[0], 1.0 if image else 0.0, stands_on[1]),
     ]
 
@@ -258,6 +258,13 @@ def test_a_light_on_an_image_gives_way_where_the_reflections_show_the_image(tmp_
     )
     scattered_alone = [whole - given * mirrored / share for whole, given, mirrored in zip(alone, given_up, (0.13, 0.12, 0.11))]
     assert all(0.0 < scattered < whole for scattered, whole in zip(scattered_alone, alone)), "what it scatters stays"
+
+
+def test_a_light_that_is_not_mirrored_still_lights_what_a_surface_scatters(tmp_path: Path) -> None:
+    whole, half, none = (lit_by([[*OVERHEAD[:5], (*OVERHEAD[5][:3], mirrored), *OVERHEAD[6:]]], tmp_path)[0] for mirrored in (1.0, 0.5, 0.0))
+
+    assert all(0.0 < scattered < both for scattered, both in zip(none, whole))
+    assert half == pytest.approx([(one + other) / 2.0 for one, other in zip(whole, none)], rel=1e-4)
 
 
 def _dot(a, b) -> float:
