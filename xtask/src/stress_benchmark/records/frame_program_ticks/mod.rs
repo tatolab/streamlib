@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::{LogLine, LogRecord};
+use super::{LogLine, LogRecord, TakenAtAMoment};
 
 /// What `RUST_LOG` must say for the engine to write every record read here.
 pub const TRACING_FILTER_ADMITTING_FRAME_PROGRAM_TICKS: &str = "info,rmcp=warn,\
@@ -156,7 +156,9 @@ impl LogRecord for FrameProgramTickAnsweredRecord {
                 .required("imported_versions_still_written", json)?,
         }))
     }
+}
 
+impl TakenAtAMoment for FrameProgramTickAnsweredRecord {
     fn host_ns(&self) -> u64 {
         self.host_ns
     }
@@ -175,7 +177,9 @@ impl LogRecord for QueueSubmissionRecord {
             carries: parsed.required("carries", json)?,
         }))
     }
+}
 
+impl TakenAtAMoment for QueueSubmissionRecord {
     fn host_ns(&self) -> u64 {
         self.host_ns
     }
@@ -198,7 +202,9 @@ impl LogRecord for LogRecordsDroppedRecord {
                 dropped,
             }))
     }
+}
 
+impl TakenAtAMoment for LogRecordsDroppedRecord {
     fn host_ns(&self) -> u64 {
         self.host_ns
     }
@@ -218,7 +224,9 @@ impl LogRecord for HostWaitRecord {
             waited_ms: parsed.required("waited_ms", serde_json::Value::as_f64)?,
         }))
     }
+}
 
+impl TakenAtAMoment for HostWaitRecord {
     fn host_ns(&self) -> u64 {
         self.host_ns
     }
@@ -237,7 +245,9 @@ impl LogRecord for HelperProcessStartedRecord {
             node_type: parsed.required("entrypoint", text)?,
         }))
     }
+}
 
+impl TakenAtAMoment for HelperProcessStartedRecord {
     fn host_ns(&self) -> u64 {
         self.host_ns
     }

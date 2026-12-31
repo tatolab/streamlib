@@ -31,7 +31,6 @@ pub mod stress_set;
 pub mod ticks_of_the_beat;
 pub mod verdict;
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -46,7 +45,6 @@ use self::first_frames::{
 };
 use self::gate::{StressBenchmarkRunPlan, gate_against_the_baselines, run_each_stress_project};
 use self::gpu_sharing::GpuSharingWatch;
-use self::inference_overlap::{NodePlaces, chrome_trace, inferences_of_the_window};
 use self::measurement::{StressProjectMeasurement, each_frame_table};
 use self::own_runtime::{
     NodeNotReady, ProjectState, RuntimeUnderItsOwnRoot, TATOLAB, TATOLABD,
@@ -56,7 +54,7 @@ use self::pacing::StressPacing;
 use self::recorded_window::SavedRecordingOfTheWindow;
 use self::records::frame_program_ticks::TRACING_FILTER_ADMITTING_FRAME_PROGRAM_TICKS;
 use self::records::model_form::{ModelFormRecord, each_model_s_form_at};
-use self::records::{FrameRecord, InferenceRecord, MeasuredWindow, records_in};
+use self::records::{FrameRecord, MeasuredWindow, records_in};
 use self::results::{MeasuredOn, StressBenchmarkResults, StressProjectOutcome, driver_version_in};
 use self::staging::{StressSources, package_build_root, stage_the_stress_project};
 use self::stress_set::{STRESS_SET_PATH, StressSet};
@@ -102,11 +100,6 @@ pub struct StressBenchmarkArguments {
     /// run's timings are not a baseline's.
     #[arg(long, conflicts_with_all = ["compare_against", "write_baseline"])]
     read_the_ticks_of_the_beat: bool,
-    /// Also measure each run from the frames and inferences its nodes wrote to the project's log,
-    /// to hold beside what the recording says; written as `stress-benchmark-from-the-log.json`
-    /// in the run's directory.
-    #[arg(long)]
-    read_the_log_too: bool,
     /// Directory each stress project's project, runtime log, recording and `stress-benchmark.json` are
     /// written under.
     #[arg(long, default_value = "target/stress-benchmark")]
@@ -228,7 +221,6 @@ pub fn run(arguments: StressBenchmarkArguments) -> Result<()> {
         print_each_frame: arguments.print_each_frame,
         reads_the_ticks_of_the_beat: arguments.read_the_ticks_of_the_beat
             && pacing == StressPacing::Paced,
-        reads_the_log_too: arguments.read_the_log_too,
         node_types_off_the_beat: stress_set.node_types_off_the_beat(stress_project),
         pacing,
     };
@@ -540,7 +532,6 @@ struct StressRunSettings<'a> {
     package_builds: &'a Path,
     print_each_frame: bool,
     reads_the_ticks_of_the_beat: bool,
-    reads_the_log_too: bool,
     /// The types of the stress project's nodes that run off the project's beat.
     node_types_off_the_beat: &'a [String],
     pacing: StressPacing,
@@ -591,28 +582,20 @@ fn run_one_stress_project(
     );
     let opened_at = Instant::now();
     loop {
-        let drawing: BTreeSet<String> = records_in::<FrameRecord>(&log)?
-            .into_iter()
-            .map(|record| record.node_run_id)
-            .collect();
         let listing = runtime.the_project_listing()?;
-        let node_not_ready = if drawing.len() < staged.scene_render_count {
-            runtime.a_node_not_ready(&listing)?
-        } else {
-            None
-        };
+        let nodes = runtime.nodes_of_the_project(&listing)?;
         let pass = FirstFramesPass {
-            drawing: drawing.len(),
+            drawing: nodes.scene_renders_drawing,
             scene_render_count: staged.scene_render_count,
             project: &listing,
-            node_not_ready: node_not_ready.as_ref(),
+            node_not_ready: nodes.not_ready.as_ref(),
             waited: opened_at.elapsed(),
             bound: first_frames_within,
         };
         match after_the_pass(&pass) {
             FirstFramesWait::Drawn => break,
             FirstFramesWait::KeepWaiting => std::thread::sleep(Duration::from_secs(2)),
-            FirstFramesWait::GiveUp(why) => bail!(quoting_the_log(&why, &log, &drawing)),
+            FirstFramesWait::GiveUp(why) => bail!(quoting_the_log(&why, &log)),
         }
     }
     // A model node may still be loading its weights after Scene Render's first frame; the
@@ -624,8 +607,7 @@ fn run_one_stress_project(
                 None => break,
                 Some(NodeNotReady::Unhealthy(why)) => bail!(quoting_the_log(
                     &format!("a node is unhealthy: {why}"),
-                    &log,
-                    &BTreeSet::new()
+                    &log
                 )),
                 Some(NodeNotReady::StillStarting(why)) => anyhow::ensure!(
                     opened_at.elapsed() < first_frames_within,
@@ -664,8 +646,7 @@ fn run_one_stress_project(
                 "the project failed while it was measured: {}",
                 listing.line_or_not_listed()
             ),
-            &log,
-            &BTreeSet::new()
+            &log
         ));
     }
     if let Some(not_ready) = runtime.a_node_not_ready(&listing)? {
@@ -673,8 +654,7 @@ fn run_one_stress_project(
             &format!(
                 "a node was not running, ready and healthy when the window ended: {not_ready}"
             ),
-            &log,
-            &BTreeSet::new()
+            &log
         ));
     }
     let recorded = recording.read(&runtime, out)?;
@@ -697,41 +677,16 @@ fn run_one_stress_project(
     }
     let frames_in_the_window = recorded.window.select(&recorded.frames);
     write_the_frame_table(out, &frames_in_the_window, settings.print_each_frame)?;
-    write_the_inference_trace(
-        out,
-        &frames_in_the_window,
-        &inferences_of_the_window(
-            &recorded.window,
-            &frames_in_the_window,
-            &recorded.inferences,
-        ),
-        &NodePlaces::of(&recorded.frames, &recorded.inferences),
-    )?;
     let device = selected_device_in(&std::fs::read_to_string(out.join("tatolabd.log"))?);
-    let measured_from = |frames: &[FrameRecord], inferences: &[InferenceRecord], window| {
-        StressProjectMeasurement::of(
-            stress_project,
-            device.clone(),
-            frames,
-            inferences,
-            window,
-            staged.scene_render_count,
-            settings.pacing,
-        )
-    };
-    let mut measurement = measured_from(&recorded.frames, &recorded.inferences, &recorded.window)?;
-    if settings.reads_the_log_too {
-        let from_the_log = measured_from(
-            &records_in::<FrameRecord>(&log)?,
-            &records_in::<InferenceRecord>(&log)?,
-            window_on_the_logs_clock,
-        )?;
-        println!("read from the log, {}", from_the_log.report());
-        write_to(
-            &out.join("stress-benchmark-from-the-log.json"),
-            serde_json::to_string_pretty(&from_the_log)? + "\n",
-        )?;
-    }
+    let mut measurement = StressProjectMeasurement::of(
+        stress_project,
+        device,
+        &recorded.frames,
+        &recorded.inferences,
+        &recorded.window,
+        staged.scene_render_count,
+        settings.pacing,
+    )?;
     measurement.gpu_shared_with = gpu_shared_with;
     if settings.reads_the_ticks_of_the_beat {
         let reading = the_ticks_of_the_beat(&log, window_on_the_logs_clock, settings)?;
@@ -760,13 +715,11 @@ fn the_ticks_of_the_beat(
 }
 
 /// `why` a stress project failed, followed by the runtime's errors and the end of `log`, the
-/// project's log, of the nodes outside `drawing`, and where the log is. The log is read only
-/// here, so a log that cannot be read never ends a wait.
-fn quoting_the_log(why: &str, log: &Path, drawing: &BTreeSet<String>) -> String {
+/// project's log, and where the log is. The log is read only here, so a log that cannot be read
+/// never ends a wait.
+fn quoting_the_log(why: &str, log: &Path) -> String {
     let quoted = match std::fs::read_to_string(log) {
-        Ok(project_log) => {
-            with_the_log(why, &quoted_log(&project_log, drawing, LOG_RECORDS_QUOTED))
-        }
+        Ok(project_log) => with_the_log(why, &quoted_log(&project_log, LOG_RECORDS_QUOTED)),
         Err(unread) => format!("{why}; the project log could not be read: {unread}"),
     };
     format!("{quoted}\nsee {}", log.parent().unwrap_or(log).display())
@@ -783,24 +736,6 @@ fn write_the_frame_table(
     if print_each_frame {
         print!("{table}");
     }
-    Ok(())
-}
-
-/// Write the measured window's submissions and inferences as `trace.json`, when a model
-/// recorded its inferences.
-fn write_the_inference_trace(
-    out: &Path,
-    frames: &[&FrameRecord],
-    inferences: &[&InferenceRecord],
-    places: &NodePlaces,
-) -> Result<()> {
-    if inferences.is_empty() {
-        return Ok(());
-    }
-    std::fs::write(
-        out.join("trace.json"),
-        serde_json::to_string(&chrome_trace(frames, inferences, places))?,
-    )?;
     Ok(())
 }
 

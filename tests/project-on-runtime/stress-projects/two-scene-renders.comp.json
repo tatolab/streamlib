@@ -45,7 +45,6 @@
       "id": "4ddc9b42-a46e-5045-bb42-fad9bb73d7d7",
       "input_values": {
         "height": 1080,
-        "record_each_frame": true,
         "width": 1920
       },
       "name": "scene_render",
@@ -62,7 +61,6 @@
       "id": "be5820ce-ad05-5380-97d7-e0f1b0f3b48f",
       "input_values": {
         "height": 1080,
-        "record_each_frame": true,
         "width": 1920
       },
       "name": "second_scene_render",
