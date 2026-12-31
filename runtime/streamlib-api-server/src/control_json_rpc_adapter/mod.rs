@@ -150,7 +150,6 @@ async fn answer_the_control_json_rpc_websocket_upgrade(
         client_name: the_client_name_a_request_sent(&request_headers),
         subscriptions: Some(Arc::new(ControlSubscriptionsOfOneConnection::new(
             project_changes_to_the_connection,
-            client_contract.may_read_a_graph_before_it_follows_it(),
         ))),
         viewers_held_open: Some(Arc::default()),
     };

@@ -7,7 +7,6 @@
 use super::*;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 use streamlib::sdk::runtime::graph_renders_and_commits_counted_for_a_test::graph_renders_of;
-use streamlib_control_contract::CONTROL_CONTRACT_REVISION;
 use streamlib_runtime_client_contract::local_api_wire_contract::NodeContentsRowOnTheWire;
 
 /// The graph actions a `transact` is sent, and the one action a single-operation tool is sent,
@@ -713,8 +712,7 @@ async fn a_stream_subscription_is_refused_off_the_websocket_and_for_a_stream_not
 }
 
 /// Three clients that follow a running project no one edits have its graph rendered for the reads
-/// they make and never again, and are told of nothing; but one built to read a graph before it
-/// follows it is told once to read it again, for a change between the two.
+/// they make and never again, and are told of nothing.
 ///
 /// Mental-revert: look for drops by rendering the graph for each connection, and three clients
 /// have it rendered six times a second.
@@ -739,18 +737,14 @@ async fn three_clients_of_a_project_no_one_edits_have_its_graph_rendered_no_more
         operations_on_the_loaded_projects,
     )
     .await;
-    let [mut one_built_before_it_followed_first, mut one, mut another] = [
-        the_connection_of_a_client_built_against(&served, 40).await,
-        the_connection_of_a_client_built_against(&served, CONTROL_CONTRACT_REVISION).await,
-        the_connection_of_a_client_built_against(&served, CONTROL_CONTRACT_REVISION).await,
+    let mut clients = [
+        served.control_websocket().await,
+        served.control_websocket().await,
+        served.control_websocket().await,
     ];
     // What the start itself changes is told within its first second.
     tokio::time::sleep(Duration::from_secs(2)).await;
-    for client in [
-        &mut one_built_before_it_followed_first,
-        &mut one,
-        &mut another,
-    ] {
+    for client in &mut clients {
         client
             .send(
                 json!({ "jsonrpc": "2.0", "id": 1, "method": "subscribe_graph_changes",
@@ -766,45 +760,16 @@ async fn three_clients_of_a_project_no_one_edits_have_its_graph_rendered_no_more
     tokio::time::sleep(Duration::from_secs(2)).await;
 
     assert_eq!(graph_renders_of(&loaded_project), rendered_for_their_reads);
-    let mut told = Vec::new();
-    for client in [
-        &mut one_built_before_it_followed_first,
-        &mut one,
-        &mut another,
-    ] {
+    for client in &mut clients {
         client
             .send(json!({ "jsonrpc": "2.0", "id": 2, "method": "discover", "params": {} }))
             .await;
-        let mut told_of = Vec::new();
         loop {
             let message = client.next_message().await;
             if message["id"] == 2 {
                 break;
             }
-            if message["method"] == "graph_changed" {
-                told_of.push(message["params"]["change"].clone());
-            }
+            assert_ne!(message["method"], "graph_changed", "{message}");
         }
-        told.push(told_of);
     }
-    assert_eq!(
-        told,
-        [
-            vec![json!("drops_raises_or_link_states_changed")],
-            vec![],
-            vec![]
-        ]
-    );
-}
-
-/// The connection of a client built against revision `revision` of the contract.
-async fn the_connection_of_a_client_built_against(
-    served: &crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient,
-    revision: u32,
-) -> crate::control_json_rpc_adapter::tests::ControlWebSocketMessages {
-    let revision = [("tatolab-control-contract-revision", revision.to_string())];
-    served
-        .control_websocket_with_headers(&revision)
-        .await
-        .expect("the runtime opens the control WebSocket")
 }
