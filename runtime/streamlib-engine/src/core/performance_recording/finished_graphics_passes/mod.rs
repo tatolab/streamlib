@@ -130,6 +130,13 @@ impl RunGraphicsWorkIsFor {
         self.finished_events.is_some()
     }
 
+    /// Whether the recording it is under counts the work of each graphics pass.
+    pub(crate) fn counts_the_work_of_passes(&self) -> bool {
+        self.finished_events
+            .as_ref()
+            .is_some_and(|finished_events| finished_events.counts_the_work_of_passes())
+    }
+
     /// Record what `work` answers, which this thread did for the run in the last `elapsed`, where
     /// its project is recorded.
     pub(crate) fn record_engine_work(&self, work: impl FnOnce() -> EngineWork, elapsed: Duration) {
@@ -201,6 +208,11 @@ pub(crate) enum WhetherTheCardTimesASubmission {
 }
 
 impl SubmissionForARun {
+    /// Whether the recording that waits for it counts the work of each graphics pass.
+    pub(crate) fn counts_the_work_of_passes(&self) -> bool {
+        self.made_for.counts_the_work_of_passes()
+    }
+
     /// The submission, now with the graphics card: one the card `times` that is dropped before its
     /// passes are recorded is lost.
     pub(crate) fn submitted(mut self, times: WhetherTheCardTimesASubmission) -> Self {

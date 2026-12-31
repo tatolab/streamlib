@@ -156,6 +156,7 @@ impl GpuContext {
     ) -> PassListPrepared {
         self.let_go_of_pass_list_holds_whose_submission_completed();
         let started = Instant::now();
+        let made_for = the_one_run_this_thread_submits_for();
         let (prepared, values_reserved) = if passes.is_empty() {
             (
                 HowAPassListWasPrepared::OfNothing,
@@ -167,6 +168,9 @@ impl GpuContext {
                 compiles_kept,
                 submits_its_compile,
                 answers,
+                made_for
+                    .as_ref()
+                    .is_some_and(RunGraphicsWorkIsFor::counts_the_work_of_passes),
             ) {
                 Ok(prepared) => prepared,
                 Err(refusal) => (
@@ -180,8 +184,7 @@ impl GpuContext {
             passes,
             compiles_kept: compiles_kept.cloned(),
             started,
-            submitted_for: the_one_run_this_thread_submits_for()
-                .map(RunGraphicsWorkIsFor::about_to_submit),
+            submitted_for: made_for.map(RunGraphicsWorkIsFor::about_to_submit),
             prepared,
             values_reserved,
         }
@@ -193,13 +196,14 @@ impl GpuContext {
     /// their images stand hold their slots, unrecorded, and keep that refusal
     /// where no slot comes free in time. Where `answers` is to run, the values
     /// are reserved under the lock the slots are, and it runs once that is let
-    /// go.
+    /// go. The recording counts the work of each pass where `counts_their_work`.
     fn record_the_passes_outside_the_lock(
         &self,
         passes: &[LoweredPassNamed],
         compiles_kept: Option<&RenderGraphCompilesKept>,
         submits_its_compile: &Weak<dyn HasAReservedWriteSubmitted>,
         answers: Option<AnswersOnceItsValuesAreReserved<'_>>,
+        counts_their_work: bool,
     ) -> Result<(HowAPassListWasPrepared, ValuesReservedByAPassList)> {
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
         let plan = self.plan_the_passes_to_submit_with_others(passes, compiles_kept)?;
@@ -261,7 +265,7 @@ impl GpuContext {
             }
             None => ValuesReservedByAPassList::default(),
         };
-        let recorder = self.an_idle_pass_list_recorder_for(passes);
+        let recorder = self.an_idle_pass_list_recorder_for(passes, counts_their_work);
         #[cfg(all(test, target_os = "linux"))]
         let recorder = self.refused_where_a_test_refuses_the_recording(recorder);
         let prepared = recorder.and_then(|recorder| {
