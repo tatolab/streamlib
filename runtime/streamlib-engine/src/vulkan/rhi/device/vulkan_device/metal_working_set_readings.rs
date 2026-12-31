@@ -41,6 +41,14 @@ impl HostVulkanDevice {
         })
     }
 
+    /// The bytes this process holds in the memory it shares with the card, as Metal counts them now.
+    pub(crate) fn bytes_this_process_holds_on_the_card(&self) -> Result<u64> {
+        Ok(self
+            .metal_working_set_of_the_device
+            .reading()
+            .metal_current_allocated_bytes)
+    }
+
     /// The Metal working set frame allocations are weighed against.
     #[cfg(test)]
     pub(crate) fn metal_working_set_of_the_device(&self) -> &MetalWorkingSetOfTheDevice {
