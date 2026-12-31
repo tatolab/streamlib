@@ -209,7 +209,7 @@ PARTICLES_VERTEX_SLANG = (
     + _LIT_IN_THE_AIR_SLANG
     + _WHERE_THEY_ARE_SLANG
     + """
-ParticleToFragment main(uint corner : SV_VertexID) {
+ParticleToFragment main(uint corner : SV_VulkanVertexID) {
     uint particle = corner / 6u;
     if (particle >= counts.x) return not_drawn();
     float lifetime = area_and_lifetime.w;
@@ -398,7 +398,7 @@ SPLASHES_VERTEX_SLANG = (
     + _WHERE_THEY_ARE_SLANG
     + _WHERE_THEY_FALL_SLANG
     + f"""
-ParticleToFragment main(uint corner : SV_VertexID) {{
+ParticleToFragment main(uint corner : SV_VulkanVertexID) {{
     uint splash = corner / 12u;
     if (splash >= splashes_and_seed.x) return not_drawn();
     float lived = times_and_splash.y + random3(splash, 0u, 4u).x;
@@ -487,7 +487,7 @@ RIPPLES_VERTEX_SLANG = (
     + _WHERE_THEY_ARE_SLANG
     + _WHERE_THEY_FALL_SLANG
     + """
-ParticleToFragment main(uint corner : SV_VertexID) {
+ParticleToFragment main(uint corner : SV_VulkanVertexID) {
     uint number = corner / 6u;
     if (number >= splashes_and_seed.z) return not_drawn();
     float lived = ripple.x + random3(number, 0u, 7u).x;
