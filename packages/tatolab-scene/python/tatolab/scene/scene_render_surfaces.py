@@ -31,14 +31,11 @@ from tatolab.sdk import log
 
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings
 from .preview_surface_materialx import (
-    SurfaceShape,
     fed_by_pictures,
     images_of,
-    shape_of,
     values_of_a_draw,
     where_the_eye_lies,
 )
-from .preview_surfaces_read_alike import shapes_read_alike
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from .scene_render_cut_outs import CutOuts, may_be_cut_out
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
@@ -75,9 +72,9 @@ from .scene_render_surface_shaders import (
     MaterialXDocument,
     Matte,
     SurfaceKind,
+    kinds_of,
     document_images,
     generated_shader,
-    shader_of,
     surface_fragment,
     values_of_a_surface,
     within_the_images,
@@ -206,7 +203,7 @@ class Surfaces:
                 fed_by_pictures(row, pictures, self._warn_once) if pictures and "model" in row else row
                 for row in self._from_the_files
             ]
-            self._kinds_of_rows = {**_kinds_of(self._from_the_files), **_kinds_of(self._from_the_pictures)}
+            self._kinds_of_rows = {**kinds_of(self._from_the_files), **kinds_of(self._from_the_pictures)}
             self.called = names_of_materials(row["path"] for row in self._from_the_files)
             self._settled = False
             self.values_changed += 1
@@ -974,30 +971,6 @@ def _drawn_matte(draws: "list[_Draw]") -> "list[_Draw]":
         joined = matte.setdefault(draw.copies_of, _Draw(SurfaceKind(Matte(), False), copies_of=draw.copies_of))
         joined.corners.extend(draw.corners)
     return list(matte.values())
-
-
-def _kinds_of(rows: "list[dict[str, Any]]") -> "dict[int, list[SurfaceKind]]":
-    """The kinds of shader each surface of `rows` draws through, by its row: one for its opaque
-    meshes, one for its see-through ones, which shares its shader with as many others as it can."""
-    drawn = {id(row): _drawn_opaque_and_see_through(row) for row in rows}
-    laid_over = [row for row in rows if drawn[id(row)][1]]
-    alike = shapes_read_alike(shape_of(row) for row in laid_over if "document" not in row)
-    kinds = {}
-    for row in rows:
-        shader = shader_of(row)
-        laid_over_by = alike.get(shader, shader) if isinstance(shader, SurfaceShape) else shader
-        kinds[id(row)] = [
-            SurfaceKind(laid_over_by if see_through else shader, see_through)
-            for see_through, is_drawn in zip((False, True), drawn[id(row)])
-            if is_drawn
-        ]
-    return kinds
-
-
-def _drawn_opaque_and_see_through(row: "dict[str, Any]") -> "tuple[bool, bool]":
-    """Whether the surface `row` has opaque meshes, and see-through ones, instanced ones among them."""
-    copied = {shows_through for _object, _first, _count, shows_through in row["copied"]}
-    return bool(row["opaque"]) or False in copied, bool(row["see_through"]) or True in copied
 
 
 def _generate(kind: SurfaceKind) -> "tuple[GeneratedMaterialShader, float]":
