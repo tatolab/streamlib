@@ -57,21 +57,9 @@ float left_by_the_air(float length) {
 
 _FIRST = FIRST_BINDING_PAST_THE_SURFACES
 
-#: Finds the light the air sends towards the eye along the way of each pixel traced.
-HAZE_SCATTERED_FRAGMENT_SLANG = (
-    SCENE_RENDER_SHARED_SLANG
-    + f"[[vk::binding({_FIRST}, 0)]] {_AIR_SLANG}"
-    + f"""
-[[vk::binding({_FIRST + 1}, 0)]] Sampler2D {HAZE_NEARNESS_BINDING};
-[[vk::binding({ENVIRONMENT_FIRST_BINDING + 1}, 0)]] SamplerCube {IRRADIANCE_BINDING};
-{LIGHT_RECORDS_SLANG}
-{SCENE_RENDER_SHADOW_READ_SLANG}
-"""
-    + AREA_LIGHT_FACES_SLANG.replace("THE_AREA_LIGHT_TABLE_NUMBER", str(AREA_LIGHT_TABLE_BINDING_NUMBER))
-    + AREA_LIGHTS_REACHING_SLANG.replace(TRACED_SHADOWS_READ_SLANG, "")
-    + f"""
-static const uint POINTS_A_LIGHT = {POINTS_A_LIGHT}u;
-
+#: What a light sends a point of the air, or a particle in it, and whether it reaches there: read after
+#: the lights' records, the shadows and the area lights' faces.
+LIGHT_IN_THE_AIR_SLANG = f"""
 // Whether the light `light` at `light_position` reaches the point `p` of the air: one read of the shadow
 // atlas, whose edges the points around it soften.
 float reaches_the_air(uint light, float3 p, float3 light_position) {{
@@ -115,6 +103,23 @@ float3 sent_to_the_air<Records : LightRecords>(uint light, float4 kind_intensity
     }}
     return radiance;
 }}
+"""
+
+#: Finds the light the air sends towards the eye along the way of each pixel traced.
+HAZE_SCATTERED_FRAGMENT_SLANG = (
+    SCENE_RENDER_SHARED_SLANG
+    + f"[[vk::binding({_FIRST}, 0)]] {_AIR_SLANG}"
+    + f"""
+[[vk::binding({_FIRST + 1}, 0)]] Sampler2D {HAZE_NEARNESS_BINDING};
+[[vk::binding({ENVIRONMENT_FIRST_BINDING + 1}, 0)]] SamplerCube {IRRADIANCE_BINDING};
+{LIGHT_RECORDS_SLANG}
+{SCENE_RENDER_SHADOW_READ_SLANG}
+"""
+    + AREA_LIGHT_FACES_SLANG.replace("THE_AREA_LIGHT_TABLE_NUMBER", str(AREA_LIGHT_TABLE_BINDING_NUMBER))
+    + AREA_LIGHTS_REACHING_SLANG.replace(TRACED_SHADOWS_READ_SLANG, "")
+    + LIGHT_IN_THE_AIR_SLANG
+    + f"""
+static const uint POINTS_A_LIGHT = {POINTS_A_LIGHT}u;
 
 // What the air along `way` from `from`, `reach` long and leaving `left` of the light, sends back of the light `light`,
 // at points `offset` of the way from one to the next.

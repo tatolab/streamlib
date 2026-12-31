@@ -148,6 +148,7 @@ from .scene_render_instances import CopiesDrawn, mesh_and_copy_drawn_at
 from .scene_render_cameras import CAMERA_DESCRIPTION, DEPTH_IN_FOCUS_DESCRIPTION, FOCUS_DISTANCE_DESCRIPTION, LENS_BLUR_DESCRIPTION, CamerasOfTheScene
 from .scene_render_lights_seen import LightsSeen
 from .scene_render_picked import PickedInTheView
+from .scene_render_particles import ParticlesOfAFrame
 from .scene_render_push_constants import push_constants
 from .scene_render_traced_light import TracedLight
 from .scene_render_targets import (
@@ -919,7 +920,7 @@ def SceneRender(
             extent, picture_extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
             card_images.landing().beside(pictures.landing()), exposure.get(), light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
             reflections.get() or bounced_light.get(), held_face_points.frames_imported(), in_view, pictures.glowing(lambda path: materialx.numbers_of(drawing_textures, {path})),
-            (haze.get(), linear_light_of(haze_color.get())),
+            (haze.get(), linear_light_of(haze_color.get())), ParticlesOfAFrame(newest.particles, time_the_frame_is_for(ctx), drawing_textures.z_up),
         )
         passes_began = time.perf_counter()
         # The passes in the order they draw, one frame of the program, submitted once: the shadows
