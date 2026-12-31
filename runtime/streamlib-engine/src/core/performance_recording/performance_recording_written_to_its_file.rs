@@ -444,7 +444,7 @@ impl RecordingThread {
     }
 
     /// Append what waits to `encoded`, no more than the queue holds, since one filled as fast as
-    /// it is emptied would never end this, and answer how many bars that was.
+    /// it is emptied would never end this, and answer how many bars and numbers that was.
     fn encode_what_waits(&self, encoder: &mut PerfettoTraceEncoder, encoded: &mut Vec<u8>) -> u64 {
         std::iter::from_fn(|| self.finished_events.take_the_oldest())
             .take(FinishedEventsAwaitingTheirFile::MOST_HELD)
