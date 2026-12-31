@@ -595,6 +595,7 @@ fn encode_until_stopped(
     if let Some(coding) = sessions.the_session_coding_mut() {
         publish_every_frame_the_session_has_in_flight(node, coding, &encoded_video, &mut figures);
     }
+    figures.show(Instant::now());
 }
 
 /// Publish every frame `encoder` still has on the GPU, waiting for each at
@@ -759,11 +760,9 @@ fn decode_until_stopped(
                     session.decoder_at(node, module_host, now).is_some()
                 })
             else {
-                figures.lost_a_picture();
                 continue;
             };
             let Some(decoder) = session.decoder_at(node, module_host, now) else {
-                figures.lost_a_picture();
                 continue;
             };
             let decoded =
@@ -771,7 +770,6 @@ fn decode_until_stopped(
                     decoder.decode_and_publish(&media_frame, video_output, &mut figures)
                 });
             if let Err(refusal) = decoded {
-                figures.lost_a_picture();
                 media_frames_refused += 1;
                 if media_frames_refused.is_power_of_two() {
                     tracing::error!(

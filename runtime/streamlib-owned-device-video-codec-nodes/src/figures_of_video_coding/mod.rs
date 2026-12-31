@@ -51,6 +51,7 @@ impl<'host> ShowsBlocksAndValues for &'host ModuleHost {
 pub struct FiguresOfAVideoEncoder<Shown: ShowsBlocksAndValues> {
     shown_on: Shown,
     received: u64,
+    lost_on_the_link: u64,
     sent: u64,
     /// The block of each picture handed over and not back yet, oldest first.
     being_encoded: VecDeque<Shown::TimedBlock>,
@@ -64,6 +65,7 @@ impl<Shown: ShowsBlocksAndValues> FiguresOfAVideoEncoder<Shown> {
         let mut figures = Self {
             shown_on,
             received: 0,
+            lost_on_the_link: 0,
             sent: 0,
             being_encoded: VecDeque::new(),
             bytes: BytesEachSecond::since(Instant::now()),
@@ -75,7 +77,8 @@ impl<Shown: ShowsBlocksAndValues> FiguresOfAVideoEncoder<Shown> {
 
     /// A picture was read, `lost_on_the_link` having gone missing before it.
     pub fn received_a_picture(&mut self, lost_on_the_link: u64) {
-        self.received += 1 + lost_on_the_link;
+        self.received += 1;
+        self.lost_on_the_link += lost_on_the_link;
     }
 
     /// A picture goes to the encoder now.
@@ -101,11 +104,12 @@ impl<Shown: ShowsBlocksAndValues> FiguresOfAVideoEncoder<Shown> {
         self.bytes.add(byte_count);
     }
 
-    /// Show each figure that changed by `now`. A picture received is lost once it is neither sent
-    /// nor being encoded, whatever became of it.
+    /// Show each figure that changed by `now`. A picture meant for the node is lost once it is
+    /// neither sent nor being encoded, whatever became of it.
     pub fn show(&mut self, now: Instant) {
         let being_encoded = self.being_encoded.len() as u64;
-        let lost = self.received.saturating_sub(self.sent + being_encoded);
+        let meant_for_it = self.received + self.lost_on_the_link;
+        let lost = meant_for_it.saturating_sub(self.sent + being_encoded);
         let [received, sent, encoding, lost_shown, bytes] = &mut self.values_shown;
         received.show(&self.shown_on, PICTURES_RECEIVED, self.received);
         sent.show(&self.shown_on, PICTURES_SENT, self.sent);
@@ -123,8 +127,8 @@ impl<Shown: ShowsBlocksAndValues> FiguresOfAVideoEncoder<Shown> {
 pub struct FiguresOfAVideoDecoder<Shown: ShowsBlocksAndValues> {
     shown_on: Shown,
     received: u64,
+    lost_on_the_link: u64,
     sent: u64,
-    lost: u64,
     thrown_away: u64,
     bytes: BytesEachSecond,
     values_shown: [ValueShownAsItChanges; 5],
@@ -136,8 +140,8 @@ impl<Shown: ShowsBlocksAndValues> FiguresOfAVideoDecoder<Shown> {
         let mut figures = Self {
             shown_on,
             received: 0,
+            lost_on_the_link: 0,
             sent: 0,
-            lost: 0,
             thrown_away: 0,
             bytes: BytesEachSecond::since(Instant::now()),
             values_shown: Default::default(),
@@ -149,14 +153,9 @@ impl<Shown: ShowsBlocksAndValues> FiguresOfAVideoDecoder<Shown> {
     /// An access unit of `byte_count` bytes was read, `lost_on_the_link` having gone missing before
     /// it.
     pub fn received_a_picture(&mut self, byte_count: usize, lost_on_the_link: u64) {
-        self.received += 1 + lost_on_the_link;
-        self.lost += lost_on_the_link;
+        self.received += 1;
+        self.lost_on_the_link += lost_on_the_link;
         self.bytes.add(byte_count as u64);
-    }
-
-    /// The picture received last could not be decoded, or not be sent.
-    pub fn lost_a_picture(&mut self) {
-        self.lost += 1;
     }
 
     /// The picture received last builds on one the decoder does not have, so it waits for the next
@@ -180,12 +179,15 @@ impl<Shown: ShowsBlocksAndValues> FiguresOfAVideoDecoder<Shown> {
         self.shown_on.timed_block(CONVERT_AND_SEND)
     }
 
-    /// Show each figure that changed by `now`.
+    /// Show each figure that changed by `now`. A picture meant for the node is lost once it is
+    /// neither sent nor thrown away, whatever became of it: each access unit read holds one.
     pub fn show(&mut self, now: Instant) {
-        let [received, sent, lost, thrown_away, bytes] = &mut self.values_shown;
+        let meant_for_it = self.received + self.lost_on_the_link;
+        let lost = meant_for_it.saturating_sub(self.sent + self.thrown_away);
+        let [received, sent, lost_shown, thrown_away, bytes] = &mut self.values_shown;
         received.show(&self.shown_on, PICTURES_RECEIVED, self.received);
         sent.show(&self.shown_on, PICTURES_SENT, self.sent);
-        lost.show(&self.shown_on, PICTURES_LOST, self.lost);
+        lost_shown.show(&self.shown_on, PICTURES_LOST, lost);
         thrown_away.show(&self.shown_on, PICTURES_THROWN_AWAY, self.thrown_away);
         bytes.show(
             &self.shown_on,
