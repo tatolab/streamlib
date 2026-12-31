@@ -250,9 +250,11 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         """A buffer a graphics draw pulls vertices or indices from: `byte_size` bytes, or `data`'s length, with `data` at its start and every other byte zero.
 
         `usage` is some of `vertex` and `index`, the roles a draw binds the
-        buffer in, and `acceleration_structure_input`, which
+        buffer in, `acceleration_structure_input`, which
         `build_scene_of_triangle_meshes` reads and a device without ray tracing
-        refuses; any other use is refused. Allowed while a frame runs, so
+        refuses, and `storage`, a storage buffer binding a kernel reads or
+        writes, named beside another and never beside `index`; any other use is
+        refused. Allowed while a frame runs, so
         a node can make one when what it draws changes; it lives as long as the
         returned object does, `write` fills it again, and the engine frees it
         once no draw still reads it. A draw binds only the buffers its own node
@@ -269,6 +271,7 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         *,
         position_offset: int = 0,
         label: str = "",
+        built_again: Sequence[int] = (),
     ) -> AccelerationStructureHandle:
         """Build the top-level acceleration structure a trace, or a dispatch
         tracing rays inline, binds, over the meshes of a geometry buffer.
@@ -281,7 +284,9 @@ class _GpuContextMembersBothCapabilitiesShare(Protocol):
         twelve `float32`s, then its place in `meshes` and its 8-bit mask, each a
         `uint32`. Allowed while a frame runs, and waits for none: what runs
         after it traces the scene built. The scene keeps nothing of `vertices`,
-        and its handle's `place` moves its meshes.
+        and its handle's `place` moves its meshes. Those whose places
+        `built_again` holds may be built again by a pass list's
+        `build_meshes_again` as their corners move.
         """
         ...
 
@@ -766,7 +771,7 @@ class ComputeKernel(Protocol):
 
     def dispatch(
         self,
-        bindings: dict[str, GpuSurfaceHandle | AccelerationStructureHandle | str],
+        bindings: dict[str, GpuSurfaceHandle | AccelerationStructureHandle | GeometryBuffer | str],
         group_count: tuple[int, int, int],
         push_constants: bytes | None = None,
     ) -> None:
@@ -915,7 +920,8 @@ class GraphicsKernel(Protocol):
 
 @runtime_backed_protocol
 class GeometryBuffer(Protocol):
-    """A vertex or index buffer the engine holds, which its node fills and fills again."""
+    """A vertex or index buffer the engine holds, which its node fills and fills again, or a kernel
+    writes."""
 
     @property
     def byte_size(self) -> int:
@@ -924,7 +930,7 @@ class GeometryBuffer(Protocol):
 
     @property
     def usage(self) -> list[str]:
-        """What a draw may bind the buffer as: some of `vertex` and `index`."""
+        """What the buffer was created to be used as, as `create_geometry_buffer` takes it."""
         ...
 
     def write(self, data: bytes, offset: int = 0) -> None:
@@ -956,7 +962,7 @@ class RayTracingKernel(Protocol):
 
     def trace(
         self,
-        bindings: dict[str, GpuSurfaceHandle | AccelerationStructureHandle | str],
+        bindings: dict[str, GpuSurfaceHandle | AccelerationStructureHandle | GeometryBuffer | str],
         grid: tuple[int, int, int],
         push_constants: bytes | None = None,
     ) -> None:

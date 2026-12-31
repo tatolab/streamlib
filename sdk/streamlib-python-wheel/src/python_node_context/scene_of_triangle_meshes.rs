@@ -8,8 +8,11 @@ use std::sync::Arc;
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 
-use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
+use crate::python_helper_process_pixel_exchange::{
+    HelperProcessGpuExchangeClient, meshes_built_again_pass_wire_entry,
+};
 use crate::python_node_context::PythonGeometryBuffer;
 use crate::python_node_context::gpu_unreachable_from_a_helper_process_error;
 use crate::python_node_context::kernel_wire_encoding::{
@@ -34,6 +37,54 @@ fn placed_meshes_to_wire(placed: &[u8]) -> PyResult<String> {
     Ok(encode_lowercase_hex(placed))
 }
 
+/// Refuse a geometry buffer created without the usage a build reads it as.
+fn refuse_corners_no_build_reads(corners: &PythonGeometryBuffer) -> PyResult<()> {
+    if corners.usage.contains(&"acceleration_structure_input") {
+        return Ok(());
+    }
+    Err(PyValueError::new_err(format!(
+        "this geometry buffer was created for {:?}; create it with \
+         \"acceleration_structure_input\" among its usages",
+        corners.usage
+    )))
+}
+
+/// The wire entry of the pass building `meshes` of `structure` again, each a
+/// mesh and its first corner in `corners`.
+pub(super) fn meshes_built_again_pass<'py>(
+    python: Python<'py>,
+    structure: &PythonAccelerationStructureHandle,
+    corners: &PythonGeometryBuffer,
+    meshes: &[(u32, u32)],
+    (stride, position_offset): (u32, u32),
+    name: Option<&str>,
+) -> PyResult<Bound<'py, PyDict>> {
+    if !structure.is_top_level {
+        return Err(PyTypeError::new_err(
+            "a bottom-level structure holds no meshes to build again; pass the scene \
+             `build_scene_of_triangle_meshes` returned",
+        ));
+    }
+    refuse_corners_no_build_reads(corners)?;
+    if meshes.is_empty() {
+        return Err(PyValueError::new_err(
+            "`meshes` is empty; name at least one `(mesh, first corner)` to build again",
+        ));
+    }
+    let named: Vec<u32> = meshes
+        .iter()
+        .flat_map(|(mesh, first_corner)| [*mesh, *first_corner])
+        .collect();
+    meshes_built_again_pass_wire_entry(
+        python,
+        &structure.acceleration_structure_id,
+        &corners.surface_id,
+        &encode_little_endian_u32_hex(&named),
+        (stride, position_offset),
+        name,
+    )
+}
+
 /// Build what `build_scene_of_triangle_meshes` does on either access level.
 #[expect(
     clippy::too_many_arguments,
@@ -48,14 +99,9 @@ pub(crate) fn build_scene_of_triangle_meshes_through_the_helper_process_exchange
     placed: &[u8],
     position_offset: u32,
     label: &str,
+    built_again: &[u32],
 ) -> PyResult<PythonAccelerationStructureHandle> {
-    if !vertices.usage.contains(&"acceleration_structure_input") {
-        return Err(PyValueError::new_err(format!(
-            "this geometry buffer was created for {:?}; create it with \
-             \"acceleration_structure_input\" among its usages",
-            vertices.usage
-        )));
-    }
+    refuse_corners_no_build_reads(vertices)?;
     let placed_hex = placed_meshes_to_wire(placed)?;
     let corners: Vec<u32> = meshes
         .iter()
@@ -70,7 +116,10 @@ pub(crate) fn build_scene_of_triangle_meshes_through_the_helper_process_exchange
             label,
             &vertices.surface_id,
             (stride, position_offset),
-            &encode_little_endian_u32_hex(&corners),
+            (
+                &encode_little_endian_u32_hex(&corners),
+                &encode_little_endian_u32_hex(built_again),
+            ),
             &placed_hex,
         )?,
         is_top_level: true,

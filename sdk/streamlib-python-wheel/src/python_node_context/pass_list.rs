@@ -22,7 +22,9 @@ use crate::python_helper_process_pixel_exchange::{
 use super::geometry_buffer::PythonGeometryBuffer;
 use super::gpu_surface_handle::PythonGpuSurfaceHandle;
 use super::graphics_draws::GraphicsDrawCall;
-use super::kernels::{PythonComputeKernel, PythonGraphicsKernel};
+use super::kernels::{
+    PythonAccelerationStructureHandle, PythonComputeKernel, PythonGraphicsKernel,
+};
 use super::kernels::{
     bound_surface_handles, bound_surface_id, order_tensor_device_writes_ahead_of_the_kernel,
 };
@@ -31,16 +33,17 @@ use super::pass_list_textures::{
     DeclaredTextureOfAList, ExportedThroughAPool, PassListIdentity, PythonPassListTexture,
     TemporalHistoryView, TextureTheEngineHoldsForAList,
 };
+use super::scene_of_triangle_meshes::meshes_built_again_pass;
 use super::submission_split::SubmissionSplit;
 use super::{gpu_unreachable_from_a_helper_process_error, left_by_a_propagating_exception};
 
 /// What one recorded pass is: a draw of a graphics kernel, counted against
 /// the most one list draws a kernel; a dispatch of a compute kernel, which
-/// must still be held when the list runs; or a copy or a mip-chain fill.
+/// must still be held when the list runs; or a pass that runs no kernel.
 pub(super) enum RecordedPassKind {
     Draw(Py<PythonGraphicsKernel>),
     Dispatch(Py<PythonComputeKernel>),
-    CopyOrMipChainFill,
+    WithoutAKernel,
 }
 
 /// One recorded pass: the wire entry to send, what it runs, and what it holds
@@ -51,7 +54,7 @@ pub(super) struct RecordedPass {
     /// Ordered when the list runs, not when it records: torch can write
     /// between the two.
     pub(super) bound_surface_handles: Vec<Py<PythonGpuSurfaceHandle>>,
-    /// The targets, geometry buffers and copy sides the entry names by id,
+    /// The targets, buffers, scenes and copy sides the entry names by id,
     /// held until the list runs or is discarded: a buffer whose last
     /// reference went would otherwise be released in the parent before the
     /// list names it.
@@ -103,8 +106,8 @@ pub(super) struct PassListRecording {
     exported_frames: Vec<(String, Py<PythonGpuSurfaceHandle>)>,
 }
 
-/// A frame's GPU work recorded as one list: draws, dispatches, copies and
-/// mip-chain fills in the order they are added, declared to the engine as a
+/// A frame's GPU work recorded as one list: draws, dispatches, copies,
+/// mip-chain fills and builds of a scene's meshes in the order they are added, declared to the engine as a
 /// one-shot frame program, which it runs once and keeps nothing of: one
 /// request and one submission. A later pass reads what an earlier one wrote.
 ///
@@ -462,7 +465,7 @@ impl PythonPassList {
         let wire_entry =
             copy_pass_wire_entry(python, &source_surface_id, &destination_surface_id, name)?;
         self.record(RecordedPass {
-            kind: RecordedPassKind::CopyOrMipChainFill,
+            kind: RecordedPassKind::WithoutAKernel,
             wire_entry: wire_entry.unbind(),
             bound_surface_handles: Vec::new(),
             held_until_the_list_runs: vec![source.clone().unbind(), destination.clone().unbind()],
@@ -483,10 +486,56 @@ impl PythonPassList {
         let surface_id = texture.get().surface_id()?;
         let wire_entry = mip_chain_fill_pass_wire_entry(python, &surface_id, name)?;
         self.record(RecordedPass {
-            kind: RecordedPassKind::CopyOrMipChainFill,
+            kind: RecordedPassKind::WithoutAKernel,
             wire_entry: wire_entry.unbind(),
             bound_surface_handles: Vec::new(),
             held_until_the_list_runs: vec![texture.clone().into_any().unbind()],
+        })
+    }
+
+    /// Add the build of meshes of a scene again to this list, over corners a
+    /// pass before it may have written: the rays every pass after it traces
+    /// find them as they now are, placed where `place` left them.
+    ///
+    /// `structure` is what `build_scene_of_triangle_meshes` returned, and each
+    /// of `meshes` a `(mesh, first corner)`: one of those its `built_again`
+    /// named, and where in `corners` it now starts, with as many corners as
+    /// the scene was built with. `corners` was created with
+    /// `"acceleration_structure_input"` among its usages, and holds corners of
+    /// `stride` bytes, each with its position, three `float32`s,
+    /// `position_offset` bytes in. `name` is what the build reports its GPU
+    /// time under.
+    #[pyo3(signature = (structure, corners, meshes, stride = 12, position_offset = 0, name = None))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the Python signature, one argument each"
+    )]
+    fn build_meshes_again(
+        &self,
+        python: Python<'_>,
+        structure: &Bound<'_, PythonAccelerationStructureHandle>,
+        corners: &Bound<'_, PythonGeometryBuffer>,
+        meshes: Vec<(u32, u32)>,
+        stride: u32,
+        position_offset: u32,
+        name: Option<&str>,
+    ) -> PyResult<()> {
+        let wire_entry = meshes_built_again_pass(
+            python,
+            structure.get(),
+            corners.get(),
+            &meshes,
+            (stride, position_offset),
+            name,
+        )?;
+        self.record(RecordedPass {
+            kind: RecordedPassKind::WithoutAKernel,
+            wire_entry: wire_entry.unbind(),
+            bound_surface_handles: Vec::new(),
+            held_until_the_list_runs: vec![
+                structure.clone().into_any().unbind(),
+                corners.clone().into_any().unbind(),
+            ],
         })
     }
 
@@ -525,7 +574,8 @@ impl PythonPassList {
             kind: RecordedPassKind::Dispatch(kernel.clone().unbind()),
             wire_entry: wire_entry.unbind(),
             bound_surface_handles: bound_surface_handles(bindings)?,
-            held_until_the_list_runs: Vec::new(),
+            // A list of its own: the caller may change the dict they passed.
+            held_until_the_list_runs: vec![bindings.values().into_any().unbind()],
         })
     }
 
@@ -608,6 +658,7 @@ impl PythonPassList {
             )
             .chain(index_buffer.iter().map(|buffer| buffer.clone().into_any()))
             .chain(index_ranges.iter().map(|buffer| buffer.clone().into_any()))
+            .chain([bindings.values().into_any()])
             .map(Bound::unbind)
             .collect();
         let call = GraphicsDrawCall {

@@ -355,11 +355,11 @@ fn geometry_buffer_usage_and_index_types_are_spelled_as_the_wire_spells_them() {
     assert_eq!(
         geometry_buffer_usage_to_wire(&[
             "vertex".to_string(),
-            "index".to_string(),
+            "storage".to_string(),
             "vertex".to_string()
         ])
         .unwrap(),
-        vec!["vertex", "index"],
+        vec!["vertex", "storage"],
         "a usage named twice is carried once"
     );
     Python::initialize();

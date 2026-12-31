@@ -62,6 +62,7 @@ pub(crate) enum PassKind {
     Dispatch,
     Copy,
     FillMipChain,
+    BuildMeshesAgain,
 }
 
 impl PassKind {
@@ -72,6 +73,7 @@ impl PassKind {
             Self::Dispatch => "dispatch",
             Self::Copy => "copy",
             Self::FillMipChain => "fill_mip_chain",
+            Self::BuildMeshesAgain => "build_meshes_again",
         }
     }
 
@@ -123,7 +125,7 @@ pub(crate) struct DeclarationRecording {
     pub(crate) pass_names: Vec<Arc<str>>,
     /// How many passes of each kind were recorded, for naming the next
     /// unnamed one.
-    pub(super) passes_of_each_kind: [usize; 4],
+    pub(super) passes_of_each_kind: [usize; 5],
     pub(crate) history_fallbacks: Vec<HistoryFallback>,
     pub(crate) imports: Vec<String>,
     pub(crate) follows_an_extent: bool,
@@ -138,8 +140,8 @@ pub(crate) struct DeclarationRecording {
 }
 
 /// The scope one declaration of a frame program is recorded in: draws,
-/// dispatches, copies and mip-chain fills, as a pass list records them,
-/// each with what a program adds. Leaving it normally sends the declaration
+/// dispatches, copies, mip-chain fills and builds of a scene's meshes, as a
+/// pass list records them, each with what a program adds. Leaving it normally sends the declaration
 /// and keeps what its reply lays out; a refusal raises `FrameProgramRefused`
 /// here. Leaving it by a raise sends nothing, and the program keeps the
 /// declaration it had.
@@ -541,6 +543,44 @@ impl PythonFrameProgramDeclaration {
         self.record_a_pass(
             python,
             PassKind::FillMipChain,
+            &arguments,
+            name,
+            enabled_by,
+            TakenByThePass::of_the_pass(self.list.get().passes_recorded()),
+            |_, _| Ok(()),
+        )
+    }
+
+    /// A build of meshes of a scene again, as `PassList.build_meshes_again`
+    /// records it, run only in a frame that enables `enabled_by` where it
+    /// names an enable flag.
+    #[pyo3(signature = (structure, corners, meshes, stride = 12, position_offset = 0, name = None, enabled_by = None))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one argument a pass list's build takes, or one a program adds"
+    )]
+    fn build_meshes_again(
+        &self,
+        python: Python<'_>,
+        structure: &Bound<'_, PyAny>,
+        corners: &Bound<'_, PyAny>,
+        meshes: &Bound<'_, PyAny>,
+        stride: u32,
+        position_offset: u32,
+        name: Option<&str>,
+        enabled_by: Option<&str>,
+    ) -> PyResult<()> {
+        let _running = self.a_builder_runs(PassKind::BuildMeshesAgain)?;
+        let arguments = PyDict::new(python);
+        arguments.set_item("structure", structure)?;
+        arguments.set_item("corners", corners)?;
+        arguments.set_item("meshes", meshes)?;
+        arguments.set_item("stride", stride)?;
+        arguments.set_item("position_offset", position_offset)?;
+        arguments.set_item("name", name)?;
+        self.record_a_pass(
+            python,
+            PassKind::BuildMeshesAgain,
             &arguments,
             name,
             enabled_by,

@@ -6,6 +6,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use super::format_vocabulary::parse_texture_format_name;
+use super::geometry_buffer::PythonGeometryBuffer;
 use super::kernels::{
     PythonAccelerationStructureHandle, ReflectedKernelBinding, bound_surface_id,
     reflected_binding_names,
@@ -724,6 +725,8 @@ pub(super) fn supplied_kernel_bindings_to_wire<'py>(
         }
         let target_id = if kind == ACCELERATION_STRUCTURE_BINDING_KIND_WIRE_NAME {
             bound_acceleration_structure_id(&name, &bound_to)?
+        } else if let Ok(buffer) = bound_to.cast::<PythonGeometryBuffer>() {
+            buffer.get().surface_id_bound_as(&name, kind)?
         } else {
             bound_surface_id(&name, &bound_to)?
         };
@@ -908,7 +911,7 @@ fn vertex_input_to_wire<'py>(
 }
 
 const GEOMETRY_BUFFER_USAGE_WIRE_NAMES: &[&str] =
-    &["acceleration_structure_input", "index", "vertex"];
+    &["acceleration_structure_input", "index", "storage", "vertex"];
 
 /// The wire spelling of each usage `create_geometry_buffer` was given, each once.
 pub(super) fn geometry_buffer_usage_to_wire(usage: &[String]) -> PyResult<Vec<&'static str>> {
@@ -925,8 +928,8 @@ pub(super) fn geometry_buffer_usage_to_wire(usage: &[String]) -> PyResult<Vec<&'
     }
     if wire.is_empty() {
         return Err(PyValueError::new_err(
-            "usage is empty; a geometry buffer is some of \"vertex\", \"index\" and \
-             \"acceleration_structure_input\"",
+            "usage is empty; a geometry buffer is some of \"vertex\", \"index\", \"storage\" \
+             and \"acceleration_structure_input\"",
         ));
     }
     Ok(wire)
