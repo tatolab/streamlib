@@ -153,7 +153,10 @@ impl FramesOfACapture {
     pub(crate) fn count_a_captured_frame(&mut self, module_host: &ModuleHost, place: u64) {
         self.frames_captured += 1;
         module_host.report_value(PICTURES_CAPTURED, self.frames_captured as f64);
-        if let Some(lost_in_all) = self.lost_by_the_camera.newly_passed_over_before(place) {
+        if let Some(lost_in_all) = self
+            .lost_by_the_camera
+            .passed_over_in_all_if_more_before(place)
+        {
             module_host.report_value(
                 self.how_lost_pictures_are_known.figure(),
                 lost_in_all as f64,
@@ -232,7 +235,7 @@ struct FramesPassedOverInASequence {
 impl FramesPassedOverInASequence {
     /// Note the frame delivered at `place`. Answers how many were passed over in all, when some
     /// were just before it. A sequence that begins again passes over none.
-    fn newly_passed_over_before(&mut self, place: u64) -> Option<u64> {
+    fn passed_over_in_all_if_more_before(&mut self, place: u64) -> Option<u64> {
         let expected = self.next_place.replace(place + 1);
         let passed_over = place.saturating_sub(expected?);
         self.passed_over += passed_over;

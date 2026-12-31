@@ -693,10 +693,10 @@ class StandInPixelBuffer:
 @pytest.mark.parametrize("backend", ["pipewire", "directshow"])
 def test_a_picture_nobody_watched_is_told_apart_from_one_that_was_lost(monkeypatch, backend):
     """Fail-without-fix: a camera no program has open looks like one that loses every picture."""
+    told_by_pipewire_alone = ["no_consumer_is_watching"] * 2 if backend == "pipewire" else []
     became_of_each: "list[str | Exception]" = [
         "published",
-        "no_consumer_is_watching",
-        "no_consumer_is_watching",
+        *told_by_pipewire_alone,
         "every_buffer_is_held_by_the_consumer",
         RuntimeError("the memory is gone"),
         "published",
@@ -731,13 +731,14 @@ def test_a_picture_nobody_watched_is_told_apart_from_one_that_was_lost(monkeypat
         object(),
         AbsentControlNode({}),
     )
-    told_by_every_backend = {"pictures written": 0, "pictures lost": 0}
-    at_first = (
-        {**told_by_every_backend, "pictures nobody watched": 0}
-        if backend == "pipewire"
-        else told_by_every_backend
-    )
-    assert values.last == at_first
+
+    def values_after(written: int, lost: int, nobody_watched: int) -> "dict[str, int]":
+        told_by_every_backend = {"pictures written": written, "pictures lost": lost}
+        if backend != "pipewire":
+            return told_by_every_backend
+        return {**told_by_every_backend, "pictures nobody watched": nobody_watched}
+
+    assert values.last == values_after(written=0, lost=0, nobody_watched=0)
 
     ctx = SimpleNamespace(
         gpu_limited_access=SimpleNamespace(
@@ -748,11 +749,7 @@ def test_a_picture_nobody_watched_is_told_apart_from_one_that_was_lost(monkeypat
     frame = SimpleNamespace(width=4, height=2, surface_id="s", color=None, timestamp_ns=1)
     for _ in range(len(became_of_each)):
         camera.present(ctx, frame)
-    assert values.last == {
-        "pictures written": 2,
-        "pictures lost": 2,
-        "pictures nobody watched": 2,
-    }
+    assert values.last == values_after(written=2, lost=2, nobody_watched=2)
 
     camera.present(ctx, SimpleNamespace(**{**vars(frame), "width": 3}))
     camera.present(ctx, frame)

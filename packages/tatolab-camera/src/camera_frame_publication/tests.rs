@@ -7,7 +7,7 @@ use super::*;
 #[test]
 fn each_gap_in_the_cameras_sequence_adds_what_it_passed_over() {
     let mut frames = FramesPassedOverInASequence::default();
-    let told = [40, 41, 44, 45, 47].map(|place| frames.newly_passed_over_before(place));
+    let told = [40, 41, 44, 45, 47].map(|place| frames.passed_over_in_all_if_more_before(place));
     assert_eq!(
         told,
         [None, None, Some(2), None, Some(3)],
@@ -19,6 +19,7 @@ fn each_gap_in_the_cameras_sequence_adds_what_it_passed_over() {
 #[test]
 fn a_sequence_that_begins_again_lost_nothing() {
     let mut frames = FramesPassedOverInASequence::default();
-    let told = [u64::from(u32::MAX), 0, 1, 3].map(|place| frames.newly_passed_over_before(place));
+    let told =
+        [u64::from(u32::MAX), 0, 1, 3].map(|place| frames.passed_over_in_all_if_more_before(place));
     assert_eq!(told, [None, None, None, Some(1)]);
 }
