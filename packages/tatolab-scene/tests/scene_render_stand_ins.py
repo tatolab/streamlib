@@ -16,7 +16,7 @@ import numpy
 from scene_render_frame_program_stand_in import FrameDroppedStandIn, FrameProgramStandIn
 from tatolab.scene import SceneRender
 from tatolab.scene.scene_state import AddedObject
-from tatolab.sdk import Transform, performance
+from tatolab.sdk import Color, Transform, performance
 
 #: The most textures of one shape a frame program copies into that one node may hold, as the
 #: engine counts them.
@@ -646,6 +646,8 @@ def a_scene_render(
     anti_aliasing: "ValueInput | None" = None,
     drawn_size: "ValueInput | None" = None,
     light_wrap: "ValueInput | None" = None,
+    haze: "ValueInput | None" = None,
+    haze_color: "ValueInput | None" = None,
     shown_through_view: "ValueInput | None" = None,
     record_each_frame: "ValueInput | None" = None,
     traces_rays: bool = False,
@@ -673,6 +675,8 @@ def a_scene_render(
         anti_aliasing=anti_aliasing or ValueInput(False),
         drawn_size=drawn_size or ValueInput(1.0),
         light_wrap=light_wrap or ValueInput(0.0),
+        haze=haze or ValueInput(0.0),
+        haze_color=haze_color or ValueInput(Color(1.0, 1.0, 1.0)),
         shown_on_display=ValueInput("sRGB - Display"),
         shown_through_view=shown_through_view or ValueInput("ACES 2.0 - SDR 100 nits (Rec.709)"),
         view_camera=editor.camera,

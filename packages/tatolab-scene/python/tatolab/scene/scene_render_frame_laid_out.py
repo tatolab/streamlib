@@ -45,6 +45,7 @@ from .scene_render_frame_program import (
     PerFrameAt,
     ProgramExport,
 )
+from .scene_render_haze import Haze
 from .scene_render_labels import SceneLabels
 from .scene_render_light_wrap import LightWrap
 from .scene_render_motion import SceneMotion
@@ -126,6 +127,7 @@ class FrameParts:
     traced: TracedLight
     finish: PictureFinish
     wrap: LightWrap
+    haze: Haze
     materialx: Any
     copies: Any
     labels: SceneLabels
@@ -151,6 +153,7 @@ class FrameParts:
         finish = self.finish
         owned.update({texture.name: PictureFinish.ANTI_ALIASING for texture in finish.anti_aliasing_textures})
         owned.update({texture.name: LightWrap.PART for texture in self.wrap.steps})
+        owned.update({name: Haze.PART for name in self.haze.names()})
         return owned
 
     def refused(self, part: str, extent: "tuple[int, int]", reason: str) -> None:
@@ -166,6 +169,8 @@ class FrameParts:
             self.traced.shadows.refused(extent, reason)
         elif part == LightWrap.PART:
             self.wrap.refused(extent, reason)
+        elif part == Haze.PART:
+            self.haze.refused(extent, reason)
         else:
             self.finish.refused(part, extent, reason)
 
@@ -183,6 +188,7 @@ class FrameParts:
             (BouncedLight.PART, self.bounced),
             (AmbientOcclusion.PART, self.occlusion),
             (LightWrap.PART, self.wrap),
+            (Haze.PART, self.haze),
         ):
             if part in drawn_with:
                 drawn_as.drawn()
@@ -217,6 +223,8 @@ class FrameInputs:
     in_view: "dict[str, Any]"
     # Each live picture that is a surface's glow, and the number of its material, for the light standing on it.
     glowing_pictures: "list[tuple[Any, int]]"
+    # How thick the air's haze is, and the linear color it sends light on in.
+    haze: "tuple[float, tuple[float, float, float]]"
 
 
 #: How soon after a pass's values changed they change again for a wire to be what changes them, and
@@ -404,6 +412,8 @@ def lay_out_the_frame(
         ),
         parts.materialx_values,
     )
+    hazed = Haze.PART in drawn_with
+    haze_passes = parts.haze.passes(targets, extent, view, frame.haze, scene_bindings, constants) if hazed else []
     tone_mapped = tone_map_pass(
         kernels.tone_map,
         parts.render,
@@ -464,6 +474,7 @@ def lay_out_the_frame(
             color_pass(kernels.color, targets, whole, color_constants, {**scene_draw_arguments, **frame.in_view})
         ),
         *surface_passes,
+        *haze_passes,
         *anti_aliasing_passes,
         *wrap_passes,
         tone_mapped,
@@ -493,6 +504,7 @@ def lay_out_the_frame(
     drawn |= {BouncedLight.PART} if bounce_passes else set()
     drawn |= {TracedShadows.PART} if traces else set()
     drawn |= {LightWrap.PART} if wrapped else set()
+    drawn |= {Haze.PART} if hazed else set()
     return FramePlan(
         passes,
         # The cards' newest frames, landed ahead of the passes that read them.

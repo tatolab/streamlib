@@ -51,6 +51,11 @@ from .scene_render_targets import DEPTH_TEXTURE_FORMAT
 #: Each pixel's reflected light, linear and unscaled by exposure, in rgb, and the share of the
 #: dome's reflected light it takes the place of in alpha, 0 where the scene reflects nothing.
 REFLECTIONS_FORMAT = "rgba16_float"
+
+REFLECTIONS_DESCRIPTION = (
+    "Let shiny surfaces reflect the rest of the scene the picture shows, sharp when "
+    "smooth and blurred when rough, and the dome where it shows nothing to reflect."
+)
 #: The most pixels of a picture whose marches read its whole depth: 2560x1440's. A smaller
 #: picture's points lie near enough each other for the GPU's caches, and the reads a sparse
 #: picture adds cost more than they save.

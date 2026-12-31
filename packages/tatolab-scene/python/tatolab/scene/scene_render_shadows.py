@@ -773,16 +773,9 @@ uint dome_sun_entry(uint sun) {{
     return view.light_count + sun * TEXELS_PER_DOME_SUN;
 }}
 
-// How much of the light whose entry is texel `entry` of the shadow views reaches `world`, whose
-// surface's normal is `n`, from `towards_the_light`: 1 where nothing casts a shadow there, 0 in
-// full shadow, between at a soft edge, which widens with the caster's distance from the
-// surface. A light's entry is its index, a dome sun's `dome_sun_entry`. `dome_sun`, which of the
-// two it is, is named outright by each caller, so the compiler builds the lights' reading
-// without a sun's turned samples: every light in the scene would pay for them.
-float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n,
-                         float3 towards_the_light, float3 light_position) {{
-    float4 entry = texel_of({SHADOW_VIEWS_BINDING}, entry_texel);
-    if (entry.x < 0.0) return 1.0;
+// The tile of the shadow atlas that holds what stands between the light at `light_position`, whose entry
+// of the shadow views is `entry`, and `world`.
+uint tile_toward(float4 entry, float3 world, float3 light_position) {{
     uint tile = uint(entry.x + 0.5);
     if (entry.y > {VIEWS_OF_A_HALF}.5) {{
         // A sphere light's six views: the one facing the way the point lies from it.
@@ -803,6 +796,20 @@ float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n
         tile += ahead >= max(size.x, size.y) ? 0u
               : size.x >= size.y ? (aside.x > 0.0 ? 1u : 2u) : (aside.y > 0.0 ? 3u : 4u);
     }}
+    return tile;
+}}
+
+// How much of the light whose entry is texel `entry` of the shadow views reaches `world`, whose
+// surface's normal is `n`, from `towards_the_light`: 1 where nothing casts a shadow there, 0 in
+// full shadow, between at a soft edge, which widens with the caster's distance from the
+// surface. A light's entry is its index, a dome sun's `dome_sun_entry`. `dome_sun`, which of the
+// two it is, is named outright by each caller, so the compiler builds the lights' reading
+// without a sun's turned samples: every light in the scene would pay for them.
+float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n,
+                         float3 towards_the_light, float3 light_position) {{
+    float4 entry = texel_of({SHADOW_VIEWS_BINDING}, entry_texel);
+    if (entry.x < 0.0) return 1.0;
+    uint tile = tile_toward(entry, world, light_position);
     uint first = view.light_count + {FIRST_TILE_AFTER_THE_LIGHTS}u + tile * TEXELS_PER_SHADOW_TILE;
     float4 depth_row = texel_of({SHADOW_VIEWS_BINDING}, first + 4u);
     float4 about = texel_of({SHADOW_VIEWS_BINDING}, first + 5u);

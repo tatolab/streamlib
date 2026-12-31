@@ -29,6 +29,7 @@ import time
 from typing import Annotated, Any, Callable
 
 from tatolab.sdk import (
+    Color,
     ColorInfo,
     Description,
     FinishOff,
@@ -55,8 +56,10 @@ from tatolab.sdk import (
 from tatolab.sdk.color_config import DEFAULT_DISPLAY, DEFAULT_VIEW
 
 from . import _native
+from .light import linear_light_of
 from .scene_render_area_lights import AreaLightTable
 from .scene_render_lights_at_hand import LightsAtHand
+from .scene_render_haze import HAZE_COLOR_DESCRIPTION, HAZE_DESCRIPTION, Haze
 from .scene_render_images import IMAGE_SAMPLERS, IMAGES_BINDING, ImageKernels, drawn_without
 from .scene_render_dome_suns import DomeSuns
 from .scene_render_environment import EnvironmentKernels, EnvironmentLight
@@ -123,8 +126,8 @@ from .scene_render_motion import (
     depth_vertex_input,
     length_across,
 )
-from .scene_render_occlusion import AmbientOcclusion, occlusion_radius
-from .scene_render_reflections import SceneReflections
+from .scene_render_occlusion import AMBIENT_OCCLUSION_DESCRIPTION, AmbientOcclusion, occlusion_radius
+from .scene_render_reflections import REFLECTIONS_DESCRIPTION, SceneReflections
 from .scene_render_bounce import BOUNCED_LIGHT_DESCRIPTION, BouncedLight
 from .scene_render_material_pictures import MaterialPicture, MaterialPictures, PicturesDownTheWire
 from .scene_render_materialx import MaterialXMaterials
@@ -208,16 +211,7 @@ def SceneRender(
         ]
     ] = Input(False),
     record_each_frame: Input[Annotated[bool, Description(RECORD_EACH_FRAME_DESCRIPTION), Label("Record each frame")]] = Input(False),
-    ambient_occlusion: Input[
-        Annotated[
-            bool, FinishOff(False),
-            Description(
-                "Dim the light the dome and the soft all-around light send where the scene "
-                "around a surface hides the sky from it, as in creases and under furniture."
-            ),
-            Label("Ambient occlusion"),
-        ]
-    ] = Input(True),
+    ambient_occlusion: Input[Annotated[bool, FinishOff(False), Description(AMBIENT_OCCLUSION_DESCRIPTION), Label("Ambient occlusion")]] = Input(True),
     ambient_occlusion_shader: Input[
         Annotated[
             str,
@@ -229,16 +223,7 @@ def SceneRender(
             Label("Ambient occlusion shader"),
         ]
     ] = Input(""),
-    reflections: Input[
-        Annotated[
-            bool, FinishOff(False),
-            Description(
-                "Let shiny surfaces reflect the rest of the scene the picture shows, sharp when "
-                "smooth and blurred when rough, and the dome where it shows nothing to reflect."
-            ),
-            Label("Reflections"),
-        ]
-    ] = Input(True),
+    reflections: Input[Annotated[bool, FinishOff(False), Description(REFLECTIONS_DESCRIPTION), Label("Reflections")]] = Input(True),
     bounced_light: Input[Annotated[bool, FinishOff(False), Description(BOUNCED_LIGHT_DESCRIPTION), Label("Bounced light")]] = Input(True),
     shadows: Input[
         Annotated[
@@ -276,6 +261,8 @@ def SceneRender(
             Label("Light wrap"),
         ]
     ] = Input(0.5),
+    haze: Input[Annotated[float, FinishOff(0.0), NumberRange(minimum=0.0), Description(HAZE_DESCRIPTION), Label("Haze")]] = Input(0.0),
+    haze_color: Input[Annotated[Color, Description(HAZE_COLOR_DESCRIPTION), Label("Haze color")]] = Input(Color(1.0, 1.0, 1.0)),
     shown_on_display: Input[
         Annotated[
             str,
@@ -567,7 +554,7 @@ def SceneRender(
     frame_program = SceneFrameProgram("scene render")
     frame_kernels = FrameKernels(color_kernel, depth_kernel, tone_map_kernel, scene_linear_kernel)
     frame_parts = FrameParts(
-        scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, traced_light, finish, wrap, materialx, instanced_copies, labels, cards_through_the_view,
+        scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, traced_light, finish, wrap, Haze(ctx.gpu_full_access), materialx, instanced_copies, labels, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
     )
@@ -895,6 +882,7 @@ def SceneRender(
         wanted |= {BouncedLight.PART} if bounced_light.get() else set()
         wanted |= {PictureFinish.ANTI_ALIASING} if anti_aliasing.get() else set()
         wanted |= {LightWrap.PART} if light_wrap.get() > 0 else set()
+        wanted |= {Haze.PART} if haze.get() > 0 else set()
         if not anti_aliasing.get():
             finish.turned_off_anti_aliasing()
         with performance.timed_block("cards"):
@@ -928,6 +916,7 @@ def SceneRender(
             extent, picture_extent, view, drawing_textures, draw_arguments, frame_before, constants, card_slots, held_face_points.count, lit_by,
             card_images.landing().beside(pictures.landing()), exposure.get(), light_wrap.get(), shown_on_display.get(), shown_through_view.get(), occlusion_radius(opened.framed),
             reflections.get() or bounced_light.get(), held_face_points.frames_imported(), in_view, pictures.glowing(lambda path: materialx.numbers_of(drawing_textures, {path})),
+            (haze.get(), linear_light_of(haze_color.get())),
         )
         passes_began = time.perf_counter()
         # The passes in the order they draw, one frame of the program, submitted once: the shadows
