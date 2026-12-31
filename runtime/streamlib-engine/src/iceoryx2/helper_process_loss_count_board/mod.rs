@@ -44,9 +44,8 @@ use streamlib_ipc_types::{
     HelperProcessFinishedNodeRun, HelperProcessFinishedNodeRunsPageBoardEntry,
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessMessagesPageBoardEntry, HelperProcessNodeTimingsBoardEntry,
-    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
-    MAX_INBOUND_LINKS_PER_DESTINATION, OutputPortBagCountBoardEntry,
+    HelperProcessMessagesPageBoardEntry, HelperProcessStepProgressBoardEntry,
+    InboundLinkLossCountBoardSlot, MAX_INBOUND_LINKS_PER_DESTINATION, OutputPortBagCountBoardEntry,
     ReadersOfAnOutputPortBoardEntry, RunsOfANodeBySecondBoardEntry,
 };
 
@@ -152,11 +151,6 @@ struct HelperProcessLossCountBoardReadHandles {
         HelperProcessLossCountBoardKey,
         HelperProcessFunctionNodeOverrunBoardEntry,
     >,
-    node_timings: EntryHandle<
-        ipc_threadsafe::Service,
-        HelperProcessLossCountBoardKey,
-        HelperProcessNodeTimingsBoardEntry,
-    >,
     function_node_states: Vec<(
         u32,
         EntryHandle<
@@ -219,9 +213,6 @@ impl HelperProcessLossCountBoard {
         let function_node_overrun = reader
             .entry(&HelperProcessLossCountBoardKey::FUNCTION_NODE_OVERRUN)
             .map_err(unreadable_entry)?;
-        let node_timings = reader
-            .entry(&HelperProcessLossCountBoardKey::NODE_TIMINGS)
-            .map_err(unreadable_entry)?;
         let function_node_states = stateful_function_node_breadcrumb_numbers
             .into_iter()
             .map(|breadcrumb_number| {
@@ -250,7 +241,6 @@ impl HelperProcessLossCountBoard {
                 step_progress,
                 function_node_call_breadcrumb,
                 function_node_overrun,
-                node_timings,
                 function_node_states,
                 runs_of_the_node_by_second,
                 finished_node_runs,
@@ -334,12 +324,6 @@ impl HelperProcessLossCountBoard {
     /// if it named one.
     pub fn function_node_overrun_entry(&self) -> HelperProcessFunctionNodeOverrunBoardEntry {
         *self.board_read_handles.function_node_overrun.get()
-    }
-
-    /// The named timings the helper's node last reported, each averaged over
-    /// a second, in the order the node first reported each.
-    pub fn node_timings_entry(&self) -> HelperProcessNodeTimingsBoardEntry {
-        *self.board_read_handles.node_timings.get()
     }
 
     /// The runs of the helper's node in each of the last seconds.

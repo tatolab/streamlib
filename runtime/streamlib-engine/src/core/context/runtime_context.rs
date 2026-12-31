@@ -16,9 +16,7 @@ use super::{
 };
 use crate::core::graph::{BuildsOfItsComputedValues, GraphicsTimeMeasuredOfANode, NodeRunId};
 use crate::core::logging::ProjectLogRouteEntry;
-use crate::core::performance_recording::{
-    BlocksAndValuesOfANode, PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
-};
+use crate::core::performance_recording::{PerformanceRecorderOfOneProject, RowOfANodeInRecordings};
 use crate::core::pubsub::LoadedProjectIdentity;
 use crate::core::runtime::{
     LoadedProjectTag, RuntimeOperations, RuntimeUniqueId, ShutdownEscalationOfOneProject,
@@ -94,12 +92,10 @@ pub struct RuntimeContext {
     /// context).
     node_uuid: Option<uuid::Uuid>,
     node_state: Option<Arc<crate::core::graph::ObservableNodeState>>,
-    /// The timings the node reports onto, which its metrics show; `None` for
+    /// What the node's blocks, timings and values go to, which its metrics show; `None` for
     /// the shared/global context.
     pub(super) node_timings: Option<Arc<crate::core::graph::NodeTimingsReportedInThisProcess>>,
     graphics_time_of_the_node: Arc<GraphicsTimeMeasuredOfANode>,
-    /// The names and lanes of the blocks and values the node marks in this process.
-    pub(super) blocks_and_values_of_the_node: Arc<BlocksAndValuesOfANode>,
     /// The row the node's runs are recorded on; `None` for the shared/global context.
     pub(super) row_of_the_node_in_recordings: Option<RowOfANodeInRecordings>,
     /// Runtime operations interface for graph mutations.
@@ -161,7 +157,6 @@ impl RuntimeContext {
             node_state: None,
             node_timings: None,
             graphics_time_of_the_node: Arc::default(),
-            blocks_and_values_of_the_node: Arc::default(),
             row_of_the_node_in_recordings: None,
             runtime_ops,
             tokio_handle,
@@ -358,7 +353,6 @@ impl RuntimeContext {
             node_state: self.node_state.clone(),
             node_timings: self.node_timings.clone(),
             graphics_time_of_the_node: Arc::clone(&self.graphics_time_of_the_node),
-            blocks_and_values_of_the_node: Arc::clone(&self.blocks_and_values_of_the_node),
             row_of_the_node_in_recordings: self.row_of_the_node_in_recordings,
             runtime_ops: Arc::clone(&self.runtime_ops),
             tokio_handle: self.tokio_handle.clone(),
@@ -416,7 +410,6 @@ impl RuntimeContext {
         shader_nodes_joined_on_it: Option<String>,
     ) -> Self {
         Self {
-            blocks_and_values_of_the_node: Arc::default(),
             row_of_the_node_in_recordings: self
                 .node_run_id
                 .as_ref()
@@ -481,17 +474,6 @@ impl RuntimeContext {
     /// How long the GPU took over what this context's node submits, noted as it completes.
     pub(crate) fn graphics_time_of_the_node(&self) -> Arc<GraphicsTimeMeasuredOfANode> {
         Arc::clone(&self.graphics_time_of_the_node)
-    }
-
-    pub(crate) fn report_a_timing_of_the_node(
-        &self,
-        name: &str,
-        milliseconds: f64,
-    ) -> crate::core::error::Result<()> {
-        match &self.node_timings {
-            Some(node_timings) => node_timings.note_a_node_timing(name, milliseconds),
-            None => Ok(()),
-        }
     }
 
     pub(crate) fn report_why_the_node_is_not_ready(&self, not_ready_because: Option<String>) {

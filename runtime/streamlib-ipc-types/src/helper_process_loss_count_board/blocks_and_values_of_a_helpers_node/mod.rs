@@ -3,12 +3,10 @@
 
 use iceoryx2::prelude::*;
 
-use super::text_of_a_zero_padded_name;
-
 /// The most UTF-8 bytes a name a node gives a block, a value or a timing holds.
 pub const BYTES_ONE_NAME_A_NODE_GIVES_HOLDS: usize = 64;
 
-/// The most names of blocks and values one board holds.
+/// The most names of its own a node's blocks and values go by; those past them share one more.
 pub const NAMES_OF_BLOCKS_AND_VALUES_A_BOARD_HOLDS: usize = 256;
 
 /// The pages of finished blocks and values one board holds: with
@@ -21,38 +19,6 @@ pub const BLOCKS_AND_VALUES_A_BOARD_PAGE_HOLDS: usize = 32;
 
 /// The most blocks one board holds the beginnings of at once.
 pub const BLOCKS_UNDER_WAY_A_BOARD_HOLDS: usize = 64;
-
-/// A name a helper's node gave a block or a value, in UTF-8, zero-padded; all zero until written.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ZeroCopySend)]
-#[type_name("HelperProcessNameOfABlockOrValueBoardEntry")]
-#[repr(C)]
-pub struct HelperProcessNameOfABlockOrValueBoardEntry {
-    /// Zero from the end of the name on.
-    pub name: [u8; BYTES_ONE_NAME_A_NODE_GIVES_HOLDS],
-}
-
-impl Default for HelperProcessNameOfABlockOrValueBoardEntry {
-    fn default() -> Self {
-        Self {
-            name: [0; BYTES_ONE_NAME_A_NODE_GIVES_HOLDS],
-        }
-    }
-}
-
-impl HelperProcessNameOfABlockOrValueBoardEntry {
-    /// The entry holding as much of `name` as fits.
-    pub fn holding(name: &str) -> Self {
-        let mut entry = Self::default();
-        let fits = name.floor_char_boundary(BYTES_ONE_NAME_A_NODE_GIVES_HOLDS);
-        entry.name[..fits].copy_from_slice(&name.as_bytes()[..fits]);
-        entry
-    }
-
-    /// The name as its helper wrote it.
-    pub fn name_written(&self) -> String {
-        text_of_a_zero_padded_name(&self.name)
-    }
-}
 
 /// [`HelperProcessBlockOrValueOfItsNode::what_it_is`] for a block.
 pub const A_BLOCK_OF_A_HELPERS_NODE: u32 = 0;

@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The blocks a helper's node times and the values it reports, on its board: each name written
-//! once, each finished block and value on the pages filled in turn, and each block under way in a
+//! The blocks a helper's node times and the values it reports, on its board: what those of each name
+//! came to, and of a recorded project each finished block and value on the pages filled in turn, and each block under way in a
 //! place of its own, so one a helper died in is known to its parent.
 
 use std::borrow::Cow;
@@ -14,14 +14,16 @@ use iceoryx2::prelude::*;
 use iceoryx2::service::builder::blackboard::Creator;
 use parking_lot::Mutex;
 use streamlib_ipc_types::{
-    BLOCKS_UNDER_WAY_A_BOARD_HOLDS, HelperProcessBlockOrValueOfItsNode,
-    HelperProcessBlocksAndValuesPageBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessNameOfABlockOrValueBoardEntry, NAMES_OF_BLOCKS_AND_VALUES_A_BOARD_HOLDS,
+    BLOCKS_UNDER_WAY_A_BOARD_HOLDS, BlocksAndValuesOfOneNameBoardEntry,
+    HelperProcessBlockOrValueOfItsNode, HelperProcessBlocksAndValuesPageBoardEntry,
+    HelperProcessLossCountBoardKey, NAMES_OF_BLOCKS_AND_VALUES_A_BOARD_HOLDS,
 };
 
 use super::pages_a_helper_fills_in_turn::{PageAHelperFillsInTurn, PagesBeingWritten, PagesRead};
 use super::{HelperProcessLossCountBoard, HelperProcessLossCountBoardWriter};
+use crate::core::error::Result as CoreResult;
 use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
+use crate::core::media_clock::MediaClock;
 use crate::core::performance_recording::{
     BlockUnderWay, FinishedBlockOrValue, TakesTheBlocksAndValuesOfANode, WhoseBlockItIs,
 };
@@ -33,9 +35,10 @@ type EntryRead<Entry> = EntryHandle<ipc_threadsafe::Service, HelperProcessLossCo
 type EntryBeingWritten<Entry> =
     EntryHandleMut<ipc_threadsafe::Service, HelperProcessLossCountBoardKey, Entry>;
 
+/// Of each name of its own a node may give, then of the one its others go by.
 fn name_keys() -> impl Iterator<Item = HelperProcessLossCountBoardKey> {
-    (0..NAMES_OF_BLOCKS_AND_VALUES_A_BOARD_HOLDS as u32)
-        .map(HelperProcessLossCountBoardKey::name_of_a_block_or_value)
+    (0..=NAMES_OF_BLOCKS_AND_VALUES_A_BOARD_HOLDS as u32)
+        .map(HelperProcessLossCountBoardKey::blocks_and_values_of_one_name)
 }
 
 fn block_under_way_keys() -> impl Iterator<Item = HelperProcessLossCountBoardKey> {
@@ -47,7 +50,7 @@ pub(crate) fn add_the_entries_of_blocks_and_values(
     mut creator: CreatorOfAHelpersBoard,
 ) -> CreatorOfAHelpersBoard {
     for key in name_keys() {
-        creator = creator.add_with_default::<HelperProcessNameOfABlockOrValueBoardEntry>(key);
+        creator = creator.add_with_default::<BlocksAndValuesOfOneNameBoardEntry>(key);
     }
     for key in HelperProcessBlocksAndValuesPageBoardEntry::keys() {
         creator = creator.add_with_default::<HelperProcessBlocksAndValuesPageBoardEntry>(key);
@@ -60,7 +63,7 @@ pub(crate) fn add_the_entries_of_blocks_and_values(
 
 /// The entries as their helper writes them.
 pub(super) struct BlocksAndValuesWriteHandles {
-    names: Mutex<Vec<EntryBeingWritten<HelperProcessNameOfABlockOrValueBoardEntry>>>,
+    names: Mutex<Vec<EntryBeingWritten<BlocksAndValuesOfOneNameBoardEntry>>>,
     finished: Mutex<PagesBeingWritten<HelperProcessBlocksAndValuesPageBoardEntry>>,
     blocks_under_way: Vec<Mutex<EntryBeingWritten<HelperProcessBlockOrValueOfItsNode>>>,
 }
@@ -96,9 +99,13 @@ impl BlocksAndValuesWriteHandles {
 }
 
 impl TakesTheBlocksAndValuesOfANode for BlocksAndValuesWriteHandles {
-    fn number_a_name(&self, number: u32, name: &str) {
-        if let Some(entry) = self.names.lock().get_mut(number as usize) {
-            entry.update_with_copy(HelperProcessNameOfABlockOrValueBoardEntry::holding(name));
+    fn keep_what_one_name_came_to(
+        &self,
+        name_number: u32,
+        came_to: &BlocksAndValuesOfOneNameBoardEntry,
+    ) {
+        if let Some(entry) = self.names.lock().get_mut(name_number as usize) {
+            entry.update_with_copy(*came_to);
         }
     }
 
@@ -119,7 +126,7 @@ impl TakesTheBlocksAndValuesOfANode for BlocksAndValuesWriteHandles {
 
 /// The entries as the helper's parent reads them.
 pub(super) struct BlocksAndValuesReadHandles {
-    names: Vec<EntryRead<HelperProcessNameOfABlockOrValueBoardEntry>>,
+    names: Vec<EntryRead<BlocksAndValuesOfOneNameBoardEntry>>,
     finished: PagesRead<HelperProcessBlocksAndValuesPageBoardEntry>,
     blocks_under_way: Vec<EntryRead<HelperProcessBlockOrValueOfItsNode>>,
 }
@@ -141,61 +148,85 @@ impl BlocksAndValuesReadHandles {
 impl HelperProcessLossCountBoardWriter {
     /// Begin the block `name` of the helper's node, or of its interpreter as `whose` says, on this
     /// thread or in the async task numbered `async_task`, for [`Self::finish_a_block_of_its_node`].
-    pub fn begin_a_block_of_its_node<'name>(
+    pub fn begin_a_block_of_its_node(
         &self,
-        name: Cow<'name, str>,
+        name: Cow<'_, str>,
         whose: WhoseBlockItIs,
         async_task: Option<u64>,
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
         its_project_is_recorded: bool,
-    ) -> BlockUnderWay<'name> {
+    ) -> BlockUnderWay {
         self.take_the_marks_waiting(project_clock);
         self.blocks_and_values_of_its_node().begin_a_block(
             name,
             whose,
             async_task,
             project_clock,
-            its_project_is_recorded.then(|| self.blocks_and_values_write_handles()),
+            self.blocks_and_values_write_handles(),
+            its_project_is_recorded,
         )
     }
 
     /// Finish `block`, which `raised` or not, writing it for the recording its project is under
-    /// and, where it is a timing of the node's too, for `graph`.
+    /// and, where it is the node's own and did not raise, among what those of its name came to.
     pub fn finish_a_block_of_its_node(
         &self,
-        block: BlockUnderWay<'_>,
+        block: BlockUnderWay,
         raised: bool,
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
     ) {
         // Before the marks are taken, which is no part of the block.
         let finished = block.now_as_it_finishes();
         self.take_the_marks_waiting(project_clock);
-        if let Some((name, elapsed_ms)) = self
-            .blocks_and_values_of_its_node()
+        self.blocks_and_values_of_its_node()
             .finish_a_block_marked_at(
                 finished,
                 block,
                 raised,
                 self.blocks_and_values_write_handles(),
-            )
-        {
-            self.note_the_time_of_a_block(&name, elapsed_ms);
-        }
+            );
     }
 
-    /// Write that the helper's node reported `value` under `name` for the recording its project is
-    /// under.
+    /// Note that the node spent `milliseconds` on what `name` names, such as one pass of its frame,
+    /// among the blocks of that name. Refused for an empty name, one past
+    /// [`BYTES_ONE_NAME_A_NODE_GIVES_HOLDS`](streamlib_ipc_types::BYTES_ONE_NAME_A_NODE_GIVES_HOLDS)
+    /// or holding a zero byte, and a time that is negative or not a number.
+    pub fn note_a_node_timing(&self, name: &str, milliseconds: f64) -> CoreResult<()> {
+        self.note_a_node_timing_at(name, milliseconds, MediaClock::now().as_nanos() as u64)
+    }
+
+    /// [`Self::note_a_node_timing`] with the machine's monotonic time now given as
+    /// `now_monotonic_ns`.
+    pub(crate) fn note_a_node_timing_at(
+        &self,
+        name: &str,
+        milliseconds: f64,
+        now_monotonic_ns: u64,
+    ) -> CoreResult<()> {
+        self.blocks_and_values_of_its_node()
+            .add_a_time_the_node_reports(
+                name,
+                milliseconds,
+                now_monotonic_ns,
+                self.blocks_and_values_write_handles(),
+            )
+    }
+
+    /// Write that the helper's node reported `value` under `name`, and for the recording its project
+    /// is under where `its_project_is_recorded`.
     pub fn write_a_value_of_its_node(
         &self,
         name: &str,
         value: f64,
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
+        its_project_is_recorded: bool,
     ) {
         self.blocks_and_values_of_its_node().report_a_value(
             name,
             value,
             project_clock,
             self.blocks_and_values_write_handles(),
+            its_project_is_recorded,
         );
     }
 }
@@ -239,11 +270,22 @@ impl HelperProcessLossCountBoard {
             .filter(|block| block.at_monotonic_ns != 0)
     }
 
-    /// The name the helper gave `name_number`; `None` for a number past those a board holds.
+    /// What the blocks and values of each name its node gave came to, in the order it first gave
+    /// each.
+    pub(crate) fn blocks_and_values_of_each_name(&self) -> Vec<BlocksAndValuesOfOneNameBoardEntry> {
+        self.blocks_and_values_read_handles()
+            .names
+            .iter()
+            .map(|entry| *entry.get())
+            .take_while(BlocksAndValuesOfOneNameBoardEntry::has_a_name)
+            .collect()
+    }
+
+    /// The name the helper gave `name_number`; `None` for a number it gave no name.
     pub(crate) fn name_of_a_block_or_value(&self, name_number: u32) -> Option<String> {
         self.blocks_and_values_read_handles()
             .names
             .get(name_number as usize)
-            .map(|entry| entry.get().name_written())
+            .and_then(|entry| entry.get().name_written())
     }
 }

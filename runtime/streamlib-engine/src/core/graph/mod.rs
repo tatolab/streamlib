@@ -84,11 +84,10 @@ pub use components::{
     HelperProcessRestartsComponent, HowItRunsOnTheBeat, HowItsHelpersRanAFunctionNode,
     Iceoryx2ServicesHeldOpenForLinkComponent, LinkCarriedThroughTheFunctionNodePoolComponent,
     LinkComponent, LinkReadThroughTheReaderOfItsFunctionNodeIslandComponent, LinkStateComponent,
-    LossCountsOfPortsInThisProcess, NODE_TIMINGS_AVERAGED_OVER_NS, NODE_TIMINGS_SHOWN_FOR_NS,
-    NodeComponent, NodeContents, NodeContentsComponent, NodeFailure, NodeFailureCause,
-    NodeFailureReasonComponent, NodeInstanceComponent, NodeLossCounts, NodeMetrics,
-    NodeNotReadyBecauseComponent, NodeReadyBarrierComponent, NodeReadyBarrierHandle,
-    NodeTimingsAveragedOverASecond, NodeTimingsReportedInThisProcess, ObservableNodeState,
+    LossCountsOfPortsInThisProcess, NodeComponent, NodeContents, NodeContentsComponent,
+    NodeFailure, NodeFailureCause, NodeFailureReasonComponent, NodeInstanceComponent,
+    NodeLossCounts, NodeMetrics, NodeNotReadyBecauseComponent, NodeReadyBarrierComponent,
+    NodeReadyBarrierHandle, NodeTimingsReportedInThisProcess, ObservableNodeState,
     OutOfProcessLinkWireProgress, OutOfProcessLinkWireRepliesComponent,
     OutOfProcessLinkWiringComponent, PendingDeletionComponent, ProcessRaisingBecauseComponent,
     ReadOfALinkByTheReaderOfAFunctionNodeIsland, ShaderNodeFusedGroupComponent,
@@ -96,7 +95,6 @@ pub use components::{
     StepProgressCallbackInFlight, StepProgressOfOneNode, StepProgressOfOneNodeComponent,
     StepProgressReadingOfOneNode, StorableComponent, ThreadHandleComponent,
     TimesOverTheLastSeconds, default_component_renderers, default_components,
-    node_timings_taken_at_are_still_shown,
 };
 pub(crate) use components::{HowOneReadersHelperRanEachFunctionNode, LinkPinTypesDifferComponent};
 pub(crate) use components::{

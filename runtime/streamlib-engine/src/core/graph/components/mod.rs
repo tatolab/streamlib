@@ -64,10 +64,7 @@ pub use node_graphics_time::{
 pub use node_instance_component::NodeInstanceComponent;
 pub use node_metrics::{LossCountsOfPortsInThisProcess, NodeLossCounts, NodeMetrics};
 pub use node_ready_barrier_component::{NodeReadyBarrierComponent, NodeReadyBarrierHandle};
-pub use node_timings::{
-    NODE_TIMINGS_AVERAGED_OVER_NS, NODE_TIMINGS_SHOWN_FOR_NS, NodeTimingsAveragedOverASecond,
-    NodeTimingsReportedInThisProcess, node_timings_taken_at_are_still_shown,
-};
+pub use node_timings::NodeTimingsReportedInThisProcess;
 pub use out_of_process_link_wire_replies_component::{
     OutOfProcessLinkWireProgress, OutOfProcessLinkWireRepliesComponent,
 };

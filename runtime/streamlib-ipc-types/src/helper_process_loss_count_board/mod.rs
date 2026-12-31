@@ -4,6 +4,7 @@
 use iceoryx2::prelude::*;
 
 mod blocks_and_values_of_a_helpers_node;
+mod blocks_and_values_of_one_name;
 mod messages_of_a_helpers_node;
 mod messages_of_a_link;
 mod runs_of_a_node;
@@ -13,7 +14,11 @@ pub use blocks_and_values_of_a_helpers_node::{
     BLOCKS_AND_VALUES_A_BOARD_PAGE_HOLDS, BLOCKS_AND_VALUES_PAGES_A_BOARD_HOLDS,
     BLOCKS_UNDER_WAY_A_BOARD_HOLDS, BYTES_ONE_NAME_A_NODE_GIVES_HOLDS,
     HelperProcessBlockOrValueOfItsNode, HelperProcessBlocksAndValuesPageBoardEntry,
-    HelperProcessNameOfABlockOrValueBoardEntry, NAMES_OF_BLOCKS_AND_VALUES_A_BOARD_HOLDS,
+    NAMES_OF_BLOCKS_AND_VALUES_A_BOARD_HOLDS,
+};
+
+pub use blocks_and_values_of_one_name::{
+    BlocksAndValuesOfOneNameBoardEntry, BlocksOfOneNameInOneSecond,
 };
 
 pub use messages_of_a_helpers_node::{
@@ -54,13 +59,10 @@ const HELPER_PROCESS_LOSS_COUNT_BOARD_FUNCTION_NODE_STATE_SECTION: u32 = 4;
 /// The board section holding the helper's one function-node overrun entry.
 const HELPER_PROCESS_LOSS_COUNT_BOARD_FUNCTION_NODE_OVERRUN_SECTION: u32 = 5;
 
-/// The board section holding the named timings the helper's node last reported.
-const HELPER_PROCESS_LOSS_COUNT_BOARD_NODE_TIMINGS_SECTION: u32 = 6;
-
 /// The board section holding the pages of the helper's node's finished runs.
 const HELPER_PROCESS_LOSS_COUNT_BOARD_FINISHED_NODE_RUNS_SECTION: u32 = 7;
 
-/// The board section holding the names the helper's node gave its blocks and values.
+/// The board section holding, by name, the blocks and values of the helper's node.
 const HELPER_PROCESS_LOSS_COUNT_BOARD_NAMES_OF_BLOCKS_AND_VALUES_SECTION: u32 = 8;
 
 /// The board section holding the pages of the blocks and values the helper's node finished.
@@ -82,10 +84,9 @@ const HELPER_PROCESS_LOSS_COUNT_BOARD_RUNS_OF_THE_NODE_BY_SECOND_SECTION: u32 = 
 /// inbound-link slot, a declared output port by its index or its readers, the helper's step
 /// progress, its function-node call breadcrumb, the state of one stateful
 /// function node it calls, the function node that overran its frame
-/// interval, the named timings its node reported, a page of its node's
-/// finished runs, or, of the blocks its node times and the values it reports, a
-/// name, a page of the finished ones or a block under way, a page of its node's
-/// messages, or its node's runs by second.
+/// interval, a page of its node's finished runs, or, of the blocks its node times and
+/// the values it reports, those of one name, a page of the finished ones or a block
+/// under way, a page of its node's messages, or its node's runs by second.
 ///
 /// The iceoryx2 type name is pinned for the reason
 /// [`DataChannelSampleUserHeader`](crate::DataChannelSampleUserHeader)'s is: the parent creates the board
@@ -141,12 +142,6 @@ impl HelperProcessLossCountBoardKey {
         index_within_section: 0,
     };
 
-    /// The key of the named timings the helper's node last reported.
-    pub const NODE_TIMINGS: Self = Self {
-        section: HELPER_PROCESS_LOSS_COUNT_BOARD_NODE_TIMINGS_SECTION,
-        index_within_section: 0,
-    };
-
     /// The key of the runs of the helper's node by second.
     pub const RUNS_OF_THE_NODE_BY_SECOND: Self = Self {
         section: HELPER_PROCESS_LOSS_COUNT_BOARD_RUNS_OF_THE_NODE_BY_SECOND_SECTION,
@@ -161,8 +156,8 @@ impl HelperProcessLossCountBoardKey {
         }
     }
 
-    /// The key of the name numbered `name_number` of the node's blocks and values.
-    pub const fn name_of_a_block_or_value(name_number: u32) -> Self {
+    /// The key of the node's blocks and values that go by the name numbered `name_number`.
+    pub const fn blocks_and_values_of_one_name(name_number: u32) -> Self {
         Self {
             section: HELPER_PROCESS_LOSS_COUNT_BOARD_NAMES_OF_BLOCKS_AND_VALUES_SECTION,
             index_within_section: name_number,
@@ -368,104 +363,10 @@ impl HelperProcessFunctionNodeStateBoardEntry {
     }
 }
 
-/// The most named timings one node's timings entry holds.
-pub const NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS: usize = 24;
-
-/// The named timings a helper's node last reported, each averaged over the last
-/// second, as its helper last wrote them: what its parent renders in `graph`'s
-/// `metrics`.
-#[derive(Clone, Copy, Debug, PartialEq, ZeroCopySend)]
-#[type_name("HelperProcessNodeTimingsBoardEntry")]
-#[repr(C)]
-pub struct HelperProcessNodeTimingsBoardEntry {
-    /// How many times the helper wrote this entry; zero before its first
-    /// write, when the entry holds no timings.
-    pub timings_writes: u64,
-    /// The machine's monotonic time the averages were taken at, in
-    /// nanoseconds: what the parent reads to stop showing them once the node
-    /// stops reporting.
-    pub taken_at_monotonic_ns: u64,
-    /// How many of `names` and `average_ms` hold a timing, in the order the
-    /// node first reported each.
-    pub timing_count: u32,
-    /// Always zero; keeps `names` 8-byte aligned.
-    pub reserved: u32,
-    /// Each timing's name in UTF-8, zero-padded; past `timing_count` always
-    /// zero.
-    pub names:
-        [[u8; BYTES_ONE_NAME_A_NODE_GIVES_HOLDS]; NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS],
-    /// Each timing's average over the last second, in milliseconds; past
-    /// `timing_count` always zero.
-    pub average_ms: [f64; NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS],
-}
-
 /// `name` up to its first zero byte.
 fn text_of_a_zero_padded_name(name: &[u8; BYTES_ONE_NAME_A_NODE_GIVES_HOLDS]) -> String {
     let ends_at = name.iter().position(|&byte| byte == 0);
     String::from_utf8_lossy(&name[..ends_at.unwrap_or(name.len())]).into_owned()
-}
-
-impl Default for HelperProcessNodeTimingsBoardEntry {
-    fn default() -> Self {
-        Self {
-            timings_writes: 0,
-            taken_at_monotonic_ns: 0,
-            timing_count: 0,
-            reserved: 0,
-            names: [[0; BYTES_ONE_NAME_A_NODE_GIVES_HOLDS];
-                NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS],
-            average_ms: [0.0; NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS],
-        }
-    }
-}
-
-impl HelperProcessNodeTimingsBoardEntry {
-    /// Whether `name` fits an entry: 1 to [`BYTES_ONE_NAME_A_NODE_GIVES_HOLDS`]
-    /// bytes of UTF-8 with no zero byte, which would end it early when read.
-    pub fn holds_the_name(name: &str) -> bool {
-        !name.is_empty() && name.len() <= BYTES_ONE_NAME_A_NODE_GIVES_HOLDS && !name.contains('\0')
-    }
-
-    /// The entry holding `timings`, taken at `taken_at_monotonic_ns`, as its
-    /// `timings_writes`-th write; `None` when there are more timings than an
-    /// entry holds, or a name it does not hold (see [`Self::holds_the_name`]).
-    pub fn holding<'a>(
-        timings: impl IntoIterator<Item = (&'a str, f64)>,
-        taken_at_monotonic_ns: u64,
-        timings_writes: u64,
-    ) -> Option<Self> {
-        let mut entry = Self {
-            timings_writes,
-            taken_at_monotonic_ns,
-            ..Self::default()
-        };
-        for (index, (name, average_ms)) in timings.into_iter().enumerate() {
-            if index >= NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS
-                || !Self::holds_the_name(name)
-            {
-                return None;
-            }
-            entry.names[index][..name.len()].copy_from_slice(name.as_bytes());
-            entry.average_ms[index] = average_ms;
-            entry.timing_count = u32::try_from(index + 1).ok()?;
-        }
-        Some(entry)
-    }
-
-    /// Each timing the entry holds, by name, in the order the node first
-    /// reported it; empty before the helper's first write.
-    pub fn timings_written(&self) -> Vec<(String, f64)> {
-        if self.timings_writes == 0 {
-            return Vec::new();
-        }
-        let timing_count =
-            (self.timing_count as usize).min(NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS);
-        self.names[..timing_count]
-            .iter()
-            .zip(&self.average_ms[..timing_count])
-            .map(|(name, &average_ms)| (text_of_a_zero_padded_name(name), average_ms))
-            .collect()
-    }
 }
 
 pub const BREADCRUMB_NUMBER_OF_THE_FUNCTION_NODE_A_HELPER_RUNS_AS_A_STANDALONE_NODE: u32 = 0;

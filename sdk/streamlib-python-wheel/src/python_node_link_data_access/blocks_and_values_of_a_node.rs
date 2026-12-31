@@ -20,7 +20,7 @@ use crate::python_helper_project_clock::{
 #[pyclass(name = "TimedBlockUnderWay", module = "tatolab.runtime", frozen)]
 pub(crate) struct PythonTimedBlockUnderWay {
     /// `None` once it finished.
-    under_way: Mutex<Option<BlockUnderWay<'static>>>,
+    under_way: Mutex<Option<BlockUnderWay>>,
 }
 
 /// `name` as text; empty for one that is not a `str`, its unpaired surrogates replaced.
@@ -63,7 +63,7 @@ impl PythonBlocksAndValuesOfThisHelpersNode {
         async_task: Option<u64>,
     ) -> Option<PythonTimedBlockUnderWay> {
         let under_way = self.board()?.begin_a_block_of_its_node(
-            Cow::Owned(text_of(name).into_owned()),
+            text_of(name),
             WhoseBlockItIs::TheNodesOwnCode,
             async_task,
             &HelperProcessProjectClock,
@@ -101,11 +101,16 @@ impl PythonBlocksAndValuesOfThisHelpersNode {
         }
     }
 
-    /// Report that what `name` names is `value` now, for the recording the project is under.
+    /// Report that what `name` names is `value` now.
     #[pyo3(signature = (name, value))]
     fn report_a_value(&self, name: &Bound<'_, PyAny>, value: f64) {
-        if let Some(board) = self.board().filter(|_| this_helpers_project_is_recorded()) {
-            board.write_a_value_of_its_node(&text_of(name), value, &HelperProcessProjectClock);
+        if let Some(board) = self.board() {
+            board.write_a_value_of_its_node(
+                &text_of(name),
+                value,
+                &HelperProcessProjectClock,
+                this_helpers_project_is_recorded(),
+            );
         }
     }
 }

@@ -32,7 +32,7 @@ use crate::core::runtime::LoadedProjectTag;
 
 const SECONDS_KEPT: usize = 60;
 
-const NANOSECONDS_IN_A_SECOND: u64 = 1_000_000_000;
+pub(crate) const NANOSECONDS_IN_A_SECOND: u64 = 1_000_000_000;
 
 /// The end of the whole second of the machine's monotonic clock last ended by `monotonic_ns`.
 pub(crate) fn the_end_of_the_second_last_ended_by(monotonic_ns: u64) -> u64 {

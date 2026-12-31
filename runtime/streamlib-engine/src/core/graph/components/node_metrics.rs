@@ -3,18 +3,23 @@
 
 use std::sync::Arc;
 
-use streamlib_ipc_types::{HelperProcessStepProgressBoardEntry, RunsOfANodeBySecondBoardEntry};
+use streamlib_ipc_types::{
+    BlocksAndValuesOfOneNameBoardEntry, HelperProcessStepProgressBoardEntry,
+    RunsOfANodeBySecondBoardEntry,
+};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     ElapsedTimesOnTheWire, NodeGraphicsPassOnTheWire, NodeGraphicsTimeOnTheWire,
     NodeMetricsOnTheWire, NodeTimingOnTheWire,
 };
 
+use super::node_timings::average_of_each_name_in_the_newest_second_ended_by;
 use super::{
     FunctionNodePromotionOutOfItsReadersIslands, GraphRenders, GraphicsTimeMeasuredOfANode,
     GraphicsTimeOfANode, NodeTimingsReportedInThisProcess, TimesOverTheLastSeconds,
 };
 use crate::core::execution::ProcessExecution;
 use crate::core::json_schema::GraphNodeComponentsOnTheWire;
+use crate::core::media_clock::MediaClock;
 use crate::iceoryx2::{
     BagCountsByOutputPort, DiscardedSampleCountsByInboundLink, DroppedBagCountsByInboundLink,
     HelperPlacedNodeLossCounts, NodeLossCountSnapshot,
@@ -143,20 +148,28 @@ impl NodeMetrics {
         }
     }
 
-    /// The named timings the node reported over the last second, each
-    /// averaged, in the order it first reported each; empty once it stops
-    /// reporting.
-    pub fn node_timings(&self) -> Vec<(String, f64)> {
+    /// What the node's blocks, timings and values of each name came to, in the order it first gave
+    /// each name.
+    pub(crate) fn blocks_and_values_of_each_name(&self) -> Vec<BlocksAndValuesOfOneNameBoardEntry> {
         match &self.loss_counts {
             NodeLossCounts::CountedInItsHelperProcess(helper_placed) => {
-                helper_placed.node_timings_its_helper_wrote()
+                helper_placed.blocks_and_values_of_each_name()
             }
             NodeLossCounts::CountedByPortsInThisProcess(_) => self
                 .timings_reported_in_this_process
                 .as_ref()
-                .map(|timings| timings.node_timings())
+                .map(|timings| timings.blocks_and_values.of_each_name())
                 .unwrap_or_default(),
         }
+    }
+
+    /// The average of each name the node timed blocks or reported timings under over the last
+    /// second, in the order it first gave each; empty once it stops.
+    pub fn node_timings(&self) -> Vec<(String, f64)> {
+        average_of_each_name_in_the_newest_second_ended_by(
+            MediaClock::now().as_nanos() as u64,
+            &self.blocks_and_values_of_each_name(),
+        )
     }
 }
 

@@ -6,14 +6,13 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use streamlib_ipc_types::{
-    HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
-    HelperProcessFunctionNodeStateBoardEntry, HelperProcessStepProgressBoardEntry,
-    InboundLinkLossCountBoardSlot, RunsOfANodeBySecondBoardEntry,
+    BlocksAndValuesOfOneNameBoardEntry, HelperProcessFunctionNodeCallBreadcrumbBoardEntry,
+    HelperProcessFunctionNodeOverrunBoardEntry, HelperProcessFunctionNodeStateBoardEntry,
+    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
+    RunsOfANodeBySecondBoardEntry,
 };
 
 use crate::core::error::{Error, Result};
-use crate::core::graph::node_timings_taken_at_are_still_shown;
-use crate::core::media_clock::MediaClock;
 use crate::iceoryx2::{MessagesOfALinkAtItsReaders, NumberingOfAnOutputPort};
 
 use super::{
@@ -440,28 +439,14 @@ impl HelperPlacedNodeLossCounts {
             .map(HelperProcessLossCountBoard::runs_of_the_node_by_second)
     }
 
-    /// The named timings the current spawn's helper last wrote for its node,
-    /// in the order the node first reported each; empty before any spawn's
-    /// board exists, before the node reports one, and once it has stopped
-    /// reporting.
-    pub fn node_timings_its_helper_wrote(&self) -> Vec<(String, f64)> {
-        self.node_timings_its_helper_wrote_at(MediaClock::now().as_nanos() as u64)
-    }
-
-    /// [`Self::node_timings_its_helper_wrote`] at `now_monotonic_ns`.
-    pub fn node_timings_its_helper_wrote_at(&self, now_monotonic_ns: u64) -> Vec<(String, f64)> {
-        let Some(entry) = self
-            .board
+    /// What the node's blocks and values of each name came to, as the current spawn's helper counts
+    /// them, in the order the node first gave each name; empty before any spawn's board exists.
+    pub(crate) fn blocks_and_values_of_each_name(&self) -> Vec<BlocksAndValuesOfOneNameBoardEntry> {
+        self.board
             .lock()
             .as_deref()
-            .map(HelperProcessLossCountBoard::node_timings_entry)
-        else {
-            return Vec::new();
-        };
-        if !node_timings_taken_at_are_still_shown(entry.taken_at_monotonic_ns, now_monotonic_ns) {
-            return Vec::new();
-        }
-        entry.timings_written()
+            .map(HelperProcessLossCountBoard::blocks_and_values_of_each_name)
+            .unwrap_or_default()
     }
 
     /// What the current spawn's helper last wrote on its function-node overrun

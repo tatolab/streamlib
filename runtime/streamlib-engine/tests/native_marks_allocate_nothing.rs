@@ -67,7 +67,7 @@ fn a_thread_marking_blocks_and_values_neither_allocates_nor_frees_from_its_first
                 COUNTING.set(true);
                 for _ in 0..10_000 {
                     let block = writer.begin_a_block_without_waiting(b"fill the device", true);
-                    writer.write_a_value_without_waiting(b"samples waiting", 480.0);
+                    writer.write_a_value_without_waiting(b"samples waiting", 480.0, true);
                     if let Some(block) = block {
                         writer.finish_a_block_without_waiting(block, false, true);
                     }

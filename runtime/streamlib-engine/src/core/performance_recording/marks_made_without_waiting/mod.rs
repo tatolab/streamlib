@@ -19,7 +19,7 @@ use streamlib_ipc_types::BYTES_ONE_NAME_A_NODE_GIVES_HOLDS;
 
 use super::blocks_and_values_of_a_node::{
     BlockUnderWay, BlocksAndValuesOfANode, MomentOfAThread, TakesTheBlocksAndValuesOfANode,
-    WhoseBlockItIs,
+    WhatIsRecordedOfABlock,
 };
 use super::finished_engine_work::ThreadOfThisProcess;
 use super::finished_node_run::TickOfARecordedRun;
@@ -75,6 +75,7 @@ enum Mark {
         value: f64,
         at: MomentOfAThread,
         tick: Option<TickOfARun>,
+        its_project_is_recorded: bool,
     },
 }
 
@@ -93,7 +94,7 @@ pub(crate) struct MarksMadeWithoutWaiting {
     taker_is_parked: AtomicBool,
     /// The blocks taken that have not finished. Held while marks are taken, so they are taken in
     /// the order they were made.
-    under_way: Mutex<HashMap<NonZeroU64, BlockUnderWay<'static>>>,
+    under_way: Mutex<HashMap<NonZeroU64, BlockUnderWay>>,
 }
 
 impl Default for MarksMadeWithoutWaiting {
@@ -150,7 +151,7 @@ impl MarksMadeWithoutWaiting {
     }
 
     /// Report that what `name` names is `value` now.
-    pub(crate) fn report_a_value(&self, name: &[u8], value: f64) {
+    pub(crate) fn report_a_value(&self, name: &[u8], value: f64, its_project_is_recorded: bool) {
         if self.speak_for_places(1) {
             let at = MomentOfAThread::now_without_processor_time();
             self.leave_for_the_taker(Mark::Value {
@@ -158,6 +159,7 @@ impl MarksMadeWithoutWaiting {
                 value,
                 at,
                 tick: self.tick_of_the_run_on(at.thread()),
+                its_project_is_recorded,
             });
         }
     }
@@ -210,15 +212,13 @@ impl MarksMadeWithoutWaiting {
         }
     }
 
-    /// Take the marks waiting now, and not those made meanwhile, to `blocks_and_values`, telling `goes_to` of those of a recorded
-    /// project and `note_a_timing` of each block that is a timing of the node's. Answers whether
-    /// there were any.
+    /// Take the marks waiting now, and not those made meanwhile, to `blocks_and_values`, telling
+    /// `goes_to` of them. Answers whether there were any.
     pub(crate) fn take_those_waiting(
         &self,
         blocks_and_values: &BlocksAndValuesOfANode,
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
         goes_to: &impl TakesTheBlocksAndValuesOfANode,
-        note_a_timing: impl Fn(&str, f64),
     ) -> bool {
         let mut under_way = self.under_way.lock();
         let on_its_project = |tick: Option<TickOfARun>| {
@@ -240,10 +240,10 @@ impl MarksMadeWithoutWaiting {
                 } => {
                     let begun = blocks_and_values.begin_a_block_marked_at(
                         at,
-                        Cow::Owned(name.text().into_owned()),
-                        WhoseBlockItIs::TheNodesOwnCode,
-                        on_its_project(tick),
-                        its_project_is_recorded.then_some(goes_to),
+                        name.text(),
+                        its_project_is_recorded
+                            .then(|| WhatIsRecordedOfABlock::of(on_its_project(tick))),
+                        goes_to,
                     );
                     under_way.insert(block, begun);
                 }
@@ -251,22 +251,18 @@ impl MarksMadeWithoutWaiting {
                     let Some(begun) = under_way.remove(&block) else {
                         continue;
                     };
-                    if let Some((name, elapsed_ms)) =
-                        blocks_and_values.finish_a_block_marked_at(at, begun, raised, goes_to)
-                    {
-                        note_a_timing(&name, elapsed_ms);
-                    }
+                    blocks_and_values.finish_a_block_marked_at(at, begun, raised, goes_to);
                 }
                 Mark::Value {
                     name,
                     value,
                     at,
                     tick,
+                    its_project_is_recorded,
                 } => blocks_and_values.report_a_value_marked_at(
-                    at,
                     &name.text(),
                     value,
-                    on_its_project(tick),
+                    its_project_is_recorded.then(|| (at, on_its_project(tick))),
                     goes_to,
                 ),
             }
