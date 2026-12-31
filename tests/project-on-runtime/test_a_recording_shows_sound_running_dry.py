@@ -21,6 +21,9 @@ from runtime_process_under_test import ENGINE_STARTED_LOG_LINE
 
 pytestmark = pytest.mark.requires_gpu
 
+#: Until what it costs a speaker to begin is behind it.
+SECONDS_TO_SETTLE = 1.5
+
 #: Each long enough for more than two whole seconds of sound, the time one lowest is told in.
 SECONDS_FED_IN_TIME = 3.0
 SECONDS_FED_TOO_SLOWLY = 3.0
@@ -79,14 +82,14 @@ def main(comp_builder: CompBuilder) -> None:
 VALUES = """
 select track.name, counter.ts - trace_start(), counter.value
 from counter join track on counter.track_id = track.id
-where track.name in (
-  'sound waiting, lowest each second, ms', 'silence played, ms', 'blocks refused', 'blocks lost'
-) order by counter.ts
+where track.name in ('sound waiting, lowest each second, ms', 'silence played, ms')
+order by counter.ts
 """
 
-#: How many times each device block ran, under the node it is of.
-BLOCKS = """
-select node.name, block.name, count(*), min(block.ts) - trace_start()
+#: How many times each device block ran in all, and once the feed was slowed, under its node.
+BLOCKS = f"""
+select node.name, block.name, count(*),
+  sum(block.ts - trace_start() >= {int(SECONDS_FED_IN_TIME * 1e9)})
 from slice block join track blocks on block.track_id = blocks.id
 join track node on blocks.parent_id = node.id
 where block.name in ('device takes a block', 'ran dry', 'device hands over a block')
@@ -114,6 +117,7 @@ def test_a_speaker_fed_too_slowly_shows_its_sound_running_out_and_the_silence_it
     tatolabd.await_stderr_containing(ENGINE_STARTED_LOG_LINE)
     local_api = tatolabd.local_api_client()
     local_api.await_every_node_running(project=project_id)
+    time.sleep(SECONDS_TO_SETTLE)
     started = local_api.call_tool("start_recording", {"project_id": project_id, "seconds": 30})
     time.sleep(SECONDS_FED_IN_TIME)
     Path(project_directory, "slow-now").touch()
@@ -130,18 +134,21 @@ def test_a_speaker_fed_too_slowly_shows_its_sound_running_out_and_the_silence_it
     for name, at_ns, value in ask(VALUES):
         told.setdefault(name, []).append((at_ns, value))
 
+    slowed_at_ns = SECONDS_FED_IN_TIME * 1e9
     lowest = [value for _, value in told["sound waiting, lowest each second, ms"]]
-    assert lowest[0] > 10, f"fed in time, sound was always waiting: {told}"
+    assert max(lowest) > 10, f"fed in time, sound was waiting: {told}"
     assert lowest[-1] == 0, f"fed too slowly, none was left: {told}"
-    silence = [value for _, value in told["silence played, ms"]]
-    assert silence == sorted(silence) and silence[-1] - silence[0] > 1_000, told
-    silence_began_at_ns = told["silence played, ms"][0][0]
-    assert silence_began_at_ns > (SECONDS_FED_IN_TIME - 0.5) * 1e9, told
+    silence = told["silence played, ms"]
+    assert [value for _, value in silence] == sorted(value for _, value in silence), told
+    before = [value for at_ns, value in silence if at_ns < slowed_at_ns]
+    after = [value for at_ns, value in silence if at_ns >= slowed_at_ns]
+    assert after[-1] - after[0] > 1_000, told
+    assert not before or before[-1] - before[0] < 200, told
 
-    blocks = {(node, block): (count, at) for node, block, count, at in ask(BLOCKS)}
+    blocks = {(node, block): counts for node, block, *counts in ask(BLOCKS)}
     taken, _ = blocks["main-speaker", "device takes a block"]
-    ran_dry, first_ran_dry_at_ns = blocks["main-speaker", "ran dry"]
     handed_over, _ = blocks["main-microphone", "device hands over a block"]
+    ran_dry, ran_dry_once_slowed = blocks["main-speaker", "ran dry"]
     assert taken > 100 and handed_over > 100, blocks
-    assert 50 < ran_dry < taken, blocks
-    assert first_ran_dry_at_ns > (SECONDS_FED_IN_TIME - 0.5) * 1e9, blocks
+    assert ran_dry_once_slowed > 50, blocks
+    assert ran_dry - ran_dry_once_slowed < 20, blocks

@@ -31,7 +31,7 @@ use super::audio_stream_on_a_device::{
     AudioStreamOnADevice, refusal_of_a_project_taken_over, take_the_device_over_from,
     the_liveness_of_an_audio_stream,
 };
-use super::sound_lost_by_a_device::SoundLostByADevice;
+use super::sound_lost_by_a_device::{SoundLostByADevice, TIMES_THE_SPEAKER_LOST_SOUND};
 use super::{node_host_of, refuse, refuse_as_the_engine_refused, refused_while_a_frame_runs};
 
 /// The playback streams one node's native code opened, by handle.
@@ -277,7 +277,8 @@ pub(super) unsafe extern "C" fn audio_playback_stream_start(
         fill_callback,
         callback_context,
     };
-    let sound_lost_by_the_device = SoundLostByADevice::of(
+    let sound_lost_by_the_device = SoundLostByADevice::told_as(
+        TIMES_THE_SPEAKER_LOST_SOUND,
         opened_project.liveness_report.clone(),
         node_host.loss_count_board_writer.clone(),
     );

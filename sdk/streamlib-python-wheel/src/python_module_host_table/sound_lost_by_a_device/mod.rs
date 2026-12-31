@@ -14,24 +14,29 @@ use crate::python_helper_project_clock::this_helpers_project_is_recorded;
 #[cfg(test)]
 mod tests;
 
-const TIMES_THE_DEVICE_LOST_SOUND: &[u8] = b"times the device lost sound";
+/// A node may have a device open of each, so each has its own name.
+pub(super) const TIMES_THE_MICROPHONE_LOST_SOUND: &[u8] = b"times the microphone lost sound";
+pub(super) const TIMES_THE_SPEAKER_LOST_SOUND: &[u8] = b"times the speaker lost sound";
 
 /// No count is this high, so the first one told is told even at zero.
 const NOTHING_TOLD_YET: u64 = u64::MAX;
 
 /// One stream's count, told from its device's thread as it changes.
 pub(super) struct SoundLostByADevice {
+    told_as: &'static [u8],
     liveness_report: DeviceStreamLivenessReport,
     loss_count_board_writer: Option<Arc<HelperProcessLossCountBoardWriter>>,
     last_told: AtomicU64,
 }
 
 impl SoundLostByADevice {
-    pub(super) fn of(
+    pub(super) fn told_as(
+        told_as: &'static [u8],
         liveness_report: DeviceStreamLivenessReport,
         loss_count_board_writer: Option<Arc<HelperProcessLossCountBoardWriter>>,
     ) -> Self {
         Self {
+            told_as,
             liveness_report,
             loss_count_board_writer,
             last_told: AtomicU64::new(NOTHING_TOLD_YET),
@@ -45,7 +50,7 @@ impl SoundLostByADevice {
             && let Some(times) = self.a_new_count()
         {
             board.write_a_value_without_waiting(
-                TIMES_THE_DEVICE_LOST_SOUND,
+                self.told_as,
                 times as f64,
                 this_helpers_project_is_recorded(),
             );

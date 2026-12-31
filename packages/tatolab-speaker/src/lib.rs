@@ -282,6 +282,11 @@ impl SpeakerPlayback {
         let samples_awaiting_playback = Arc::new(
             AudioSamplesAwaitingPlaybackRing::with_byte_capacity(sizing.ring_byte_capacity),
         );
+        let measured_in_the_device_callback = PlaybackThatIsMeasured::begun(
+            self.module_host.clone(),
+            playback_stream_format,
+            Arc::clone(&samples_awaiting_playback),
+        );
         let is_draining = Arc::new(AtomicBool::new(true));
         let draining = AudioBlockDraining {
             module_host: self.module_host.clone(),
@@ -307,11 +312,6 @@ impl SpeakerPlayback {
                     "SpeakerSink: the drain thread could not start: {spawn_failure}"
                 ))
             })?;
-        let measured_in_the_device_callback = PlaybackThatIsMeasured::begun(
-            self.module_host.clone(),
-            playback_stream_format,
-            Arc::clone(&samples_awaiting_playback),
-        );
         let started = python.detach(|| {
             playback_stream.start_requesting_from(Box::new(
                 move |requested_block: ModuleHostAudioBlockRequestedByDevice<'_>| {

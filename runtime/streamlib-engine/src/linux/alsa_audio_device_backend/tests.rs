@@ -410,12 +410,15 @@ fn a_device_that_ran_over_and_recovered_is_counted_and_an_interrupted_call_is_no
     let backend = AlsaAudioDeviceBackend {
         entry_points: Arc::new(entry_points),
     };
-    let Ok(stream) =
-        backend.open_alsa_playback_stream("null", RequestedAudioStreamFormat::default())
-    else {
-        // A libasound installed without its configuration names no PCM at all.
-        return;
-    };
+    let stream =
+        match backend.open_alsa_playback_stream("null", RequestedAudioStreamFormat::default()) {
+            Ok(stream) => stream,
+            // A libasound installed without its configuration names no PCM at all.
+            Err(Error::DeviceRefused(refusal)) if refusal.why == WhyTheDeviceRefused::Missing => {
+                return;
+            }
+            Err(refusal) => panic!("ALSA's own `null` PCM did not open: {refusal}"),
+        };
     let (failure_recorder, liveness_report) =
         DeviceStreamFailureRecorder::recording_into_a_new_report_that_counts_lost_sound();
     let times_counted_after = [-libc::EINTR, ALSA_BROKEN_PIPE, ALSA_BROKEN_PIPE].map(|error| {
