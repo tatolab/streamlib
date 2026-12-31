@@ -463,6 +463,9 @@ impl NodeInterpreterSpawnHost {
             );
         }
 
+        ctx.host_base()
+            .record_what_the_process_of_its_node_uses(child.id());
+
         // fd1/fd2 carry anything that bypasses `tatolab.sdk.log` — a raw
         // `os.write`, a C extension's `printf`, an interpreter-level fatal —
         // and each line becomes an `intercepted` record in the unified JSONL.

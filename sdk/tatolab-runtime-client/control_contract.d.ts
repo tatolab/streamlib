@@ -1562,7 +1562,7 @@ export interface TotalOfRecordedBlocks {
 /**
  * What the events on a row of a recording are.
  */
-export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "graphics_card" | "figure_of_the_graphics_card" | "threads_of_the_project" | "thread_on_its_cores" | "other";
+export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "graphics_card" | "figure_of_the_graphics_card" | "threads_of_the_project" | "thread_on_its_cores" | "processes_of_the_project" | "process" | "figure_of_a_process" | "other";
 
 /**
  * `compare_recordings`' params.
@@ -11377,7 +11377,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 42;
+export declare const CONTROL_CONTRACT_REVISION: 43;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

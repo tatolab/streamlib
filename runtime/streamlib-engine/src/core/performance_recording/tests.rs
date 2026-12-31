@@ -407,7 +407,7 @@ fn a_run_names_its_cores_and_its_thread_is_off_every_core_while_it_sleeps() {
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
     let recordings = each_saved_in(
         state_directory.path(),
-        PerformanceRecordingsOfThisRuntime::that_see_each_thread_on_its_core(),
+        PerformanceRecordingsOfThisRuntime::that_ask_the_system(),
     );
     let recorder = recordings.recorder_of_the_project("show");
     let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());

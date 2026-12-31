@@ -6,6 +6,7 @@
 //! Each packet stands alone in the file, so a file cut short still opens with every packet before the cut.
 
 mod blocks_and_values;
+mod figures_of_processes;
 mod figures_of_the_graphics_card;
 mod kinds_of_tracks;
 mod messages;
@@ -41,6 +42,7 @@ use super::finished_node_run::{
     FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
 };
 use super::performance_recorder_of_one_project::{NodeOfARow, RowOfANodeInRecordings};
+use super::processes_of_the_project::{FigureOfAProcess, WhoseProcess};
 use super::readings_of_the_graphics_card::FigureOfTheGraphicsCard;
 use super::saved_performance_recordings::WhatARecordingIsOf;
 use super::threads_of_the_project_on_their_cores::ThreadOfANode;
@@ -170,6 +172,8 @@ pub(super) struct PerfettoTraceEncoder {
     tracks_of_moments_written: HashMap<TrackOfMoments, u64>,
     tracks_of_the_cards_figures_written: HashMap<FigureOfTheGraphicsCard, u64>,
     tracks_of_threads_written: HashMap<ThreadOfANode, u64>,
+    tracks_of_processes_written: HashMap<WhoseProcess, u64>,
+    tracks_of_figures_of_processes_written: HashMap<(WhoseProcess, FigureOfAProcess), u64>,
     graphics_card: Option<GraphicsCardDuringARecording>,
     /// The furthest the card's clock may have been from the machine's; `None` with no pass.
     graphics_clock_off_by_at_most_ns: Option<u64>,
@@ -351,6 +355,8 @@ impl PerfettoTraceEncoder {
             tracks_of_moments_written: HashMap::new(),
             tracks_of_the_cards_figures_written: HashMap::new(),
             tracks_of_threads_written: HashMap::new(),
+            tracks_of_processes_written: HashMap::new(),
+            tracks_of_figures_of_processes_written: HashMap::new(),
             graphics_card: None,
             graphics_clock_off_by_at_most_ns: None,
         }

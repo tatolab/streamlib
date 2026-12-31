@@ -450,6 +450,15 @@ impl RuntimeContext {
         }
     }
 
+    /// Record what the process `process_id`, which its node runs in, uses.
+    pub(crate) fn record_what_the_process_of_its_node_uses(&self, process_id: u32) {
+        if let Some(row) = self.row_of_the_node_in_recordings {
+            self.loaded_project
+                .performance_recorder
+                .the_node_runs_in_the_process(row, process_id);
+        }
+    }
+
     pub(crate) fn with_node_timings_reported_in_this_process(
         &self,
         node_timings: Option<Arc<crate::core::graph::NodeTimingsReportedInThisProcess>>,

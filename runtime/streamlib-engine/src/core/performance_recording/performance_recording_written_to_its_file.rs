@@ -24,6 +24,7 @@ use super::perfetto_trace_encoding::{
     ClocksAsARecordingBegan, EndOfARecording, PerfettoTraceEncoder,
 };
 use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
+use super::processes_of_the_project::{ProcessesOfTheProject, ReadsWhatAProcessUses};
 use super::readings_of_the_graphics_card::{GraphicsCardReadForARecording, ReadsTheGraphicsCard};
 use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
 use super::threads_of_the_project_on_their_cores::{
@@ -38,6 +39,14 @@ const TIME_BETWEEN_WRITES: Duration = Duration::from_millis(100);
 /// How long a recording that ends waits for the graphics passes of its last runs, which a node reads
 /// as it next draws: a few frames of a slow project.
 const LONGEST_WAIT_FOR_THE_LAST_PASSES: Duration = Duration::from_millis(250);
+
+/// What a recording asks the system beside what the project tells it; nothing by default.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct WhatARecordingAsksTheSystem {
+    /// `None` leaves a recording the cores its runs began and ended on.
+    pub(super) begins_to_see_a_thread: Option<BeginsToSeeAThread>,
+    pub(super) reads_what_a_process_uses: Option<ReadsWhatAProcessUses>,
+}
 
 /// One recording, under way on its own thread until it ends and answering how it ended after.
 #[derive(Debug)]
@@ -67,7 +76,7 @@ impl PerformanceRecordingWrittenToItsFile {
         recording_id: String,
         mut what_it_is_of: WhatARecordingIsOf,
         reads_the_graphics_card: Option<Box<dyn ReadsTheGraphicsCard>>,
-        begins_to_see_a_thread: Option<BeginsToSeeAThread>,
+        asks_the_system: WhatARecordingAsksTheSystem,
         recorder: Arc<PerformanceRecorderOfOneProject>,
         saved: Arc<SavedPerformanceRecordings>,
         at_most: Duration,
@@ -114,7 +123,11 @@ impl PerformanceRecordingWrittenToItsFile {
             asked_to_end,
             began_at: Duration::from_nanos(monotonic_ns),
             at_most,
-            threads: ThreadsOfTheProjectOnTheirCores::seen_by(begins_to_see_a_thread, monotonic_ns),
+            threads: ThreadsOfTheProjectOnTheirCores::seen_by(
+                asks_the_system.begins_to_see_a_thread,
+                monotonic_ns,
+            ),
+            processes: ProcessesOfTheProject::read_by(asks_the_system.reads_what_a_process_uses),
             _graphics_card_read: graphics_card_read,
         };
         let saved_as = {
@@ -267,6 +280,7 @@ struct RecordingThread {
     began_at: Duration,
     at_most: Duration,
     threads: ThreadsOfTheProjectOnTheirCores,
+    processes: ProcessesOfTheProject,
     _graphics_card_read: Option<GraphicsCardReadForARecording>,
 }
 
@@ -294,6 +308,7 @@ impl RecordingThread {
                 .then(|| (self.began_at + recorded_for).as_nanos() as u64);
             events_recorded +=
                 self.encode_where_the_threads_were(threads_until_ns, &mut encoder, &mut encoded);
+            events_recorded += self.encode_what_the_processes_use(&mut encoder, &mut encoded);
             if ended_because.is_some() {
                 self.finished_events
                     .end_once_the_submissions_on_the_card_are_read(
@@ -401,6 +416,30 @@ impl RecordingThread {
             ),
         }
         times
+    }
+
+    /// Append what each process of the project uses to `encoded` where that is due, and answer how
+    /// many figures that was.
+    fn encode_what_the_processes_use(
+        &mut self,
+        encoder: &mut PerfettoTraceEncoder,
+        encoded: &mut Vec<u8>,
+    ) -> u64 {
+        let now = MediaClock::now();
+        if !self.processes.are_due(now) {
+            return 0;
+        }
+        let mut figures = 0;
+        let processes = self.recorder.processes_of_the_project();
+        self.processes.read(&processes, now, |told| {
+            encoder.append_a_figure_of_a_process(
+                &told,
+                |row| self.recorder.node_of_the_row(row),
+                encoded,
+            );
+            figures += 1;
+        });
+        figures
     }
 
     /// Append what waits to `encoded`, no more than the queue holds, since one filled as fast as

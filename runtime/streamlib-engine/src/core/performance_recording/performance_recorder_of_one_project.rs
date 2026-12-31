@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
@@ -23,6 +23,7 @@ use super::finished_node_run::{
 use super::messages_of_a_node::{
     MarkedMessage, MarkedMessageOfANode, TakesTheMarkedMessagesOfANode,
 };
+use super::processes_of_the_project::WhoseProcess;
 use super::threads_of_the_project_on_their_cores::ThreadOfANode;
 use super::what_each_node_did_lately::{
     PicturesFinishedLately, ProjectTickOfARun, WhatANodeDidInATick, WhatEachNodeDidLately,
@@ -33,6 +34,7 @@ use crate::core::execution::continuous_schedule::tick_of_the_run_in_progress;
 use crate::core::graph::NodeRunId;
 use crate::core::live_performance::PastHourOfOneProject;
 use crate::core::media_clock::MediaClock;
+use crate::core::runtime::a_helper_process_group_is_registered;
 use crate::iceoryx2::{
     CHANNEL_CHUNK_SEPARATOR, HelperProcessLossCountBoard, output_a_channel_of_the_node_is_of,
 };
@@ -85,6 +87,8 @@ pub(crate) struct PerformanceRecorderOfOneProject {
     /// The name of each function node that runs inside its readers' runs, by its run id.
     name_of_each_function_node: Mutex<HashMap<NodeRunId, Arc<str>>>,
     work_read_off_helper_boards: WorkReadOffHelperBoards,
+    /// The number of the process each node that has its own last ran in.
+    process_of_each_node: Mutex<BTreeMap<RowOfANodeInRecordings, u32>>,
     did_lately: Arc<WhatEachNodeDidLately>,
     /// The past hour of the project, which goes on through a reload too.
     past_hour: PastHourOfOneProject,
@@ -459,6 +463,30 @@ impl PerformanceRecorderOfOneProject {
             board,
             &self.a_recording_is_under_way,
         );
+    }
+
+    /// Take `process_id` as the process the node of `row` runs in from now on.
+    pub(crate) fn the_node_runs_in_the_process(
+        &self,
+        row: RowOfANodeInRecordings,
+        process_id: u32,
+    ) {
+        self.process_of_each_node.lock().insert(row, process_id);
+    }
+
+    /// The runtime's process and each a node runs in now.
+    pub(super) fn processes_of_the_project(&self) -> BTreeMap<WhoseProcess, u32> {
+        let mut process_of_each_node = self.process_of_each_node.lock();
+        // Once one is reaped, another may have its number.
+        process_of_each_node
+            .retain(|_, process_id| a_helper_process_group_is_registered(*process_id as i32));
+        std::iter::once((WhoseProcess::TheRuntimes, std::process::id()))
+            .chain(
+                process_of_each_node
+                    .iter()
+                    .map(|(&row, &process_id)| (WhoseProcess::OfTheNode(row), process_id)),
+            )
+            .collect()
     }
 
     /// Hand `finished_events` everything the project's helpers wrote since this

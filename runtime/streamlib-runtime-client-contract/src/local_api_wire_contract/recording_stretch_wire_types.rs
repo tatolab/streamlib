@@ -61,6 +61,14 @@ pub enum KindOfARecordedRow {
     /// core, by the core's name, had more to do and waited for one, or was not seen. It waited for
     /// something else where it has no block.
     ThreadOnItsCores,
+    /// What the project's processes are under.
+    ProcessesOfTheProject,
+    /// What the figures of one process are under: the runtime's, which every project shares, or
+    /// the one a node runs in, named after the node and counted with the programs it started.
+    Process,
+    /// One figure of a process, read a few times a second: what it holds in memory, or what it
+    /// reads from disk or writes to it, which on Windows counts what it moves through pipes too.
+    FigureOfAProcess,
     /// Something this client does not know; the runtime never sends it.
     // `#[serde(other)]` holds only on the last variant, so a new one goes above this one.
     #[serde(other)]

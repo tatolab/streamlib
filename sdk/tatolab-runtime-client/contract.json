@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 42
+    "x-contract-revision": 43
   },
   "methods": [
     {
@@ -12994,6 +12994,21 @@
             "type": "string",
             "const": "thread_on_its_cores",
             "description": "One thread that ran a node, named after it: a block for each time it was on a processor\ncore, by the core's name, had more to do and waited for one, or was not seen. It waited for\nsomething else where it has no block."
+          },
+          {
+            "type": "string",
+            "const": "processes_of_the_project",
+            "description": "What the project's processes are under."
+          },
+          {
+            "type": "string",
+            "const": "process",
+            "description": "What the figures of one process are under: the runtime's, which every project shares, or\nthe one a node runs in, named after the node and counted with the programs it started."
+          },
+          {
+            "type": "string",
+            "const": "figure_of_a_process",
+            "description": "One figure of a process, read a few times a second: what it holds in memory, or what it\nreads from disk or writes to it, which on Windows counts what it moves through pipes too."
           },
           {
             "type": "string",

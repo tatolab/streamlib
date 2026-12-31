@@ -18,10 +18,12 @@ use super::performance_recorder_of_one_project::{
     NodeAsItsProjectNamesIt, PerformanceRecorderOfOneProject,
 };
 use super::performance_recording_written_to_its_file::PerformanceRecordingWrittenToItsFile;
+use super::performance_recording_written_to_its_file::WhatARecordingAsksTheSystem;
+use super::processes_of_the_project::what_a_process_uses;
 use super::questions_of_a_saved_recording::TraceProcessorFound;
 use super::readings_of_the_graphics_card::ReadsTheGraphicsCard;
 use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
-use super::threads_of_the_project_on_their_cores::{BeginsToSeeAThread, what_sees_a_thread_here};
+use super::threads_of_the_project_on_their_cores::what_sees_a_thread_here;
 use crate::core::graph::NodeRunId;
 use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
@@ -33,8 +35,7 @@ pub(crate) struct PerformanceRecordingsOfThisRuntime {
     recordings_made: Mutex<RecordingsMadeByThisRuntime>,
     /// The recordings in the directory the host handed this runtime.
     saved: OnceLock<Arc<SavedPerformanceRecordings>>,
-    /// `None` leaves each recording the cores its runs began and ended on.
-    begins_to_see_a_thread: Option<BeginsToSeeAThread>,
+    asks_the_system: WhatARecordingAsksTheSystem,
 }
 
 #[derive(Debug, Default)]
@@ -46,10 +47,13 @@ struct RecordingsMadeByThisRuntime {
 
 impl PerformanceRecordingsOfThisRuntime {
     /// Recordings that see each thread that runs a node go on a core and off it, where the
-    /// platform lets them.
-    pub(crate) fn that_see_each_thread_on_its_core() -> Self {
+    /// platform lets them, and read what its process uses.
+    pub(crate) fn that_ask_the_system() -> Self {
         Self {
-            begins_to_see_a_thread: what_sees_a_thread_here(),
+            asks_the_system: WhatARecordingAsksTheSystem {
+                begins_to_see_a_thread: what_sees_a_thread_here(),
+                reads_what_a_process_uses: Some(what_a_process_uses),
+            },
             ..Self::default()
         }
     }
@@ -151,7 +155,7 @@ impl PerformanceRecordingsOfThisRuntime {
             recording_id.clone(),
             what_it_is_of,
             reads_the_graphics_card,
-            self.begins_to_see_a_thread,
+            self.asks_the_system,
             recorder,
             saved,
             at_most,
