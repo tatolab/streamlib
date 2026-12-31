@@ -14,7 +14,8 @@ Elsewhere, in the editor view, and behind see-through surfaces, the lights keep 
 Where the scene holds what rays cannot be traced through as it is drawn (`scene_render_traced_scene`),
 the lights with tiles keep them everywhere, and the rest are traced through what can be.
 
-A picture of more than `MOST_PIXELS_TRACED` is traced at half its size each way.
+A picture of more than `MOST_PIXELS_TRACED` is traced at half its size each way,
+or at half of that and so on: the smoothing keeps the shadows' edges to the surfaces they fall on.
 """
 
 from __future__ import annotations
@@ -54,8 +55,8 @@ from .scene_render_traced_shadow_shaders import (
 )
 from .scene_render_traced_shadows_read import MIRRORED_SHARE_BINDING, SCATTERED_SHARE_BINDING
 
-#: The most pixels a picture is traced at as it is: 2560x1440's.
-MOST_PIXELS_TRACED = 2560 * 1440
+#: The most pixels a picture is traced at as it is: 1280x720's.
+MOST_PIXELS_TRACED = 1280 * 720
 #: How many frames after something moved its shadow is still taken to be moving.
 FRAMES_A_MOVE_IS_FOLLOWED = 16
 #: After how many frames the numbers the rays are picked by begin again, well inside a float's reach.
