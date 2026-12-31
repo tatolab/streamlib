@@ -44,6 +44,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   read_project_tick(params: ControlOperations["read_project_tick"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_project_tick"]["result"]>;
   /**
+   * Read what nodes and wires of an open project did over the past hour, a point every ten seconds.
+   */
+  read_past_hour(params: ControlOperations["read_past_hour"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["read_past_hour"]["result"]>;
+  /**
    * Send this connection a `project_action_changed` notification each time a project action changes.
    */
   subscribe_project_action_changes(params?: ControlOperations["subscribe_project_action_changes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["subscribe_project_action_changes"]["result"]>;

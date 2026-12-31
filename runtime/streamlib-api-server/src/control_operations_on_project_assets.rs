@@ -41,7 +41,8 @@ use crate::mcp_project_change_feed::{
 use streamlib_control_contract::{
     CreateCompRequest, DeleteAssetRequest, DeleteCompRequest, DescribeAssetRequest,
     ImportAssetRequest, ListAssetsRequest, ListCompsRequest, ReadAssetPreviewRequest,
-    RelocateAssetRequest, ReplaceAssetRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
+    ReadProjectChangesRequest, RelocateAssetRequest, ReplaceAssetRequest, SetAssetSettingsRequest,
+    SetCompDisplayNameRequest,
 };
 
 /// The key a caller sent, refused when blank.

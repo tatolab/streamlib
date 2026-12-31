@@ -469,6 +469,203 @@ export interface NodeOfOneTickOnTheWire {
 }
 
 /**
+ * `read_past_hour`'s params.
+ */
+export interface ReadPastHourRequest {
+  /**
+   * The open project, by the project id `list_open_projects` reports; refused when it is not
+   * loaded.
+   */
+  project_id: string;
+  /**
+   * The nodes to read, by their graph `id`.
+   */
+  nodes?: Array<string>;
+  /**
+   * The wires to read, by the link ids `graph` gives.
+   */
+  wires?: Array<string>;
+}
+
+/**
+ * The `read_past_hour` operation's result.
+ */
+export interface ReadPastHourToolResult {
+  /**
+   * The points kept, oldest first.
+   */
+  points: PointsOfThePastHourOnTheWire;
+  /**
+   * Each node asked for that any of them tells of.
+   */
+  nodes: Array<NodeOverThePastHourOnTheWire>;
+  /**
+   * Each wire asked for that any of them tells of.
+   */
+  wires: Array<WireOverThePastHourOnTheWire>;
+}
+
+/**
+ * The points of the past hour, one column for each fact. A stretch the project was stopped in, or
+ * closed, has none.
+ */
+export interface PointsOfThePastHourOnTheWire {
+  /**
+   * When the ten seconds it is of ended, on the machine's monotonic clock.
+   */
+  ended_at_us: Array<number | bigint>;
+  /**
+   * The machine's clock time then, in milliseconds since 1970, to label it by.
+   */
+  ended_at_unix_ms: Array<number | bigint>;
+  /**
+   * How many of its ten seconds were measured: fewer where the project started or stopped in
+   * them. A rate is a count over this.
+   */
+  seconds_measured: Array<number>;
+  /**
+   * The ticks of the beat the project skipped because the graphics card had as many of its frames
+   * under way as it may.
+   */
+  ticks_skipped_for_the_graphics_card: Array<number | bigint>;
+}
+
+/**
+ * What a node did over the past hour, one column for each figure, each in the order of the points
+ * and null for a point the node was not running in.
+ */
+export interface NodeOverThePastHourOnTheWire {
+  /**
+   * The node, by its graph `id`.
+   */
+  node_id: string;
+  /**
+   * The name it last had in the comp it runs in.
+   */
+  node: string;
+  /**
+   * The comp it runs in, by the name the project places it under; absent for a node of none.
+   */
+  comp?: string | null;
+  /**
+   * The runs that finished in the ten seconds; 0 too for a node with no runs of its own.
+   */
+  runs: Array<number | null>;
+  /**
+   * The time half of the runs of the ten seconds were within, to about a sixteenth; null where
+   * none finished.
+   */
+  median_ms: Array<number | null>;
+  /**
+   * The time 99 in 100 of the runs of the ten seconds were within, to about a sixteenth. An
+   * hour's cannot be worked out from these.
+   */
+  ninety_ninth_percentile_ms: Array<number | null>;
+  /**
+   * The longest run.
+   */
+  longest_ms: Array<number | null>;
+  /**
+   * The processor time the node's thread spent on the runs of one second, on average; null where
+   * it was not measured.
+   */
+  processor_ms_a_second: Array<number | null>;
+  /**
+   * How long the graphics card took over the node's work of one second, on average; null where it
+   * had none, or where the card tells no times.
+   */
+  graphics_ms_a_second: Array<number | null>;
+  /**
+   * The ticks of the project's beat the runs went past.
+   */
+  ticks_skipped: Array<number | null>;
+  /**
+   * The pictures it finished, as `subscribe_finished_pictures` tells of them.
+   */
+  pictures: Array<number | null>;
+  /**
+   * The time half of the gaps between one picture and the next were within, to about a
+   * sixteenth; null where there was no gap, and where the card told no times of a picture.
+   */
+  median_gap_ms: Array<number | null>;
+  /**
+   * The time 99 in 100 of the gaps were within, to about a sixteenth.
+   */
+  ninety_ninth_percentile_gap_ms: Array<number | null>;
+  /**
+   * The longest gap.
+   */
+  longest_gap_ms: Array<number | null>;
+}
+
+/**
+ * What became of a wire's messages over the past hour, one column for each figure, each in the
+ * order of the points and null for a point the wire was not there in.
+ */
+export interface WireOverThePastHourOnTheWire {
+  /**
+   * The link's id, as `graph` last gave it.
+   */
+  link: string;
+  /**
+   * The output it carries from.
+   */
+  source: EndOfAMeasuredWireOnTheWire;
+  /**
+   * The input it carries into.
+   */
+  target: EndOfAMeasuredWireOnTheWire;
+  /**
+   * The messages sent in the ten seconds.
+   */
+  sent: Array<number | null>;
+  /**
+   * The messages its reader read.
+   */
+  read: Array<number | null>;
+  /**
+   * The messages passed over for a newer one.
+   */
+  passed_over: Array<number | null>;
+  /**
+   * The messages lost on their way.
+   */
+  dropped: Array<number | null>;
+  /**
+   * How old, in milliseconds of project time, the content read last in a second was as it was
+   * read: the middle one of the ten seconds. Null where nothing was read, and while the project's
+   * time was held or ran on any clock but real time.
+   */
+  median_age_ms: Array<number | null>;
+  /**
+   * How old the oldest content read was.
+   */
+  longest_age_ms: Array<number | null>;
+}
+
+/**
+ * One end of a wire.
+ */
+export interface EndOfAMeasuredWireOnTheWire {
+  /**
+   * The node, by its graph `id`.
+   */
+  node_id: string;
+  /**
+   * The node's name in the comp it runs in.
+   */
+  node: string;
+  /**
+   * The comp it runs in, by the name the project places it under; absent for a node of none.
+   */
+  comp?: string | null;
+  /**
+   * The port.
+   */
+  port: string;
+}
+
+/**
  * `subscribe_project_action_changes`' params, which name nothing.
  */
 export type SubscribeProjectActionChangesRequest = Record<string, never>;
@@ -5719,6 +5916,21 @@ export interface ProjectCompOnTheWire {
 }
 
 /**
+ * `read_project_changes`' params.
+ */
+export interface ReadProjectChangesRequest {
+  /**
+   * The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents.
+   */
+  project_directory: string;
+  /**
+   * The clock time to read every change since, however many, in milliseconds since 1970. Without
+   * it, the newest 64 transactions are read.
+   */
+  since_unix_ms?: number | bigint | null;
+}
+
+/**
  * What a project's transactions resource holds: its newest transactions and the actions refused
  * since the runtime started, newest first.
  */
@@ -8811,28 +9023,6 @@ export interface MeasuredWireOnTheWire {
 }
 
 /**
- * One end of a wire.
- */
-export interface EndOfAMeasuredWireOnTheWire {
-  /**
-   * The node, by its graph `id`.
-   */
-  node_id: string;
-  /**
-   * The node's name in the comp it runs in.
-   */
-  node: string;
-  /**
-   * The comp it runs in, by the name the project places it under; absent for a node of none.
-   */
-  comp?: string | null;
-  /**
-   * The port.
-   */
-  port: string;
-}
-
-/**
  * The nodes of a project between one change of them and the next.
  */
 export interface MeasuredNodesOnTheWire {
@@ -9383,6 +9573,12 @@ export interface ControlContractComponents {
   ReadProjectTickRequest: ReadProjectTickRequest;
   ReadProjectTickToolResult: ReadProjectTickToolResult;
   NodeOfOneTickOnTheWire: NodeOfOneTickOnTheWire;
+  ReadPastHourRequest: ReadPastHourRequest;
+  ReadPastHourToolResult: ReadPastHourToolResult;
+  PointsOfThePastHourOnTheWire: PointsOfThePastHourOnTheWire;
+  NodeOverThePastHourOnTheWire: NodeOverThePastHourOnTheWire;
+  WireOverThePastHourOnTheWire: WireOverThePastHourOnTheWire;
+  EndOfAMeasuredWireOnTheWire: EndOfAMeasuredWireOnTheWire;
   SubscribeProjectActionChangesRequest: SubscribeProjectActionChangesRequest;
   SubscribeProjectActionChangesResult: SubscribeProjectActionChangesResult;
   SubscribeProjectLogRecordsRequest: SubscribeProjectLogRecordsRequest;
@@ -9630,6 +9826,7 @@ export interface ControlContractComponents {
   ListCompsRequest: ListCompsRequest;
   ListCompsToolResult: ListCompsToolResult;
   ProjectCompOnTheWire: ProjectCompOnTheWire;
+  ReadProjectChangesRequest: ReadProjectChangesRequest;
   ProjectTransactionsResourceContents: ProjectTransactionsResourceContents;
   ProjectChangeFeedEntryOnTheWire: ProjectChangeFeedEntryOnTheWire;
   ProjectTransactionRequestOnTheWire: ProjectTransactionRequestOnTheWire;
@@ -9769,7 +9966,6 @@ export interface ControlContractComponents {
   LivePerformanceMeasuredOnTheWire: LivePerformanceMeasuredOnTheWire;
   MeasuredWiresOnTheWire: MeasuredWiresOnTheWire;
   MeasuredWireOnTheWire: MeasuredWireOnTheWire;
-  EndOfAMeasuredWireOnTheWire: EndOfAMeasuredWireOnTheWire;
   MeasuredNodesOnTheWire: MeasuredNodesOnTheWire;
   MeasuredNodeOnTheWire: MeasuredNodeOnTheWire;
   HowAMeasuredNodeRunsOnTheWire: HowAMeasuredNodeRunsOnTheWire;
@@ -9896,6 +10092,17 @@ export interface ControlOperations {
   read_project_tick: {
     params: ReadProjectTickRequest;
     result: ReadProjectTickToolResult;
+  };
+  /**
+   * Read what nodes and wires of an open project did over the past hour, a point every ten seconds.
+   *
+   * Read what the open project `project_id` did over the past hour, whether or not anyone was watching: the runtime keeps a point every ten seconds from when the project opens, and lets each go after an hour. `points` gives when each ended, on the machine's monotonic clock and in clock time, and how many of its seconds were measured; a stretch the project was stopped in has none, so a line is not to be drawn across it. Each node of `nodes`, by its graph `id`, is answered with its runs, their median, 99th percentile and longest, its processor and graphics time a second, and the pictures it finished with the gaps between them; each wire of `wires`, by the link id `graph` gives, with its messages sent, read, passed over and dropped and how old its content was. Every percentile is of its own ten seconds: an hour's cannot be worked out from them. A node keeps its past when it is renamed, built again or its process restarts, and a wire when it is made again between the same ports. One the past hour tells nothing of is left out. `read_project_changes` with `since_unix_ms` reads the edits made in the hour. Refused for a project not open.
+   *
+   * Since contract version 7, experimental.
+   */
+  read_past_hour: {
+    params: ReadPastHourRequest;
+    result: ReadPastHourToolResult;
   };
   /**
    * Send this connection a `project_action_changed` notification each time a project action changes.
@@ -10558,12 +10765,12 @@ export interface ControlOperations {
   /**
    * Read a project's change feed as it stands: its newest transactions, refused actions and media facts reads.
    *
-   * Read the change feed of the project in `project_directory`, opening it as `list_assets` does, as the resource `list_assets` names as `transactions_resource_uri` renders it: the project's UUID as `project`, its `project_directory`, and under `transactions` its newest 64 transactions, the actions refused and the assets whose media facts were read since the runtime started, newest first, each tagged by `status`. `subscribe_project_changes` sends a `project_changed` notification for each change after it, and `missed` when changes went unsent, after which the feed is read again and the project's files listed again. Refused for a folder with no `tatolab-project.json`.
+   * Read the change feed of the project in `project_directory`, opening it as `list_assets` does, as the resource `list_assets` names as `transactions_resource_uri` renders it: the project's UUID as `project`, its `project_directory`, and under `transactions` its newest 64 transactions, the actions refused and the assets whose media facts were read since the runtime started, newest first, each tagged by `status`. With `since_unix_ms`, a clock time in milliseconds since 1970, it is every one of those since the second it falls in, past the newest 64, as to mark the edits of the past hour that `read_past_hour` reads. `subscribe_project_changes` sends a `project_changed` notification for each change after it, and `missed` when changes went unsent, after which the feed is read again and the project's files listed again. Refused for a folder with no `tatolab-project.json`.
    *
    * Since contract version 2, experimental.
    */
   read_project_changes: {
-    params: OneProjectByItsDirectoryRequest;
+    params: ReadProjectChangesRequest;
     result: ProjectTransactionsResourceContents;
   };
   /**
@@ -11114,7 +11321,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 39;
+export declare const CONTROL_CONTRACT_REVISION: 40;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

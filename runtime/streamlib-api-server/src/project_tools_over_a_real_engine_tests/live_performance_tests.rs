@@ -334,3 +334,56 @@ async fn a_subscriber_is_sent_each_picture_a_node_finishes_and_can_read_what_ran
     .await
     .expect("a held project's pictures keep coming, marked");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_past_hour_of_a_node_is_read_by_a_client_that_was_not_watching() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_with_a_node_on_the_beat();
+    let project_id = engine.a_comp_started_from_its_graph_document(&project, "main");
+    let live = engine.the_live_graph_of(&project_id);
+    let node = live["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .find(|node| node["name"] == "beat")
+        .map(|node| node["id"].clone())
+        .unwrap_or_else(|| panic!("a node on the beat: {live}"));
+    let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
+        engine.operations_on_the_loaded_projects(),
+    )
+    .await;
+    let read = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let read = served
+                .control_call(
+                    "read_past_hour",
+                    json!({ "project_id": project_id, "nodes": [node] }),
+                )
+                .await["result"]
+                .clone();
+            let points = read["points"]["seconds_measured"].as_array();
+            if points.is_some_and(|points| points.iter().any(|seconds| *seconds != 0)) {
+                break read;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    })
+    .await
+    .expect("a point within ten seconds of its start");
+    let seconds = read["points"]["seconds_measured"][0]
+        .as_f64()
+        .expect("seconds");
+    let did = &read["nodes"][0];
+    assert_eq!(did["node_id"], node, "{read}");
+    let runs = did["runs"][0].as_f64().expect("runs");
+    let runs_a_second = runs / seconds;
+    assert!((1.0..=75.0).contains(&runs_a_second), "{read}");
+    assert!(
+        did["pictures"][0]
+            .as_u64()
+            .is_some_and(|pictures| pictures > 0),
+        "{read}"
+    );
+    assert!(did["median_ms"][0].is_number(), "{read}");
+    assert_eq!(read["wires"], json!([]));
+}

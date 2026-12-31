@@ -34,6 +34,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("read_project_tick", params, callOptions);
   }
 
+  read_past_hour(params, callOptions) {
+    return this.call("read_past_hour", params, callOptions);
+  }
+
   subscribe_project_action_changes(params = {}, callOptions) {
     return this.call("subscribe_project_action_changes", params, callOptions);
   }

@@ -209,6 +209,58 @@ async fn an_added_import_has_the_venv_synced_and_its_subscriber_is_sent_venv_mad
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn read_project_changes_reads_every_change_since_a_time_past_the_newest_64() {
+    const EDITS: usize = 66;
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_one_source();
+    engine.a_comp_loaded_from_its_graph_document(&project, "main");
+    let comp_asset = project.comp_asset_of("main");
+    let served = crate::control_json_rpc_adapter::tests::ControlServedWithAnMcpClient::over(
+        engine.operations_on_the_loaded_projects(),
+    )
+    .await;
+    let began_at_unix_ms =
+        crate::mcp_project_change_feed::the_wall_clock_in_unix_seconds() as u64 * 1_000;
+    for edit in 0..EDITS {
+        tool_answer(
+            &served
+                .mcp_tool_result(
+                    "transact",
+                    json!({
+                        "author": an_agent_named("alice"),
+                        "operations": [{ "operation": "rename_node", "comp": comp_asset,
+                                         "node": SOURCE_NODE_UUID, "name": format!("camera_{edit}") }],
+                    }),
+                )
+                .await,
+        )
+        .expect("the transaction applies");
+    }
+    let mut read = Vec::new();
+    for since_unix_ms in [
+        None,
+        Some(began_at_unix_ms),
+        Some(began_at_unix_ms + 3_600_000),
+    ] {
+        let answer = served
+            .control_call(
+                "read_project_changes",
+                json!({ "project_directory": project.path(), "since_unix_ms": since_unix_ms }),
+            )
+            .await;
+        read.push(
+            answer["result"]["transactions"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{answer}"))
+                .iter()
+                .filter(|change| change["operations"][0]["operation"] == "rename_node")
+                .count(),
+        );
+    }
+    assert_eq!(read, [64, EDITS, 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn read_project_changes_over_control_answers_the_change_feed_its_resource_renders() {
     let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
     let project = a_project_whose_main_comp_holds_one_source();
