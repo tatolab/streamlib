@@ -20,6 +20,7 @@ or at half of that and so on: the smoothing keeps the shadows' edges to the surf
 
 from __future__ import annotations
 
+import functools
 import struct
 from typing import Any
 
@@ -93,9 +94,10 @@ class _Held:
         )
 
 
-def _names_of_those_held() -> "list[str]":
+@functools.cache
+def _names_of_those_held() -> "tuple[str, ...]":
     held = _Held(0)
-    return [texture.name for texture in (*held.rays, *held.colors, *held.found, held.arrives)]
+    return tuple(texture.name for texture in (*held.rays, *held.colors, *held.found, held.arrives))
 
 
 class TracedShadows:
