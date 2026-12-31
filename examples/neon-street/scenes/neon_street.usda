@@ -29831,7 +29831,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/bike_exhaust.mp3@
-                    double gain = 0.1892
+                    double gain = 0.188
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0.16, 0.42, 0.62)
@@ -29842,7 +29842,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/bike_engine.mp3@
-                    double gain = 0.3401
+                    double gain = 0.2892
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.45, -0.05)
@@ -29853,7 +29853,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/bike_growl.mp3@
-                    double gain = 0.1478
+                    double gain = 0.1454
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0.12, 0.5, 0.3)
@@ -29864,7 +29864,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/bike_sub.mp3@
-                    double gain = 0.3034
+                    double gain = 0.2974
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.35, 0.2)
@@ -29875,7 +29875,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/bike_whine.mp3@
-                    double gain = 0.0284
+                    double gain = 0.0277
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (-0.1, 0.4, 0.1)
@@ -29886,7 +29886,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/bike_chain.mp3@
-                    double gain = 0.1715
+                    double gain = 0.1415
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (-0.12, 0.32, 0.4)
@@ -29897,7 +29897,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/bike_tires.mp3@
-                    double gain = 0.623
+                    double gain = 0.333
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.05, 0)
@@ -29908,7 +29908,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/bike_puddles.mp3@
-                    double gain = 0.6191
+                    double gain = 0.46
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.05, -0.3)
@@ -29919,7 +29919,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/bike_fork.mp3@
-                    double gain = 0.3258
+                    double gain = 0.212
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.6, -0.65)
@@ -29930,7 +29930,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/rider_leather.mp3@
-                    double gain = 1.0456
+                    double gain = 0.3458
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 1.2, 0.15)
@@ -29941,7 +29941,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/rider_jacket.mp3@
-                    double gain = 0.2937
+                    double gain = 0.0971
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 1.1, 0.2)
@@ -29976,7 +29976,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/car.mp3@
-                    double gain = 0.8161
+                    double gain = 0.7447
                     uniform double mediaOffset = 4.5
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -29988,7 +29988,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/car_tires.mp3@
-                    double gain = 0.803
+                    double gain = 0.4571
                     uniform double mediaOffset = 14.99
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -30080,7 +30080,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/car.mp3@
-                    double gain = 0.7273
+                    double gain = 0.6637
                     uniform double mediaOffset = 10.67
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -30092,7 +30092,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/car_tires.mp3@
-                    double gain = 0.803
+                    double gain = 0.4571
                     uniform double mediaOffset = 4.06
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -30184,7 +30184,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/taxi.mp3@
-                    double gain = 0.9541
+                    double gain = 0.8999
                     uniform double mediaOffset = 16.65
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -30196,7 +30196,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/car_tires.mp3@
-                    double gain = 0.803
+                    double gain = 0.4571
                     uniform double mediaOffset = 0.22
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -30288,7 +30288,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/car.mp3@
-                    double gain = 0.7273
+                    double gain = 0.6637
                     uniform double mediaOffset = 13.18
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -30300,7 +30300,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/car_tires.mp3@
-                    double gain = 0.803
+                    double gain = 0.4571
                     uniform double mediaOffset = 11.04
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -30993,7 +30993,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/flyer_drone.mp3@
-                    double gain = 1.2395
+                    double gain = 1.1963
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 4
                     double3 xformOp:translate = (0, 0.3, 0)
@@ -31004,7 +31004,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/flyer_whine.mp3@
-                    double gain = 0.0449
+                    double gain = 0.044
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 4
                     double3 xformOp:translate = (0, 0.5, -1.5)
@@ -31015,7 +31015,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/flyer_wash.mp3@
-                    double gain = 0.3745
+                    double gain = 0.3539
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 4
                     double3 xformOp:translate = (0, -0.4, 1.5)
@@ -31352,7 +31352,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/flyer_drone.mp3@
-                    double gain = 1.2395
+                    double gain = 1.1963
                     uniform double mediaOffset = 9
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 4
@@ -31364,7 +31364,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/flyer_whine.mp3@
-                    double gain = 0.0449
+                    double gain = 0.044
                     uniform double mediaOffset = 9
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 4
@@ -31376,7 +31376,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/flyer_wash.mp3@
-                    double gain = 0.3745
+                    double gain = 0.3539
                     uniform double mediaOffset = 9
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 4
@@ -31914,7 +31914,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/paper_0.mp3@
-                    double gain = 0.7219
+                    double gain = 0.2079
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0, 0)
@@ -32451,7 +32451,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/paper_1.mp3@
-                    double gain = 0.6421
+                    double gain = 0.2001
                     uniform double mediaOffset = 1.9
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -32989,7 +32989,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/paper_2.mp3@
-                    double gain = 0.6436
+                    double gain = 0.1858
                     uniform double mediaOffset = 3.8
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -33527,7 +33527,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/paper_0.mp3@
-                    double gain = 0.7219
+                    double gain = 0.2079
                     uniform double mediaOffset = 5.7
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -34065,7 +34065,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/paper_1.mp3@
-                    double gain = 0.6421
+                    double gain = 0.2001
                     uniform double mediaOffset = 7.6
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -34603,7 +34603,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/paper_2.mp3@
-                    double gain = 0.6436
+                    double gain = 0.1858
                     uniform double mediaOffset = 9.5
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -35141,7 +35141,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/paper_0.mp3@
-                    double gain = 0.7219
+                    double gain = 0.2079
                     uniform double mediaOffset = 11.4
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -35679,7 +35679,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/paper_1.mp3@
-                    double gain = 0.6421
+                    double gain = 0.2001
                     uniform double mediaOffset = 13.3
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -36217,7 +36217,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/paper_2.mp3@
-                    double gain = 0.6436
+                    double gain = 0.1858
                     uniform double mediaOffset = 15.2
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -37595,7 +37595,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker0.mp3@
-                    double gain = 1.5412
+                    double gain = 0.943
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -37606,7 +37606,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_0.mp3@
-                    double gain = 1.4474
+                    double gain = 0.5535
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0.1, 2, -0.1)
@@ -37617,7 +37617,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/coat.mp3@
-                    double gain = 0.3783
+                    double gain = 0.14
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 1, 0)
@@ -38011,7 +38011,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker1.mp3@
-                    double gain = 1.3214
+                    double gain = 0.9304
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -39389,7 +39389,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker2.mp3@
-                    double gain = 1.2052
+                    double gain = 0.8968
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -39400,7 +39400,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_2.mp3@
-                    double gain = 1.4341
+                    double gain = 0.5542
                     uniform double mediaOffset = 2.74
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -39412,7 +39412,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/coat.mp3@
-                    double gain = 0.3783
+                    double gain = 0.14
                     uniform double mediaOffset = 1.66
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -40817,7 +40817,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker3.mp3@
-                    double gain = 1.4204
+                    double gain = 1.0806
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -40828,7 +40828,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_0.mp3@
-                    double gain = 1.4474
+                    double gain = 0.5535
                     uniform double mediaOffset = 4.11
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -42206,7 +42206,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker4.mp3@
-                    double gain = 1.2366
+                    double gain = 0.8801
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -42217,7 +42217,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_1.mp3@
-                    double gain = 1.4626
+                    double gain = 0.5527
                     uniform double mediaOffset = 5.48
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -42229,7 +42229,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/coat.mp3@
-                    double gain = 0.3783
+                    double gain = 0.14
                     uniform double mediaOffset = 3.32
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -43608,7 +43608,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker5.mp3@
-                    double gain = 1.5218
+                    double gain = 0.9618
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -43619,7 +43619,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_2.mp3@
-                    double gain = 1.4341
+                    double gain = 0.5542
                     uniform double mediaOffset = 6.85
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -43982,7 +43982,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker6.mp3@
-                    double gain = 1.4955
+                    double gain = 0.9473
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -43993,7 +43993,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/coat.mp3@
-                    double gain = 0.3783
+                    double gain = 0.14
                     uniform double mediaOffset = 4.98
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -45397,7 +45397,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker7.mp3@
-                    double gain = 1.3583
+                    double gain = 1.0667
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -45408,7 +45408,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_1.mp3@
-                    double gain = 1.4626
+                    double gain = 0.5527
                     uniform double mediaOffset = 9.59
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -46787,7 +46787,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker8.mp3@
-                    double gain = 1.6257
+                    double gain = 0.9538
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -46798,7 +46798,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_2.mp3@
-                    double gain = 1.4341
+                    double gain = 0.5542
                     uniform double mediaOffset = 10.96
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -46810,7 +46810,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/coat.mp3@
-                    double gain = 0.3783
+                    double gain = 0.14
                     uniform double mediaOffset = 6.64
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -47204,7 +47204,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker9.mp3@
-                    double gain = 1.1834
+                    double gain = 0.8608
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -48581,7 +48581,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker10.mp3@
-                    double gain = 1.4237
+                    double gain = 0.8876
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -48592,7 +48592,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_1.mp3@
-                    double gain = 1.4626
+                    double gain = 0.5527
                     uniform double mediaOffset = 13.7
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -48604,7 +48604,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/coat.mp3@
-                    double gain = 0.3783
+                    double gain = 0.14
                     uniform double mediaOffset = 8.3
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -48967,7 +48967,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker11.mp3@
-                    double gain = 1.5042
+                    double gain = 0.9762
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -48978,7 +48978,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/phone_him.mp3@
-                    double gain = 0.7536
+                    double gain = 0.5562
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0.05, 1.55, -0.12)
@@ -50356,7 +50356,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker12.mp3@
-                    double gain = 1.5552
+                    double gain = 0.9367
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -50367,7 +50367,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_0.mp3@
-                    double gain = 1.4474
+                    double gain = 0.5535
                     uniform double mediaOffset = 16.44
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -50379,7 +50379,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/coat.mp3@
-                    double gain = 0.3783
+                    double gain = 0.14
                     uniform double mediaOffset = 9.96
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -50773,7 +50773,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker13.mp3@
-                    double gain = 1.2678
+                    double gain = 0.8951
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -52177,7 +52177,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker14.mp3@
-                    double gain = 1.434
+                    double gain = 1.0793
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -52188,7 +52188,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_2.mp3@
-                    double gain = 1.4341
+                    double gain = 0.5542
                     uniform double mediaOffset = 19.18
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -52200,7 +52200,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/coat.mp3@
-                    double gain = 0.3783
+                    double gain = 0.14
                     uniform double mediaOffset = 11.62
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -52563,7 +52563,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker15.mp3@
-                    double gain = 1.2704
+                    double gain = 0.902
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -52574,7 +52574,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/phone_her.mp3@
-                    double gain = 0.7596
+                    double gain = 0.5216
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0.05, 1.55, -0.12)
@@ -53952,7 +53952,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker16.mp3@
-                    double gain = 1.5868
+                    double gain = 0.9413
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -53963,7 +53963,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_1.mp3@
-                    double gain = 1.4626
+                    double gain = 0.5527
                     uniform double mediaOffset = 1.92
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -53975,7 +53975,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/coat.mp3@
-                    double gain = 0.3783
+                    double gain = 0.14
                     uniform double mediaOffset = 13.28
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -54337,7 +54337,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker17.mp3@
-                    double gain = 1.5539
+                    double gain = 0.9271
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -55740,7 +55740,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker18.mp3@
-                    double gain = 1.3013
+                    double gain = 1.0075
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -55751,7 +55751,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_0.mp3@
-                    double gain = 1.4474
+                    double gain = 0.5535
                     uniform double mediaOffset = 4.66
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -55763,7 +55763,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/coat.mp3@
-                    double gain = 0.3783
+                    double gain = 0.14
                     uniform double mediaOffset = 14.94
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -57142,7 +57142,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker19.mp3@
-                    double gain = 1.2564
+                    double gain = 0.8687
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -57153,7 +57153,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_1.mp3@
-                    double gain = 1.4626
+                    double gain = 0.5527
                     uniform double mediaOffset = 6.03
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -58532,7 +58532,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/steps_walker20.mp3@
-                    double gain = 1.5124
+                    double gain = 0.923
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
                     double3 xformOp:translate = (0, 0.03, 0)
@@ -58543,7 +58543,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/umbrella_2.mp3@
-                    double gain = 1.4341
+                    double gain = 0.5542
                     uniform double mediaOffset = 7.4
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -58555,7 +58555,7 @@ def Xform "Street"
                 {
                     uniform token auralMode = "spatial"
                     uniform asset filePath = @./sounds/coat.mp3@
-                    double gain = 0.3783
+                    double gain = 0.14
                     uniform double mediaOffset = 16.6
                     uniform token playbackMode = "loopFromStage"
                     custom float tatolab:audio:fullVolumeWithin = 1
@@ -59222,7 +59222,7 @@ def Xform "Street"
         {
             uniform token auralMode = "nonSpatial"
             uniform asset filePath = @./sounds/rain.mp3@
-            double gain = 0.6093
+            double gain = 0.1679
             uniform token playbackMode = "loopFromStage"
         }
 
@@ -59230,7 +59230,7 @@ def Xform "Street"
         {
             uniform token auralMode = "nonSpatial"
             uniform asset filePath = @./sounds/wind.mp3@
-            double gain = 0.0436
+            double gain = 0.0381
             uniform token playbackMode = "loopFromStage"
         }
 
@@ -59238,7 +59238,7 @@ def Xform "Street"
         {
             uniform token auralMode = "nonSpatial"
             uniform asset filePath = @./sounds/city.mp3@
-            double gain = 0.0816
+            double gain = 0.0767
             uniform token playbackMode = "loopFromStage"
         }
 
@@ -59246,7 +59246,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/awning_rain.mp3@
-            double gain = 0.3301
+            double gain = 0.2633
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
             double3 xformOp:translate = (-8, 3.3, 4)
@@ -59257,7 +59257,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/awning_rain.mp3@
-            double gain = 0.3301
+            double gain = 0.2633
             uniform double mediaOffset = 3.3
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59269,7 +59269,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/awning_rain.mp3@
-            double gain = 0.3301
+            double gain = 0.2633
             uniform double mediaOffset = 6.6
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59281,7 +59281,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/awning_rain.mp3@
-            double gain = 0.3301
+            double gain = 0.2633
             uniform double mediaOffset = 9.899999999999999
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59293,7 +59293,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/awning_rain.mp3@
-            double gain = 0.3301
+            double gain = 0.2633
             uniform double mediaOffset = 13.2
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59305,7 +59305,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/awning_rain.mp3@
-            double gain = 0.3301
+            double gain = 0.2633
             uniform double mediaOffset = 16.5
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59317,7 +59317,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/awning_rain.mp3@
-            double gain = 0.3301
+            double gain = 0.2633
             uniform double mediaOffset = 19.799999999999997
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59329,7 +59329,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/gutter.mp3@
-            double gain = 0.2452
+            double gain = 0.2001
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
             double3 xformOp:translate = (-5.9, 0.05, 1)
@@ -59340,7 +59340,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/gutter.mp3@
-            double gain = 0.2452
+            double gain = 0.2001
             uniform double mediaOffset = 4.7
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59352,7 +59352,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/gutter.mp3@
-            double gain = 0.2452
+            double gain = 0.2001
             uniform double mediaOffset = 9.4
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59364,7 +59364,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/gutter.mp3@
-            double gain = 0.2452
+            double gain = 0.2001
             uniform double mediaOffset = 14.100000000000001
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59376,7 +59376,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/gutter.mp3@
-            double gain = 0.2452
+            double gain = 0.2001
             uniform double mediaOffset = 18.8
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59388,7 +59388,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/drips.mp3@
-            double gain = 0.5057
+            double gain = 0.2092
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
             double3 xformOp:translate = (-2, 0.05, -25.5)
@@ -59399,7 +59399,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/drips.mp3@
-            double gain = 0.5057
+            double gain = 0.2092
             uniform double mediaOffset = 2.9
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59411,7 +59411,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/drips.mp3@
-            double gain = 0.5057
+            double gain = 0.2092
             uniform double mediaOffset = 5.8
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59423,7 +59423,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/drips.mp3@
-            double gain = 0.5057
+            double gain = 0.2092
             uniform double mediaOffset = 8.7
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59435,7 +59435,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/neon_low.mp3@
-            double gain = 0.1002
+            double gain = 0.0973
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
             double3 xformOp:translate = (-7.9, 4, 1.2)
@@ -59446,7 +59446,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/neon_high.mp3@
-            double gain = 0.0936
+            double gain = 0.0911
             uniform double mediaOffset = 1.7
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59458,7 +59458,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/neon_low.mp3@
-            double gain = 0.1002
+            double gain = 0.0973
             uniform double mediaOffset = 3.4
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59470,7 +59470,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/neon_high.mp3@
-            double gain = 0.0936
+            double gain = 0.0911
             uniform double mediaOffset = 5.1
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59482,7 +59482,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/neon_low.mp3@
-            double gain = 0.1002
+            double gain = 0.0973
             uniform double mediaOffset = 6.8
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59494,7 +59494,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/neon_high.mp3@
-            double gain = 0.0936
+            double gain = 0.0911
             uniform double mediaOffset = 8.5
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59506,7 +59506,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/neon_low.mp3@
-            double gain = 0.1002
+            double gain = 0.0973
             uniform double mediaOffset = 10.2
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59518,7 +59518,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/neon_high.mp3@
-            double gain = 0.0936
+            double gain = 0.0911
             uniform double mediaOffset = 11.9
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59530,7 +59530,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/neon_low.mp3@
-            double gain = 0.1002
+            double gain = 0.0973
             uniform double mediaOffset = 13.6
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59542,7 +59542,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/neon_high.mp3@
-            double gain = 0.0936
+            double gain = 0.0911
             uniform double mediaOffset = 15.299999999999999
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59554,7 +59554,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/neon_low.mp3@
-            double gain = 0.1002
+            double gain = 0.0973
             uniform double mediaOffset = 17
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59566,7 +59566,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/neon_high.mp3@
-            double gain = 0.0936
+            double gain = 0.0911
             uniform double mediaOffset = 18.7
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59578,7 +59578,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/neon_low.mp3@
-            double gain = 0.1002
+            double gain = 0.0973
             uniform double mediaOffset = 20.4
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59590,7 +59590,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/failing_sign.mp3@
-            double gain = 2.467
+            double gain = 1.5181
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 2
             double3 xformOp:translate = (-7.6, 9.4, -7)
@@ -59601,7 +59601,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/screens.mp3@
-            double gain = 0.4541
+            double gain = 0.37
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 3
             double3 xformOp:translate = (-8, 7, -3.4)
@@ -59612,7 +59612,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/screens.mp3@
-            double gain = 0.3607
+            double gain = 0.2939
             uniform double mediaOffset = 6
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 12
@@ -59624,7 +59624,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/crossing.mp3@
-            double gain = 0.128
+            double gain = 0.1231
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
             double3 xformOp:translate = (6.3, 2.6, -8)
@@ -59635,7 +59635,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/crossing.mp3@
-            double gain = 0.128
+            double gain = 0.1231
             uniform double mediaOffset = 0.31
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59647,7 +59647,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/kitchen.mp3@
-            double gain = 0.8678
+            double gain = 0.4021
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
             double3 xformOp:translate = (-8.7, 1.5, 1.2)
@@ -59658,7 +59658,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/kitchen.mp3@
-            double gain = 0.8678
+            double gain = 0.4021
             uniform double mediaOffset = 11
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59670,7 +59670,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/karaoke.mp3@
-            double gain = 1.3246
+            double gain = 1.2523
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 2
             double3 xformOp:translate = (-8.9, 1.6, -10.1)
@@ -59681,7 +59681,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/aircon.mp3@
-            double gain = 0.2624
+            double gain = 0.2469
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
             double3 xformOp:translate = (-8.6, 4.6, -3)
@@ -59692,7 +59692,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/aircon.mp3@
-            double gain = 0.2624
+            double gain = 0.2469
             uniform double mediaOffset = 5.9
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59704,7 +59704,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/aircon.mp3@
-            double gain = 0.2624
+            double gain = 0.2469
             uniform double mediaOffset = 11.8
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59716,7 +59716,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/aircon.mp3@
-            double gain = 0.2624
+            double gain = 0.2469
             uniform double mediaOffset = 17.700000000000003
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59728,7 +59728,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/vending.mp3@
-            double gain = 0.1544
+            double gain = 0.1493
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
             double3 xformOp:translate = (-8.18, 0.9, 6)
@@ -59739,7 +59739,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/vending.mp3@
-            double gain = 0.1544
+            double gain = 0.1493
             uniform double mediaOffset = 4.1
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59751,7 +59751,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/vending.mp3@
-            double gain = 0.1544
+            double gain = 0.1493
             uniform double mediaOffset = 8.2
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59763,7 +59763,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/vending.mp3@
-            double gain = 0.1544
+            double gain = 0.1493
             uniform double mediaOffset = 12.299999999999999
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59775,7 +59775,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/steam.mp3@
-            double gain = 0.5078
+            double gain = 0.442
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
             double3 xformOp:translate = (-2.9, 0.1, -3.2)
@@ -59786,7 +59786,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/steam.mp3@
-            double gain = 0.5078
+            double gain = 0.442
             uniform double mediaOffset = 6.1
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59798,7 +59798,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/steam.mp3@
-            double gain = 0.5078
+            double gain = 0.442
             uniform double mediaOffset = 12.2
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59810,7 +59810,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/steam.mp3@
-            double gain = 0.5078
+            double gain = 0.442
             uniform double mediaOffset = 18.299999999999997
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1
@@ -59822,7 +59822,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/lanterns.mp3@
-            double gain = 1.1394
+            double gain = 0.4698
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
             double3 xformOp:translate = (7.7, 3.2, -0.6)
@@ -59833,7 +59833,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/lanterns.mp3@
-            double gain = 1.1394
+            double gain = 0.4698
             uniform double mediaOffset = 5
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59845,7 +59845,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/shutter.mp3@
-            double gain = 0.5155
+            double gain = 0.3883
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
             double3 xformOp:translate = (8.8, 1.5, -18.5)
@@ -59856,7 +59856,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/shutter.mp3@
-            double gain = 0.5155
+            double gain = 0.3883
             uniform double mediaOffset = 4.4
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 1.5
@@ -59868,7 +59868,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/siren.mp3@
-            double gain = 0.0938
+            double gain = 0.0739
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 120
             double3 xformOp:translate = (70, 12, -140)
@@ -59879,7 +59879,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/thunder.mp3@
-            double gain = 0.3716
+            double gain = 0.242
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 300
             double3 xformOp:translate = (-150, 120, -260)
@@ -59890,7 +59890,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/train.mp3@
-            double gain = 0.1524
+            double gain = 0.1156
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 70
             double3 xformOp:translate = (-60, 14, -60)
@@ -59901,7 +59901,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/dog.mp3@
-            double gain = 0.1001
+            double gain = 0.0587
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 45
             double3 xformOp:translate = (-45, 1, -30)
@@ -59912,7 +59912,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/announcement.mp3@
-            double gain = 0.3864
+            double gain = 0.3406
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 4
             double3 xformOp:translate = (0, 6.4, -25.3)
@@ -59923,7 +59923,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/crowd.mp3@
-            double gain = 0.2702
+            double gain = 0.2447
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 3
             double3 xformOp:translate = (-7.6, 1.6, -14)
@@ -59934,7 +59934,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/crowd.mp3@
-            double gain = 0.2702
+            double gain = 0.2447
             uniform double mediaOffset = 5.3
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 3
@@ -59946,7 +59946,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/crowd.mp3@
-            double gain = 0.2702
+            double gain = 0.2447
             uniform double mediaOffset = 10.6
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 3
@@ -59958,7 +59958,7 @@ def Xform "Street"
         {
             uniform token auralMode = "spatial"
             uniform asset filePath = @./sounds/crowd.mp3@
-            double gain = 0.2702
+            double gain = 0.2447
             uniform double mediaOffset = 15.899999999999999
             uniform token playbackMode = "loopFromStage"
             custom float tatolab:audio:fullVolumeWithin = 3

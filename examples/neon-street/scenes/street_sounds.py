@@ -144,6 +144,10 @@ class Sounds:
     def track(self, name, x, kbps=64):
         """Writes `x` as the track `name`, just below clipping."""
         x = np.atleast_2d(x)
+        # A drop or a heel that stands far out of the rest is bent down to six times how loud the track is.
+        power = np.sort((x**2).reshape(-1))
+        most = 6 * math.sqrt(power[-len(power) // 4 :].mean())
+        x = most * np.tanh(x / most)
         x = x / np.abs(x).max() * 0.89
         self.made[name] = loudness(x)
         run = ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", str(len(x)), "-i", "-", "-c:a", "libmp3lame", "-b:a", f"{kbps}k", str(OUT / f"{name}.mp3")]
