@@ -234,6 +234,12 @@ class Surfaces:
             self.drawn_otherwise += 1
         self.rows, self.kinds, self.images_read = rows, kinds, images_read
 
+    def placed_again(self, before: Any, now: Any) -> None:
+        """`now`, drawn from now on, is the drawing `before` with some of its meshes, lights or cameras
+        moved: every surface stays as it was read, and so do the passes drawing them."""
+        if self._rows_of is before:
+            self._rows_of, self.see_through = now, now.see_through
+
     def _kinds_ready(self, gpu: Any, row: "dict[str, Any]") -> bool:
         return all([self._drawn_through(gpu, kind) for kind in self._kinds_of_rows[id(row)]])
 
