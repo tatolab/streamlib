@@ -86,15 +86,16 @@ class MeshesShown:
         )
         return seen, beside
 
-    def reach(self, planes: "numpy.ndarray") -> "numpy.ndarray":
-        """How far to the inner side of each of `planes` each mesh's box reaches."""
-        return self.middles @ planes[:, :3].T + planes[:, 3] + self.halves @ numpy.abs(planes[:, :3]).T
+    def reach(self, planes: "numpy.ndarray", which: Any = slice(None)) -> "numpy.ndarray":
+        """How far to the inner side of each of `planes` the box of each mesh reaches, or of those
+        `which` picks."""
+        return self.middles[which] @ planes[:, :3].T + planes[:, 3] + self.halves[which] @ numpy.abs(planes[:, :3]).T
 
-    def drawn_where(self, outside: "numpy.ndarray") -> "numpy.ndarray":
-        """Whether each mesh is drawn where its box lies wholly `outside` what is seen, a row for each,
-        and after them whether the corners of none are, which always are."""
+    def drawn_where(self, outside: "numpy.ndarray", which: Any = slice(None)) -> "numpy.ndarray":
+        """Whether each mesh, or each `which` picks, is drawn where its box lies wholly `outside` what
+        is seen, a row for each, and after them whether the corners of none are, which always are."""
         # A box that is no number is taken as seen.
-        shown = self.shown.reshape(-1, *[1] * (outside.ndim - 1))
+        shown = self.shown[which].reshape(-1, *[1] * (outside.ndim - 1))
         drawn = numpy.ones((len(shown) + 1, *outside.shape[1:]), dtype=bool)
         drawn[:-1] = (shown != _SHOWN_NOWHERE) & ~((shown == _SHOWN_IN_ITS_BOX) & outside)
         return drawn
