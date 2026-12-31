@@ -753,7 +753,7 @@
         "width": 1920,
         "height": 1080,
         "exposure": 1.7,
-        "haze": 0.005,
+        "haze": 0.0032,
         "material_pictures.0.material": "/Street/Looks/Tower",
         "material_pictures.0.input": "emissiveColor",
         "material_pictures.1.material": "/Street/Looks/ScreenWall",

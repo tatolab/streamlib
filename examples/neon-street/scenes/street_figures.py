@@ -363,7 +363,7 @@ def lifts():
 def vehicle_shapes(street: Street):
     street.look("LiftGlow", (0.02, 0.05, 0.06), emissive=(3.0, 13.0, 22.0))
     street.look("TailLamp", (0.05, 0.0, 0.0), emissive=(3.0, 0.06, 0.03))
-    street.look("BrakeLamp", (0.05, 0.0, 0.0), emissive=(26.0, 0.32, 0.16))
+    street.look("BrakeLamp", (0.05, 0.0, 0.0), emissive=(11.0, 0.1, 0.05))
     street.look("HeadLamp", (0.5, 0.5, 0.5), emissive=(20.0, 22.0, 26.0))
     street.look("CarGlass", (0.008, 0.01, 0.012), roughness=0.04, ior=1.52)
     # Its tail light, lit along the edge of its seat.

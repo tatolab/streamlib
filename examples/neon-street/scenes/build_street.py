@@ -373,13 +373,13 @@ def signs(street: Street):
     street.hanging_sign("SignHotel", -1, 7.6, -32.5, 1.1, 4.4, (1, .16, .36), 2.2)
     street.hanging_sign("SignDenno", -1, 8.4, -46.0, 1.3, 4.7, (.12, .8, 1), 2.2)
     street.hanging_sign("SignDrive", 1, 5.4, -48.0, 2.6, 1.2, (.3, .75, 1), 2.0)
-    street.hanging_sign("SignBell", 1, 5.2, -55.5, 1.4, 1.4, (.7, .3, 1), 2.4)
+    street.hanging_sign("SignBell", 1, 5.2, -55.5, 1.4, 1.4, (.7, .3, 1), 2.4, light=False)
     street.hanging_sign("SignKaraoke", 1, 10.0, -60.0, 1.6, 6.4, (1, .5, .1), 2.0)
     street.hanging_sign("SignDenno", -1, 9.0, -66.0, 1.6, 6.0, (.12, .8, 1), 2.2)
     street.hanging_sign("SignHotel", 1, 10.5, -72.0, 1.8, 7.4, (1, .16, .36), 2.2)
-    street.hanging_sign("SignPharmacy", -1, 5.4, -61.0, 1.4, 1.4, (.2, 1, .5), 2.4)
-    street.wall_sign("SignNoodles", 1, 4.0, -66.0, 6.0, 0.95, (1, .22, .1), 2.4)
-    street.wall_sign("SignParts", -1, 3.95, -72.0, 5.6, 0.85, (.35, .5, 1), 2.4)
+    street.hanging_sign("SignPharmacy", -1, 5.4, -61.0, 1.4, 1.4, (.2, 1, .5), 2.4, light=False)
+    street.wall_sign("SignNoodles", 1, 4.0, -66.0, 6.0, 0.95, (1, .22, .1), 2.4, light=False)
+    street.wall_sign("SignParts", -1, 3.95, -72.0, 5.6, 0.85, (.35, .5, 1), 2.4, light=False)
     # What the block at the street's end wears, that all of the road is seen against.
     end = FAR - 7.9
     street.lit_face("SignDrive", "SignDrive", (-0.2, 9.6, end), 7.0, 3.2, 180, (.3, .75, 1), 2.4)
@@ -571,11 +571,11 @@ def movement(street: Street):
     it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Rider/Body/Taillight")
     it.CreateRadiusAttr(0.05)
     it.CreateNormalizeAttr(False)
-    it.CreateIntensityAttr(150.0)
+    it.CreateIntensityAttr(110.0)
     it.CreateColorAttr(Gf.Vec3f(1, .05, .03))
     # Its brake light on the road: under the street, where it lights nothing, while the brakes are off.
     lit = it.AddTranslateOp()
-    places = switched(ride.paces_ridden(), (0, -40.0, 0.78), (0, 0.92, 0.78))
+    places = switched(ride.paces_ridden(), (0, -40.0, 0.88), (0, 0.90, 0.88))
     lit.Set(Gf.Vec3d(*places[0]))
     for code, at in places.items():
         lit.Set(Gf.Vec3d(*at), code)

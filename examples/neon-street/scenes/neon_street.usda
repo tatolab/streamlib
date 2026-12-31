@@ -5360,7 +5360,7 @@ def Xform "Street"
             {
                 uniform token info:id = "UsdPreviewSurface"
                 color3f inputs:diffuseColor = (0.05, 0, 0)
-                color3f inputs:emissiveColor = (26, 0.32, 0.16)
+                color3f inputs:emissiveColor = (11, 0.1, 0.05)
                 float inputs:ior = 1.5
                 float inputs:metallic = 0
                 float inputs:roughness = 0.5
@@ -17409,7 +17409,7 @@ def Xform "Street"
             uniform token subdivisionScheme = "none"
         }
 
-        def Mesh "SignBell2" (
+        def Mesh "SignBell1" (
             prepend apiSchemas = ["MaterialBindingAPI"]
         )
         {
@@ -17537,7 +17537,7 @@ def Xform "Street"
             uniform token subdivisionScheme = "none"
         }
 
-        def Mesh "SignPharmacy8" (
+        def Mesh "SignPharmacy7" (
             prepend apiSchemas = ["MaterialBindingAPI"]
         )
         {
@@ -17601,7 +17601,7 @@ def Xform "Street"
             uniform token subdivisionScheme = "none"
         }
 
-        def Mesh "SignNoodles2" (
+        def Mesh "SignNoodles1" (
             prepend apiSchemas = ["MaterialBindingAPI"]
         )
         {
@@ -17665,7 +17665,7 @@ def Xform "Street"
             uniform token subdivisionScheme = "none"
         }
 
-        def Mesh "SignNoodles4" (
+        def Mesh "SignNoodles3" (
             prepend apiSchemas = ["MaterialBindingAPI"]
         )
         {
@@ -17681,7 +17681,7 @@ def Xform "Street"
             uniform token subdivisionScheme = "none"
         }
 
-        def Mesh "SignNoodles6" (
+        def Mesh "SignNoodles5" (
             prepend apiSchemas = ["MaterialBindingAPI"]
         )
         {
@@ -17697,7 +17697,7 @@ def Xform "Street"
             uniform token subdivisionScheme = "none"
         }
 
-        def Mesh "SignParts2" (
+        def Mesh "SignParts1" (
             prepend apiSchemas = ["MaterialBindingAPI"]
         )
         {
@@ -17777,7 +17777,7 @@ def Xform "Street"
             uniform token subdivisionScheme = "none"
         }
 
-        def Mesh "SignBell3" (
+        def Mesh "SignBell2" (
             prepend apiSchemas = ["MaterialBindingAPI"]
         )
         {
@@ -17793,7 +17793,7 @@ def Xform "Street"
             uniform token subdivisionScheme = "none"
         }
 
-        def Mesh "SignBell5" (
+        def Mesh "SignBell4" (
             prepend apiSchemas = ["MaterialBindingAPI"]
         )
         {
@@ -31077,20 +31077,20 @@ def Xform "Street"
                 def SphereLight "Taillight"
                 {
                     color3f inputs:color = (1, 0.05, 0.03)
-                    float inputs:intensity = 150
+                    float inputs:intensity = 110
                     bool inputs:normalize = 0
                     float inputs:radius = 0.05
-                    double3 xformOp:translate = (0, -40, 0.78)
+                    double3 xformOp:translate = (0, -40, 0.88)
                     double3 xformOp:translate.timeSamples = {
-                        0: (0, -40, 0.78),
-                        110: (0, -40, 0.78),
-                        113: (0, 0.92, 0.78),
-                        189: (0, 0.92, 0.78),
-                        192: (0, -40, 0.78),
-                        802: (0, -40, 0.78),
-                        805: (0, 0.92, 0.78),
-                        883: (0, 0.92, 0.78),
-                        886: (0, -40, 0.78),
+                        0: (0, -40, 0.88),
+                        110: (0, -40, 0.88),
+                        113: (0, 0.9, 0.88),
+                        189: (0, 0.9, 0.88),
+                        192: (0, -40, 0.88),
+                        802: (0, -40, 0.88),
+                        805: (0, 0.9, 0.88),
+                        883: (0, 0.9, 0.88),
+                        886: (0, -40, 0.88),
                     }
                     uniform token[] xformOpOrder = ["xformOp:translate"]
                 }
@@ -70699,18 +70699,6 @@ def Xform "Street"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
         }
 
-        def RectLight "SignBell1"
-        {
-            color3f inputs:color = (0.7, 0.3, 1)
-            float inputs:height = 1.4
-            float inputs:intensity = 5.76
-            bool inputs:normalize = 0
-            float inputs:width = 1.4
-            float3 xformOp:rotateXYZ = (0, 180, 0)
-            double3 xformOp:translate = (8.18, 5.2, -55.404)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
-        }
-
         def RectLight "SignKaraoke10"
         {
             color3f inputs:color = (1, 0.5, 0.1)
@@ -70747,42 +70735,6 @@ def Xform "Street"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
         }
 
-        def RectLight "SignPharmacy7"
-        {
-            color3f inputs:color = (0.2, 1, 0.5)
-            float inputs:height = 1.4
-            float inputs:intensity = 5.76
-            bool inputs:normalize = 0
-            float inputs:width = 1.4
-            float3 xformOp:rotateXYZ = (0, 180, 0)
-            double3 xformOp:translate = (-8.18, 5.4, -60.904)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
-        }
-
-        def RectLight "SignNoodles1"
-        {
-            color3f inputs:color = (1, 0.22, 0.1)
-            float inputs:height = 0.95
-            float inputs:intensity = 5.76
-            bool inputs:normalize = 0
-            float inputs:width = 6
-            float3 xformOp:rotateXYZ = (0, 90, 0)
-            double3 xformOp:translate = (8.864, 4, -66)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
-        }
-
-        def RectLight "SignParts1"
-        {
-            color3f inputs:color = (0.35, 0.5, 1)
-            float inputs:height = 0.85
-            float inputs:intensity = 5.76
-            bool inputs:normalize = 0
-            float inputs:width = 5.6
-            float3 xformOp:rotateXYZ = (0, -90, 0)
-            double3 xformOp:translate = (-8.864, 3.95, -72)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
-        }
-
         def RectLight "SignDrive7"
         {
             color3f inputs:color = (0.3, 0.75, 1)
@@ -70795,7 +70747,7 @@ def Xform "Street"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
         }
 
-        def RectLight "SignNoodles3"
+        def RectLight "SignNoodles2"
         {
             color3f inputs:color = (1, 0.22, 0.1)
             float inputs:height = 1.7
@@ -70819,7 +70771,7 @@ def Xform "Street"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
         }
 
-        def RectLight "SignNoodles5"
+        def RectLight "SignNoodles4"
         {
             color3f inputs:color = (1, 0.22, 0.1)
             float inputs:height = 0.95
@@ -70831,7 +70783,7 @@ def Xform "Street"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
         }
 
-        def RectLight "SignNoodles7"
+        def RectLight "SignNoodles6"
         {
             color3f inputs:color = (1, 0.22, 0.1)
             float inputs:height = 0.95
@@ -70843,7 +70795,7 @@ def Xform "Street"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
         }
 
-        def RectLight "SignParts3"
+        def RectLight "SignParts2"
         {
             color3f inputs:color = (0.35, 0.5, 1)
             float inputs:height = 0.85
@@ -71023,7 +70975,7 @@ def Xform "Street"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
         }
 
-        def RectLight "SignBell4"
+        def RectLight "SignBell3"
         {
             color3f inputs:color = (0.62, 0.2, 1)
             float inputs:height = 1

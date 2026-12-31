@@ -566,7 +566,7 @@ class Street:
         if light:
             self.rect_light(name, c + front * 0.012, wide, high, turn, color, radiance)
 
-    def hanging_sign(self, look, side, y, z, wide, high, color, radiance, deep=0.16, out=0.12, back=True):
+    def hanging_sign(self, look, side, y, z, wide, high, color, radiance, deep=0.16, out=0.12, back=True, light=True):
         """A box sign standing out from a wall, lit on both faces, the near one toward the camera."""
         wall = LEFT if side < 0 else RIGHT
         x = wall - side * (out + wide / 2)
@@ -574,17 +574,17 @@ class Street:
         for bar in (0.3, -0.3):
             inner, outer = sorted((wall, x))
             self.of("Metal").box((inner, y + bar * high - 0.02, z - 0.02), (outer, y + bar * high + 0.02, z + 0.02))
-        self.lit_face(look, look, (x, y, z + deep / 2 + 0.004), wide, high, 180, color, radiance)
+        self.lit_face(look, look, (x, y, z + deep / 2 + 0.004), wide, high, 180, color, radiance, light=light)
         if back:
             self.lit_face(look, look, (x, y, z - deep / 2 - 0.004), wide, high, 0, color, radiance, light=False)
 
-    def wall_sign(self, look, side, y, z, long, high, color, radiance, deep=0.12):
+    def wall_sign(self, look, side, y, z, long, high, color, radiance, deep=0.12, light=True):
         """A box sign flat on a wall."""
         wall = LEFT if side < 0 else RIGHT
         x = wall - side * deep
         low, high_x = sorted((wall, x))
         self.of("Metal").box((low, y - high / 2 - 0.03, z - long / 2 - 0.03), (high_x, y + high / 2 + 0.03, z + long / 2 + 0.03))
-        self.lit_face(look, look, (x - side * 0.004, y, z), long, high, 90 if side > 0 else -90, color, radiance)
+        self.lit_face(look, look, (x - side * 0.004, y, z), long, high, 90 if side > 0 else -90, color, radiance, light=light)
 
     def wall(self, side, look, openings, top, start=NEAR, end=FAR):
         """A wall with openings `(z0, z1, y0, y1)`, each with its sides, 0.22 deep."""
