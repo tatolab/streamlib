@@ -541,6 +541,13 @@ def runner(downloads: Path, like: Person):
         points, ways, st, faces, _ = triangles(o)
         points, ways = points @ around, ways @ around
         which, away = near_to(points, near * tall, 6)
+        if looks[name] == "RunnerLegs":
+            # A hand hangs nearer to the wide shorts than the thigh in them does, which moves them.
+            of_an_arm = [i for i, joint in enumerate(joints) if any(part in joint for part in ("arm", "hand", *FINGERS))]
+            others = np.flatnonzero(follows_near[:, of_an_arm].sum(1) < 0.01)
+            of_the_legs = points[:, 1] < 1.4 * tall
+            to_others, away[of_the_legs] = near_to(points[of_the_legs], near[others] * tall, 6)
+            which[of_the_legs] = others[to_others]
         share = 1 / (away + 0.004)
         follows = np.einsum("nk,nkj->nj", share / share.sum(1, keepdims=True), follows_near[which]).astype("f4")
         held.setdefault(looks[name], []).append((points, ways, st, faces, follows))

@@ -373,7 +373,7 @@ def blown_papers(street: Street, count=9):
     """Sheets the wind carries down the road ahead of the camera, lifting, turning over and settling."""
     rng = np.random.default_rng(77)
     for i in range(count):
-        x, ahead, pace, lift, gust = rng.uniform(-4.5, 4.5), rng.uniform(-16, 1), rng.uniform(1.0, 2.1), rng.uniform(0.2, 0.85), rng.uniform(0.35, 0.8)
+        x, ahead, pace, lift, gust = rng.uniform(-4.5, 4.5), rng.uniform(-16, 1), rng.uniform(1.0, 2.1), rng.uniform(0.15, 0.55), rng.uniform(0.35, 0.8)
         off, spins = rng.uniform(0, 2 * math.pi, 3), rng.uniform(40, 130, 3)
 
         def aloft(t):
