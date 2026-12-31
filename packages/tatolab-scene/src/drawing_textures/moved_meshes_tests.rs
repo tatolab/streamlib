@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A drawing whose meshes moved, placed from the one before, is the drawing a layout of the moved
-//! meshes makes: a see-through mesh's middle moves with it, and the bounds take in where each
-//! mesh stands now. An instanced object's mesh is placed only by laying the drawing out again.
+//! meshes makes: a see-through mesh's middle moves with it, the bounds take in where each mesh
+//! stands now, and one posed anew holds its new pose. An instanced object's mesh is placed only by
+//! laying the drawing out again.
 
 use std::collections::HashMap;
 
@@ -11,8 +12,17 @@ use super::glowing_objects::FLOATS_PER_GLOWING_PART;
 use super::tests::{a_material, a_triangle};
 use super::*;
 use crate::scene_drawing::{
-    DrawnLight, DrawnLightKind, DrawnMesh, DrawnSkin, INFLUENCES_PER_POINT, MaterialShading,
+    DrawnBlendShapes, DrawnLight, DrawnLightKind, DrawnMesh, DrawnSkin, INFLUENCES_PER_POINT,
+    MaterialShading,
 };
+
+/// Each mesh, light or camera of `worlds` moved there.
+pub(super) fn placed_at(worlds: &HashMap<String, Mat4d>) -> PrimsMoved {
+    PrimsMoved {
+        worlds: worlds.clone(),
+        ..PrimsMoved::default()
+    }
+}
 
 /// A floor, a glass pane drawn see-through, and a dot added as an object drawn as copies, each
 /// placed where `worlds` names it, else at the origin.
@@ -51,7 +61,7 @@ fn moved_meshes_are_placed_as_a_layout_of_them_where_they_stand_now() {
     ]);
 
     let moved = first
-        .with_prims_moved(&worlds)
+        .with_prims_moved(&placed_at(&worlds))
         .expect("neither is instanced");
 
     assert_eq!(
@@ -86,7 +96,7 @@ fn a_moved_preview_surface_mesh_drawn_see_through_stands_where_a_layout_puts_it(
     )]);
 
     let moved = first
-        .with_prims_moved(&worlds)
+        .with_prims_moved(&placed_at(&worlds))
         .expect("the pane moves with its prim");
 
     assert_eq!(
@@ -108,33 +118,138 @@ fn an_instanced_objects_mesh_is_placed_only_by_a_layout() {
         Mat4d::translation([1.0, 0.0, 0.0]),
     )]);
 
-    assert_eq!(first.with_prims_moved(&worlds), None);
+    assert_eq!(first.with_prims_moved(&placed_at(&worlds)), None);
 }
 
-/// Mental-revert: without the skin's refusal, a skinned mesh would take its prim's world
-/// where a drawing of the stage places it at its skeleton's.
-#[test]
-fn a_skinned_mesh_is_placed_only_by_a_layout() {
-    let mut skinned = a_triangle("/World/Body", None);
-    skinned.skin = Some(DrawnSkin {
+/// A quarter turn about Z, then a move by `by`.
+fn turned_and_moved(by: [f64; 3]) -> Mat4d {
+    let turned = Mat4d::from([
+        [0.0, 1.0, 0.0, 0.0],
+        [-1.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ]);
+    turned * Mat4d::translation(by)
+}
+
+/// The floor skinned to two joints that stand at `joints`, and moved by two blend shapes weighed at
+/// `weights`, its skeleton standing at `world`; a pane and a dot beside it, the dot skinned as it is.
+fn a_posed_floor(world: Mat4d, joints: [Mat4d; 2], weights: [f32; 2]) -> SceneDrawing {
+    let mut drawing = a_floor_a_pane_and_a_dot(&HashMap::new());
+    let skin = DrawnSkin {
         skeleton: "/World/Skeleton".to_owned(),
-        joint_indices: vec![[0; INFLUENCES_PER_POINT]; 3].into(),
-        joint_weights: vec![[1.0, 0.0, 0.0, 0.0]; 3].into(),
-        joint_transforms: vec![Mat4d::IDENTITY],
+        joint_indices: vec![[0; INFLUENCES_PER_POINT], [0, 1, 0, 0], [1, 7, 0, 0]].into(),
+        joint_weights: vec![
+            [1.0, 0.0, 0.0, 0.0],
+            [0.25, 0.75, 0.0, 0.0],
+            [0.5, 0.5, 0.0, 0.0],
+        ]
+        .into(),
+        joint_transforms: joints.to_vec(),
+    };
+    for mesh in [0, 2] {
+        drawing.meshes[mesh].corner_points = vec![0, 1, 2].into();
+        drawing.meshes[mesh].skin = Some(skin.clone());
+    }
+    drawing.meshes[0].world = world;
+    drawing.meshes[0].blend_shapes = Some(DrawnBlendShapes {
+        names: vec!["Up".to_owned(), "Out".to_owned()],
+        point_count: 3,
+        offsets: vec![
+            [0.0, 1.0, 0.0],
+            [0.0; 3],
+            [0.0, 2.0, 0.0],
+            [0.0; 3],
+            [3.0, 0.0, -1.0],
+            [0.0; 3],
+        ]
+        .into(),
+        normal_offsets: vec![[0.0; 3]; 6].into(),
+        weights: weights.to_vec(),
     });
+    drawing.geometry_generation = Some(3);
+    drawing
+}
+
+/// Mental-revert: without its joints and weights written over those of the drawing before, a posed
+/// mesh stays in its last pose; without its box found anew, what draws it only where it is, the
+/// picture, its shadows and its copies, leaves it out once it walked out of the old one.
+#[test]
+fn a_posed_mesh_is_drawn_as_a_layout_of_its_pose_and_lies_within_its_box() {
+    let still = [Mat4d::IDENTITY; 2];
+    let joints = [
+        turned_and_moved([4.0, 0.0, 0.0]),
+        Mat4d::scale([2.0; 3]) * turned_and_moved([0.0, -3.0, 5.0]),
+    ];
     let first = DrawingTextures::of(
-        &SceneDrawing {
-            meshes: vec![skinned],
-            ..SceneDrawing::default()
-        },
+        &a_posed_floor(Mat4d::IDENTITY, still, [0.0; 2]),
         EarlierLayout::default(),
     );
-    let worlds = HashMap::from([(
-        "/World/Body".to_owned(),
-        Mat4d::translation([1.0, 0.0, 0.0]),
-    )]);
+    let world = Mat4d::translation([0.0, 7.0, 0.0]);
+    let after = a_posed_floor(world, joints, [0.5, -1.5]);
+    let posed = |joints: &[Mat4d]| {
+        ["/World/Floor", "/Added/Dot/Mesh"].map(|mesh| (mesh.to_owned(), joints.to_vec()))
+    };
+    let prims = PrimsMoved {
+        worlds: HashMap::from([("/World/Floor".to_owned(), world)]),
+        joints: HashMap::from(posed(&joints)),
+        weights: HashMap::from([("/World/Floor".to_owned(), vec![0.5, -1.5])]),
+    };
 
-    assert_eq!(first.with_prims_moved(&worlds), None);
+    let moved = first.with_prims_moved(&prims).expect("nothing else moved");
+
+    assert_eq!(moved, DrawingTextures::of(&after, first.earlier_layout()));
+    assert!(Arc::ptr_eq(&moved.vertices, &first.vertices));
+    assert!(Arc::ptr_eq(&moved.deformations, &first.deformations));
+    let shown = |textures: &DrawingTextures| textures.grids_shown().collect::<Vec<_>>();
+    let (floor, dot) = (shown(&moved)[0], shown(&moved)[1]);
+    assert_eq!(
+        (floor.1, dot.1),
+        (ShownWhere::InItsBox, ShownWhere::Nowhere)
+    );
+    assert!(floor.2 != shown(&first)[0].2 && floor.2 != 0);
+    assert_ne!(dot.2, shown(&first)[1].2);
+    assert_eq!(shown(&moved)[2], shown(&first)[2], "the pane");
+
+    // Each point as the vertex stage takes it: by its blend shapes, then its joints, one past the
+    // mesh's as its last, then where the skeleton stands.
+    let mesh = &after.meshes[0];
+    let (skin, shapes) = (
+        mesh.skin.as_ref().unwrap(),
+        mesh.blend_shapes.as_ref().unwrap(),
+    );
+    for point in 0..3 {
+        let mut at = mesh.positions[point];
+        for (shape, weight) in shapes.weights.iter().enumerate() {
+            let offset = shapes.offsets[shape * 3 + point];
+            at = std::array::from_fn(|axis| at[axis] + weight * offset[axis]);
+        }
+        let mut landed = [0.0; 3];
+        for (joint, share) in skin.joint_indices[point]
+            .iter()
+            .zip(skin.joint_weights[point])
+        {
+            let by = joints[(*joint as usize).min(1)];
+            let to: [f64; 3] = by.transform(at.map(f64::from).into()).into();
+            landed = std::array::from_fn(|axis| landed[axis] + f64::from(share) * to[axis]);
+        }
+        let landed: [f64; 3] = world.transform(landed.into()).into();
+        let [x, y, z, wide, high, deep] = floor.3;
+        for (at, (middle, half)) in landed.into_iter().zip([(x, wide), (y, high), (z, deep)]) {
+            assert!(
+                (at - middle).abs() <= half + 1e-6,
+                "{landed:?} is not in {:?}",
+                floor.3
+            );
+        }
+    }
+
+    // Another number of joints or weights is another mesh's.
+    let one_joint = PrimsMoved {
+        joints: HashMap::from(posed(&joints[..1])),
+        ..PrimsMoved::default()
+    };
+    assert_eq!(first.with_prims_moved(&one_joint), None);
 }
 
 /// Mental-revert: without the camera's move here, dragging a camera lays the whole drawing out
@@ -166,7 +281,7 @@ fn a_moved_camera_is_placed_unless_a_face_anchor_stands_where_the_first_sees_the
     let moving = |path: &str| HashMap::from([(path.to_owned(), place)]);
 
     let plain = first(false);
-    let moved = plain.with_prims_moved(&moving("/World/B"));
+    let moved = plain.with_prims_moved(&placed_at(&moving("/World/B")));
     assert_eq!(
         moved,
         Some(DrawingTextures::of(
@@ -174,10 +289,21 @@ fn a_moved_camera_is_placed_unless_a_face_anchor_stands_where_the_first_sees_the
             plain.earlier_layout()
         ))
     );
-    assert!(plain.with_prims_moved(&moving("/World/A")).is_some());
+    assert!(
+        plain
+            .with_prims_moved(&placed_at(&moving("/World/A")))
+            .is_some()
+    );
     let with_a_face = first(true);
-    assert!(with_a_face.with_prims_moved(&moving("/World/B")).is_some());
-    assert_eq!(with_a_face.with_prims_moved(&moving("/World/A")), None);
+    assert!(
+        with_a_face
+            .with_prims_moved(&placed_at(&moving("/World/B")))
+            .is_some()
+    );
+    assert_eq!(
+        with_a_face.with_prims_moved(&placed_at(&moving("/World/A"))),
+        None
+    );
 }
 
 #[test]
@@ -192,7 +318,7 @@ fn a_mesh_is_shown_in_its_box_where_it_stands_now_and_an_instanced_objects_nowhe
     )]);
 
     let moved = first
-        .with_prims_moved(&worlds)
+        .with_prims_moved(&placed_at(&worlds))
         .expect("it is not instanced");
 
     let shown = |textures: &DrawingTextures| textures.grids_shown().collect::<Vec<_>>();
@@ -208,24 +334,8 @@ fn a_mesh_is_shown_in_its_box_where_it_stands_now_and_an_instanced_objects_nowhe
             ShownWhere::InItsBox
         ]
     );
-    assert_eq!(shown(&moved)[0].2[1], floor.2[1] - 5.0);
+    assert_eq!(shown(&moved)[0].3[1], floor.3[1] - 5.0);
     assert_eq!(shown(&moved)[2], pane);
-}
-
-#[test]
-fn a_mesh_its_skin_moves_is_shown_anywhere() {
-    let mut drawing = a_floor_a_pane_and_a_dot(&HashMap::new());
-    drawing.meshes[0].skin = Some(DrawnSkin {
-        skeleton: "/World/Skeleton".to_owned(),
-        joint_indices: vec![[0; INFLUENCES_PER_POINT]; 3].into(),
-        joint_weights: vec![[1.0, 0.0, 0.0, 0.0]; 3].into(),
-        joint_transforms: vec![Mat4d::IDENTITY],
-    });
-
-    let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
-
-    let shown = textures.grids_shown().next().map(|(_, shown, _)| shown);
-    assert_eq!(shown, Some(ShownWhere::Anywhere));
 }
 
 /// Mental-revert: without the look at what each light stands on, a light dragged onto a glowing
@@ -270,7 +380,7 @@ fn a_moved_light_is_placed_as_it_comes_to_stand_on_a_glow_and_leaves_one() {
         ])
     };
     let placed = |from: &SceneDrawing, to: &SceneDrawing| {
-        let placed = laid_out(from).with_prims_moved(&moving(to))?;
+        let placed = laid_out(from).with_prims_moved(&placed_at(&moving(to)))?;
         // Each drawing laid out alone numbers its vertices anew.
         let mut again = laid_out(to);
         again.vertices = Arc::clone(&placed.vertices);

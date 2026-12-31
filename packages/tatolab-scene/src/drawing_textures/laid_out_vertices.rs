@@ -17,6 +17,7 @@ use super::displaced_surfaces::{
     Displacement, DividedCorners, EdgesOfAMesh, displacements, divided_corners,
     edges_of_the_moved_meshes, front_of,
 };
+use super::posed_meshes::PosedCorners;
 use super::{DrawnGridKind, FLOATS_PER_CORNER, Texel, corner_count, faces_drawn, is_see_through};
 use crate::scene_drawing::{DrawnMesh, SceneDrawing, UpAxis};
 
@@ -82,6 +83,8 @@ pub(super) struct GridCorners {
     /// The box its corners fill in its own space, which its transform places to frame the
     /// scene and to order the see-through meshes.
     pub(super) local_bounds: Range3d,
+    /// What the box they fill in a pose is found from, for a mesh a skin or blend shapes move.
+    pub(super) posed: Option<PosedCorners>,
     /// How thick it is, as a share of its box's narrowest width.
     pub(super) thickness_within: f64,
     /// How it is divided for its material's height map, which its corners are moved by.
@@ -146,6 +149,7 @@ impl Vertices {
             grids.push(GridCorners {
                 corners: first_corner..floats.len() / FLOATS_PER_CORNER,
                 local_bounds,
+                posed: PosedCorners::of(mesh),
                 thickness_within: thickness_within(&local_bounds, &mesh.positions),
                 displacement,
             });

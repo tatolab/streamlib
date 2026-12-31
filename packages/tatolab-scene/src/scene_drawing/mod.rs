@@ -7,7 +7,7 @@
 //! lights and the first camera.
 
 mod alike_materials;
-mod blend_shapes;
+pub(crate) mod blend_shapes;
 mod camera_cards;
 mod decoded_textures;
 mod drawn_materials;
@@ -19,7 +19,7 @@ mod mesh_parts;
 mod mesh_tangents;
 mod meshes_in_instances;
 mod prim_transform;
-mod skinning;
+pub(crate) mod skinning;
 mod surface_heights;
 
 use std::collections::HashMap;

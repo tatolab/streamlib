@@ -224,11 +224,12 @@ class SceneStage:
     def drawing_textures_with_moved_prims(
         self, earlier: DrawingTextures, driven: list[tuple[str, str]]
     ) -> DrawingTextures | None:
-        """`earlier`, this stage's last drawing, with each mesh at or under a prim whose
-        transform operation `driven` names, as `(prim, attribute)`, placed where it stands now,
-        without laying the stage out again. `None` where one of those attributes is not a
-        transform operation, or one of those prims holds something else a drawing reads, a
-        skeleton, or a mesh a move does not place alone, which only `drawing_textures` draws."""
+        """`earlier`, this stage's last drawing, with each mesh, light and camera at or under a prim
+        whose transform operation `driven` names, as `(prim, attribute)`, placed where it stands
+        now, and each mesh posed and weighed by the joints, the skeletons' animations and the blend
+        shapes it names, without laying the stage out again. `None` where one of those attributes
+        does something else, or one of those prims holds something else a drawing reads or a mesh a
+        move does not place alone, which only `drawing_textures` draws."""
 
 @final
 class DrawingTextures:
@@ -290,9 +291,10 @@ class DrawingTextures:
         front faces cover `(sqrt(v Q v) + v . F) / 2` of area."""
     @property
     def meshes_shown(self) -> "list[bytes]":
-        """Each mesh laid out, in order, as three arrays: its first corner, a `uint32`; whether a
-        draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; and the
-        box's middle and half its widths, six `float64`."""
+        """Each mesh laid out, in order, as four arrays: its first corner, a `uint32`; whether a
+        draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; the
+        box's middle and half its widths, six `float64`; and the number of the pose its skin and
+        blend shapes hold it in, a `uint64`, 0 for a mesh with neither."""
     @property
     def see_through(self) -> list[tuple[int, int, tuple[float, float, float]]]:
         """Each see-through mesh's corners and where it stands, in the order they are laid out:

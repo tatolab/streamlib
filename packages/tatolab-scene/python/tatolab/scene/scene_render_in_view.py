@@ -3,8 +3,9 @@
 
 """The meshes of a drawing a view may see, and the ranges of an index buffer that draw them alone.
 
-A mesh whose box lies wholly outside what the view sees is left out of the view's draws. One whose
-shader may place it outside its box, as a skin or a live card does, is always drawn. What casts a
+A mesh whose box lies wholly outside what the view sees is left out of the view's draws. A mesh a
+skin or blend shapes move has its box anew for each pose. One whose shader may place it outside its
+box, as a live card's does, is always drawn. What casts a
 shadow, or is copied, is not told by the view, so those draws take no ranges.
 
 Writing the ranges costs a moving camera more than the few meshes just beside the picture cost to
@@ -46,6 +47,8 @@ class MeshesShown:
         #: Where a draw of the scene shows each, and the middle and half the widths of the box it does in.
         self.shown = numpy.zeros(0, dtype=numpy.uint8)
         self.middles = self.halves = numpy.zeros((0, 3))
+        #: The number of the pose a skin or blend shapes hold each in, another for another pose.
+        self.poses = numpy.zeros(0, dtype=numpy.uint64)
         # The clip columns last looked through, and what they see and what a little beside it.
         self._seen: "tuple[Any, tuple[numpy.ndarray, numpy.ndarray]] | None" = None
 
@@ -53,13 +56,14 @@ class MeshesShown:
         """Hold the meshes of `textures`, a `DrawingTextures`."""
         if self._of is textures:
             return
-        first_corners, shown, boxes = textures.meshes_shown
+        first_corners, shown, boxes, poses = textures.meshes_shown
         corners = numpy.frombuffer(first_corners, dtype="<u4").astype(numpy.int64)
         if not numpy.array_equal(corners, self.first_corners):
             self.first_corners = corners
         self.shown = numpy.frombuffer(shown, dtype=numpy.uint8)
         placed = numpy.frombuffer(boxes, dtype="<f8").reshape(-1, 6)
         self.middles, self.halves = placed[:, :3], placed[:, 3:]
+        self.poses = numpy.frombuffer(poses, dtype="<u8")
         self._of, self._seen = textures, None
 
     def seen_through(self, view: Any) -> "tuple[numpy.ndarray, numpy.ndarray]":

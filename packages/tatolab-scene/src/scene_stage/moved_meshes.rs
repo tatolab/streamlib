@@ -1,8 +1,9 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Where the meshes, lights and cameras under prims a wire only moves stand now, read from the stage without drawing
-//! it again.
+//! Where the meshes, lights and cameras under prims a wire or an animation only moves stand now, and
+//! how the skeletons and blend shapes it moves are posed, read from the stage without drawing it
+//! again.
 
 use std::collections::HashMap;
 
@@ -10,10 +11,12 @@ use openusd::gf::Mat4d;
 use openusd::{tf, usd};
 
 use super::SceneStage;
-use super::played_animation::MatrixPlayed;
+use super::moved_poses::{MovedPoses, WhatMoves, can_pose, only_poses};
+use super::played_animation::{MatrixPlayed, PlayedAnimations};
+use crate::drawing_textures::PrimsMoved;
 use crate::scene_drawing::{
-    DRAWN_TYPES, FACE_ANCHOR, HEAD_TRANSFORM, OrderEntry, ancestors_and_self, as_it_applies,
-    is_a_transform_operation, local_transform_in_order, operation_matrix, order_of,
+    BoundGeometry, DRAWN_TYPES, FACE_ANCHOR, HEAD_TRANSFORM, OrderEntry, ancestors_and_self,
+    as_it_applies, is_a_transform_operation, local_transform_in_order, operation_matrix, order_of,
     world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
@@ -30,19 +33,20 @@ const PLACED_BY_THEIR_WORLD: [&str; 6] = [
     "DiskLight",
 ];
 
-/// The prim types that place others by more than their own transform: a skeleton the skinned
-/// meshes bound to it, wherever they are, and a face anchor what it holds.
-const ONLY_A_DRAWING_PLACES: [&str; 2] = ["Skeleton", FACE_ANCHOR];
+/// The prim type that places the skinned meshes bound to it, wherever they are.
+const SKELETON: &str = "Skeleton";
 
 /// The prims some wires or an animation move and every prim under them, as they are read once and
 /// placed for each picture after.
 pub(super) struct MovedPrims {
-    /// The transform operations that move them, as `(prim, attribute)`, as they were last named.
-    driven: Vec<(String, String)>,
-    /// The same by their prims' paths. These alone are read again.
+    /// The attributes that move them, by their prims' paths. These alone are read again.
     moved: HashMap<String, Vec<String>>,
     /// Each prim at or under one of them, each after its parent.
     placed: Vec<PrimToPlace>,
+    /// Each skinned mesh one of `placed`, its skeleton at this index, places, by the mesh's path.
+    skinned: Vec<(String, usize)>,
+    /// The skeletons and blend shapes they pose and weigh.
+    poses: MovedPoses,
 }
 
 struct PrimToPlace {
@@ -145,12 +149,14 @@ enum PlacedUnder {
 }
 
 impl MovedPrims {
-    /// The prims `driven` moves in `stage`, by the matrices in `played` where an animation does, or
-    /// `None` where one is or holds something only a drawing of the stage places.
+    /// The prims `driven` moves in `stage`, as `played` has them where an animation does, `bound`
+    /// holding the meshes drawn, or `None` where one is or holds something only a drawing of the
+    /// stage places.
     fn of(
         stage: &usd::Stage,
         driven: &[(String, String)],
-        played: &HashMap<(&str, &str), &MatrixPlayed>,
+        played: &PlayedAnimations,
+        bound: &BoundGeometry,
     ) -> Result<Option<Self>, SceneRefusal> {
         let mut moved: HashMap<String, Vec<String>> = HashMap::new();
         for (path, attribute) in driven {
@@ -159,12 +165,26 @@ impl MovedPrims {
                 .or_default()
                 .push(attribute.clone());
         }
+        let matrices = played.matrices();
+        let skeletons_of_the_skinned: HashMap<&str, &str> = bound.skinned_meshes().collect();
+        let mut skeletons: HashMap<String, usize> = HashMap::new();
         let mut placed = Vec::new();
         let mut waiting = Vec::new();
-        for path in moved.keys() {
+        let places = |names: &Vec<String>| names.iter().any(|name| is_a_transform_operation(name));
+        for (path, attributes) in &moved {
             let prim = defined_prim(stage, path)?;
+            for attribute in attributes {
+                if !is_a_transform_operation(attribute) && !only_poses(&prim, attribute)? {
+                    return Ok(None);
+                }
+            }
+            if !places(attributes) {
+                continue;
+            }
             // One under another that moves is reached from that.
-            if (ancestors_and_self(prim.path()).skip(1)).any(|at| moved.contains_key(at.as_str())) {
+            if (ancestors_and_self(prim.path()).skip(1))
+                .any(|at| moved.get(at.as_str()).is_some_and(places))
+            {
                 continue;
             }
             let above = match prim.path().parent().filter(|parent| !parent.is_abs_root()) {
@@ -176,16 +196,22 @@ impl MovedPrims {
         while let Some((prim, under)) = waiting.pop() {
             let type_name = prim.type_name().map_err(SceneRefusal::stage)?;
             let drawn_as = match type_name.as_ref().map(tf::Token::as_str) {
+                // Its skeleton places it instead.
+                Some("Mesh") if skeletons_of_the_skinned.contains_key(prim.path().as_str()) => None,
                 Some(name) if PLACED_BY_THEIR_WORLD.contains(&name) => {
                     Some(prim.path().to_string())
                 }
-                Some(name) if ONLY_A_DRAWING_PLACES.contains(&name) => return Ok(None),
+                Some(SKELETON) => {
+                    skeletons.insert(prim.path().to_string(), placed.len());
+                    None
+                }
+                Some(FACE_ANCHOR) => return Ok(None),
                 Some(name) if DRAWN_TYPES.contains(&name) => return Ok(None),
                 _ => None,
             };
             let order = order_of(&prim)?;
             let own = match moved.get(prim.path().as_str()) {
-                Some(moving) => OwnTransform::moving(&prim, &order, moving, played)?,
+                Some(moving) => OwnTransform::moving(&prim, &order, moving, &matrices)?,
                 None => {
                     let (local, resets) = local_transform_in_order(&prim, &order, None)?;
                     OwnTransform::Held(local, resets)
@@ -204,17 +230,25 @@ impl MovedPrims {
                 under,
             });
         }
+        let skinned = (skeletons_of_the_skinned.iter())
+            .filter_map(|(mesh, skeleton)| Some(((*mesh).to_owned(), *skeletons.get(*skeleton)?)))
+            .collect();
+        let what_moves = WhatMoves {
+            moved: &moved,
+            played: &played.values(),
+        };
+        let poses = MovedPoses::of(stage, bound, &what_moves)?;
         Ok(Some(Self {
-            driven: driven.to_vec(),
             moved,
             placed,
+            skinned,
+            poses,
         }))
     }
 
-    /// Whether these are what `driven` moves.
-    fn are_moved_by(&self, driven: &[(String, String)]) -> bool {
-        // Named in the order they were, or read again.
-        self.driven == driven
+    /// Whether `attribute` of the prim at `path` is one that moves them.
+    fn are_moved_by(&self, path: &str, attribute: &str) -> bool {
+        (self.moved.get(path)).is_some_and(|moving| moving.iter().any(|of| of == attribute))
     }
 
     /// The world transform of each a drawing places by it, by its path.
@@ -233,33 +267,48 @@ impl MovedPrims {
             }
             worlds.push(world);
         }
+        for (mesh, skeleton) in &self.skinned {
+            by_path.insert(mesh.clone(), worlds[*skeleton]);
+        }
         Ok(by_path)
     }
 }
 
 impl SceneStage {
-    /// Each mesh, light and camera at or under a prim whose transform operation `driven` names,
-    /// as `(prim, attribute)`, by its path, with the world transform it composes to now. `None`
-    /// where one of those attributes is not a transform operation, or one of those prims is or
-    /// holds a dome light, a skeleton, a face anchor or another prim a drawing reads, which only
-    /// a drawing of the stage places.
-    pub fn worlds_of_the_moved_prims(
+    /// Where each mesh, light and camera at or under a prim whose transform operation `driven`
+    /// names, as `(prim, attribute)`, stands now, a skinned mesh where its skeleton does; how each
+    /// skeleton a joint or an animation `driven` names moves poses its meshes; and how much each
+    /// blend shape weighs of the meshes `driven` weighs any of. Those that moved with these before
+    /// may be among them. `None` where one of those attributes does something else, or one of those
+    /// prims is or holds a dome light, a face anchor or another prim a drawing reads, which only a
+    /// drawing of the stage places.
+    pub fn prims_moved(
         &self,
         driven: &[(String, String)],
-    ) -> Result<Option<HashMap<String, Mat4d>>, SceneRefusal> {
-        if !driven
-            .iter()
-            .all(|(_, attribute)| is_a_transform_operation(attribute))
+    ) -> Result<Option<PrimsMoved>, SceneRefusal> {
+        if !(driven.iter())
+            .all(|(_, attribute)| is_a_transform_operation(attribute) || can_pose(attribute))
         {
             return Ok(None);
         }
         let mut kept = self.moved_prims.borrow_mut();
-        if !kept.as_ref().is_some_and(|kept| kept.are_moved_by(driven)) {
+        // Those that moved for a picture before and rest in this one are read with the others.
+        let holds_them_all = |kept: &MovedPrims| {
+            (driven.iter()).all(|(path, attribute)| kept.are_moved_by(path, attribute))
+        };
+        if !kept.as_ref().is_some_and(holds_them_all) {
             let stage = self.stage()?;
             let played = self.played_animations.borrow();
-            *kept = MovedPrims::of(stage, driven, &played.matrices())?;
+            *kept = MovedPrims::of(stage, driven, &played, &self.bound_geometry.borrow())?;
         }
-        kept.as_ref().map(MovedPrims::worlds).transpose()
+        let Some(moved) = &*kept else {
+            return Ok(None);
+        };
+        Ok(Some(PrimsMoved {
+            worlds: moved.worlds()?,
+            joints: moved.poses.joints()?,
+            weights: moved.poses.weights()?,
+        }))
     }
 
     /// Read the prims that move again, after an edit that may add, take or place any prim.
@@ -267,15 +316,14 @@ impl SceneStage {
         self.moved_prims.replace(None);
     }
 
-    /// Read the prims that move again where setting `attribute` of the prim at `prim_path` places
-    /// one that is not among them.
+    /// Read the prims that move again where setting `attribute` of the prim at `prim_path` places,
+    /// poses or weighs one that is not among them.
     pub(super) fn note_a_value_set(&self, prim_path: &str, attribute: &str) {
-        let places = is_a_transform_operation(attribute) || attribute == HEAD_TRANSFORM;
-        let is_read_again = |kept: &MovedPrims| {
-            (kept.moved.get(prim_path))
-                .is_some_and(|moving| moving.iter().any(|of| of == attribute))
-        };
-        if places
+        let moves = is_a_transform_operation(attribute)
+            || attribute == HEAD_TRANSFORM
+            || can_pose(attribute);
+        let is_read_again = |kept: &MovedPrims| kept.are_moved_by(prim_path, attribute);
+        if moves
             && !self
                 .moved_prims
                 .borrow()

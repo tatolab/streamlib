@@ -83,12 +83,12 @@ fn moving_an_instance_moves_the_meshes_inside_it() {
     let stage = SceneStage::open(&scene, "", &folder.path().join("scratch")).unwrap();
 
     let moved = [("/World/Second".to_owned(), "xformOp:translate".to_owned())];
-    let worlds = stage.worlds_of_the_moved_prims(&moved).unwrap().unwrap();
+    let prims = stage.prims_moved(&moved).unwrap().unwrap();
 
-    let mut paths: Vec<_> = worlds.keys().map(String::as_str).collect();
+    let mut paths: Vec<_> = prims.worlds.keys().map(String::as_str).collect();
     paths.sort_unstable();
     assert_eq!(paths, ["/World/Second/Cup", "/World/Second/Saucer"]);
-    assert_eq!(worlds["/World/Second/Cup"][(3, 0)], 5.0);
+    assert_eq!(prims.worlds["/World/Second/Cup"][(3, 0)], 5.0);
 }
 
 /// What is drawn of `TWO_CUPS` with room for `most_triangles`.

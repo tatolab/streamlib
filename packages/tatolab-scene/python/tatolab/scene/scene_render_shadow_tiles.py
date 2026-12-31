@@ -107,9 +107,9 @@ class TilesInTurns:
         self._last_in_turn: "int | None" = None
         #: The tiles this frame draws.
         self.chosen: "list[int]" = []
-        # The meshes the tiles were last looked at with: where they stood, and which each tile saw, and
+        # The meshes the tiles were last looked at with: where and how they stood, and which each tile saw, and
         # would have were its view a little wider.
-        self._stood: "tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray] | None" = None
+        self._stood: "tuple[numpy.ndarray, ...] | None" = None
         self._saw = self._saw_beside = numpy.zeros((0, 0), bool)
         # The planes bounding the views they were looked at through.
         self._looked_through = numpy.zeros((0, 5, 4))
@@ -168,10 +168,12 @@ class TilesInTurns:
         if not self.tiles:
             self.chosen = []
             return
-        stood, stands = self._stood, (meshes.middles, meshes.halves, meshes.shown)
+        stood, stands = self._stood, (meshes.middles, meshes.halves, meshes.shown, meshes.poses)
         moved = None
         if stood is not None and all(was.shape == now.shape for was, now in zip(stood, stands)):
-            moved = (stood[0] != stands[0]).any(axis=1) | (stood[1] != stands[1]).any(axis=1) | (stood[2] != stands[2])
+            # One posed anew may fill the box it did.
+            moved = (stood[0] != stands[0]).any(axis=1) | (stood[1] != stands[1]).any(axis=1)
+            moved |= (stood[2] != stands[2]) | (stood[3] != stands[3])
         saw = self._saw
         sees, beside = self._sees(meshes, moved)
         if moved is None:

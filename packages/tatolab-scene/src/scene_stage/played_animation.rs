@@ -5,10 +5,10 @@
 //! weights that hold time samples, each set in the wired layer to its value at a time, so
 //! everything that reads the stage reads it as the animation has it then.
 //!
-//! What only places a prim is written into the stage once something reads that, which most pictures
-//! of a scene playing never do: the prims that move are placed from the values themselves.
+//! They are written into the stage once something reads that, which most pictures of a scene playing
+//! never do: the prims that move are placed, posed and weighed from the values themselves.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -17,15 +17,21 @@ use openusd::{usd, vt};
 
 use super::SceneStage;
 use crate::gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE;
+use crate::scene_drawing::blend_shapes::ANIMATED_WEIGHTS;
+use crate::scene_drawing::skinning::JOINTS_ANIMATED_BY;
 use crate::scene_drawing::{is_a_transform_operation, matrix_with_the_value, order_of};
 use crate::scene_refusal::SceneRefusal;
 
 /// The prim type that holds a skeleton's joints and blend shapes as they are animated.
-const SKEL_ANIMATION: &str = "SkelAnimation";
+pub(super) const SKEL_ANIMATION: &str = "SkelAnimation";
 
 /// The attributes of a `SkelAnimation` that animate, all but the names of what they do.
-const ANIMATED_BY_A_SKEL_ANIMATION: [&str; 4] =
-    ["translations", "rotations", "scales", "blendShapeWeights"];
+pub(super) const ANIMATED_BY_A_SKEL_ANIMATION: [&str; 4] = [
+    JOINTS_ANIMATED_BY[0],
+    JOINTS_ANIMATED_BY[1],
+    JOINTS_ANIMATED_BY[2],
+    ANIMATED_WEIGHTS,
+];
 
 /// The time codes a second of a referenced file's animation takes in a stage's added layer, which
 /// names no rate of its own and so has USD's.
@@ -51,8 +57,8 @@ struct AnimatedAttribute {
     /// The attribute's time samples alone, on a stage of their own: the value the animation sets
     /// on the stage it plays on hides them there.
     samples: usd::AttributeQuery,
-    /// The value it was set to last, `None` while it is not.
-    set_to: Option<vt::Value>,
+    /// The value it was set to last, shared with the skeletons and blend shapes it moves.
+    set_to: ValuePlayed,
     /// Whether the stage still lacks that value.
     waits: bool,
     /// The matrix of the transform operation it is, by that value, shared with the prims it places.
@@ -61,6 +67,9 @@ struct AnimatedAttribute {
 
 /// The matrix of a transform operation being played: `None` while the stage says it.
 pub(super) type MatrixPlayed = Rc<Cell<Option<Mat4d>>>;
+
+/// The value an attribute is played to: `None` while the stage says it.
+pub(super) type ValuePlayed = Rc<RefCell<Option<vt::Value>>>;
 
 /// Each animation being played, by the prim it is played under.
 #[derive(Default)]
@@ -76,6 +85,14 @@ impl PlayedAnimations {
         (self.of_each_prim.values().flatten())
             .filter(|animated| is_a_transform_operation(&animated.name))
             .map(|animated| ((&*animated.path, &*animated.name), &animated.matrix))
+            .collect()
+    }
+
+    /// The value of each other attribute played, by its prim's path and its name.
+    pub(super) fn values(&self) -> HashMap<(&str, &str), &ValuePlayed> {
+        (self.of_each_prim.values().flatten())
+            .filter(|animated| !is_a_transform_operation(&animated.name))
+            .map(|animated| ((&*animated.path, &*animated.name), &animated.set_to))
             .collect()
     }
 }
@@ -99,7 +116,7 @@ impl SceneStage {
         let mut played = self.played_animations.borrow_mut();
         let waiting = (played.of_each_prim.values_mut().flatten()).filter(|each| each.waits);
         for animated in waiting {
-            if let Some(value) = &animated.set_to {
+            if let Some(value) = &*animated.set_to.borrow() {
                 (animated.prim.attribute(animated.name.as_str()))
                     .set(value.clone())
                     .map_err(SceneRefusal::authoring)?;
@@ -227,32 +244,34 @@ impl SceneStage {
                 .any(|(prim, attribute)| *prim == animated.path && *attribute == animated.name)
             {
                 // The wire's value is set over it, and letting that go lets this go with it.
-                animated.set_to = None;
+                animated.set_to.replace(None);
                 animated.waits = false;
                 animated.matrix.set(None);
                 continue;
             }
-            let value: Option<vt::Value> =
-                animated.samples.get_at(time).map_err(SceneRefusal::stage)?;
-            if value.is_none() || value == animated.set_to {
+            let Some(value): Option<vt::Value> =
+                animated.samples.get_at(time).map_err(SceneRefusal::stage)?
+            else {
+                continue;
+            };
+            let set_before = animated.set_to.borrow().is_some();
+            if animated.set_to.borrow().as_ref() == Some(&value) {
                 continue;
             }
-            if let Some(value) = &value {
-                self.note_a_value_set(&animated.path, &animated.name);
-                let matrix = if is_a_transform_operation(&animated.name) {
-                    matrix_with_the_value(&animated.name, value)?
-                } else {
-                    None
-                };
-                animated.matrix.set(matrix);
-                if matrix.is_some() && animated.set_to.is_some() {
-                    animated.waits = true;
-                    *any_waits = true;
-                    animated.set_to = Some(value.clone());
-                    continue;
-                }
+            self.note_a_value_set(&animated.path, &animated.name);
+            let places = is_a_transform_operation(&animated.name);
+            let matrix = if places {
+                matrix_with_the_value(&animated.name, &value)?
+            } else {
+                None
+            };
+            animated.matrix.set(matrix);
+            if set_before && (matrix.is_some() || !places) {
+                animated.waits = true;
+                *any_waits = true;
+            } else {
                 // Declared in the wired layer by the first value set over it.
-                let attribute = if animated.set_to.is_some() {
+                let attribute = if set_before {
                     animated.prim.attribute(animated.name.as_str())
                 } else {
                     animated
@@ -265,7 +284,7 @@ impl SceneStage {
                     .map_err(SceneRefusal::authoring)?;
                 animated.waits = false;
             }
-            animated.set_to = value;
+            animated.set_to.replace(Some(value));
         }
         Ok(())
     }
@@ -309,7 +328,7 @@ impl SceneStage {
                 prim,
                 name,
                 type_name,
-                set_to: None,
+                set_to: ValuePlayed::default(),
                 waits: false,
                 matrix: MatrixPlayed::default(),
             });
@@ -335,7 +354,7 @@ impl SceneStage {
         let played = std::mem::take(&mut *self.played_animations.borrow_mut());
         self.forget_the_moved_prims();
         for animated in played.of_each_prim.into_values().flatten() {
-            if animated.set_to.is_some() {
+            if animated.set_to.borrow().is_some() {
                 self.stop_driving(&animated.path, &animated.name)?;
             }
         }
