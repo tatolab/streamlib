@@ -4,7 +4,8 @@
 use super::super::FrameProgramEpochsOfOneNode;
 use super::super::compute::declare_one_dispatch_for_a_tick;
 use super::super::graphics::{
-    GpuTimesKeptFor, PassListAdmission, declare_one_graphics_draw_for_a_tick,
+    GpuTimesKeptFor, PassListAdmission, TexturesSampledByPlace,
+    declare_one_graphics_draw_for_a_tick,
 };
 use super::super::handle_lifecycle::{EscalateHandleRegistry, HelperBuffersReadOrWritten};
 use super::super::milliseconds_of;
@@ -534,6 +535,7 @@ pub(super) fn run_one_tick(
         bound.hold_the_surface(surface_id, held);
     }
     let mut textures_resolved = TexturesResolvedOnce::default();
+    let mut textures_sampled = TexturesSampledByPlace::default();
     let surfaces = &resources.surfaces;
     // Every place a pass names was checked to be in the list as it resolved;
     // an imported slot the tick names no frame for is refused where it is
@@ -630,6 +632,7 @@ pub(super) fn run_one_tick(
                 &surface_id_of,
                 name,
                 &mut textures_resolved,
+                &mut textures_sampled,
                 &mut bound,
             ),
             PassKindResolvedOnce::Dispatch(dispatch) => declare_one_dispatch_for_a_tick(

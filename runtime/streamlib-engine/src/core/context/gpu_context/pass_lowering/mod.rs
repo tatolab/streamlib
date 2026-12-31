@@ -444,6 +444,7 @@ impl PassListBoundForOneSubmission {
         &self,
     ) -> Vec<(String, TextureRegistration)> {
         let mut named: Vec<ResourceIndex> = Vec::new();
+        let mut is_named = vec![false; self.bound.len()];
         for access in self
             .list
             .passes()
@@ -451,7 +452,9 @@ impl PassListBoundForOneSubmission {
             .flat_map(|pass| &pass.accesses)
             .filter(|access| access.usage != AccessUsage::TransferSource)
         {
-            if !named.contains(&access.resource) {
+            let place = access.resource.value() as usize;
+            if (is_named.get_mut(place)).is_some_and(|is_named| !std::mem::replace(is_named, true))
+            {
                 named.push(access.resource);
             }
         }

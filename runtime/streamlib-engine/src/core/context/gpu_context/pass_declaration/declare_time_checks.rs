@@ -383,13 +383,13 @@ pub(super) fn resource_named(resources: &ResourceTable, resource: super::Resourc
 }
 
 /// A place in a pass that holds one resource.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum PassSlot {
     KernelBindingElement { binding: u32, element: u32 },
+    VertexBuffer { binding: u32 },
+    IndexBuffer,
     ColorTarget { location: u32 },
     DepthTarget,
-    IndexBuffer,
-    VertexBuffer { binding: u32 },
 }
 
 impl PassSlot {
@@ -451,6 +451,15 @@ fn refuse_one_slot_named_twice(
                 element: 0,
             })
         }));
+    // A draw naming hundreds of textures names its slots in order, each past
+    // the one before it, each frame it runs.
+    let each_is_past_the_one_before = slots
+        .clone()
+        .flatten()
+        .is_sorted_by(|slot, next| slot < next);
+    if each_is_past_the_one_before {
+        return Ok(());
+    }
     let mut filled_by_access = HashMap::with_capacity(pass.accesses.len() + traced.len());
     for (second_index, slot) in slots.enumerate() {
         let Some(slot) = slot else {

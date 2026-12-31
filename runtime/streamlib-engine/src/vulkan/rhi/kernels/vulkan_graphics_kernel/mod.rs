@@ -35,6 +35,7 @@ use crate::vulkan::rhi::kernels::vulkan_kernel_capability_refusal::KernelDescrip
 use crate::vulkan::rhi::{
     HostVulkanDevice, HostVulkanQueueSubmissionsUsingAResource, VulkanBufferLike,
 };
+use bindings_staged_in_order::BindingsStagedInOrder;
 use pipeline_state_conversions::index_type_to_vk;
 
 /// The fewest bytes a uniform buffer a kernel fills is made with.
@@ -79,9 +80,7 @@ pub(crate) struct VulkanGraphicsKernelInner {
 /// What one draw has staged: its bindings, push constants and geometry.
 #[derive(Clone)]
 pub(crate) struct PendingState {
-    /// What each element of each binding is set to, by `(binding, element)`:
-    /// element 0 for a binding of one resource.
-    bindings: HashMap<(u32, u32), BindingResource>,
+    bindings: BindingsStagedInOrder,
     push_constants: Vec<u8>,
     vertex_buffers: HashMap<u32, BoundBuffer>,
     index_buffer: Option<BoundIndexBuffer>,
@@ -93,7 +92,7 @@ pub(crate) struct PendingState {
 impl PendingState {
     pub(crate) fn new() -> Self {
         Self {
-            bindings: HashMap::new(),
+            bindings: BindingsStagedInOrder::default(),
             push_constants: Vec::new(),
             vertex_buffers: HashMap::new(),
             index_buffer: None,
@@ -217,6 +216,7 @@ pub enum OffscreenDraw {
     DrawIndexed(DrawIndexedCall),
 }
 
+mod bindings_staged_in_order;
 mod descriptor_ring_of_its_own;
 mod kernel_construction;
 mod offscreen_attachment_entry;
@@ -274,8 +274,9 @@ impl VulkanGraphicsKernelInner {
         use crate::host_rhi::HostTextureExt;
         let view = texture.vulkan_inner().image_view()?;
         let sampler = self.shared_pipeline.samplers.sampler_for(spec.sampler)?;
-        staged.bindings.insert(
-            (binding, element),
+        staged.bindings.set(
+            binding,
+            element,
             BindingResource::SampledImage { view, sampler },
         );
         Ok(())
@@ -293,8 +294,9 @@ impl VulkanGraphicsKernelInner {
         self.expect_kind(binding, GraphicsBindingKind::StorageBuffer)?;
         let (vk_buf, size) =
             buffer.vk_buffer_bound_as(BufferUsages::STORAGE, || self.binding_site(binding))?;
-        staged.bindings.insert(
-            (binding, 0),
+        staged.bindings.set(
+            binding,
+            0,
             BindingResource::Buffer {
                 buffer: vk_buf,
                 size,
@@ -312,8 +314,9 @@ impl VulkanGraphicsKernelInner {
         self.expect_kind(binding, GraphicsBindingKind::UniformBuffer)?;
         let (vk_buf, size) =
             buffer.vk_buffer_bound_as(BufferUsages::UNIFORM, || self.binding_site(binding))?;
-        staged.bindings.insert(
-            (binding, 0),
+        staged.bindings.set(
+            binding,
+            0,
             BindingResource::Buffer {
                 buffer: vk_buf,
                 size,
@@ -335,7 +338,7 @@ impl VulkanGraphicsKernelInner {
         let view = texture.vulkan_inner().image_view_of_level(0)?;
         staged
             .bindings
-            .insert((binding, 0), BindingResource::StorageImage { view });
+            .set(binding, 0, BindingResource::StorageImage { view });
         Ok(())
     }
 
