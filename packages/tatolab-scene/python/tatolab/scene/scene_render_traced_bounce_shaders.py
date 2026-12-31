@@ -58,6 +58,8 @@ BOUNCE_BROUGHT_BACK_BINDING = "bounce_brought_back"
 #: The surfaces the rays meet, as `scene_render_traced_bounce` writes them.
 BOUNCE_TRIANGLES_BINDING = "bounce_triangles"
 BOUNCE_PLACED_BINDING = "bounce_placed"
+#: Where the corners of the bent meshes are, as `scene_render_bent_meshes_posed` writes them.
+BOUNCE_POSED_BINDING = "bounce_posed"
 
 #: The pixels each way one group of a dispatch traces.
 BOUNCE_RAYS_GROUP = 8
@@ -249,6 +251,7 @@ BOUNCE_MET_FRAGMENT_SLANG = (
 [[vk::binding({_FIRST + 4}, 0)]] Sampler2D {BOUNCE_MET_BINDING};
 [[vk::binding({_FIRST + 5}, 0)]] Sampler2D {BOUNCE_TRIANGLES_BINDING};
 [[vk::binding({_FIRST + 6}, 0)]] Sampler2D {BOUNCE_PLACED_BINDING};
+[[vk::binding({_FIRST + 7}, 0)]] StructuredBuffer<float> {BOUNCE_POSED_BINDING};
 [[vk::binding({SHADOW_VIEWS_BINDING_NUMBER}, 0)]] Sampler2D {SHADOW_VIEWS_BINDING};
 [[vk::binding({ENVIRONMENT_FIRST_BINDING + 1}, 0)]] SamplerCube {IRRADIANCE_BINDING};
 {LIGHT_RECORDS_SLANG}
@@ -283,6 +286,11 @@ float3 no_brighter_than(float3 light, float most) {{
 float brightest_sent(float surface_alpha) {{
     if (is_lit_for(surface_alpha) || is_told_apart(surface_alpha)) return 0.0;
     return min(glows(surface_alpha) ? most_sent * {BRIGHTEST_GLOW / BRIGHTEST_BOUNCED!r} : most_sent, {HDR_BRIGHTEST!r});
+}}
+
+// Where the corner `corner` of the bent meshes is, in its mesh's own space.
+float3 posed_corner(uint corner) {{
+    return float3({BOUNCE_POSED_BINDING}[3u * corner], {BOUNCE_POSED_BINDING}[3u * corner + 1u], {BOUNCE_POSED_BINDING}[3u * corner + 2u]);
 }}
 
 // Whether the picture shows the point `q` of a surface facing `n`, and the light it then sends, as the
@@ -355,7 +363,7 @@ Met main(float4 position : SV_Position) {{
     float3 along = way_out(uint2(traced), leaves);
     float3 p = point_at(pixel, depth) + leaves * depth * 7e-4 + along * met.x;
 
-    uint placed = 2u * uint(met.y + 0.5);
+    uint placed = 3u * uint(met.y + 0.5);
     float4 mesh_and_smaller = texel_of({BOUNCE_PLACED_BINDING}, placed);
     float4 first_and_tint = texel_of({BOUNCE_PLACED_BINDING}, placed + 1u);
     uint mesh = uint(mesh_and_smaller.x + 0.5) * TEXELS_PER_MESH;
@@ -366,6 +374,13 @@ Met main(float4 position : SV_Position) {{
     float2 st = float2(packed.y & {PACKED_STEPS}u, packed.y >> 12u) / {PACKED_STEPS}.0;
     float3 own = float3(octahedral, 1.0 - abs(octahedral.x) - abs(octahedral.y));
     if (own.z < 0.0) own.xy = (1.0 - abs(own.yx)) * float2(own.x >= 0.0 ? 1.0 : -1.0, own.y >= 0.0 ? 1.0 : -1.0);
+    // A bent mesh's triangles stand as they were posed, counted from 1.
+    uint first_posed = uint(texel_of({BOUNCE_PLACED_BINDING}, placed + 2u).x + 0.5);
+    if (first_posed > 0u) {{
+        uint corner = 3u * (first_posed - 1u + uint(met.z + 0.5));
+        float3 at = posed_corner(corner);
+        own = cross(posed_corner(corner + 1u) - at, posed_corner(corner + 2u) - at);
+    }}
     float3 n = float3(dot(texel_of(records, mesh + 4u).xyz, own), dot(texel_of(records, mesh + 5u).xyz, own),
                       dot(texel_of(records, mesh + 6u).xyz, own)) * mesh_and_smaller.yzw;
     n = normalize(n);

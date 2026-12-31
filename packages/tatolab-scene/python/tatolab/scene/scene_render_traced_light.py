@@ -10,6 +10,8 @@ from typing import Any
 
 from tatolab.sdk import log
 
+from .scene_render_bent_meshes_posed import BentMeshesPosed
+from .scene_render_frame_passes import FramePass
 from .scene_render_traced_bounce import TracedBounce
 from .scene_render_traced_scene import TRACED_USAGE, TracedScene
 from .scene_render_traced_shadows import TracedShadows
@@ -24,6 +26,7 @@ class TracedLight:
         self._scene = TracedScene()
         self.shadows = TracedShadows(gpu, frame_gpu, self._scene)
         self.bounce = TracedBounce(gpu, frame_gpu)
+        self._bent = BentMeshesPosed(frame_gpu) if self.shadows.served else None
         self._warned = False
         #: Whether this frame's rays find every shadow of the rect and disk lights that the picture shows.
         self.finds_every_shadow = False
@@ -42,19 +45,20 @@ class TracedLight:
         the scan of the picture, warning once."""
         self.bounce.let_go()
         self.finds_every_shadow = False
-        if not self.shadows.served:
+        if self._bent is None:
             return set()
         casting = self.shadows.has_lights_to_trace(textures) and casting
         bouncing = bouncing and self.bounce.served and self._scene.casters_of(textures).are_every_mesh
         if not casting and not bouncing:
-            self._scene.let_go()
+            self._hold_nothing()
             return set()
         try:
             moved = self._scene.follow(gpu, textures, vertices, copies)
+            moved |= self._bent.follow(gpu, textures, self._scene.casters_of(textures), self._scene.structure)
             if bouncing:
-                self.bounce.follow(gpu, textures, self._scene)
+                self.bounce.follow(gpu, textures, self._scene, self._bent.corners(gpu))
         except RuntimeError as refusal:
-            self._scene.let_go()
+            self._hold_nothing()
             if not self._warned:
                 self._warned = True
                 log.warning(f"Scene Render traces no shadows or bounced light: {refusal}")
@@ -64,3 +68,26 @@ class TracedLight:
         self.shadows.follow(moved)
         self.finds_every_shadow = self._scene.holds_every_caster
         return {TracedShadows.PART}
+
+    def _hold_nothing(self) -> None:
+        self._scene.let_go()
+        if self._bent is not None:
+            self._bent.let_go()
+
+    def passes(self, scene_bindings: "dict[str, Any]") -> "list[FramePass]":
+        """The passes having the rays meet the bent meshes at this frame's pose, ahead of every pass that
+        traces them; `scene_bindings` what the draws of the scene read."""
+        return [] if self._bent is None else self._bent.passes(scene_bindings)
+
+    @property
+    def enabled(self) -> "dict[str, bool]":
+        """Whether this frame runs them."""
+        return {} if self._bent is None else self._bent.enabled
+
+    def drawn(self, shadows: bool, bounced_light: bool) -> None:
+        """A frame was drawn, with its traced `shadows` and its `bounced_light` or without, and is the one
+        before the next."""
+        self.shadows.drawn(shadows)
+        self.bounce.drawn(bounced_light)
+        if self._bent is not None:
+            self._bent.drawn()

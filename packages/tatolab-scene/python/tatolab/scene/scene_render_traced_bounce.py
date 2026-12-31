@@ -12,7 +12,8 @@ by a video's mask: they send the surfaces around them no light, and hide none fr
 
 What a ray meets is known by its triangle. Its normal, in its mesh's own space, and where on its
 material's image it lies are written into a texture when the vertices change, two triangles a texel,
-and each placed mesh into another when what is placed changes.
+and each placed mesh into another when what is placed changes. A bent mesh's normal is that of the
+triangle as `scene_render_bent_meshes_posed` left its corners.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ from .scene_render_traced_bounce_shaders import (
     BOUNCE_MOTION_BINDING,
     BOUNCE_OVER_THE_FRAMES_FRAGMENT_SLANG,
     BOUNCE_PLACED_BINDING,
+    BOUNCE_POSED_BINDING,
     BOUNCE_RAYS_GROUP,
     BOUNCE_RAYS_NEARNESS_BINDING,
     BOUNCE_RAYS_NORMALS_BINDING,
@@ -149,6 +151,7 @@ class TracedBounce:
         limited access `frame_gpu`, which alone creates them."""
         self._triangles, self._placed = _TexelsHeld(), _TexelsHeld()
         self._scene: "TracedScene | None" = None
+        self._posed_corners: Any = None
         self._held: "dict[int, _Held]" = {}
         self._frame = 0
         # The size of the picture whose rays the average holds, and of the one laid out.
@@ -183,11 +186,11 @@ class TracedBounce:
 
     def let_go(self) -> None:
         """Find no bounced light until the scene is followed again."""
-        self._scene = None
+        self._scene = self._posed_corners = None
 
-    def follow(self, gpu: Any, textures: Any, scene: TracedScene) -> None:
+    def follow(self, gpu: Any, textures: Any, scene: TracedScene, posed_corners: Any) -> None:
         """Have this frame's rays know what they meet in `scene`, which holds what `textures`
-        draws, and find the bounced light where that is every mesh that casts a shadow. Raises
+        draws, its bent meshes' corners in the geometry buffer `posed_corners`, and find the bounced light where that is every mesh that casts a shadow. Raises
         `RuntimeError` when the GPU has no room for it."""
         if scene.structure is None or not scene.holds_every_mesh:
             return
@@ -196,7 +199,7 @@ class TracedBounce:
         written = scene.placed_told.tobytes()
         if not self._placed.holds(written):
             self._placed.fill(gpu, written, scene.placed_told)
-        self._scene = scene
+        self._scene, self._posed_corners = scene, posed_corners
 
     @property
     def finds_it(self) -> bool:
@@ -270,6 +273,7 @@ class TracedBounce:
             BOUNCE_MET_BINDING: held.met,
             BOUNCE_TRIANGLES_BINDING: self._triangles.texture,
             BOUNCE_PLACED_BINDING: self._placed.texture,
+            BOUNCE_POSED_BINDING: self._posed_corners,
         }
         passes = [
             dispatched(self._rays, {BOUNCE_MET_BINDING: held.met}),

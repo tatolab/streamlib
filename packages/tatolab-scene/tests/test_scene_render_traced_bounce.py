@@ -141,6 +141,7 @@ def test_each_copy_is_told_by_its_mesh_its_size_and_its_color():
     casters: Any = SimpleNamespace(
         of_copies=numpy.array([False, True, True]), places=numpy.array([0, 2, 5]),
         first_corners=numpy.array([0, 9, 12]), rows=numpy.zeros((3, 3, 4), dtype="<f4"),
+        bent=numpy.array([False, False, True]), first_posed=numpy.array([0, 0, 6]),
     )
     rows = numpy.zeros((2, 12), dtype="<f4")
     rows[:, 4:7], rows[:, 8:11] = [(1, 2, 4), (-1, 1, 0)], [(1, 0, 0), (0, 1, 0)]
@@ -152,6 +153,7 @@ def test_each_copy_is_told_by_its_mesh_its_size_and_its_color():
     assert all_of_them and len(placed) == len(told) == 5
     assert told[:, 0, 0].tolist() == [0, 2, 5, 2, 5]
     assert told[:, 1, 0].tolist() == [0, 3, 4, 3, 4], "each mesh's first triangle"
+    assert told[:, 2, 0].tolist() == [0, 0, 3, 0, 3], "a bent one's first posed triangle, from 1"
     assert told[1, 0, 1:].tolist() == [1.0, 0.5, 0.25] and numpy.isfinite(told).all()
     assert told[[0, 1, 4], 1, 1:].tolist() == [[1, 1, 1], [1, 0, 0], [0, 1, 0]]
 

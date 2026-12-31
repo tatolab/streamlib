@@ -9,6 +9,7 @@ import time
 
 from tatolab.sdk import RuntimeContextLimitedAccess, log, performance
 
+from .scene_render_bent_meshes_posed import BENT_MESHES_PASS
 from .scene_render_frame_passes import (
     CARD_LANDING_COPY,
     COPY_OUT,
@@ -29,6 +30,7 @@ SCENE_RENDER_TIMED_PARTS = (
     "depth and normals",
     "occlusion",
     "reflections",
+    BENT_MESHES_PASS,
     "bounced light",
     "traced shadows",
     "color",

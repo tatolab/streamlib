@@ -84,6 +84,14 @@ _LAYOUT_SLANG = "\n".join(
     )
 )
 
+#: The textures' layout, and a read of one texel of theirs.
+TEXELS_HELD_SLANG = _LAYOUT_SLANG + """
+
+float4 texel_of(Sampler2D data, uint index) {
+    return data.Load(int3(int(index % DATA_TEXTURE_WIDTH), int(index / DATA_TEXTURE_WIDTH), 0));
+}
+"""
+
 # Declared identically in every stage: reflection unions them.
 _SHARED_SLANG = """
 struct SceneRenderPushConstants {
@@ -141,10 +149,6 @@ float4 slopes_of(float2 across, float2 down) {
 // pick and shadow passes cut at the mask's middle; the color pass cuts lower and fades the
 // card in over its mask's edge.
 static float card_mask_cut = 0.5;
-
-float4 texel_of(Sampler2D data, uint index) {
-    return data.Load(int3(int(index % DATA_TEXTURE_WIDTH), int(index / DATA_TEXTURE_WIDTH), 0));
-}
 
 struct VertexToFragment {
     float4 clip_position : SV_Position;
@@ -341,7 +345,7 @@ void discard_what_its_material_cuts_away(VertexToFragment fragment) {
         discard;
     }
 }
-""".replace("THE_TEXTURES_LAYOUT", _LAYOUT_SLANG).replace(
+""".replace("THE_TEXTURES_LAYOUT", TEXELS_HELD_SLANG).replace(
     "THE_CARD_BINDINGS", CARD_BINDINGS_SLANG
 ).replace("THE_CARD_READS", CARD_READS_SLANG).replace(
     "THE_DEFORMATIONS_BINDING", str(DEFORMATIONS_BINDING)
