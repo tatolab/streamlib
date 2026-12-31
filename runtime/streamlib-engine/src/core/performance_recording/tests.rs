@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use streamlib_project_repository::{ProjectTransactionAuthor, ProjectTransactionAuthorKind};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    GraphicsDeviceOfARecording, ProjectBeat, WhyARecordingEndedOnTheWire,
+    GraphicsDeviceOfARecording, KindOfARecordedRow, ProjectBeat, WhyARecordingEndedOnTheWire,
 };
 use uuid::Uuid;
 
@@ -20,6 +20,7 @@ use super::finished_node_run::{
 };
 use super::messages_of_a_node::MessagesOfARun;
 use super::performance_recorder_of_one_project::{NodeAsItsProjectNamesIt, RowOfANodeInRecordings};
+use super::recording_read_into_memory::{WhereAFileMayStop, read_a_recording_into_memory};
 use super::saved_performance_recordings::WhatARecordingIsOf;
 use crate::core::Error;
 use crate::core::context::{ProjectClock, ProjectClockSpec};
@@ -461,6 +462,54 @@ fn a_run_names_its_cores_and_its_thread_is_off_every_core_while_it_sleeps() {
         run.lasts_ns - on_one_within_the_run_ns >= 19_000_000,
         "it slept for 20 ms of the run: {run:?} {on_a_core:?}"
     );
+}
+
+#[test]
+fn a_recording_has_what_the_runtimes_process_uses_from_its_beginning_on() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = each_saved_in(
+        state_directory.path(),
+        PerformanceRecordingsOfThisRuntime::that_ask_the_system(),
+    );
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+    let recording = read_a_recording_into_memory(&saved.path, WhereAFileMayStop::AtItsEnd).unwrap();
+    let under = |under: Option<u32>| -> Vec<_> {
+        (0..)
+            .zip(&recording.rows)
+            .filter(|(_, row)| row.under == under)
+            .collect()
+    };
+    let [(processes, _)] = under(Some(0))
+        .into_iter()
+        .filter(|(_, row)| row.kind == KindOfARecordedRow::ProcessesOfTheProject)
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("one row holds them");
+    };
+    let [(the_runtimes, row)] = under(Some(processes))[..] else {
+        panic!("no node has a process of its own");
+    };
+    assert_eq!(
+        (&*row.name, row.kind),
+        ("runtime, every project", KindOfARecordedRow::Process)
+    );
+    let figures = under(Some(the_runtimes));
+    assert_eq!(figures.len(), 3);
+    for (_, figure) in figures {
+        assert_eq!(figure.kind, KindOfARecordedRow::FigureOfAProcess);
+        let (first_after_ns, _) = figure.numbers[0];
+        assert!(first_after_ns < 200_000_000, "{figure:?}");
+        if figure.name == "memory, GB" {
+            assert!(figure.numbers.iter().all(|(_, held)| *held > 0.001));
+        }
+    }
 }
 
 #[test]

@@ -104,21 +104,21 @@ pub(super) fn the_process_is_in_the_job_of_the_child(process_id: u32, child_id: 
     read != 0 && in_the_job != 0
 }
 
-/// Every process in the job of child `child_id`, the child too, and no more than a job is asked to
-/// tell of.
+/// How many processes of a job are told of besides the first.
+const MOST_PROCESSES_OF_A_JOB_AFTER_THE_FIRST: usize = 63;
+
+/// `JOBOBJECT_BASIC_PROCESS_ID_LIST`, whose list goes on past its end, with room for that.
+#[repr(C)]
+struct ProcessesOfAJob {
+    told: JOBOBJECT_BASIC_PROCESS_ID_LIST,
+    after_the_first: [usize; MOST_PROCESSES_OF_A_JOB_AFTER_THE_FIRST],
+}
+
+/// Every process in the job of child `child_id`, the child too, as far as there is room to tell.
 pub(crate) fn the_processes_in_the_job_of_the_child(child_id: u32) -> Vec<u32> {
-    /// `JOBOBJECT_BASIC_PROCESS_ID_LIST` with room for more than one.
-    #[repr(C)]
-    struct ProcessesOfAJob {
-        told: JOBOBJECT_BASIC_PROCESS_ID_LIST,
-        more: [usize; ProcessesOfAJob::MORE],
-    }
-    impl ProcessesOfAJob {
-        const MORE: usize = 63;
-    }
     let mut processes = ProcessesOfAJob {
         told: JOBOBJECT_BASIC_PROCESS_ID_LIST::default(),
-        more: [0; ProcessesOfAJob::MORE],
+        after_the_first: [0; MOST_PROCESSES_OF_A_JOB_AFTER_THE_FIRST],
     };
     let jobs = the_job_of_each_child();
     let Some(job) = jobs.get(&child_id) else {
@@ -139,7 +139,7 @@ pub(crate) fn the_processes_in_the_job_of_the_child(child_id: u32) -> Vec<u32> {
         .told
         .ProcessIdList
         .into_iter()
-        .chain(processes.more)
+        .chain(processes.after_the_first)
         .take(processes.told.NumberOfProcessIdsInList as usize)
         .filter_map(|process_id| process_id.try_into().ok())
         .collect()
