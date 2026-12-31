@@ -77,7 +77,7 @@ pub use rgba_pixel_buffer_video_encoder::{
 pub use stalled_teardown_reaper::{
     TeardownTheGpuOutlasted, hand_a_teardown_the_gpu_outlasted_to_the_reaper,
 };
-pub use times_on_a_video_queue::TimesOnAVideoQueue;
+pub(crate) use times_on_a_video_queue::TimesOnAVideoQueue;
 pub use video_error::{VideoError, VideoResult};
 pub use vulkan_query_pool::{QueryPoolDescriptor, VideoEncodeFeedbackResult, VulkanQueryPool};
 pub use vulkan_video_bitstream_buffer::{

@@ -451,9 +451,10 @@ pub(crate) unsafe fn submit_the_encode(
                 .build()
         })
         .collect();
+    // Every command waits, so the encoder's time begins once the source is written.
     let waits: Vec<vk::SemaphoreSubmitInfo> = source_written_on_the_gpu
         .into_iter()
-        .map(|written| written.submit_info(vk::PipelineStageFlags2::VIDEO_ENCODE_KHR))
+        .map(|written| written.submit_info(vk::PipelineStageFlags2::ALL_COMMANDS))
         .collect();
     let signals = [encoded.submit_info(vk::PipelineStageFlags2::ALL_COMMANDS)];
     let submit = vk::SubmitInfo2::builder()

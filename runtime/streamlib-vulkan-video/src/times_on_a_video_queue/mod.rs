@@ -14,10 +14,10 @@ use vulkanalia::vk;
 use crate::{QueryPoolDescriptor, VulkanQueryPool, VulkanVideoCodecDevice};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// The times a video queue writes around the pictures under way on it, each in a place of its own.
-pub struct TimesOnAVideoQueue {
+pub(crate) struct TimesOnAVideoQueue {
     written: Option<TimesTheQueueWrites>,
 }
 
