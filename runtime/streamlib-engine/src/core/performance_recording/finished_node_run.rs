@@ -1,13 +1,15 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::num::NonZeroU32;
+
 use streamlib_ipc_types::{
     FINISHED_NODE_RUN_ON_A_CORE_NOT_KNOWN, FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN,
     FINISHED_NODE_RUN_ON_NO_TICK, FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT,
     FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS, HelperProcessFinishedNodeRun, RunOfANodeToCount,
 };
 
-use super::core_a_thread_is_on::{core_this_thread_is_on, number_of_this_thread};
+use super::core_a_thread_is_on::{CoresOfARun, core_this_thread_is_on, number_of_this_thread};
 use super::machine_clocks_a_recording_reads::processor_time_of_this_thread_ns;
 use super::messages_of_a_node::{MessagesOfARun, gather_the_messages_of_a_run};
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
@@ -95,9 +97,8 @@ impl TickOfARecordedRun {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) struct WhereARunRan {
     /// The kernel's number of its thread, where another may see it by that.
-    pub(super) thread: Option<u32>,
-    pub(super) core_it_began_on: Option<u32>,
-    pub(super) core_it_ended_on: Option<u32>,
+    pub(super) thread: Option<NonZeroU32>,
+    pub(super) cores: CoresOfARun,
 }
 
 /// When one run of a node ran, for how long and for which tick.
@@ -139,8 +140,10 @@ pub(crate) fn measure_when_a_node_ran<R>(
         tick,
         ran_on: WhereARunRan {
             thread: number_of_this_thread(),
-            core_it_began_on,
-            core_it_ended_on: core_this_thread_is_on(),
+            cores: CoresOfARun {
+                it_began_on: core_it_began_on,
+                it_ended_on: core_this_thread_is_on(),
+            },
         },
         ticks_skipped,
     };
@@ -216,15 +219,9 @@ impl MeasuredNodeRun {
                 self.thread_processor_time_ns.is_some(),
             ),
             its_project_was_recorded: u16::from(its_project_was_recorded),
-            thread_number: self.ran_on.thread.unwrap_or_default(),
-            core_it_began_on: self
-                .ran_on
-                .core_it_began_on
-                .unwrap_or(FINISHED_NODE_RUN_ON_A_CORE_NOT_KNOWN),
-            core_it_ended_on: self
-                .ran_on
-                .core_it_ended_on
-                .unwrap_or(FINISHED_NODE_RUN_ON_A_CORE_NOT_KNOWN),
+            thread_number: self.ran_on.thread.map_or(0, NonZeroU32::get),
+            core_it_began_on: as_a_helper_writes_a_core(self.ran_on.cores.it_began_on),
+            core_it_ended_on: as_a_helper_writes_a_core(self.ran_on.cores.it_ended_on),
             reserved: 0,
         }
     }
@@ -243,17 +240,21 @@ impl MeasuredNodeRun {
                     beat_epoch: written.beat_epoch,
                 },
             ),
-            ran_on: {
-                let known = |core| (core != FINISHED_NODE_RUN_ON_A_CORE_NOT_KNOWN).then_some(core);
-                WhereARunRan {
-                    thread: (written.thread_number != 0).then_some(written.thread_number),
-                    core_it_began_on: known(written.core_it_began_on),
-                    core_it_ended_on: known(written.core_it_ended_on),
-                }
+            ran_on: WhereARunRan {
+                thread: NonZeroU32::new(written.thread_number),
+                // The number that says none is past the most a core has.
+                cores: CoresOfARun {
+                    it_began_on: written.core_it_began_on.try_into().ok(),
+                    it_ended_on: written.core_it_ended_on.try_into().ok(),
+                },
             },
             ticks_skipped: 0,
         }
     }
+}
+
+fn as_a_helper_writes_a_core(core: Option<u16>) -> u32 {
+    core.map_or(FINISHED_NODE_RUN_ON_A_CORE_NOT_KNOWN, u32::from)
 }
 
 /// One run of a node, recorded once it finished.

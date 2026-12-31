@@ -246,7 +246,13 @@ pub(crate) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile>
 pub(crate) fn recordings_saved_in(
     directory: &std::path::Path,
 ) -> PerformanceRecordingsOfThisRuntime {
-    let recordings = PerformanceRecordingsOfThisRuntime::default();
+    each_saved_in(directory, PerformanceRecordingsOfThisRuntime::default())
+}
+
+fn each_saved_in(
+    directory: &std::path::Path,
+    recordings: PerformanceRecordingsOfThisRuntime,
+) -> PerformanceRecordingsOfThisRuntime {
     recordings
         .save_each_in(
             directory.to_path_buf(),
@@ -399,7 +405,10 @@ fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
 fn a_run_names_its_cores_and_its_thread_is_off_every_core_while_it_sleeps() {
     let state_directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
-    let recordings = recordings_saved_in(state_directory.path());
+    let recordings = each_saved_in(
+        state_directory.path(),
+        PerformanceRecordingsOfThisRuntime::that_see_each_thread_on_its_core(),
+    );
     let recorder = recordings.recorder_of_the_project("show");
     let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
     let row = recorder.row_of_the_node(&"camera-1".into(), None, "camera");
@@ -440,6 +449,7 @@ fn a_run_names_its_cores_and_its_thread_is_off_every_core_while_it_sleeps() {
     let run_ended_at_ns = run.began_at_ns + run.lasts_ns;
     let on_one_within_the_run_ns: u64 = on_a_core
         .iter()
+        .filter(|time| time.name.starts_with("core "))
         .map(|time| {
             (time.began_at_ns + time.lasts_ns)
                 .min(run_ended_at_ns)

@@ -573,8 +573,8 @@ impl PerfettoTraceEncoder {
             ));
         }
         for (fact, core) in [
-            (FactName::CoreItBeganOn, ran_on.core_it_began_on),
-            (FactName::CoreItEndedOn, ran_on.core_it_ended_on),
+            (FactName::CoreItBeganOn, ran_on.cores.it_began_on),
+            (FactName::CoreItEndedOn, ran_on.cores.it_ended_on),
         ] {
             facts.extend(core.map(|core| (fact, FactValue::Unsigned(core.into()))));
         }

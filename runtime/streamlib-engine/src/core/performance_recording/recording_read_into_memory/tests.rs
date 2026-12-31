@@ -65,9 +65,11 @@ pub(in crate::core::performance_recording) fn a_run(
         row: RowOfANodeInRecordings(row),
         measured: MeasuredNodeRun {
             ran_on: WhereARunRan {
-                thread: Some(7),
-                core_it_began_on: Some(11),
-                core_it_ended_on: Some(300),
+                thread: None,
+                cores: CoresOfARun {
+                    it_began_on: Some(11),
+                    it_ended_on: Some(300),
+                },
             },
             ticks_skipped: 0,
             began_at_ns: BEGAN_AT_NS + from_ns,

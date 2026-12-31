@@ -147,8 +147,8 @@ fn block_in(
             .and_then(|tick| when_a_tick_began(recording, tick))
             .and_then(|tick_began| block.began_after_ns.checked_sub(tick_began)),
         processor_time_ns: block.processor_time.ns(),
-        core_it_began_on: cores.it_began_on,
-        core_it_ended_on: cores.it_ended_on,
+        core_it_began_on: cores.it_began_on.map(u32::from),
+        core_it_ended_on: cores.it_ended_on.map(u32::from),
         median_lasted_ns: median_of(
             &mut of_its_name
                 .iter()

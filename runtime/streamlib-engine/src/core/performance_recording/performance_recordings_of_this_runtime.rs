@@ -21,6 +21,7 @@ use super::performance_recording_written_to_its_file::PerformanceRecordingWritte
 use super::questions_of_a_saved_recording::TraceProcessorFound;
 use super::readings_of_the_graphics_card::ReadsTheGraphicsCard;
 use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
+use super::threads_of_the_project_on_their_cores::{BeginsToSeeAThread, what_sees_a_thread_here};
 use crate::core::graph::NodeRunId;
 use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
@@ -32,6 +33,8 @@ pub(crate) struct PerformanceRecordingsOfThisRuntime {
     recordings_made: Mutex<RecordingsMadeByThisRuntime>,
     /// The recordings in the directory the host handed this runtime.
     saved: OnceLock<Arc<SavedPerformanceRecordings>>,
+    /// `None` leaves each recording the cores its runs began and ended on.
+    begins_to_see_a_thread: Option<BeginsToSeeAThread>,
 }
 
 #[derive(Debug, Default)]
@@ -42,6 +45,15 @@ struct RecordingsMadeByThisRuntime {
 }
 
 impl PerformanceRecordingsOfThisRuntime {
+    /// Recordings that see each thread that runs a node go on a core and off it, where the
+    /// platform lets them.
+    pub(crate) fn that_see_each_thread_on_its_core() -> Self {
+        Self {
+            begins_to_see_a_thread: what_sees_a_thread_here(),
+            ..Self::default()
+        }
+    }
+
     /// Save each recording in `directory`, and have `trace_processor` answer questions of it; a
     /// second call is refused.
     pub(crate) fn save_each_in(
@@ -139,6 +151,7 @@ impl PerformanceRecordingsOfThisRuntime {
             recording_id.clone(),
             what_it_is_of,
             reads_the_graphics_card,
+            self.begins_to_see_a_thread,
             recorder,
             saved,
             at_most,

@@ -58,8 +58,8 @@ pub enum KindOfARecordedRow {
     /// What the project's threads are under, each that ran a node.
     ThreadsOfTheProject,
     /// One thread that ran a node, named after it: a block for each time it was on a processor
-    /// core, by the core's name, or had more to do and waited for one. It waited for something
-    /// else where it has no block.
+    /// core, by the core's name, had more to do and waited for one, or was not seen. It waited for
+    /// something else where it has no block.
     ThreadOnItsCores,
     /// Something this client does not know; the runtime never sends it.
     // `#[serde(other)]` holds only on the last variant, so a new one goes above this one.

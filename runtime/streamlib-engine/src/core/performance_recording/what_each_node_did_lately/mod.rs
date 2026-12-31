@@ -5,6 +5,7 @@
 //! recorded.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -96,7 +97,7 @@ struct RunsOfANodeLately {
     /// Whether it ever submitted graphics work, kept as the project starts again.
     does_graphics_work: bool,
     /// The kernel's number of the thread its latest run ran on, where that has one.
-    thread_it_last_ran_on: Option<u32>,
+    thread_it_last_ran_on: Option<NonZeroU32>,
 }
 
 /// A picture a node finished.
@@ -230,7 +231,7 @@ impl WhatEachNodeDidLately {
         }
     }
 
-    /// The thread each node last ran on, since the project started.
+    /// The thread each node last ran on, of those that ran in the last minute.
     pub(super) fn threads_of_the_nodes(&self) -> Vec<ThreadOfANode> {
         self.by_row
             .lock()
@@ -316,6 +317,10 @@ impl RunsOfANodeLately {
         {
             self.runs.pop_front();
             self.runs_let_go_of += 1;
+        }
+        // Its thread may be gone, and another have its number.
+        if self.runs.is_empty() {
+            self.thread_it_last_ran_on = None;
         }
         while let Some(tick) = self.ticks_noted.front() {
             let is_kept = self

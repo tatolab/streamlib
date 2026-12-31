@@ -12993,7 +12993,7 @@
           {
             "type": "string",
             "const": "thread_on_its_cores",
-            "description": "One thread that ran a node, named after it: a block for each time it was on a processor\ncore, by the core's name, or had more to do and waited for one. It waited for something\nelse where it has no block."
+            "description": "One thread that ran a node, named after it: a block for each time it was on a processor\ncore, by the core's name, had more to do and waited for one, or was not seen. It waited for\nsomething else where it has no block."
           },
           {
             "type": "string",

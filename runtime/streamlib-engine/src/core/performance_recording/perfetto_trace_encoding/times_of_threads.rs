@@ -43,6 +43,7 @@ impl PerfettoTraceEncoder {
                 &on_the_core
             }
             WhereAThreadWas::WaitingForACore => "waiting for a core",
+            WhereAThreadWas::NotSeen => "not seen",
         };
         self.names.append_a_slice(
             file_bytes,

@@ -27,7 +27,7 @@ use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
 use super::readings_of_the_graphics_card::{GraphicsCardReadForARecording, ReadsTheGraphicsCard};
 use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
 use super::threads_of_the_project_on_their_cores::{
-    ThreadsOfTheProjectOnTheirCores, what_sees_a_thread_here,
+    BeginsToSeeAThread, ThreadsOfTheProjectOnTheirCores,
 };
 use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
@@ -67,6 +67,7 @@ impl PerformanceRecordingWrittenToItsFile {
         recording_id: String,
         mut what_it_is_of: WhatARecordingIsOf,
         reads_the_graphics_card: Option<Box<dyn ReadsTheGraphicsCard>>,
+        begins_to_see_a_thread: Option<BeginsToSeeAThread>,
         recorder: Arc<PerformanceRecorderOfOneProject>,
         saved: Arc<SavedPerformanceRecordings>,
         at_most: Duration,
@@ -113,7 +114,7 @@ impl PerformanceRecordingWrittenToItsFile {
             asked_to_end,
             began_at: Duration::from_nanos(monotonic_ns),
             at_most,
-            threads: ThreadsOfTheProjectOnTheirCores::seen_by(what_sees_a_thread_here()),
+            threads: ThreadsOfTheProjectOnTheirCores::seen_by(begins_to_see_a_thread, monotonic_ns),
             _graphics_card_read: graphics_card_read,
         };
         let saved_as = {
@@ -281,27 +282,18 @@ impl RecordingThread {
         let mut events_recorded = 0;
         let mut lost_by_the_last_write = 0;
         let mut lost_at_the_earliest_ns = 0;
-        self.see_the_threads_that_ran_a_node();
+        events_recorded += self.encode_where_the_threads_were(None, &mut encoder, &mut encoded);
         loop {
             let ended_because = self.why_it_ended_by_the_next_write();
             if ended_because.is_some() {
                 self.recorder.hand_no_more_finished_runs();
             }
             let recorded_for = MediaClock::now().saturating_sub(self.began_at);
-            events_recorded += self.encode_where_the_threads_were(&mut encoder, &mut encoded);
-            if ended_because.is_some() {
-                let ended_at_ns = (self.began_at + recorded_for).as_nanos() as u64;
-                self.threads.end_each_time_under_way(ended_at_ns, |time| {
-                    encoder.append_a_time_of_a_thread(
-                        &time,
-                        |row| self.recorder.node_of_the_row(row),
-                        &mut encoded,
-                    );
-                    events_recorded += 1;
-                });
-            } else {
-                self.see_the_threads_that_ran_a_node();
-            }
+            let threads_until_ns = ended_because
+                .is_some()
+                .then(|| (self.began_at + recorded_for).as_nanos() as u64);
+            events_recorded +=
+                self.encode_where_the_threads_were(threads_until_ns, &mut encoder, &mut encoded);
             if ended_because.is_some() {
                 self.finished_events
                     .end_once_the_submissions_on_the_card_are_read(
@@ -381,30 +373,33 @@ impl RecordingThread {
         }
     }
 
-    fn see_the_threads_that_ran_a_node(&mut self) {
-        self.threads.see(
-            self.recorder.threads_of_the_nodes(),
-            MediaClock::now().as_nanos() as u64,
-        );
-    }
-
-    /// Append where each thread that ran a node was since this last did to `encoded`, and answer
-    /// how many times that was.
+    /// Append where each thread that ran a node was since this last did to `encoded`, to the end of
+    /// the recording where that is at `ended_at_ns`, and answer how many times that was.
     fn encode_where_the_threads_were(
         &mut self,
+        ended_at_ns: Option<u64>,
         encoder: &mut PerfettoTraceEncoder,
         encoded: &mut Vec<u8>,
     ) -> u64 {
         let mut times = 0;
-        let lost = self.threads.take_the_times_that_ended(|time| {
+        let mut encode = |time| {
             encoder.append_a_time_of_a_thread(
                 &time,
                 |row| self.recorder.node_of_the_row(row),
                 encoded,
             );
             times += 1;
-        });
+        };
+        let lost = self.threads.take_the_times_that_ended(&mut encode);
         self.finished_events.count_lost(lost);
+        match ended_at_ns {
+            Some(ended_at_ns) => self.threads.end_each_time_under_way(ended_at_ns, encode),
+            None => self.threads.see(
+                self.recorder.threads_of_the_nodes(),
+                || MediaClock::now().as_nanos() as u64,
+                encode,
+            ),
+        }
         times
     }
 

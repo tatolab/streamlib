@@ -20,6 +20,7 @@ use streamlib_runtime_client_contract::runtime_log_event::LogLevel;
 
 use messages_between_blocks::{BlockByItsPlace, EndsOfAMessage, MessagesBetweenBlocks};
 
+use super::core_a_thread_is_on::CoresOfARun;
 use super::perfetto_trace_encoding::perfetto_field_numbers::{
     debug_annotation_field, interned_data_field, interned_name_field, trace_field,
     trace_packet_field, track_descriptor_field, track_event_field,
@@ -77,13 +78,6 @@ pub(super) struct RecordingInMemory {
     pub(super) messages: MessagesBetweenBlocks,
     /// Each pair of cores a run began and ended on, once.
     cores_of_runs: Vec<CoresOfARun>,
-}
-
-/// The cores a run began and ended on.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub(super) struct CoresOfARun {
-    pub(super) it_began_on: Option<u32>,
-    pub(super) it_ended_on: Option<u32>,
 }
 
 #[derive(Debug)]
@@ -292,7 +286,7 @@ struct RecordingBeingRead {
     row_of_each_track: HashMap<u64, u32>,
     /// The index in the recording's names of the one each number stands for.
     names_by_number: HashMap<u64, u32>,
-    place_of_each_cores_of_a_run: HashMap<CoresOfARun, NonZeroU16>,
+    place_of_each_pair_of_cores: HashMap<CoresOfARun, NonZeroU16>,
     facts_by_number: HashMap<u64, FactName>,
     texts_by_number: HashMap<u64, String>,
     /// The blocks and points of each row, in the order they were written.
@@ -496,8 +490,8 @@ impl RecordingBeingRead {
                 block.processor_time = ProcessorTimeInMemory::of_ns(number);
             }
             Some(FactName::BeatEpoch) => block.beat_epoch = at_most_32_bits,
-            Some(FactName::CoreItBeganOn) => event.cores.it_began_on = Some(at_most_32_bits),
-            Some(FactName::CoreItEndedOn) => event.cores.it_ended_on = Some(at_most_32_bits),
+            Some(FactName::CoreItBeganOn) => event.cores.it_began_on = number.try_into().ok(),
+            Some(FactName::CoreItEndedOn) => event.cores.it_ended_on = number.try_into().ok(),
             Some(FactName::Raised) => block.marks |= MARK_OF_A_BLOCK_THAT_RAISED,
             Some(FactName::ItsProcessDied) => block.marks |= MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED,
             Some(FactName::Messages | FactName::EventsLost) => block.messages = at_most_32_bits,
@@ -574,12 +568,12 @@ impl RecordingBeingRead {
         if cores == CoresOfARun::default() {
             return None;
         }
-        if let Some(place) = self.place_of_each_cores_of_a_run.get(&cores) {
+        if let Some(place) = self.place_of_each_pair_of_cores.get(&cores) {
             return Some(*place);
         }
         let place = NonZeroU16::new(u16::try_from(self.recording.cores_of_runs.len() + 1).ok()?)?;
         self.recording.cores_of_runs.push(cores);
-        self.place_of_each_cores_of_a_run.insert(cores, place);
+        self.place_of_each_pair_of_cores.insert(cores, place);
         Some(place)
     }
 
