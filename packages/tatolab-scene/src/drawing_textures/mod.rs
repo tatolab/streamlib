@@ -35,6 +35,7 @@ mod light_records;
 mod material_records;
 mod materialx_corners;
 mod moved_meshes;
+mod posed_meshes;
 mod preview_surface_corners;
 mod surface_corners;
 
@@ -46,7 +47,8 @@ use glowing_objects::glowing_parts_of;
 pub use light_records::PlacedLight;
 pub use materialx_corners::MaterialXCorners;
 use materialx_corners::note_the_materialx_corners;
-pub use moved_meshes::{PlacedRecord, ShownWhere};
+pub use moved_meshes::{PlacedRecord, PrimsMoved, ShownWhere};
+use posed_meshes::{PoseHeld, joint_texels, weight_texels};
 pub use preview_surface_corners::PreviewSurfaceCorners;
 use preview_surface_corners::note_the_preview_surface_corners;
 use surface_corners::CornersDrawn;
@@ -728,6 +730,7 @@ impl DrawingTextures {
             let GridCorners {
                 corners,
                 local_bounds,
+                posed,
                 thickness_within,
                 displacement,
             } = grid_corners;
@@ -736,17 +739,15 @@ impl DrawingTextures {
             let mut placed = PlacedRecord {
                 world: mesh.world,
                 local_bounds: *local_bounds,
+                pose: 0,
                 framed: grid_kind.is_framed(),
                 heights_reach: displacement
                     .and(heights)
                     .map_or(0.0, |heights| heights.reach(&drawing.textures)),
                 has_heights: heights.is_some(),
-                moves_with_its_prim: matches!(grid_kind, DrawnGridKind::Mesh)
-                    && mesh.skin.is_none(),
+                moves_with_its_prim: matches!(grid_kind, DrawnGridKind::Mesh),
                 shown: match grid_kind {
-                    DrawnGridKind::Mesh if mesh.skin.is_none() && mesh.blend_shapes.is_none() => {
-                        ShownWhere::InItsBox
-                    }
+                    DrawnGridKind::Mesh => ShownWhere::InItsBox,
                     DrawnGridKind::Instanced { .. } => ShownWhere::Nowhere,
                     _ => ShownWhere::Anywhere,
                 },
@@ -758,6 +759,11 @@ impl DrawingTextures {
                 .then(|| glow_to_stand_on(drawing, mesh, !glows_in.is_empty()))
                 .flatten(),
             };
+            if let Some(posed) = posed {
+                let held = PoseHeld::by(mesh);
+                placed.local_bounds = posed.bounds(local_bounds, &held);
+                placed.pose = held.number();
+            }
             bounds = bounds.union(placed.framed_bounds());
             if matches!(grid_kind, DrawnGridKind::Shadow { .. }) {
                 join(&mut card_shadow_casters, corners);
@@ -862,19 +868,11 @@ impl DrawingTextures {
 
         for (blend_shape_texel, weights) in weights_of_each_mesh {
             records[blend_shape_texel][3] = records.len() as f32;
-            for some in weights.chunks(WEIGHTS_PER_TEXEL) {
-                let mut texel = [0.0; 4];
-                texel[..some.len()].copy_from_slice(some);
-                records.push(texel);
-            }
+            records.extend(weight_texels(weights));
         }
         for (skin_texel, joints) in joints_of_each_mesh {
             records[skin_texel][2] = records.len() as f32;
-            for joint in joints {
-                for column in 0..TEXELS_PER_JOINT {
-                    records.push(std::array::from_fn(|row| joint[(row, column)] as f32));
-                }
-            }
+            records.extend(joint_texels(joints));
         }
 
         Self {

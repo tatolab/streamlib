@@ -283,6 +283,8 @@ impl SceneStage {
             crate::drawing_textures::MOST_TRIANGLES,
         )?;
         drawing.instanced = self.instanced_prims.borrow().clone();
+        // Those that move are found among the meshes drawn.
+        self.forget_the_moved_prims();
         Ok(drawing)
     }
 
@@ -626,7 +628,8 @@ impl SceneStage {
         attribute: &str,
         value: impl Into<WiredValue>,
     ) -> Result<(), SceneRefusal> {
-        let prim = self.defined_prim(prim_path)?;
+        // What an animation has yet to write is of no attribute a wire drives.
+        let prim = defined_prim(&self.but_for_what_plays, prim_path)?;
         if !leaves_the_geometry_as_it_is(attribute) {
             self.geometry_generation.set(a_new_geometry_generation());
         }
@@ -664,7 +667,7 @@ impl SceneStage {
             });
         }
         self.edit_into(
-            self.stage()?.edit_target_session(),
+            self.but_for_what_plays.edit_target_session(),
             SceneRefusal::NoWiredLayer,
         )?;
         prim.create_attribute(attribute, MATRIX)
@@ -705,7 +708,7 @@ impl SceneStage {
             _ => 0,
         };
         self.edit_into(
-            self.stage()?.edit_target_session(),
+            self.but_for_what_plays.edit_target_session(),
             SceneRefusal::NoWiredLayer,
         )?;
         let attribute = prim
@@ -743,7 +746,8 @@ impl SceneStage {
         if !leaves_the_geometry_as_it_is(attribute) {
             self.geometry_generation.set(a_new_geometry_generation());
         }
-        self.note_a_value_set(prim_path, attribute);
+        // A blend shape it weighed may be weighed by something else now.
+        self.forget_the_moved_prims();
         self.edit_into(
             self.stage()?.edit_target_session(),
             SceneRefusal::NoWiredLayer,
@@ -979,4 +983,5 @@ mod driven_value;
 mod kept_geometry;
 mod materialx_inputs;
 mod moved_meshes;
+mod moved_poses;
 mod played_animation;

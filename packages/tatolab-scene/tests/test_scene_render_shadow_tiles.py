@@ -110,6 +110,22 @@ def test_a_move_out_of_a_tiles_view_draws_it_once_more_and_one_beside_every_view
     assert chosen(tiles, gpu, boxes_at(0.0, 16.0, 20.0, 55.0), 12) == []
 
 
+def test_a_mesh_posed_anew_in_the_box_it_filled_has_its_tile_drawn_again():
+    gpu, places = AGpu(), (0.0, 10.0, 20.0)
+    tiles = tiles_over(gpu, *places)
+
+    def posed(pose: int) -> Any:
+        meshes = boxes_at(*places)
+        meshes.poses = numpy.array([0, pose, 0], numpy.uint64)
+        return meshes
+
+    chosen(tiles, gpu, posed(5), 9)
+
+    assert chosen(tiles, gpu, posed(5), 9) == []
+    assert chosen(tiles, gpu, posed(6), 9) == [1]
+    assert chosen(tiles, gpu, posed(6), 9) == []
+
+
 def test_a_tile_no_ray_stands_in_for_is_drawn_in_the_frame_something_moved_in_it():
     gpu, places = AGpu(), (0.0, 10.0, 20.0, 30.0)
     tiles = tiles_over(gpu, *places, taking_turns=False)

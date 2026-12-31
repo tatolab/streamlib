@@ -270,22 +270,22 @@ fn a_moved_prims_meshes_are_placed_from_the_last_drawing_as_a_drawing_of_the_sta
     stage
         .drive("/World/Stand", "xformOp:translate", 2.0)
         .unwrap();
-    let worlds = stage
-        .worlds_of_the_moved_prims(&[("/World/Stand".to_owned(), "xformOp:translate".to_owned())])
+    let prims = stage
+        .prims_moved(&[("/World/Stand".to_owned(), "xformOp:translate".to_owned())])
         .unwrap()
         .expect("the stand holds a mesh alone");
 
     assert_eq!(
-        worlds.keys().collect::<Vec<_>>(),
+        prims.worlds.keys().collect::<Vec<_>>(),
         ["/World/Stand/Tile"],
         "each mesh under the moved prim"
     );
     assert_eq!(
-        worlds["/World/Stand/Tile"],
+        prims.worlds["/World/Stand/Tile"],
         stage.world_transform_of("/World/Stand/Tile").unwrap()
     );
     assert_eq!(
-        first.with_prims_moved(&worlds),
+        first.with_prims_moved(&prims),
         Some(laid_out(&stage, Some(&first)))
     );
 }
@@ -302,17 +302,14 @@ fn a_moved_light_is_placed_from_the_last_drawing_as_a_drawing_of_the_stage_place
     stage
         .drive("/World/Lamp", "xformOp:translate", 2.0)
         .unwrap();
-    let worlds = stage.worlds_of_the_moved_prims(&moved).unwrap().unwrap();
-    let placed = first.with_prims_moved(&worlds);
+    let prims = stage.prims_moved(&moved).unwrap().unwrap();
+    let placed = first.with_prims_moved(&prims);
 
     assert_eq!(placed, Some(laid_out(&stage, Some(&first))));
     assert_ne!(placed.unwrap().records, first.records);
     assert!(
         stage
-            .worlds_of_the_moved_prims(&[(
-                "/World/Missing".to_owned(),
-                "xformOp:translate".to_owned()
-            )])
+            .prims_moved(&[("/World/Missing".to_owned(), "xformOp:translate".to_owned())])
             .is_err(),
         "a prim the stage does not define is refused"
     );
@@ -340,15 +337,15 @@ fn a_prim_that_moves_under_another_that_moves_is_placed_by_both() {
         stage.drive(prim, attribute, 2.0).unwrap();
     }
 
-    let worlds = stage.worlds_of_the_moved_prims(&moved).unwrap().unwrap();
+    let prims = stage.prims_moved(&moved).unwrap().unwrap();
 
-    assert_eq!(worlds.len(), 1);
+    assert_eq!(prims.worlds.len(), 1);
     assert_eq!(
-        worlds["/World/Stand/Tile"].transform([0.0; 3].into()),
+        prims.worlds["/World/Stand/Tile"].transform([0.0; 3].into()),
         [4.0; 3].into()
     );
     assert_eq!(
-        first.with_prims_moved(&worlds),
+        first.with_prims_moved(&prims),
         Some(laid_out(&stage, Some(&first)))
     );
 }
@@ -364,9 +361,9 @@ fn what_a_moved_prim_holds_is_read_again_once_something_else_places_it() {
         stage
             .drive("/World/Stand", "xformOp:translate", stand)
             .unwrap();
-        let worlds = stage.worlds_of_the_moved_prims(&moved).unwrap().unwrap();
+        let prims = stage.prims_moved(&moved).unwrap().unwrap();
         let placed = stage.world_transform_of("/World/Stand/Tile").unwrap();
-        assert_eq!(worlds["/World/Stand/Tile"], placed);
+        assert_eq!(prims.worlds["/World/Stand/Tile"], placed);
         placed.transform([0.0; 3].into()).x
     };
 
@@ -423,27 +420,27 @@ def Xform "World"
 "#;
 
 /// Mental-revert: without the refusal of each prim type, its move would be placed as a move of
-/// no mesh at all, and what it places, such as the meshes a skeleton skins, would stay put.
+/// no mesh at all, and what it draws would stay put.
 #[test]
-fn a_moved_skeleton_card_or_occluder_and_a_driven_value_other_than_a_transform_are_placed_only_by_a_drawing()
- {
+fn a_moved_card_or_occluder_and_a_driven_value_other_than_a_transform_are_placed_only_by_a_drawing()
+{
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("character.usda");
     std::fs::write(&path, A_CHARACTER_A_CARD_AND_AN_OCCLUDER_USDA).unwrap();
     let stage = SceneStage::open(&path, "", &folder.path().join("scratch")).unwrap();
     let moved = |prim: &str, attribute: &str| {
         stage
-            .worlds_of_the_moved_prims(&[(prim.to_owned(), attribute.to_owned())])
+            .prims_moved(&[(prim.to_owned(), attribute.to_owned())])
             .unwrap()
     };
 
-    for prim in [
-        "/World/Character",
-        "/World/Character/Skeleton",
-        "/World/Easel",
-        "/World/Head",
-    ] {
+    for prim in ["/World/Easel", "/World/Head"] {
         assert_eq!(moved(prim, "xformOp:translate"), None, "{prim}");
     }
     assert_eq!(moved("/World/Easel", "primvars:displayOpacity"), None);
+    assert!(moved("/World/Character", "xformOp:translate").is_some());
+    // What poses a skeleton is an attribute of a skeleton.
+    assert!(moved("/World/Character/Skeleton", "joint:Hip").is_some());
+    assert_eq!(moved("/World/Character", "joint:Hip"), None);
+    assert_eq!(moved("/World/Character", "translations"), None);
 }

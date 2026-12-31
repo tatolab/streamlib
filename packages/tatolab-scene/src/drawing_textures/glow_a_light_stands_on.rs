@@ -202,7 +202,7 @@ impl LightsOnGlows {
             let floats =
                 grid.corners.start * FLOATS_PER_CORNER..grid.corners.end * FLOATS_PER_CORNER;
             let corners = vertices.floats.get(floats).unwrap_or_default();
-            let filled = Ball::around(&mesh.local_bounds, &mesh.world);
+            let filled = Ball::around(&grid.local_bounds, &mesh.world);
             found.extend(with_a_face.iter().filter_map(|(index, light, reached)| {
                 let (index, light) = (*index, *light);
                 let stands_on_it = match kept {
@@ -214,7 +214,7 @@ impl LightsOnGlows {
                     }
                     _ => {
                         reached.touches(&filled)
-                            && may_stand_in_the_box(light, &mesh.local_bounds, &mesh.world)
+                            && may_stand_in_the_box(light, &grid.local_bounds, &mesh.world)
                             && stands_on_the_grid(light, corners, &mesh.world)
                     }
                 };

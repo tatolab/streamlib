@@ -398,11 +398,11 @@ fn what_an_animation_moves_is_placed_as_the_stage_composes_it_whoever_reads_that
     for seconds in [0.5, 1.0, 1.5, 3.0, 2.0] {
         stage.play("/", &[], &[], seconds).unwrap();
         read_each_time.play("/", &[], &[], seconds).unwrap();
-        let placed = stage.worlds_of_the_moved_prims(&driven).unwrap().unwrap();
-        assert_eq!(placed.len(), 2);
+        let placed = stage.prims_moved(&driven).unwrap().unwrap();
+        assert_eq!(placed.worlds.len(), 2);
         for path in both {
             same(
-                &placed[path],
+                &placed.worlds[path],
                 &read_each_time.world_transform_of(path).unwrap(),
             );
         }
@@ -426,10 +426,10 @@ fn what_an_animation_moves_is_placed_as_the_stage_composes_it_whoever_reads_that
             .play("/", &[], std::slice::from_ref(&wheel), 2.5)
             .unwrap();
     }
-    let placed = stage.worlds_of_the_moved_prims(&driven).unwrap().unwrap();
+    let placed = stage.prims_moved(&driven).unwrap().unwrap();
     for path in both {
         let read = read_each_time.world_transform_of(path).unwrap();
-        same(&placed[path], &read);
+        same(&placed.worlds[path], &read);
         same(&stage.world_transform_of(path).unwrap(), &read);
     }
 

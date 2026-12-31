@@ -438,11 +438,12 @@ impl PySceneStage {
         })
     }
 
-    /// `earlier`, this stage's last drawing, with each mesh at or under a prim whose transform
-    /// operation `driven` names, as `(prim, attribute)`, placed where it stands now, without
-    /// laying the stage out again. `None` where one of those attributes is not a transform
-    /// operation, or one of those prims holds something else a drawing reads, a skeleton, or a
-    /// mesh a move does not place alone, which only `drawing_textures` draws.
+    /// `earlier`, this stage's last drawing, with each mesh, light and camera at or under a prim
+    /// whose transform operation `driven` names, as `(prim, attribute)`, placed where it stands
+    /// now, and each mesh posed and weighed by the joints, the skeletons' animations and the blend
+    /// shapes it names, without laying the stage out again. `None` where one of those attributes
+    /// does something else, or one of those prims holds something else a drawing reads or a mesh a
+    /// move does not place alone, which only `drawing_textures` draws.
     fn drawing_textures_with_moved_prims(
         &self,
         earlier: &PyDrawingTextures,
@@ -451,10 +452,10 @@ impl PySceneStage {
         if earlier.stage_number != self.number {
             return Ok(None);
         }
-        let Some(worlds) = self.stage.worlds_of_the_moved_prims(&driven)? else {
+        let Some(prims) = self.stage.prims_moved(&driven)? else {
             return Ok(None);
         };
-        let Some(textures) = earlier.textures.with_prims_moved(&worlds) else {
+        let Some(textures) = earlier.textures.with_prims_moved(&prims) else {
             return Ok(None);
         };
         self.last_layout.replace(textures.earlier_layout());
@@ -616,13 +617,15 @@ impl PyDrawingTextures {
         float_bytes(python, &self.textures.floats_of_the_glowing_parts())
     }
 
-    /// Each mesh laid out, in order, as three arrays: its first corner, a `uint32`; whether a
-    /// draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; and
-    /// the box's middle and half its widths, six `float64`.
+    /// Each mesh laid out, in order, as four arrays: its first corner, a `uint32`; whether a
+    /// draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; the
+    /// box's middle and half its widths, six `float64`; and the number of the pose its skin and
+    /// blend shapes hold it in, a `uint64`, 0 for a mesh with neither.
     #[getter]
-    fn meshes_shown<'py>(&self, python: Python<'py>) -> [Bound<'py, PyBytes>; 3] {
-        let (mut first_corners, mut shown, mut boxes) = (Vec::new(), Vec::new(), Vec::new());
-        for (first_corner, shown_where, shown_in) in self.textures.grids_shown() {
+    fn meshes_shown<'py>(&self, python: Python<'py>) -> [Bound<'py, PyBytes>; 4] {
+        let [mut first_corners, mut shown, mut boxes, mut poses] = [const { Vec::new() }; 4];
+        for (first_corner, shown_where, pose, shown_in) in self.textures.grids_shown() {
+            poses.extend(pose.to_le_bytes());
             first_corners.extend((first_corner as u32).to_le_bytes());
             shown.push(match shown_where {
                 ShownWhere::InItsBox => 0,
@@ -631,7 +634,7 @@ impl PyDrawingTextures {
             });
             boxes.extend(shown_in.iter().flat_map(|number| number.to_le_bytes()));
         }
-        [first_corners, shown, boxes].map(|bytes| PyBytes::new(python, &bytes))
+        [first_corners, shown, boxes, poses].map(|bytes| PyBytes::new(python, &bytes))
     }
 
     /// Each see-through mesh's corners and where it stands, in the order they are laid out:
