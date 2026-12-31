@@ -73,8 +73,11 @@ impl RhiCommandRecorderInner {
             );
         }
         if src.is_mapped_for_the_host() {
-            self.bytes_uploaded_by_the_recording +=
-                bytes_of_an_uploaded_picture(dst.format(), region.width, region.height);
+            self.bytes_uploaded.upload(bytes_of_an_uploaded_picture(
+                dst.format(),
+                region.width,
+                region.height,
+            ));
         }
         Ok(())
     }
@@ -144,7 +147,7 @@ impl RhiCommandRecorderInner {
             );
         }
         if src.is_mapped_for_the_host() && !dst.is_mapped_for_the_host() {
-            self.bytes_uploaded_by_the_recording += byte_count;
+            self.bytes_uploaded.upload(byte_count);
         }
         Ok(())
     }

@@ -31,6 +31,7 @@ mod command_recorder_gpu_timing;
 mod command_recorder_mip_chain;
 mod command_recorder_offscreen_draw;
 mod command_recorder_submission_with_others;
+mod command_recorder_uploads;
 mod command_recorder_work_counts;
 mod rhi_command_recorder_handle;
 #[cfg(test)]
@@ -239,8 +240,7 @@ pub(crate) struct RhiCommandRecorderInner {
     gpu_timestamps: Option<command_recorder_gpu_timing::RecorderGpuTimestamps>,
     /// Set by [`Self::count_the_work_of_each_pass`].
     work_counts: Option<command_recorder_work_counts::WorkCountsOfARecorder>,
-    /// How many bytes the recording copies from memory the processor writes into the card's own.
-    bytes_uploaded_by_the_recording: u64,
+    bytes_uploaded: command_recorder_uploads::BytesUploadedByARecorder,
     state: Mutex<RecorderState>,
 }
 
@@ -337,7 +337,7 @@ impl RhiCommandRecorderInner {
             kernels_kept_until_the_submission_in_flight_completes: Vec::new(),
             gpu_timestamps: None,
             work_counts: None,
-            bytes_uploaded_by_the_recording: 0,
+            bytes_uploaded: Default::default(),
             state: Mutex::new(RecorderState::Idle),
         })
     }
@@ -431,7 +431,7 @@ impl RhiCommandRecorderInner {
             .clear();
         self.record_the_opening_gpu_timestamp();
         self.open_the_work_counts();
-        self.bytes_uploaded_by_the_recording = 0;
+        self.bytes_uploaded.begin_a_recording();
         Ok(())
     }
 

@@ -376,9 +376,10 @@ fn upload_bytes_to_buffer(
         .build();
 
     let submit_result = unsafe {
-        HostVulkanDevice::submit_to_queue_as(
+        HostVulkanDevice::submit_an_upload_to_queue_as(
             vulkan_device,
             "shader table upload",
+            size,
             queue,
             &[submit],
             fence,

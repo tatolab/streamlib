@@ -1,6 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use vulkanalia::vk::Handle as _;
+
 use super::*;
 use crate::core::rhi::{BufferUsages, TextureDescriptor, TextureFormat, TextureUsages};
 use crate::vulkan::rhi::{HostVulkanBuffer, HostVulkanDevice, HostVulkanTexture};
@@ -60,6 +62,15 @@ fn what_the_cards_memory_is_for_adds_up_to_all_the_allocator_gave_out() {
     assert!(with_a_mesh.meshes >= before.meshes + 4096);
     assert_eq!(with_a_mesh.pictures, with_a_picture.pictures);
     assert_eq!(in_all(with_a_mesh), bytes_given_out_on_the_card(allocator));
+
+    // A made-up handle, noted and forgotten without the device: no memory is behind it.
+    let memory = vk::DeviceMemory::from_raw(u64::MAX);
+    allocator.note_the_memory_of_a_picture(memory, 512);
+    assert_eq!(
+        allocator.card_memory_by_use().pictures,
+        with_a_mesh.pictures + 512
+    );
+    allocator.forget_the_memory_of_a_picture(memory);
 
     drop((picture, mesh));
     assert_eq!(allocator.card_memory_by_use(), before);

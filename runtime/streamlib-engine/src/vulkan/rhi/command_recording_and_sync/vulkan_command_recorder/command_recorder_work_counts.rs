@@ -197,7 +197,7 @@ impl RhiCommandRecorderInner {
     /// What the GPU counted in each pass of the latest submission, in the order recorded, with
     /// what each was given. Empty where the submission was not counted or has not
     /// completed yet: this reads, it never waits.
-    pub(crate) fn work_counted_in_the_latest_submission(&self) -> Vec<WorkOfAGraphicsPass> {
+    pub(super) fn work_counted_in_the_latest_submission(&self) -> Vec<WorkOfAGraphicsPass> {
         let Some(counts) = self
             .work_counts
             .as_ref()

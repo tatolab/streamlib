@@ -12,8 +12,9 @@ use vulkanalia::VkResult;
 use vulkanalia::vk;
 use vulkanalia_vma as vma;
 
-/// How many bytes of the card's own memory the allocator's buffers and images take, by what they
-/// are for. Together they are all of it.
+/// How many bytes of the card's own memory the buffers and images the runtime made take, by what
+/// they are for. Together they are all of it; what another program made and shares is not in it, and
+/// neither is the processor's memory that the card reads in place.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct CardMemoryByUse {
     /// Every image: textures, targets and frames.
@@ -51,16 +52,18 @@ impl UseOfCardMemory {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum BufferOrImage {
+enum HeldOnTheCard {
     Buffer(vk::Buffer),
     Image(vk::Image),
+    /// The memory of a picture made of what the system's own graphics allocated for it.
+    MemoryOfAPicture(vk::DeviceMemory),
 }
 
 /// The allocator, through which every buffer and image it holds is made and destroyed.
 pub(crate) struct AllocatorNotingWhatItHolds {
     allocator: Arc<vma::Allocator>,
     /// What each buffer and image in the card's own memory is for, and its bytes there.
-    held_on_the_card: Mutex<HashMap<BufferOrImage, (UseOfCardMemory, u64)>>,
+    held_on_the_card: Mutex<HashMap<HeldOnTheCard, (UseOfCardMemory, u64)>>,
 }
 
 impl Deref for AllocatorNotingWhatItHolds {
@@ -79,13 +82,13 @@ impl AllocatorNotingWhatItHolds {
         }
     }
 
-    fn held(&self) -> MutexGuard<'_, HashMap<BufferOrImage, (UseOfCardMemory, u64)>> {
+    fn held(&self) -> MutexGuard<'_, HashMap<HeldOnTheCard, (UseOfCardMemory, u64)>> {
         self.held_on_the_card
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn note(&self, made: BufferOrImage, is_for: UseOfCardMemory, allocation: vma::Allocation) {
+    fn note(&self, made: HeldOnTheCard, is_for: UseOfCardMemory, allocation: vma::Allocation) {
         let info = self.allocator.get_allocation_info(allocation);
         let memory = self.allocator.get_memory_properties();
         let heap = memory.memory_types[info.memoryType as usize].heap_index;
@@ -123,7 +126,7 @@ impl AllocatorNotingWhatItHolds {
         let is_for = UseOfCardMemory::of_a_buffer(buffer_info.as_ref().usage);
         // SAFETY: the caller answers for what is asked.
         let (buffer, allocation) = unsafe { memory.create_buffer(buffer_info, options) }?;
-        self.note(BufferOrImage::Buffer(buffer), is_for, allocation);
+        self.note(HeldOnTheCard::Buffer(buffer), is_for, allocation);
         Ok((buffer, allocation))
     }
 
@@ -153,7 +156,7 @@ impl AllocatorNotingWhatItHolds {
         // SAFETY: the caller answers for what is asked.
         let (image, allocation) = unsafe { memory.create_image(image_info, options) }?;
         self.note(
-            BufferOrImage::Image(image),
+            HeldOnTheCard::Image(image),
             UseOfCardMemory::Picture,
             allocation,
         );
@@ -166,7 +169,7 @@ impl AllocatorNotingWhatItHolds {
     /// As [`vma::Allocator::destroy_buffer`].
     pub(crate) unsafe fn destroy_buffer(&self, buffer: vk::Buffer, allocation: vma::Allocation) {
         // Before it is destroyed: another may be made of the same handle at once.
-        self.held().remove(&BufferOrImage::Buffer(buffer));
+        self.held().remove(&HeldOnTheCard::Buffer(buffer));
         // SAFETY: the caller answers for both.
         unsafe { self.allocator.destroy_buffer(buffer, allocation) };
     }
@@ -177,9 +180,24 @@ impl AllocatorNotingWhatItHolds {
     /// As [`vma::Allocator::destroy_image`].
     pub(crate) unsafe fn destroy_image(&self, image: vk::Image, allocation: vma::Allocation) {
         // Before it is destroyed: another may be made of the same handle at once.
-        self.held().remove(&BufferOrImage::Image(image));
+        self.held().remove(&HeldOnTheCard::Image(image));
         // SAFETY: the caller answers for both.
         unsafe { self.allocator.destroy_image(image, allocation) };
+    }
+
+    /// Note `bytes` of `memory`, which the runtime had the system's own graphics allocate for a
+    /// picture, until [`Self::forget_the_memory_of_a_picture`].
+    #[cfg(any(target_os = "macos", target_os = "windows", test))]
+    pub(crate) fn note_the_memory_of_a_picture(&self, memory: vk::DeviceMemory, bytes: u64) {
+        self.held().insert(
+            HeldOnTheCard::MemoryOfAPicture(memory),
+            (UseOfCardMemory::Picture, bytes),
+        );
+    }
+
+    /// Called before `memory` is freed, noted or not.
+    pub(super) fn forget_the_memory_of_a_picture(&self, memory: vk::DeviceMemory) {
+        self.held().remove(&HeldOnTheCard::MemoryOfAPicture(memory));
     }
 
     /// What the card's memory held for now is for.

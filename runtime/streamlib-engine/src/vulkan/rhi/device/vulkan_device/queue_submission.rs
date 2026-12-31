@@ -95,6 +95,19 @@ impl HostVulkanDevice {
         submits: &[vk::SubmitInfo2],
         fence: vk::Fence,
     ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
+        unsafe { self.submit_an_upload_to_queue_as(named, 0, queue, submits, fence) }
+    }
+
+    /// [`Self::submit_to_queue_as`] of work that copies `bytes_uploaded` bytes from memory the
+    /// processor writes into the card's own.
+    pub(crate) unsafe fn submit_an_upload_to_queue_as(
+        &self,
+        named: &str,
+        bytes_uploaded: u64,
+        queue: vk::Queue,
+        submits: &[vk::SubmitInfo2],
+        fence: vk::Fence,
+    ) -> Result<HostVulkanQueueSubmissionsSnapshot> {
         let Some(submission_queue) = self.submission_queue_for(queue) else {
             return Err(Error::GpuError(format!(
                 "queue submission to {queue:?}, a queue this device did not hand out"
@@ -108,7 +121,7 @@ impl HostVulkanDevice {
                 WhatASubmissionUses::Unsaid,
                 HowARecordingTimesASubmission::AsOneSlice {
                     named,
-                    bytes_uploaded: 0,
+                    bytes_uploaded,
                 },
             )
         }

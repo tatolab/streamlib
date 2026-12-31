@@ -154,7 +154,8 @@ pub(crate) fn submit_each_recording_with_the_others(
                     recording
                         .recorder
                         .host_inner()
-                        .bytes_uploaded_by_the_recording
+                        .bytes_uploaded
+                        .by_the_recording()
                 })
                 .sum(),
         }

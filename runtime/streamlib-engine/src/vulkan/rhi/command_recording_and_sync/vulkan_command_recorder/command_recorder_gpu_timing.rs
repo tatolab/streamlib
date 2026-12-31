@@ -135,6 +135,7 @@ impl RhiCommandRecorderInner {
             return;
         }
         timestamps.written_in_this_recording = written + 1;
+        self.bytes_uploaded.mark();
         unsafe {
             self.device.cmd_write_timestamp2(
                 self.command_buffer,
@@ -200,7 +201,7 @@ impl RhiCommandRecorderInner {
         } else {
             HowARecordingTimesASubmission::AsOneSlice {
                 named: &self.label,
-                bytes_uploaded: self.bytes_uploaded_by_the_recording,
+                bytes_uploaded: self.bytes_uploaded.by_the_recording(),
             }
         }
     }

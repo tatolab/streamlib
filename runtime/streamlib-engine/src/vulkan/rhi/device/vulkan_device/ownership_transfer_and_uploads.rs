@@ -9,12 +9,10 @@ use crate::vulkan::rhi::VulkanTextureLike;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 use crate::vulkan::rhi::{HostVulkanTexture, HostVulkanTimelineSemaphore};
 
-use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::HostVulkanSubmissionQueue;
 use crate::vulkan::rhi::memory_and_buffers::vulkan_upload_resources::bytes_of_an_uploaded_picture;
 
 use super::{
-    HostVulkanDevice, HowARecordingTimesASubmission, PixelBufferUploadFinalTextureLayout,
-    WhatASubmissionUses, host_default_color_subresource_range,
+    HostVulkanDevice, PixelBufferUploadFinalTextureLayout, host_default_color_subresource_range,
 };
 
 impl HostVulkanDevice {
@@ -267,19 +265,16 @@ impl HostVulkanDevice {
             .signal_semaphore_infos(&signal_infos)
             .build();
         unsafe {
-            self.submit_to_queue_beside_the_other_queues(
-                HostVulkanSubmissionQueue::Graphics,
+            self.submit_an_upload_to_queue_as(
+                "texture upload",
+                bytes_of_an_uploaded_picture(
+                    dst_texture.format(),
+                    copied_extent.width,
+                    copied_extent.height,
+                ),
+                self.queue,
                 &[submit],
                 fence,
-                WhatASubmissionUses::Unsaid,
-                HowARecordingTimesASubmission::AsOneSlice {
-                    named: "texture upload",
-                    bytes_uploaded: bytes_of_an_uploaded_picture(
-                        dst_texture.format(),
-                        copied_extent.width,
-                        copied_extent.height,
-                    ),
-                },
             )
         }?;
 

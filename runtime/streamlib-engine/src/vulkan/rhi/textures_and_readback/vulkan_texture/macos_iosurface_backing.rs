@@ -63,6 +63,7 @@ impl HostVulkanTexture {
                     texture_usages_to_vk(desc.usage),
                     iosurface,
                 )
+                .map(Self::noted_as_the_runtimes_own)
             },
         )
     }
