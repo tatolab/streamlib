@@ -130,6 +130,3 @@ fn the_check_refuses_more_blend_shape_texels_than_the_deformations_texture_holds
         "{refusal}"
     );
 }
-
-/// A camera placed elsewhere, as at another time code, keeps the stage camera's lens and looks
-/// from where it was placed; a stage without a camera frames itself whatever is passed.

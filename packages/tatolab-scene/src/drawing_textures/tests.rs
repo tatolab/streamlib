@@ -839,6 +839,8 @@ fn the_check_counts_each_background_and_occluder() {
     );
 }
 
+/// A camera placed elsewhere, as at another time code, keeps the stage camera's lens and looks
+/// from where it was placed; a stage without a camera frames itself whatever is passed.
 #[test]
 fn the_stage_camera_placed_elsewhere_looks_from_there_through_its_own_lens() {
     let camera_at = |world: Mat4d| DrawnCamera {
