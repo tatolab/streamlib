@@ -310,6 +310,8 @@ pub struct SimpleDecodedFrame {
     /// `height` are then the display window's.
     pub exported_memory:
         Option<super::exported_decoded_picture_memory_ring::ExportedDecodedPictureMemory>,
+    /// How long the GPU's own decoder took over it, where its queue writes times.
+    pub time_on_the_decoder: Option<std::time::Duration>,
 }
 
 // ---------------------------------------------------------------------------

@@ -227,6 +227,9 @@ impl VulkanVideoDecoder {
         }
         let mut picture_buffer_handles = picture_buffer_handles.into_iter();
         for picture in &decoded.pictures {
+            if let Some(nanoseconds) = picture.nanoseconds_on_the_decoder {
+                figures.the_decoder_itself_took(nanoseconds);
+            }
             if picture.picture_buffer_is_sent_with_it {
                 let memory_handle = picture_buffer_handles
                     .next()

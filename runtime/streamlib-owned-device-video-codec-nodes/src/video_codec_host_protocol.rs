@@ -30,7 +30,7 @@ use crate::video_encode_on_a_device::{VideoEncodeAnswer, VideoFrameToEncode};
 use crate::video_encoder_settings::VideoEncoderSettings;
 
 /// The protocol both ends speak; a session asking for another is refused.
-pub const VIDEO_CODEC_HOST_PROTOCOL_VERSION: u32 = 6;
+pub const VIDEO_CODEC_HOST_PROTOCOL_VERSION: u32 = 7;
 
 /// The longest message either end reads; a frame's access units are far
 /// smaller.
@@ -213,6 +213,8 @@ pub struct VideoPictureDecodedInTheHost {
     pub samples: DecodedPictureSamplesInTheHost,
     #[serde(with = "H273ColorVuiAsItCrosses")]
     pub color_vui: H273ColorVui,
+    /// Nanoseconds the GPU's own decoder took over it, where its queue writes times.
+    pub nanoseconds_on_the_decoder: Option<u64>,
 }
 
 /// The samples a decoded picture's two 4:2:0 planes hold, as the stream's

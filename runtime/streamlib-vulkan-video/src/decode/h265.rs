@@ -530,7 +530,7 @@ impl SimpleDecoder {
             VideoError::BitstreamError("VkVideoDecoder not available for H.265 decode".into())
         })?;
         unsafe {
-            vk_dec.decode_frame(&submit, &mut output)?;
+            vk_dec.decode_frame(&submit, &self.times_on_the_decode_queue, &mut output)?;
         }
 
         // End the logical DPB picture (marks entry as in-use/short-term)

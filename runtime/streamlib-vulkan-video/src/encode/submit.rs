@@ -441,6 +441,9 @@ impl SimpleEncoder {
                 begin_coding_info = begin_coding_info.push_next(&mut rate_control_info);
             }
 
+            let times_on_the_encode_queue =
+                &self.the_encodes_in_flight()?.times_on_the_encode_queue;
+            times_on_the_encode_queue.record_a_picture_begins(command_buffer, query_index);
             device.cmd_begin_video_coding_khr(command_buffer, &begin_coding_info);
 
             // --- vkCmdControlVideoCodingKHR (reset + rate control) ---
@@ -893,6 +896,7 @@ impl SimpleEncoder {
             // --- vkCmdEndVideoCodingKHR ---
             let end_coding_info = vk::VideoEndCodingInfoKHR::default();
             device.cmd_end_video_coding_khr(command_buffer, &end_coding_info);
+            times_on_the_encode_queue.record_a_picture_is_done(command_buffer, query_index);
 
             record_the_bitstream_handed_to_the_host(device, command_buffer, bitstream_buffer);
 

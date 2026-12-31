@@ -203,6 +203,9 @@ impl VideoDecodeOnADevice {
                 plane_strides_bytes: exported.plane_strides_bytes,
                 samples: exported.sample_format.into(),
                 color_vui: picture.decoded_picture_color_vui,
+                nanoseconds_on_the_decoder: picture
+                    .time_on_the_decoder
+                    .map(|time| time.as_nanos() as u64),
             });
         }
         if picture_buffer_handles.len() > MOST_PICTURE_BUFFERS_A_DECODE_SENDS {

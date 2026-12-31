@@ -375,6 +375,7 @@ def test_a_recording_shows_how_long_each_picture_took_to_code_and_how_many_were_
             "select figure.name, max(counter.value) from counter "
             "join track figure on counter.track_id = figure.id "
             "where figure.name like 'pictures %' or figure.name like 'bytes %' "
+            "or figure.name like 'time on the video %' "
             "group by figure.name"
         )
     )
@@ -382,3 +383,7 @@ def test_a_recording_shows_how_long_each_picture_took_to_code_and_how_many_were_
     assert greatest["bytes sent a second"] > 0, greatest
     assert greatest["bytes received a second"] > 0, greatest
     assert greatest["pictures being encoded"] >= 1, greatest
+    # Not every driver's video queue writes times; one that does writes them for both.
+    print(f"figures of the {codec} round trip: {greatest}")
+    on_the_chip = {name: ms for name, ms in greatest.items() if name.startswith("time on")}
+    assert all(0 < milliseconds < 1_000 for milliseconds in on_the_chip.values()), on_the_chip

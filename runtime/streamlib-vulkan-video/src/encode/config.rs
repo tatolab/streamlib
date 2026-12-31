@@ -290,6 +290,8 @@ pub struct EncodePacket {
     /// Monotonic timestamp in nanoseconds, passed through from the caller.
     /// `None` if the caller did not provide a timestamp.
     pub timestamp_ns: Option<i64>,
+    /// How long the GPU's own encoder took over it, where its queue writes times.
+    pub time_on_the_encoder: Option<std::time::Duration>,
 }
 
 // ---------------------------------------------------------------------------

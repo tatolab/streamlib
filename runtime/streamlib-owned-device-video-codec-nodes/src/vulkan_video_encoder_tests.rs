@@ -120,6 +120,7 @@ fn each_picture_is_timed_until_it_is_back_and_one_that_never_is_counts_as_lost()
         }],
         coded_extent: (1280, 720),
         minted_a_session: false,
+        nanoseconds_on_the_encoder: Some(2_500_000),
     };
     let mut hand_over = |outcome, frames_encoded, frames_not_encoded, frames_in_flight| {
         figures.received_a_picture(0);
@@ -154,6 +155,7 @@ fn each_picture_is_timed_until_it_is_back_and_one_that_never_is_counts_as_lost()
         hand_over(Submitted, vec![one_encoded()], vec!["failed".to_owned()], 1),
         [2.0, 1.0, 2.0]
     );
+    assert_eq!(shown.last("time on the video encoder, ms"), 2.5);
     assert_eq!(
         shown.blocks_ended("encode a picture"),
         [0, 3, 1, 2],

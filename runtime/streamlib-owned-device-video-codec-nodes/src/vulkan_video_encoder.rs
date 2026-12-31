@@ -248,6 +248,9 @@ impl EncodeAnswersOfTheHost {
         figures: &mut FiguresOfAVideoEncoder<impl ShowsBlocksAndValues>,
     ) {
         let node_type_name = self.node.node_type_name;
+        if let Some(nanoseconds) = encoded.nanoseconds_on_the_encoder {
+            figures.the_encoder_itself_took(nanoseconds);
+        }
         if encoded.minted_a_session {
             self.publication.session_minted();
         }

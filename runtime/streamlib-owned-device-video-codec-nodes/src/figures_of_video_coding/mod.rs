@@ -25,6 +25,9 @@ const PICTURES_THROWN_AWAY: &str = "pictures thrown away, waiting for a full pic
 const BYTES_SENT_A_SECOND: &str = "bytes sent a second";
 const BYTES_RECEIVED_A_SECOND: &str = "bytes received a second";
 
+const TIME_ON_THE_ENCODER: &str = "time on the video encoder, ms";
+const TIME_ON_THE_DECODER: &str = "time on the video decoder, ms";
+
 /// Where a node's blocks and values are shown.
 pub trait ShowsBlocksAndValues {
     /// A block being timed, over as it is dropped.
@@ -95,6 +98,12 @@ impl<Shown: ShowsBlocksAndValues> FiguresOfAVideoEncoder<Shown> {
         self.being_encoded.drain(..back);
     }
 
+    /// The GPU's own encoder took `nanoseconds` over a picture.
+    pub fn the_encoder_itself_took(&self, nanoseconds: u64) {
+        self.shown_on
+            .report_value(TIME_ON_THE_ENCODER, nanoseconds as f64 / 1e6);
+    }
+
     /// A picture left the node, `byte_count` bytes long.
     pub fn sent_a_picture(&mut self, byte_count: u64) {
         self.sent += 1;
@@ -163,6 +172,12 @@ impl<Shown: ShowsBlocksAndValues> FiguresOfAVideoDecoder<Shown> {
     /// that stands alone.
     pub fn threw_a_picture_away(&mut self) {
         self.thrown_away += 1;
+    }
+
+    /// The GPU's own decoder took `nanoseconds` over a picture.
+    pub fn the_decoder_itself_took(&self, nanoseconds: u64) {
+        self.shown_on
+            .report_value(TIME_ON_THE_DECODER, nanoseconds as f64 / 1e6);
     }
 
     /// A decoded picture left the node.
