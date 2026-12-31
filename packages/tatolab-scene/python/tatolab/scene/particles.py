@@ -138,7 +138,7 @@ def Particles(
             NumberRange(minimum=0.0, maximum=1.0),
             Description("How steeply rings run out from the splashes over what mirrors, such as a puddle; Scene Render's reflections show them"),
         ]
-    ] = Input(0.25),
+    ] = Input(0.5),
     visible: Input[Annotated[bool, Description("Whether they are drawn")]] = Input(True),
     stage: OutputPin[
         Annotated[

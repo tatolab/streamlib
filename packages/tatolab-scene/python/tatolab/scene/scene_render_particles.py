@@ -46,9 +46,11 @@ MOST_PARTICLES = 100_000
 MOST_SPLASHES = 20_000
 #: How long a splash lasts, in seconds.
 SPLASH_SECONDS = 0.32
-#: How long a ripple runs, in seconds, and how many splashes wide it grows.
+#: How long a ripple runs, in seconds, how many splashes wide it grows, and the share of the splashes
+#: one runs from: more would run into each other and leave no ring to be seen.
 RIPPLE_SECONDS = 0.8
-_RIPPLES_WIDTH = 5.0
+_RIPPLES_WIDTH = 8.0
+_SHARE_THAT_RIPPLES = 0.2
 #: Adds what a ripple leans the water by to the surface's normal, and leaves the roughness beside it.
 _ADDED_TO_THE_NORMALS = {
     "src_color_factor": "one",
@@ -78,7 +80,7 @@ def splashes_alive(particles: AddedParticles, z_up: bool, seconds: float = SPLAS
 
 def ripples_alive(particles: AddedParticles, z_up: bool) -> int:
     """How many ripples of `particles` run at once."""
-    return splashes_alive(particles, z_up, RIPPLE_SECONDS) if particles.ripples > 0 else 0
+    return math.ceil(splashes_alive(particles, z_up, RIPPLE_SECONDS) * _SHARE_THAT_RIPPLES) if particles.ripples > 0 else 0
 
 
 def drawn_for(count: int) -> int:

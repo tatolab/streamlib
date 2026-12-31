@@ -37,7 +37,7 @@ INPUTS: "dict[str, Any]" = {
     "place_at": None, "area": Vector3(16.0, 8.0, 16.0), "around_the_camera": True, "count": 6000, "lifetime": 1.0,
     "velocity": Vector3(0.3, -8.0, 0.0), "spread": 0.4, "pull": Vector3(0.0, 0.0, 0.0), "swirl": 0.0, "size": 0.004,
     "size_at_end": None, "stretch": 0.02, "softness": 0.0, "color": Color(1.0, 1.0, 1.0), "opacity": 0.35, "glow": 0.0,
-    "onward": 0.6, "splashes": 40.0, "splash_size": 0.05, "ripples": 0.25, "visible": True,
+    "onward": 0.6, "splashes": 40.0, "splash_size": 0.05, "ripples": 0.5, "visible": True,
 }  # fmt: skip
 
 
@@ -121,7 +121,7 @@ def test_ripples_lean_the_normals_before_the_reflections_are_found_by_them(tmp_p
     draw = ripples.draws[-1]
     assert draw["keep"] == draw["color_targets"], "over the normals the surfaces drew"
     numbers = own_numbers(draw)
-    assert numbers[45:47] == pytest.approx((0.3, 0.2))
+    assert numbers[45:47] == pytest.approx((0.3, 0.32))
     assert numbers[54] == ripples_alive(rain, False) > splashes_alive(rain, False)
     assert ripples_alive(AddedParticles("Snow", splashes=10.0), False) == 0
 
