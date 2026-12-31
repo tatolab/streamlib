@@ -16,7 +16,8 @@ use crate::core::nodes::{
 
 use crate::core::compiler::compiler_ops::subprocess_escalate::{
     ESCALATE_OP_ANSWERED_BY_NOTHING, ESCALATE_OP_BUILDING_A_COMPUTE_KERNEL,
-    ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL, WhatAHelperPlacedNodeReaches,
+    ESCALATE_OP_BUILDING_A_GRAPHICS_KERNEL, ESCALATE_OP_WAITING_FOR_ROOM_FOR_ANOTHER_FRAME,
+    WhatAHelperPlacedNodeReaches,
 };
 
 use crate::core::shared_native_services::{

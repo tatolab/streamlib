@@ -378,6 +378,41 @@ fn a_kernel_build_never_delays_a_dispatch_sent_behind_it() {
     );
 }
 
+/// A helper's node waits for room for its next frame while its other threads
+/// load pictures and release them.
+///
+/// Fail-without-fix: queue the wait for the escalate worker, and nothing the
+/// helper asks for behind it is answered until the GPU makes room.
+#[test]
+fn a_wait_for_room_for_another_frame_never_delays_a_request_sent_behind_it() {
+    let dispatch =
+        EscalateDispatchHoldingOneOp::holding(ESCALATE_OP_WAITING_FOR_ROOM_FOR_ANOTHER_FRAME);
+    let mut bridge = BridgeThreadsDrivenFromTheHelperEnd::dispatching_through(Arc::clone(
+        &dispatch.escalate_request_dispatch,
+    ));
+
+    bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
+        ESCALATE_OP_WAITING_FOR_ROOM_FOR_ANOTHER_FRAME,
+        "r-room",
+    ));
+    bridge.send_from_the_helper(&escalate_request_awaiting_an_answer(
+        "acquire_texture",
+        "r-behind",
+    ));
+    assert_eq!(
+        bridge.request_id_of_the_next_answer_the_helper_reads(),
+        "r-behind"
+    );
+    dispatch
+        .let_the_held_request_go
+        .send(())
+        .expect("the wait is still waiting");
+    assert_eq!(
+        bridge.request_id_of_the_next_answer_the_helper_reads(),
+        "r-room"
+    );
+}
+
 /// Fail-without-fix: give the builds one worker and none ever waits beside
 /// another, or a thread each and all six do.
 #[test]

@@ -50,7 +50,8 @@ use super::subprocess_escalate::handle_lifecycle::{
 };
 use super::subprocess_escalate::{
     ESCALATE_OP_ANSWERED_BY_NOTHING, ESCALATE_OP_DECLARING_A_FRAME_PROGRAM,
-    ESCALATE_OPS_BUILDING_A_KERNEL, WhatAHelperPlacedNodeReaches, process_bridge_message,
+    ESCALATE_OP_WAITING_FOR_ROOM_FOR_ANOTHER_FRAME, ESCALATE_OPS_BUILDING_A_KERNEL,
+    WhatAHelperPlacedNodeReaches, process_bridge_message,
     shared_native_service_lease::SharedNativeServiceLeasesOfOneHelper,
 };
 #[cfg(test)]
@@ -181,6 +182,9 @@ enum IncomingSubprocessFrame {
     /// helper's kernel build worker, so the frames' dispatches queued behind it
     /// on the escalate worker never wait out its compile.
     EscalateRequestBuildingAKernel,
+    /// A wait for room for another frame, queued for a worker of its own, so
+    /// what the helper's other threads ask for is answered while it waits.
+    EscalateRequestWaitingForRoom,
     /// The answer to one `wire_link` or `feed_island` the host sent after setup.
     LinkWireAnswer {
         command_id: OutOfProcessCommandId,
@@ -212,6 +216,9 @@ fn classify_an_incoming_subprocess_frame(msg: &serde_json::Value) -> IncomingSub
             }
             Some(op) if ESCALATE_OPS_BUILDING_A_KERNEL.contains(&op) => {
                 IncomingSubprocessFrame::EscalateRequestBuildingAKernel
+            }
+            Some(ESCALATE_OP_WAITING_FOR_ROOM_FOR_ANOTHER_FRAME) => {
+                IncomingSubprocessFrame::EscalateRequestWaitingForRoom
             }
             _ => IncomingSubprocessFrame::EscalateRequestAwaitingAnAnswer,
         };
@@ -418,6 +425,7 @@ pub struct SubprocessBridge {
     shared_native_service_leases: Arc<SharedNativeServiceLeasesOfOneHelper>,
     frame_demultiplexing_reader_thread: Option<JoinHandle<()>>,
     escalate_worker_thread: Option<JoinHandle<()>>,
+    room_worker_thread: Option<JoinHandle<()>>,
     kernel_build_worker_threads: Vec<JoinHandle<()>>,
     /// The native escalate socket, shut down with the bridge so its worker
     /// sees EOF.
@@ -524,6 +532,7 @@ impl SubprocessBridge {
         let SubprocessBridgeThreads {
             frame_demultiplexing_reader_thread,
             escalate_worker_thread,
+            room_worker_thread,
             kernel_build_worker_threads,
         } = spawn_the_reader_and_its_escalate_workers(
             read_half,
@@ -578,6 +587,7 @@ impl SubprocessBridge {
             shared_native_service_leases,
             frame_demultiplexing_reader_thread: Some(frame_demultiplexing_reader_thread),
             escalate_worker_thread: Some(escalate_worker_thread),
+            room_worker_thread: Some(room_worker_thread),
             kernel_build_worker_threads,
             native_escalate_socket_for_shutting_down,
             native_escalate_worker_thread,
@@ -708,6 +718,7 @@ impl SubprocessBridge {
         [
             self.frame_demultiplexing_reader_thread.take(),
             self.escalate_worker_thread.take(),
+            self.room_worker_thread.take(),
             self.native_escalate_worker_thread.take(),
             self.frame_program_worker.lock().thread.take(),
         ]

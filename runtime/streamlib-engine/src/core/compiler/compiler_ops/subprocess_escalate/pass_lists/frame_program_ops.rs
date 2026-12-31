@@ -111,7 +111,7 @@ pub(in super::super) fn handle_declare_frame_program(
         .map(|answered| answered.with_the_resolving_once_counted(resolving_once))
         .map_err(|refused| refused.refusal)
     });
-    reply_to_one_tick(registry, request_id, answered)
+    reply_to_one_tick(sandbox, registry, request_id, answered)
 }
 
 /// Run one tick of `resolved` with `tick`'s values, answered as
@@ -125,6 +125,7 @@ pub(in super::super) fn handle_one_tick(
     tick: FrameProgramTick<'_>,
 ) -> EscalateResponse {
     reply_to_one_tick(
+        sandbox,
         registry,
         request_id,
         run_one_tick(
@@ -141,6 +142,7 @@ pub(in super::super) fn handle_one_tick(
 
 /// The reply to the request `request_id` for one tick of a list `answered`.
 fn reply_to_one_tick(
+    sandbox: &GpuContextLimitedAccess,
     registry: &EscalateHandleRegistry,
     request_id: String,
     answered: Result<OneTickAnswered>,
@@ -182,6 +184,11 @@ fn reply_to_one_tick(
             cpu_ms_through_the_submit: Some(milliseconds_of(times.cpu_time_until_the_submit)),
             gpu_wait_ms: Some(milliseconds_of(times.gpu_wait)),
             binding_resolution_ms: Some(milliseconds_of(binding_resolution)),
+            frames_in_flight: registry
+                .pass_lists_of_the_helper()
+                .frames_in_flight(sandbox.host_inner())
+                .ok()
+                .and_then(|frames_in_flight| u32::try_from(frames_in_flight).ok()),
             ..Default::default()
         }),
         Ok(OneTickAnswered::Dropped { batch_number, .. }) => {
@@ -413,6 +420,7 @@ pub(super) fn run_one_tick(
     let mut tick_reservation = None;
     let (numbered, admission) = {
         let mut pass_lists = registry.pass_lists_of_the_helper();
+        pass_lists.note_the_depth_in_its_tick(turn.tick_of_the_beat().map(|tick| tick.depth));
         let numbered = pass_lists.number_the_next_batch(tick.frame_number);
         let admission = match admission_of_its_tick {
             Ok(Some(GraphicsFrameAdmission::DroppedAtTheFramesInFlightBudget {

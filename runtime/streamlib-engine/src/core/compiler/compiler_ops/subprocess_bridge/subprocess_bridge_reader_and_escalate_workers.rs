@@ -37,6 +37,7 @@ use super::{
 pub(super) struct SubprocessBridgeThreads {
     pub(super) frame_demultiplexing_reader_thread: JoinHandle<()>,
     pub(super) escalate_worker_thread: JoinHandle<()>,
+    pub(super) room_worker_thread: JoinHandle<()>,
     pub(super) kernel_build_worker_threads: Vec<JoinHandle<()>>,
 }
 
@@ -81,7 +82,8 @@ pub(super) fn kernels_one_helper_has_built_at_once() -> usize {
         .clamp(1, MOST)
 }
 
-/// Spawn the escalate worker and the kernel build workers,
+/// Spawn the escalate worker, the worker that waits for room for another
+/// frame, and the kernel build workers,
 /// `kernels_built_at_once` of them taking their requests off one queue, then
 /// the reader that feeds them, reading `socket` and counting each byte it reads
 /// on `parent_side`.
@@ -109,6 +111,16 @@ pub(super) fn spawn_the_reader_and_its_escalate_workers(
         "br-esc",
         "escalate worker",
         escalate_requests_rx,
+        Arc::clone(&parent_side),
+        Arc::clone(&escalate_request_dispatch),
+        AnAnswerMadeAfterTheGiveUp::IsWrittenLikeAnyOther,
+    )?;
+    let (waits_for_room_tx, waits_for_room_rx) =
+        mpsc::sync_channel(ESCALATE_REQUESTS_QUEUED_PER_HELPER);
+    let room_worker_thread = spawn_a_worker_answering_each_queued_request_in_order(
+        "br-rm",
+        "worker waiting for room for another frame",
+        waits_for_room_rx,
         Arc::clone(&parent_side),
         Arc::clone(&escalate_request_dispatch),
         AnAnswerMadeAfterTheGiveUp::IsWrittenLikeAnyOther,
@@ -143,6 +155,10 @@ pub(super) fn spawn_the_reader_and_its_escalate_workers(
                     tx: kernel_builds_tx,
                     worker_named_in_a_refusal: "kernel build worker",
                 },
+                QueueToOneWorker {
+                    tx: waits_for_room_tx,
+                    worker_named_in_a_refusal: "worker waiting for room for another frame",
+                },
                 lifecycle_tx,
             );
         })?;
@@ -150,6 +166,7 @@ pub(super) fn spawn_the_reader_and_its_escalate_workers(
     Ok(SubprocessBridgeThreads {
         frame_demultiplexing_reader_thread,
         escalate_worker_thread,
+        room_worker_thread,
         kernel_build_worker_threads,
     })
 }
@@ -184,6 +201,7 @@ fn reader_loop(
     escalate_request_dispatch: &EscalateRequestDispatch,
     escalate_worker_queue: QueueToOneWorker,
     kernel_build_worker_queue: QueueToOneWorker,
+    waiting_for_room_queue: QueueToOneWorker,
     lifecycle_tx: mpsc::Sender<serde_json::Value>,
 ) {
     let node_run_id = &parent_side.node_run_id;
@@ -285,6 +303,15 @@ fn reader_loop(
                     .bytes_read_from_the_subprocess
                     .count_as_a_request(frame_bytes);
                 if !kernel_build_worker_queue.queue_or_refuse(msg, parent_side) {
+                    break;
+                }
+                continue;
+            }
+            IncomingSubprocessFrame::EscalateRequestWaitingForRoom => {
+                parent_side
+                    .bytes_read_from_the_subprocess
+                    .count_as_a_request(frame_bytes);
+                if !waiting_for_room_queue.queue_or_refuse(msg, parent_side) {
                     break;
                 }
                 continue;

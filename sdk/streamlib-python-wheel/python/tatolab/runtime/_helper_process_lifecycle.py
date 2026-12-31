@@ -582,6 +582,16 @@ class HelperProcessLifecycle:
         self._tell_the_parent_when_a_function_node_starts_or_stops_raising()
         self._tell_the_parent_whether_the_node_is_ready()
 
+    def wait_for_room_for_another_frame(self) -> None:
+        """Wait until the GPU has room for this node's next frame, which the engine's scheduling
+        loop asks for once a run leaves the node as many frames there as may keep its next from
+        running. A wait the parent refuses or does not answer holds nothing up: the next frame is
+        prepared, and dropped where there is still no room."""
+        try:
+            self._bridge.request_from_parent({"op": "wait_for_room_for_another_frame"})
+        except EscalateRequestError as refusal:
+            log.debug("the parent did not wait for room for a frame", error=str(refusal))
+
     def between_two_frames_of_the_scheduling_loop(self) -> None:
         """Do what must not run inside a frame. The engine's scheduling loop calls it on each pass,
         before it looks for a command: once `process` returned and the step it ran in, where
