@@ -2,7 +2,8 @@
 
 A street at night after rain, built to push Scene Render's light and reflections: people with
 umbrellas, cars, flying cars and a motorbike move between neon, lit signs and a tower of advertisements that a wet
-road mirrors, and bloom, motion blur, a grade and film grain finish the picture. Nothing leaves the GPU.
+road mirrors, and bloom, motion blur, a grade and film grain finish the picture. Each thing in it sounds from
+where it is, as the camera hears it. Nothing leaves the GPU.
 
 ## The comp
 
@@ -18,6 +19,8 @@ road mirrors, and bloom, motion blur, a grade and film grain finish the picture.
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the street at 1920×1080 through `/Street/Shot`. |
 | `depth_of_field` | core nodes | Blurs what the camera's lens has out of focus. |
 | `motion_blur`, `bloom`, `output_transform`, `color_grade`, `rgb_split`, `film_finish` | core nodes | The finish, in this order. |
+| `street_sound` | `SceneSound` (`tatolab-scene`) | Plays the sounds placed in the scene as `/Street/Shot` hears them. |
+| `speaker` | `SpeakerSink` (`tatolab-speaker`) | Plays `street_sound` on the default speakers. |
 | `preview` | Preview | Shows `film_finish`'s result. |
 
 `play` on `scene` also moves the camera. Turn it off and all of the street stands
@@ -43,7 +46,9 @@ its props from the assets `CREDITS.md` names, downloaded beside it.
   `scenes/street_figures.py` places them.
 - `Shot` is a large-format camera: 40 mm before a 54 mm wide sensor at f/2.4. It swings
   around the motorbike, waits with it while people cross and rises after it, pulling its focus as it goes.
+- `scenes/street_sounds.py` makes each track in `scenes/sounds` and places it as a `SpatialAudio` on the
+  thing that makes it: the motorbike's engine follows how fast it goes, and each step falls when its foot lands.
 
 ## Run it
 
-Open this folder as a project in Tato Studio and watch `preview`. It needs a GPU, on Linux or macOS.
+Open this folder as a project in Tato Studio and watch `preview`, with headphones to hear where things are. It needs a GPU, on Linux or macOS.

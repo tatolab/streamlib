@@ -38,6 +38,7 @@ from street_life import (
 )
 from street_life import place as at_front
 from street_materials import dress_the_street
+from street_sounds import sound
 from street_parts import (
     CURB,
     CURB_HEIGHT,
@@ -539,6 +540,7 @@ def left_about(street: Street):
 
 
 def movement(street: Street):
+    """All that moves; gives who walks, what they hold and the seconds their feet land at."""
     people_shapes(street)
     vehicle_shapes(street)
     rides(street)
@@ -600,8 +602,7 @@ def movement(street: Street):
         ("suited", "umbrellateal", "Neutral", [(-7.2, -60.0), (-7.2, 10)], 1.0, 0.75), ("plain_sand", "umbrellared", "LookUp", [(7.0, -58.0), (7.0, 10)], 0.96, 0.5),
         ("hooded", "umbrellaclear", "Proud", [(6.4, -56.0), (-6.2, -56.4), (-7.0, -58), (-7.0, -100)], 1.01, 0.1),
     ]  # fmt: skip
-    for i, (who, umbrella, walk, points, height, first) in enumerate(walkers):
-        person(street, f"Walker{i}", who, umbrella, walk, points, height, first)
+    return {f"Walker{i}": person(street, f"Walker{i}", who, umbrella, walk, points, height, first) for i, (who, umbrella, walk, points, height, first) in enumerate(walkers)}
 
 
 def build(downloads: Path):
@@ -642,7 +643,7 @@ def build(downloads: Path):
     lanterns(street)
     shop_light(street)
     left_about(street)
-    movement(street)
+    sound(street, downloads / "sounds", movement(street), HOLLOWS)
 
     sky = UsdLux.DomeLight.Define(stage, "/Street/Lights/Sky")
     sky.CreateIntensityAttr(1.0)

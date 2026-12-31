@@ -3,6 +3,26 @@
   "links": [
     {
       "source": {
+        "node": "4e3084fe-9ad7-509a-a867-62b0484415e8",
+        "port": "stage"
+      },
+      "target": {
+        "node": "a3ba7b01-8a85-53f3-8417-f836480a0a2b",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "a3ba7b01-8a85-53f3-8417-f836480a0a2b",
+        "port": "audio"
+      },
+      "target": {
+        "node": "dd7c68e8-4c08-5a13-ab89-3f22978f4ba0",
+        "port": "audio"
+      }
+    },
+    {
+      "source": {
         "node": "1fb4ab02-bfac-5945-a13c-caaa3d98c3a1",
         "port": "image"
       },
@@ -752,6 +772,30 @@
         ]
       },
       "type": "tatolab.scene.scene_render:SceneRender"
+    },
+    {
+      "id": "a3ba7b01-8a85-53f3-8417-f836480a0a2b",
+      "name": "street_sound",
+      "studio": {
+        "contract": 1,
+        "position": [
+          620,
+          -200
+        ]
+      },
+      "type": "tatolab.scene.scene_sound:SceneSound"
+    },
+    {
+      "id": "dd7c68e8-4c08-5a13-ab89-3f22978f4ba0",
+      "name": "speaker",
+      "studio": {
+        "contract": 1,
+        "position": [
+          920,
+          -300
+        ]
+      },
+      "type": "tatolab.speaker:SpeakerSink"
     },
     {
       "id": "56f5cfd4-c0e3-57db-a55a-33086708a347",

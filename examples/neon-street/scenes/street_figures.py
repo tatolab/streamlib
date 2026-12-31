@@ -214,7 +214,7 @@ def _tipped(point, x, y, z):
 
 def person(street: Street, name, who, umbrella, walk, points, height=1.0, first=0.0, haste=1.12):
     """Someone who goes through `points`, x and z, as the recording `walk` walks, `haste` times as fast, from
-    `first` of the way through it."""
+    `first` of the way through it. Gives the second each foot lands at, and whether it is the right one."""
     model = PEOPLE[who][0]
     key = f"{model}@{walk}" + ("@held" if umbrella else "")
     turns, places = MODELS[f"{key}@turns"], MODELS[f"{key}@places"].astype("f8")
@@ -255,6 +255,12 @@ def person(street: Street, name, who, umbrella, walk, points, height=1.0, first=
         about = {c: gripped - _tipped(gripped, *tip) for c, tip in tips.items()}
         places = {int(c): tuple(about[int(c)] + o + [hand[0] - 0.12, 0, 0]) for c, o in zip(codes, off)}
         street.moving(f"{name}/Umbrella", umbrella, at=places[0], turn=tips[0], places=places, turns=tips)
+    # A foot lands where it is furthest ahead of the hips.
+    landed, names = [], [str(j) for j in MODELS[f"{model}@joints"]]
+    for right, side in enumerate(("l foot", "r foot")):
+        ahead = now[:, next(i for i, j in enumerate(names) if j.endswith(side)), 2]
+        landed += [(codes[i] / 60, bool(right)) for i in range(1, len(codes) - 1) if ahead[i] < ahead.mean() and ahead[i] <= ahead[max(i - 6, 0) : i + 7].min()]
+    return who, umbrella, sorted(landed)
 
 
 #: Each car's lamps: which end, their look, and each lamp's middle, x and y, and half its width and height.
@@ -392,4 +398,5 @@ def blown_papers(street: Street, count=9):
             return (x + 0.5 * math.sin(0.6 * t + off[1]), 0.05 + lift * aloft(t) + 0.12 * aloft(t) * math.sin(4 * t), ahead - pace * slid * 1.4)
 
         codes = range(0, LAST + 1, 6)
-        street.moving(f"Blown{i}", f"paper_{i % 3}", at=way(0), turn=turned(0), places={c: way(c) for c in codes}, turns={c: turned(c) for c in codes})
+        street.moving(f"Blown{i}", at=way(0), turn=turned(0), places={c: way(c) for c in codes}, turns={c: turned(c) for c in codes})
+        street.moving(f"Blown{i}/Shape", f"paper_{i % 3}")

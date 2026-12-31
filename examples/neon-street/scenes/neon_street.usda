@@ -28357,6 +28357,130 @@ def Xform "Street"
                 double3 xformOp:translate = (0, 0.92, 0.76)
                 uniform token[] xformOpOrder = ["xformOp:translate"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "bike_exhaust"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/bike_exhaust.mp3@
+                    double gain = 0.1892
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.16, 0.42, 0.62)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "bike_engine"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/bike_engine.mp3@
+                    double gain = 0.3403
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.45, -0.05)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "bike_growl"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/bike_growl.mp3@
+                    double gain = 0.1475
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.12, 0.5, 0.3)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "bike_sub"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/bike_sub.mp3@
+                    double gain = 0.3031
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.35, 0.2)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "bike_whine"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/bike_whine.mp3@
+                    double gain = 0.0284
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (-0.1, 0.4, 0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "bike_chain"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/bike_chain.mp3@
+                    double gain = 0.1713
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (-0.12, 0.32, 0.4)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "bike_tires"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/bike_tires.mp3@
+                    double gain = 0.6229
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.05, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "bike_puddles"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/bike_puddles.mp3@
+                    double gain = 0.8805
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.05, -0.3)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "bike_fork"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/bike_fork.mp3@
+                    double gain = 0.3258
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.6, -0.65)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "rider_leather"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/rider_leather.mp3@
+                    double gain = 1.0456
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 1.2, 0.15)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "rider_jacket"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/rider_jacket.mp3@
+                    double gain = 0.2938
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 1.1, 0.2)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "CarAhead"
@@ -28377,6 +28501,33 @@ def Xform "Street"
                 float3 xformOp:rotateXYZ = (0, 0, 0)
                 double3 xformOp:translate = (0, 0, 0)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "car"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/car.mp3@
+                    double gain = 0.8161
+                    uniform double mediaOffset = 4.5
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1.5
+                    double3 xformOp:translate = (0, 0.6, -1.4)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "car_tires"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/car_tires.mp3@
+                    double gain = 0.803
+                    uniform double mediaOffset = 14.99
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1.5
+                    double3 xformOp:translate = (0, 0.1, 0.4)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
             }
         }
 
@@ -28455,6 +28606,33 @@ def Xform "Street"
                 double3 xformOp:translate = (0.728483707197965, 0.2961570778917421, 1.2293693841790199)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "car"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/car.mp3@
+                    double gain = 0.7273
+                    uniform double mediaOffset = 10.67
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1.5
+                    double3 xformOp:translate = (0, 0.6, -1.4)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "car_tires"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/car_tires.mp3@
+                    double gain = 0.803
+                    uniform double mediaOffset = 4.06
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1.5
+                    double3 xformOp:translate = (0, 0.1, 0.4)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "CarComing"
@@ -28532,6 +28710,33 @@ def Xform "Street"
                 double3 xformOp:translate = (0.763172277178285, 0.3363660029869142, 1.3053488367148762)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "taxi"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/taxi.mp3@
+                    double gain = 0.9541
+                    uniform double mediaOffset = 16.65
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1.5
+                    double3 xformOp:translate = (0, 0.6, -1.4)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "car_tires"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/car_tires.mp3@
+                    double gain = 0.803
+                    uniform double mediaOffset = 0.22
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1.5
+                    double3 xformOp:translate = (0, 0.1, 0.4)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "CarComingLater"
@@ -28608,6 +28813,33 @@ def Xform "Street"
                 }
                 double3 xformOp:translate = (0.728483707197965, 0.2961570778917421, 1.2293693841790199)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "car"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/car.mp3@
+                    double gain = 0.7273
+                    uniform double mediaOffset = 13.18
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1.5
+                    double3 xformOp:translate = (0, 0.6, -1.4)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "car_tires"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/car_tires.mp3@
+                    double gain = 0.803
+                    uniform double mediaOffset = 11.04
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1.5
+                    double3 xformOp:translate = (0, 0.1, 0.4)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
             }
         }
 
@@ -29287,6 +29519,42 @@ def Xform "Street"
                 double3 xformOp:translate = (0, 0, -2.2)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "flyer_drone"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/flyer_drone.mp3@
+                    double gain = 1.2395
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 4
+                    double3 xformOp:translate = (0, 0.3, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "flyer_whine"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/flyer_whine.mp3@
+                    double gain = 0.0449
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 4
+                    double3 xformOp:translate = (0, 0.5, -1.5)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "flyer_wash"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/flyer_wash.mp3@
+                    double gain = 0.3745
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 4
+                    double3 xformOp:translate = (0, -0.4, 1.5)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "FlyerComing"
@@ -29610,12 +29878,48 @@ def Xform "Street"
                 double3 xformOp:translate = (0, 0, 0)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "flyer_drone"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/flyer_drone.mp3@
+                    double gain = 1.2395
+                    uniform double mediaOffset = 9
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 4
+                    double3 xformOp:translate = (0, 0.3, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "flyer_whine"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/flyer_whine.mp3@
+                    double gain = 0.0449
+                    uniform double mediaOffset = 9
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 4
+                    double3 xformOp:translate = (0, 0.5, -1.5)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "flyer_wash"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/flyer_wash.mp3@
+                    double gain = 0.3745
+                    uniform double mediaOffset = 9
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 4
+                    double3 xformOp:translate = (0, -0.4, 1.5)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
-        def Xform "Blown0" (
-            instanceable = true
-            prepend references = @./props/made/paper_0.usdc@
-        )
+        def Xform "Blown0"
         {
             float3 xformOp:rotateXYZ = (-93.85484, 11.410471, 0)
             float3 xformOp:rotateXYZ.timeSamples = {
@@ -30126,12 +30430,33 @@ def Xform "Street"
                 1500: (3.0366713008449913, 0.20849683611860936, -29.781872648409845),
             }
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+
+            def Xform "Shape" (
+                instanceable = true
+                prepend references = @./props/made/paper_0.usdc@
+            )
+            {
+                float3 xformOp:rotateXYZ = (0, 0, 0)
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "paper_0"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/paper_0.mp3@
+                    double gain = 0.7219
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
-        def Xform "Blown1" (
-            instanceable = true
-            prepend references = @./props/made/paper_1.usdc@
-        )
+        def Xform "Blown1"
         {
             float3 xformOp:rotateXYZ = (-90, 110.39842, 0)
             float3 xformOp:rotateXYZ.timeSamples = {
@@ -30642,12 +30967,34 @@ def Xform "Street"
                 1500: (0.7866633359410973, 0.05, -38.96005091566337),
             }
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+
+            def Xform "Shape" (
+                instanceable = true
+                prepend references = @./props/made/paper_1.usdc@
+            )
+            {
+                float3 xformOp:rotateXYZ = (0, 0, 0)
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "paper_1"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/paper_1.mp3@
+                    double gain = 0.6421
+                    uniform double mediaOffset = 1.9
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
-        def Xform "Blown2" (
-            instanceable = true
-            prepend references = @./props/made/paper_2.usdc@
-        )
+        def Xform "Blown2"
         {
             float3 xformOp:rotateXYZ = (-89.9296, 58.00904, 0)
             float3 xformOp:rotateXYZ.timeSamples = {
@@ -31158,12 +31505,34 @@ def Xform "Street"
                 1500: (-0.6883148754708299, 0.05, -32.89136471433971),
             }
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+
+            def Xform "Shape" (
+                instanceable = true
+                prepend references = @./props/made/paper_2.usdc@
+            )
+            {
+                float3 xformOp:rotateXYZ = (0, 0, 0)
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "paper_2"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/paper_2.mp3@
+                    double gain = 0.6436
+                    uniform double mediaOffset = 3.8
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
-        def Xform "Blown3" (
-            instanceable = true
-            prepend references = @./props/made/paper_0.usdc@
-        )
+        def Xform "Blown3"
         {
             float3 xformOp:rotateXYZ = (-90, 26.071499, 0)
             float3 xformOp:rotateXYZ.timeSamples = {
@@ -31674,12 +32043,34 @@ def Xform "Street"
                 1500: (-2.2614001689572647, 0.05, -25.09234931906888),
             }
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+
+            def Xform "Shape" (
+                instanceable = true
+                prepend references = @./props/made/paper_0.usdc@
+            )
+            {
+                float3 xformOp:rotateXYZ = (0, 0, 0)
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "paper_0"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/paper_0.mp3@
+                    double gain = 0.7219
+                    uniform double mediaOffset = 5.7
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
-        def Xform "Blown4" (
-            instanceable = true
-            prepend references = @./props/made/paper_1.usdc@
-        )
+        def Xform "Blown4"
         {
             float3 xformOp:rotateXYZ = (-90.384735, 96.71134, 0)
             float3 xformOp:rotateXYZ.timeSamples = {
@@ -32190,12 +32581,34 @@ def Xform "Street"
                 1500: (-2.5537289843994957, 0.05, -19.93945407945511),
             }
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+
+            def Xform "Shape" (
+                instanceable = true
+                prepend references = @./props/made/paper_1.usdc@
+            )
+            {
+                float3 xformOp:rotateXYZ = (0, 0, 0)
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "paper_1"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/paper_1.mp3@
+                    double gain = 0.6421
+                    uniform double mediaOffset = 7.6
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
-        def Xform "Blown5" (
-            instanceable = true
-            prepend references = @./props/made/paper_2.usdc@
-        )
+        def Xform "Blown5"
         {
             float3 xformOp:rotateXYZ = (-90, 94.49041, 0)
             float3 xformOp:rotateXYZ.timeSamples = {
@@ -32706,12 +33119,34 @@ def Xform "Street"
                 1500: (-2.5723503923569777, 0.10321225756134529, -51.565794738447295),
             }
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+
+            def Xform "Shape" (
+                instanceable = true
+                prepend references = @./props/made/paper_2.usdc@
+            )
+            {
+                float3 xformOp:rotateXYZ = (0, 0, 0)
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "paper_2"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/paper_2.mp3@
+                    double gain = 0.6436
+                    uniform double mediaOffset = 9.5
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
-        def Xform "Blown6" (
-            instanceable = true
-            prepend references = @./props/made/paper_0.usdc@
-        )
+        def Xform "Blown6"
         {
             float3 xformOp:rotateXYZ = (-90, 38.32327, 0)
             float3 xformOp:rotateXYZ.timeSamples = {
@@ -33222,12 +33657,34 @@ def Xform "Street"
                 1500: (-0.21944025066828482, 0.07094071165579592, -38.79023639943437),
             }
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+
+            def Xform "Shape" (
+                instanceable = true
+                prepend references = @./props/made/paper_0.usdc@
+            )
+            {
+                float3 xformOp:rotateXYZ = (0, 0, 0)
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "paper_0"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/paper_0.mp3@
+                    double gain = 0.7219
+                    uniform double mediaOffset = 11.4
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
-        def Xform "Blown7" (
-            instanceable = true
-            prepend references = @./props/made/paper_1.usdc@
-        )
+        def Xform "Blown7"
         {
             float3 xformOp:rotateXYZ = (-90, 58.66419, 0)
             float3 xformOp:rotateXYZ.timeSamples = {
@@ -33738,12 +34195,34 @@ def Xform "Street"
                 1500: (-4.536666689338791, 0.15423448731557482, -34.78417626413898),
             }
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+
+            def Xform "Shape" (
+                instanceable = true
+                prepend references = @./props/made/paper_1.usdc@
+            )
+            {
+                float3 xformOp:rotateXYZ = (0, 0, 0)
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "paper_1"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/paper_1.mp3@
+                    double gain = 0.6421
+                    uniform double mediaOffset = 13.3
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
-        def Xform "Blown8" (
-            instanceable = true
-            prepend references = @./props/made/paper_2.usdc@
-        )
+        def Xform "Blown8"
         {
             float3 xformOp:rotateXYZ = (-84.921005, 121.650665, 0)
             float3 xformOp:rotateXYZ.timeSamples = {
@@ -34254,6 +34733,31 @@ def Xform "Street"
                 1500: (3.0508980755673756, 0.15185667127838, -32.35410468405887),
             }
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+
+            def Xform "Shape" (
+                instanceable = true
+                prepend references = @./props/made/paper_2.usdc@
+            )
+            {
+                float3 xformOp:rotateXYZ = (0, 0, 0)
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "paper_2"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/paper_2.mp3@
+                    double gain = 0.6436
+                    uniform double mediaOffset = 15.2
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "Walker0"
@@ -35617,6 +36121,42 @@ def Xform "Street"
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker0"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker0.mp3@
+                    double gain = 1.5412
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_0"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_0.mp3@
+                    double gain = 1.4474
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "coat"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/coat.mp3@
+                    double gain = 0.3783
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 1, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "Walker1"
@@ -35995,6 +36535,20 @@ def Xform "Street"
                             float inputs:clearcoatRoughness = 0.03
                         }
                     }
+                }
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker1"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker1.mp3@
+                    double gain = 1.3214
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
                 }
             }
         }
@@ -37360,6 +37914,44 @@ def Xform "Street"
                     1500: (0.11374665961677095, -0.030832263653636005, -0.007463023727641183),
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker2"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker2.mp3@
+                    double gain = 1.2052
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_2"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_2.mp3@
+                    double gain = 1.4341
+                    uniform double mediaOffset = 2.74
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "coat"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/coat.mp3@
+                    double gain = 0.3783
+                    uniform double mediaOffset = 1.66
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 1, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
             }
         }
 
@@ -38751,6 +39343,32 @@ def Xform "Street"
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker3"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker3.mp3@
+                    double gain = 1.4204
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_0"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_0.mp3@
+                    double gain = 1.4474
+                    uniform double mediaOffset = 4.11
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "Walker4"
@@ -40113,6 +40731,44 @@ def Xform "Street"
                     1500: (0.10304298544280177, -0.029396742173156687, -0.006891385854977672),
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker4"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker4.mp3@
+                    double gain = 1.2366
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_1"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_1.mp3@
+                    double gain = 1.4626
+                    uniform double mediaOffset = 5.48
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "coat"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/coat.mp3@
+                    double gain = 0.3783
+                    uniform double mediaOffset = 3.32
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 1, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
             }
         }
 
@@ -41478,6 +42134,32 @@ def Xform "Street"
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker5"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker5.mp3@
+                    double gain = 1.5218
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_2"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_2.mp3@
+                    double gain = 1.4341
+                    uniform double mediaOffset = 6.85
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "Walker6"
@@ -41824,6 +42506,32 @@ def Xform "Street"
                             token outputs:surface
                         }
                     }
+                }
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker6"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker6.mp3@
+                    double gain = 1.4955
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "coat"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/coat.mp3@
+                    double gain = 0.3783
+                    uniform double mediaOffset = 4.98
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 1, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
                 }
             }
         }
@@ -43215,6 +43923,32 @@ def Xform "Street"
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker7"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker7.mp3@
+                    double gain = 1.3583
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_1"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_1.mp3@
+                    double gain = 1.4626
+                    uniform double mediaOffset = 9.59
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "Walker8"
@@ -44579,6 +45313,44 @@ def Xform "Street"
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker8"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker8.mp3@
+                    double gain = 1.6257
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_2"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_2.mp3@
+                    double gain = 1.4341
+                    uniform double mediaOffset = 10.96
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "coat"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/coat.mp3@
+                    double gain = 0.3783
+                    uniform double mediaOffset = 6.64
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 1, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "Walker9"
@@ -44956,6 +45728,20 @@ def Xform "Street"
                             float inputs:clearcoatRoughness = 0.03
                         }
                     }
+                }
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker9"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker9.mp3@
+                    double gain = 1.1834
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
                 }
             }
         }
@@ -46321,6 +47107,44 @@ def Xform "Street"
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker10"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker10.mp3@
+                    double gain = 1.4237
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_1"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_1.mp3@
+                    double gain = 1.4626
+                    uniform double mediaOffset = 13.7
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "coat"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/coat.mp3@
+                    double gain = 0.3783
+                    uniform double mediaOffset = 8.3
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 1, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "Walker11"
@@ -46667,6 +47491,31 @@ def Xform "Street"
                             token outputs:surface
                         }
                     }
+                }
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker11"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker11.mp3@
+                    double gain = 1.5042
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "phone_him"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/phone_him.mp3@
+                    double gain = 0.7536
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.05, 1.55, -0.12)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
                 }
             }
         }
@@ -48033,6 +48882,44 @@ def Xform "Street"
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker12"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker12.mp3@
+                    double gain = 1.5552
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_0"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_0.mp3@
+                    double gain = 1.4474
+                    uniform double mediaOffset = 16.44
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "coat"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/coat.mp3@
+                    double gain = 0.3783
+                    uniform double mediaOffset = 9.96
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 1, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "Walker13"
@@ -48410,6 +49297,20 @@ def Xform "Street"
                             float inputs:clearcoatRoughness = 0.03
                         }
                     }
+                }
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker13"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker13.mp3@
+                    double gain = 1.2678
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
                 }
             }
         }
@@ -49802,6 +50703,44 @@ def Xform "Street"
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker14"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker14.mp3@
+                    double gain = 1.434
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_2"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_2.mp3@
+                    double gain = 1.4341
+                    uniform double mediaOffset = 19.18
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "coat"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/coat.mp3@
+                    double gain = 0.3783
+                    uniform double mediaOffset = 11.62
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 1, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "Walker15"
@@ -50148,6 +51087,31 @@ def Xform "Street"
                             token outputs:surface
                         }
                     }
+                }
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker15"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker15.mp3@
+                    double gain = 1.2704
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "phone_her"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/phone_her.mp3@
+                    double gain = 0.7596
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.05, 1.55, -0.12)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
                 }
             }
         }
@@ -51514,6 +52478,44 @@ def Xform "Street"
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker16"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker16.mp3@
+                    double gain = 1.5868
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_1"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_1.mp3@
+                    double gain = 1.4626
+                    uniform double mediaOffset = 1.92
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "coat"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/coat.mp3@
+                    double gain = 0.3783
+                    uniform double mediaOffset = 13.28
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 1, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "Walker17"
@@ -51859,6 +52861,20 @@ def Xform "Street"
                             token outputs:surface
                         }
                     }
+                }
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker17"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker17.mp3@
+                    double gain = 1.5539
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
                 }
             }
         }
@@ -53250,6 +54266,44 @@ def Xform "Street"
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker18"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker18.mp3@
+                    double gain = 1.3013
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_0"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_0.mp3@
+                    double gain = 1.4474
+                    uniform double mediaOffset = 4.66
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "coat"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/coat.mp3@
+                    double gain = 0.3783
+                    uniform double mediaOffset = 14.94
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 1, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
 
         def Xform "Walker19"
@@ -54613,6 +55667,32 @@ def Xform "Street"
                     1500: (0.12720535541948952, -0.07493607388434387, 0.007657762255385725),
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+            }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker19"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker19.mp3@
+                    double gain = 1.2564
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_1"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_1.mp3@
+                    double gain = 1.4626
+                    uniform double mediaOffset = 6.03
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
             }
         }
 
@@ -55978,6 +57058,44 @@ def Xform "Street"
                 }
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
             }
+
+            def Scope "Sounds"
+            {
+                def SpatialAudio "steps_walker20"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/steps_walker20.mp3@
+                    double gain = 1.5124
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 0.03, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "umbrella_2"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/umbrella_2.mp3@
+                    double gain = 1.4341
+                    uniform double mediaOffset = 7.4
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0.1, 2, -0.1)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SpatialAudio "coat"
+                {
+                    uniform token auralMode = "spatial"
+                    uniform asset filePath = @./sounds/coat.mp3@
+                    double gain = 0.3783
+                    uniform double mediaOffset = 16.6
+                    uniform token playbackMode = "loopFromStage"
+                    custom float tatolab:audio:fullVolumeWithin = 1
+                    double3 xformOp:translate = (0, 1, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
         }
     }
 
@@ -56628,6 +57746,757 @@ def Xform "Street"
         {
             color3f inputs:color = (0.035, 0.06, 0.1)
             float inputs:intensity = 1
+        }
+    }
+
+    def Scope "Sounds"
+    {
+        def SpatialAudio "rain"
+        {
+            uniform token auralMode = "nonSpatial"
+            uniform asset filePath = @./sounds/rain.mp3@
+            double gain = 0.6093
+            uniform token playbackMode = "loopFromStage"
+        }
+
+        def SpatialAudio "wind"
+        {
+            uniform token auralMode = "nonSpatial"
+            uniform asset filePath = @./sounds/wind.mp3@
+            double gain = 0.0436
+            uniform token playbackMode = "loopFromStage"
+        }
+
+        def SpatialAudio "city"
+        {
+            uniform token auralMode = "nonSpatial"
+            uniform asset filePath = @./sounds/city.mp3@
+            double gain = 0.0816
+            uniform token playbackMode = "loopFromStage"
+        }
+
+        def SpatialAudio "awning_rain"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/awning_rain.mp3@
+            double gain = 0.3301
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-8, 3.3, 4)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "awning_rain_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/awning_rain.mp3@
+            double gain = 0.3301
+            uniform double mediaOffset = 3.3
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (8, 3.3, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "awning_rain_2"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/awning_rain.mp3@
+            double gain = 0.3301
+            uniform double mediaOffset = 6.6
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (8, 3.3, -9)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "awning_rain_3"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/awning_rain.mp3@
+            double gain = 0.3301
+            uniform double mediaOffset = 9.899999999999999
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-8, 3.3, -16)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "awning_rain_4"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/awning_rain.mp3@
+            double gain = 0.3301
+            uniform double mediaOffset = 13.2
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (8, 3.3, -26)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "awning_rain_5"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/awning_rain.mp3@
+            double gain = 0.3301
+            uniform double mediaOffset = 16.5
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-8, 3.3, -31)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "awning_rain_6"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/awning_rain.mp3@
+            double gain = 0.3301
+            uniform double mediaOffset = 19.799999999999997
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-8, 3.3, -43)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "gutter"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/gutter.mp3@
+            double gain = 0.2452
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (-5.9, 0.05, 1)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "gutter_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/gutter.mp3@
+            double gain = 0.2452
+            uniform double mediaOffset = 4.7
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (5.9, 0.05, -7)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "gutter_2"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/gutter.mp3@
+            double gain = 0.2452
+            uniform double mediaOffset = 9.4
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (-5.9, 0.05, -21.5)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "gutter_3"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/gutter.mp3@
+            double gain = 0.2452
+            uniform double mediaOffset = 14.100000000000001
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (5.9, 0.05, -30)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "gutter_4"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/gutter.mp3@
+            double gain = 0.2452
+            uniform double mediaOffset = 18.8
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (-5.9, 0.05, -44)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "drips"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/drips.mp3@
+            double gain = 0.5057
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (-2, 0.05, -25.5)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "drips_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/drips.mp3@
+            double gain = 0.5057
+            uniform double mediaOffset = 2.9
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (2.6, 0.05, -28.4)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "drips_2"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/drips.mp3@
+            double gain = 0.5057
+            uniform double mediaOffset = 5.8
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (-7.6, 0.05, -7)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "drips_3"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/drips.mp3@
+            double gain = 0.5057
+            uniform double mediaOffset = 8.7
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (7.7, 0.05, -21)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "neon_low"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/neon_low.mp3@
+            double gain = 0.1002
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-7.9, 4, 1.2)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "neon_high"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/neon_high.mp3@
+            double gain = 0.0936
+            uniform double mediaOffset = 1.7
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (7.9, 3.95, 5.5)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "neon_low_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/neon_low.mp3@
+            double gain = 0.1002
+            uniform double mediaOffset = 3.4
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (7.9, 9, -11)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "neon_high_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/neon_high.mp3@
+            double gain = 0.0936
+            uniform double mediaOffset = 5.1
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-7.9, 5.1, -14.6)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "neon_low_2"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/neon_low.mp3@
+            double gain = 0.1002
+            uniform double mediaOffset = 6.8
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (7.9, 3.95, -14.6)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "neon_high_2"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/neon_high.mp3@
+            double gain = 0.0936
+            uniform double mediaOffset = 8.5
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-7.9, 8.2, -19.5)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "neon_low_3"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/neon_low.mp3@
+            double gain = 0.1002
+            uniform double mediaOffset = 10.2
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (7.9, 5.4, -17)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "neon_high_3"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/neon_high.mp3@
+            double gain = 0.0936
+            uniform double mediaOffset = 11.9
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (7.9, 9.6, -22.5)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "neon_low_4"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/neon_low.mp3@
+            double gain = 0.1002
+            uniform double mediaOffset = 13.6
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (7.9, 5.6, -27.4)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "neon_high_4"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/neon_high.mp3@
+            double gain = 0.0936
+            uniform double mediaOffset = 15.299999999999999
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-7.9, 4.9, -29)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "neon_low_5"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/neon_low.mp3@
+            double gain = 0.1002
+            uniform double mediaOffset = 17
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-7.9, 7.6, -32.5)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "neon_high_5"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/neon_high.mp3@
+            double gain = 0.0936
+            uniform double mediaOffset = 18.7
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-7.9, 4, -40)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "neon_low_6"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/neon_low.mp3@
+            double gain = 0.1002
+            uniform double mediaOffset = 20.4
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (0, 7.3, -25.3)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "failing_sign"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/failing_sign.mp3@
+            double gain = 2.467
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 2
+            double3 xformOp:translate = (-7.6, 9.4, -7)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "screens"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/screens.mp3@
+            double gain = 0.4541
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 3
+            double3 xformOp:translate = (-8, 7, -3.4)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "screens_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/screens.mp3@
+            double gain = 0.3607
+            uniform double mediaOffset = 6
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 12
+            double3 xformOp:translate = (0, 14, -72)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "crossing"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/crossing.mp3@
+            double gain = 0.128
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (6.3, 2.6, -8)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "crossing_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/crossing.mp3@
+            double gain = 0.128
+            uniform double mediaOffset = 0.31
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-6.3, 2.6, -11.6)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "kitchen"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/kitchen.mp3@
+            double gain = 0.8678
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-8.7, 1.5, 1.2)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "kitchen_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/kitchen.mp3@
+            double gain = 0.8678
+            uniform double mediaOffset = 11
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-8.7, 1.5, -40)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "karaoke"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/karaoke.mp3@
+            double gain = 1.3246
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 2
+            double3 xformOp:translate = (-8.9, 1.6, -10.1)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "aircon"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/aircon.mp3@
+            double gain = 0.2624
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (-8.6, 4.6, -3)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "aircon_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/aircon.mp3@
+            double gain = 0.2624
+            uniform double mediaOffset = 5.9
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (8.6, 4.4, -13)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "aircon_2"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/aircon.mp3@
+            double gain = 0.2624
+            uniform double mediaOffset = 11.8
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (-8.6, 4.5, -24)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "aircon_3"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/aircon.mp3@
+            double gain = 0.2624
+            uniform double mediaOffset = 17.700000000000003
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (8.6, 4.6, -36)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "vending"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/vending.mp3@
+            double gain = 0.1544
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (-8.18, 0.9, 6)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "vending_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/vending.mp3@
+            double gain = 0.1544
+            uniform double mediaOffset = 4.1
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (8.18, 0.9, -5)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "vending_2"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/vending.mp3@
+            double gain = 0.1544
+            uniform double mediaOffset = 8.2
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (-8.18, 0.9, -17.5)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "vending_3"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/vending.mp3@
+            double gain = 0.1544
+            uniform double mediaOffset = 12.299999999999999
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (8.18, 0.9, -27.8)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "steam"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/steam.mp3@
+            double gain = 0.5078
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (-2.9, 0.1, -3.2)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "steam_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/steam.mp3@
+            double gain = 0.5078
+            uniform double mediaOffset = 6.1
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (3.4, 0.1, -15)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "steam_2"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/steam.mp3@
+            double gain = 0.5078
+            uniform double mediaOffset = 12.2
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (-1.2, 0.1, -24)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "steam_3"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/steam.mp3@
+            double gain = 0.5078
+            uniform double mediaOffset = 18.299999999999997
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1
+            double3 xformOp:translate = (2.3, 0.1, -37)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "lanterns"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/lanterns.mp3@
+            double gain = 1.1394
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (7.7, 3.2, -0.6)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "lanterns_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/lanterns.mp3@
+            double gain = 1.1394
+            uniform double mediaOffset = 5
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-7.9, 3.2, -14.3)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "shutter"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/shutter.mp3@
+            double gain = 0.5155
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (8.8, 1.5, -18.5)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "shutter_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/shutter.mp3@
+            double gain = 0.5155
+            uniform double mediaOffset = 4.4
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 1.5
+            double3 xformOp:translate = (-8.8, 1.5, -27)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "siren"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/siren.mp3@
+            double gain = 0.0938
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 120
+            double3 xformOp:translate = (70, 12, -140)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "thunder"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/thunder.mp3@
+            double gain = 0.3716
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 300
+            double3 xformOp:translate = (-150, 120, -260)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "train"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/train.mp3@
+            double gain = 0.1524
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 70
+            double3 xformOp:translate = (-60, 14, -60)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "dog"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/dog.mp3@
+            double gain = 0.1001
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 45
+            double3 xformOp:translate = (-45, 1, -30)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "announcement"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/announcement.mp3@
+            double gain = 0.3864
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 4
+            double3 xformOp:translate = (0, 6.4, -25.3)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "crowd"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/crowd.mp3@
+            double gain = 0.2702
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 3
+            double3 xformOp:translate = (-7.6, 1.6, -14)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "crowd_1"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/crowd.mp3@
+            double gain = 0.2702
+            uniform double mediaOffset = 5.3
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 3
+            double3 xformOp:translate = (7.6, 1.6, -20)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "crowd_2"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/crowd.mp3@
+            double gain = 0.2702
+            uniform double mediaOffset = 10.6
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 3
+            double3 xformOp:translate = (-7.4, 1.6, -34)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def SpatialAudio "crowd_3"
+        {
+            uniform token auralMode = "spatial"
+            uniform asset filePath = @./sounds/crowd.mp3@
+            double gain = 0.2702
+            uniform double mediaOffset = 15.899999999999999
+            uniform token playbackMode = "loopFromStage"
+            custom float tatolab:audio:fullVolumeWithin = 3
+            double3 xformOp:translate = (7.4, 1.6, -47)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
         }
     }
 
