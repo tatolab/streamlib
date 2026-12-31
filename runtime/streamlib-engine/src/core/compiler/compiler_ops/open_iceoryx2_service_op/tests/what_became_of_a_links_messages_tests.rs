@@ -147,3 +147,46 @@ fn a_read_notes_when_it_read_and_the_time_its_content_is_stamped_with() {
     assert_eq!(last.content_time_ns, 2, "the third's stamp");
     assert!(last.read_at_monotonic_ns >= before_the_reads);
 }
+
+/// Mental-revert: tell a wire made again by how many readers it had before, which its unwiring
+/// forgets, and the counts before and after are subtracted across a gap.
+#[test]
+fn a_wire_made_again_has_another_number() {
+    use crate::core::compiler::compiler_ops::running_node_restart::{
+        RunningNodesALiveEditRestarts, hold_each_link_to_wire_again_as_pending,
+        unwire_each_link_of_the_nodes_restarted,
+    };
+    use crate::core::test_support::{MockInputOnlyNode, MockOutputOnlyNode};
+
+    let mut graph = Graph::new();
+    let source_id = add_mock_output_only(&mut graph);
+    attach_mock_instance::<MockOutputOnlyNode::Node>(&mut graph, &source_id);
+    let dest_id = add_mock_input_only(&mut graph);
+    attach_mock_instance::<MockInputOnlyNode::Node>(&mut graph, &dest_id);
+    let link_id = add_link_from_out1_to_in1(&mut graph, &source_id, &dest_id);
+    let open = |graph: &mut Graph| {
+        open_iceoryx2_service(graph, &link_id, &Iceoryx2Node::for_this_test_process())
+            .expect("the link wires");
+    };
+    let number = |graph: &Graph| {
+        let messages = MessagesOfEachLinkOfAGraph::read_off(graph);
+        let link = graph.traversal().e(&link_id).first().expect("the link");
+        messages.number_of_the_readers_now_of(link)
+    };
+    open(&mut graph);
+    let made = number(&graph);
+    assert_ne!(made, 0);
+    assert_eq!(number(&graph), made);
+
+    let restarted = RunningNodesALiveEditRestarts {
+        nodes: vec![NodeRunId::from(source_id.as_str())],
+        links: vec![link_id.clone()],
+    };
+    unwire_each_link_of_the_nodes_restarted(&mut graph, &restarted).expect("the link unwires");
+    hold_each_link_to_wire_again_as_pending(&mut graph, &restarted, &restarted.links);
+    attach_mock_instance::<MockOutputOnlyNode::Node>(&mut graph, &source_id);
+    open(&mut graph);
+    let made_again = number(&graph);
+    assert_ne!(made_again, 0);
+    assert_ne!(made_again, made);
+}

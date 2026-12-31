@@ -8647,9 +8647,8 @@ export interface LivePerformanceMeasuredOnTheWire {
    */
   project_id: string;
   /**
-   * Whether these are the first seconds of the project as it is loaded now, so every second
-   * and list of wires sent before is let go of: on the first sent, and after the project was
-   * loaded again.
+   * Whether every second and list of wires sent before is let go of: on the first sent after
+   * each `subscribe_live_performance`, and after the project was loaded again.
    */
   starts_over: boolean;
   /**
@@ -8690,10 +8689,10 @@ export interface MeasuredWireOnTheWire {
    */
   link: string;
   /**
-   * How many times the wire was made again; counts on either side of a change of it are not to
-   * be subtracted.
+   * A number the wire is given as it is made, another when it is made again: counts on either
+   * side of a change of it are not to be subtracted.
    */
-  made_again: number | bigint;
+  made: number | bigint;
   /**
    * The output it carries from.
    */
@@ -8743,8 +8742,9 @@ export interface LivePerformanceOfOneSecondOnTheWire {
 
 /**
  * The counts of each wire of a list at the end of one second, one column for each figure, each in
- * the order of the list's `counted`. Every count is a total since the wire was first made, one
- * lower than before starting again.
+ * the order of the list's `counted`. Every count is a running total, starting again at zero where
+ * it is lower than before. On a wire into a function node that several readers evaluate, each
+ * reader's counts are added up, so a message sent once is counted once for each.
  */
 export interface WireCountsOfOneSecondOnTheWire {
   /**
@@ -8756,8 +8756,7 @@ export interface WireCountsOfOneSecondOnTheWire {
    */
   sent: Array<number | bigint>;
   /**
-   * The messages its reader read, each reader's added up on a wire into a function node several
-   * readers evaluate.
+   * The messages its reader read.
    */
   read: Array<number | bigint>;
   /**
@@ -8771,7 +8770,8 @@ export interface WireCountsOfOneSecondOnTheWire {
   /**
    * How old, in milliseconds of project time, the content read last in the second was as it was
    * read; null where nothing was read in it. Absent, with the one after it, while the project's
-   * time is held or it is stepped, which ages no content.
+   * time is held, in the second it is carried on in, and while it runs on any clock but real
+   * time.
    */
   age_of_the_last_read_ms?: Array<number | null> | null;
   /**
@@ -9520,7 +9520,7 @@ export interface ControlOperations {
   /**
    * Send this connection what the named open projects do in each second, the last minute at once and then as each second ends.
    *
-   * Subscribe the connection to the live performance of `projects`, by project id, each open: a `live_performance_measured` notification with the seconds of the last minute follows at once, then one with each second as it ends, until the connection closes. The runtime measures once a second while the project runs, however many connections are subscribed. A second gives the counts of each wire in columns, in the order of the list of wires its `wire_list` names, which is sent in `wire_lists` once, before the first second that names it: `sent`, `read`, `passed_over` for a newer one, and `dropped`. Each is a total, so a rate is the difference of two seconds' totals over the difference of their `measured_at_us`, and a second never sent loses nothing; where a wire's `made_again` changed or a total went down, the two are not subtracted. Beside them is how old the content read was as it was read, absent while the project's time is held or it is stepped. A wire carried in or out of a comp is given once, between the nodes it runs between, and one no message is sent on, as its value is worked out again at each read, is listed apart with no counts. `starts_over` says to let go of all that was sent before, as after a reload, which the subscription follows. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.
+   * Subscribe the connection to the live performance of `projects`, by project id, each open: a `live_performance_measured` notification with the seconds of the last minute follows at once, on every call, then one with each second as it ends, until the connection closes. The runtime measures once a second while the project runs, however many connections are subscribed. A second gives the counts of each wire in columns, in the order of the list of wires its `wire_list` names, which is sent in `wire_lists` once, before the first second that names it: `sent`, `read`, `passed_over` for a newer one, and `dropped`. Each is a total, so a rate is the difference of two seconds' totals over the difference of their `measured_at_us`, and a second never sent loses nothing; where a wire's `made` changed or a total went down, the two are not subtracted. Beside them is how old the content read was as it was read, absent while the project's time is held or it runs on any clock but real time. A wire carried in or out of a comp is given once, between the nodes it runs between, and one no message is sent on, as its value is worked out again at each read, is listed apart with no counts. `starts_over` says to let go of all that was sent before: on the first notification after each call, and after a reload, which the subscription follows. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.
    *
    * Since contract version 7, experimental.
    */
