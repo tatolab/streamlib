@@ -48,8 +48,8 @@ use super::ray_tracing_device_extensions::{
     enable_the_ray_tracing_pipeline_extensions_if_all_are_present,
 };
 use super::{
-    HostVulkanDevice, HostVulkanQueueFamilySelection, RayTracingPipelineProperties,
-    VulkanLogicalDeviceDestroyedUnlessTaken,
+    AllocatorNotingWhatItHolds, HostVulkanDevice, HostVulkanQueueFamilySelection,
+    RayTracingPipelineProperties, VulkanLogicalDeviceDestroyedUnlessTaken,
 };
 
 impl HostVulkanDevice {
@@ -518,7 +518,10 @@ impl HostVulkanDevice {
         let number_widths = shader_capability_support.number_widths;
         let served_device_features =
             unsafe { instance.get_physical_device_features(physical_device) };
+        let counts_the_work_of_passes =
+            served_device_features.pipeline_statistics_query == vk::TRUE;
         let enabled_device_features = vk::PhysicalDeviceFeatures::builder()
+            .pipeline_statistics_query(counts_the_work_of_passes)
             .shader_storage_image_read_without_format(true)
             .shader_storage_image_write_without_format(true)
             .shader_int64(number_widths.int64)
@@ -780,6 +783,7 @@ impl HostVulkanDevice {
             extension_reading_the_gpu_clock,
             latest_reading_of_both_clocks: Default::default(),
             resets_queries_from_the_host,
+            counts_the_work_of_passes,
             queue_submissions_timed_for_a_recording: Default::default(),
             itself: Default::default(),
             has_ray_tracing_pipeline,
@@ -799,7 +803,7 @@ impl HostVulkanDevice {
             submissions_every_compute_pass_list_waits_for: Default::default(),
             submissions_beside_each_other: Mutex::default(),
             compute_submission_waited_for_on_each_queue: Default::default(),
-            allocator: Some(allocator),
+            allocator: Some(Arc::new(AllocatorNotingWhatItHolds::over(allocator))),
             #[cfg(target_os = "linux")]
             dma_buf_export_pools,
             #[cfg(any(target_os = "linux", target_os = "windows"))]

@@ -8,7 +8,7 @@ use crate::core::performance_recording::WhatARecordingIsOf;
 use crate::core::performance_recording::blocks_and_values_of_a_node::HowABlockEnded;
 use crate::core::performance_recording::finished_events_awaiting_their_file::FinishedEventOfARecording;
 use crate::core::performance_recording::recording_read_into_memory::tests::{
-    a_block_or_value, a_recording_of, a_run, beat, lasting, passes_of,
+    a_block_or_value, a_recording_of, a_run, beat, counted_passes, lasting, passes_of,
 };
 use crate::core::performance_recording::saved_performance_recordings::tests::a_recording_made_of;
 use crate::core::performance_recording::tests::{recordings_saved_in, the_show};
@@ -345,4 +345,24 @@ fn saved_recordings_are_compared_by_the_input_values_they_began_with() {
     assert!(!kept_beside_a.exists());
     let refusal = saved.comparison_of(&a, &b, None).unwrap_err().to_string();
     assert!(refusal.contains(&a), "{refusal}");
+}
+
+#[test]
+fn a_pass_compares_by_what_the_card_did_in_it_on_a_tick() {
+    let twice_on_each_tick = |triangles: u64| {
+        let passes: Vec<_> = (0..6)
+            .map(|pass| counted_passes(beat(pass as i64 / 2), pass * 100, triangles, 64))
+            .collect();
+        a_recording_of(&passes, 1_000)
+    };
+    let (_, times) = compared(&twice_on_each_tick(500), &twice_on_each_tick(30));
+    let lighting = times.iter().find(|row| row.name == "lighting").unwrap();
+    let [a, b] = [lighting.a, lighting.b].map(|side| side.unwrap().median_graphics_work.unwrap());
+    assert_eq!((a.triangles, b.triangles), (Some(1_000), Some(60)));
+    assert_eq!(a.draws, Some(2));
+    assert_eq!(
+        a.picture_width,
+        Some(1_920),
+        "the size of one picture, not of both together"
+    );
 }

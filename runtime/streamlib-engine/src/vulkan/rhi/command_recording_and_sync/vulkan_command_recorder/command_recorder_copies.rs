@@ -4,6 +4,7 @@
 //! Copies between images and buffers, and the refusal of an image-to-image copy that cannot be recorded.
 
 use super::*;
+use crate::vulkan::rhi::memory_and_buffers::vulkan_upload_resources::bytes_of_an_uploaded_picture;
 
 impl RhiCommandRecorderInner {
     /// Record `vkCmdCopyImageToBuffer`. The source texture must already
@@ -71,6 +72,11 @@ impl RhiCommandRecorderInner {
                 &[region_vk],
             );
         }
+        if src.is_mapped_for_the_host() {
+            self.work_known.add(WorkKnownWhileRecording::upload_of(
+                bytes_of_an_uploaded_picture(dst.format(), region.width, region.height),
+            ));
+        }
         Ok(())
     }
 
@@ -137,6 +143,10 @@ impl RhiCommandRecorderInner {
                 dst.vk_buffer(),
                 &[region],
             );
+        }
+        if src.is_mapped_for_the_host() && !dst.is_mapped_for_the_host() {
+            self.work_known
+                .add(WorkKnownWhileRecording::upload_of(byte_count));
         }
         Ok(())
     }

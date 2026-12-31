@@ -43,15 +43,15 @@ impl FinishedEventOfARecording {
         }
     }
 
-    /// How many bars of the recording it is.
+    /// How many bars and numbers of the recording it is.
     pub(super) fn bars(&self) -> u64 {
         match self {
             Self::NodeRun(_)
             | Self::EngineWork(_)
             | Self::BlockOrValue(_)
             | Self::MarkedMessage(_)
-            | Self::Moment(_)
-            | Self::GraphicsCard(_) => 1,
+            | Self::Moment(_) => 1,
+            Self::GraphicsCard(readings) => readings.figures.len() as u64,
             Self::GraphicsPasses(passes) => passes.passes.len() as u64,
         }
     }
@@ -75,6 +75,8 @@ struct SubmissionsToTheCard {
 pub(super) struct FinishedEventsAwaitingTheirFile {
     /// When the recording began, on the machine's monotonic clock.
     recording_began_at_ns: u64,
+    /// Whether the recording asks for what the graphics card counts in each pass.
+    counts_the_work_of_passes: bool,
     finished: ArrayQueue<FinishedEventOfARecording>,
     submissions_to_the_card: Mutex<SubmissionsToTheCard>,
     no_submission_is_on_the_card: Condvar,
@@ -97,6 +99,7 @@ impl FinishedEventsAwaitingTheirFile {
     pub(super) fn holding_at_most(most_held: usize, recording_began_at_ns: u64) -> Self {
         Self {
             recording_began_at_ns,
+            counts_the_work_of_passes: false,
             finished: ArrayQueue::new(most_held),
             submissions_to_the_card: Mutex::default(),
             no_submission_is_on_the_card: Condvar::new(),
@@ -104,6 +107,17 @@ impl FinishedEventsAwaitingTheirFile {
             lost: AtomicU64::new(0),
             holds_graphics_passes_alone: AtomicBool::new(false),
         }
+    }
+
+    /// The same, of a recording that asks for what the graphics card counts in each pass where
+    /// `counts` says so.
+    pub(super) fn counting_the_work_of_passes(mut self, counts: bool) -> Self {
+        self.counts_the_work_of_passes = counts;
+        self
+    }
+
+    pub(super) fn counts_the_work_of_passes(&self) -> bool {
+        self.counts_the_work_of_passes
     }
 
     /// Hold `event` for the recording's thread, or count it lost when that is behind. One that

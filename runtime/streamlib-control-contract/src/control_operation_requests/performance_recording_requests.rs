@@ -23,6 +23,12 @@ pub struct StartRecordingRequest {
         description = "How many seconds it records for when `stop_recording` does not end it first: from 1 to the longest `list_recordings` answers in `limits`, that longest when absent."
     )]
     pub seconds: Option<u32>,
+    /// Whether it counts what the graphics card does in each pass.
+    #[serde(default)]
+    #[schemars(
+        description = "Whether it counts what the graphics card does in each pass, such as the triangles drawn and how often its shaders ran, which slows the card a little; not when absent."
+    )]
+    pub count_graphics_work: bool,
 }
 
 /// `stop_recording`'s params.

@@ -266,6 +266,7 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         &self,
         project_id: &str,
         seconds: Option<u32>,
+        count_graphics_work: bool,
     ) -> Result<StartRecordingToolResult>;
 
     /// [`Runner::stop_recording`].
@@ -615,8 +616,9 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
         &self,
         project_id: &str,
         seconds: Option<u32>,
+        count_graphics_work: bool,
     ) -> Result<StartRecordingToolResult> {
-        Runner::start_recording(self, project_id, seconds)
+        Runner::start_recording(self, project_id, seconds, count_graphics_work)
     }
 
     fn stop_recording(&self, recording_id: &str) -> Result<StopRecordingToolResult> {

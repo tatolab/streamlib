@@ -27,7 +27,7 @@ use crate::iceoryx2::{
 };
 use crate::vulkan::rhi::HostVulkanTimelineSemaphore;
 
-const SIDE: u32 = 64;
+pub(super) const SIDE: u32 = 64;
 
 /// A pixel buffer and a picture with a completion timeline it fills, and a
 /// helper's request copying the one into the other.

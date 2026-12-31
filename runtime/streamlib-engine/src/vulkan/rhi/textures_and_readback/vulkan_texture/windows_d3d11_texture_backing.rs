@@ -51,7 +51,8 @@ impl HostVulkanTexture {
             desc.format,
             usage_flags,
             Some(d3d11_texture_handle),
-        ))
+        )
+        .noted_as_the_runtimes_own())
     }
 
     /// An image over the Direct3D 11 texture another program made and shares by `texture_handle`,

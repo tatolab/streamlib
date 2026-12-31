@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use streamlib_runtime_client_contract::local_api_wire_contract::StopRecordingToolResult;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    StopRecordingToolResult, WorkOfAGraphicsPass,
+};
 use uuid::Uuid;
 
 use super::{
@@ -40,6 +42,7 @@ fn passes_that_ran<'names>(
         names: named.iter().map(|(name, _)| (*name).into()).collect(),
         started_then_finished_at_ns,
         clocks_off_by_at_most_ns: 1_500,
+        work_counted: Vec::new(),
     }
 }
 
@@ -383,4 +386,53 @@ fn a_submission_made_as_the_recording_ends_is_read_once_the_card_has_it() {
         .stop_the_recording(&started.recording_id)
         .unwrap();
     assert_eq!((saved.events_recorded, saved.events_lost), (1, 0));
+}
+
+#[test]
+fn passes_the_card_timed_as_one_did_the_work_of_both() {
+    let work = |triangles, picture_width| WorkOfAGraphicsPass {
+        draws: Some(1),
+        triangles: Some(triangles),
+        picture_width: Some(picture_width),
+        ..WorkOfAGraphicsPass::default()
+    };
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let saved = a_recording_of_a_node_submitting(&recordings, |now_ns| {
+        let mut ran = passes_that_ran(
+            QueueARecordedPassRanOn::Graphics,
+            now_ns,
+            1,
+            &[
+                ("sky", 2),
+                ("lighting", 0),
+                ("bloom", 3),
+                ("glare", 0),
+                ("grain", 0),
+            ],
+        );
+        ran.work_counted = [(2, 64), (5, 64), (1, 64), (1, 32), (1, 64)]
+            .map(|(triangles, picture_width)| work(triangles, picture_width))
+            .to_vec();
+        vec![ran]
+    });
+    let slices = slices_of_the_file_at(&saved.path);
+    let counted: Vec<_> = on_the_track(&slices, "graphics card")
+        .iter()
+        .map(|pass| {
+            (
+                pass.name.as_str(),
+                pass.fact("triangles"),
+                pass.fact("picture_width"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        counted,
+        [
+            ("sky, lighting", Some("7"), Some("64")),
+            ("bloom, glare, grain", Some("3"), None),
+        ]
+    );
 }

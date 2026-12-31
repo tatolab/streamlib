@@ -7,10 +7,13 @@ use vulkanalia::vk;
 use crate::core::Result;
 use crate::vulkan::rhi::VulkanTextureLike;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
-use crate::vulkan::rhi::{HostVulkanTexture, HostVulkanTimelineSemaphore};
+use crate::vulkan::rhi::{HostVulkanTexture, HostVulkanTimelineSemaphore, WorkKnownWhileRecording};
 
-use super::PixelBufferUploadFinalTextureLayout;
-use super::{HostVulkanDevice, host_default_color_subresource_range};
+use crate::vulkan::rhi::memory_and_buffers::vulkan_upload_resources::bytes_of_an_uploaded_picture;
+
+use super::{
+    HostVulkanDevice, PixelBufferUploadFinalTextureLayout, host_default_color_subresource_range,
+};
 
 impl HostVulkanDevice {
     /// Copy a host-visible VkBuffer to a device-local VkImage (RGBA upload).
@@ -154,7 +157,6 @@ impl HostVulkanDevice {
         use crate::core::Error;
 
         let device = self.device();
-        let queue = self.queue;
 
         let dst_image = dst_texture.image().ok_or_else(|| {
             Error::GpuError("buffer-to-image upload destination has no VkImage".into())
@@ -262,7 +264,19 @@ impl HostVulkanDevice {
             .command_buffer_infos(&cb_submits)
             .signal_semaphore_infos(&signal_infos)
             .build();
-        unsafe { self.submit_to_queue_as("texture upload", queue, &[submit], fence) }?;
+        unsafe {
+            self.submit_known_work_to_queue_as(
+                "texture upload",
+                WorkKnownWhileRecording::upload_of(bytes_of_an_uploaded_picture(
+                    dst_texture.format(),
+                    copied_extent.width,
+                    copied_extent.height,
+                )),
+                self.queue,
+                &[submit],
+                fence,
+            )
+        }?;
 
         Ok(PixelBufferUploadFinalTextureLayout {
             final_texture_layout,

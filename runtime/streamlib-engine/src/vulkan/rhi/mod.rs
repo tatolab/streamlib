@@ -32,6 +32,7 @@ pub use device::host_marker::HostMarker;
 pub(crate) use device::host_waits_on_gpu_work::{
     this_threads_host_waits_on_gpu_work, timing_this_threads_host_waits_on_gpu_work,
 };
+pub(crate) use device::vulkan_device::CardMemoryByUse;
 pub use device::vulkan_device::PixelBufferUploadFinalTextureLayout;
 pub use device::vulkan_device::{HostVulkanDevice, RayTracingPipelineProperties};
 pub(crate) use device::vulkan_device::{
@@ -86,11 +87,12 @@ pub(crate) use command_recording_and_sync::vulkan_command_recorder::RhiCommandRe
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
+pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
+    DrawsOfAPass, OffscreenPassOfARecording, WhatAPassWasGiven, WholeTextureClearedTo,
+    WorkKnownWhileRecording, one_barrier_over_the_whole_of,
+};
 pub use command_recording_and_sync::vulkan_command_recorder::{
     ImageCopyRegion, RhiCommandRecorder,
-};
-pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
-    OffscreenPassOfARecording, WholeTextureClearedTo, one_barrier_over_the_whole_of,
 };
 
 pub use frame_conversion::vulkan_offscreen_compositor::{

@@ -11,6 +11,7 @@ mod figures_of_the_graphics_card;
 mod kinds_of_tracks;
 mod messages;
 mod moments;
+mod names_of_facts;
 pub(super) mod perfetto_field_numbers;
 mod times_of_threads;
 
@@ -24,6 +25,7 @@ pub(super) use kinds_of_tracks::kind_of_the_track;
 use kinds_of_tracks::*;
 use messages::ArrowsOfAnEvent;
 use moments::TrackOfMoments;
+pub(super) use names_of_facts::FactName;
 use perfetto_field_numbers::{
     clock_field, clock_snapshot_field, debug_annotation_field, interned_data_field,
     interned_name_field, trace_field, trace_packet_defaults_field, trace_packet_field,
@@ -46,6 +48,7 @@ use super::processes_of_the_project::{FigureOfAProcess, WhoseProcess};
 use super::readings_of_the_graphics_card::FigureOfTheGraphicsCard;
 use super::saved_performance_recordings::WhatARecordingIsOf;
 use super::threads_of_the_project_on_their_cores::ThreadOfANode;
+use super::work_counted_in_a_pass::CountOfAPass;
 
 /// Perfetto's `BuiltinClock` numbers.
 const PERFETTO_CLOCK_MONOTONIC: u64 = 3;
@@ -66,80 +69,6 @@ pub(super) const SLICE_BEGIN: u64 = 1;
 pub(super) const SLICE_END: u64 = 2;
 pub(super) const INSTANT: u64 = 3;
 pub(super) const COUNTER: u64 = 4;
-
-/// The names of a run's facts, in Perfetto's query language read as `debug.<name>`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum FactName {
-    Tick,
-    TickCounts,
-    BeatEpoch,
-    ThreadProcessorTimeNs,
-    Node,
-    ProjectId,
-    ProjectName,
-    CompName,
-    BeatFrames,
-    BeatPerSeconds,
-    GraphicsDevice,
-    GraphicsDriver,
-    RuntimeVersion,
-    EventsRecorded,
-    EventsLost,
-    EndedBecause,
-    GraphicsClockOffByAtMostNs,
-    Submission,
-    MovedByAtMostNs,
-    Raised,
-    ItsProcessDied,
-    Channel,
-    Input,
-    Messages,
-    Level,
-    Target,
-    Author,
-    AuthorKind,
-    CoreItBeganOn,
-    CoreItEndedOn,
-    ThreadsOnCores,
-}
-
-impl FactName {
-    pub(super) fn words(self) -> &'static str {
-        match self {
-            Self::Tick => "tick",
-            Self::TickCounts => "tick_counts",
-            Self::BeatEpoch => "beat_epoch",
-            Self::ThreadProcessorTimeNs => "thread_processor_time_ns",
-            Self::Node => "node",
-            Self::ProjectId => "project_id",
-            Self::ProjectName => "project_name",
-            Self::CompName => "comp_name",
-            Self::BeatFrames => "beat_frames",
-            Self::BeatPerSeconds => "beat_per_seconds",
-            Self::GraphicsDevice => "graphics_device",
-            Self::GraphicsDriver => "graphics_driver",
-            Self::RuntimeVersion => "runtime_version",
-            Self::EventsRecorded => "events_recorded",
-            Self::EventsLost => "events_lost",
-            Self::EndedBecause => "ended_because",
-            Self::GraphicsClockOffByAtMostNs => "graphics_clock_off_by_at_most_ns",
-            Self::Submission => "submission",
-            Self::MovedByAtMostNs => "moved_by_at_most_ns",
-            Self::Raised => "raised",
-            Self::ItsProcessDied => "its_process_died",
-            Self::Channel => "channel",
-            Self::Input => "input",
-            Self::Messages => "messages",
-            Self::Level => "level",
-            Self::Target => "target",
-            Self::Author => "author",
-            Self::AuthorKind => "author_kind",
-            Self::CoreItBeganOn => "core_it_began_on",
-            Self::CoreItEndedOn => "core_it_ended_on",
-            Self::ThreadsOnCores => "threads_on_cores",
-        }
-    }
-}
 
 /// One moment read off each clock a recording ties together.
 #[derive(Debug, Clone, Copy)]
@@ -464,6 +393,14 @@ impl PerfettoTraceEncoder {
                     FactValue::Unsigned(moved_by_at_most_ns),
                 ));
             }
+            if let Some(work) = &pass.work_counted {
+                facts.extend(CountOfAPass::ALL.into_iter().filter_map(|count| {
+                    Some((
+                        FactName::Counted(count),
+                        FactValue::Unsigned(count.of(work)?),
+                    ))
+                }));
+            }
             self.names.append_a_slice(
                 file_bytes,
                 SliceOfARecording {
@@ -609,6 +546,7 @@ impl PerfettoTraceEncoder {
             comp_name,
             beat,
             graphics_device,
+            counts_graphics_work,
             nodes: _,
         } = &self.what_it_is_of;
         let mut facts = vec![
@@ -657,6 +595,10 @@ impl PerfettoTraceEncoder {
             (
                 FactName::ThreadsOnCores,
                 FactValue::Text(end.threads_on_cores.as_str()),
+            ),
+            (
+                FactName::CountsGraphicsWork,
+                FactValue::Unsigned(u64::from(*counts_graphics_work)),
             ),
         ]);
         if let Some(off_by_at_most_ns) = self.graphics_clock_off_by_at_most_ns {

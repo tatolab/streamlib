@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{KindOfARecordedRow, SavedRecordingOnTheWire};
+use super::{KindOfARecordedRow, SavedRecordingOnTheWire, WorkOfAGraphicsPass};
 
 /// The `compare_recordings` operation's result: two recordings side by side. Each difference is
 /// B's less A's.
@@ -113,6 +113,10 @@ pub struct TimesOfRecordedBlocks {
     pub ninety_ninth_lasted_ns: u64,
     /// How long the longest of those ticks took.
     pub longest_lasted_ns: u64,
+    /// The middle one of each count of what the graphics card did on one of those ticks, for passes
+    /// of a recording that counts that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub median_graphics_work: Option<WorkOfAGraphicsPass>,
 }
 
 /// The input values two recordings began with.

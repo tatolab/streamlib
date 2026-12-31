@@ -21,6 +21,7 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestDispatchPassBinding, EscalateRequestFrameProgramResource, EscalateRequestPass,
     EscalateRequestPlaceTheMeshesOfAScene,
 };
+use crate::core::performance_recording::tests::a_recording_while;
 
 /// Writes the corners of a square over the left half of the picture, moved
 /// `across`, from corner 3 of `posed` on.
@@ -298,6 +299,51 @@ fn rays_meet_a_mesh_where_the_same_list_wrote_its_corners() {
     assert_eq!(
         columns_painted(&under_test.traced),
         columns_of_the_square_at(1.0)
+    );
+}
+
+/// Fail-without-fix: count a mesh refitted as one built from nothing, or count only what a pass
+/// list builds, and what tracing costs a frame before its first ray can't be told apart.
+#[test]
+fn a_recording_says_what_was_built_refitted_and_placed_for_rays() {
+    let Some(under_test) = meshes_built_again_if_served() else {
+        return;
+    };
+    let device = &under_test.traced.sandbox.host_inner().device().inner;
+    if !device.times_submissions_for_a_recording() {
+        println!("Skipping - this card does not tell when a submission ran");
+        return;
+    }
+    let (mut slices, lost) = a_recording_while(|_| {
+        let scene_id = handle_id_of(under_test.scene(&[0]));
+        under_test.write_build_and_trace(&scene_id, 0.25);
+        under_test.write_build_and_trace(&scene_id, 0.5);
+        under_test.place(&scene_id, 0.5);
+        device.wait_idle().expect("the card finishes");
+    });
+    assert_eq!(lost, 0, "{slices:?}");
+    slices.sort_by_key(|slice| slice.began_at_ns);
+    let for_rays: Vec<_> = slices
+        .iter()
+        .map(|slice| {
+            [
+                "triangles_built_for_rays",
+                "triangles_refitted_for_rays",
+                "instances_placed_for_rays",
+            ]
+            .map(|count| slice.fact(count).map(|of| of.parse::<u64>().unwrap()))
+        })
+        .filter(|counts| counts.iter().any(Option::is_some))
+        .collect();
+    assert_eq!(
+        for_rays,
+        [
+            [Some(3), None, Some(2)],
+            [Some(2), None, Some(2)],
+            [None, Some(2), Some(2)],
+            [None, None, Some(2)],
+        ],
+        "{slices:?}"
     );
 }
 

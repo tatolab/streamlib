@@ -31,6 +31,8 @@ mod command_recorder_gpu_timing;
 mod command_recorder_mip_chain;
 mod command_recorder_offscreen_draw;
 mod command_recorder_submission_with_others;
+mod command_recorder_work_counts;
+mod command_recorder_work_known_while_recording;
 mod rhi_command_recorder_handle;
 #[cfg(test)]
 mod tests;
@@ -42,6 +44,8 @@ pub(crate) use command_recorder_dispatch_and_submission::OffscreenPassOfARecordi
 pub(crate) use command_recorder_submission_with_others::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
+pub(crate) use command_recorder_work_counts::{DrawsOfAPass, WhatAPassWasGiven};
+pub(crate) use command_recorder_work_known_while_recording::WorkKnownWhileRecording;
 pub use rhi_command_recorder_handle::RhiCommandRecorder;
 
 /// A kernel a recording recorded, kept by the recorder until the recording's
@@ -235,6 +239,9 @@ pub(crate) struct RhiCommandRecorderInner {
     kernels_kept_until_the_submission_in_flight_completes: Vec<KernelARecordingRecorded>,
     /// Set by [`Self::time_each_recording_on_the_gpu`].
     gpu_timestamps: Option<command_recorder_gpu_timing::RecorderGpuTimestamps>,
+    /// Set by [`Self::count_the_work_of_each_pass`].
+    work_counts: Option<command_recorder_work_counts::WorkCountsOfARecorder>,
+    work_known: command_recorder_work_known_while_recording::WorkKnownOfARecorder,
     state: Mutex<RecorderState>,
 }
 
@@ -330,6 +337,8 @@ impl RhiCommandRecorderInner {
             kernels_recorded_since_begin: Vec::new(),
             kernels_kept_until_the_submission_in_flight_completes: Vec::new(),
             gpu_timestamps: None,
+            work_counts: None,
+            work_known: Default::default(),
             state: Mutex::new(RecorderState::Idle),
         })
     }
@@ -422,6 +431,8 @@ impl RhiCommandRecorderInner {
         self.kernels_kept_until_the_submission_in_flight_completes
             .clear();
         self.record_the_opening_gpu_timestamp();
+        self.open_the_work_counts();
+        self.work_known.begin_a_recording();
         Ok(())
     }
 
@@ -435,6 +446,7 @@ impl RhiCommandRecorderInner {
         *self.state.lock() = RecorderState::Idle;
         self.kernels_recorded_since_begin.clear();
         self.forget_the_gpu_timestamps_of_the_recording();
+        self.forget_the_passes_counted_in_the_recording();
     }
 
     /// Whether the recorder submits to the compute queue.
@@ -493,6 +505,7 @@ impl Drop for RhiCommandRecorderInner {
             self.device.destroy_command_pool(self.command_pool, None);
         }
         self.destroy_the_gpu_timestamps();
+        self.destroy_the_work_counts();
     }
 }
 

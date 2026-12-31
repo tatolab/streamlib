@@ -27,6 +27,9 @@ pub trait VulkanBufferLike {
     fn vk_buffer(&self) -> vk::Buffer;
     fn vk_buffer_size(&self) -> vk::DeviceSize;
     fn buffer_usages(&self) -> BufferUsages;
+    /// Whether the processor reaches its memory, so that a copy out of it into memory the processor
+    /// does not reach is an upload.
+    fn is_mapped_for_the_host(&self) -> bool;
 
     /// The buffer's handle and size for a binding in `role`, or a refusal
     /// naming the binding site when the buffer was not created for `role`.
@@ -60,6 +63,10 @@ impl VulkanBufferLike for PixelBuffer {
     fn buffer_usages(&self) -> BufferUsages {
         self.buffer_ref().inner.buffer_usages()
     }
+
+    fn is_mapped_for_the_host(&self) -> bool {
+        !self.buffer_ref().inner.mapped_ptr().is_null()
+    }
 }
 
 impl VulkanBufferLike for Buffer {
@@ -71,6 +78,9 @@ impl VulkanBufferLike for Buffer {
     }
     fn buffer_usages(&self) -> BufferUsages {
         self.host_inner().buffer_usages()
+    }
+    fn is_mapped_for_the_host(&self) -> bool {
+        !self.host_inner().mapped_ptr().is_null()
     }
 }
 
@@ -84,5 +94,8 @@ impl VulkanBufferLike for crate::vulkan::rhi::HostVulkanBuffer {
     fn buffer_usages(&self) -> BufferUsages {
         // The inherent accessor, which method resolution prefers over this one.
         crate::vulkan::rhi::HostVulkanBuffer::buffer_usages(self)
+    }
+    fn is_mapped_for_the_host(&self) -> bool {
+        !self.mapped_ptr().is_null()
     }
 }

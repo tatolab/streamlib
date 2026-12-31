@@ -6,13 +6,14 @@ scene can be told to have drawn as much."""
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from typing import Sequence, get_args
 
 from tatolab.sdk import performance
 
 from .scene_render_frame_program import FramePlan
 from .scene_render_in_view import RangesInView
 from .scene_render_shadow_tiles import TilesInTurns
+from .scene_state import LightKind
 
 
 def draw_calls_and_triangles(plan: FramePlan, in_view: "Sequence[RangesInView | TilesInTurns]") -> "tuple[int, int]":
@@ -40,10 +41,20 @@ def draw_calls_and_triangles(plan: FramePlan, in_view: "Sequence[RangesInView | 
     return draw_calls, triangles
 
 
-def report_what_the_frame_drew(plan: FramePlan, light_count: int, in_view: "Sequence[RangesInView | TilesInTurns]") -> None:
+def report_what_the_frame_drew(
+    plan: FramePlan,
+    lights: "Sequence[tuple[str, str]]",
+    in_view: "Sequence[RangesInView | TilesInTurns]",
+) -> None:
     """Report what the frame `plan` laid out drew for the stage camera's pictures, the editor view's own
-    draws left out, lit by `light_count` lights."""
+    draws left out, lit by `lights`, each its path and its kind."""
     draw_calls, triangles = draw_calls_and_triangles(plan, in_view)
     performance.report_value("triangles", triangles)
-    performance.report_value("lights", light_count)
+    performance.report_value("lights", len(lights))
+    kinds = [kind for _, kind in lights]
+    for kind in get_args(LightKind.__value__):
+        performance.report_value(f"{kind} lights", kinds.count(kind))
+    # A lit surface's shader goes through every light at each pixel, whether or not it reaches it,
+    # and through the one of a scene without lights.
+    performance.report_value("lights each lit pixel goes through", max(len(lights), 1))
     performance.report_value("draw calls", draw_calls)

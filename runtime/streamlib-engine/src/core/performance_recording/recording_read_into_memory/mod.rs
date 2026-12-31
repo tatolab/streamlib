@@ -14,7 +14,7 @@ use std::path::Path;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     KindOfARecordedRow, MARK_OF_A_BLOCK_THAT_RAISED, MARK_OF_A_BLOCK_WHOSE_PROCESS_DIED,
-    MARK_OF_A_POINT, WhatARecordedTickCountsOnTheWire,
+    MARK_OF_A_POINT, WhatARecordedTickCountsOnTheWire, WorkOfAGraphicsPass,
 };
 use streamlib_runtime_client_contract::runtime_log_event::LogLevel;
 
@@ -33,6 +33,7 @@ use super::protobuf_message::{
     ProtobufFieldValue, VarintRead, protobuf_fields_of, read_a_varint,
     tag_of_a_length_delimited_field, text_without_control_characters_of,
 };
+use super::work_counted_in_a_pass::CountOfAPass;
 
 pub(super) mod messages_between_blocks;
 
@@ -40,10 +41,11 @@ pub(super) mod messages_between_blocks;
 const BYTE_BEFORE_EACH_PACKET: u8 = tag_of_a_length_delimited_field(trace_field::PACKET) as u8;
 
 /// The largest file read. What is held of it takes about as much: 48 bytes for each block
-/// and 16 for each end of a message, which take about 60 and 10 of it.
+/// and 16 for each end of a message, which take about 60 and 10 of it, and about 200 more for what
+/// the graphics card did in a pass, which takes about 60.
 const MOST_BYTES_READ: u64 = 1_000_000_000;
 
-/// The facts a block keeps, of all its packet states.
+/// The facts a block keeps, of all its packet states, but for each count of its graphics work.
 const FACTS_READ: [FactName; 12] = [
     FactName::Tick,
     FactName::TickCounts,
@@ -91,6 +93,9 @@ pub(super) struct RowInMemory {
     pub(super) blocks_by_depth: Vec<Vec<BlockInMemory>>,
     /// The numbers it holds, each with when it was so, in that order.
     pub(super) numbers: Vec<(u64, f64)>,
+    /// What the graphics card did in each of its blocks that says so, by that block's place among
+    /// the row's, in that order.
+    works: Vec<(u32, WorkOfAGraphicsPass)>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -291,8 +296,8 @@ struct RecordingBeingRead {
     texts_by_number: HashMap<u64, String>,
     /// The blocks and points of each row, in the order they were written.
     blocks_of_each_row: Vec<Vec<BlockInMemory>>,
-    /// The block whose end is the next packet, and its row.
-    begun: Option<(u32, BlockInMemory)>,
+    /// The block whose end is the next packet, its row and what the graphics card did in it.
+    begun: Option<(u32, BlockInMemory, WorkOfAGraphicsPass)>,
     holds_its_end: bool,
 }
 
@@ -306,6 +311,7 @@ struct EventInAPacket<'a> {
     number: Option<f64>,
     block: BlockInMemory,
     cores: CoresOfARun,
+    work: WorkOfAGraphicsPass,
     node_id: Option<String>,
     messages: EndsOfAMessage<Vec<u64>>,
 }
@@ -360,8 +366,12 @@ impl RecordingBeingRead {
                     self.names_by_number.insert(number, name);
                 }
                 interned_data_field::DEBUG_ANNOTATION_NAMES => {
-                    if let Some(fact) = FACTS_READ.iter().find(|fact| fact.words() == name) {
-                        self.facts_by_number.insert(number, *fact);
+                    let fact = FACTS_READ
+                        .into_iter()
+                        .chain(CountOfAPass::ALL.map(FactName::Counted))
+                        .find(|fact| fact.words() == name);
+                    if let Some(fact) = fact {
+                        self.facts_by_number.insert(number, fact);
                     }
                 }
                 interned_data_field::DEBUG_ANNOTATION_STRING_VALUES => {
@@ -414,6 +424,7 @@ impl RecordingBeingRead {
             node_id,
             blocks_by_depth: Vec::new(),
             numbers: Vec::new(),
+            works: Vec::new(),
         });
         self.blocks_of_each_row.push(Vec::new());
         Some(())
@@ -456,7 +467,7 @@ impl RecordingBeingRead {
         Some(event)
     }
 
-    /// Keep the fact `stated` with `event` when it is one of [`FACTS_READ`].
+    /// Keep the fact `stated` with `event` when it is one that is read.
     fn keep_a_fact(&self, stated: &[u8], event: &mut EventInAPacket<'_>) -> Option<()> {
         let mut fact = None;
         let mut number = 0;
@@ -501,6 +512,7 @@ impl RecordingBeingRead {
                     .find(|level| text.is_some_and(|text| text == level.as_str()));
             }
             Some(FactName::Node) => event.node_id = text.cloned(),
+            Some(FactName::Counted(count)) => *count.place_in(&mut event.work) = Some(number),
             _ => {}
         }
         Some(())
@@ -551,7 +563,7 @@ impl RecordingBeingRead {
                 if row_begun_on.node_id.is_none() {
                     row_begun_on.node_id = event.node_id;
                 }
-                self.begun = Some((row, block));
+                self.begun = Some((row, block, event.work));
             }
             INSTANT => {
                 block.marks |= MARK_OF_A_POINT;
@@ -578,7 +590,7 @@ impl RecordingBeingRead {
     }
 
     fn end_the_block_begun(&mut self, row: u32, at_ns: u64) -> Result<(), &'static str> {
-        let (row_begun_on, mut block) = self.begun.take().ok_or("an end of no block")?;
+        let (row_begun_on, mut block, work) = self.begun.take().ok_or("an end of no block")?;
         if row_begun_on != row || at_ns < block.began_after_ns {
             return Err(A_BLOCK_WITH_NO_END);
         }
@@ -588,7 +600,13 @@ impl RecordingBeingRead {
             // The one block on the project's own row is the recording's facts, as long as it is.
             self.holds_its_end = true;
         } else {
-            self.blocks_of_each_row[row as usize].push(block);
+            let blocks = &mut self.blocks_of_each_row[row as usize];
+            if work != WorkOfAGraphicsPass::default() {
+                self.recording.rows[row as usize]
+                    .works
+                    .push((blocks.len() as u32, work));
+            }
+            blocks.push(block);
         }
         Ok(())
     }
@@ -600,6 +618,10 @@ impl RecordingBeingRead {
             let (blocks_by_depth, places) = sorted_by_depth(blocks);
             row.blocks_by_depth = blocks_by_depth;
             row.numbers.sort_by_key(|(at_ns, _)| *at_ns);
+            for (place, _) in &mut row.works {
+                *place = places[*place as usize];
+            }
+            row.works.sort_unstable_by_key(|(place, _)| *place);
             place_of_each_written.push(places);
         }
         recording.messages.sort_with(&place_of_each_written);
@@ -621,6 +643,15 @@ impl RecordingInMemory {
             .and_then(|place| self.cores_of_runs.get(usize::from(place.get()) - 1))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// What the graphics card did in `block`, where the recording counts that.
+    pub(super) fn work_of(&self, block: BlockByItsPlace) -> Option<WorkOfAGraphicsPass> {
+        let works = &self.rows[block.row as usize].works;
+        let found = works
+            .binary_search_by_key(&block.place, |(place, _)| *place)
+            .ok()?;
+        Some(works[found].1)
     }
 
     /// The name of the node `row` is of.
