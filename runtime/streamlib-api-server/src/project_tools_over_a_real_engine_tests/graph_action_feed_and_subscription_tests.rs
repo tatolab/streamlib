@@ -454,16 +454,25 @@ async fn a_comp_graph_subscriber_is_sent_each_edit_and_follows_its_comp_to_its_n
     }
 }
 
-/// A native source whose every `process()` raises the same words.
+/// A native source whose every `process()` raises the same words, once the test has read a graph in
+/// which it does not ([`THE_TEST_READ_NO_RAISE`]).
 #[streamlib::sdk::node(execution = continuous(interval_ms = 5), output("video", pin_type = Texture, formats = ["rgba8_unorm"]))]
 pub(super) fn project_tools_test_source_whose_process_raises()
 -> impl FnMut(&streamlib::sdk::context::RuntimeContextLimitedAccess<'_>) -> Result<()> {
     move |_ctx| {
+        if !THE_TEST_READ_NO_RAISE.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(());
+        }
         Err(streamlib::sdk::error::Error::Runtime(
             WHAT_THE_RAISING_SOURCE_RAISES.to_owned(),
         ))
     }
 }
+
+/// Whether the test has read a graph in which [`ProjectToolsTestSourceWhoseProcessRaises`] raises
+/// nothing, which is when it starts to, so the raise is never in the graph first read.
+static THE_TEST_READ_NO_RAISE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// What [`ProjectToolsTestSourceWhoseProcessRaises`] raises.
 const WHAT_THE_RAISING_SOURCE_RAISES: &str = "the test source raises on every process";
@@ -503,6 +512,11 @@ const WHAT_THE_SOURCE_HOLDS_FIRST: &str = "/World/Chair";
 
 /// The path [`ProjectToolsTestSourceWhoseContentsChange`] comes to hold.
 const WHAT_THE_SOURCE_COMES_TO_HOLD: &str = "/World/Armchair";
+
+/// What the project's `graph` answer renders of the one node its one comp holds.
+fn the_components_of_its_one_node(graph: &Value) -> &Value {
+    &graph["result"]["nodes"][0]["fragment"]["nodes"][0]["components"]
+}
 
 /// Whether a subscriber to the running comp `comp_name` of `nodes` reads a graph that
 /// `carries` what the test waits for, once subscribed or after a
@@ -601,7 +615,11 @@ async fn a_comp_graph_subscriber_is_sent_a_raise_no_graph_event_reports() {
         }]),
         "raising",
         |graph| {
-            graph["result"]["nodes"][0]["components"]["process_raising_because"]
+            let raising_because = &the_components_of_its_one_node(graph)["process_raising_because"];
+            if raising_because.is_null() {
+                THE_TEST_READ_NO_RAISE.store(true, std::sync::atomic::Ordering::Release);
+            }
+            raising_because
                 .as_str()
                 .unwrap_or_default()
                 .contains(WHAT_THE_RAISING_SOURCE_RAISES)
@@ -639,7 +657,7 @@ async fn a_comp_graph_subscriber_is_sent_contents_a_node_comes_to_hold() {
         }]),
         "room",
         |graph| {
-            let held = &graph["result"]["nodes"][0]["components"]["contents"][0]["path"];
+            let held = &the_components_of_its_one_node(graph)["contents"][0]["path"];
             if held == WHAT_THE_SOURCE_HOLDS_FIRST {
                 THE_TEST_READ_THE_CHAIR.store(true, std::sync::atomic::Ordering::Release);
             }

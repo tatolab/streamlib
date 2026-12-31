@@ -26,8 +26,8 @@ fn two_running_nodes_and_their_link() -> (Graph, NodeRunId, Arc<ObservableNodeSt
     graph
         .traversal_mut()
         .add_e(
-            OutputLinkPortRef::new(&source, "video"),
-            InputLinkPortRef::new(&sink, "video"),
+            OutputLinkPortRef::new(&source, "out1"),
+            InputLinkPortRef::new(&sink, "in2"),
         )
         .first()
         .expect("the two connect");
