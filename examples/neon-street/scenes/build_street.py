@@ -20,12 +20,44 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from pxr import Gf, UsdGeom, UsdLux
 from street_figures import LAST, drive, people_shapes, person, vehicle_shapes
+from street_life import (
+    BAY,
+    FLOOR,
+    SHOP,
+    WALLS,
+    bicycle,
+    life,
+    packages,
+    papers,
+    shops,
+    shutters,
+    soft_shapes,
+    stands,
+    weathered_wall,
+)
+from street_life import place as at_front
 from street_parts import (
-    CURB, CURB_HEIGHT, FAR, JAPANESE, LEFT, NEAR, RIGHT, Pieces, Prop, Street, lettering, mesh, noise, rounded, save, sign_picture, smooth, wet_ground, words,
+    CURB,
+    CURB_HEIGHT,
+    FAR,
+    JAPANESE,
+    LEFT,
+    NEAR,
+    RIGHT,
+    Pieces,
+    Prop,
+    Street,
+    lettering,
+    mesh,
+    noise,
+    rounded,
+    save,
+    sign_picture,
+    smooth,
+    wet_ground,
+    words,
 )  # fmt: skip
 
-#: A bay of a facade, one window wide and one floor high, and the height of the floor at the street.
-BAY, FLOOR, SHOP = 3.375, 3.2, 4.3
 PINK, CYAN, AMBER, WHITE, VIOLET, RED = (1, 0.13, 0.45), (0.1, 0.85, 1), (1, 0.55, 0.1), (0.95, 0.97, 1), (0.5, 0.2, 1), (1, 0.08, 0.1)
 
 
@@ -83,33 +115,39 @@ def ground(street: Street):
 
 
 def window_pictures(street: Street):
-    """What shows behind the windows and in the shops."""
+    """What shows behind the windows: rooms with their blinds, curtains, plants, people and televisions."""
     rng = np.random.default_rng(3)
-    for name, warm, glow in (("WindowWarm", (1.0, 0.66, 0.32), 1.5), ("WindowPale", (0.95, 0.92, 0.62), 1.2), ("WindowCold", (0.4, 0.78, 0.95), 0.9), ("WindowDark", (0.10, 0.15, 0.22), 0.05)):
-        h, w = 384, 512
-        held = np.ones((h, w, 3), "f4") * np.array(warm, "f4") * (0.4 + 0.6 * np.linspace(0, 1, h)[::-1, None, None] ** 1.5)
+    h, w = 384, 512
+    up, across = np.linspace(1, 0, h)[:, None], np.linspace(0, 1, w)[None, :]
+    rooms = {
+        "WindowWarm": ((1.0, 0.66, 0.32), 1.5, "curtains"), "WindowPale": ((0.95, 0.92, 0.62), 1.2, "person"), "WindowCold": ((0.4, 0.78, 0.95), 0.9, "blinds"),
+        "WindowDark": ((0.10, 0.15, 0.22), 0.05, "curtains"), "WindowTv": ((0.25, 0.45, 1.0), 1.1, "tv"), "WindowRed": ((1.0, 0.22, 0.14), 1.0, "drawn"), "WindowPlants": ((1.0, 0.80, 0.50), 1.3, "plants"),
+    }  # fmt: skip
+    for name, (light, glow, inside) in rooms.items():
+        held = np.ones((h, w, 3), "f4") * np.array(light, "f4") * (0.4 + 0.6 * up**1.5)[..., None]
         for _ in range(12):
             x, y, a, b = rng.integers(0, w), rng.integers(h // 3, h), rng.integers(20, 90), rng.integers(60, 260)
             held[y:y + b, x:x + a] *= rng.uniform(0.1, 0.6)
-        curtain = np.linspace(0, 1, w)[None, :, None]
-        held *= np.where((curtain < 0.17) | (curtain > 0.86), 0.35 + 0.15 * np.sin(curtain * 190), 1.0)
-        blurred = Image.fromarray(np.uint8(np.clip(held, 0, 1) * 255)).filter(ImageFilter.GaussianBlur(2.5))
-        street.look(name, (0.02, 0.02, 0.025), roughness=0.07, emissive=save(f"{name.lower()}.jpg", np.asarray(blurred, "f4") / 255), glow=glow)
-    for name, light, glow in (("ShopWarm", (1.0, 0.74, 0.42), 2.0), ("ShopCold", (0.55, 0.95, 1.0), 1.8), ("ShopPink", (1.0, 0.35, 0.62), 1.6)):
-        h, w = 512, 512
-        held = np.ones((h, w, 3), "f4") * 0.16
-        held[:70] = 1.0
-        for shelf in range(5):
-            y = 118 + shelf * 80
-            x = 6
-            while x < w - 8:
-                a, b = int(rng.integers(9, 40)), int(rng.integers(28, 64))
-                held[y + 66 - b:y + 66, x:x + a] = 0.12 + 0.8 * rng.random(3) ** 1.6
-                x += a + int(rng.integers(1, 9))
-            held[y + 66:y + 72] = 0.75
-        held *= np.array(light, "f4") * (0.55 + 0.45 * np.linspace(1, 0, h)[:, None, None])
-        blurred = Image.fromarray(np.uint8(np.clip(held, 0, 1) * 255)).filter(ImageFilter.GaussianBlur(1.1))
-        street.look(name, (0.02, 0.02, 0.025), roughness=0.05, emissive=save(f"{name.lower()}.jpg", np.asarray(blurred, "f4") / 255), glow=glow)
+        folds = 0.35 + 0.15 * np.sin(across * 190)
+        if inside in ("curtains", "person"):
+            held *= np.where((across < 0.17) | (across > 0.86), folds, 1.0)[..., None]
+        if inside == "drawn":
+            held = np.ones((h, w, 3), "f4") * np.array(light, "f4") * (0.5 + 0.22 * np.sin(across * 120 + 2 * np.sin(across * 17)))[..., None] * (0.6 + 0.4 * up)[..., None]
+        if inside == "blinds":
+            held *= np.where((up * 34) % 1 < 0.62, 0.9, 0.2)[..., None] * np.where(up < 0.28, 0.6, 1.0)[..., None]
+        if inside == "tv":
+            held *= (0.25 + 1.4 * np.exp(-((across - 0.3) ** 2 / 0.05 + (up - 0.35) ** 2 / 0.06)))[..., None]
+        picture = Image.fromarray(np.uint8(np.clip(held, 0, 1) * 255))
+        draw = ImageDraw.Draw(picture)
+        if inside == "person":
+            draw.ellipse([300, 110, 362, 186], (26, 20, 16))
+            draw.rounded_rectangle([268, 180, 396, 400], 40, (30, 22, 18))
+        if inside == "plants":
+            for _ in range(70):
+                x, y = rng.integers(20, w - 20), h - rng.integers(0, 150)
+                draw.line([(x, h), (x + rng.integers(-60, 60), y)], (14, 30, 10), int(rng.integers(4, 13)))
+        picture = picture.filter(ImageFilter.GaussianBlur(2.2))
+        street.look(name, (0.02, 0.02, 0.025), roughness=0.07, emissive=save(f"{name.lower()}.jpg", np.asarray(picture, "f4") / 255), glow=glow)
 
 
 def bay(look: str, window: str, grille: bool, balcony: bool):
@@ -142,49 +180,25 @@ def bay(look: str, window: str, grille: bool, balcony: bool):
         metal.box((-half + 0.12, 1.10, 0.93), (half - 0.12, 1.15, 0.99))
         for at in (-half + 0.13, half - 0.15):
             metal.box((at, 1.10, 0.0), (at + 0.02, 1.14, 0.97))
-    return parts
-
-
-def shop(front: str):
-    """The bay at the street: a shop's window or a painted shutter between tiled piers."""
-    parts = {name: Pieces(1.5) for name in ("Tiles", "Metal", "Concrete", "Iron", *([front] if front else []))}
-    half = BAY / 2
-    parts["Tiles"].box((-half, 0, 0), (-half + 0.28, SHOP - 0.9, 0.05))
-    parts["Tiles"].box((half - 0.28, 0, 0), (half, SHOP - 0.9, 0.05))
-    parts["Concrete"].box((-half, SHOP - 0.95, -0.2), (half, SHOP, 0.12))
-    if front:
-        parts["Tiles"].box((-half + 0.28, 0, -0.12), (half - 0.28, 0.42, 0.03))
-        parts[front].face((-half + 0.28, 0.42, -0.12), (half - 0.28, 0.42, -0.12), (half - 0.28, 3.35, -0.12), (-half + 0.28, 3.35, -0.12), [(0, 0), (1, 0), (1, 1), (0, 1)])
-        for at in (-half + 0.31, -0.45, 0.45, half - 0.31):
-            parts["Metal"].box((at - 0.035, 0.42, -0.12), (at + 0.035, 3.35, -0.04))
-        parts["Metal"].box((-half + 0.28, 2.55, -0.12), (half - 0.28, 2.62, -0.04))
-    else:
-        for i in range(26):
-            y = i * 3.35 / 26
-            parts["Iron"].face((-half + 0.28, y, -0.10), (half - 0.28, y, -0.10), (half - 0.28, y + 0.1, -0.06), (-half + 0.28, y + 0.1, -0.06))
-            parts["Iron"].face((-half + 0.28, y + 0.1, -0.06), (half - 0.28, y + 0.1, -0.06), (half - 0.28, y + 0.129, -0.10), (-half + 0.28, y + 0.129, -0.10))
+    # One picture of the wall is one bay of it, so the rain's dirt runs from the window's sill.
+    wall.st = [((x + z) / BAY + 0.5, y / FLOOR) for x, y, z in wall.points]
     return parts
 
 
 #: Each building along a side from the near end: its bays, floors, how far its front stands back, its look.
-LEFT_ROW = ((5, 7, 0.0, "Concrete"), (3, 10, 0.9, "Plaster"), (5, 6, 0.0, "Brick"), (4, 12, 0.5, "Concrete"), (6, 9, 0.0, "Plaster"), (4, 14, 0.8, "Concrete"), (5, 11, 0.0, "Brick"))
-RIGHT_ROW = ((4, 9, 0.4, "Plaster"), (4, 6, 0.0, "Concrete"), (4, 12, 0.7, "Concrete"), (5, 8, 0.0, "Brick"), (5, 13, 0.6, "Plaster"), (4, 9, 0.0, "Concrete"), (6, 12, 0.5, "Concrete"))
+LEFT_ROW = ((5, 7, 0.0, "Tiled"), (3, 10, 0.9, "RedPlaster"), (5, 6, 0.0, "Brick"), (4, 12, 0.5, "Facade"), (6, 9, 0.0, "BluePlaster"), (4, 14, 0.8, "Concrete"), (5, 11, 0.0, "Cracked"))
+RIGHT_ROW = ((4, 9, 0.4, "Plaster"), (4, 6, 0.0, "Peeling"), (4, 12, 0.7, "DarkBrick"), (5, 8, 0.0, "Cracked"), (5, 13, 0.6, "Facade"), (4, 9, 0.0, "RedPlaster"), (6, 12, 0.5, "Tiled"))
 
 
-def buildings(street: Street):
+def buildings(street: Street, fronts: int):
     for name, color in (("EdgeCyan", (0.3, 4.2, 6.0)), ("EdgePink", (6.0, 0.5, 2.4)), ("EdgeAmber", (6.0, 2.6, 0.4)), ("EdgeViolet", (2.4, 0.8, 6.0))):
         street.look(name, (0.02, 0.02, 0.02), emissive=color)
-    kinds = [("WindowDark", 0, 0), ("WindowWarm", 1, 0), ("WindowDark", 1, 0), ("WindowPale", 1, 0), ("WindowDark", 0, 1), ("WindowWarm", 0, 1), ("WindowCold", 0, 0), ("WindowPale", 0, 0)]
-    shares = [0.34, 0.12, 0.2, 0.09, 0.08, 0.05, 0.06, 0.06]
-    for look in ("Concrete", "Plaster", "Brick"):
-        for i, (window, grille, balcony) in enumerate(kinds):
-            # Two looks may be one: what it is made of takes the bands with it.
-            street.shape(f"bay_{look.lower()}_{i}", bay(look, window, bool(grille), bool(balcony)))
-    fronts = ("", "ShopWarm", "ShopCold", "ShopPink")
-    for i, front in enumerate(fronts):
-        street.shape(f"shop_{i}", shop(front))
+    #: What a bay may be: its window's room, and whether bars or a balcony stand before it.
+    kinds = [("WindowDark", 0, 0), ("WindowWarm", 1, 0), ("WindowDark", 1, 0), ("WindowPale", 0, 0), ("WindowDark", 0, 1), ("WindowWarm", 0, 1),
+             ("WindowCold", 0, 0), ("WindowPlants", 0, 1), ("WindowTv", 0, 0), ("WindowRed", 0, 0), ("WindowPlants", 1, 0), ("WindowTv", 0, 1)]  # fmt: skip
+    shares = np.array([0.12, 0.13, 0.09, 0.11, 0.08, 0.10, 0.09, 0.07, 0.07, 0.05, 0.05, 0.04])
     rng = np.random.default_rng(11)
-    count = 0
+    count, made, last = 0, set(), None
 
     def place(shape, x, y, z, side):
         nonlocal count
@@ -200,18 +214,37 @@ def buildings(street: Street):
         for bays, floors, back, look in row:
             x = side * (9.0 + back)
             top = SHOP + floors * FLOOR
+            facing = 90 if side < 0 else -90
+            # Each building keeps to a few kinds of bay, as one is built with.
+            own = rng.choice(12, 6, replace=False, p=shares / shares.sum())
             for i in range(bays):
                 at = z - (i + 0.5) * BAY
-                place(f"shop_{rng.choice(4, p=(0.3, 0.32, 0.22, 0.16))}", x, 0.0, at, side)
+                front = rng.choice([k for k in range(fronts) if k != last])
+                last = front
+                place(f"shop_{front}", x, 0.0, at, side)
+                if rng.random() < 0.55 and not (side < 0 and -7.5 < at < 0.5):
+                    at_front(street, f"awning_{rng.integers(3)}", (x - side * 0.02, 3.32, at), facing)
                 for floor in range(floors):
                     y = SHOP + floor * FLOOR
-                    kind = rng.choice(8, p=shares)
+                    kind = rng.choice(own, p=shares[own] / shares[own].sum())
+                    if (look, kind) not in made:
+                        made.add((look, kind))
+                        window, grille, balcony = kinds[kind]
+                        street.shape(f"bay_{look.lower()}_{kind}", bay(look, window, bool(grille), bool(balcony)))
                     place(f"bay_{look.lower()}_{kind}", x, y, at, side)
-                    if kind not in (4, 5) and rng.random() < 0.34 and y < 24:
-                        street.prop("exterior_aircon_unit", "unit_rusted" if rng.random() < 0.5 else "unit", (x - side * 0.32, y + 0.52, at + rng.uniform(-0.5, 0.5)), 90 if side < 0 else -90, 1.1)
+                    near = y < 24 and z > -62
+                    if kinds[kind][2] and near:
+                        if rng.random() < 0.6:
+                            at_front(street, f"washing_{rng.integers(4)}", (x, y, at), facing)
+                        for _ in range(int(rng.integers(0, 4))):
+                            at_front(street, f"plant_{rng.integers(3)}", (x - side * rng.uniform(0.4, 0.8), y + 0.16, at + rng.uniform(-1.4, 1.4)), rng.uniform(0, 360), rng.uniform(1.0, 1.8))
+                    elif near and rng.random() < 0.34:
+                        street.prop("exterior_aircon_unit", "unit_rusted" if rng.random() < 0.5 else "unit", (x - side * 0.32, y + 0.52, at + rng.uniform(-0.5, 0.5)), facing, 1.1)
+                    elif near and rng.random() < 0.14:
+                        at_front(street, f"plant_{rng.integers(3)}", (x - side * 0.02, y + 0.93, at + rng.uniform(-0.8, 0.8)), rng.uniform(0, 360), 1.1)
             wall = street.of(look)
             inner, outer = sorted((x + side * 0.26, x + side * 8.0))
-            wall.box((inner, 0.0, z - bays * BAY), (outer, top, z))
+            wall.box((inner, SHOP, z - bays * BAY), (outer, top, z))
             low, high = sorted((x, x + side * 0.3))
             wall.box((low, 0.0, z - 0.02), (high, top, z))
             wall.box((low, 0.0, z - bays * BAY), (high, top, z - bays * BAY + 0.02))
@@ -344,7 +377,7 @@ def street_lamp(street: Street, side, z, cold=True, shines=True):
         it = UsdLux.SphereLight.Define(street.stage, f"/Street/Lights/{street.number('Lamp')}")
         it.CreateRadiusAttr(0.09)
         it.CreateNormalizeAttr(False)
-        it.CreateIntensityAttr(1500.0)
+        it.CreateIntensityAttr(4200.0)
         it.CreateColorAttr(Gf.Vec3f(*((.62, 1.0, .95) if cold else (1.0, .66, .34))))
         shaping = UsdLux.ShapingAPI.Apply(it.GetPrim())
         shaping.CreateShapingConeAngleAttr(58.0)
@@ -476,16 +509,23 @@ def build(downloads: Path):
     P("metal_stool_01", {"stool": ["metal_stool_01"]})
     P("water_manhole_cover", {"manhole": ["water_manhole_cover", "water_manhole_cover_frame"]})
     P("modular_pipes", {"pipe": ["pipe_200cm_metal"]})
-    street.downloaded_look("Concrete", "concrete_wall_008", 3.2, tint=0.42)
-    street.downloaded_look("Brick", "factory_brick", 2.0, tint=0.5)
-    street.downloaded_look("Plaster", "worn_plaster_wall", 3.4, tint=0.42)
+    for i, (name, (source, meters, color)) in enumerate(WALLS.items()):
+        weathered_wall(street, name, source, meters, color, 200 + 7 * i)
     street.downloaded_look("Tiles", "long_white_tiles", 1.5, tint=0.5)
     street.downloaded_look("Iron", "corrugated_iron_02", 1.6, tint=0.5)
     street.look("Metal", (0.035, 0.037, 0.042), roughness=0.38, metallic=0.85)
     street.look("Cable", (0.012, 0.012, 0.013), roughness=0.45)
     ground(street)
     window_pictures(street)
-    buildings(street)
+    packages(street)
+    papers(street)
+    shutters(street)
+    fronts = shops(street)
+    soft_shapes(street)
+    bicycle(street)
+    stands(street)
+    buildings(street, fronts)
+    life(street)
     signs(street)
     footbridge(street)
     for side, z, cold, shines in ((-1, -1.5, True, True), (1, -11.8, False, True), (-1, -23.5, True, True), (1, -35, True, False), (-1, -46, False, False), (1, -58, True, False)):
@@ -496,7 +536,7 @@ def build(downloads: Path):
 
     sky = UsdLux.DomeLight.Define(stage, "/Street/Lights/Sky")
     sky.CreateIntensityAttr(1.0)
-    sky.CreateColorAttr(Gf.Vec3f(0.012, 0.022, 0.04))
+    sky.CreateColorAttr(Gf.Vec3f(0.016, 0.034, 0.055))
     camera = UsdGeom.Camera.Define(stage, "/Street/Shot")
     # A large-format camera's: a 40 mm lens before a 54 mm wide sensor, in USD's tenths of the stage's meter.
     camera.CreateFocalLengthAttr(0.40)
