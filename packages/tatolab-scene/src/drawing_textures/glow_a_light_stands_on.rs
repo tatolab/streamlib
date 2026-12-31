@@ -194,32 +194,43 @@ impl LightsOnGlows {
             .filter(|(_, light)| light.shines && light.half_sides[0] > 0.0)
             .map(|(index, light)| (index, light, Ball::a_light_stands_in(light)))
             .collect();
+        let stood_as_now: Vec<bool> = (lights.iter().enumerate())
+            .map(|(index, light)| {
+                kept.is_some_and(|(_, before, _)| before[index].world == light.world)
+            })
+            .collect();
+        let moved: Vec<_> = (with_a_face.iter())
+            .filter(|(index, ..)| !stood_as_now[*index])
+            .collect();
+        let mut before = kept.map_or(&[][..], |(before, ..)| &before.0);
         let mut found = Vec::new();
         for (record, (mesh, grid)) in placed.iter().zip(&vertices.grids).enumerate() {
             if mesh.glow.is_none() {
                 continue;
             }
-            let floats =
-                grid.corners.start * FLOATS_PER_CORNER..grid.corners.end * FLOATS_PER_CORNER;
-            let corners = vertices.floats.get(floats).unwrap_or_default();
-            let filled = Ball::around(&grid.local_bounds, &mesh.world);
-            found.extend(with_a_face.iter().filter_map(|(index, light, reached)| {
-                let (index, light) = (*index, *light);
-                let stands_on_it = match kept {
-                    Some((before, lights, placed))
-                        if lights[index].world == light.world
-                            && placed[record].world == mesh.world =>
-                    {
-                        before.0.contains(&(index, record))
-                    }
-                    _ => {
-                        reached.touches(&filled)
-                            && may_stand_in_the_box(light, &grid.local_bounds, &mesh.world)
-                            && stands_on_the_grid(light, corners, &mesh.world)
-                    }
-                };
-                stands_on_it.then_some((index, record))
-            }));
+            // What is found is in the order of the records.
+            before = &before[before.partition_point(|(_, stood_on)| *stood_on < record)..];
+            let stands_on_it = |(index, light, reached): &(usize, &PlacedLight, Ball)| {
+                let floats =
+                    grid.corners.start * FLOATS_PER_CORNER..grid.corners.end * FLOATS_PER_CORNER;
+                let corners = || vertices.floats.get(floats).unwrap_or_default();
+                (reached.touches(&Ball::around(&grid.local_bounds, &mesh.world))
+                    && may_stand_in_the_box(light, &grid.local_bounds, &mesh.world)
+                    && stands_on_the_grid(light, corners(), &mesh.world))
+                .then_some((*index, record))
+            };
+            if !kept.is_some_and(|(_, _, before)| before[record].world == mesh.world) {
+                found.extend(with_a_face.iter().filter_map(stands_on_it));
+                continue;
+            }
+            let first = found.len();
+            found.extend(
+                (before.iter())
+                    .take_while(|(_, stood_on)| *stood_on == record)
+                    .filter(|(light, _)| stood_as_now[*light]),
+            );
+            found.extend(moved.iter().copied().filter_map(stands_on_it));
+            found[first..].sort_unstable();
         }
         Self(found)
     }
