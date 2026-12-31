@@ -69,8 +69,9 @@ impl RayCountsOfARecorder {
         }
         self.record_a_barrier(
             command_buffer,
+            // Drivers and validation differ in whether a fill is a clear or a copy; this is both.
             (
-                vk::PipelineStageFlags2::CLEAR,
+                vk::PipelineStageFlags2::ALL_TRANSFER,
                 vk::AccessFlags2::TRANSFER_WRITE,
             ),
             (

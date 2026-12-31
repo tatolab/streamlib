@@ -53,7 +53,14 @@ pub(super) struct PipelineCountingRaysOnceBuilt {
     push_constant_size: u32,
     pipeline_cache_directory_of_its_project: Option<PathBuf>,
     /// `None` within for a shader that can't be made to count.
-    built: OnceLock<Option<PipelineRecordedThrough>>,
+    built: OnceLock<Option<PipelineCountingRays>>,
+}
+
+/// The pipeline that counts, and the set layout its pipeline layout holds beside the kernel's own,
+/// which has to outlive every pipeline built from that layout.
+struct PipelineCountingRays {
+    through: PipelineRecordedThrough,
+    set_layout_of_the_count: vk::DescriptorSetLayout,
 }
 
 /// A pipeline a kernel is recorded through, and its layout.
@@ -101,21 +108,36 @@ impl PipelineCountingRaysOnceBuilt {
     fn build(
         &self,
         set_layout_of_the_kernel: vk::DescriptorSetLayout,
-    ) -> Result<Option<PipelineRecordedThrough>> {
+    ) -> Result<Option<PipelineCountingRays>> {
         let Some(counting) = spirv_counting_the_rays_it_traces(&self.spirv) else {
             return Ok(None);
         };
         let device = self.device.device();
         let set_layout_of_the_count = create_the_set_layout_of_a_ray_count(device)?;
-        let pipeline_layout = create_pipeline_layout(
-            device,
+        match self.build_over(
+            &counting,
             &[set_layout_of_the_kernel, set_layout_of_the_count],
-            self.push_constant_size,
-        );
-        unsafe { device.destroy_descriptor_set_layout(set_layout_of_the_count, None) };
-        let pipeline_layout = pipeline_layout?;
+        ) {
+            Ok(through) => Ok(Some(PipelineCountingRays {
+                through,
+                set_layout_of_the_count,
+            })),
+            Err(refusal) => {
+                unsafe { device.destroy_descriptor_set_layout(set_layout_of_the_count, None) };
+                Err(refusal)
+            }
+        }
+    }
+
+    fn build_over(
+        &self,
+        counting: &[u32],
+        set_layouts: &[vk::DescriptorSetLayout],
+    ) -> Result<PipelineRecordedThrough> {
+        let device = self.device.device();
+        let pipeline_layout = create_pipeline_layout(device, set_layouts, self.push_constant_size)?;
         let pipeline =
-            create_shader_module(device, &counting, &self.label).and_then(|shader_module| {
+            create_shader_module(device, counting, &self.label).and_then(|shader_module| {
                 let bytes: Vec<u8> = counting
                     .iter()
                     .flat_map(|word| word.to_le_bytes())
@@ -134,10 +156,10 @@ impl PipelineCountingRaysOnceBuilt {
                 pipeline
             });
         match pipeline {
-            Ok(pipeline) => Ok(Some(PipelineRecordedThrough {
+            Ok(pipeline) => Ok(PipelineRecordedThrough {
                 pipeline,
                 pipeline_layout,
-            })),
+            }),
             Err(refusal) => {
                 unsafe { device.destroy_pipeline_layout(pipeline_layout, None) };
                 Err(refusal)
@@ -151,8 +173,9 @@ impl Drop for PipelineCountingRaysOnceBuilt {
         if let Some(Some(built)) = self.built.get() {
             let device = self.device.device();
             unsafe {
-                device.destroy_pipeline(built.pipeline, None);
-                device.destroy_pipeline_layout(built.pipeline_layout, None);
+                device.destroy_pipeline(built.through.pipeline, None);
+                device.destroy_pipeline_layout(built.through.pipeline_layout, None);
+                device.destroy_descriptor_set_layout(built.set_layout_of_the_count, None);
             }
         }
     }
@@ -168,16 +191,16 @@ impl VulkanComputeKernelInner {
         byte_offset_of_the_count: u32,
     ) -> Option<PassCountingItsRays> {
         let once_built = self.counting_rays.as_ref()?;
-        let through = (*once_built.built.get_or_init(|| {
+        let built = once_built.built.get_or_init(|| {
             once_built
                 .build(self.shared_pipeline.descriptor_set_layout)
                 .unwrap_or_else(|refusal| {
                     tracing::warn!(kernel = %self.label, %refusal, "a recording lacks the rays a kernel traces");
                     None
                 })
-        }))?;
+        });
         Some(PassCountingItsRays {
-            through,
+            through: built.as_ref()?.through,
             descriptor_set,
             byte_offset_of_the_count,
         })
