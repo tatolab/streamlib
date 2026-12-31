@@ -43,6 +43,8 @@ quick-xml = "0.37"
 # A .gltf's buffers written into its JSON as `data:` URIs.
 base64 = "0.22"
 thiserror = "2.0.17"
+# The MP3 and WAV files a scene's sounds play, decoded to samples.
+symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "pcm", "wav"] }
 # The 16-bit floats an OpenEXR or Radiance HDR texture's texels are held and uploaded in.
 half = "2"
 
