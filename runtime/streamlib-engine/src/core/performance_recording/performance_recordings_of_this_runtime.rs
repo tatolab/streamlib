@@ -22,6 +22,7 @@ use super::questions_of_a_saved_recording::TraceProcessorFound;
 use super::readings_of_the_graphics_card::ReadsTheGraphicsCard;
 use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
 use crate::core::graph::NodeRunId;
+use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
 
 /// Every project's recorder and every recording this runtime made.
@@ -69,14 +70,19 @@ impl PerformanceRecordingsOfThisRuntime {
         })
     }
 
-    /// The recorder of the project `project_id`, the same across the project's loads.
+    /// The recorder of the project `project_id`, the same across the project's loads. What a closed
+    /// project did more than an hour ago is let go of.
     pub(crate) fn recorder_of_the_project(
         &self,
         project_id: &str,
     ) -> Arc<PerformanceRecorderOfOneProject> {
+        let mut recorder_of_each_project = self.recorder_of_each_project.lock();
+        let now_ns = MediaClock::now().as_nanos() as u64;
+        for recorder in recorder_of_each_project.values() {
+            recorder.past_hour().let_go_of_what_is_old(now_ns);
+        }
         Arc::clone(
-            self.recorder_of_each_project
-                .lock()
+            recorder_of_each_project
                 .entry(project_id.to_owned())
                 .or_default(),
         )

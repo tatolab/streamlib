@@ -558,6 +558,23 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
                 )?;
                 Ok(None)
             }
+            fn past_hour_of_a_project(
+                &self,
+                project_id: &str,
+                _nodes: &[::uuid::Uuid],
+                _links: &[String],
+            ) -> ::streamlib::sdk::error::Result<
+                ::streamlib_runtime_client_contract::local_api_wire_contract::ReadPastHourToolResult,
+            > {
+                $crate::control_plane_stub_support::refuse_a_project_the_stub_runtime_does_not_load(
+                    project_id,
+                )?;
+                Ok(::streamlib_runtime_client_contract::local_api_wire_contract::ReadPastHourToolResult {
+                    points: Default::default(),
+                    nodes: Vec::new(),
+                    wires: Vec::new(),
+                })
+            }
             fn what_ran_in_the_tick(
                 &self,
                 project_id: &str,

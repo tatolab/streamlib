@@ -355,7 +355,8 @@ fn a_helpers_run_and_its_graphics_work_are_kept_though_the_project_is_not_record
         clocks_off_by_at_most_ns: 0,
     });
 
-    let finished = recorder.pictures_finished_lately_by(row, 0);
+    recorder.note_what_the_helpers_ran_lately();
+    let finished = recorder.pictures_finished_since(node_uuid, None).finished;
     assert_eq!(finished.pictures.len(), 1);
     assert_eq!(finished.pictures[0].finished_at_ns, began_at_ns + 5 * MS);
     let of_its_tick = finished.pictures[0].tick.expect("a tick of the beat");

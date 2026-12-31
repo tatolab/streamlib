@@ -4,7 +4,7 @@
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DescribeRuntimeToolResult, GraphToolResult, ListAudioCaptureDevicesToolResult,
     ListOpenProjectsToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult,
-    ProjectTransactionsResourceContents, ReadProjectTickToolResult,
+    ProjectTransactionsResourceContents, ReadPastHourToolResult, ReadProjectTickToolResult,
 };
 
 use super::worked_examples;
@@ -17,10 +17,11 @@ use crate::control_operation::{
 use crate::control_operation_requests::{
     DescribeRuntimeRequest, DiscoverRequest, GraphRequest, ListAudioCaptureDevicesRequest,
     ListOpenProjectsRequest, ListVideoCaptureDevicesRequest, LogsRequest,
-    OneProjectByItsDirectoryRequest, ReadProjectTickRequest, SubscribeFinishedPicturesRequest,
-    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
-    SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
-    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
+    OneProjectByItsDirectoryRequest, ReadPastHourRequest, ReadProjectChangesRequest,
+    ReadProjectTickRequest, SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
+    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
+    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest,
 };
 use crate::control_operation_results::{
     DiscoverResult, SubscribeFinishedPicturesResult, SubscribeGraphChangesResult,
@@ -90,11 +91,11 @@ impl ControlOperation for SubscribeProjectLogRecords {
 pub struct ReadProjectChanges;
 
 impl ControlOperation for ReadProjectChanges {
-    type Request = OneProjectByItsDirectoryRequest;
+    type Request = ReadProjectChangesRequest;
     type Result = ProjectTransactionsResourceContents;
     const METHOD_NAME: &'static str = "read_project_changes";
     const ONE_LINE_DOC: &'static str = "Read a project's change feed as it stands: its newest transactions, refused actions and media facts reads.";
-    const AGENT_USAGE_NOTE: &'static str = "Read the change feed of the project in `project_directory`, opening it as `list_assets` does, as the resource `list_assets` names as `transactions_resource_uri` renders it: the project's UUID as `project`, its `project_directory`, and under `transactions` its newest 64 transactions, the actions refused and the assets whose media facts were read since the runtime started, newest first, each tagged by `status`. `subscribe_project_changes` sends a `project_changed` notification for each change after it, and `missed` when changes went unsent, after which the feed is read again and the project's files listed again. Refused for a folder with no `tatolab-project.json`.";
+    const AGENT_USAGE_NOTE: &'static str = "Read the change feed of the project in `project_directory`, opening it as `list_assets` does, as the resource `list_assets` names as `transactions_resource_uri` renders it: the project's UUID as `project`, its `project_directory`, and under `transactions` its newest 64 transactions, the actions refused and the assets whose media facts were read since the runtime started, newest first, each tagged by `status`. With `since_unix_ms`, a clock time in milliseconds since 1970, it is every one of those since the second it falls in, past the newest 64, as to mark the edits of the past hour that `read_past_hour` reads. `subscribe_project_changes` sends a `project_changed` notification for each change after it, and `missed` when changes went unsent, after which the feed is read again and the project's files listed again. Refused for a folder with no `tatolab-project.json`.";
     const SINCE_CONTRACT_VERSION: u32 = 2;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Project;
@@ -154,6 +155,24 @@ impl ControlOperation for SubscribeFinishedPictures {
     const NEEDS_A_CONNECTION_THAT_STAYS_OPEN: bool = true;
     const ONE_LINE_DOC: &'static str = "Send this connection when a node of an open project finished each picture, those of the last minute at once and then as they come.";
     const AGENT_USAGE_NOTE: &'static str = "Subscribe the connection to the pictures the node `node`, by its graph `id`, of the open project `project_id` finishes, to draw the time between them. A `pictures_finished` notification with those of the last minute follows at once, on every call, then up to four a second with those finished since, until the connection closes. A picture is what the node did on one tick, and is finished once the last of its graphics work on it is done on the graphics card, not as it is sent on; a run with no graphics work is one too, finished as it ends. `tick_ms` is how long one tick of the project's clock is, absent for a clock that steps as fast as it can or faster than real time. `untimed` counts pictures the graphics card told no times of. A project whose time is held runs its nodes on, so its pictures keep coming, with `while_held` true. `read_project_tick` tells what every node did in a picture's tick. A connection is sent the pictures of one node of each project: another call for the project replaces the node. `starts_over` says to let go of all that was sent before: on the first notification after each call, and after the project started again or the node was renamed, which the subscription follows. Served only on a connection that stays open; refused for a project not open. A node that has no runs of its own, as a camera, or is not in the project, finishes no pictures.";
+    const SINCE_CONTRACT_VERSION: u32 = 7;
+    const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
+    const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;
+    const EXPOSURES: &'static [ControlOperationExposure] = EVERY_SURFACE_BUT_THE_AGENT_SURFACE;
+    const EFFECT: ControlOperationEffect = ControlOperationEffect::ReadsOnly;
+    const AGENT_TOOL_LISTING: ControlOperationAgentToolListing =
+        ControlOperationAgentToolListing::ReachedThroughCallOperation;
+}
+
+/// `read_past_hour`: read what nodes and wires of an open project did over the past hour.
+pub struct ReadPastHour;
+
+impl ControlOperation for ReadPastHour {
+    type Request = ReadPastHourRequest;
+    type Result = ReadPastHourToolResult;
+    const METHOD_NAME: &'static str = "read_past_hour";
+    const ONE_LINE_DOC: &'static str = "Read what nodes and wires of an open project did over the past hour, a point every ten seconds.";
+    const AGENT_USAGE_NOTE: &'static str = "Read what the open project `project_id` did over the past hour, whether or not anyone was watching: the runtime keeps a point every ten seconds from when the project opens, and lets each go after an hour. `points` gives when each ended, on the machine's monotonic clock and in clock time, and how many of its seconds were measured; a stretch the project was stopped in has none, so a line is not to be drawn across it. Each node of `nodes`, by its graph `id`, is answered with its runs, their median, 99th percentile and longest, its processor and graphics time a second, and the pictures it finished with the gaps between them; each wire of `wires`, by the link id `graph` gives, with its messages sent, read, passed over and dropped and how old its content was. Every percentile is of its own ten seconds: an hour's cannot be worked out from them. A node keeps its past when it is renamed, built again or its process restarts, and a wire when it is made again between the same ports. One the past hour tells nothing of is left out. `read_project_changes` with `since_unix_ms` reads the edits made in the hour. Refused for a project not open.";
     const SINCE_CONTRACT_VERSION: u32 = 7;
     const STABILITY: ControlOperationStability = ControlOperationStability::Experimental;
     const GROUP: ControlOperationGroup = ControlOperationGroup::Observe;

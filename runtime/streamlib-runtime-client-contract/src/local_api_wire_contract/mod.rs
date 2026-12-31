@@ -21,6 +21,7 @@ mod node_type_wire_types;
 mod node_ui_wire_types;
 mod ocio_wire_types;
 mod open_project_listing_wire_types;
+mod past_hour_wire_types;
 mod pending_change_wire_types;
 mod performance_recording_wire_types;
 mod project_beat;
@@ -119,6 +120,10 @@ pub use open_project_listing_wire_types::{
     ProjectVenvSyncPackageKindOnTheWire, ProjectVenvSyncPackageOnTheWire,
     ProjectVenvSyncPackageStateOnTheWire, ProjectVenvSyncPhaseOnTheWire,
     SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
+};
+pub use past_hour_wire_types::{
+    NodeOverThePastHourOnTheWire, PointsOfThePastHourOnTheWire, ReadPastHourToolResult,
+    WireOverThePastHourOnTheWire,
 };
 pub use pending_change_wire_types::{
     ListPendingChangesToolResult, PendingChangeLinkOnTheWire, PendingChangeNodeOnTheWire,

@@ -6,11 +6,13 @@
 
 mod lists_seconds_name;
 mod nodes_of_one_second;
+mod past_hour;
 mod runs_of_a_node_counted_by_second;
 mod steps_and_values_of_one_second;
 mod wires_of_one_second;
 
 pub(crate) use nodes_of_one_second::NodesOfOneSecond;
+pub(crate) use past_hour::{MomentOfAMeasurement, PastHourOfOneProject};
 pub(crate) use runs_of_a_node_counted_by_second::RunsOfANodeCountedBySecond;
 pub(crate) use steps_and_values_of_one_second::StepsAndValuesOfOneSecond;
 pub(crate) use wires_of_one_second::WiresOfOneSecond;
@@ -140,6 +142,7 @@ impl LivePerformanceOfOneProject {
                 NodesOfOneSecond {
                     listed: nodes_listed,
                     did: mut nodes,
+                    ..
                 },
             steps_and_values:
                 StepsAndValuesOfOneSecond {

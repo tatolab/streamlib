@@ -8,15 +8,16 @@ use serde_json::Value;
 use streamlib::sdk::runtime::OperationsOnTheProjectsLoadedInThisRuntime;
 use streamlib_control_contract::{
     CONTROL_CONTRACT_REVISION, CONTROL_CONTRACT_VERSION, CONTROL_OPERATIONS, ControlOperation,
-    DiscoverResult, ListAudioCaptureDevices, ListVideoCaptureDevices, ReadProjectTickRequest,
-    SubscribeFinishedPicturesResult, SubscribeGraphChangesResult, SubscribeInputValueChangesResult,
-    SubscribeLivePerformanceResult, SubscribeProjectActionChangesResult,
-    SubscribeProjectChangesResult, SubscribeProjectLogRecordsResult,
+    DiscoverResult, ListAudioCaptureDevices, ListVideoCaptureDevices, ReadPastHourRequest,
+    ReadProjectTickRequest, SubscribeFinishedPicturesResult, SubscribeGraphChangesResult,
+    SubscribeInputValueChangesResult, SubscribeLivePerformanceResult,
+    SubscribeProjectActionChangesResult, SubscribeProjectChangesResult,
+    SubscribeProjectLogRecordsResult,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CONTROL_JSON_RPC_WEBSOCKET_REQUEST_TARGET, ListAudioCaptureDevicesToolResult,
     ListOpenProjectsToolResult, ListOpenProjectsToolResultProject,
-    ListVideoCaptureDevicesToolResult, ReadProjectTickToolResult,
+    ListVideoCaptureDevicesToolResult, ReadPastHourToolResult, ReadProjectTickToolResult,
 };
 use streamlib_runtime_client_contract::project_log_records::project_log_cursor_at_its_end;
 use uuid::Uuid;
@@ -383,6 +384,20 @@ impl ControlOperationDispatcher {
     ) -> Result<ReadProjectTickToolResult, ControlOperationRefusal> {
         self.of_the_loaded_projects("read_project_tick", move |loaded_projects| {
             loaded_projects.what_ran_in_the_tick(&project_id, tick, beat_epoch)
+        })
+        .await
+    }
+
+    pub(super) async fn read_past_hour(
+        &self,
+        ReadPastHourRequest {
+            project_id,
+            nodes,
+            wires,
+        }: ReadPastHourRequest,
+    ) -> Result<ReadPastHourToolResult, ControlOperationRefusal> {
+        self.of_the_loaded_projects("read_past_hour", move |loaded_projects| {
+            loaded_projects.past_hour_of_a_project(&project_id, &nodes, &wires)
         })
         .await
     }

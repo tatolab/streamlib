@@ -12,16 +12,14 @@ use uuid::Uuid;
 
 use super::LoadedProjectInThisRuntime;
 use crate::core::live_performance::milliseconds;
-use crate::core::performance_recording::{ProjectTickOfARun, RowOfANodeInRecordings};
+use crate::core::performance_recording::{
+    PicturesFinishedSince, PicturesOfANodeToldSoFar, ProjectTickOfARun,
+};
 
 /// How far a viewer of a node's pictures was sent them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FinishedPicturesLastSent {
-    /// The node's, another once it was renamed; `None` for one that has not run yet.
-    row: Option<RowOfANodeInRecordings>,
-    of_its_first_runs: u64,
-    /// Which start of the project they were of.
-    start: u64,
+    told_so_far: PicturesOfANodeToldSoFar,
     tick_ms: Option<f64>,
 }
 
@@ -34,35 +32,26 @@ impl LoadedProjectInThisRuntime {
         last_sent: Option<FinishedPicturesLastSent>,
     ) -> Option<(PicturesFinishedOnTheWire, FinishedPicturesLastSent)> {
         let recorder = self.performance_recorder();
+        recorder.note_what_the_helpers_ran_lately();
         let project_clock = self
             .runtime_context
             .lock()
             .as_ref()
             .map(|runtime_context| runtime_context.project_clock.clone());
-        let start = recorder.starts_so_far();
-        let row = recorder.row_of_the_node_of(node);
-        let sent_so_far =
-            last_sent.filter(|last_sent| last_sent.start == start && last_sent.row == row);
-        let finished = row.map(|row| {
-            recorder.pictures_finished_lately_by(
-                row,
-                sent_so_far.map_or(0, |last_sent| last_sent.of_its_first_runs),
-            )
-        });
-        let finished = finished.unwrap_or_default();
+        let PicturesFinishedSince {
+            finished,
+            starts_over,
+            told_so_far,
+        } = recorder
+            .pictures_finished_since(node, last_sent.map(|last_sent| last_sent.told_so_far));
         let tick_ms = project_clock
             .as_ref()
             .and_then(|project_clock| project_clock.machine_ns_between_ticks())
             .map(|ns| milliseconds(ns as u64));
-        let now_last_sent = FinishedPicturesLastSent {
-            row,
-            of_its_first_runs: finished.of_its_first_runs,
-            start,
-            tick_ms,
-        };
         let nothing_is_new = finished.pictures.is_empty()
             && finished.untimed == 0
-            && sent_so_far.is_some_and(|last_sent| last_sent.tick_ms == tick_ms);
+            && !starts_over
+            && last_sent.is_some_and(|last_sent| last_sent.tick_ms == tick_ms);
         if nothing_is_new {
             return None;
         }
@@ -83,12 +72,15 @@ impl LoadedProjectInThisRuntime {
             PicturesFinishedOnTheWire {
                 project_id: self.project_id().to_owned(),
                 node: node.to_string(),
-                starts_over: sent_so_far.is_none(),
+                starts_over,
                 tick_ms,
                 pictures,
                 untimed: finished.untimed,
             },
-            now_last_sent,
+            FinishedPicturesLastSent {
+                told_so_far,
+                tick_ms,
+            },
         ))
     }
 

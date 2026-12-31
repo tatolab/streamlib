@@ -35,10 +35,11 @@ pub use dependency_requests::{
 pub use discovery_and_subscription_requests::{
     DescribeRuntimeRequest, DiscoverRequest, GRAPH_COMP_ARGUMENT_DESCRIPTION, GraphRequest,
     ListAudioCaptureDevicesRequest, ListOpenProjectsRequest, ListVideoCaptureDevicesRequest,
-    LogsRequest, ReadProjectTickRequest, SubscribeFinishedPicturesRequest,
-    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
-    SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
-    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
+    LogsRequest, ReadPastHourRequest, ReadProjectChangesRequest, ReadProjectTickRequest,
+    SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
+    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
+    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest,
 };
 pub use graph_edit_requests::{
     AddGroupRequest, AddNodeRequest, AddNoteRequest, CheckLinkCandidatesRequest, CheckLinkRequest,

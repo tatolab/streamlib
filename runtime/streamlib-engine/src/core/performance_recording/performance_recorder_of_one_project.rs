@@ -30,6 +30,7 @@ use super::work_read_off_helper_boards::{WhatAHelperWrote, WorkReadOffHelperBoar
 use crate::core::context::ProjectClock;
 use crate::core::execution::continuous_schedule::tick_of_the_run_in_progress;
 use crate::core::graph::NodeRunId;
+use crate::core::live_performance::PastHourOfOneProject;
 use crate::core::media_clock::MediaClock;
 use crate::iceoryx2::{
     CHANNEL_CHUNK_SEPARATOR, HelperProcessLossCountBoard, output_a_channel_of_the_node_is_of,
@@ -84,6 +85,8 @@ pub(crate) struct PerformanceRecorderOfOneProject {
     name_of_each_function_node: Mutex<HashMap<NodeRunId, Arc<str>>>,
     work_read_off_helper_boards: WorkReadOffHelperBoards,
     did_lately: Arc<WhatEachNodeDidLately>,
+    /// The past hour of the project, which goes on through a reload too.
+    past_hour: PastHourOfOneProject,
     /// The clock of the project's latest load, which carries to its helpers whether it is
     /// recorded.
     project_clock_its_helpers_read: Mutex<Weak<ProjectClock>>,
@@ -129,6 +132,26 @@ impl TakesTheMarkedMessagesOfANode for TakesTheMarkedMessagesOfARow {
             }))
         });
     }
+}
+
+/// How far someone was told of a node's pictures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PicturesOfANodeToldSoFar {
+    /// The node's, another once it was renamed; `None` for one that has not run yet.
+    row: Option<RowOfANodeInRecordings>,
+    of_its_first_runs: u64,
+    /// Which start of the project they were of.
+    start: u64,
+}
+
+/// The pictures of a node finished since those someone was told of.
+#[derive(Debug)]
+pub(crate) struct PicturesFinishedSince {
+    pub(crate) finished: PicturesFinishedLately,
+    /// Whether these do not go on from those told before.
+    pub(crate) starts_over: bool,
+    /// What is told once these are.
+    pub(crate) told_so_far: PicturesOfANodeToldSoFar,
 }
 
 impl PerformanceRecorderOfOneProject {
@@ -354,20 +377,35 @@ impl PerformanceRecorderOfOneProject {
             .let_go_of_what_is_old(MediaClock::now().as_nanos() as u64);
     }
 
-    /// How many times the project started, its nodes' ticks counted anew each time.
-    pub(crate) fn starts_so_far(&self) -> u64 {
-        self.did_lately.starts_so_far()
+    /// The project's past hour.
+    pub(crate) fn past_hour(&self) -> &PastHourOfOneProject {
+        &self.past_hour
     }
 
-    /// The pictures of the node of `row` finished after those of its first `after_runs` runs.
-    pub(crate) fn pictures_finished_lately_by(
+    /// The pictures the node of the UUID `node_uuid` finished since those `told_so_far` tells of,
+    /// of the runs noted by now: a helper's by [`Self::note_what_the_helpers_ran_lately`].
+    pub(crate) fn pictures_finished_since(
         &self,
-        row: RowOfANodeInRecordings,
-        after_runs: u64,
-    ) -> PicturesFinishedLately {
-        self.note_what_the_helpers_ran_lately();
-        self.did_lately
-            .pictures_of(row, after_runs, MediaClock::now().as_nanos() as u64)
+        node_uuid: Uuid,
+        told_so_far: Option<PicturesOfANodeToldSoFar>,
+    ) -> PicturesFinishedSince {
+        let start = self.did_lately.starts_so_far();
+        let row = self.row_of_the_node_of(node_uuid);
+        let told_so_far = told_so_far.filter(|told| told.start == start && told.row == row);
+        let after_runs = told_so_far.map_or(0, |told| told.of_its_first_runs);
+        let finished = row.map_or_else(PicturesFinishedLately::default, |row| {
+            self.did_lately
+                .pictures_of(row, after_runs, MediaClock::now().as_nanos() as u64)
+        });
+        PicturesFinishedSince {
+            starts_over: told_so_far.is_none(),
+            told_so_far: PicturesOfANodeToldSoFar {
+                row,
+                of_its_first_runs: finished.of_its_first_runs,
+                start,
+            },
+            finished,
+        }
     }
 
     /// What each node did in the tick `tick`, if in the last minute, by when it began, with the

@@ -56,7 +56,10 @@ pub(crate) fn the_idempotency_key_a_caller_sent(
 impl ControlOperationDispatcher {
     pub(crate) async fn read_project_changes(
         &self,
-        project_directory: PathBuf,
+        ReadProjectChangesRequest {
+            project_directory,
+            since_unix_ms,
+        }: ReadProjectChangesRequest,
     ) -> Result<ProjectTransactionsResourceContents, ControlOperationRefusal> {
         let project_actions_refused = Arc::clone(&self.project_actions_refused);
         let asset_media_facts_reads = Arc::clone(&self.asset_media_facts_reads);
@@ -68,6 +71,7 @@ impl ControlOperationDispatcher {
                     project_repository,
                     &project_actions_refused,
                     &asset_media_facts_reads,
+                    since_unix_ms.map(|unix_ms| (unix_ms / 1_000) as i64),
                 )
             },
         )

@@ -96,6 +96,15 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
         self.engine
             .pictures_finished_since(project_id, node, last_sent)
     }
+    fn past_hour_of_a_project(
+        &self,
+        project_id: &str,
+        nodes: &[Uuid],
+        links: &[String],
+    ) -> Result<streamlib_runtime_client_contract::local_api_wire_contract::ReadPastHourToolResult>
+    {
+        self.engine.past_hour_of_a_project(project_id, nodes, links)
+    }
     fn what_ran_in_the_tick(
         &self,
         project_id: &str,

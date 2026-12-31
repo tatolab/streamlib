@@ -327,6 +327,10 @@ impl ControlOperationDispatcher {
                 .read_project_tick(request)
                 .await
                 .map(ControlOperationAnswer::ReadProjectTick),
+            ControlOperationCall::ReadPastHour(request) => self
+                .read_past_hour(request)
+                .await
+                .map(ControlOperationAnswer::ReadPastHour),
             ControlOperationCall::SubscribeProjectActionChanges(
                 SubscribeProjectActionChangesRequest {},
             ) => self
@@ -546,10 +550,8 @@ impl ControlOperationDispatcher {
                 .list_comps(request)
                 .await
                 .map(ControlOperationAnswer::ListComps),
-            ControlOperationCall::ReadProjectChanges(OneProjectByItsDirectoryRequest {
-                project_directory,
-            }) => self
-                .read_project_changes(project_directory)
+            ControlOperationCall::ReadProjectChanges(request) => self
+                .read_project_changes(request)
                 .await
                 .map(ControlOperationAnswer::ReadProjectChanges),
             ControlOperationCall::DescribeAsset(request) => self

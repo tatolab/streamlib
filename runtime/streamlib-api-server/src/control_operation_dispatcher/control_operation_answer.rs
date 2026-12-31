@@ -27,11 +27,12 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
     ProjectSettingsTransactionToolResult, ProjectTransactionOnTheWire,
     ProjectTransactionsResourceContents, QueryRecordingToolResult, ReadAssetPreviewToolResult,
-    ReadProjectFileToolResult, ReadProjectTickToolResult, ReadRecordedBlockToolResult,
-    ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult, RemoveProjectToolResult,
-    ReportPresentationToolResult, SetNodeTypeGroupToolResult, SetProjectClockScaleToolResult,
-    SetProjectTimeHeldToolResult, StartRecordingToolResult, StopRecordingToolResult,
-    TotalRecordedBlocksToolResult, TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
+    ReadPastHourToolResult, ReadProjectFileToolResult, ReadProjectTickToolResult,
+    ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
+    RemoveProjectToolResult, ReportPresentationToolResult, SetNodeTypeGroupToolResult,
+    SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedBlocksToolResult, TotalRecordedRunsByNodeToolResult,
+    UpdateDependencyToolResult,
 };
 
 /// What a registered operation answers when it is not refused; it serializes as the result it
@@ -55,6 +56,8 @@ pub(crate) enum ControlOperationAnswer {
     SubscribeFinishedPictures(SubscribeFinishedPicturesResult),
     /// `read_project_tick`'s.
     ReadProjectTick(ReadProjectTickToolResult),
+    /// `read_past_hour`'s.
+    ReadPastHour(ReadPastHourToolResult),
     /// `subscribe_project_action_changes`'.
     SubscribeProjectActionChanges(SubscribeProjectActionChangesResult),
     /// `describe_runtime`'s.

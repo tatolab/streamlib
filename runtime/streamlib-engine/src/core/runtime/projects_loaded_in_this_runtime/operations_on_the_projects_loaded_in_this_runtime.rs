@@ -12,8 +12,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire,
     BeatAsAPresenterFindsIt, DescribeRuntimeToolResult, ListAudioCaptureDevicesToolResult,
     ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LivePerformanceMeasuredOnTheWire,
-    PicturesFinishedOnTheWire, ReadProjectTickToolResult, StartRecordingToolResult,
-    StopRecordingToolResult, VideoCaptureDeviceOnTheWire,
+    PicturesFinishedOnTheWire, ReadPastHourToolResult, ReadProjectTickToolResult,
+    StartRecordingToolResult, StopRecordingToolResult, VideoCaptureDeviceOnTheWire,
 };
 
 use crate::core::NodeDescriptor;
@@ -95,6 +95,15 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         node: Uuid,
         last_sent: Option<FinishedPicturesLastSent>,
     ) -> Result<Option<(PicturesFinishedOnTheWire, FinishedPicturesLastSent)>>;
+
+    /// What the loaded project `project_id` did over the past hour, a point every ten seconds, with
+    /// that of each of the nodes of the UUIDs `nodes` and of the wires `graph` gives the ids `links`.
+    fn past_hour_of_a_project(
+        &self,
+        project_id: &str,
+        nodes: &[Uuid],
+        links: &[String],
+    ) -> Result<ReadPastHourToolResult>;
 
     /// What each node of the loaded project `project_id` did in the tick `tick` of its clock, one
     /// of the last minute, after its beat changed `beat_epoch` times.
@@ -375,6 +384,16 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
     ) -> Result<ReadProjectTickToolResult> {
         self.loaded_project_of_the_id(project_id)
             .map(|loaded_project| loaded_project.what_ran_in_the_tick(tick, beat_epoch))
+    }
+
+    fn past_hour_of_a_project(
+        &self,
+        project_id: &str,
+        nodes: &[Uuid],
+        links: &[String],
+    ) -> Result<ReadPastHourToolResult> {
+        self.loaded_project_of_the_id(project_id)
+            .map(|loaded_project| loaded_project.past_hour(nodes, links))
     }
 
     fn node_catalog_of_the_comp_a_call_names(

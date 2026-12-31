@@ -92,6 +92,34 @@ pub struct SubscribeFinishedPicturesRequest {
     pub node: Uuid,
 }
 
+/// `read_past_hour`'s params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadPastHourRequest {
+    /// The open project, by the project id `list_open_projects` reports; refused when it is not
+    /// loaded.
+    pub project_id: String,
+    /// The nodes to read, by their graph `id`.
+    #[serde(default)]
+    pub nodes: Vec<Uuid>,
+    /// The wires to read, by the link ids `graph` gives.
+    #[serde(default)]
+    pub wires: Vec<String>,
+}
+
+/// `read_project_changes`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadProjectChangesRequest {
+    /// The project's directory.
+    #[schemars(description = PROJECT_DIRECTORY_ARGUMENT_DESCRIPTION)]
+    pub project_directory: PathBuf,
+    /// The clock time to read every change since, however many, in milliseconds since 1970. Without
+    /// it, the newest 64 transactions are read.
+    #[serde(default)]
+    pub since_unix_ms: Option<u64>,
+}
+
 /// `read_project_tick`'s params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

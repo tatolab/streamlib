@@ -88,8 +88,9 @@ pub(crate) use node_this_thread_runs::{
 };
 pub use one_block_of_a_saved_recording::{BlockOfARecording, BlockOfARecordingAskedFor};
 pub(crate) use performance_recorder_of_one_project::{
-    NodeAsItsProjectNamesIt, PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
-    TakesTheBlocksAndValuesOfARow, TakesTheMarkedMessagesOfARow,
+    NodeAsItsProjectNamesIt, PerformanceRecorderOfOneProject, PicturesFinishedSince,
+    PicturesOfANodeToldSoFar, RowOfANodeInRecordings, TakesTheBlocksAndValuesOfARow,
+    TakesTheMarkedMessagesOfARow,
 };
 pub(crate) use performance_recordings_of_this_runtime::PerformanceRecordingsOfThisRuntime;
 pub use pictures_of_a_saved_recording::PicturesOfARecording;
@@ -101,6 +102,8 @@ pub(crate) use saved_performance_recordings::{
 pub use stretch_of_a_saved_recording::{StretchAskedFor, StretchOfARecording};
 
 pub(crate) use what_each_node_did_lately::ProjectTickOfARun;
+#[cfg(test)]
+pub(crate) use what_each_node_did_lately::{PictureFinishedLately, PicturesFinishedLately};
 
 #[cfg(test)]
 pub(crate) mod tests;
