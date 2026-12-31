@@ -15,6 +15,7 @@ road mirrors, and bloom, motion blur, a grade and film grain finish the picture.
 | `ad_tower_words`, `running_words_picture`, `failing_sign_picture` | `ImageFile` (core nodes) | The words those signs show. |
 | `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/neon_street.usda` and plays its people, vehicles and swinging lanterns. |
 | `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the street at 1920×1080 through `/Street/Shot`. |
+| `depth_of_field` | core nodes | Blurs what the camera's lens has out of focus. |
 | `motion_blur`, `bloom`, `output_transform`, `color_grade`, `rgb_split`, `film_finish` | core nodes | The finish, in this order. |
 | `preview` | Preview | Shows `film_finish`'s result. |
 

@@ -127,6 +127,46 @@
         "port": "scene_linear"
       },
       "target": {
+        "node": "56f5cfd4-c0e3-57db-a55a-33086708a347",
+        "port": "picture"
+      }
+    },
+    {
+      "source": {
+        "node": "68a34542-f064-554d-af14-b91521fbc5d8",
+        "port": "depth"
+      },
+      "target": {
+        "node": "56f5cfd4-c0e3-57db-a55a-33086708a347",
+        "port": "depth"
+      }
+    },
+    {
+      "source": {
+        "node": "68a34542-f064-554d-af14-b91521fbc5d8",
+        "port": "depth_in_focus"
+      },
+      "target": {
+        "node": "56f5cfd4-c0e3-57db-a55a-33086708a347",
+        "port": "depth_in_focus"
+      }
+    },
+    {
+      "source": {
+        "node": "68a34542-f064-554d-af14-b91521fbc5d8",
+        "port": "lens_blur"
+      },
+      "target": {
+        "node": "56f5cfd4-c0e3-57db-a55a-33086708a347",
+        "port": "blur"
+      }
+    },
+    {
+      "source": {
+        "node": "56f5cfd4-c0e3-57db-a55a-33086708a347",
+        "port": "focused"
+      },
+      "target": {
         "node": "4478f398-1c49-596f-9683-f2afa01f4f33",
         "port": "picture"
       }
@@ -384,6 +424,7 @@
         "width": 1920,
         "height": 1080,
         "play_camera_time_samples": true,
+        "haze": 0.018,
         "material_pictures.0.material": "/Street/Looks/Tower",
         "material_pictures.0.input": "emissiveColor",
         "material_pictures.1.material": "/Street/Looks/ScreenWall",
@@ -402,6 +443,18 @@
         ]
       },
       "type": "tatolab.scene.scene_render:SceneRender"
+    },
+    {
+      "id": "56f5cfd4-c0e3-57db-a55a-33086708a347",
+      "name": "depth_of_field",
+      "studio": {
+        "contract": 1,
+        "position": [
+          920,
+          -120
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.depth_of_field:DepthOfField"
     },
     {
       "id": "4478f398-1c49-596f-9683-f2afa01f4f33",
@@ -485,8 +538,9 @@
         "vignette_amount": 0.45,
         "vignette_size": 0.62,
         "vignette_softness": 0.7,
-        "grain_amount": 0.05,
-        "grain_size": 1.4
+        "grain_amount": 0.08,
+        "grain_size": 1.4,
+        "grain_like_film": 1.0
       },
       "name": "film_finish",
       "studio": {
