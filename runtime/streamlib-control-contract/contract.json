@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 41
+    "x-contract-revision": 42
   },
   "methods": [
     {
@@ -12238,6 +12238,17 @@
               }
             ],
             "description": "What the graphics card said of itself in it, read about once a second; absent where it said\nnothing, for one interrupted, and for one an earlier version made."
+          },
+          "threads_on_cores": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HowThreadsWereSeenOnTheirCores"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much it tells of when the project's threads were on a processor core; absent for one\ninterrupted, and for one an earlier version made."
           }
         },
         "required": [
@@ -12295,6 +12306,32 @@
           "highest"
         ],
         "description": "The lowest and the highest something was read as."
+      },
+      "HowThreadsWereSeenOnTheirCores": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "at_each_switch",
+            "description": "Each time each thread that ran a node went on a core or off one."
+          },
+          {
+            "type": "string",
+            "const": "at_each_switch_of_some",
+            "description": "So for some of the threads; the system refused the rest."
+          },
+          {
+            "type": "string",
+            "const": "as_each_run_began_and_ended",
+            "description": "Only the core each run began on and the one it ended on: the system lets an ordinary user\nsee no more."
+          },
+          {
+            "type": "string",
+            "const": "other",
+            "description": "Something this client does not know; the runtime never sends it."
+          }
+        ],
+        "description": "How much a recording tells of when the project's threads were on a processor core. The set\ngrows: a value a client does not know reads as `other`.",
+        "x-may-grow": true
       },
       "RecordingLimits": {
         "type": "object",
@@ -12947,6 +12984,16 @@
             "type": "string",
             "const": "figure_of_the_graphics_card",
             "description": "One figure the graphics card gave of itself, read about once a second."
+          },
+          {
+            "type": "string",
+            "const": "threads_of_the_project",
+            "description": "What the project's threads are under, each that ran a node."
+          },
+          {
+            "type": "string",
+            "const": "thread_on_its_cores",
+            "description": "One thread that ran a node, named after it: a block for each time it was on a processor\ncore, by the core's name, or had more to do and waited for one. It waited for something\nelse where it has no block."
           },
           {
             "type": "string",
@@ -13999,6 +14046,24 @@
             "format": "uint64",
             "minimum": 0,
             "description": "The processor time its thread spent in it, where that was measured."
+          },
+          "core_it_began_on": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The number of the processor core its thread was on as it began; absent for anything but a\nrun of a node, and where the platform did not say."
+          },
+          "core_it_ended_on": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The number of the core its thread was on as it ended, so."
           },
           "median_lasted_ns": {
             "type": "integer",

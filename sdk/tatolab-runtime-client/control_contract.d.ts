@@ -1188,6 +1188,11 @@ export interface EndOfASavedRecording {
    * nothing, for one interrupted, and for one an earlier version made.
    */
   graphics_card?: GraphicsCardDuringARecording | null;
+  /**
+   * How much it tells of when the project's threads were on a processor core; absent for one
+   * interrupted, and for one an earlier version made.
+   */
+  threads_on_cores?: HowThreadsWereSeenOnTheirCores | null;
 }
 
 /**
@@ -1217,6 +1222,12 @@ export interface LowestAndHighestReading {
    */
   highest: number;
 }
+
+/**
+ * How much a recording tells of when the project's threads were on a processor core. The set
+ * grows: a value a client does not know reads as `other`.
+ */
+export type HowThreadsWereSeenOnTheirCores = "at_each_switch" | "at_each_switch_of_some" | "as_each_run_began_and_ended" | "other";
 
 /**
  * What the runtime holds its recordings to, which `change_recording_limits` changes.
@@ -1551,7 +1562,7 @@ export interface TotalOfRecordedBlocks {
 /**
  * What the events on a row of a recording are.
  */
-export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "graphics_card" | "figure_of_the_graphics_card" | "other";
+export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "graphics_card" | "figure_of_the_graphics_card" | "threads_of_the_project" | "thread_on_its_cores" | "other";
 
 /**
  * `compare_recordings`' params.
@@ -2170,6 +2181,15 @@ export interface ReadRecordedBlockToolResult {
    * The processor time its thread spent in it, where that was measured.
    */
   processor_time_ns?: number | bigint | null;
+  /**
+   * The number of the processor core its thread was on as it began; absent for anything but a
+   * run of a node, and where the platform did not say.
+   */
+  core_it_began_on?: number | null;
+  /**
+   * The number of the core its thread was on as it ended, so.
+   */
+  core_it_ended_on?: number | null;
   /**
    * The time half of the blocks in `of_its_name_base64` took no longer than.
    */
@@ -9648,6 +9668,7 @@ export interface ControlContractComponents {
   EndOfASavedRecording: EndOfASavedRecording;
   GraphicsCardDuringARecording: GraphicsCardDuringARecording;
   LowestAndHighestReading: LowestAndHighestReading;
+  HowThreadsWereSeenOnTheirCores: HowThreadsWereSeenOnTheirCores;
   RecordingLimits: RecordingLimits;
   ChangeRecordingRequest: ChangeRecordingRequest;
   ChangeRecordingToolResult: ChangeRecordingToolResult;
@@ -11356,7 +11377,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 41;
+export declare const CONTROL_CONTRACT_REVISION: 42;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
