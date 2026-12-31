@@ -62,6 +62,7 @@ pub(in crate::core::performance_recording) fn a_run(
     FinishedEventOfARecording::NodeRun(FinishedNodeRun {
         row: RowOfANodeInRecordings(row),
         measured: MeasuredNodeRun {
+            ticks_skipped: 0,
             began_at_ns: BEGAN_AT_NS + from_ns,
             elapsed_ns: to_ns - from_ns,
             thread_processor_time_ns: None,

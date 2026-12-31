@@ -8,7 +8,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 
 use super::*;
 
-fn a_recording(recording_id: &str) -> SavedRecordingOnTheWire {
+pub(super) fn a_recording(recording_id: &str) -> SavedRecordingOnTheWire {
     SavedRecordingOnTheWire {
         recording_id: recording_id.to_owned(),
         name: "Before the fix".to_owned(),

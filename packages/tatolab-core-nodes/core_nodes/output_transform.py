@@ -87,10 +87,6 @@ class _DisplayViewProgram:
                 # A program the engine invalidated is refused every frame until it is declared again.
                 self._declared_for = None
             raise
-        for completed in this_frame.gpu_times_of_completed_ticks:
-            frame_ctx.report_timing(
-                "output transform", sum(milliseconds for _, milliseconds in completed.gpu_time_of_each_pass)
-            )
         read = self.pictures.picture_read_by(this_frame, self._picture_imported)
         if read.is_read_again:
             return None
@@ -109,6 +105,7 @@ class _DisplayViewProgram:
                     declaration.export_of_the_extent(self._output_ring),
                     declaration.of_the_extent(),
                 ),
+                name="output transform",
             )
         self._picture_imported = imported
         self._declared_for = (transform, picture.format)

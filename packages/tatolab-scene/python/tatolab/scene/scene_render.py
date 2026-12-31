@@ -19,8 +19,8 @@ and surfaces bounce their light onto each other as `scene_render_bounce` gathers
 A rect or disk light lights from its whole face, through the table `scene_render_area_lights`
 holds. The stage camera's picture is anti-aliased between its color pass and its tone map, as `scene_render_finish` draws it.
 
-Each call times itself as the block `whole frame`, and its parts inside it; the graph shows them and the
-GPU's time on its passes under the names in `SCENE_RENDER_TIMED_PARTS`.
+Each call times itself as the block `whole frame`, and its parts inside it; the graph shows them
+under the names in `SCENE_RENDER_TIMED_PARTS`, beside the GPU's time on each pass by its name.
 """
 
 from __future__ import annotations
@@ -92,8 +92,7 @@ from .scene_render_frame_passes import (
     ProgramTargets,
     create_tone_map_kernel,
     draw_the_passes,
-    passes_drawn_of_a_frame,
-    report_the_passes,
+    report_the_wait_on_the_gpu,
     tone_map_pass,
 )
 from .scene_render_frame_laid_out import (
@@ -132,7 +131,7 @@ from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from .scene_render_shadows import SHADOW_ATLAS_FORMAT, Shadows
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_what_a_frame_draws import report_what_the_frame_drew
-from .scene_render_timings import RECORD_EACH_FRAME_DESCRIPTION, EachFrameRecorded, time_the_frame_is_for
+from .scene_render_timings import report_how_the_frame_was_handed_over, time_the_frame_is_for
 from .scene_render_shaders import (
     SCENE_RENDER_COLOR_FRAGMENT_SLANG,
     SCENE_RENDER_PICK_FRAGMENT_SLANG,
@@ -207,7 +206,6 @@ def SceneRender(
             Label("Play camera time samples"),
         ]
     ] = Input(False),
-    record_each_frame: Input[Annotated[bool, Description(RECORD_EACH_FRAME_DESCRIPTION), Label("Record each frame")]] = Input(False),
     ambient_occlusion: Input[
         Annotated[
             bool, FinishOff(False),
@@ -578,7 +576,6 @@ def SceneRender(
     card_slots: "tuple[int, int]" = (0, 0)
     held_face_points = FacePoints()
     played_camera = CameraTimeSamplesPlayed()
-    frames_recorded = EachFrameRecorded()
     warned_cards: "set[str]" = set()
     # Whether the GPU refused the frame's targets at its size, or its program's declaration, which
     # the node reported.
@@ -686,7 +683,6 @@ def SceneRender(
                     },
                 )
             ),
-            pass_times=frames_recorded.pass_times, times_reported=False,
         )
         index, copy = mesh_and_copy_drawn_at(pick_target, pick)
         if index < 0:
@@ -757,7 +753,6 @@ def SceneRender(
                 ),
                 *labels.editor_view_passes(gpu, view, view_size, target, editor_targets[DEPTH_ATTACHMENT]),
             ],
-            pass_times=frames_recorded.pass_times, times_reported=False,  # The stage camera's picture reports these.
         )
         editor_view.write(TextureToWrite.of_texture(target, SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx))
         nodes = opened.prims_of_the_nodes if opened is not None else []
@@ -822,7 +817,6 @@ def SceneRender(
         }
 
     def each_frame(ctx: RuntimeContextLimitedAccess) -> None:
-        began = time.perf_counter()
         with performance.timed_block("whole frame"):
             try:
                 published = draw_one_frame(ctx)
@@ -836,9 +830,6 @@ def SceneRender(
                 card_images.undo_this_landing()
                 pictures.undo_this_landing()
                 return
-            frames_recorded.published(
-                began, played_camera.time_code, record_each_frame.get(), held_face_points.count
-            )
             played_camera.the_frame_was_published()
 
     def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> bool:
@@ -970,14 +961,20 @@ def SceneRender(
             frame_refused = False
             if refused is None:
                 ctx.report_ready()
-        passes_drawn = passes_drawn_of_a_frame(ran, opened_at, frame_program.epoch, frame_program.value_bytes)
         card_images.landed(frame_program.surface_id_read_by)
         pictures.landed(frame_program.surface_id_read_by)
         frame_parts.drawn(drawn_with, extent)
         uploaded.drawn()
-        report_the_passes(ctx, passes_drawn)
+        report_the_wait_on_the_gpu(ctx, ran)
         report_what_the_frame_drew(plan, len(drawing_textures.lights), [uploaded.ranges_in_view("indices"), materialx.in_the_picture.ranges_in_view])
-        frames_recorded.drawn(passes_drawn, passes_began)
+        report_how_the_frame_was_handed_over(
+            ran,
+            (opened_at - passes_began) * 1000.0,
+            declarations=frame_program.epoch,
+            value_bytes=frame_program.value_bytes,
+            face_point_count=held_face_points.count,
+            time_code=played_camera.time_code,
+        )
         render.write(TextureToWrite.of_texture(frame_program.exported(render_ring), SCENE_RENDER_COLOR), timestamp_ns=time_the_frame_is_for(ctx))
         scene_linear.write(
             TextureToWrite.of_texture(frame_program.exported(scene_linear_ring), SCENE_LINEAR_COLOR), timestamp_ns=time_the_frame_is_for(ctx)

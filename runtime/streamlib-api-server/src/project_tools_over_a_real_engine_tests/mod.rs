@@ -84,6 +84,7 @@ mod input_value_test_node;
 mod link_candidates_checked_before_one_is_made_tests;
 mod link_checked_before_it_is_made_tests;
 mod live_input_change_restarting_nothing_tests;
+mod live_performance_tests;
 mod loop_closing_link_judged_before_commit_tests;
 mod node_counting_its_builds;
 mod node_handed_its_settings_live_tests;

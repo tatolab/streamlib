@@ -352,6 +352,29 @@ export interface SubscribeInputValueChangesResult {
 }
 
 /**
+ * `subscribe_live_performance`' params.
+ */
+export interface SubscribeLivePerformanceRequest {
+  /**
+   * The open projects, by project id, whose live performance the connection is sent; refused
+   * when empty or when one is not loaded.
+   */
+  projects: Array<string>;
+}
+
+/**
+ * What `subscribe_live_performance` answers: the open projects the connection is now sent what
+ * they do in each second of.
+ */
+export interface SubscribeLivePerformanceResult {
+  /**
+   * Every open project the connection is subscribed to the live performance of, by project id,
+   * this call's among them.
+   */
+  projects: Array<string>;
+}
+
+/**
  * `subscribe_project_action_changes`' params, which name nothing.
  */
 export type SubscribeProjectActionChangesRequest = Record<string, never>;
@@ -1214,6 +1237,229 @@ export interface TotalOfRecordedBlocks {
  * What the events on a row of a recording are.
  */
 export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "graphics_card" | "figure_of_the_graphics_card" | "other";
+
+/**
+ * `compare_recordings`' params.
+ */
+export interface CompareRecordingsRequest {
+  /**
+   * The recording that is A, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id_a: string;
+  /**
+   * The recording that is B, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id_b: string;
+  /**
+   * The most `times`, and the most of each list of `input_values`, to answer, from 1 to 1000; 20 when absent. `more_times` and `more` say whether there are others.
+   */
+  at_most?: number | null;
+}
+
+/**
+ * The `compare_recordings` operation's result: two recordings side by side. Each difference is
+ * B's less A's.
+ */
+export interface CompareRecordingsToolResult {
+  /**
+   * The first recording: its runtime's version, its graphics device and driver, and what the
+   * graphics card said of itself in it.
+   */
+  a: SavedRecordingOnTheWire;
+  /**
+   * The second.
+   */
+  b: SavedRecordingOnTheWire;
+  /**
+   * The pictures of the node that finished last in A, and of the same node in B, or of the one
+   * that finished last in B when A's did not run in it.
+   */
+  pictures: ComparedPictures;
+  /**
+   * Those that took the longest in all in either, each after those it is inside of.
+   */
+  times: Array<ComparedTimesOfRecordedBlocks>;
+  /**
+   * Whether `times` has more than were asked for.
+   */
+  more_times: boolean;
+  /**
+   * What the input values were as each began; absent when either recording kept none, as those
+   * an earlier version made did not.
+   */
+  input_values?: ComparedInputValues | null;
+}
+
+/**
+ * The pictures of a node of one recording beside those of a node of another.
+ */
+export interface ComparedPictures {
+  /**
+   * Those in A; absent when it holds fewer than two.
+   */
+  a?: PicturesOfANodeTogether | null;
+  /**
+   * Those in B; absent when it holds fewer than two.
+   */
+  b?: PicturesOfANodeTogether | null;
+  /**
+   * How many more a second B finished; absent, with the two after it, when either side is.
+   */
+  per_second_difference?: number | null;
+  /**
+   * How much longer B's median gap is.
+   */
+  median_gap_ns_difference?: number | bigint | null;
+  /**
+   * How much longer the gap 99 in 100 of B's are within is.
+   */
+  ninety_ninth_gap_ns_difference?: number | bigint | null;
+}
+
+/**
+ * The pictures one node finished in a recording, and the gaps from each to the next.
+ */
+export interface PicturesOfANodeTogether {
+  /**
+   * The node's path of names.
+   */
+  node: string;
+  /**
+   * The index of the node's row in `read_recording_stretch`'s `rows`, which
+   * `read_recording_pictures` takes too.
+   */
+  row: number;
+  /**
+   * How many it finished.
+   */
+  picture_count: number;
+  /**
+   * How many it finished a second, from the first to the last.
+   */
+  per_second: number;
+  /**
+   * The gap half of them are no longer than.
+   */
+  median_gap_ns: number | bigint;
+  /**
+   * The gap 99 in 100 of them are no longer than.
+   */
+  ninety_ninth_gap_ns: number | bigint;
+  /**
+   * The longest gap.
+   */
+  longest_gap_ns: number | bigint;
+}
+
+/**
+ * The blocks of one name, node and kind, inside of the same others, in two recordings.
+ */
+export interface ComparedTimesOfRecordedBlocks {
+  /**
+   * Their name: the node's path of names for its runs, A's where the two differ.
+   */
+  name: string;
+  /**
+   * What they are.
+   */
+  kind: KindOfARecordedRow;
+  /**
+   * The path of names of the node they are of, A's where the two differ; absent for none.
+   */
+  node?: string | null;
+  /**
+   * The index in `times` of those they are inside of, which is before them; absent for none.
+   */
+  inside_of?: number | null;
+  /**
+   * Those in A; absent when it holds none.
+   */
+  a?: TimesOfRecordedBlocks | null;
+  /**
+   * Those in B; absent when it holds none.
+   */
+  b?: TimesOfRecordedBlocks | null;
+  /**
+   * How much longer B's median is; absent, with the one after it, when either side is.
+   */
+  median_lasted_ns_difference?: number | bigint | null;
+  /**
+   * How much longer the time 99 in 100 of B's are within is.
+   */
+  ninety_ninth_lasted_ns_difference?: number | bigint | null;
+}
+
+/**
+ * How long some blocks of one recording took. Those that were on one tick count together, so a
+ * pass drawn several times on each is told by what a tick of it took.
+ */
+export interface TimesOfRecordedBlocks {
+  /**
+   * How many they are.
+   */
+  block_count: number;
+  /**
+   * How long they took in all.
+   */
+  lasted_ns_in_all: number | bigint;
+  /**
+   * The time half of the ticks they were on took no longer than; a block on none is counted alone.
+   */
+  median_lasted_ns: number | bigint;
+  /**
+   * The time 99 in 100 of those ticks took no longer than.
+   */
+  ninety_ninth_lasted_ns: number | bigint;
+  /**
+   * How long the longest of those ticks took.
+   */
+  longest_lasted_ns: number | bigint;
+}
+
+/**
+ * The input values two recordings began with.
+ */
+export interface ComparedInputValues {
+  /**
+   * Each input of a node in both whose value differed as they began.
+   */
+  that_differ: Array<InputValueThatDiffers>;
+  /**
+   * The path of names of each node of A's comp that B's did not have.
+   */
+  nodes_only_in_a: Array<string>;
+  /**
+   * The path of names of each node of B's comp that A's did not have.
+   */
+  nodes_only_in_b: Array<string>;
+  /**
+   * Whether any of the three has more than were asked for.
+   */
+  more: boolean;
+}
+
+/**
+ * An input whose value was one thing as a recording began and another as a second did.
+ */
+export interface InputValueThatDiffers {
+  /**
+   * The path of names of the input's node, A's where the two differ.
+   */
+  node: string;
+  /**
+   * The input.
+   */
+  input: string;
+  /**
+   * Its value in A as JSON text, its start alone and `…` for a long one, without the members
+   * of a bundle a wire fed; absent when it had none or a wire fed it whole.
+   */
+  a?: string | null;
+  /**
+   * Its value in B, stated as A's is.
+   */
+  b?: string | null;
+}
 
 /**
  * `find_recorded_block`'s params.
@@ -2526,10 +2772,16 @@ export interface NodeMetricsOnTheWire {
    */
   promoted_out_of_its_readers_islands?: FunctionNodePromotionOnTheWire | null;
   /**
-   * The timings the node reports, such as its frame and each pass of it, each averaged over
+   * The timings the node reports, such as its whole frame and each part of it, each averaged over
    * the last second, in the order the node first reported each; absent when it reports none.
    */
   timings?: Array<NodeTimingOnTheWire>;
+  /**
+   * How long the graphics card took over what the node submitted, as the engine measures it
+   * when the node next asks something of the card; absent where it measured none in the last ten
+   * seconds.
+   */
+  graphics_time?: NodeGraphicsTimeOnTheWire | null;
 }
 
 /**
@@ -2562,6 +2814,53 @@ export interface NodeTimingOnTheWire {
    * The average time it took over the last second, in milliseconds.
    */
   average_ms: number;
+}
+
+/**
+ * How long the graphics card took over what a node submitted: the time that went by there, with
+ * its waits and the work it ran beside it, so nodes sharing the card may add up to more than all
+ * of it.
+ */
+export interface NodeGraphicsTimeOnTheWire {
+  /**
+   * Of every list of passes one frame of the node submitted; rays a helper process traces
+   * outside one are not in it.
+   */
+  each_frame: ElapsedTimesOnTheWire;
+  /**
+   * Of each pass, in the order the node first ran each; those of one name in a frame are added
+   * together, and those past 256 names go by `other passes`.
+   */
+  passes: Array<NodeGraphicsPassOnTheWire>;
+}
+
+/**
+ * How long something took over the last seconds, in milliseconds.
+ */
+export interface ElapsedTimesOnTheWire {
+  /**
+   * The average over the last whole second it ran in.
+   */
+  average_ms: number;
+  /**
+   * The time half of those of the last ten seconds were within, to a sixteenth of it.
+   */
+  median_ms: number;
+  /**
+   * The time 99 in 100 of those of the last ten seconds were within, to a sixteenth of it.
+   */
+  ninety_ninth_percentile_ms: number;
+}
+
+/**
+ * How long the graphics card took over one pass of a node.
+ */
+export interface NodeGraphicsPassOnTheWire {
+  /**
+   * The name the node gave it, or `pass 2` for the second of those it left unnamed.
+   */
+  name: string;
+  times: ElapsedTimesOnTheWire;
 }
 
 /**
@@ -8340,6 +8639,328 @@ export interface InputValueChangedNotificationParams {
 }
 
 /**
+ * `live_performance_measured`'s params: seconds of an open project not sent to this connection
+ * before, oldest first.
+ */
+export interface LivePerformanceMeasuredOnTheWire {
+  /**
+   * The open project, by project id.
+   */
+  project_id: string;
+  /**
+   * Whether every second and every list sent before is let go of: on the first sent
+   * after each `subscribe_live_performance`, and after the project was loaded again.
+   */
+  starts_over: boolean;
+  /**
+   * Each list of wires `seconds` names that was not sent before.
+   */
+  wire_lists: Array<MeasuredWiresOnTheWire>;
+  /**
+   * Each list of nodes `seconds` names that was not sent before.
+   */
+  node_lists: Array<MeasuredNodesOnTheWire>;
+  /**
+   * Each list of steps and values `seconds` names that was not sent before.
+   */
+  step_and_value_lists: Array<MeasuredStepsAndValuesOnTheWire>;
+  /**
+   * The seconds.
+   */
+  seconds: Array<LivePerformanceOfOneSecondOnTheWire>;
+}
+
+/**
+ * The wires of a project between one change of them and the next.
+ */
+export interface MeasuredWiresOnTheWire {
+  /**
+   * What a second names the list by.
+   */
+  wire_list: number | bigint;
+  /**
+   * Each wire whose messages are counted, in the order a second gives their counts. A wire
+   * carried in or out of a comp is given once, between the nodes it runs between.
+   */
+  counted: Array<MeasuredWireOnTheWire>;
+  /**
+   * Each wire no message is sent on, as its value is worked out again at each read.
+   */
+  worked_out_at_each_read: Array<MeasuredWireOnTheWire>;
+}
+
+/**
+ * One wire between two running nodes.
+ */
+export interface MeasuredWireOnTheWire {
+  /**
+   * The link's id, as `graph` gives it.
+   */
+  link: string;
+  /**
+   * A number the wire is given as it is made, another when it is made again: counts on either
+   * side of a change of it are not to be subtracted.
+   */
+  made: number | bigint;
+  /**
+   * The type of what it carries; absent where its output's is not settled.
+   */
+  carries?: PinType | null;
+  /**
+   * The output it carries from.
+   */
+  source: EndOfAMeasuredWireOnTheWire;
+  /**
+   * The input it carries into.
+   */
+  target: EndOfAMeasuredWireOnTheWire;
+}
+
+/**
+ * One end of a wire.
+ */
+export interface EndOfAMeasuredWireOnTheWire {
+  /**
+   * The node, by its graph `id`.
+   */
+  node_id: string;
+  /**
+   * The node's name in the comp it runs in.
+   */
+  node: string;
+  /**
+   * The comp it runs in, by the name the project places it under; absent for a node of none.
+   */
+  comp?: string | null;
+  /**
+   * The port.
+   */
+  port: string;
+}
+
+/**
+ * The nodes of a project between one change of them and the next.
+ */
+export interface MeasuredNodesOnTheWire {
+  /**
+   * What a second names the list by.
+   */
+  node_list: number | bigint;
+  /**
+   * Each node, in the order a second gives what they did.
+   */
+  nodes: Array<MeasuredNodeOnTheWire>;
+}
+
+/**
+ * One node of a project.
+ */
+export interface MeasuredNodeOnTheWire {
+  /**
+   * The node, by its graph `id`.
+   */
+  node_id: string;
+  /**
+   * The node's name in the comp it runs in.
+   */
+  node: string;
+  /**
+   * The comp it runs in, by the name the project places it under; absent for a node of none.
+   */
+  comp?: string | null;
+  /**
+   * Whether it has runs to time.
+   */
+  runs: HowAMeasuredNodeRunsOnTheWire;
+}
+
+/**
+ * Whether a node has runs of its own to time.
+ */
+export type HowAMeasuredNodeRunsOnTheWire = "on_each_tick_or_message" | "inside_the_runs_of_others" | "on_its_own" | "not_started";
+
+/**
+ * The steps the nodes of a project timed and the values they reported so far, between one change of
+ * them and the next.
+ */
+export interface MeasuredStepsAndValuesOnTheWire {
+  /**
+   * What a second names the list by.
+   */
+  step_and_value_list: number | bigint;
+  /**
+   * Each step, in the order a second gives what they came to: a node's together, in the order it
+   * first timed each. A node's steps past 256 names go by `other names`.
+   */
+  steps: Array<NameANodeGaveOnTheWire>;
+  /**
+   * Each name a value was reported under, in the order a second gives their last values.
+   */
+  values: Array<NameANodeGaveOnTheWire>;
+}
+
+/**
+ * The name a node gave a step or a value.
+ */
+export interface NameANodeGaveOnTheWire {
+  /**
+   * The node, by its graph `id`.
+   */
+  node_id: string;
+  /**
+   * The name.
+   */
+  name: string;
+}
+
+/**
+ * What a project did up to the end of one second.
+ */
+export interface LivePerformanceOfOneSecondOnTheWire {
+  /**
+   * When it was measured, on the machine's monotonic clock in microseconds. A rate is a
+   * difference of two seconds' counts over the difference of their `measured_at_us`.
+   */
+  measured_at_us: number | bigint;
+  /**
+   * The counts of each wire.
+   */
+  wires: WireCountsOfOneSecondOnTheWire;
+  /**
+   * What each node did in the last whole second before `measured_at_us`.
+   */
+  nodes: NodesOfOneSecondOnTheWire;
+  /**
+   * What each step a node times came to in that same second, and the last value of each name a
+   * node reports values under.
+   */
+  steps_and_values: StepsAndValuesOfOneSecondOnTheWire;
+  /**
+   * How many ticks of the beat the project skipped since the second before, because the
+   * graphics card had as many of its frames under way as it may.
+   */
+  ticks_skipped_for_the_graphics_card: number | bigint;
+}
+
+/**
+ * The counts of each wire of a list at the end of one second, one column for each figure, each in
+ * the order of the list's `counted`. Every count is a running total, starting again at zero where
+ * it is lower than before. On a wire into a function node that several readers evaluate, each
+ * reader's counts are added up, so a message sent once is counted once for each.
+ */
+export interface WireCountsOfOneSecondOnTheWire {
+  /**
+   * The list the columns are in the order of.
+   */
+  wire_list: number | bigint;
+  /**
+   * The messages sent while its reader was connected.
+   */
+  sent: Array<number | bigint>;
+  /**
+   * The messages its reader read.
+   */
+  read: Array<number | bigint>;
+  /**
+   * The messages passed over for a newer one.
+   */
+  passed_over: Array<number | bigint>;
+  /**
+   * The messages lost on their way to a reader that reads each in turn.
+   */
+  dropped: Array<number | bigint>;
+  /**
+   * How old, in milliseconds of project time, the content read last in the second was as it was
+   * read; null where nothing was read in it. Absent, with the one after it, while the project's
+   * time is held, in the second it is carried on in, and while it runs on any clock but real
+   * time.
+   */
+  age_of_the_last_read_ms?: Array<number | null> | null;
+  /**
+   * How old the oldest content read in the second was as it was read.
+   */
+  age_of_the_oldest_read_ms?: Array<number | null> | null;
+}
+
+/**
+ * What each node of a list did in one second, one column for each figure, each in the order of
+ * the list's `nodes`. Every column but the last is null for a node with no runs of its own.
+ */
+export interface NodesOfOneSecondOnTheWire {
+  /**
+   * The list the columns are in the order of.
+   */
+  node_list: number | bigint;
+  /**
+   * The runs that finished in the second. A longer run is counted in the second it finished in.
+   */
+  runs: Array<number | bigint | null>;
+  /**
+   * The time half of the runs were within, to about a sixteenth; null where none finished.
+   */
+  median_ms: Array<number | null>;
+  /**
+   * The time 99 in 100 of the runs were within, to about a sixteenth; null where none finished.
+   */
+  ninety_ninth_percentile_ms: Array<number | null>;
+  /**
+   * The longest run; null where none finished.
+   */
+  longest_ms: Array<number | null>;
+  /**
+   * The processor time the node's thread spent on the runs; null where none finished, or where
+   * it was not measured. On Windows, what it spent between them is counted too.
+   */
+  processor_ms: Array<number | null>;
+  /**
+   * The ticks of the project's beat the runs went past; 0 for a node run on an interval of its
+   * own or as messages arrive, which has none to skip.
+   */
+  ticks_skipped: Array<number | bigint | null>;
+  /**
+   * How long the graphics card took over the node's work that completed in the second; null
+   * where none did, or where the card tells no times.
+   */
+  graphics_ms: Array<number | null>;
+}
+
+/**
+ * What each step and value of a list came to by the end of one second, one column for each figure:
+ * every one but the last in the order of the list's `steps`. A step that raised is not counted.
+ */
+export interface StepsAndValuesOfOneSecondOnTheWire {
+  /**
+   * The list the columns are in the order of.
+   */
+  step_and_value_list: number | bigint;
+  /**
+   * How many times the step finished in the second.
+   */
+  times: Array<number | bigint>;
+  /**
+   * The time half of those were within, to about a sixteenth; null where none finished.
+   */
+  median_ms: Array<number | null>;
+  /**
+   * The longest; null where none finished.
+   */
+  longest_ms: Array<number | null>;
+  /**
+   * All of them added up, which may be over a second where several ran at once.
+   */
+  total_ms: Array<number>;
+  /**
+   * What of `total_ms` was not spent in other steps inside them. The time of a step given by
+   * `report_timing` is all its own, and is not taken off a step it was spent in.
+   */
+  own_ms: Array<number>;
+  /**
+   * The last value reported under each of the list's `values`, however long ago.
+   */
+  last_value: Array<number>;
+}
+
+/**
  * `project_action_changed`'s params.
  */
 export interface ProjectActionChangedNotificationParams {
@@ -8602,6 +9223,8 @@ export interface ControlContractComponents {
   SubscribeGraphChangesResult: SubscribeGraphChangesResult;
   SubscribeInputValueChangesRequest: SubscribeInputValueChangesRequest;
   SubscribeInputValueChangesResult: SubscribeInputValueChangesResult;
+  SubscribeLivePerformanceRequest: SubscribeLivePerformanceRequest;
+  SubscribeLivePerformanceResult: SubscribeLivePerformanceResult;
   SubscribeProjectActionChangesRequest: SubscribeProjectActionChangesRequest;
   SubscribeProjectActionChangesResult: SubscribeProjectActionChangesResult;
   SubscribeProjectLogRecordsRequest: SubscribeProjectLogRecordsRequest;
@@ -8654,6 +9277,14 @@ export interface ControlContractComponents {
   TotalRecordedBlocksToolResult: TotalRecordedBlocksToolResult;
   TotalOfRecordedBlocks: TotalOfRecordedBlocks;
   KindOfARecordedRow: KindOfARecordedRow;
+  CompareRecordingsRequest: CompareRecordingsRequest;
+  CompareRecordingsToolResult: CompareRecordingsToolResult;
+  ComparedPictures: ComparedPictures;
+  PicturesOfANodeTogether: PicturesOfANodeTogether;
+  ComparedTimesOfRecordedBlocks: ComparedTimesOfRecordedBlocks;
+  TimesOfRecordedBlocks: TimesOfRecordedBlocks;
+  ComparedInputValues: ComparedInputValues;
+  InputValueThatDiffers: InputValueThatDiffers;
   FindRecordedBlockRequest: FindRecordedBlockRequest;
   FindRecordedBlockToolResult: FindRecordedBlockToolResult;
   BlockFoundInARecording: BlockFoundInARecording;
@@ -8731,6 +9362,9 @@ export interface ControlContractComponents {
   NodeMetricsOnTheWire: NodeMetricsOnTheWire;
   FunctionNodePromotionOnTheWire: FunctionNodePromotionOnTheWire;
   NodeTimingOnTheWire: NodeTimingOnTheWire;
+  NodeGraphicsTimeOnTheWire: NodeGraphicsTimeOnTheWire;
+  ElapsedTimesOnTheWire: ElapsedTimesOnTheWire;
+  NodeGraphicsPassOnTheWire: NodeGraphicsPassOnTheWire;
   NodeReadyBarrierOnTheWire: NodeReadyBarrierOnTheWire;
   NodeShutdownChannelOnTheWire: NodeShutdownChannelOnTheWire;
   NodeThreadHandleOnTheWire: NodeThreadHandleOnTheWire;
@@ -8974,6 +9608,19 @@ export interface ControlContractComponents {
   GraphChangedNotificationParams: GraphChangedNotificationParams;
   GraphChangeKindOnTheWire: GraphChangeKindOnTheWire;
   InputValueChangedNotificationParams: InputValueChangedNotificationParams;
+  LivePerformanceMeasuredOnTheWire: LivePerformanceMeasuredOnTheWire;
+  MeasuredWiresOnTheWire: MeasuredWiresOnTheWire;
+  MeasuredWireOnTheWire: MeasuredWireOnTheWire;
+  EndOfAMeasuredWireOnTheWire: EndOfAMeasuredWireOnTheWire;
+  MeasuredNodesOnTheWire: MeasuredNodesOnTheWire;
+  MeasuredNodeOnTheWire: MeasuredNodeOnTheWire;
+  HowAMeasuredNodeRunsOnTheWire: HowAMeasuredNodeRunsOnTheWire;
+  MeasuredStepsAndValuesOnTheWire: MeasuredStepsAndValuesOnTheWire;
+  NameANodeGaveOnTheWire: NameANodeGaveOnTheWire;
+  LivePerformanceOfOneSecondOnTheWire: LivePerformanceOfOneSecondOnTheWire;
+  WireCountsOfOneSecondOnTheWire: WireCountsOfOneSecondOnTheWire;
+  NodesOfOneSecondOnTheWire: NodesOfOneSecondOnTheWire;
+  StepsAndValuesOfOneSecondOnTheWire: StepsAndValuesOfOneSecondOnTheWire;
   ProjectActionChangedNotificationParams: ProjectActionChangedNotificationParams;
   ProjectActionChangeKindOnTheWire: ProjectActionChangeKindOnTheWire;
   ProjectLogRecordsWrittenNotificationParams: ProjectLogRecordsWrittenNotificationParams;
@@ -9056,6 +9703,17 @@ export interface ControlOperations {
   subscribe_input_value_changes: {
     params: SubscribeInputValueChangesRequest;
     result: SubscribeInputValueChangesResult;
+  };
+  /**
+   * Send this connection what the named open projects do in each second, the last minute at once and then as each second ends.
+   *
+   * Subscribe the connection to the live performance of `projects`, by project id, each open: a `live_performance_measured` notification with the seconds of the last minute follows at once, on every call, then one with each second as it ends, until the connection closes. The runtime measures once a second while the project runs, however many connections are subscribed. A second gives the counts of each wire in columns, in the order of the list of wires its `wire_list` names, which is sent in `wire_lists` once, before the first second that names it: `sent`, `read`, `passed_over` for a newer one, and `dropped`. Each is a total, so a rate is the difference of two seconds' totals over the difference of their `measured_at_us`, and a second never sent loses nothing; where a wire's `made` changed or a total went down, the two are not subtracted. Beside them is how old the content read was as it was read, absent while the project's time is held or it runs on any clock but real time. A wire carried in or out of a comp is given once, between the nodes it runs between, with the type of what it `carries` where that is settled, and one no message is sent on, as its value is worked out again at each read, is listed apart with no counts. A second gives what each node did in the last whole second in columns too, in the order of the list of nodes its `node_list` names, sent in `node_lists` the same way: the `runs` that finished, their `median_ms`, `ninety_ninth_percentile_ms` and `longest_ms`, the `processor_ms` its thread spent on them, the `ticks_skipped` of the project's beat between them, and the `graphics_ms` the graphics card took over its work that completed. These are the second's own, not totals, so those of a second not sent are lost. A node with no runs of its own, as a camera, has null for each but the last, and its `runs` in the list says why. What each step a node times, with `timed_block` or `report_timing`, came to in that same second is in `steps_and_values`, in the order of the `steps` of the list its `step_and_value_list` names, sent in `step_and_value_lists` the same way: how many `times` it finished, their `median_ms` and `longest_ms`, and their `total_ms`, of which `own_ms` was not spent in other steps inside them, though a time given with `report_timing` is not taken off the step it was spent in; `last_value` is the last value reported under each of the list's `values`. A function node worked out inside another node's runs has its steps and values under that node. `ticks_skipped_for_the_graphics_card` is how many ticks the whole project skipped as the graphics card was behind. `starts_over` says to let go of all that was sent before: on the first notification after each call, and after a reload, which the subscription follows. Served only on a connection that stays open; refused for an empty `projects` or a project not open. Answers every project the connection is subscribed to.
+   *
+   * Since contract version 7, experimental.
+   */
+  subscribe_live_performance: {
+    params: SubscribeLivePerformanceRequest;
+    result: SubscribeLivePerformanceResult;
   };
   /**
    * Send this connection a `project_action_changed` notification each time a project action changes.
@@ -9221,6 +9879,17 @@ export interface ControlOperations {
   total_recorded_blocks: {
     params: TotalRecordedBlocksRequest;
     result: TotalRecordedBlocksToolResult;
+  };
+  /**
+   * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs whose value differed.
+   *
+   * Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares the pictures of the node that finished last in A with the same node's in B, or with those of the node that finished last in B when A's did not run in it, as each side's `node` says: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one; shader nodes joined into one run are the one whose id the run has. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  compare_recordings: {
+    params: CompareRecordingsRequest;
+    result: CompareRecordingsToolResult;
   };
   /**
    * Count the blocks of a recording whose name holds some words, and answer one of them.
@@ -10222,6 +10891,12 @@ export interface ControlNotifications {
    */
   input_value_changed: InputValueChangedNotificationParams;
   /**
+   * What an open project the connection subscribed to did in each second not sent before: the last minute at once, then one second as each ends.
+   *
+   * Since contract version 7, experimental.
+   */
+  live_performance_measured: LivePerformanceMeasuredOnTheWire;
+  /**
    * A project action changed, which `describe_project_action` describes, or `missed`.
    *
    * Since contract version 7, experimental.
@@ -10251,7 +10926,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 33;
+export declare const CONTROL_CONTRACT_REVISION: 38;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

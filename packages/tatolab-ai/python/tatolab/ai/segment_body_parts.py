@@ -39,7 +39,6 @@ from tatolab.sdk import (
     performance,
 )
 
-from .each_inference_recorded import RECORD_EACH_INFERENCE_DESCRIPTION, each_inference_recorded
 from .gpu_a_model_runs_on import gpu_a_model_runs_on
 from .background_seen import BackgroundSeen
 from .body_part_values import (
@@ -109,6 +108,11 @@ def body_parts_model_input_kernel(
     "and apart from it, such as a patch of wall the person's shadow darkens, is cut out of every "
     "mask. With `background_color_tolerance` above 0, a pixel the segmenter is less than sure "
     "of that shows the color a still camera saw there as background is cut out too.",
+    removed_inputs={
+        "record_each_inference": (
+            "Record the project's performance instead: a recording holds every inference."
+        )
+    },
 )
 @node(execution="reactive")
 def SegmentBodyParts(
@@ -149,13 +153,6 @@ def SegmentBodyParts(
             FormerlyNamed("background_colour_tolerance"),
         ]
     ] = Input(0.0),
-    record_each_inference: Input[
-        Annotated[
-            bool,
-            Description(RECORD_EACH_INFERENCE_DESCRIPTION),
-            Label("Record each inference"),
-        ]
-    ] = Input(False),
     person: OutputPin[
         Annotated[
             Texture,
@@ -241,8 +238,7 @@ def SegmentBodyParts(
         frame = video.read()
         if frame is None:
             return
-        with each_inference_recorded("segment body parts", record_each_inference.get()):
-            segment_and_hand_on_the_masks(frame_ctx, frame)
+        segment_and_hand_on_the_masks(frame_ctx, frame)
 
     @performance.timed_block("segment body parts")
     def segment_and_hand_on_the_masks(frame_ctx: RuntimeContextLimitedAccess, frame: Any) -> None:

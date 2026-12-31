@@ -7,7 +7,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     EventsOfASavedRecording, RecordingLimits, SavedRecordingOnTheWire, WhyARecordingEndedOnTheWire,
 };
 
-use super::ChangeOfTheSavedRecordings;
+use super::{ChangeOfTheSavedRecordings, WhatARecordingIsOf};
 use crate::core::Error;
 use crate::core::performance_recording::PerformanceRecordingsOfThisRuntime;
 use crate::core::performance_recording::tests::{
@@ -16,8 +16,16 @@ use crate::core::performance_recording::tests::{
 
 /// A recording of [`the_show`] made and stopped at once.
 fn a_recording_made(recordings: &PerformanceRecordingsOfThisRuntime) -> String {
+    a_recording_made_of(recordings, the_show("show"))
+}
+
+/// A recording of `what_it_is_of` made and stopped at once.
+pub(in crate::core::performance_recording) fn a_recording_made_of(
+    recordings: &PerformanceRecordingsOfThisRuntime,
+    what_it_is_of: WhatARecordingIsOf,
+) -> String {
     let started = recordings
-        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
+        .start_a_recording_of_the_project(what_it_is_of, None, None, |_| None)
         .unwrap();
     recordings
         .stop_the_recording(&started.recording_id)

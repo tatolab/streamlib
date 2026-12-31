@@ -69,11 +69,7 @@ pub(super) unsafe extern "C" fn report_value(
 ) {
     // SAFETY: the SDK hands a retained node host and a view live for the call.
     let (node_host, name) = unsafe { (node_host_of(node_host), bytes_of(name)) };
-    if let Some(board) = node_host
-        .loss_count_board_writer
-        .as_ref()
-        .filter(|_| this_helpers_project_is_recorded())
-    {
-        board.write_a_value_without_waiting(name, value);
+    if let Some(board) = node_host.loss_count_board_writer.as_ref() {
+        board.write_a_value_without_waiting(name, value, this_helpers_project_is_recorded());
     }
 }

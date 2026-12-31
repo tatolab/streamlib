@@ -13,7 +13,7 @@
 mod gpu_times_of_a_pass_list;
 mod passes_of_a_recorded_run;
 
-pub(crate) use gpu_times_of_a_pass_list::PassListGpuTimes;
+pub(crate) use gpu_times_of_a_pass_list::{GpuTimeOfAPass, PassListGpuTimes};
 
 use super::*;
 

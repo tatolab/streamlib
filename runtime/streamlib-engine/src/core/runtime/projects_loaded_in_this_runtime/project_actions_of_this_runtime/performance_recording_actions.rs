@@ -12,8 +12,11 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 
 use super::*;
 use crate::core::compiler::compiler_ops::shader_node_island::the_names_of_the_shader_nodes_joined_on;
+use crate::core::graph::WhatTheLinksIntoAnInputFeed;
+use crate::core::graph::input_values::the_values_of_the_inputs_no_link_feeds;
 use crate::core::performance_recording::{
-    NodeAsItsProjectNamesIt, SavedPerformanceRecordings, WhatARecordingIsOf,
+    InputValuesOfANodeAsARecordingBegan, NodeAsItsProjectNamesIt, SavedPerformanceRecordings,
+    WhatARecordingIsOf,
 };
 
 impl Runner {
@@ -29,6 +32,32 @@ impl Runner {
         let loaded = self.loaded_project_of_the_id(project_id)?;
         let engine = &self.engine_resources_shared_by_every_project;
         let comp_name = loaded.display_name();
+        let (nodes, name_of_each_node) = loaded.compiler.scope_reading(|graph| {
+            let fed_by_input = WhatTheLinksIntoAnInputFeed::of_each_input_of(graph);
+            graph
+                .traversal()
+                .v(())
+                .iter()
+                .map(|node| {
+                    let as_it_begins = InputValuesOfANodeAsARecordingBegan {
+                        node_id: node.node_uuid.to_string(),
+                        node: node.display_name.clone(),
+                        input_values: the_values_of_the_inputs_no_link_feeds(
+                            graph,
+                            node,
+                            &fed_by_input,
+                        ),
+                    };
+                    let named = NodeAsItsProjectNamesIt {
+                        node_name: node.display_name.clone(),
+                        shader_nodes_joined_on_it: the_names_of_the_shader_nodes_joined_on(
+                            graph, &node.id,
+                        ),
+                    };
+                    (as_it_begins, (node.id.clone(), named))
+                })
+                .unzip::<_, _, Vec<_>, HashMap<_, _>>()
+        });
         let what_it_is_of = WhatARecordingIsOf {
             project_id: project_id.to_owned(),
             project_name: TatolabProjectFile::read_from_project_directory(
@@ -42,23 +71,8 @@ impl Runner {
                 .as_ref()
                 .map(|started| started.project_clock.beat()),
             graphics_device: engine.graphics_device_a_recording_names(),
+            nodes,
         };
-        let name_of_each_node: HashMap<_, _> = loaded.compiler.scope(|graph, _tx| {
-            graph
-                .traversal()
-                .v(())
-                .iter()
-                .map(|node| {
-                    let named = NodeAsItsProjectNamesIt {
-                        node_name: node.display_name.clone(),
-                        shader_nodes_joined_on_it: the_names_of_the_shader_nodes_joined_on(
-                            graph, &node.id,
-                        ),
-                    };
-                    (node.id.clone(), named)
-                })
-                .collect()
-        });
         loaded.log_route().run_entered(|| {
             engine
                 .performance_recordings

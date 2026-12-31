@@ -56,8 +56,6 @@ MASK_FORMATS = ("r8_unorm", "rgba8_unorm")
 MOVING_FORMAT = "rgba16_float"
 _DRAWN_AND_SAMPLED_USAGE = ["render_attachment", "texture_binding"]
 _SAMPLED_USAGE = ["texture_binding"]
-#: What the node reports the GPU's time on a frame's passes as.
-MOTION_BLUR_TIMING = "motion blur"
 
 #: A tile's side is 2 to this power pixels, which is also as far as a pixel smears each way: in a
 #: picture up to `TALLEST_WITH_SMALL_TILES` rows tall, and in a taller one.
@@ -372,10 +370,6 @@ class _MotionBlurProgram:
                 # A program the engine invalidated is refused every frame until it is declared again.
                 self._declared = None
             raise
-        for completed in this_frame.gpu_times_of_completed_ticks:
-            frame_ctx.report_timing(
-                MOTION_BLUR_TIMING, sum(milliseconds for _, milliseconds in completed.gpu_time_of_each_pass)
-            )
         # The runtime may be older than this node, and not say what a frame read.
         surface_id_read_by = getattr(this_frame, "surface_id_read_by", None)
         if surface_id_read_by is not None and any(

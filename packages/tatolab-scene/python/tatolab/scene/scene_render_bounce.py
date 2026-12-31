@@ -693,7 +693,7 @@ class BouncedLight:
             BOUNCE_NORMALS_BINDING: drawn[NORMALS],
         }
 
-        # Timed together, under one name: a node reports at most 24 named timings.
+        # Timed together, under one name.
         def bounce_pass(kernel: Any, bindings: "dict[str, Any]", targets: "list[Any]", shift: int) -> FramePass:
             return FramePass(
                 "bounced light",

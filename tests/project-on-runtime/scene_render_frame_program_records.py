@@ -1,9 +1,9 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""What a Scene Render frame program's runtime tests read out of a run's standard error: the lines
-each frame records, and those saying how its Preview Surfaces' MaterialX kernels came to be
-ready."""
+"""What a Scene Render frame program's runtime tests make of the bytes of requests its frames ask the
+engine, and of the lines of standard error saying how its Preview Surfaces' MaterialX kernels came
+to be ready."""
 
 import json
 import re
@@ -15,10 +15,6 @@ from runtime_process_under_test import NOT_A_MARKER_LINE, MarkerLineParser
 from scene_render_frame_program_probes import STEADY_PICTURE_MARKER
 from tatolab.scene import SceneRender
 
-#: The count each frame's record carries of the bytes of requests the engine read from the node.
-REQUEST_BYTES_IN_A_RECORD = re.compile(
-    r"Scene Render drew a frame .*?\bbytes_of_the_requests_the_engine_read_from_this_helper=(\d+)"
-)
 #: The bytes of the request a node sends the first time it is handed a slot of an output pool, its
 #: length prefix included: every pool is named by 32 hex digits, so each such request is this long.
 NEW_POOL_SLOT_REQUEST_BYTES = 4 + len(
@@ -102,29 +98,22 @@ def requests_past_those_of_a_moving_camera(counts: "list[int]") -> "list[int]":
     return past_the_ranges
 
 
-def lines_since_every_preview_surface_kernel_is_ready(stderr_lines: "list[str]") -> "list[str]":
+def lines_since_every_preview_surface_kernel_is_ready(stderr_lines: "list[str]") -> "list[str] | None":
     """The lines after the kernel of every Preview Surface shader Scene Render generated is ready,
-    a line saying so for each shader generated; none while a shader's kernel is still to be ready,
-    or before any shader is generated."""
+    a line saying so for each shader generated; `None` while a shader's kernel is still to be
+    ready, or before any shader is generated."""
     generated = sum(A_MATERIALX_SHADER_GENERATED in line for line in stderr_lines)
     readied = [index for index, line in enumerate(stderr_lines) if A_MATERIALX_KERNEL_READY in line]
     if generated == 0 or len(readied) < generated:
-        return []
+        return None
     return stderr_lines[readied[-1] + 1 :]
-
-
-def frames_since_every_preview_surface_kernel_is_ready(stderr_lines: "list[str]") -> "list[str]":
-    """The records of Scene Render's frames among
-    `lines_since_every_preview_surface_kernel_is_ready`."""
-    lines = lines_since_every_preview_surface_kernel_is_ready(stderr_lines)
-    return [line for line in lines if REQUEST_BYTES_IN_A_RECORD.search(line)]
 
 
 def steady_pictures_drawn_through_every_preview_surface_kernel(stderr_lines: "list[str]") -> "list[dict]":
     """The steady pictures reported among `lines_since_every_preview_surface_kernel_is_ready`,
     past those that may be of pictures drawn before."""
     steady = MarkerLineParser(STEADY_PICTURE_MARKER)
-    payloads = map(steady.payload_of, lines_since_every_preview_surface_kernel_is_ready(stderr_lines))
+    payloads = map(steady.payload_of, lines_since_every_preview_surface_kernel_is_ready(stderr_lines) or [])
     pictures = [payload for payload in payloads if payload is not NOT_A_MARKER_LINE]
     return pictures[STEADY_PICTURES_THAT_MAY_BE_FROM_BEFORE:]
 

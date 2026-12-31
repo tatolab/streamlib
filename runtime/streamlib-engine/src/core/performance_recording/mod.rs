@@ -30,6 +30,7 @@
 
 mod blocks_and_values_of_a_node;
 mod blocks_named_in_a_saved_recording;
+mod comparison_of_two_saved_recordings;
 mod finished_engine_work;
 mod finished_events_awaiting_their_file;
 mod finished_graphics_passes;
@@ -66,7 +67,9 @@ pub(crate) use finished_graphics_passes::{
     QueueARecordedPassRanOn, ReadsTheGraphicsWorkItTimedForARecording,
     RecordedRunGraphicsWorkIsFor, SubmissionForARecordedRun, WhenGraphicsPassesRan,
 };
-pub(crate) use finished_node_run::measure_a_node_run;
+pub(crate) use finished_node_run::{MeasuredNodeRun, measure_a_node_run, measure_when_a_node_ran};
+#[cfg(windows)]
+pub(crate) use machine_clocks_a_recording_reads::processor_time_this_thread_was_counted_ns;
 pub(crate) use marks_made_without_waiting::MarksMadeWithoutWaiting;
 #[cfg(test)]
 pub(crate) use messages_of_a_node::MOST_MESSAGES_RECORDED_OF_A_RUN;
@@ -88,8 +91,10 @@ pub(crate) use performance_recorder_of_one_project::{
 pub(crate) use performance_recordings_of_this_runtime::PerformanceRecordingsOfThisRuntime;
 pub use pictures_of_a_saved_recording::PicturesOfARecording;
 pub(crate) use readings_of_the_graphics_card::{FigureOfTheGraphicsCard, ReadsTheGraphicsCard};
-pub(crate) use saved_performance_recordings::WhatARecordingIsOf;
 pub use saved_performance_recordings::{ChangeOfTheSavedRecordings, SavedPerformanceRecordings};
+pub(crate) use saved_performance_recordings::{
+    InputValuesOfANodeAsARecordingBegan, WhatARecordingIsOf,
+};
 pub use stretch_of_a_saved_recording::{StretchAskedFor, StretchOfARecording};
 
 #[cfg(test)]

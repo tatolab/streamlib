@@ -31,6 +31,7 @@ pub mod error;
 pub mod execution;
 pub mod graph;
 pub mod json_schema;
+pub(crate) mod live_performance;
 pub mod machine_global_unique_name;
 pub mod media_clock;
 pub mod nodes;

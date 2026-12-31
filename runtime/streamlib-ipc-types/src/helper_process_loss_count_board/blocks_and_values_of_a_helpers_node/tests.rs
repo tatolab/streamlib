@@ -58,28 +58,10 @@ fn a_page_of_blocks_and_values_is_its_counts_then_those_under_its_pinned_name() 
 }
 
 #[test]
-fn a_name_is_64_bytes_and_one_too_long_is_cut_between_two_characters() {
-    type Name = HelperProcessNameOfABlockOrValueBoardEntry;
-    assert_eq!((size_of::<Name>(), align_of::<Name>()), (64, 1));
-    assert_eq!(offset_of!(Name, name), 0);
-    assert_eq!(
-        // SAFETY: reads the pinned name; the layout it vouches for is asserted above.
-        unsafe { <Name as ZeroCopySend>::type_name() },
-        "HelperProcessNameOfABlockOrValueBoardEntry"
-    );
-    assert_eq!(Name::holding("find people").name_written(), "find people");
-    let one_byte_too_long = format!("{}é", "x".repeat(63));
-    assert_eq!(
-        Name::holding(&one_byte_too_long).name_written(),
-        "x".repeat(63)
-    );
-}
-
-#[test]
 fn names_pages_and_blocks_under_way_are_each_in_a_section_of_their_own() {
     let keys = [
         HelperProcessLossCountBoardKey::finished_node_runs_page(0),
-        HelperProcessLossCountBoardKey::name_of_a_block_or_value(0),
+        HelperProcessLossCountBoardKey::blocks_and_values_of_one_name(0),
         HelperProcessLossCountBoardKey::blocks_and_values_page(0),
         HelperProcessLossCountBoardKey::block_under_way(0),
     ];

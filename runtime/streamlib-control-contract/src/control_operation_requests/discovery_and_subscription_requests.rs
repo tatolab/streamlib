@@ -72,6 +72,15 @@ pub struct SubscribeGraphChangesRequest {
     pub projects: Vec<String>,
 }
 
+/// `subscribe_live_performance`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SubscribeLivePerformanceRequest {
+    /// The open projects, by project id, whose live performance the connection is sent; refused
+    /// when empty or when one is not loaded.
+    pub projects: Vec<String>,
+}
+
 /// `subscribe_input_value_changes`' params.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

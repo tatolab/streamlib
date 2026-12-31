@@ -140,6 +140,21 @@ async fn a_saved_recording_is_managed_and_each_change_is_told() {
         .await,
         json!({ "totals": [], "more": false })
     );
+    let compared = call(
+        "compare_recordings",
+        json!({ "recording_id_a": recording, "recording_id_b": recording }),
+    )
+    .await;
+    assert_eq!(compared["a"]["name"], "Before the fix");
+    assert_eq!(compared["a"], compared["b"]);
+    assert_eq!(
+        (&compared["pictures"], &compared["times"]),
+        (&json!({}), &json!([]))
+    );
+    assert_eq!(
+        compared["input_values"],
+        json!({ "that_differ": [], "nodes_only_in_a": [], "nodes_only_in_b": [], "more": false })
+    );
     assert_eq!(
         call(
             "list_recorded_log_lines",

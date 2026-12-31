@@ -14,18 +14,19 @@ use streamlib_ipc_types::{
     HelperProcessFinishedNodeRun, HelperProcessFinishedNodeRunsPageBoardEntry,
     HelperProcessFunctionNodeCallBreadcrumbBoardEntry, HelperProcessFunctionNodeOverrunBoardEntry,
     HelperProcessFunctionNodeStateBoardEntry, HelperProcessLossCountBoardKey,
-    HelperProcessMessagesPageBoardEntry, HelperProcessNodeTimingsBoardEntry,
-    HelperProcessStepProgressBoardEntry, InboundLinkLossCountBoardSlot,
-    MessagesOfOneLinkAtItsReader, OutputPortBagCountBoardEntry, ReaderOfAnOutputPort,
-    ReadersOfAnOutputPortBoardEntry, STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
+    HelperProcessMessagesPageBoardEntry, HelperProcessStepProgressBoardEntry,
+    InboundLinkLossCountBoardSlot, MessagesOfOneLinkAtItsReader, OutputPortBagCountBoardEntry,
+    ReaderOfAnOutputPort, ReadersOfAnOutputPortBoardEntry, RunsOfANodeBySecondBoardEntry,
+    STATE_VALUES_ONE_FUNCTION_NODE_STATE_BOARD_ENTRY_HOLDS,
 };
 
 use crate::core::error::{Error, Result};
 use crate::core::execution::node_scheduling_loop::ClockANodeSchedulingLoopPacesOn;
-use crate::core::graph::NodeTimingsAveragedOverASecond;
+use crate::core::live_performance::RunsOfANodeCountedBySecond;
 use crate::core::media_clock::MediaClock;
 use crate::core::performance_recording::{
-    BlocksAndValuesOfANode, MarksMadeWithoutWaiting, measure_a_node_run,
+    BlocksAndValuesOfANode, MarksMadeWithoutWaiting, MeasuredNodeRun, measure_a_node_run,
+    measure_when_a_node_ran,
 };
 use crate::iceoryx2::ProjectStepProgressNotifier;
 
@@ -101,16 +102,14 @@ struct HelperProcessFunctionNodeStateBoardEntryBeingWritten {
     state_writes: u64,
 }
 
-/// The node-timings entry, the second its timings are being averaged over, and
-/// how many times the entry was written.
-struct HelperProcessNodeTimingsBoardEntryBeingWritten {
+/// The entry of the node's runs by second, and the runs counted on it.
+struct RunsOfTheNodeBySecondBeingWritten {
     entry: EntryHandleMut<
         ipc_threadsafe::Service,
         HelperProcessLossCountBoardKey,
-        HelperProcessNodeTimingsBoardEntry,
+        RunsOfANodeBySecondBoardEntry,
     >,
-    averaging: NodeTimingsAveragedOverASecond,
-    timings_writes: u64,
+    counted: RunsOfANodeCountedBySecond,
 }
 
 /// The writer and its entry handles, dropped together.
@@ -119,11 +118,11 @@ pub(super) struct HelperProcessLossCountBoardWriteHandles {
     output_ports: Vec<(String, Mutex<OutputPortBagCountBoardEntryBeingWritten>)>,
     step_progress: Mutex<HelperProcessStepProgressBoardEntryBeingWritten>,
     function_node_call_breadcrumb: Mutex<FunctionNodeCallsUnderWayInThisHelper>,
-    node_timings: Mutex<HelperProcessNodeTimingsBoardEntryBeingWritten>,
     function_node_states: Vec<(
         u32,
         Mutex<HelperProcessFunctionNodeStateBoardEntryBeingWritten>,
     )>,
+    runs_of_the_node_by_second: Mutex<RunsOfTheNodeBySecondBeingWritten>,
     finished_node_runs: Mutex<PagesBeingWritten<HelperProcessFinishedNodeRunsPageBoardEntry>>,
     blocks_and_values: BlocksAndValuesWriteHandles,
     pub(super) messages: Mutex<PagesBeingWritten<HelperProcessMessagesPageBoardEntry>>,
@@ -202,16 +201,6 @@ impl HelperProcessLossCountBoardWriter {
                 named_a_function_node: false,
             },
         });
-        let node_timings = writer
-            .entry(&HelperProcessLossCountBoardKey::NODE_TIMINGS)
-            .map(|entry| {
-                Mutex::new(HelperProcessNodeTimingsBoardEntryBeingWritten {
-                    entry,
-                    averaging: NodeTimingsAveragedOverASecond::default(),
-                    timings_writes: 0,
-                })
-            })
-            .map_err(unwritable_entry)?;
         let function_node_states = stateful_function_node_breadcrumb_numbers
             .iter()
             .map(|&breadcrumb_number| {
@@ -231,6 +220,15 @@ impl HelperProcessLossCountBoardWriter {
             })
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(unwritable_entry)?;
+        let runs_of_the_node_by_second = writer
+            .entry(&HelperProcessLossCountBoardKey::RUNS_OF_THE_NODE_BY_SECOND)
+            .map(|entry| {
+                Mutex::new(RunsOfTheNodeBySecondBeingWritten {
+                    entry,
+                    counted: RunsOfANodeCountedBySecond::default(),
+                })
+            })
+            .map_err(unwritable_entry)?;
         let finished_node_runs =
             Mutex::new(PagesBeingWritten::of(&writer).map_err(unwritable_entry)?);
         let blocks_and_values =
@@ -243,8 +241,8 @@ impl HelperProcessLossCountBoardWriter {
                 output_ports,
                 step_progress,
                 function_node_call_breadcrumb,
-                node_timings,
                 function_node_states,
+                runs_of_the_node_by_second,
                 finished_node_runs,
                 blocks_and_values,
                 messages,
@@ -350,22 +348,36 @@ impl HelperProcessLossCountBoardWriter {
         &self.board_write_handles.blocks_and_values
     }
 
-    /// Run `run`, one run of the helper's node pacing on `project_clock`, and write when it ran
-    /// and for how long for the recording its project is under.
+    /// Run `run`, one run of the helper's node pacing on `project_clock`, count it in its second,
+    /// and, where `its_project_is_recorded`, write when it ran and for how long for the recording.
     pub fn record_a_run_of_its_node<R>(
         &self,
         project_clock: &impl ClockANodeSchedulingLoopPacesOn,
+        its_project_is_recorded: bool,
         run: impl FnOnce() -> R,
     ) -> R {
+        if !its_project_is_recorded {
+            let (outcome, measured) = measure_when_a_node_ran(|_| run());
+            self.count_a_run_of_its_node(&measured);
+            return outcome;
+        }
         if let Some(marks) = self.marks_made_without_waiting() {
             marks.note_this_thread_runs_the_node();
         }
         let (outcome, measured, messages) = measure_a_node_run(project_clock, run);
+        self.count_a_run_of_its_node(&measured);
         messages.write_as_a_helper(measured.began_at_ns(), |message| {
             self.write_a_message_of_its_node(message);
         });
         self.write_a_finished_node_run(measured.as_a_helper_writes_it());
         outcome
+    }
+
+    fn count_a_run_of_its_node(&self, ran: &MeasuredNodeRun) {
+        let mut runs = self.board_write_handles.runs_of_the_node_by_second.lock();
+        runs.counted.count(ran);
+        let by_second = runs.counted.by_second();
+        runs.entry.update_with_copy(by_second);
     }
 
     pub(super) fn write_a_finished_node_run(
@@ -504,74 +516,6 @@ impl HelperProcessLossCountBoardWriter {
             .function_node_states
             .iter()
             .any(|(breadcrumb_number, _)| *breadcrumb_number == function_node_breadcrumb_number)
-    }
-
-    /// Note that the node spent `spent_ms` milliseconds on what `name` names,
-    /// such as one pass of its frame. Each name's reports are averaged over a
-    /// second, and the averages are written on the node-timings entry as each
-    /// second ends. Refused for an empty name, a name past what an entry
-    /// holds, a new name past the names an entry holds, and a time that is
-    /// negative or not a number.
-    pub fn note_a_node_timing(&self, name: &str, spent_ms: f64) -> Result<()> {
-        self.note_a_node_timing_at(name, spent_ms, MediaClock::now().as_nanos() as u64)
-    }
-
-    /// [`Self::note_a_node_timing`] with the machine's monotonic time now
-    /// given as `now_monotonic_ns`.
-    pub fn note_a_node_timing_at(
-        &self,
-        name: &str,
-        spent_ms: f64,
-        now_monotonic_ns: u64,
-    ) -> Result<()> {
-        let mut node_timings = self.board_write_handles.node_timings.lock();
-        node_timings.averaging.add_a_report(name, spent_ms)?;
-        self.write_the_seconds_averages_if_it_ended(&mut node_timings, now_monotonic_ns)
-    }
-
-    /// Note that a block `name` of the node took `spent_ms`, among the timings
-    /// [`Self::note_a_node_timing`] averages while they leave room.
-    pub(super) fn note_the_time_of_a_block(&self, name: &str, spent_ms: f64) {
-        let mut node_timings = self.board_write_handles.node_timings.lock();
-        node_timings
-            .averaging
-            .add_the_time_of_a_block(name, spent_ms);
-        if let Err(refusal) = self.write_the_seconds_averages_if_it_ended(
-            &mut node_timings,
-            MediaClock::now().as_nanos() as u64,
-        ) {
-            tracing::debug!("{refusal}");
-        }
-    }
-
-    fn write_the_seconds_averages_if_it_ended(
-        &self,
-        node_timings: &mut HelperProcessNodeTimingsBoardEntryBeingWritten,
-        now_monotonic_ns: u64,
-    ) -> Result<()> {
-        let Some(averages) = node_timings
-            .averaging
-            .the_seconds_averages_if_it_ended(now_monotonic_ns)
-        else {
-            return Ok(());
-        };
-        let timings_writes = node_timings.timings_writes.wrapping_add(1).max(1);
-        let entry = HelperProcessNodeTimingsBoardEntry::holding(
-            averages
-                .iter()
-                .map(|(name, average_ms)| (name.as_str(), *average_ms)),
-            now_monotonic_ns,
-            timings_writes,
-        )
-        .ok_or_else(|| {
-            Error::Runtime(format!(
-                "the loss-count board '{}' cannot hold the timings its node reported",
-                self.service_name
-            ))
-        })?;
-        node_timings.entry.update_with_copy(entry);
-        node_timings.timings_writes = timings_writes;
-        Ok(())
     }
 
     /// Write the state the last call of the function node numbered

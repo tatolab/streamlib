@@ -11,8 +11,8 @@ use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, AudioCaptureDeviceKindOnTheWire, AudioCaptureDeviceOnTheWire,
     BeatAsAPresenterFindsIt, DescribeRuntimeToolResult, ListAudioCaptureDevicesToolResult,
-    ListSamplesToolResult, ListVideoCaptureDevicesToolResult, StartRecordingToolResult,
-    StopRecordingToolResult, VideoCaptureDeviceOnTheWire,
+    ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LivePerformanceMeasuredOnTheWire,
+    StartRecordingToolResult, StopRecordingToolResult, VideoCaptureDeviceOnTheWire,
 };
 
 use crate::core::NodeDescriptor;
@@ -26,6 +26,7 @@ use crate::core::context::{
 };
 use crate::core::descriptors::PinConversion;
 use crate::core::error::Result;
+use crate::core::live_performance::LivePerformanceLastSent;
 use crate::core::nodes::InstalledModuleOfANodeType;
 use crate::core::performance_recording::SavedPerformanceRecordings;
 use crate::core::pubsub::LoadedProjectIdentity;
@@ -75,6 +76,14 @@ pub trait OperationsOnTheProjectsLoadedInThisRuntime: Send + Sync {
         &self,
         project_id: &str,
     ) -> Result<LoadedProjectIdentity>;
+
+    /// Every second of the last minute of the loaded project `project_id` that a viewer last sent
+    /// `last_sent` was not sent, beside what it is then last sent; `None` where there is none.
+    fn live_performance_of_the_project_since(
+        &self,
+        project_id: &str,
+        last_sent: Option<LivePerformanceLastSent>,
+    ) -> Result<Option<(LivePerformanceMeasuredOnTheWire, LivePerformanceLastSent)>>;
 
     /// The node types the project `project_id` names resolves: a loaded project's
     /// native ones, the views its project brings and the ones described in its
@@ -317,6 +326,15 @@ impl OperationsOnTheProjectsLoadedInThisRuntime for Runner {
     ) -> Result<LoadedProjectIdentity> {
         self.loaded_project_of_the_id(project_id)
             .map(|loaded_project| loaded_project.loaded_project_identity().clone())
+    }
+
+    fn live_performance_of_the_project_since(
+        &self,
+        project_id: &str,
+        last_sent: Option<LivePerformanceLastSent>,
+    ) -> Result<Option<(LivePerformanceMeasuredOnTheWire, LivePerformanceLastSent)>> {
+        self.loaded_project_of_the_id(project_id)
+            .map(|loaded_project| loaded_project.live_performance_since(last_sent))
     }
 
     fn node_catalog_of_the_comp_a_call_names(

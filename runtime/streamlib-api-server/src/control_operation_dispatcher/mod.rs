@@ -15,8 +15,9 @@ use streamlib_control_contract::{
     ListVideoCaptureDevicesRequest, OneProjectByItsDirectoryRequest,
     ProjectTransactionAuthorArgument, ProjectTransactionAuthorKindArgument,
     ProjectTransactionRequestArgument, SubscribeGraphChangesRequest,
-    SubscribeInputValueChangesRequest, SubscribeProjectActionChangesRequest,
-    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
+    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
+    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest,
 };
 use streamlib_project_repository::{
     CompGraphAction, GraphEditComp, ProjectRepositoriesOpenInThisRuntime, ProjectRepository,
@@ -309,6 +310,12 @@ impl ControlOperationDispatcher {
                 .subscribe_to_input_value_changes(loaded_projects, request_origin)
                 .await
                 .map(ControlOperationAnswer::SubscribeInputValueChanges),
+            ControlOperationCall::SubscribeLivePerformance(SubscribeLivePerformanceRequest {
+                projects,
+            }) => self
+                .subscribe_to_live_performance(projects, request_origin)
+                .await
+                .map(ControlOperationAnswer::SubscribeLivePerformance),
             ControlOperationCall::SubscribeProjectActionChanges(
                 SubscribeProjectActionChangesRequest {},
             ) => self
@@ -371,6 +378,10 @@ impl ControlOperationDispatcher {
                 .total_recorded_blocks(request)
                 .await
                 .map(ControlOperationAnswer::TotalRecordedBlocks),
+            ControlOperationCall::CompareRecordings(request) => self
+                .compare_recordings(request)
+                .await
+                .map(|compared| ControlOperationAnswer::CompareRecordings(Box::new(compared))),
             ControlOperationCall::FindRecordedBlock(request) => self
                 .find_recorded_block(request)
                 .await

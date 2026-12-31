@@ -205,7 +205,7 @@ class TracedShadows:
         nearness, normals = drawn[NEARNESS], drawn[NORMALS]
         surfaces = {TRACED_VIEW_BINDING: block, TRACED_NORMALS_BINDING: normals}
 
-        # Timed together, under one name: a node reports at most 24 named timings.
+        # Timed together, under one name.
         def drawing(kernel: Any, bindings: "dict[str, Any]", targets: "tuple[Any, ...]", **arguments: Any) -> FramePass:
             # Only what its shader reads, as the kernel refuses the rest.
             read = set(kernel.binding_names)

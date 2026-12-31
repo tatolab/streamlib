@@ -61,6 +61,10 @@ use crate::one_control_call_answered::{
     the_origin_of_a_request_answered_once, the_outcome_of_one_control_call,
 };
 
+mod live_performance_not_sent_yet;
+
+use live_performance_not_sent_yet::send_the_live_performance_not_sent_yet;
+
 const JSON_RPC_VERSION: &str = "2.0";
 
 /// How many answers and notifications one WebSocket may have waiting to be written.
@@ -580,6 +584,7 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
         String,
         GraphChangedNotificationParams,
     >::new(A_VALUE_CHANGE_TOLD_AS_EDITED_AT_MOST_EVERY);
+    let mut live_performance_last_sent = BTreeMap::new();
     loop {
         let next_held_change_due_at = [
             input_value_changes.next_due_at(),
@@ -674,6 +679,30 @@ async fn send_comp_graph_and_action_changes_until_the_connection_ends(
                         } else {
                             Ok(())
                         }
+                    }
+                    Some(HeardOfAFollowedProject::LivePerformanceAskedFor(project)) => {
+                        live_performance_last_sent.remove(&project);
+                        send_the_live_performance_not_sent_yet(
+                            &operations_on_the_loaded_projects,
+                            project,
+                            &mut live_performance_last_sent,
+                            &outgoing_message_sender,
+                        )
+                        .await
+                    }
+                    Some(HeardOfAFollowedProject::LivePerformanceMeasured(project)) => {
+                        if !subscriptions
+                            .follows(&project, WhatAConnectionFollowsOfAProject::LivePerformance)
+                        {
+                            continue;
+                        }
+                        send_the_live_performance_not_sent_yet(
+                            &operations_on_the_loaded_projects,
+                            project,
+                            &mut live_performance_last_sent,
+                            &outgoing_message_sender,
+                        )
+                        .await
                     }
                 };
                 if sent.is_err() {

@@ -12,7 +12,7 @@ from typing import Optional
 
 from tatolab.sdk import performance
 
-from tatolab.runtime._engine import BlocksAndValuesOfThisHelpersNode, TimedBlockUnderWay
+from tatolab.runtime._engine import BlocksAndValuesOfThisHelpersNode, GarbageCollectionUnderWay
 
 
 def tell_the_parent_the_blocks_and_values_of_this_helpers_node(
@@ -20,7 +20,7 @@ def tell_the_parent_the_blocks_and_values_of_this_helpers_node(
 ) -> None:
     """Hand `sink` each block and value the node marks and each garbage collection from here on. A
     process the node forks tells nobody: what its parent reads has one writer."""
-    collection_under_way: "Optional[TimedBlockUnderWay]" = None
+    collection_under_way: "Optional[GarbageCollectionUnderWay]" = None
 
     def note_a_garbage_collection(phase: str, info: "dict[str, int]") -> None:
         # Python runs one collection at a time.
@@ -29,9 +29,10 @@ def tell_the_parent_the_blocks_and_values_of_this_helpers_node(
             collection_under_way = sink.begin_a_garbage_collection(info["generation"])
         elif collection_under_way is not None:
             finished, collection_under_way = collection_under_way, None
-            sink.finish_a_timed_block(finished, raised=False)
+            sink.finish_a_garbage_collection(finished)
 
     def tell_nobody() -> None:
+        sink.tell_nobody()
         performance.install_helper_process_sink(None)
         if note_a_garbage_collection in gc.callbacks:
             gc.callbacks.remove(note_a_garbage_collection)

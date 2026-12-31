@@ -11,6 +11,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 use uuid::Uuid;
 
 use super::PerformanceRecordingsOfThisRuntime;
+use super::blocks_and_values_of_a_node::{FinishedBlockOrValue, TakesTheBlocksAndValuesOfANode};
 use super::finished_events_awaiting_their_file::{
     FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
 };
@@ -148,6 +149,13 @@ impl SliceOfAFile {
     }
 }
 
+/// Takes a node's marks and keeps none.
+pub(crate) struct KeepsNothing;
+
+impl TakesTheBlocksAndValuesOfANode for KeepsNothing {
+    fn take(&self, _name_number: u32, _name: &Arc<str>, _finished: FinishedBlockOrValue) {}
+}
+
 pub(crate) fn slices_of_the_file_at(path: &std::path::Path) -> Vec<SliceOfAFile> {
     let file = DecodedMessage::of(&std::fs::read(path).expect("the recording's file is there"));
     let mut track_names: std::collections::HashMap<u64, (String, Option<String>)> =
@@ -267,6 +275,7 @@ pub(crate) fn the_show(project_id: &str) -> WhatARecordingIsOf {
             name: "A Graphics Card".to_owned(),
             driver: "its driver 1.2".to_owned(),
         }),
+        nodes: Vec::new(),
     }
 }
 
@@ -284,6 +293,7 @@ fn a_run_of_row(row: RowOfANodeInRecordings) -> FinishedNodeRun {
     FinishedNodeRun {
         row,
         measured: MeasuredNodeRun {
+            ticks_skipped: 0,
             began_at_ns: 0,
             elapsed_ns: 1,
             thread_processor_time_ns: None,
@@ -304,23 +314,23 @@ fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
     let camera_row = recorder.row_of_the_node(&"camera-1".into(), Some(camera), "camera");
     let blur_row =
         recorder.row_of_the_node(&"blur-1".into(), Some(Uuid::new_v4()), "look/soft/blur");
-    recorder.record_a_run_of_the_node(camera_row, &project_clock, || ());
+    recorder.record_a_run_of_the_node(Some(camera_row), &project_clock, || ());
 
     let started = recordings
         .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
         .unwrap();
     for index in [-1, 0, 1] {
         run_on_a_tick(beat_tick(index), || {
-            recorder.record_a_run_of_the_node(camera_row, &project_clock, || {
+            recorder.record_a_run_of_the_node(Some(camera_row), &project_clock, || {
                 std::thread::sleep(Duration::from_millis(2));
             });
         });
     }
-    recorder.record_a_run_of_the_node(blur_row, &project_clock, || ());
+    recorder.record_a_run_of_the_node(Some(blur_row), &project_clock, || ());
     let saved = recordings
         .stop_the_recording(&started.recording_id)
         .unwrap();
-    recorder.record_a_run_of_the_node(camera_row, &project_clock, || ());
+    recorder.record_a_run_of_the_node(Some(camera_row), &project_clock, || ());
 
     assert_eq!(saved.path, started.path);
     assert_eq!((saved.events_recorded, saved.events_lost), (4, 0));
@@ -497,7 +507,7 @@ fn a_node_renamed_since_it_was_made_is_recorded_under_its_name_now() {
         })
         .unwrap();
     for row in [renamed, gone] {
-        recorder.record_a_run_of_the_node(row, &project_clock, || ());
+        recorder.record_a_run_of_the_node(Some(row), &project_clock, || ());
     }
     let saved = recordings
         .stop_the_recording(&started.recording_id)
@@ -535,7 +545,7 @@ fn a_function_nodes_calls_are_in_its_readers_run_under_its_name_now() {
         .unwrap();
     recorder.name_a_function_node("added-1".into(), "added");
     run_on_a_tick(beat_tick(1), || {
-        writer.record_a_run_of_its_node(&*project_clock, || {
+        writer.record_a_run_of_its_node(&*project_clock, true, || {
             for function_node in ["wave-1", "unknown-1", "added-1"] {
                 let call = writer.begin_a_block_of_its_node(
                     function_node.into(),
@@ -600,7 +610,7 @@ fn a_run_begun_in_one_recording_is_not_in_the_next() {
             .unwrap()
     };
     let first = start();
-    let second = recorder.record_a_run_of_the_node(row, &project_clock, || {
+    let (second, _) = recorder.record_a_run_of_the_node(Some(row), &project_clock, || {
         recordings.stop_the_recording(&first.recording_id).unwrap();
         start()
     });
@@ -660,7 +670,7 @@ fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_a
     let row = recorder.row_of_the_node(&"glow-1".into(), Some(Uuid::new_v4()), "glow");
     let run_in_the_helper = |writer: &HelperProcessLossCountBoardWriter, index| {
         run_on_a_tick(beat_tick(index), || {
-            writer.record_a_run_of_its_node(&*project_clock, || ());
+            writer.record_a_run_of_its_node(&*project_clock, true, || ());
         });
     };
 
@@ -744,6 +754,7 @@ fn a_run_a_helper_writes_reads_back_as_it_was_measured() {
     ];
     for tick_counts in counted.map(Some).into_iter().chain([None]) {
         let measured = MeasuredNodeRun {
+            ticks_skipped: 0,
             began_at_ns: 5,
             elapsed_ns: 7,
             thread_processor_time_ns: tick_counts.map(|_| 0),
