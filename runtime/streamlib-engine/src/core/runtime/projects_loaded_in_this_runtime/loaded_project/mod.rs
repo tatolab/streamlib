@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 use streamlib_runtime_client_contract::resolved_path::resolve_every_link_in;
+use tasks_ended_when_let_go::EndedWhenLetGo;
 
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,7 @@ pub use pictures_finished_lately::FinishedPicturesLastSent;
 mod project_time_hold;
 mod shutdown_and_teardown;
 mod start_and_stop;
+mod tasks_ended_when_let_go;
 
 pub(in crate::core::runtime) use live_graph_edits::{
     SavedValuesOfAKeptNode, set_the_saved_values_of_each_kept_node_and_hand_them_over,
@@ -890,14 +892,5 @@ fn render_each_link_of_one_comp_inside_its_placement(
             continue;
         };
         fragment.links.push(link);
-    }
-}
-
-/// A task ended once it is let go.
-pub(super) struct EndedWhenLetGo(pub(super) tokio::task::JoinHandle<()>);
-
-impl Drop for EndedWhenLetGo {
-    fn drop(&mut self) {
-        self.0.abort();
     }
 }

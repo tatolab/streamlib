@@ -49,8 +49,8 @@ pub(crate) struct StepsAndValuesOfOneSecond {
 }
 
 impl StepsAndValuesOfOneSecond {
-    /// Read off what those of `graph`'s nodes came to in the second that ended last at
-    /// `measured_at_monotonic_ns`.
+    /// Read off what the steps, values and graphics passes of `graph`'s nodes came to in the second
+    /// that ended last at `measured_at_monotonic_ns`.
     pub(crate) fn read_off(graph: &Graph, measured_at_monotonic_ns: u64) -> Self {
         let second_end_ns = the_end_of_the_second_last_ended_by(measured_at_monotonic_ns);
         let mut steps_and_values = Self::default();
@@ -65,16 +65,13 @@ impl StepsAndValuesOfOneSecond {
             let graphics_time = metrics
                 .graphics_time
                 .graphics_time_at(measured_at_monotonic_ns);
+            let Self { listed, came_to } = &mut steps_and_values;
             for (name, times) in graphics_time.into_iter().flat_map(|time| time.passes) {
-                steps_and_values
-                    .listed
-                    .graphics_passes
-                    .push(NameANodeGaveOnTheWire {
-                        node_id: node_id.clone(),
-                        name: name.to_string(),
-                    });
-                steps_and_values
-                    .came_to
+                listed.graphics_passes.push(NameANodeGaveOnTheWire {
+                    node_id: node_id.clone(),
+                    name: name.to_string(),
+                });
+                came_to
                     .graphics_pass_average_ms
                     .push(milliseconds(times.average.as_nanos() as u64));
             }

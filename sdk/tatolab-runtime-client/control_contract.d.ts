@@ -9107,7 +9107,7 @@ export interface MeasuredStepsAndValuesOnTheWire {
   values: Array<NameANodeGaveOnTheWire>;
   /**
    * Each pass the graphics card ran for a node in the last ten seconds, in the order a second
-   * gives their times: a node's together, in the order it runs them.
+   * gives their times: a node's together, in the order it first ran each.
    */
   graphics_passes: Array<NameANodeGaveOnTheWire>;
 }

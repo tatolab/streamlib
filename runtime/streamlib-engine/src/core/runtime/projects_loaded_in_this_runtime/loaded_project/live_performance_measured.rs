@@ -3,7 +3,7 @@
 
 //! What this project does, measured once a second from its start to its stop.
 
-use std::sync::{Arc, Weak};
+use std::sync::Weak;
 use std::time::Duration;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
@@ -11,14 +11,15 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use uuid::Uuid;
 
-use super::{EndedWhenLetGo, LoadedProjectInThisRuntime};
+use super::LoadedProjectInThisRuntime;
+use super::tasks_ended_when_let_go::{EndedWhenLetGo, asked_off_the_async_threads};
 use crate::core::context::RuntimeContext;
 use crate::core::graph::GraphState;
 use crate::core::live_performance::{
     LivePerformanceLastSent, MeasuredOfOneSecond, MomentOfAMeasurement, NodesOfOneSecond,
     StepsAndValuesOfOneSecond, WiresOfOneSecond, milliseconds, until_the_second_ends,
 };
-use crate::core::logging::{clock_time_now_unix_ns, polled_in_a_project_log_route_entry};
+use crate::core::logging::clock_time_now_unix_ns;
 use crate::core::media_clock::MediaClock;
 use crate::core::pubsub::RuntimeEvent;
 use crate::iceoryx2::NAMES_ARE_WRITTEN_AFTER_A_SECOND_ENDED;
@@ -33,32 +34,21 @@ impl LoadedProjectInThisRuntime {
     /// runtime, in place of the measuring an earlier start began.
     pub(super) fn start_measuring_its_live_performance(&self, runtime_context: &RuntimeContext) {
         let this_project = Weak::clone(&self.this_project);
-        let measuring = runtime_context
-            .tokio_handle()
-            .spawn(polled_in_a_project_log_route_entry(
-                Arc::clone(runtime_context.this_projects_log_route()),
-                async move {
-                    loop {
-                        tokio::time::sleep(until_the_second_ends() + LATE_COUNTS_ARE_IN_WITHIN)
-                            .await;
-                        let this_project = Weak::clone(&this_project);
-                        // Off the async threads: a commit under way holds the graph.
-                        let measured = tokio::task::spawn_blocking(move || {
-                            this_project
-                                .upgrade()
-                                .map(|project| project.measure_its_live_performance())
-                        });
-                        match measured.await {
-                            Ok(Some(())) => {}
-                            Ok(None) => return,
-                            Err(failure) => {
-                                tracing::warn!("a second was not measured: {failure}");
-                            }
-                        }
-                    }
-                },
-            ));
-        *self.measuring_its_live_performance.lock() = Some(EndedWhenLetGo(measuring));
+        let measuring = EndedWhenLetGo::started_on(runtime_context, async move {
+            loop {
+                tokio::time::sleep(until_the_second_ends() + LATE_COUNTS_ARE_IN_WITHIN).await;
+                let measured = asked_off_the_async_threads(
+                    &this_project,
+                    LoadedProjectInThisRuntime::measure_its_live_performance,
+                );
+                match measured.await {
+                    Ok(Some(())) => {}
+                    Ok(None) => return,
+                    Err(failure) => tracing::warn!("a second was not measured: {failure}"),
+                }
+            }
+        });
+        *self.measuring_its_live_performance.lock() = Some(measuring);
     }
 
     fn measure_its_live_performance(&self) {

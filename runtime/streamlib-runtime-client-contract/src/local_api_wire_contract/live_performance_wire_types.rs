@@ -171,7 +171,7 @@ pub struct MeasuredStepsAndValuesOnTheWire {
     /// Each name a value was reported under, in the order a second gives their last values.
     pub values: Vec<NameANodeGaveOnTheWire>,
     /// Each pass the graphics card ran for a node in the last ten seconds, in the order a second
-    /// gives their times: a node's together, in the order it runs them.
+    /// gives their times: a node's together, in the order it first ran each.
     pub graphics_passes: Vec<NameANodeGaveOnTheWire>,
 }
 

@@ -303,16 +303,19 @@ impl ControlOperationDispatcher {
         loaded_projects: Vec<String>,
         request_origin: &ControlRequestOrigin,
     ) -> Result<SubscribeGraphChangesResult, ControlOperationRefusal> {
-        self.follow_the_projects(
-            "subscribe_graph_changes",
-            loaded_projects,
-            WhatAConnectionFollowsOfAProject::Graph,
-            request_origin,
-        )
-        .await
-        .map(|loaded_projects| SubscribeGraphChangesResult {
-            projects: loaded_projects,
-        })
+        let method_name = "subscribe_graph_changes";
+        let projects = self
+            .follow_the_projects(
+                method_name,
+                loaded_projects.clone(),
+                WhatAConnectionFollowsOfAProject::Graph,
+                request_origin,
+            )
+            .await?;
+        the_subscriptions_of_the_connection_a_subscription_arrived_on(method_name, request_origin)?
+            .have_a_graph_read_before_it_was_followed_read_again(&loaded_projects)
+            .await;
+        Ok(SubscribeGraphChangesResult { projects })
     }
 
     pub(super) async fn subscribe_to_input_value_changes(

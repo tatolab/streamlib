@@ -10,6 +10,9 @@ use streamlib_control_contract::{
 
 use super::ControlOperationDispatcher;
 
+/// The first contract revision that says a client follows a graph's changes, then reads it.
+const FIRST_REVISION_WHOSE_CLIENTS_FOLLOW_A_GRAPH_BEFORE_THEY_READ_IT: u32 = 41;
+
 /// The contract version and revision a client names, in `discover`'s params or in the headers of
 /// a request or a WebSocket upgrade.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -29,6 +32,12 @@ impl ContractAClientNames {
             version,
             revision: revision.unwrap_or_default(),
         }
+    }
+
+    /// Whether the client may read a graph before it follows its changes, and so miss a change
+    /// between the two.
+    pub(crate) fn may_read_a_graph_before_it_follows_it(self) -> bool {
+        self.revision < FIRST_REVISION_WHOSE_CLIENTS_FOLLOW_A_GRAPH_BEFORE_THEY_READ_IT
     }
 }
 

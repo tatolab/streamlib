@@ -6,12 +6,13 @@
 
 use std::collections::HashMap;
 
+use streamlib_ipc_types::BlocksAndValuesOfOneNameBoardEntry;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     DiagnosticOnTheWire, NodeBackgroundWorkOnTheWire, NodeHealthOnTheWire,
 };
 
 use super::{
-    Graph, GraphNode, GraphNodeWithComponents, LinkUniqueId, NodeContents, NodeRunId,
+    Graph, GraphNode, GraphNodeWithComponents, LinkUniqueId, NodeContents, NodeMetrics, NodeRunId,
     StateComponent,
 };
 use crate::core::descriptors::PortStreamFacts;
@@ -27,13 +28,13 @@ pub(crate) struct NodeReportsAndLinkStates {
 
 #[derive(Debug, PartialEq)]
 struct WhatANodeReports {
-    process_raising_because: Option<String>,
-    not_ready_because: Option<String>,
+    health: (NodeHealthOnTheWire, Vec<DiagnosticOnTheWire>),
     contents: Option<NodeContents>,
     background_work: Vec<NodeBackgroundWorkOnTheWire>,
-    health: (NodeHealthOnTheWire, Vec<DiagnosticOnTheWire>),
     /// Of each output port, in order.
     stream_facts: Vec<Option<PortStreamFacts>>,
+    /// The name of each step it timed, whose times a client may read once it knows of them.
+    steps_timed: Vec<String>,
 }
 
 impl NodeReportsAndLinkStates {
@@ -60,11 +61,9 @@ fn what_a_node_reports(node: &GraphNode) -> Option<WhatANodeReports> {
     let state = node.get::<StateComponent>()?.clone_inner();
     let (_, background_work) = state.state_and_background_work_of_the_node();
     Some(WhatANodeReports {
-        process_raising_because: state.why_process_is_raising(),
-        not_ready_because: state.why_the_node_is_not_ready(),
+        health: state.the_health_of_the_node(&node.diagnostic_place()),
         contents: state.contents_of_the_node(),
         background_work,
-        health: node.health_and_diagnostics()?,
         stream_facts: node
             .ports
             .outputs
@@ -73,6 +72,13 @@ fn what_a_node_reports(node: &GraphNode) -> Option<WhatANodeReports> {
                 node.stream_facts_of_output_ports()
                     .current_facts_of(&port.name)
             })
+            .collect(),
+        steps_timed: node
+            .get::<NodeMetrics>()
+            .into_iter()
+            .flat_map(NodeMetrics::blocks_and_values_of_each_name)
+            .filter(BlocksAndValuesOfOneNameBoardEntry::a_block_finished)
+            .filter_map(|step| step.name_written())
             .collect(),
     })
 }

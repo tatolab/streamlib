@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::{EndedWhenLetGo, LoadedProjectInThisRuntime};
+use super::LoadedProjectInThisRuntime;
+use super::tasks_ended_when_let_go::EndedWhenLetGo;
 use crate::core::compiler::PendingOperation;
 use crate::core::compiler::compiler_ops::function_node_island::{
     hand_each_reader_an_island_evaluating_the_nodes_again_when_it_changed,

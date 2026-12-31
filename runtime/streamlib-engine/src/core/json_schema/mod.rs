@@ -492,13 +492,12 @@ pub(crate) fn rendered_link(
     node_names: &NodeNamesByNodeRunId,
     verdict: Option<&PinLinkVerdict>,
 ) -> LinkOutput {
-    let rendered = RenderedLinkState::of(link);
     let mut components = link.render_components();
     // `LinkStateComponent` renders under `components.state` too, and for a link waiting on a
     // helper it holds the `Pending` the op stamped. Left alone it would contradict the
     // top-level state a reader was told to check — the same disagreement the top-level state
     // reads the component to avoid, in the other direction.
-    let (state, error_reason) = rendered.into_state_and_its_reason();
+    let (state, error_reason) = the_state_of_a_link_and_why(link);
     render_the_state_component_as(&mut components, state);
     let mut rendered = LinkOutput {
         id: link.id.to_string(),

@@ -27637,7 +27637,7 @@
           {
             "type": "string",
             "const": "drops_raises_or_link_states_changed",
-            "description": "The raise a node's `process()` keeps, why it is not ready, its health, what it holds, the\nwork it does in the background, what its outputs carry, or a link's state changed; sent at\nmost once every 500 ms per project, and the client reads the graph again. A drop is not\ntold by it: `live_performance_measured` carries each wire's counts."
+            "description": "The raise a node's `process()` keeps, why it is not ready, its health, what it holds, the\nwork it does in the background, what its outputs carry, or a link's state changed, or it\ntimed a step of a new name; sent at most once every 500 ms per project, and the client\nreads the graph again. Drops and refused messages are not told by it: a wire's drops are in\n`live_performance_measured`, and an output's refused messages in `graph`."
           },
           {
             "type": "string",
@@ -27919,7 +27919,7 @@
             "items": {
               "$ref": "#/components/schemas/NameANodeGaveOnTheWire"
             },
-            "description": "Each pass the graphics card ran for a node in the last ten seconds, in the order a second\ngives their times: a node's together, in the order it runs them."
+            "description": "Each pass the graphics card ran for a node in the last ten seconds, in the order a second\ngives their times: a node's together, in the order it first ran each."
           }
         },
         "required": [

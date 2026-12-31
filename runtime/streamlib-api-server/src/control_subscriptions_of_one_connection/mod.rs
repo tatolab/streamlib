@@ -32,6 +32,7 @@ pub(crate) struct ControlSubscriptionsOfOneConnection {
         Mutex<BTreeMap<PathBuf, ProjectLogSubscribed>>,
     followed_projects: Mutex<BTreeMap<String, ProjectFollowed>>,
     heard_of_the_followed_projects: mpsc::Sender<HeardOfAFollowedProject>,
+    its_client_may_read_a_graph_before_it_follows_it: bool,
     subscribed_to_project_actions: AtomicBool,
     subscribed_to_recordings: AtomicBool,
 }
@@ -168,12 +169,14 @@ impl ControlSubscriptionsOfOneConnection {
     /// `heard_of_the_followed_projects`.
     pub(crate) fn new(
         heard_of_the_followed_projects: mpsc::Sender<HeardOfAFollowedProject>,
+        its_client_may_read_a_graph_before_it_follows_it: bool,
     ) -> Self {
         Self {
             subscribed_projects_with_their_folders_watched: Mutex::new(BTreeMap::new()),
             subscribed_project_logs_by_directory_with_symlinks_resolved: Mutex::new(BTreeMap::new()),
             followed_projects: Mutex::new(BTreeMap::new()),
             heard_of_the_followed_projects,
+            its_client_may_read_a_graph_before_it_follows_it,
             subscribed_to_project_actions: AtomicBool::new(false),
             subscribed_to_recordings: AtomicBool::new(false),
         }
@@ -323,6 +326,35 @@ impl ControlSubscriptionsOfOneConnection {
             .filter(|(_, followed)| followed.follows(what))
             .map(|(project_id, _)| project_id.clone())
             .collect())
+    }
+
+    /// Have a client that may have read the graph of each of `projects` before it followed it read
+    /// each again, for a change between the two; any other is told of nothing.
+    pub(crate) async fn have_a_graph_read_before_it_was_followed_read_again(
+        &self,
+        projects: &[String],
+    ) {
+        if !self.its_client_may_read_a_graph_before_it_follows_it {
+            return;
+        }
+        for project in projects {
+            let read_again =
+                HeardOfAFollowedProject::GraphChanged(GraphChangedNotificationParams {
+                    project_id: project.clone(),
+                    change: GraphChangeKindOnTheWire::DropsRaisesOrLinkStatesChanged,
+                    node: None,
+                    node_state: None,
+                });
+            if self
+                .heard_of_the_followed_projects
+                .send(read_again)
+                .await
+                .is_err()
+            {
+                tracing::debug!("a control connection ended as it subscribed");
+                return;
+            }
+        }
     }
 
     /// Have the connection sent every second measured so far of each of `projects`.

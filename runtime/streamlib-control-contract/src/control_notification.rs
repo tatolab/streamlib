@@ -154,9 +154,10 @@ pub enum GraphChangeKindOnTheWire {
     /// The project started, its start was refused, or it ended.
     StartedOrEnded,
     /// The raise a node's `process()` keeps, why it is not ready, its health, what it holds, the
-    /// work it does in the background, what its outputs carry, or a link's state changed; sent at
-    /// most once every 500 ms per project, and the client reads the graph again. A drop is not
-    /// told by it: `live_performance_measured` carries each wire's counts.
+    /// work it does in the background, what its outputs carry, or a link's state changed, or it
+    /// timed a step of a new name; sent at most once every 500 ms per project, and the client
+    /// reads the graph again. Drops and refused messages are not told by it: a wire's drops are in
+    /// `live_performance_measured`, and an output's refused messages in `graph`.
     DropsRaisesOrLinkStatesChanged,
     /// The connection missed changes, or the project was loaded again or unloaded, and the client
     /// reads the graph again.
