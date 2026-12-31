@@ -543,14 +543,14 @@ def main():
             hanging_arm(it, "r", -0.03)
         else:
             s = "l" if which == "hooded" else "r"
-            umbrella_arm(it, s, (side(it, s) * 0.13, 1.17, -0.25))
-            KEPT[f"{which}@hand"] = np.asarray((side(it, s) * 0.12, 1.2, -0.3), "f4")
+            umbrella_arm(it, s, (side(it, s) * 0.23, 1.17, -0.25))
+            KEPT[f"{which}@hand"] = np.asarray((side(it, s) * 0.22, 1.2, -0.3), "f4")
             hanging_arm(it, "r" if s == "l" else "l")
         it.cut(which)
     runner(downloads).cut("runner")
     it = standing(suited(downloads))
-    umbrella_arm(it, "r", (side(it, "r") * 0.13, 1.13, -0.25))
-    KEPT["suited@hand"] = np.asarray((side(it, "r") * 0.12, 1.16, -0.3), "f4")
+    umbrella_arm(it, "r", (side(it, "r") * 0.23, 1.13, -0.25))
+    KEPT["suited@hand"] = np.asarray((side(it, "r") * 0.22, 1.16, -0.3), "f4")
     hanging_arm(it, "l")
     it.cut("suited")
     cars(downloads)

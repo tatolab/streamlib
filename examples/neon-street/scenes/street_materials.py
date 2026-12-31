@@ -167,7 +167,7 @@ def coated_paint(look, flakes=0.10, beads=0.5):
                       geometry_coat_normal=g.bumped("beaded", normals, bead, beads), **glow_of(g, look))
 
 
-def leather(look, grained=0.7, beads=0.4):
+def leather(look, grained=0.9, beads=0.7):
     """Leather: its own grain over the seams and folds of the look's normals, waxed and wet. Skin and what is
     metal in the same picture stay as they are."""
     g = Graph()
@@ -177,9 +177,9 @@ def leather(look, grained=0.7, beads=0.4):
     bead = g.picture("bead", "vector3", "beads.png", tiles=look["tiles"] * 0.6)
     waxed = g.times("waxed", "float", worn, 0.95)
     return g.document(base_color=g.mix("dyed", "color3", g.node("multiply", "dye", "color3", in1=color, in2=look["dye"]), color, worn), base_metalness=metal,
-                      specular_roughness=g.mix("polished", "float", g.times("smoother", "float", rough, 0.72), rough, worn),
+                      specular_roughness=g.mix("polished", "float", g.times("smoother", "float", rough, 0.55), rough, worn),
                       geometry_normal=g.bumped("grained", normals, grain, g.times("grain_part", "float", worn, grained)),
-                      coat_weight=waxed, coat_ior=1.5, coat_roughness=0.13, coat_darkening=0.5,
+                      coat_weight=waxed, coat_ior=1.5, coat_roughness=0.07, coat_darkening=0.5,
                       geometry_coat_normal=g.bumped("beaded", normals, bead, g.times("bead_part", "float", worn, beads)), **glow_of(g, look))
 
 

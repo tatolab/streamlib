@@ -116,7 +116,7 @@ def people_shapes(street: Street):
                     canopy.smooth.append(len(canopy.faces))
                     canopy.faces.append([first, first + 1, first + across + 2, first + across + 1])
             metal.tube([(center[0] + r * math.cos(a), y - 0.006, center[1] + r * math.sin(a)) for r, y in rows], 0.0035, 5)
-        metal.tube([(center[0], 1.05, center[1] - 0.06), (center[0], 1.6, center[1] - 0.03), (center[0], 2.27, center[1])], 0.007, 7)
+        metal.tube([(center[0], 1.05, center[1] - 0.06), (center[0], 1.6, center[1] - 0.03), (center[0], 2.27, center[1])], 0.011, 7)
         street.shape(umbrella.lower(), {umbrella: canopy, "Metal": metal})
 
 
@@ -201,7 +201,21 @@ def lamps(name):
     return lit
 
 
+def lifts():
+    """What holds the flying car up, and shows its shape at night: a loop of blue light under each side of its
+    body, a ring at the end of its tail, and a thin line along each of its sides."""
+    lit = Pieces()
+    around = [2 * math.pi * i / 24 for i in range(25)]
+    for x in (-1, 1):
+        for wide, down in ((0.26, 0.03), (0.15, 0.10)):
+            lit.tube([(x * 0.71 + wide * math.cos(t), -down, -1.75 + 2.4 * wide * math.sin(t)) for t in around], 0.02, 6)
+        lit.tube([(x * wide, 0.42, z) for wide, z in ((1.02, -2.75), (1.2, -2.35), (1.26, -1.8), (1.2, -1.3), (0.72, -0.8), (0.59, -0.3), (0.53, 0.6), (0.4, 1.7), (0.31, 3.3))], 0.011, 5)
+    lit.tube([(0.17 * math.cos(t), 0.36 + 0.17 * math.sin(t), 3.53) for t in around], 0.028, 6)
+    return {"LiftGlow": lit}
+
+
 def vehicle_shapes(street: Street):
+    street.look("LiftGlow", (0.02, 0.05, 0.06), emissive=(3.0, 13.0, 22.0))
     street.look("TailLamp", (0.05, 0.0, 0.0), emissive=(34.0, 1.3, 0.7))
     street.look("HeadLamp", (0.5, 0.5, 0.5), emissive=(20.0, 22.0, 26.0))
     street.look("CarGlass", (0.008, 0.01, 0.012), roughness=0.04, ior=1.52)
@@ -211,7 +225,7 @@ def vehicle_shapes(street: Street):
     modeled(street, "motorbike", "motorbike", more={"TailLamp": tail})
     modeled(street, "rider", "rider", {"Streetwear": "StreetwearRider"})
     for name in LAMPS:
-        modeled(street, name, name, more=lamps(name))
+        modeled(street, name, name, more={**lamps(name), **(lifts() if name == "flyer" else {})})
 
 
 def drive(street: Street, name, shape, x, start, speed, heading=0.0, sway=0.0):
@@ -232,18 +246,22 @@ def drive(street: Street, name, shape, x, start, speed, heading=0.0, sway=0.0):
     street.moving(f"{name}/Shape", shape)
 
 
-def flight(street: Street, name, start, speed, heading, climbs):
+def flight(street: Street, name, start, speed, heading, climbs, dives=0.0):
     """A flying car from `start` along the street, `speed` meters a second, dipping and rolling a little,
-    that `climbs` this many meters by the end, most of them late."""
+    that `climbs` this many meters by the end, most of them late, and once past the footbridge `dives` this many."""
     ahead = -1.0 if heading == 0.0 else 1.0
+
+    def dived(t):
+        share = min(max((t - 4.2) / 4.0, 0.0), 1.0)
+        return dives * share * share * (3 - 2 * share), dives * 6 * share * (1 - share) / 4.0
 
     def way(code):
         t = code / 60
-        return (start[0] + 0.7 * math.sin(0.35 * t), start[1] + 0.22 * math.sin(0.9 * t) + climbs * (t / 25) ** 3, start[2] + ahead * speed * t)
+        return (start[0] + 0.7 * math.sin(0.35 * t), start[1] + 0.22 * math.sin(0.9 * t) + climbs * (t / 25) ** 3 - dived(t)[0], start[2] + ahead * speed * t)
 
     def lean(code):
         t = code / 60
-        return (1.6 * math.sin(0.9 * t + 1.2) + 14 * (t / 25) ** 2 * (climbs > 5), heading - 1.5 * math.cos(0.35 * t), -5.0 * math.cos(0.35 * t) + 1.2 * math.sin(1.7 * t))
+        return (1.6 * math.sin(0.9 * t + 1.2) + 14 * (t / 25) ** 2 * (climbs > 5) - math.degrees(math.atan2(dived(t)[1], speed)), heading - 1.5 * math.cos(0.35 * t), -5.0 * math.cos(0.35 * t) + 1.2 * math.sin(1.7 * t))
 
     codes = range(0, LAST + 1, 10)
     street.moving(name, at=way(0), turn=lean(0), places={c: way(c) for c in codes}, turns={c: lean(c) for c in codes})
