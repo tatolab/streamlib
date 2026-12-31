@@ -58,7 +58,8 @@ LEAST_DOUBLINGS = 8
 #: number and the reflections' phase.
 RAYS_VIEW_FORMAT = "<32f"
 #: The same, then the frame before's clip matrix, row by row; this frame's rows for x, y and w; and
-#: the most light a surface sends in its brightest color, with three floats unused.
+#: the most light a surface sends in its brightest color, and 1 where the lights cast shadows or 0,
+#: with two floats unused.
 MET_VIEW_FORMAT = "<64f"
 
 RAYS_VIEW_FIELDS = """
@@ -215,7 +216,7 @@ WHAT_RAYS_MEET_SLANG = (
     float4 now_y;
     float4 now_w;
     float most_sent;
-    float unused_3;
+    float lights_cast;
     float unused_4;
     float unused_5;
 }};
@@ -385,7 +386,7 @@ PickedLight a_light_of(float3 p, float3 n, uint2 traced, out float3 way) {{
     float4 kind_intensity_cone_size = LightsInTheTexture::texel(picked.light, 0u);
     float4 facing_and_softness = LightsInTheTexture::texel(picked.light, 3u);
     // One that casts no shadow arrives through whatever is in its way.
-    if (facing_and_softness.w < 0.0) return picked;
+    if (facing_and_softness.w < 0.0 || lights_cast < 0.5) return picked;
     if (shines_from_a_face(kind_intensity_cone_size)) {{
         float2 at = numbers.zw * 2.0 - 1.0;
         way = way_to(picked.light, at);

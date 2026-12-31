@@ -73,6 +73,18 @@ def test_the_average_goes_on_from_a_frame_whose_light_rays_found(tmp_path: Path)
     assert goes_on == [0.0, 1.0, 1.0]
 
 
+@pytest.mark.parametrize("shadows", [True, False])
+def test_what_the_rays_meet_is_shadowed_only_while_the_lights_cast_shadows(tmp_path: Path, shadows: bool):
+    each_frame, ctx, states, _, _ = a_scene_render(
+        bounced_light=ValueInput(True), shadows=ValueInput(shadows), traces_rays=True
+    )
+    states.waiting.append(SceneState(str(a_room(tmp_path))))
+    for _ in range(2):
+        each_frame(ctx)
+    block = kernel_labeled(ctx, MET).draws[-1]["bindings"]["rays_view"]
+    assert numpy.frombuffer(block, dtype="<f4")[61] == float(shadows)
+
+
 def test_a_scene_without_a_light_of_a_face_is_traced_for_its_bounce_alone(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render(bounced_light=ValueInput(True), traces_rays=True)
     states.waiting.append(SceneState(str(a_room(tmp_path, light="SphereLight"))))

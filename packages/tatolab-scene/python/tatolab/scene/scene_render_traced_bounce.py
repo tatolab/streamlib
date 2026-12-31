@@ -163,7 +163,7 @@ class TracedBounce:
         met_bindings = {
             **scene_bindings,
             **surfaces,
-            RAYS_VIEW_BINDING: PerFrame(met_view(seen, view, viewed_before, most_sent)),
+            RAYS_VIEW_BINDING: PerFrame(met_view(seen, view, viewed_before, most_sent, surfaces_met.lights_cast)),
             RAYS_LIGHT_SEEN_BINDING: light_before,
             RAYS_MET_BINDING: held.met,
             **surfaces_met.bindings,

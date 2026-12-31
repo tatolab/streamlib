@@ -84,14 +84,15 @@ def rays_view(view: Any, extent: "tuple[int, int]", pixels_each_way: int, frame:
     )
 
 
-def met_view(seen: bytes, view: Any, viewed_before: Any, most_sent: float) -> bytes:
+def met_view(seen: bytes, view: Any, viewed_before: Any, most_sent: float, lights_cast: bool) -> bytes:
     """`seen`, `rays_view`'s numbers, with where the picture drawn through `view` shows what the rays
-    meet, where the one before, drawn through `viewed_before`, did, and the `most_sent` by a surface."""
+    meet, where the one before, drawn through `viewed_before`, did, the `most_sent` by a surface, and whether the
+    `lights_cast` shadows."""
     clip = numpy.array(view[0], numpy.float64).reshape(4, 4)
     clip_before = numpy.array((viewed_before if viewed_before is not None else view)[0], numpy.float64)
     return struct.pack(
         MET_VIEW_FORMAT, *struct.unpack(RAYS_VIEW_FORMAT, seen), *clip_before.reshape(-1).tolist(),
-        *clip[[0, 1, 3]].reshape(-1).tolist(), most_sent, 0.0, 0.0, 0.0,
+        *clip[[0, 1, 3]].reshape(-1).tolist(), most_sent, float(lights_cast), 0.0, 0.0,
     )
 
 
@@ -130,6 +131,8 @@ class TracedSurfaces:
     def __init__(self) -> None:
         self._triangles, self._placed = _TexelsHeld(), _TexelsHeld()
         self._scene: "TracedScene | None" = None
+        #: Whether the scene's lights cast shadows this frame, on what the rays meet too.
+        self.lights_cast = True
 
     def follow(self, gpu: Any, textures: Any, scene: TracedScene) -> bool:
         """Have the rays know what they meet in `scene`, which holds what `textures` draws; whether

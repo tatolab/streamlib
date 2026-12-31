@@ -36,19 +36,22 @@ class TracedLight:
         return ["vertex", TRACED_USAGE] if self.shadows.served else ["vertex"]
 
     def follow(
-        self, gpu: Any, textures: Any, vertices: Any, copies: Any, casting: bool, bouncing: bool, reflecting: bool
+        self, gpu: Any, textures: Any, vertices: Any, copies: Any,
+        casting: bool, shadows_traced: bool, bouncing: bool, reflecting: bool,
     ) -> "set[str]":
         """Have this frame's rays meet what `textures` draws, from the geometry buffer `vertices`,
-        and its `copies`, for the lights' shadows while they are `casting` them, for the bounced light
+        and its `copies`, for the lights' shadows while they are `casting` them and
+        the surfaces read the `shadows_traced`, for the bounced light
         while the picture is `bouncing` it and for the reflections while it is `reflecting`; the part of
         the frame tracing the shadows draws, where there are any to trace. A GPU without room for the
         scene leaves the lights the shadows of the atlas, and the bounced light and the reflections to
         what the picture shows, warning once."""
         self.bounce.follow(None)
         self.reflections.follow(None)
+        self._surfaces.lights_cast = casting
         if not self.shadows.served:
             return set()
-        casting = self.shadows.has_lights_to_trace(textures) and casting
+        casting = casting and shadows_traced and self.shadows.has_lights_to_trace(textures)
         every_mesh = self._scene.casters_of(textures).are_every_mesh
         bouncing = bouncing and self.bounce.served and every_mesh
         reflecting = reflecting and self.reflections.served and every_mesh

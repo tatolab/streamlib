@@ -196,7 +196,7 @@ class ReflectionsOfAFrame:
                 {
                     **self.scene_bindings,
                     **surfaces,
-                    RAYS_VIEW_BINDING: PerFrame(met_view(seen, self.view, viewed_before, HDR_BRIGHTEST)),
+                    RAYS_VIEW_BINDING: PerFrame(met_view(seen, self.view, viewed_before, HDR_BRIGHTEST, surfaces_met.lights_cast)),
                     RAYS_LIGHT_SEEN_BINDING: light_before,
                     RAYS_MET_BINDING: held.met,
                     **surfaces_met.bindings,
