@@ -4,7 +4,7 @@
 //! The graphics and ray-tracing kernels and the acceleration structures
 //! `GpuContextFullAccess` creates.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -330,6 +330,7 @@ impl PythonGpuContextFullAccess {
                 acceleration_structure_id,
                 is_top_level: false,
                 structure_label: label.to_string(),
+                placed_held: Mutex::new(None),
                 helper_process_exchange_client: Some(Arc::clone(exchange_client)),
             });
         }
@@ -362,6 +363,7 @@ impl PythonGpuContextFullAccess {
                 acceleration_structure_id,
                 is_top_level: true,
                 structure_label: label.to_string(),
+                placed_held: Mutex::new(None),
                 helper_process_exchange_client: Some(Arc::clone(exchange_client)),
             });
         }

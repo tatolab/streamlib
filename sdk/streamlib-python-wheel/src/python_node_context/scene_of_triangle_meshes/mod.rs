@@ -4,10 +4,11 @@
 //! The top-level acceleration structure a node builds over the meshes of a
 //! geometry buffer, on either access level, and places again as they move.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::sync::MutexExt as _;
 
 use crate::python_helper_process_pixel_exchange::HelperProcessGpuExchangeClient;
 use crate::python_node_context::PythonGeometryBuffer;
@@ -21,9 +22,9 @@ use crate::python_node_context::kernels::PythonAccelerationStructureHandle;
 /// `float32`s, then its mesh and its mask, each a `uint32`.
 const PLACED_MESH_BYTES: usize = 56;
 
-/// `placed` as the wire carries it, refused unless it is a whole number of
-/// placed meshes, and at least one.
-fn placed_meshes_to_wire(placed: &[u8]) -> PyResult<String> {
+/// Refuse `placed` unless it is a whole number of placed meshes, and at least
+/// one.
+fn refuse_unless_placed_meshes(placed: &[u8]) -> PyResult<()> {
     if placed.is_empty() || !placed.len().is_multiple_of(PLACED_MESH_BYTES) {
         return Err(PyValueError::new_err(format!(
             "`placed` holds {} byte(s); it is at least one record of {PLACED_MESH_BYTES}: a \
@@ -31,7 +32,33 @@ fn placed_meshes_to_wire(placed: &[u8]) -> PyResult<String> {
             placed.len()
         )));
     }
-    Ok(encode_lowercase_hex(placed))
+    Ok(())
+}
+
+/// The placed meshes of `placed` that differ from those in their places in
+/// `held`: the runs of them, each its first and how many, one after another,
+/// and their bytes. `None` where one holds more of them than the other.
+fn replaced_runs(held: &[u8], placed: &[u8]) -> Option<(Vec<u32>, Vec<u8>)> {
+    if held.len() != placed.len() {
+        return None;
+    }
+    let (mut runs, mut bytes) = (Vec::new(), Vec::new());
+    let mut run_ends = None;
+    let (held, _) = held.as_chunks::<PLACED_MESH_BYTES>();
+    let (placed, _) = placed.as_chunks::<PLACED_MESH_BYTES>();
+    for (place, (was, is)) in held.iter().zip(placed).enumerate() {
+        if was == is {
+            continue;
+        }
+        if run_ends == Some(place) {
+            *runs.last_mut()? += 1;
+        } else {
+            runs.extend([u32::try_from(place).ok()?, 1]);
+        }
+        run_ends = Some(place + 1);
+        bytes.extend_from_slice(is);
+    }
+    Some((runs, bytes))
 }
 
 /// Build what `build_scene_of_triangle_meshes` does on either access level.
@@ -56,7 +83,7 @@ pub(crate) fn build_scene_of_triangle_meshes_through_the_helper_process_exchange
             vertices.usage
         )));
     }
-    let placed_hex = placed_meshes_to_wire(placed)?;
+    refuse_unless_placed_meshes(placed)?;
     let corners: Vec<u32> = meshes
         .iter()
         .flat_map(|(first_vertex, vertex_count)| [*first_vertex, *vertex_count])
@@ -71,10 +98,11 @@ pub(crate) fn build_scene_of_triangle_meshes_through_the_helper_process_exchange
             &vertices.surface_id,
             (stride, position_offset),
             &encode_little_endian_u32_hex(&corners),
-            &placed_hex,
+            &encode_lowercase_hex(placed),
         )?,
         is_top_level: true,
         structure_label: label.to_string(),
+        placed_held: Mutex::new(Some(placed.to_vec())),
         helper_process_exchange_client: Some(Arc::clone(exchange_client)),
     })
 }
@@ -87,14 +115,36 @@ impl PythonAccelerationStructureHandle {
                  `build_scene_of_triangle_meshes` returned",
             ));
         }
-        let placed_hex = placed_meshes_to_wire(placed)?;
+        refuse_unless_placed_meshes(placed)?;
         let Some(exchange_client) = &self.helper_process_exchange_client else {
             return Err(gpu_unreachable_from_a_helper_process_error());
         };
-        exchange_client.place_the_meshes_of_a_scene(
-            python,
-            &self.acceleration_structure_id,
-            &placed_hex,
-        )
+        // Held until the engine answers, so what two threads place is told
+        // apart from what the engine holds in the order it takes them.
+        let mut placed_held = self
+            .placed_held
+            .lock_py_attached(python)
+            .unwrap_or_else(PoisonError::into_inner);
+        // Put back once the engine took the placing: one that failed may have
+        // reached it or not, and the next is then sent whole.
+        let held = placed_held.take();
+        let replaced = held.as_deref().and_then(|held| replaced_runs(held, placed));
+        let (runs_hex, bytes) = match &replaced {
+            Some((runs, bytes)) => (Some(encode_little_endian_u32_hex(runs)), bytes.as_slice()),
+            None => (None, placed),
+        };
+        if !bytes.is_empty() {
+            exchange_client.place_the_meshes_of_a_scene(
+                python,
+                &self.acceleration_structure_id,
+                &encode_lowercase_hex(bytes),
+                runs_hex.as_deref(),
+            )?;
+        }
+        *placed_held = Some(placed.to_vec());
+        Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;
