@@ -146,7 +146,7 @@ from .scene_render_cameras import CAMERA_DESCRIPTION, CamerasOfTheScene
 from .scene_render_lights_seen import LightsSeen
 from .scene_render_picked import PickedInTheView
 from .scene_render_push_constants import push_constants
-from .scene_render_traced_shadows import TracedShadows
+from .scene_render_traced_light import TracedLight
 from .scene_render_targets import (
     COLOR_BLEND,
     DEPTH_ATTACHMENT_FORMAT,
@@ -553,8 +553,8 @@ def SceneRender(
     picked, lights_seen, scene_cameras = PickedInTheView(), LightsSeen(), CamerasOfTheScene()
     # The contents last reported: the `EditorView` row, or `None` for none.
     reported: "list[dict[str, Any]] | None" = None
-    traced_shadows = TracedShadows(ctx.gpu_full_access, ctx.gpu_limited_access)
-    uploaded = UploadedDrawing(ImageKernels(ctx.gpu_full_access), traced_shadows.vertex_usage)
+    traced_light = TracedLight(ctx.gpu_full_access, ctx.gpu_limited_access)
+    uploaded = UploadedDrawing(ImageKernels(ctx.gpu_full_access), traced_light.vertex_usage)
     opened: "OpenedStage | None" = None
     drawing_textures: Any = None
     # What every draw of the drawing takes: its bindings, and its vertex and index buffers.
@@ -567,7 +567,7 @@ def SceneRender(
     frame_program = SceneFrameProgram("scene render")
     frame_kernels = FrameKernels(color_kernel, depth_kernel, tone_map_kernel, scene_linear_kernel)
     frame_parts = FrameParts(
-        scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, traced_shadows, finish, wrap, materialx, instanced_copies, labels, cards_through_the_view,
+        scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, traced_light, finish, wrap, materialx, instanced_copies, labels, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
     )
@@ -906,8 +906,7 @@ def SceneRender(
             copies_shadows.take_up(gpu, instanced_copies, scene_shadows)
             # A project's own shadows are read from the atlas, for every light.
             casting = shadows.get() and materialx.matte.own_shader.kernel is None
-            if traced_shadows.follow(gpu, drawing_textures, drawn_from["vertex_buffers"][0], instanced_copies, casting):
-                wanted.add(TracedShadows.PART)
+            wanted |= traced_light.follow(gpu, drawing_textures, drawn_from["vertex_buffers"][0], instanced_copies, casting, bounced_light.get())
             # Every draw of the scene reads its instance's row after its corners.
             drawn_this_frame["vertex_buffers"] = [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer]
             through = scene_cameras.looked_through(drawing_textures, camera.get())

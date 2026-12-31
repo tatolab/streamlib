@@ -735,9 +735,11 @@ Drawn main(VertexToFragment fragment) {
 )
 
 #: Whether a rect or disk light stands on the glowing surface at `p` facing `n`: near its plane,
-#: within its sides and facing the same way, as a set's lamps and screens are lit.
+#: within its sides and facing the same way, as a set's lamps and screens are lit. And whether one
+#: stands in for it: the same whichever way it faces, as at the sides of a strip the light is in front of
+#: or the back of a sheet.
 A_LIGHT_STANDS_ON_IT_SLANG = """
-bool a_light_stands_on(float3 p, float3 n) {
+bool a_light_is_near(float3 p, float3 n, float least_facing, float deepest) {
     for (uint light = 0u; light < view.light_count; light++) {
         uint at = view.first_light_texel + light * TEXELS_PER_LIGHT;
         float4 kind_and_intensity = texel_of(records, at);
@@ -751,9 +753,17 @@ bool a_light_stands_on(float3 p, float3 n) {
         float2 along = float2(abs(dot(off, across)), abs(dot(off, up))) / max(sides, 1e-6);
         float3 facing = texel_of(records, at + 3).xyz;
         // A strip bent along a desk leaves the flat light on it by some of its length.
-        if (dot(n, facing) > 0.5 && abs(dot(off, facing)) < 0.1 * reach && all(along < sides + 0.02 * reach)) return true;
+        if (dot(n, facing) > least_facing && abs(dot(off, facing)) < deepest * reach && all(along < sides + 0.02 * reach)) return true;
     }
     return false;
+}
+
+bool a_light_stands_on(float3 p, float3 n) {
+    return a_light_is_near(p, n, 0.5, 0.1);
+}
+
+bool a_light_stands_in_for(float3 p) {
+    return a_light_is_near(p, float3(0.0, 0.0, 0.0), -1.0, 0.15);
 }
 """
 

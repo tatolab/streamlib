@@ -33,6 +33,7 @@ picture, and points read far apart across one cost the GPU several times what it
 from __future__ import annotations
 
 import struct
+from dataclasses import dataclass
 from typing import Any
 
 import numpy
@@ -114,14 +115,15 @@ BOUNCE_STEPS = 12
 JOINED_STEPS = 4
 
 #: `float4 origin, origin_x, origin_y, direction, direction_x, direction_y; float4 before_row[4];
-#: float2 picture_size; float radius; float widest_reach; float4 now_x, now_y, now_w;`, std140: where each pixel's ray starts
-#: and which way it runs, each affine in the pixel's place on the picture from -1 to 1, as the
-#: occlusion reads them, with the most light a point sends in the fourth number of `origin`, the near and far depths in the fourth numbers of `origin_x` and
-#: `origin_y`, whether the view is a perspective one in `direction`'s and how many pixels of the
-#: picture each way one of those the bounce is found in stands for in `direction_x`'s; the frame before's clip
-#: matrix, row by row, its light is read through; the picture's width and height; how far light is
-#: gathered from, in the scene's units; the most pixels the scan reaches, of those it is found in; and the rows of
-#: this frame's clip matrix for x, y and w.
+#: float2 picture_size; float radius; float widest_reach; float4 now_x, now_y, now_w;`, std140: where
+#: each pixel's ray starts and which way it runs, each affine in the pixel's place on the picture from
+#: -1 to 1, as the occlusion reads them, with, in the fourth numbers of `origin` to `direction_y` in
+#: turn, the most light a point sends, the near and the far depth, whether the view is a perspective
+#: one, how many pixels of the picture each way one of those the bounce is found in stands for, and
+#: whether the light rays find goes on from the frame before's; the frame before's clip matrix, row by
+#: row, its light is read through; the picture's width and height; how far light is gathered from, in
+#: the scene's units; the most pixels the scan reaches, of those it is found in; and the rows of this
+#: frame's clip matrix for x, y and w.
 BOUNCE_VIEW_FORMAT = "<56f"
 
 
@@ -133,14 +135,15 @@ def halvings_to_scan(extent: "tuple[int, int]") -> int:
     return halvings
 
 
-def bounce_view(view: Any, before: Any, extent: "tuple[int, int]", exposure: float) -> bytes:
+def bounce_view(view: Any, before: Any, extent: "tuple[int, int]", exposure: float, goes_on: bool = False) -> bytes:
     """The block the bounce's passes read for a picture `extent` pixels drawn through `view` and
-    shown by `exposure`, after one drawn through `before`."""
+    shown by `exposure`, after one drawn through `before`, whose rays the average over the frames
+    `goes_on` from."""
     pixels_each_way = 1 << halvings_to_scan(extent)
     origins, directions = rays_of(view)
     _, _, _, near, far, orthographic = view
     brightest = min(BRIGHTEST_BOUNCED / max(exposure, 1e-6), HDR_BRIGHTEST)
-    fourths = ((brightest, near, far), (0.0 if orthographic else 1.0, float(pixels_each_way), 0.0))
+    fourths = ((brightest, near, far), (0.0 if orthographic else 1.0, float(pixels_each_way), float(goes_on)))
     numbers: "list[float]" = []
     for row, fourth in zip(origins, fourths[0]):
         numbers += [*row, fourth]
@@ -210,7 +213,7 @@ int2 stands_for(int2 pixel) {{
 """
 
 
-def _bounce_shared_slang(over_the_whole_picture: bool = False) -> str:
+def bounce_shared_slang(over_the_whole_picture: bool = False) -> str:
     """What the passes reading the scene's surfaces share, each `pixel` one of those the bounce is
     found in, or of the picture where a pass draws `over_the_whole_picture`."""
     return _BOUNCE_VIEW_SLANG + _BOUNCE_SURFACES_SLANG.replace(
@@ -292,9 +295,29 @@ Smaller main(float4 position : SV_Position) {{
 """
 )
 
+#: `GLOWING_OBJECTS_SLANG` reading the depth and normals the bounce's passes do.
+GLOWING_OBJECTS_READ_SLANG = GLOWING_OBJECTS_SLANG.replace("BOUNCE_NEARNESS", BOUNCE_NEARNESS_BINDING).replace(
+    "BOUNCE_NORMALS", BOUNCE_NORMALS_BINDING
+)
+
+#: `order_in_its_block(pixel)`, the turn the pixel takes among those of its 8x8 block.
+ORDER_IN_ITS_BLOCK_SLANG = """
+// The order the pixels of an 8x8 block take their slices' turn in, 0 to 63, so neighbors differ
+// the most: Bayer's, the bits of the pixel's place interleaved from the lowest up.
+uint order_in_its_block(uint2 pixel) {
+    uint across = pixel.x ^ pixel.y;
+    uint order = 0u;
+    for (uint bit = 0u; bit < 3u; bit++) {
+        order |= ((across >> bit) & 1u) << (5u - 2u * bit);
+        order |= ((pixel.y >> bit) & 1u) << (4u - 2u * bit);
+    }
+    return order;
+}
+"""
+
 #: The scan, gathering the light bounced onto every other pixel from its slices of the hemisphere.
 BOUNCE_GATHER_FRAGMENT_SLANG = (
-    _bounce_shared_slang()
+    bounce_shared_slang()
     + f"""
 [[vk::binding(3, 0)]] Sampler2D {BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING};
 
@@ -305,18 +328,7 @@ static const uint SLICES = {BOUNCE_SLICES}u;
 static const uint STEPS = {BOUNCE_STEPS}u;
 static const uint SECTORS = 32u;
 static const float BRIGHTEST = {HDR_BRIGHTEST!r};
-// The order the pixels of an 8x8 block take their slices' turn in, 0 to 63, so neighbors differ
-// the most: Bayer's, the bits of the pixel's place interleaved from the lowest up.
-uint order_in_its_block(uint2 pixel) {{
-    uint across = pixel.x ^ pixel.y;
-    uint order = 0u;
-    for (uint bit = 0u; bit < 3u; bit++) {{
-        order |= ((across >> bit) & 1u) << (5u - 2u * bit);
-        order |= ((pixel.y >> bit) & 1u) << (4u - 2u * bit);
-    }}
-    return order;
-}}
-
+{ORDER_IN_ITS_BLOCK_SLANG}
 float4 clipped_before(float3 p) {{
     float4 p1 = float4(p, 1.0);
     return float4(dot(before_row[0], p1), dot(before_row[1], p1), dot(before_row[2], p1), dot(before_row[3], p1));
@@ -441,7 +453,7 @@ Found main(float4 position : SV_Position) : SV_Target0 {{
 """
 ).replace(
     "THE_GLOWING_OBJECTS",
-    GLOWING_OBJECTS_SLANG.replace("BOUNCE_NEARNESS", BOUNCE_NEARNESS_BINDING).replace("BOUNCE_NORMALS", BOUNCE_NORMALS_BINDING),
+    GLOWING_OBJECTS_READ_SLANG,
 )
 
 
@@ -450,7 +462,7 @@ def average_fragment_slang(first: int, step: int, taps: int) -> str:
     """The fragment averaging the half-size light over `taps` pixels each way, `step` apart from
     `first`, of the pixels on the surface of the one drawn."""
     return (
-        _bounce_shared_slang()
+        bounce_shared_slang()
         + f"""
 [[vk::binding(3, 0)]] Sampler2D {BOUNCE_FOUND_BINDING};
 [[vk::binding(4, 0)]] Sampler2D {BOUNCE_SHINE_FOUND_BINDING};
@@ -497,7 +509,7 @@ TIMES_AVERAGED = 2
 #: The averaged light over the whole picture: each pixel's between the four of the half-size light
 #: around it, by how near each lies and whether it lies on its surface.
 BOUNCE_SPREAD_FRAGMENT_SLANG = (
-    _bounce_shared_slang(over_the_whole_picture=True)
+    bounce_shared_slang(over_the_whole_picture=True)
     + f"""
 [[vk::binding(3, 0)]] Sampler2D {BOUNCE_FOUND_BINDING};
 [[vk::binding(4, 0)]] Sampler2D {BOUNCE_SHINE_FOUND_BINDING};
@@ -603,6 +615,19 @@ SMALLER_KINDS = {
 }
 
 
+@dataclass
+class LightTheRaysFound:
+    """What finds the bounced light with rays in place of the scan: the `passes` ahead of the kernel
+    `averaged_by` averaging it over the frames, which reads `averaged_from` beside what the scan does and
+    draws into `kept` beside its targets, and whether it `goes_on` from the frame before."""
+
+    passes: "list[FramePass]"
+    averaged_by: Any
+    averaged_from: "dict[str, Any]"
+    kept: "list[Any]"
+    goes_on: bool
+
+
 class BouncedLight:
     """The bounce's kernels and the targets the frame program holds for them while the bounce is
     drawn, and the one-texel stand-ins a picture without it binds in their place."""
@@ -649,19 +674,19 @@ class BouncedLight:
 
     def passes(
         self, drawn: ProgramTargets, extent: "tuple[int, int]", view: Any, before: "tuple[Any, Any]", exposure: float,
-        glowing_parts: Any,
+        glowing_parts: Any, by_rays: "LightTheRaysFound | None" = None,
     ) -> "tuple[list[FramePass], bool]":
         """The gathering, its average and its spread for a picture `extent` pixels drawn through
         `view`, from the depth and normals pass's targets in `drawn` and the frame before's light
         and view `before`, a picture shown by `exposure`, and the texture `glowing_parts` of
-        `GlowingObjects`, and whether they run this frame: while the flag `FLAG` is on, which is
+        `GlowingObjects`; the light found `by_rays` in place of the scan's where there is any; and whether they run this frame: while the flag `FLAG` is on, which is
         off on a first frame, with no frame before; none where no light of a frame before is held
         to read."""
         light_before, viewed_before = before
         if light_before is None:
             return [], False
         halvings = halvings_to_scan(extent)
-        block = PerFrame(bounce_view(view, viewed_before if viewed_before is not None else view, extent, exposure))
+        block = PerFrame(bounce_view(view, viewed_before if viewed_before is not None else view, extent, exposure, by_rays is not None and by_rays.goes_on))
         whole = {
             BOUNCE_VIEW_BINDING: block,
             BOUNCE_NEARNESS_BINDING: drawn[NEARNESS],
@@ -708,12 +733,14 @@ class BouncedLight:
         def read(found: "list[Any]") -> "dict[str, Any]":
             return dict(zip((BOUNCE_FOUND_BINDING, BOUNCE_SHINE_FOUND_BINDING), found))
 
+        lit = {**seen, GLOWING_PARTS_BINDING: glowing_parts}
+        if by_rays is None:
+            passes.append(bounce_pass(self.gather_kernel, {**lit, BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light}, gathered, half))
+        else:
+            passes += by_rays.passes
+            passes.append(bounce_pass(by_rays.averaged_by, {**lit, **by_rays.averaged_from}, [*gathered, *by_rays.kept], half))
         return [
             *passes,
-            bounce_pass(
-                self.gather_kernel,
-                {**seen, BOUNCE_LIGHT_THE_FRAME_BEFORE_BINDING: light, GLOWING_PARTS_BINDING: glowing_parts}, gathered, half,
-            ),
             *(
                 bounce_pass(kernel, {**seen, **read(found)}, target, half)
                 for _ in range(TIMES_AVERAGED)
