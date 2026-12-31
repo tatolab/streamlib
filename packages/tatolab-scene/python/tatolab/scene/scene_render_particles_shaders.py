@@ -94,7 +94,7 @@ float sent_onward(float cosine, float onward) {{
     return (1.0 - onward * onward) / max(across * sqrt(across), 1e-4);
 }}
 
-float3 sent_by_a_light<Records : LightRecords>(uint light, float3 p, float3 from_the_eye, float onward) {{
+float3 sent_by_a_light<Records : LightRecords>(uint light, float3 p, float wide, float3 from_the_eye, float onward) {{
     float4 kind_intensity_cone_size = Records::texel(light, 0u);
     if (kind_intensity_cone_size.x > 3.5) return float3(0.0, 0.0, 0.0);
     float3 center = Records::texel(light, 2u).xyz;
@@ -103,21 +103,23 @@ float3 sent_by_a_light<Records : LightRecords>(uint light, float3 p, float3 from
                              : sent_to_the_air<Records>(light, kind_intensity_cone_size, p);
     if (all(arrives <= 0.0)) return float3(0.0, 0.0, 0.0);
     float3 to_the_light = distant ? center : center - p;
+    // A lamp nearer than a puff is wide lights a part of it: what arrives is spread over the whole.
+    if (!distant) arrives *= dot(to_the_light, to_the_light) / (dot(to_the_light, to_the_light) + 0.25 * wide * wide + 1e-6);
     // Straight on is light from a light behind the particle, as the eye sees it.
     float cosine = dot(from_the_eye, normalize(to_the_light));
     return arrives * reaches_the_air(light, p, center) * sent_onward(cosine, onward);
 }}
 
-// The light a particle at `p` sends the eye of the scene's.
-float3 light_sent_from(float3 p, float3 from_the_eye, float onward) {{
+// The light a particle at `p`, `wide` across, sends the eye of the scene's.
+float3 light_sent_from(float3 p, float wide, float3 from_the_eye, float onward) {{
     find_the_live_lights();
     st_slopes = float4(0.0, 0.0, 0.0, 0.0);
     float3 sent = float3(0.0, 0.0, 0.0);
     for (uint light = 0u; light < min(view.light_count, MOST_LIGHTS_AT_HAND); light++) {{
-        sent += sent_by_a_light<LightsAtHand>(light, p, from_the_eye, onward);
+        sent += sent_by_a_light<LightsAtHand>(light, p, wide, from_the_eye, onward);
     }}
     for (uint light = MOST_LIGHTS_AT_HAND; light < view.light_count; light++) {{
-        sent += sent_by_a_light<LightsInTheTexture>(light, p, from_the_eye, onward);
+        sent += sent_by_a_light<LightsInTheTexture>(light, p, wide, from_the_eye, onward);
     }}
     sent /= 4.0 * PI;
     float3 around = float3(0.0, 0.0, 0.0);
@@ -276,7 +278,7 @@ ParticleToFragment main(uint corner : SV_VulkanVertexID) {
     output.clip_position = clip_of(placed_at);
     output.at = at;
     output.light = color_and_opacity.rgb
-                 * (light_sent_from(p, seen_along, glow_onward_haze_and_splashes.y) + glow_onward_haze_and_splashes.x);
+                 * (light_sent_from(p, wide, seen_along, glow_onward_haze_and_splashes.y) + glow_onward_haze_and_splashes.x);
     output.opacity = opacity * left_by_the_haze(p);
     output.depth = depth;
     output.deep_age_and_own = float3(soft * wide, share, own.x + 10.0 * own.y);
@@ -437,7 +439,7 @@ ParticleToFragment main(uint corner : SV_VulkanVertexID) {{
     ParticleToFragment output;
     output.clip_position = clip_of(placed_at);
     output.at = at;
-    output.light = color_and_opacity.rgb * light_sent_from(p + up * 0.02, seen_along, 0.5 * glow_onward_haze_and_splashes.y);
+    output.light = color_and_opacity.rgb * light_sent_from(p + up * 0.02, wide, seen_along, 0.5 * glow_onward_haze_and_splashes.y);
     output.opacity = opacity;
     output.depth = depth;
     output.deep_age_and_own = float3(drops ? 1.0 : 0.0, share, own.x + 10.0 * own.y);
@@ -499,7 +501,7 @@ ParticleToFragment main(uint corner : SV_VulkanVertexID) {
     float wide = ripple.z * (0.6 + 0.8 * own);
     // Rings thinner than a few pixels as they are seen, flat to the eye, shimmer: they fade out first.
     float3 seen_along = way_from_the_eye(p);
-    float thin = 0.12 * wide * max(abs(dot(seen_along, up)), 0.02);
+    float thin = 0.15 * wide * max(abs(dot(seen_along, up)), 0.02);
     float steep = ripple.y * saturate(thin / pixel_at(depth_along_the_view(p)) - 0.5);
     if (steep < 0.002) return not_drawn();
     float3 along = normalize(cross(up, up.y > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0)));
@@ -533,7 +535,7 @@ float4 main(ParticleToFragment ring) : SV_Target0 {
     if (abs(dot(shown, up) - ring.deep_age_and_own.x) > 0.012 + 0.002 * ring.depth) discard;
     float share = ring.deep_age_and_own.y, from_the_middle = length(ring.at);
     // Three waves that run outward together and flatten as they go.
-    float across = (from_the_middle - 0.85 * share) / 0.16;
+    float across = (from_the_middle - 0.85 * share) / 0.2;
     float lean = sin(across * 2.0 * PI) * exp(-across * across) * (1.0 - share) * (1.0 - share) * saturate(share * 10.0);
     lean *= saturate((1.0 - from_the_middle) * 6.0);
     float2 outward = ring.at / max(from_the_middle, 1e-3);
