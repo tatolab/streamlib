@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The frame programs a helper process records its GPU work through: lists of
-//! draws, dispatches, copies and mip-chain fills, one list one submission.
+//! draws, dispatches, copies, mip-chain fills and builds of a scene's meshes, one
+//! list one submission.
 
+mod build_of_a_scenes_meshes;
 #[cfg(test)]
 mod copy_pass_tests;
 mod frame_program_channel_of_one_helper;

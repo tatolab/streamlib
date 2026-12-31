@@ -438,6 +438,9 @@ pub(crate) enum EscalateRequestPass {
 
     #[serde(rename = "fill_mip_chain")]
     FillMipChain(EscalateRequestFillMipChainPass),
+
+    #[serde(rename = "build_meshes_again")]
+    BuildMeshesAgain(EscalateRequestBuildMeshesAgainPass),
 }
 
 impl EscalateRequestPass {
@@ -448,6 +451,7 @@ impl EscalateRequestPass {
             Self::Dispatch(_) => "dispatch",
             Self::Copy(_) => "copy",
             Self::FillMipChain(_) => "fill_mip_chain",
+            Self::BuildMeshesAgain(_) => "build_meshes_again",
         }
     }
 
@@ -458,6 +462,7 @@ impl EscalateRequestPass {
             Self::Dispatch(dispatch) => dispatch.name.take(),
             Self::Copy(copy) => copy.name.take(),
             Self::FillMipChain(fill) => fill.name.take(),
+            Self::BuildMeshesAgain(build) => build.name.take(),
         }
     }
 
@@ -468,6 +473,7 @@ impl EscalateRequestPass {
             Self::Dispatch(dispatch) => dispatch.enable_bit,
             Self::Copy(copy) => copy.enable_bit,
             Self::FillMipChain(fill) => fill.enable_bit,
+            Self::BuildMeshesAgain(build) => build.enable_bit,
         }
     }
 }
@@ -857,6 +863,46 @@ pub(crate) struct EscalateRequestFillMipChainPass {
     /// one mip level whose level 0 a pass before this one, or an earlier
     /// list, wrote.
     pub(crate) resource: u32,
+
+    /// The bit of a retained frame program's enable bits that runs the pass,
+    /// below [`ENABLE_BITS_OF_A_FRAME_PROGRAM`]; several passes may name one.
+    /// A one-shot runs every pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) enable_bit: Option<u32>,
+}
+
+/// Meshes of a scene `build_scene_of_triangle_meshes` answered with built again
+/// over the corners a geometry buffer holds once the passes before this one
+/// have run, and the scene's meshes placed over them where they were placed
+/// last: the rays the passes after this one trace find them as they now are.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestBuildMeshesAgainPass {
+    /// What the pass is called in a refusal and in the GPU times it reports;
+    /// `build_meshes_again N of this batch` when left out, or nothing for a
+    /// list of this one pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) name: Option<String>,
+
+    /// The scene, by its place in the list's resources.
+    pub(crate) scene: u32,
+
+    /// The geometry buffer the corners lie in, by its place in the list's
+    /// resources: one created with `acceleration_structure_input` among its
+    /// usages.
+    pub(crate) corners: u32,
+
+    /// The bytes from one corner to the next.
+    pub(crate) stride: u32,
+
+    /// Where in each corner its position, three f32s, starts, in bytes.
+    pub(crate) position_offset: u32,
+
+    /// Each mesh to build, as its place among the scene's and its first corner
+    /// in `corners`, lowercase hex-encoded little-endian u32 pairs: some of
+    /// those the scene was built to have built again, of as many corners as it
+    /// was built with.
+    pub(crate) meshes_hex: String,
 
     /// The bit of a retained frame program's enable bits that runs the pass,
     /// below [`ENABLE_BITS_OF_A_FRAME_PROGRAM`]; several passes may name one.

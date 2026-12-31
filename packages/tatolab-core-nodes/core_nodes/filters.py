@@ -163,7 +163,7 @@ def Vignette(  # noqa: N802
 
 @node.meta(
     category="Filters",
-    description="Give a picture a filmed feel: darken its corners with vignette_amount and add moving grain with grain_amount. Both start off, leaving the picture as it was. The grain changes grain_rate times a second, by each frame's own time: 24 reads as film, 60 changes it every frame.",
+    description="Give a picture a filmed feel: darken its corners with vignette_amount and add moving grain with grain_amount. Both start off, leaving the picture as it was. The grain changes grain_rate times a second, by each frame's own time: 24 reads as film, 60 changes it every frame. grain_like_film turns even noise into film's: clumps of several sizes, a little apart in each color, and faint in the darkest and the brightest parts.",
 )
 @node.shader(
     vignette_shade_function("FilmFinish")
@@ -186,7 +186,26 @@ float FilmFinish_grain(float2 uv, float grain_size, float frame)
     return lerp(near, far, within.y) - 0.5;
 }
 
-float4 FilmFinish(ImageInput image, float vignette_amount, float vignette_size, float vignette_softness, float grain_amount, float grain_size, float grain_rate)
+// Grains lie on one another in clumps: three layers of them, each coarser than the last and turned
+// against it, so no row of cells shows. Each color has grain of its own beside what they share.
+float3 FilmFinish_grain_of_film(float2 uv, float grain_size, float frame)
+{
+    float4 clumps = 0.0;
+    float2 turned = uv * float2(1.0, 0.5625);
+    for (int layer = 0; layer < 3; ++layer)
+    {
+        turned = mul(float2x2(0.7986, -0.6018, 0.6018, 0.7986), turned);
+        float2 at = (turned + 3.0) * float2(1.0, 1.0 / 0.5625);
+        float size = grain_size * (1.0 + 0.9 * layer * layer);
+        for (int color = 0; color < 4; ++color)
+        {
+            clumps[color] += FilmFinish_grain(at + color * 0.37, size, frame + layer * 7.0) * (0.95 - 0.22 * layer);
+        }
+    }
+    return (clumps.a * 0.8 + clumps.rgb * 0.6) * float3(1.0, 0.9, 1.25);
+}
+
+float4 FilmFinish(ImageInput image, float vignette_amount, float vignette_size, float vignette_softness, float grain_amount, float grain_size, float grain_rate, float grain_like_film)
 {
     float3 color = image.pixel.rgb;
     if (vignette_amount > 0.0)
@@ -197,7 +216,15 @@ float4 FilmFinish(ImageInput image, float vignette_amount, float vignette_size, 
     {
         float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
         float midtones = 1.0 - abs(saturate(luma) * 2.0 - 1.0) * 0.6;
-        color += FilmFinish_grain(image.uv, grain_size, floor(image.time * max(grain_rate, 0.0))) * grain_amount * midtones;
+float frame = floor(image.time * max(grain_rate, 0.0));
+        float3 grain = grain_like_film < 1.0 ? FilmFinish_grain(image.uv, grain_size, frame) * midtones : 0.0;
+        if (grain_like_film > 0.0)
+        {
+            float3 seen = saturate(color);
+            float3 of_film = FilmFinish_grain_of_film(image.uv, grain_size, frame) * sqrt(4.0 * seen * (1.0 - seen));
+            grain = lerp(grain, of_film, saturate(grain_like_film));
+        }
+        color += grain * grain_amount;
     }
     return float4(color, image.pixel.a);
 }
@@ -211,6 +238,7 @@ def FilmFinish(  # noqa: N802
     grain_amount: Annotated[float, FinishOff(0.0)] = 0.0,
     grain_size: float = 1.0,
     grain_rate: float = 24.0,
+    grain_like_film: float = 0.0,
 ) -> Texture: ...
 
 

@@ -32,7 +32,9 @@ use crate::core::context::{
     BoundKernel, BoundResource, GpuContextLimitedAccess, PassListBoundForOneSubmission,
     SurfaceBoundKernelBindingResource,
 };
-use crate::core::rhi::{ShaderCompilationTargetStage, SurfaceBoundKernelBindingKind};
+use crate::core::rhi::{
+    ComputeBindingSpec, ShaderCompilationTargetStage, SurfaceBoundKernelBindingKind,
+};
 
 /// The binding kind a wire enum names.
 pub(super) fn compute_binding_kind_from_wire(
@@ -545,7 +547,6 @@ pub(in super::super) fn declare_one_dispatch_for_a_tick<'list>(
     )?;
 
     let mut accesses = Vec::with_capacity(planned.len());
-    let mut acceleration_structures = Vec::new();
     for ((plan, target_id), surface_bound_resource) in planned.iter().zip(resolved_resources) {
         let (resource, usage, subresources) = match surface_bound_resource {
             SurfaceBoundKernelBindingResource::SampledTexture(registration) => {
@@ -576,16 +577,30 @@ pub(in super::super) fn declare_one_dispatch_for_a_tick<'list>(
                     level_0_of_every_layer,
                 )
             }
-            SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => (
-                bound.resource_of_the_surface(target_id, BoundResource::StorageBuffer(buffer)),
-                AccessUsage::StorageBuffer {
-                    binding: plan.binding_slot,
-                    access: StorageAccess::ReadWrite,
-                },
-                SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER,
-            ),
+            SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => {
+                // A tensor is taken as written whatever the shader declares:
+                // its completion value is named to other processes.
+                let written = !buffer.is_bound_as_geometry()
+                    || kernel
+                        .host_inner()
+                        .bindings()
+                        .iter()
+                        .find(|declared| declared.binding == plan.binding_slot)
+                        .is_none_or(ComputeBindingSpec::written_by_the_shader);
+                (
+                    bound.resource_of_the_surface(
+                        target_id,
+                        BoundResource::of_a_buffer_a_shader_binds(buffer),
+                    ),
+                    AccessUsage::StorageBuffer {
+                        binding: plan.binding_slot,
+                        access: StorageAccess::read_unless_written(written),
+                    },
+                    SubresourceRange::FIRST_LEVEL_OF_THE_FIRST_LAYER,
+                )
+            }
             SurfaceBoundKernelBindingResource::AccelerationStructure(top_level) => {
-                acceleration_structures.push(
+                accesses.push(
                     bound.trace_through_the_acceleration_structure(plan.binding_slot, top_level),
                 );
                 continue;
@@ -610,7 +625,6 @@ pub(in super::super) fn declare_one_dispatch_for_a_tick<'list>(
                 .and_then(|values| values.push_constants)
                 .map_or_else(|| resolved.push_constants.clone(), <[u8]>::to_vec),
             uniform_buffers: Vec::new(),
-            acceleration_structures,
         }),
         accesses,
     })

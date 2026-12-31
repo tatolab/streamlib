@@ -3,8 +3,9 @@
 
 """The meshes of a drawing a view may see, and the ranges of an index buffer that draw them alone.
 
-A mesh whose box lies wholly outside what the view sees is left out of the view's draws. One whose
-shader may place it outside its box, as a skin or a live card does, is always drawn. What casts a
+A mesh whose box lies wholly outside what the view sees is left out of the view's draws. A mesh a
+skin or blend shapes move has its box anew for each pose. One whose shader may place it outside its
+box, as a live card's does, is always drawn. What casts a
 shadow, or is copied, is not told by the view, so those draws take no ranges.
 
 Writing the ranges costs a moving camera more than the few meshes just beside the picture cost to
@@ -43,8 +44,11 @@ class MeshesShown:
         self._of: Any = None
         #: The first corner of each mesh, in the order they are laid out.
         self.first_corners = numpy.zeros(0, dtype=numpy.int64)
-        self._shown = numpy.zeros(0, dtype=numpy.uint8)
-        self._middles = self._halves = numpy.zeros((0, 3))
+        #: Where a draw of the scene shows each, and the middle and half the widths of the box it does in.
+        self.shown = numpy.zeros(0, dtype=numpy.uint8)
+        self.middles = self.halves = numpy.zeros((0, 3))
+        #: The number of the pose a skin or blend shapes hold each in, another for another pose.
+        self.poses = numpy.zeros(0, dtype=numpy.uint64)
         # The clip columns last looked through, and what they see and what a little beside it.
         self._seen: "tuple[Any, tuple[numpy.ndarray, numpy.ndarray]] | None" = None
 
@@ -52,13 +56,14 @@ class MeshesShown:
         """Hold the meshes of `textures`, a `DrawingTextures`."""
         if self._of is textures:
             return
-        first_corners, shown, boxes = textures.meshes_shown
+        first_corners, shown, boxes, poses = textures.meshes_shown
         corners = numpy.frombuffer(first_corners, dtype="<u4").astype(numpy.int64)
         if not numpy.array_equal(corners, self.first_corners):
             self.first_corners = corners
-        self._shown = numpy.frombuffer(shown, dtype=numpy.uint8)
+        self.shown = numpy.frombuffer(shown, dtype=numpy.uint8)
         placed = numpy.frombuffer(boxes, dtype="<f8").reshape(-1, 6)
-        self._middles, self._halves = placed[:, :3], placed[:, 3:]
+        self.middles, self.halves = placed[:, :3], placed[:, 3:]
+        self.poses = numpy.frombuffer(poses, dtype="<u8")
         self._of, self._seen = textures, None
 
     def seen_through(self, view: Any) -> "tuple[numpy.ndarray, numpy.ndarray]":
@@ -75,24 +80,28 @@ class MeshesShown:
         # Each plane bounding what is seen, a point on its inner side where the plane times it is
         # not negative: the picture's edges, then nearest and farthest.
         planes = numpy.array([far + across, far - across, far + down, far - down, along, far - along])
-        reaches = self._reaches(planes)
+        reaches = self.reach(planes)
         # An edge moves out by a share of how far in front of the eye the box reaches.
-        in_front = numpy.maximum(self._reaches(far[None]), 0.0)
+        in_front = numpy.maximum(self.reach(far[None]), 0.0)
         edges = numpy.array([1.0, 1.0, 1.0, 1.0, 0.0, 0.0])
         seen, beside = (
-            self._drawn_where((reaches + wider * in_front * edges < 0.0).any(axis=1))
+            self.drawn_where((reaches + wider * in_front * edges < 0.0).any(axis=1))
             for wider in (_WIDER_THAN_THE_PICTURE, _WIDER_ONCE_WRITTEN)
         )
         return seen, beside
 
-    def _reaches(self, planes: "numpy.ndarray") -> "numpy.ndarray":
-        """How far to the inner side of each of `planes` each mesh's box reaches."""
-        return self._middles @ planes[:, :3].T + planes[:, 3] + self._halves @ numpy.abs(planes[:, :3]).T
+    def reach(self, planes: "numpy.ndarray", which: Any = slice(None)) -> "numpy.ndarray":
+        """How far to the inner side of each of `planes` the box of each mesh reaches, or of those
+        `which` picks."""
+        return self.middles[which] @ planes[:, :3].T + planes[:, 3] + self.halves[which] @ numpy.abs(planes[:, :3]).T
 
-    def _drawn_where(self, outside: "numpy.ndarray") -> "numpy.ndarray":
+    def drawn_where(self, outside: "numpy.ndarray", which: Any = slice(None)) -> "numpy.ndarray":
+        """Whether each mesh, or each `which` picks, is drawn where its box lies wholly `outside` what
+        is seen, a row for each, and after them whether the corners of none are, which always are."""
         # A box that is no number is taken as seen.
-        drawn = numpy.ones(len(self._shown) + 1, dtype=bool)
-        drawn[:-1] = (self._shown != _SHOWN_NOWHERE) & ~((self._shown == _SHOWN_IN_ITS_BOX) & outside)
+        shown = self.shown[which].reshape(-1, *[1] * (outside.ndim - 1))
+        drawn = numpy.ones((len(shown) + 1, *outside.shape[1:]), dtype=bool)
+        drawn[:-1] = (shown != _SHOWN_NOWHERE) & ~((shown == _SHOWN_IN_ITS_BOX) & outside)
         return drawn
 
 

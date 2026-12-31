@@ -359,3 +359,48 @@ fn a_prim_that_draws_through_no_document_is_given_no_value() {
         "a prim bound to nothing"
     );
 }
+
+#[test]
+fn an_image_a_document_reaches_by_a_step_back_is_the_one_the_preview_surface_reads() {
+    let folder = tempfile::tempdir().unwrap();
+    for inside in ["materials", "textures"] {
+        std::fs::create_dir(folder.path().join(inside)).unwrap();
+    }
+    std::fs::write(
+        folder.path().join("textures/parquet_diff.png"),
+        a_png_of([200, 120, 60, 255]),
+    )
+    .unwrap();
+    std::fs::write(
+        folder.path().join("materials/parquet.mtlx"),
+        PARQUET_MTLX.replace("fileprefix=\"./\"", "fileprefix=\"../textures/\""),
+    )
+    .unwrap();
+    let universal = r#"            token outputs:surface.connect = </World/Looks/Parquet/Preview.outputs:surface>
+            def Shader "Preview"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </World/Looks/Parquet/Color.outputs:rgb>
+                token outputs:surface
+            }
+            def Shader "Color"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/parquet_diff.png@
+                float3 outputs:rgb
+            }"#;
+    let scene = folder.path().join("floor.usda");
+    let stage = a_stage_binding_the_document(universal);
+    std::fs::write(
+        &scene,
+        stage.replace("@./parquet.mtlx@", "@./materials/parquet.mtlx@"),
+    )
+    .unwrap();
+
+    let drawing = SceneStage::open(&scene, "", &folder.path().join("scratch"))
+        .unwrap()
+        .drawing()
+        .unwrap();
+
+    assert_eq!(drawing.textures.len(), 1, "one file is one texture");
+}

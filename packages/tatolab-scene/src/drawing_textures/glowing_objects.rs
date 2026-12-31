@@ -10,7 +10,6 @@ use openusd::gf::{Mat4d, Vec3d};
 use super::DrawingTextures;
 use super::displaced_surfaces::heights_moving;
 use super::drawn_grid_kind::DrawnGridKind;
-use super::glow_a_light_stands_on::a_light_stands_on_the_mesh;
 use crate::scene_drawing::{DrawnMesh, MaterialInput, SceneDrawing};
 
 /// The most parts one mesh is told in: a long tube or a string of bulbs sends its light from all
@@ -23,7 +22,7 @@ const SPARSE_IN_ITS_BOX: f64 = 0.25;
 
 /// The most triangles of a mesh told: its parts are found again with each drawing, and a larger
 /// one would hold that up.
-const MOST_TRIANGLES_TOLD: usize = 200_000;
+pub(super) const MOST_TRIANGLES_TOLD: usize = 200_000;
 
 /// How many floats `floats_of_the_glowing_parts` gives for each part.
 pub const FLOATS_PER_GLOWING_PART: usize = 16;
@@ -99,8 +98,7 @@ fn in_parts(triangles: &mut [Triangle], most: usize, told: &mut impl FnMut(&[Tri
 
 /// The parts `mesh`, laid out as record `record` of kind `kind`, glows in: none for one that does
 /// not glow, whose glow an image says, that is see-through or cut away in any part, whose points a
-/// skin, blend shapes or heights move, or that a rect or
-/// disk light stands on, which already sends its light.
+/// skin, blend shapes or heights move.
 pub(super) fn glowing_parts_of(
     drawing: &SceneDrawing,
     mesh: &DrawnMesh,
@@ -126,7 +124,6 @@ pub(super) fn glowing_parts_of(
         || mesh.skin.is_some()
         || mesh.blend_shapes.is_some()
         || mesh.positions.len() / 3 > MOST_TRIANGLES_TOLD
-        || a_light_stands_on_the_mesh(drawing, mesh)
     {
         return Vec::new();
     }
@@ -200,12 +197,16 @@ fn areas_placed_by(world: &Mat4d) -> [[f64; 3]; 3] {
 }
 
 impl DrawingTextures {
-    /// Each glowing part where its mesh stands now, as `FLOATS_PER_GLOWING_PART` floats: its middle
+    /// Each glowing part where its mesh stands now, but those of a mesh a rect or disk light stands on,
+    /// which already sends its light, as `FLOATS_PER_GLOWING_PART` floats: its middle
     /// and the instanced object it is of, or -1; `F` and `Q`'s zz; its xx, xy, xz and yy; the light
     /// it sends and `Q`'s yz. `Q` is its own transpose, so these are all of it.
     pub fn floats_of_the_glowing_parts(&self) -> Vec<f32> {
         let mut floats = Vec::with_capacity(self.glowing_parts.len() * FLOATS_PER_GLOWING_PART);
-        for part in &self.glowing_parts {
+        for part in self.glowing_parts.iter() {
+            if self.lights_on_glows.has_one_on(part.record) {
+                continue;
+            }
             let Some(placed) = self.placed_records.get(part.record) else {
                 continue;
             };

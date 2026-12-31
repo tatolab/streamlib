@@ -39,7 +39,7 @@ from tatolab.scene.scene_render_motion import (
     is_a_cut,
 )
 from tatolab.scene.scene_render_occlusion import rays_of
-from tatolab.scene.scene_render_shadows import MOST_SHADOW_TILES
+from tatolab.scene.scene_render_lights_casting_shadows import MOST_SHADOW_TILES
 from test_scene_render_instances import copies_of, rows_read_by, with_dots
 from test_scene_render_moved_prims import declarations, the_floor_at
 from test_scene_render_occlusion import a_perspective_view, an_orthographic_view
@@ -88,7 +88,7 @@ def test_the_first_frame_moves_nothing_and_each_after_it_is_measured_from_the_la
 def test_a_moved_prim_is_measured_from_where_the_last_frame_drawn_had_it_and_a_still_one_from_where_it_is(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render()
     room = str(the_room(tmp_path))
-    held_by_the_records = []
+    held_by_the_records, copied_in = [], []
     for height in (0.5, 1.0, 1.5, None):
         if height is not None:
             states.waiting.append(the_floor_at(room, height))
@@ -96,7 +96,9 @@ def test_a_moved_prim_is_measured_from_where_the_last_frame_drawn_had_it_and_a_s
         records, before = (depth_draws(ctx)[-1]["bindings"][name] for name in ("records", RECORDS_BEFORE_BINDING))
         assert records is not before
         held_by_the_records.append((records.pixels.copy(), before.pixels.copy()))
+        copied_in.append(len(ctx.gpu_limited_access.fills))
 
+    assert copied_in[1:] == [copied_in[0] + 1, copied_in[0] + 2, copied_in[0] + 2], "one submission a move"
     assert [measured_by(draw)[1] for draw in depth_draws(ctx)] == [False, True, True, False]
     for frame in (1, 2):
         assert numpy.array_equal(held_by_the_records[frame][1], held_by_the_records[frame - 1][0])
@@ -258,6 +260,18 @@ def test_a_camera_farther_than_it_moves_in_a_frame_was_cut_to():
     near, far = (FrameMeasured(a_perspective_view(numpy.array([at, 0.0, 0.0])), (64, 32), "a") for at in (2.0, 3.0))
     assert not is_a_cut(still, near, 10.0) and is_a_cut(still, far, 10.0)
     assert not is_a_cut(still, far, 0.0), "a scene of no size has no measure of far"
+
+
+def test_a_camera_whose_way_begins_again_elsewhere_was_cut_to():
+    gpu = SimpleNamespace(create_graphics_kernel=lambda **_: None)
+    motion = SceneMotion(gpu)
+    goes_on = []
+    # On its way, then back where the way began, on it again, at rest, and moved by hand from there.
+    for at in (1.0, 1.01, 1.02, 0.0, 0.01, 0.02, 0.02, 0.02, 1.02):
+        motion.take_up(FrameMeasured(a_perspective_view(numpy.array([at, 0.0, 0.0])), (64, 32), "a"), 10.0)
+        motion.drawn()
+        goes_on.append(motion.view_before is not None)
+    assert goes_on == [False, True, True, False, True, True, True, True, True]
 
 
 def test_each_point_lands_where_the_view_before_saw_it():

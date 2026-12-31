@@ -11,13 +11,14 @@ import re
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Callable
+from types import SimpleNamespace
+from typing import Any, Callable, Sequence
 
 import numpy
 from scene_render_frame_program_stand_in import FrameDroppedStandIn, FrameProgramStandIn
 from tatolab.scene import SceneRender
 from tatolab.scene.scene_state import AddedObject
-from tatolab.sdk import Transform, performance
+from tatolab.sdk import Color, Transform, performance
 
 #: The most textures of one shape a frame program copies into that one node may hold, as the
 #: engine counts them.
@@ -233,20 +234,27 @@ class PassListStandIn:
     def __exit__(self, exception_type: Any, *rest: Any) -> None:
         if exception_type is not None:
             return
-        # A list of copies out of pixel buffers alone fills textures from the CPU: it is counted
-        # apart from the batches of draws, and refused only by a refused fill.
-        if self.passes and all(
-            kind == "copy" and getattr(first, "surface_id", first) in self.gpu.pixel_buffers
-            for kind, first, *_ in self.passes
-        ):
+        # A list of copies out of pixel buffers, and of what a texture held before one lands in it,
+        # fills textures from the CPU: it is counted apart from the batches of draws, and refused
+        # only by a refused fill.
+        copies_alone = all(kind == "copy" for kind, *_ in self.passes)
+        out_of_pixel_buffers = copies_alone and [
+            getattr(first, "surface_id", first) in self.gpu.pixel_buffers for _, first, *_ in self.passes
+        ]
+        if out_of_pixel_buffers and any(out_of_pixel_buffers):
             if self.gpu.refusing == "fill":
                 self.gpu.refusing = None
                 raise RuntimeError("the GPU refused the fill")
             if self.gpu.refusing == "fill past the budget":
                 self.gpu.refusing = None
                 raise FrameDroppedStandIn("the fill's frame has two frames on the GPU already")
-            for _, first, second, _ in self.passes:
-                self.gpu.copy_surface_to_surface(first.surface_id, second)
+            for (_, first, second, _), out_of_a_pixel_buffer in zip(self.passes, out_of_pixel_buffers):
+                if out_of_a_pixel_buffer:
+                    self.gpu.copy_surface_to_surface(first.surface_id, second)
+                    continue
+                assert "copy_src" in first.usage and "copy_dst" in second.usage
+                assert not first.closed and not second.closed
+                second.pixels[...] = first.pixels
             self.gpu.fills.append([second for _, _, second, _ in self.passes])
             return
         # As the engine, every copy is checked before anything is recorded: a refused one, or a
@@ -319,12 +327,14 @@ class GpuStandIn:
         return request
 
     def create_geometry_buffer(
-        self, data: bytes, usage: "list[str]", byte_size: "int | None" = None
+        self, data: "bytes | None", usage: "list[str]", byte_size: "int | None" = None
     ) -> GeometryBufferStandIn:
         if self.refusing == "geometry" or [self.refusing] == usage:
             self.refusing = None
             raise RuntimeError(f"the GPU refused a {usage[0]} geometry buffer")
-        buffer = GeometryBufferStandIn(data.ljust(byte_size or len(data), b"\0"), usage)
+        assert usage != ["storage"] and not {"storage", "index"} <= set(usage), "as the engine refuses them"
+        held = data or b""
+        buffer = GeometryBufferStandIn(held.ljust(byte_size or len(held), b"\0"), usage)
         self.buffers.append(buffer)
         return buffer
 
@@ -337,13 +347,13 @@ class GpuStandIn:
 
     def build_scene_of_triangle_meshes(
         self, vertices: Any, stride: int, meshes: "list[tuple[int, int]]", placed: bytes, *,
-        position_offset: int = 0, label: str = "",
+        position_offset: int = 0, label: str = "", built_again: "Sequence[int]" = (),
     ) -> TracedSceneStandIn:
         assert "acceleration_structure_input" in vertices.usage, "rays are traced through a buffer made for it"
         assert meshes and all(count >= 3 and count % 3 == 0 for _, count in meshes), "whole triangles"
         if self.refusing == "traced scene":
             raise RuntimeError("the GPU has no memory for the scene's structure")
-        self.traced_scenes.append(TracedSceneStandIn(vertices, meshes, placed))
+        self.traced_scenes.append(TracedSceneStandIn(vertices, meshes, placed, built_again))
         return self.traced_scenes[-1]
 
     def copy_surface_to_surface(self, source_surface_id: str, destination: TextureStandIn) -> None:
@@ -435,14 +445,23 @@ class GpuStandIn:
 class TracedSceneStandIn:
     """What rays are traced through, keeping the meshes it was built of and each placement."""
 
-    def __init__(self, vertices: Any, meshes: "list[tuple[int, int]]", placed: bytes) -> None:
-        self.vertices, self.meshes = vertices, list(meshes)
+    def __init__(self, vertices: Any, meshes: "list[tuple[int, int]]", placed: bytes, built_again: "Sequence[int]") -> None:
+        self.vertices, self.meshes, self.may_be_built_again = vertices, list(meshes), list(built_again)
+        # Each build of some of them again: the corners and each mesh with its first corner.
+        self.builds: "list[tuple[Any, list[tuple[int, int]]]]" = []
         self.room = len(placed) // 56
         self.placements = [placed]
 
     def place(self, placed: bytes) -> None:
         assert len(placed) // 56 <= self.room, "no more are placed than it was built with"
         self.placements.append(placed)
+
+    def build_again(self, corners: Any, meshes: "list[tuple[int, int]]") -> None:
+        assert "acceleration_structure_input" in corners.usage and meshes
+        for mesh, first in meshes:
+            assert mesh in self.may_be_built_again, "a mesh the scene was built to build again"
+            assert 12 * (first + self.meshes[mesh][1]) <= corners.byte_size, "within its corners"
+        self.builds.append((corners, list(meshes)))
 
 
 class RecordingKernel:
@@ -546,6 +565,8 @@ class ContextStandIn:
         self.video_mask = RecordingOutputPin()
         # Its `motion` picture, likewise.
         self.motion = RecordingOutputPin()
+        # What it hands a node that blurs what is out of focus.
+        self.depth_in_focus, self.lens_blur = RecordingOutputPin(), RecordingOutputPin()
         # A project holding no project file, so its color config is OCIO's ACES studio config.
         self.project_directory = "/a/project/holding/no/project/file"
 
@@ -622,6 +643,9 @@ def a_scene_render(
     anti_aliasing: "ValueInput | None" = None,
     drawn_size: "ValueInput | None" = None,
     light_wrap: "ValueInput | None" = None,
+    haze: "ValueInput | None" = None,
+    haze_color: "ValueInput | None" = None,
+    focus_distance: "ValueInput | None" = None,
     shown_through_view: "ValueInput | None" = None,
     traces_rays: bool = False,
 ) -> "tuple[Any, ContextStandIn, StatesArriving, RecordingOutputPin, RecordingOutputPin]":
@@ -647,6 +671,9 @@ def a_scene_render(
         anti_aliasing=anti_aliasing or ValueInput(False),
         drawn_size=drawn_size or ValueInput(1.0),
         light_wrap=light_wrap or ValueInput(0.0),
+        haze=haze or ValueInput(0.0),
+        haze_color=haze_color or ValueInput(Color(1.0, 1.0, 1.0)),
+        focus_distance=focus_distance or ValueInput(None),
         shown_on_display=ValueInput("sRGB - Display"),
         shown_through_view=shown_through_view or ValueInput("ACES 2.0 - SDR 100 nits (Rec.709)"),
         view_camera=editor.camera,
@@ -664,6 +691,8 @@ def a_scene_render(
         video_mask=ctx.video_mask,
         depth=depth,
         motion=ctx.motion,
+        depth_in_focus=ctx.depth_in_focus,
+        lens_blur=ctx.lens_blur,
         editor_view=editor.editor_view,
         ctx=ctx,
     )

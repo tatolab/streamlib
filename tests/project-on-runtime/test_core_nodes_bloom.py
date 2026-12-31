@@ -3,7 +3,8 @@
 
 """Core Nodes' `Bloom` on `tatolabd`: two bright squares bloomed on the GPU and read back. The
 squares glow alike around themselves, in a picture of light and in an 8-bit one, what a mask
-covers does not glow, and with no strength the picture comes back bit for bit."""
+covers does not glow, streaks run along the rows alone, halation is red, and with no strength the
+picture comes back bit for bit."""
 
 import json
 import shutil
@@ -31,6 +32,8 @@ BLOOMS = {
     "BLOOMED_LIGHT": ({"strength": 0.4, "threshold": 3.0}, "light"),
     "BLOOMED_UNDER_A_MASK": ({"strength": 0.4, "threshold": 3.0}, "light"),
     "BLOOMED_SRGB": ({"strength": 2.0, "threshold": 0.8}, "srgb"),
+    "STREAKED_LIGHT": ({"strength": 0.0, "threshold": 3.0, "streaks": 1.0}, "light"),
+    "HALATED_LIGHT": ({"strength": 0.0, "threshold": 3.0, "halation": 1.0}, "light"),
     "NOT_BLOOMED_LIGHT": ({"strength": 0.0}, "light"),
     "NOT_BLOOMED_SRGB": ({"strength": 0.0}, "srgb"),
 }
@@ -116,3 +119,11 @@ def test_bright_squares_glow_alike_but_for_what_a_mask_covers_and_no_strength_ch
     unmasked_glow = (picture["BLOOMED_LIGHT"] - light)[..., 0]
     assert masked_glow[left_of_the_left_square] > 0.9 * unmasked_glow[left_of_the_left_square]
     assert masked_glow[right_of_the_right_square] < 0.1 * unmasked_glow[right_of_the_right_square]
+
+    streaks, halo = picture["STREAKED_LIGHT"] - light, picture["HALATED_LIGHT"] - light
+    middle = probes.LEFT_SQUARE_LEFT + probes.SQUARE_SIDE // 2
+    away = probes.SQUARE_SIDE + 10
+    assert streaks[row, middle - away, 2] > 0.0, "no streak runs along the row"
+    assert streaks[row, middle - away, 2] > 5.0 * streaks[row - away, middle, 2], "the streaks spread up"
+    assert streaks[row, middle - away, 2] > streaks[row, middle - away, 0], "a streak is not in its color"
+    assert halo[(*left_of_the_left_square, 0)] > 4.0 * halo[row, probes.LEFT_SQUARE_LEFT - 3, 1] > 0.0, "the halo is not red"

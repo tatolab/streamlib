@@ -204,7 +204,8 @@ pub(crate) fn mip_chain_fill_pass_wire_entry<'py>(
 /// The fields of a pass entry that name a surface until the list's resources
 /// are numbered: the pass's own, and those of each binding, target and
 /// geometry buffer it names.
-const PASS_FIELDS_NAMING_A_RESOURCE: [&str; 3] = ["resource", "source", "destination"];
+const PASS_FIELDS_NAMING_A_RESOURCE: [&str; 5] =
+    ["resource", "source", "destination", "scene", "corners"];
 
 /// The fields of a pass holding a list of entries that each may name a
 /// resource: its bindings, color targets and vertex buffers.

@@ -55,6 +55,7 @@ from .scene_render_glowing_objects import GLOWING_OBJECTS_SLANG, GLOWING_PARTS_B
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_occlusion import rays_of
 from .scene_render_targets import DEPTH_TEXTURE_FORMAT
+from .scene_render_texels_copied_in_on_the_gpu import CopiesSubmittedTogether
 
 #: Each pixel's bounced light, linear and unscaled by exposure, in rgb, and in alpha the share of
 #: its hemisphere the surfaces sending it leave to the dome.
@@ -637,7 +638,7 @@ class BouncedLight:
     #: The enable flag that runs the bounce's passes in a frame with a frame before.
     FLAG = "bounced light"
 
-    def __init__(self, gpu: Any) -> None:
+    def __init__(self, gpu: Any, copies: "CopiesSubmittedTogether | None" = None) -> None:
         def kernel(label: str, fragment: str, formats: "tuple[str, ...]" = (BOUNCE_FORMAT,)) -> Any:
             return gpu.create_graphics_kernel(
                 color_attachment_formats=list(formats),
@@ -664,7 +665,7 @@ class BouncedLight:
         self._half_size: "dict[int, ProgramTargets]" = {}
         self._smaller: "dict[int, ProgramTargets]" = {}
         self.targets = ProgramTargets({name: (BOUNCE_FORMAT, DRAWN_AND_READ_USAGE) for name in (BOUNCE, SHINE)})
-        self.glowing_objects = GlowingObjects()
+        self.glowing_objects = GlowingObjects(copies)
         self._nothing_bounced: "dict[str, Any] | None" = None
         self._refused_at: "tuple[int, int] | None" = None
 

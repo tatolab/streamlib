@@ -20,21 +20,21 @@ impl SceneStage {
         &self,
         material_path: &str,
     ) -> Result<Option<MaterialXSource>, SceneRefusal> {
-        materialx_source_of(&self.stage, &self.defined_prim(material_path)?)
+        materialx_source_of(self.stage()?, &self.defined_prim(material_path)?)
     }
 
     /// The path of the material the prim at `prim_path` is drawn with, or `None` for a prim bound
     /// to none the stage holds.
     pub fn bound_material_of(&self, prim_path: &str) -> Result<Option<String>, SceneRefusal> {
         let prim = self.defined_prim(prim_path)?;
-        let Some(bound) = bound_material_path(&self.stage, prim.path())? else {
+        let Some(bound) = bound_material_path(self.stage()?, prim.path())? else {
             return Ok(None);
         };
         // A binding may name a prim the scene lacks.
         let Ok(path) = sdf::Path::new(&bound) else {
             return Ok(None);
         };
-        let material = self.stage.prim(path).map_err(SceneRefusal::stage)?;
+        let material = self.stage()?.prim(path).map_err(SceneRefusal::stage)?;
         let is_held = material.is_defined().map_err(SceneRefusal::stage)?;
         Ok(is_held.then_some(bound))
     }
@@ -57,7 +57,7 @@ impl SceneStage {
         numbers: &[f64],
     ) -> Result<(), SceneRefusal> {
         let material = self.defined_prim(material_path)?;
-        if materialx_source_of(&self.stage, &material)?.is_none() {
+        if materialx_source_of(self.stage()?, &material)?.is_none() {
             return Err(SceneRefusal::NoMaterialXDocument {
                 path: material_path.to_owned(),
                 input: input.to_owned(),

@@ -52,30 +52,29 @@ float2 live_light_level_at(uint slot, uint level) {{
 """
 
 #: `find_the_live_lights()`, which a stage calls before the rest, `live_light_of(material)`, the slot
-#: of the live picture that is the glow of material number `material - 1`, or -1 for none, and `live_light_texel(slot, within, level)`, that picture at
-#: `within`, blurred to `level`. It reads the texture `THE_AREA_LIGHT_TABLE_BINDING`.
+#: of the live picture that is the glow of material number `material - 1`, or -1 for none,
+#: `live_light_texel(slot, within, level)`, that picture at `within`, blurred to `level`, and
+#: `live_light_mean(slot)`, the mean of it. It reads the texture `THE_AREA_LIGHT_TABLE_BINDING`.
 LIVE_LIGHTS_READ_SLANG = _LAYOUT_SLANG + f"""
 // The slots' marks, read once for all of a pixel's lights: the slots are filled from the first.
-static uint live_lights_shining;
 static float live_light_marks[MOST_LIVE_LIGHTS];
 
 void find_the_live_lights() {{
-    live_lights_shining = 0u;
+    // Unrolled, here and where they are looked through, so each mark is a register of its own.
+    [ForceUnroll]
     for (uint slot = 0u; slot < MOST_LIVE_LIGHTS; slot++) {{
         float2 mark = THE_AREA_LIGHT_TABLE_BINDING.Load(int3(int(FIRST_LIVE_LIGHT_MARK + slot), 0, 0)).xy;
-        float material = mark.x + mark.y * {_MARK_SPLIT}.0;
-        if (material < 0.5) break;
-        live_light_marks[slot] = material;
-        live_lights_shining = slot + 1u;
+        live_light_marks[slot] = mark.x + mark.y * {_MARK_SPLIT}.0;
     }}
 }}
 
 int live_light_of(float material) {{
-    if (material < 0.5) return -1;
-    for (uint slot = 0u; slot < live_lights_shining; slot++) {{
-        if (live_light_marks[slot] == material) return int(slot);
+    int found = -1;
+    [ForceUnroll]
+    for (uint slot = 0u; slot < MOST_LIVE_LIGHTS; slot++) {{
+        if (live_light_marks[slot] == material) found = int(slot);
     }}
-    return -1;
+    return material < 0.5 ? -1 : found;
 }}
 
 float3 live_light_level(uint slot, float2 within, uint level) {{
@@ -90,6 +89,10 @@ float3 live_light_texel(int slot, float2 within, float level) {{
     uint sharper = uint(held);
     return lerp(live_light_level(uint(slot), within, sharper),
                 live_light_level(uint(slot), within, min(sharper + 1u, LIVE_LIGHT_LEVELS - 1u)), held - float(sharper));
+}}
+
+float3 live_light_mean(int slot) {{
+    return THE_AREA_LIGHT_TABLE_BINDING.Load(int3(int2(live_light_level_at(uint(slot), LIVE_LIGHT_LEVELS - 1u)), 0)).rgb;
 }}
 """
 

@@ -73,6 +73,13 @@ pub(crate) enum GraphAccessKind {
     TransferDestination {
         discards: bool,
     },
+    /// An acceleration structure a shader traces rays through.
+    AccelerationStructureTraced,
+    /// A scene whose meshes are built again: what its meshes were is read to
+    /// refit them.
+    AccelerationStructureBuilt,
+    /// The corners the meshes of a scene are built over.
+    AccelerationStructureBuildInput,
 }
 
 impl GraphAccessKind {
@@ -244,6 +251,22 @@ pub(crate) fn scope_of(
                 transfer_layout(VulkanLayout::TRANSFER_DST_OPTIMAL),
             )
         },
+        GraphAccessKind::AccelerationStructureTraced => only_reads(
+            shader_stages,
+            VulkanAccess::ACCELERATION_STRUCTURE_READ,
+            None,
+        ),
+        GraphAccessKind::AccelerationStructureBuilt => read_and_written(
+            VulkanStage::ACCELERATION_STRUCTURE_BUILD,
+            Some(VulkanAccess::ACCELERATION_STRUCTURE_READ),
+            Some(VulkanAccess::ACCELERATION_STRUCTURE_WRITE),
+            None,
+        ),
+        GraphAccessKind::AccelerationStructureBuildInput => only_reads(
+            VulkanStage::ACCELERATION_STRUCTURE_BUILD,
+            VulkanAccess::SHADER_READ,
+            None,
+        ),
     }
 }
 
@@ -285,5 +308,17 @@ pub(crate) fn where_a_later_reader_reads_a_buffer() -> StagesAndAccesses {
             | VulkanAccess::SHADER_STORAGE_READ
             | VulkanAccess::TRANSFER_READ
             | VulkanAccess::HOST_READ,
+    )
+}
+
+/// Where later work reads an acceleration structure: a dispatch or a trace
+/// through it, and the next build of it, which writes over it too. Named only
+/// where there is one, on a device that traces rays.
+pub(crate) fn where_a_later_reader_reads_an_acceleration_structure() -> StagesAndAccesses {
+    StagesAndAccesses::of(
+        VulkanStage::COMPUTE_SHADER
+            | VulkanStage::RAY_TRACING_SHADER
+            | VulkanStage::ACCELERATION_STRUCTURE_BUILD,
+        VulkanAccess::ACCELERATION_STRUCTURE_READ | VulkanAccess::ACCELERATION_STRUCTURE_WRITE,
     )
 }

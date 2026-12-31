@@ -123,6 +123,7 @@ def a_street(tmp_path: Path, materials: int = 12, meshes: int = 40) -> "tuple[An
             numpy.array([first for first, _count, _middle in see_through], dtype="<u4").tobytes(),
             bytes(len(see_through)),
             numpy.array([(*middle, 0.1, 0.1, 0.1) for *_corners, middle in see_through], dtype="<f8").tobytes(),
+            bytes(8 * len(see_through)),
         ],
     )
     views = []

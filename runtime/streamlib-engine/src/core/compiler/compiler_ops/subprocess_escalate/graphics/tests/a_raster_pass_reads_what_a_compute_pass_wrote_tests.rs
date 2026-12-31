@@ -145,7 +145,6 @@ fn a_raster_pass_reads_a_storage_image_an_earlier_compute_pass_wrote() {
                     group_count: [PICTURE_SIDE / 8, PICTURE_SIDE / 8, 1],
                     push_constants: Vec::new(),
                     uniform_buffers: Vec::new(),
-                    acceleration_structures: Vec::new(),
                 }),
                 accesses: vec![
                     ResourceAccess::of(
@@ -348,7 +347,6 @@ fn the_first_raster_pass_fetches_vertices_an_earlier_compute_pass_wrote() {
                     group_count: [1, 1, 1],
                     push_constants: Vec::new(),
                     uniform_buffers: Vec::new(),
-                    acceleration_structures: Vec::new(),
                 }),
                 accesses: vec![ResourceAccess::of(
                     written_positions,

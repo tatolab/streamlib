@@ -20,6 +20,7 @@ or at half of that and so on: the smoothing keeps the shadows' edges to the surf
 
 from __future__ import annotations
 
+import functools
 import struct
 from typing import Any
 
@@ -30,7 +31,7 @@ from .scene_render_frame_program import ExtentOf, Groups, PerFrame, ProgramTextu
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_occlusion import rays_of
 from .scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_SIZE
-from .scene_render_shadows import DISK, RECT, lights_of
+from .scene_render_lights_casting_shadows import DISK, RECT, lights_of
 from .scene_render_traced_scene import TracedScene
 from .scene_render_traced_shadow_shaders import (
     ARRIVES_BINDING,
@@ -93,9 +94,10 @@ class _Held:
         )
 
 
-def _names_of_those_held() -> "list[str]":
+@functools.cache
+def _names_of_those_held() -> "tuple[str, ...]":
     held = _Held(0)
-    return [texture.name for texture in (*held.rays, *held.colors, *held.found, held.arrives)]
+    return tuple(texture.name for texture in (*held.rays, *held.colors, *held.found, held.arrives))
 
 
 class TracedShadows:

@@ -14,9 +14,9 @@ use super::resources_of_a_list::{
 };
 use super::transients_sharing_a_texture::hold_transients_no_two_passes_need_at_once_in_one_texture;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
-    ENABLE_BITS_OF_A_FRAME_PROGRAM, EscalateRequestCopyPass, EscalateRequestDeclareFrameProgram,
-    EscalateRequestDispatchPass, EscalateRequestDrawPass, EscalateRequestExtent,
-    EscalateRequestExtentRule, EscalateRequestFillMipChainPass,
+    ENABLE_BITS_OF_A_FRAME_PROGRAM, EscalateRequestBuildMeshesAgainPass, EscalateRequestCopyPass,
+    EscalateRequestDeclareFrameProgram, EscalateRequestDispatchPass, EscalateRequestDrawPass,
+    EscalateRequestExtent, EscalateRequestExtentRule, EscalateRequestFillMipChainPass,
     EscalateRequestFrameProgramResource, EscalateRequestFrameProgramSelector,
     EscalateRequestHistoryView, EscalateRequestHistoryWhenNeverWritten, EscalateRequestPass,
     EscalateRequestSelectorChooses,
@@ -69,12 +69,14 @@ pub(super) enum PassKindDeclared {
     Dispatch(EscalateRequestDispatchPass),
     Copy(EscalateRequestCopyPass),
     FillMipChain(EscalateRequestFillMipChainPass),
+    BuildMeshesAgain(EscalateRequestBuildMeshesAgainPass),
 }
 
 impl PassKindDeclared {
     /// Every place in the program's resources this pass names: each binding,
     /// target and geometry buffer of a draw, each binding of a dispatch, a
-    /// copy's two sides and the texture a mip-chain fill fills.
+    /// copy's two sides, the texture a mip-chain fill fills, and the scene and
+    /// the corners a build of a scene's meshes names.
     pub(super) fn places_in_the_list_named(&self) -> Vec<u32> {
         match self {
             Self::Draw { draw, .. } => draw
@@ -94,12 +96,13 @@ impl PassKindDeclared {
                 .collect(),
             Self::Copy(copy) => vec![copy.source, copy.destination],
             Self::FillMipChain(fill) => vec![fill.resource],
+            Self::BuildMeshesAgain(build) => vec![build.scene, build.corners],
         }
     }
 
     /// The place in the program's resources the binding or target `chooses`
     /// names, as [`EscalateRequestSelectorChooses::place_it_chooses_among`]
-    /// finds it; `None` for a copy and a mip-chain fill, which hold neither.
+    /// finds it; `None` for a pass that runs no kernel, which holds neither.
     fn place_a_selector_chooses(
         &mut self,
         chooses: &EscalateRequestSelectorChooses,
@@ -131,7 +134,7 @@ impl PassKindDeclared {
                 std::iter::empty(),
                 None,
             ),
-            Self::Copy(_) | Self::FillMipChain(_) => None,
+            Self::Copy(_) | Self::FillMipChain(_) | Self::BuildMeshesAgain(_) => None,
         }
     }
 }
@@ -456,7 +459,8 @@ fn refuse_an_extent_no_rule_follows(
         EscalateRequestPass::Draw(draw) => draw.render_area.follows_the_extent(),
         EscalateRequestPass::Dispatch(_)
         | EscalateRequestPass::Copy(_)
-        | EscalateRequestPass::FillMipChain(_) => false,
+        | EscalateRequestPass::FillMipChain(_)
+        | EscalateRequestPass::BuildMeshesAgain(_) => false,
     });
     if a_texture_follows_it || a_render_area_follows_it {
         return Ok(());
@@ -570,6 +574,9 @@ fn named_passes_of(
                 EscalateRequestPass::Dispatch(dispatch) => PassKindDeclared::Dispatch(dispatch),
                 EscalateRequestPass::Copy(copy) => PassKindDeclared::Copy(copy),
                 EscalateRequestPass::FillMipChain(fill) => PassKindDeclared::FillMipChain(fill),
+                EscalateRequestPass::BuildMeshesAgain(build) => {
+                    PassKindDeclared::BuildMeshesAgain(build)
+                }
             };
             Ok(PassDeclared {
                 name,

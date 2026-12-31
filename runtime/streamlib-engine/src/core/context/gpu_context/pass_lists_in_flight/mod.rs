@@ -178,12 +178,13 @@ impl SurfacesAPassListWrites {
                             | SurfaceBoundKernelBindingResource::AccelerationStructure(_) => {}
                             // A written storage buffer carrying no completion
                             // timeline is read by the CPU or a tensor's
-                            // `__dlpack__` as soon as the batch returns.
+                            // `__dlpack__` as soon as the batch returns; a
+                            // geometry buffer only by what the queue runs later.
                             SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => writes
                                 .note_a_bound_storage_buffer(
                                     buffer,
                                     bound.written,
-                                    bound.written,
+                                    bound.written && !buffer.is_bound_as_geometry(),
                                     &mut timelines_of_the_storage_buffers_bound,
                                 ),
                         }
@@ -191,6 +192,8 @@ impl SurfacesAPassListWrites {
                 }
                 LoweredPass::MipChainFill(fill) => written_textures.push(&fill.registration),
                 LoweredPass::Clear(clear) => written_textures.push(&clear.registration),
+                // Read by nothing outside the engine's own queue.
+                LoweredPass::MeshesBuiltAgain(_) => {}
                 // A copy's destination that is no texture is a pixel buffer:
                 // a copy refuses a storage buffer on either side when it is
                 // resolved. A source pixel buffer is only read.

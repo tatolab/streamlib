@@ -242,7 +242,6 @@ impl OnePassOverASurface {
                     group_count: [width, height, 1],
                     push_constants: Vec::new(),
                     uniform_buffers: Vec::new(),
-                    acceleration_structures: Vec::new(),
                 }),
                 accesses,
             })

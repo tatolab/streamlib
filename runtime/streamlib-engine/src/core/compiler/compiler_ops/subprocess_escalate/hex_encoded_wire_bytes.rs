@@ -3,6 +3,8 @@
 
 //! Hex-encoded byte payloads on the escalate wire, decoded.
 
+use crate::core::error::{Error, Result};
+
 /// Decode lowercase hex into bytes, returning a clean error message on
 /// any malformed character or odd-length input. Empty string decodes to
 /// an empty Vec — the caller validates push-constant size separately
@@ -31,6 +33,20 @@ pub(super) fn decode_hex(s: &str) -> std::result::Result<Vec<u8>, String> {
         out.push((nibble(pair[0])? << 4) | nibble(pair[1])?);
     }
     Ok(out)
+}
+
+/// The little-endian u32s `hex` spells.
+pub(super) fn words_of_hex(what: &str, hex: &str) -> Result<Vec<u32>> {
+    let bytes = decode_hex(hex)
+        .map_err(|e| Error::Configuration(format!("{what} does not decode: {e}")))?;
+    let (words, rest) = bytes.as_chunks::<4>();
+    if !rest.is_empty() {
+        return Err(Error::Configuration(format!(
+            "{what} holds {} byte(s), which is no whole number of 4-byte words",
+            bytes.len()
+        )));
+    }
+    Ok(words.iter().map(|word| u32::from_le_bytes(*word)).collect())
 }
 
 #[cfg(test)]

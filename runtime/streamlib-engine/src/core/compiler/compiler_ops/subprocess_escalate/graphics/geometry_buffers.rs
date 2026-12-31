@@ -83,12 +83,28 @@ fn create_geometry_buffer(
     }
     if req.usage.is_empty() {
         return Err(Error::Configuration(
-            "usage is empty; a geometry buffer is some of `vertex`, `index` and \
+            "usage is empty; a geometry buffer is some of `vertex`, `index`, `storage` and \
              `acceleration_structure_input`"
                 .to_string(),
         ));
     }
     let usages = buffer_usages_of_the_wire(&req.usage);
+    if usages.contains(BufferUsages::STORAGE) {
+        if usages == BufferUsages::STORAGE {
+            return Err(Error::Configuration(
+                "usage is `storage` alone, and a geometry buffer is read by a draw or a scene's \
+                 build too; acquire a storage buffer instead"
+                    .to_string(),
+            ));
+        }
+        if usages.contains(BufferUsages::INDEX) {
+            return Err(Error::Configuration(
+                "usage names `index` and `storage`; a draw's indices are checked against what the \
+                 buffer was filled with, which a kernel's writes would change unseen"
+                    .to_string(),
+            ));
+        }
+    }
     let handle_id = registry.acquire_a_one_off_for_the_helper_counted_under_its_shape(
         sandbox,
         OneOffAcquisitionShape::Buffer { byte_size, usages },
@@ -314,6 +330,7 @@ fn buffer_usages_of_the_wire(usage: &[EscalateGeometryBufferUsage]) -> BufferUsa
         .fold(BufferUsages::NONE, |usages, wire| match wire {
             EscalateGeometryBufferUsage::Vertex => usages | BufferUsages::VERTEX,
             EscalateGeometryBufferUsage::Index => usages | BufferUsages::INDEX,
+            EscalateGeometryBufferUsage::Storage => usages | BufferUsages::STORAGE,
             EscalateGeometryBufferUsage::AccelerationStructureInput => {
                 usages | BufferUsages::ACCELERATION_STRUCTURE_INPUT
             }

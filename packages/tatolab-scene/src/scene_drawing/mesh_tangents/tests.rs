@@ -99,3 +99,13 @@ fn a_triangle_mapping_no_area_of_its_texture_takes_a_tangent_at_a_right_angle_to
         }
     }
 }
+
+#[test]
+fn a_mesh_whose_corners_are_all_at_one_place_takes_tangents_at_a_right_angle_to_its_normals() {
+    let mut one_place = square(true);
+    one_place.positions = vec![[0.25, 1.0, -3.0]; 6];
+
+    for tangent in tangents_of(&one_place).iter() {
+        assert_eq!(*tangent, tangent_perpendicular_to([0.0, 0.0, 1.0]));
+    }
+}
