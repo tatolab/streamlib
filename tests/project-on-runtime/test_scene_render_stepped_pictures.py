@@ -20,6 +20,7 @@ import re
 import warnings
 from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
 
 import pytest
 
@@ -42,6 +43,12 @@ RECORDED_HASHES = Path(__file__).with_name("scene_render_stepped_picture_hashes.
 #: change that means to change what Scene Render draws does.
 RECORD_ENVIRONMENT_VARIABLE = "STREAMLIB_RECORD_STEPPED_SCENE_RENDER_PICTURES"
 SELECTED_DEVICE_LOG_LINE = re.compile(r"Selected Vulkan device: (.+?) \(type:")
+#: How the Vulkan device that draws on the CPU, lavapipe, names itself.
+DEVICE_DRAWING_ON_THE_CPU = "llvmpipe"
+#: What a node's log says of a tick that outlasted the engine's wait for it.
+A_TICK_WAS_NOT_ANSWERED = re.compile(r"tick \d+ was not answered: ")
+
+Drawn = TypeVar("Drawn")
 
 
 def host_cpu_model() -> str:
@@ -77,21 +84,43 @@ def pictures_hashed_once_the_camera_moves(tatolabd: TatolabdUnderTest, project_i
     return reported["pictures"]
 
 
+def of_a_run_with_every_tick_answered(
+    drawn_by_a_run: "Callable[[Path], tuple[TatolabdUnderTest, Drawn]]", project_directory: Path
+) -> "tuple[TatolabdUnderTest, Drawn]":
+    """What `drawn_by_a_run` answers of a run in `project_directory`, or of a second one where a tick
+    of the first was not answered on lavapipe: it compiles the kernels tracing the bounced light as
+    the first tick runs them, which can outlast the engine's wait, and keeps them for the next run.
+    Any other device, and a second run, is answered as it drew."""
+    tatolabd, drawn = drawn_by_a_run(project_directory)
+    on_the_cpu = any(
+        device.startswith(DEVICE_DRAWING_ON_THE_CPU)
+        for device in SELECTED_DEVICE_LOG_LINE.findall(tatolabd.stderr_text)
+    )
+    if on_the_cpu and A_TICK_WAS_NOT_ANSWERED.search(tatolabd.stderr_text):
+        return drawn_by_a_run(project_directory.with_name(f"{project_directory.name}-again"))
+    return tatolabd, drawn
+
+
 def pictures_of_one_run(
     start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]", project_directory: Path
 ) -> "tuple[str, list[dict]]":
     """The device a run drew on and each picture it hashed: its project time after the first
     picture's, its shape and its SHA-256. A stepped clock starts at the machine's time, so only
     project time between pictures repeats from run to run."""
-    run = write_a_one_comp_project_of_a_suite_comp_function(
-        project_directory, the_stand_in_scene_drawn_on_a_stepped_clock
-    )
-    write_the_stand_in_scene(project_directory)
-    tatolabd = start_tatolabd_running_project(run)
-    project_id = await_every_surface_drawn_through_its_shader(tatolabd)
-    pictures = pictures_hashed_once_the_camera_moves(tatolabd, project_id)
-    tatolabd.interrupt()
-    tatolabd.await_clean_exit()
+
+    def drawn_by_a_run(directory: Path) -> "tuple[TatolabdUnderTest, list[dict]]":
+        run = write_a_one_comp_project_of_a_suite_comp_function(
+            directory, the_stand_in_scene_drawn_on_a_stepped_clock
+        )
+        write_the_stand_in_scene(directory)
+        tatolabd = start_tatolabd_running_project(run)
+        project_id = await_every_surface_drawn_through_its_shader(tatolabd)
+        pictures = pictures_hashed_once_the_camera_moves(tatolabd, project_id)
+        tatolabd.interrupt()
+        tatolabd.await_clean_exit()
+        return tatolabd, pictures
+
+    tatolabd, pictures = of_a_run_with_every_tick_answered(drawn_by_a_run, project_directory)
     devices = set(SELECTED_DEVICE_LOG_LINE.findall(tatolabd.stderr_text))
     assert len(devices) == 1, f"one run draws on one device, and this one named {sorted(devices)}"
     first_project_time_ns = pictures[0]["project_time_ns"]
