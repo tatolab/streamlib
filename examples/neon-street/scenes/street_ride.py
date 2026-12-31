@@ -9,42 +9,44 @@ from __future__ import annotations
 import math
 
 import numpy as np
+from street_weight import BUMPS, GRAVITY, SECONDS, Sprung, eased_over, followed, paces, summed, wandering
+from street_weight import STEP as _STEP
+from street_weight import TIMES as _TIMES
 
-SECONDS = 25.0
 START = 2.3
-#: How fast it goes, meters a second, at these seconds.
-PACE = ((0.0, 2.0), (1.8, 1.9), (4.2, 0.75), (6.0, 0.7), (9.0, 2.6), (25.0, 2.6))
+#: How fast it goes, meters a second, at these seconds: it brakes for who crosses, creeps, then pulls away.
+PACE = ((0.0, 2.3), (1.9, 2.4), (3.1, 0.7), (6.3, 0.65), (7.0, 0.85), (8.9, 3.3), (11.0, 3.6), (13.4, 3.6), (14.7, 2.4), (16.4, 2.4), (18.2, 3.5), (25.0, 3.4))
 #: Where its rider looks, degrees to the left and up, at these seconds: at who crosses, up at the signs, at the shops.
 LOOKS = ((0.0, 0, 0), (1.4, 0, 0), (2.3, -30, 2), (3.6, -26, 0), (4.5, 24, 0), (5.7, 20, -2), (6.8, 0, 0), (9.6, 0, 0), (10.8, 40, 14), (12.6, 36, 18), (13.9, 0, 2),
          (16.2, 0, 0), (17.3, -36, 6), (19.0, -32, 3), (20.2, 4, 0), (22.0, 14, 8), (23.6, 0, 0), (25.0, 0, 0))  # fmt: skip
 
 #: How far ahead of its rear axle its front one is, and how far behind its own middle the rear one, in meters.
 WHEELBASE, REAR = 1.49, 0.746
-#: When its fork knocks over what lies on the road, in seconds.
-KNOCKS = (0.7, 2.9, 4.6, 6.4, 9.3, 11.5, 13.6, 16.2, 18.4, 20.9, 23.7)
 
-_TIMES = np.linspace(0, SECONDS, 3001)
-_STEP = _TIMES[1]
-_PACES = np.convolve(np.pad(np.interp(_TIMES, *np.transpose(PACE)), 40, "edge"), np.hanning(83)[1:-1] / np.hanning(83).sum(), "valid")
-
-
-def _summed(x):
-    return np.concatenate([[0], np.cumsum((x[1:] + x[:-1]) / 2 * _STEP)])
-
+_PACES = paces(PACE, 0.45)
 
 # Its rear tire draws a line on the road that weaves over the meters, not the seconds, and more where it goes at
 # walking pace, as someone keeping their balance does. It never slips: the motorbike points along that line, and its
 # front wheel is steered by how much the line bends.
-_GONE = _summed(_PACES)
+_GONE = summed(_PACES)
 _AROUND = 2 * np.pi * _GONE / _GONE[-1]
-_X = -0.35 + 0.42 * np.sin(2 * _AROUND) + 0.1 * np.sin(5 * _AROUND + 0.6) + 0.03 * np.sin(2.3 * _GONE) * np.exp(-(((_GONE - 6.6) / 2.2) ** 2))
+_X = -0.35 + 0.42 * np.sin(2 * _AROUND) + 0.09 * np.sin(5 * _AROUND + 0.6) + 0.03 * np.sin(2.3 * _GONE) * np.exp(-(((_GONE - 6.6) / 2.2) ** 2))
 _HEADING = -np.arctan(np.gradient(_X, _GONE))
-_ROLLED = _summed(_PACES / np.cos(_HEADING))
+_ROLLED = summed(_PACES / np.cos(_HEADING))
 _BEND = np.gradient(_HEADING, _ROLLED)
 _STEER = np.arctan(WHEELBASE * _BEND)
-_FRONT_ROLLED = _summed(np.gradient(_ROLLED, _STEP) / np.cos(_STEER))
-# It leans as far as holds it up in each bend, and into its steering while it is slow.
-_LEAN = np.degrees(np.arctan(_PACES**2 * _BEND / 9.81)) + 0.2 * np.degrees(_STEER) * np.clip(1 - _PACES / 2.6, 0, 1)
+_FRONT_ROLLED = summed(np.gradient(_ROLLED, _STEP) / np.cos(_STEER))
+# It leans as far as holds it up in each bend, and into its steering while it is slow. It is heavy: it starts to
+# lean before it turns, and takes its time to come up again.
+_HELD_UP = np.degrees(np.arctan(_PACES**2 * _BEND / GRAVITY)) + 0.2 * np.degrees(_STEER) * np.clip(1 - _PACES / 2.6, 0, 1)
+_LEAN = np.interp(_TIMES + 0.16, _TIMES, eased_over(_HELD_UP, 0.5)) + 0.35 * wandering(3, 0.1, 0.6) * np.clip(1.6 - _PACES / 2.6, 0.2, 1)
+_MIDDLE = START - _GONE
+_SPRUNG = Sprung(_X, _MIDDLE, -1, _PACES, 0 * _BEND, WHEELBASE, 0.1, 0.62, 1.7, 0.34)
+# What its rider's back feels of it: late, and a little too much.
+_FELT = followed(eased_over(np.gradient(_PACES, _STEP), 0.15), 1.0, 0.32)
+_JOLT = followed(_SPRUNG.height, 2.6, 0.25) - _SPRUNG.height
+#: When its front wheel hits what is uneven in the road, in seconds.
+KNOCKS = tuple(sorted(float(np.interp(START - REAR - z, _GONE, _TIMES)) for z, _, _ in BUMPS if 0 < START - REAR - z < _GONE[-1]))
 
 
 def eased(t, keys):
@@ -90,12 +92,15 @@ def place(t):
     return float(np.interp(t, _TIMES, _X) - ahead[0]), float(START + REAR - gone(t) - ahead[1])
 
 
-def dive(t):
-    """How far its fork is pushed in, in meters: as it brakes, over the road's grain and where it knocks."""
-    grain = 0.0016 * math.sin(2 * math.pi * 77 * t / SECONDS) * math.sin(2 * math.pi * 31 * t / SECONDS + 1)
-    speeding = (pace(min(t + 0.1, SECONDS)) - pace(max(t - 0.1, 0))) / 0.2
-    knocks = sum(math.exp(-(t - at) / 0.16) * math.sin(2 * math.pi * 2.7 * (t - at)) for at in KNOCKS if at < t < at + 1.5)
-    return -0.014 * speeding + (grain + 0.013 * knocks) * (0.4 + 0.6 * pace(t) / 2.6)
+def stands(t):
+    """How far its springs hold it above where it rests, over its rear axle, and the degrees its nose is up."""
+    return float(np.interp(t, _TIMES, _SPRUNG.rear)), float(np.interp(t, _TIMES, _SPRUNG.nose_up))
+
+
+def felt(t):
+    """What throws its rider about: how it speeds up, meters a second each second, and how far they are off their
+    seat's own height, in meters."""
+    return float(np.interp(t, _TIMES, _FELT)), float(np.interp(t, _TIMES, _JOLT))
 
 
 #: Where the camera is as it follows the motorbike, at these seconds: the degrees round it from behind, to its right
@@ -109,28 +114,44 @@ SHOT = (
 )  # fmt: skip
 
 
-def shot(t):
-    """Where the camera is, its degrees up, to the left and rolled, and how far off what it is focused on is."""
-    # A smooth way through what it is given, not one that stops at each.
+def _shot():
+    """The camera's way: someone carries it, heavy on their shoulder, after the motorbike. They see it move before they
+    do, step after it, and come to rest a little late; they turn it by hand, a little past what they aim at."""
     keys = np.asarray(SHOT)
     slopes = np.gradient(keys[:, 1:], keys[:, 0], axis=0)
-    slopes[0] = slopes[-1] = (slopes[0] + slopes[-1]) / 2
-    i = int(np.clip(np.searchsorted(keys[:, 0], t, "right") - 1, 0, len(keys) - 2))
-    long = keys[i + 1, 0] - keys[i, 0]
-    s = (t - keys[i, 0]) / long
-    around, off, high, ahead, aim, focus = (
-        (2 * s**3 - 3 * s**2 + 1) * keys[i, 1:] + (s**3 - 2 * s**2 + s) * long * slopes[i] + (3 * s**2 - 2 * s**3) * keys[i + 1, 1:] + (s**3 - s**2) * long * slopes[i + 1]
-    )
-    # Someone holds it: each wave comes round whole in the shot, which starts over.
-    held = lambda *waves: sum(a * math.sin(2 * math.pi * round(hertz * SECONDS) / SECONDS * t + p) for a, hertz, p in waves)
-    x, z = place(t)
-    x *= 0.8  # It follows the bike's own weaving a little late.
-    a = math.radians(around)
-    at = np.array([x + off * math.sin(a) + held((0.03, 0.17, 0), (0.008, 0.9, 1)), high + held((0.02, 0.23, 2), (0.007, 1.5, 0)), z + 0.1 + off * math.cos(a) + held((0.03, 0.13, 1))])
-    to = np.array([x * 0.9, aim, z - ahead]) - at
-    level = math.hypot(to[0], to[2])
-    up = math.degrees(math.atan2(to[1], level)) + held((0.22, 0.37, 1), (0.09, 1.1, 0), (0.04, 2.3, 1))
-    left = math.degrees(math.atan2(-to[0], -to[2])) + held((0.35, 0.21, 0), (0.1, 0.83, 2), (0.05, 1.9, 0))
-    rolled = -0.03 * around + held((0.4, 0.16, 1), (0.08, 0.7, 0))
-    focused = math.dist(at, (x, 1.0, z - 0.1 - max(focus, 0.0)))
-    return at, (up, left, rolled), focused
+    i = np.clip(np.searchsorted(keys[:, 0], _TIMES, "right") - 1, 0, len(keys) - 2)
+    long = (keys[i + 1, 0] - keys[i, 0])[:, None]
+    s = (_TIMES - keys[i, 0])[:, None] / long
+    ways = (2 * s**3 - 3 * s**2 + 1) * keys[i, 1:] + (s**3 - 2 * s**2 + s) * long * slopes[i] + (3 * s**2 - 2 * s**3) * keys[i + 1, 1:] + (s**3 - s**2) * long * slopes[i + 1]
+    around, off, high, ahead, aim, focus = ways.T
+    a = np.radians(around)
+    x, z = _X + REAR * np.sin(_HEADING), START - _GONE
+    # Where they want to be: they know its pace, so they are late only as it changes.
+    late = 0.35 * eased_over(np.gradient(_PACES, _STEP), 0.3)
+    want = np.stack([0.8 * x + off * np.sin(a) + 0.05 * wandering(11, 0.05, 0.5), high + 0.03 * wandering(12, 0.05, 0.6), z + 0.1 + off * np.cos(a) + late + 0.06 * wandering(13, 0.05, 0.5)], 1)
+    at = followed(want, 0.55, 0.62)
+    # They step after it, longer and harder the faster they go: down on each foot, over to it, and forward off it.
+    going = np.hypot(np.gradient(at[:, 0], _STEP), np.gradient(at[:, 2], _STEP))
+    beat = 2 * np.pi * summed(1.15 + 0.28 * going) + 0.5 * wandering(14, 0.1, 0.8)
+    hard = np.clip(going / 2.6, 0.12, 1.25) * (1 + 0.25 * wandering(15, 0.1, 0.9))
+    at[:, 1] += followed(0.008 * hard * (np.cos(beat) + 0.35 * np.cos(2 * beat + 0.7)), 4.0, 0.5)
+    at[:, 0] += 0.012 * hard * np.sin(beat / 2)
+    to = np.stack([0.9 * x, aim, z - ahead], 1) - at
+    level = np.hypot(to[:, 0], to[:, 2])
+    turned = np.degrees(np.stack([np.arctan2(to[:, 1], level), np.unwrap(np.arctan2(-to[:, 0], -to[:, 2]))], 1))
+    turned = followed(turned, 1.0, 0.58) + np.stack([0.32 * wandering(16, 0.1, 1.6), 0.45 * wandering(17, 0.08, 1.4)], 1)
+    turned[:, 0] += 0.16 * hard * np.sin(beat + 0.9) + 0.05 * wandering(18, 2.0, 7.0, 0.5)
+    turned[:, 1] += 0.13 * hard * np.sin(beat / 2 + 0.6) + 0.04 * wandering(19, 2.0, 7.0, 0.5)
+    # Its weight tips it into where it is swung.
+    tipped = followed(-0.02 * around - 0.05 * np.gradient(turned[:, 1], _STEP), 0.8, 0.5) + 0.45 * wandering(20, 0.06, 0.8) + 0.14 * hard * np.sin(beat / 2)
+    away = np.sqrt((at[:, 0] - x) ** 2 + (at[:, 1] - 1.0) ** 2 + (at[:, 2] - z + 0.1 + np.maximum(focus, 0)) ** 2)
+    return at, np.column_stack([turned, tipped]), followed(away, 0.9, 0.7)
+
+
+_AT, _TURNED, _FOCUSED = _shot()
+
+
+def shot(t):
+    """Where the camera is, its degrees up, to the left and rolled, and how far off what it is focused on is."""
+    i = min(round(t / _STEP), len(_TIMES) - 1)
+    return _AT[i], _TURNED[i], float(_FOCUSED[i])

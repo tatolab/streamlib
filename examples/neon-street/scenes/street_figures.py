@@ -12,6 +12,7 @@ import math
 
 import numpy as np
 import street_ride as ride
+import street_weight as weight
 from pxr import Gf, Usd, UsdGeom, UsdSkel, Vt
 from street_parts import CURB_HEIGHT, HERE, Pieces, Street, mesh
 
@@ -335,17 +336,18 @@ def wheels(street: Street, name, shape, gone=None):
 def rides(street: Street):
     """The motorbike and its rider. Its wheels stay on the road while the rest of it dips onto its fork, and its fork,
     front wheel and bars turn as it is steered."""
-    codes = range(0, LAST + 1, 6)
+    codes = range(0, LAST + 1, 3)
     ways = {c: (lambda x, z: (x, 0.0, z))(*ride.place(c / 60)) for c in codes}
     leans = {c: (0, ride.heading(c / 60), ride.lean(c / 60)) for c in codes}
     street.moving("Rider", at=ways[0], turn=leans[0], places=ways, turns=leans)
     wheels(street, "Rider", "motorbike", {c: ride.rolled(c / 60) for c in codes})
     *rear, _ = map(float, MODELS["motorbike@rear"])
     dips, offs = {}, {}
-    for c in range(0, LAST + 1, 3):
-        dips[c] = (-math.degrees(ride.dive(c / 60) / ride.WHEELBASE), 0, 0)
-        a = math.radians(dips[c][0])
-        offs[c] = (0, rear[1] - rear[1] * math.cos(a) + rear[2] * math.sin(a), rear[2] - rear[1] * math.sin(a) - rear[2] * math.cos(a))
+    for c in range(0, LAST + 1, 2):
+        up, nose = ride.stands(c / 60)
+        dips[c] = (nose, 0, 0)
+        a = math.radians(nose)
+        offs[c] = (0, up + rear[1] - rear[1] * math.cos(a) + rear[2] * math.sin(a), rear[2] - rear[1] * math.sin(a) - rear[2] * math.cos(a))
     street.moving("Rider/Body", at=offs[0], turn=dips[0], places=offs, turns=dips)
     street.moving("Rider/Body/Shape", "motorbike")
     bending(street, "Rider/Body/Person", "rider", "rider", MODELS["rider@ride@turns"], MODELS["rider@ride@places"].astype("f8"), codes)
@@ -360,36 +362,66 @@ def rides(street: Street):
     street.moving("Rider/Fork/Turned/Front", "motorbike_front", at=axle, turn=spun[0], turns=spun)
 
 
-def drive(street: Street, name, shape, x, start, speed, heading=0.0):
-    """`shape` driving from `start` along the street, `speed` meters a second, away from the camera at a
-    `heading` of 0 and towards it at 180."""
-    ahead = -1.0 if heading == 0.0 else 1.0
+#: How each car stands on its springs: how far apart its axles and its wheels are, how high its weight is, how often
+#: it swings on them in a second, and how soon that dies down.
+SPRUNG = {"sedan": (2.75, 1.5, 0.62, 1.05, 0.27), "taxi": (2.85, 1.55, 0.72, 0.95, 0.24), "sportscar": (2.6, 1.6, 0.42, 1.7, 0.4)}
+#: The parts of a car's way: its lane, where it starts, whether it goes away or comes, and its speed at these seconds.
+DRIVES = {
+    "CarAhead": ("sportscar", -2.6, -21.0, -1, ((0, 2.6), (2.0, 3.9), (4.6, 4.1), (7.6, 0.0), (10.2, 0.0), (12.6, 3.6), (25, 4.2))),
+    "CarFarther": ("sedan", -2.5, -44.0, -1, ((0, 3.2), (1.0, 3.2), (3.2, 0.0), (8.9, 0.0), (12.0, 4.4), (25, 4.8))),
+    "CarComing": ("taxi", 2.58, -48.0, 1, ((0, 5.4), (4.7, 5.6), (7.3, 0.0), (11.6, 0.0), (13.8, 3.8), (17.0, 5.6), (25, 6.0))),
+    "CarComingLater": ("sedan", 2.62, -76.0, 1, ((0, 4.0), (7.2, 4.4), (9.9, 0.0), (16.4, 0.0), (19.2, 4.4), (25, 6.0))),
+}  # fmt: skip
 
-    ways = {0: (x, 0.0, start), LAST: (x, 0.0, start + ahead * speed * LAST / 60)}
-    street.moving(name, at=ways[0], turn=(0, heading, 0), places=ways)
-    street.moving(f"{name}/Shape", shape)
-    wheels(street, name, shape, {c: speed * c / 60 for c in (0, LAST)})
+
+def paced(name):
+    """How fast the car `name` goes at each of `street_weight.TIMES`, in meters a second."""
+    # It holds on its brakes: it stops at once, not little by little.
+    return np.maximum(weight.paces(DRIVES[name][4], 0.4) - 0.03, 0.0)
+
+
+def drive(street: Street, name):
+    """A car of `DRIVES` going down the street, and its body rocking on its springs over its wheels."""
+    shape, lane, start, ahead, _ = DRIVES[name]
+    pace, base = paced(name), SPRUNG[shape][0]
+    gone = weight.summed(pace)
+    z = start + ahead * gone
+    # Nobody holds a lane to the hand. Its way is one of the meters it has gone, so it turns only as it goes.
+    x = lane + 0.10 * np.sin(gone * 0.21 + start) + 0.04 * np.sin(gone * 0.53 + 2)
+    heading = np.arctan(ahead * (0.021 * np.cos(gone * 0.21 + start) + 0.0212 * np.cos(gone * 0.53 + 2)))
+    bend = np.gradient(heading, weight.STEP) / np.maximum(pace, 0.3)
+    sprung = weight.Sprung(x, z, ahead, pace, bend, *SPRUNG[shape])
+    at = lambda held, c: float(np.interp(c / 60, weight.TIMES, held))
+    away = 0.0 if ahead < 0 else 180.0
+    codes = range(0, LAST + 1, 5)
+    ways, turns = {c: (at(x, c), 0.0, at(z, c)) for c in codes}, {c: (0, away + math.degrees(at(heading, c)), 0) for c in codes}
+    street.moving(name, at=ways[0], turn=turns[0], places=ways, turns=turns)
+    rocks = range(0, LAST + 1, 4)
+    ups, tips = {c: (0, at(sprung.height, c), 0) for c in rocks}, {c: (at(sprung.nose_up, c), 0, at(sprung.right_up, c)) for c in rocks}
+    street.moving(f"{name}/Body", at=ups[0], turn=tips[0], places=ups, turns=tips)
+    street.moving(f"{name}/Body/Shape", shape)
+    wheels(street, name, shape, {c: at(gone, c) for c in codes})
 
 
 def flight(street: Street, name, start, speed, heading, climbs, dives=0.0):
-    """A flying car from `start` along the street, `speed` meters a second, dipping and rolling a little,
-    that `climbs` this many meters by the end, most of them late, and once past the footbridge `dives` this many."""
+    """A flying car from `start` along the street, about `speed` meters a second, that `climbs` this many meters by the
+    end, most of them late, and once past the footbridge `dives` this many. It hangs on its lifts as on long springs:
+    it swings past where it is steered, and tips to push itself there."""
     ahead = -1.0 if heading == 0.0 else 1.0
-
-    def dived(t):
-        share = min(max((t - 4.2) / 4.0, 0.0), 1.0)
-        return dives * share * share * (3 - 2 * share), dives * 6 * share * (1 - share) / 4.0
-
-    def way(code):
-        t = code / 60
-        return (start[0] + 0.7 * math.sin(0.35 * t), start[1] + 0.22 * math.sin(0.9 * t) + climbs * (t / 25) ** 3 - dived(t)[0], start[2] + ahead * speed * t)
-
-    def lean(code):
-        t = code / 60
-        return (1.6 * math.sin(0.9 * t + 1.2) + 14 * (t / 25) ** 2 * (climbs > 5) - math.degrees(math.atan2(dived(t)[1], speed)), heading - 1.5 * math.cos(0.35 * t), -5.0 * math.cos(0.35 * t) + 1.2 * math.sin(1.7 * t))
-
-    codes = range(0, LAST + 1, 10)
-    street.moving(name, at=way(0), turn=lean(0), places={c: way(c) for c in codes}, turns={c: lean(c) for c in codes})
+    t = weight.TIMES
+    share = np.clip((t - 4.2) / 4.0, 0, 1)
+    pace = weight.eased_over(speed * (1 + 0.22 * weight.wandering(int(-start[2]), 0.04, 0.2)), 1.0)
+    want = np.stack([start[0] + 0.7 * np.sin(0.35 * t) + 0.25 * weight.wandering(41, 0.05, 0.3), start[1] + 0.18 * weight.wandering(42, 0.08, 0.4) + climbs * (t / 25) ** 3 - dives * share * share * (3 - 2 * share), start[2] + ahead * weight.summed(pace)], 1)
+    way = weight.followed(want, 0.3, 0.42)
+    going = np.gradient(way, weight.STEP, axis=0)
+    pushed = np.stack([weight.eased_over(g, 0.5) for g in np.gradient(going, weight.STEP, axis=0).T], 1)
+    # It pushes along where its lifts point: nose down to speed up, and over to the side it is swung to.
+    nose = np.degrees(np.arctan2(going[:, 1], speed)) * 0.7 - np.degrees(np.arctan2(ahead * pushed[:, 2], weight.GRAVITY)) + 14 * (t / 25) ** 2 * (climbs > 5)
+    over = np.degrees(np.arctan2(ahead * pushed[:, 0], weight.GRAVITY)) * 1.6
+    lean = np.stack([weight.followed(nose, 0.7, 0.45), heading + np.degrees(np.arctan2(ahead * going[:, 0], speed)) * 0.6, weight.followed(over, 0.6, 0.4)], 1)
+    codes = range(0, LAST + 1, 6)
+    ways, turns = {c: way[c * 2] for c in codes}, {c: lean[c * 2] for c in codes}
+    street.moving(name, at=ways[0], turn=turns[0], places=ways, turns=turns)
     street.moving(f"{name}/Shape", "flyer")
 
 

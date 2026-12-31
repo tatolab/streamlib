@@ -26,7 +26,7 @@ import bpy
 import numpy as np
 from mathutils.kdtree import KDTree
 from PIL import Image, ImageDraw, ImageFilter
-from street_ride import LOOKS, SECONDS, eased, lean, pace, steered
+from street_ride import LOOKS, SECONDS, eased, felt, lean, pace, steered
 from street_walks import FOLLOWS, Recording, Walk, walked
 
 HERE = Path(__file__).resolve().parent
@@ -575,11 +575,12 @@ def riding(it: Person, t):
     slow = 1 - min(pace(t) / 2.6, 1)
     wave = lambda hertz, off: math.sin(2 * math.pi * round(hertz * SECONDS) / SECONDS * t + off)
     breath, leans = wave(0.3, 0), lean(t)
-    jolt = 0.0035 * wave(3.1, 1) * wave(1.4, 0) + 0.002 * wave(5.3, 2)
+    # Their own weight goes on as the motorbike brakes or pulls, and sinks and rises on its seat over each bump.
+    pushed, jolt = felt(t)
     seat = np.array([0.012 * wave(0.12, 1) - 0.0016 * leans, 0.905 + jolt, 0.235 - 0.012 * slow])
     middle = (it.joints["l leg"] + it.joints["r leg"]) / 2
     it.shift(seat - middle)
-    it.spin("hips", turn(X, -26 + 5 * slow))
+    it.spin("hips", turn(X, -26 + 5 * slow + 2.2 * pushed))
     it.shift(seat - (it.joints["l leg"] + it.joints["r leg"]) / 2)
     high, back, rake = KEPT["motorbike@steering"]
     bars = turn(X, rake) @ turn(Y, steered(t)) @ turn(X, -rake)

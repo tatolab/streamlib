@@ -35,6 +35,8 @@ still, seen from its near end.
 its props from the assets `CREDITS.md` names, downloaded beside it.
 
 - The puddles are the road's low places: there its roughness falls and its color darkens.
+- What drives, flies or is carried moves as something heavy: `scenes/street_weight.py` steps it through the shot
+  as a mass on springs, which the road, its brakes and the hand that holds the camera push.
 - A rect or sphere light stands at each sign that lights the street.
 - The buildings are instances of bays, one window wide and one floor high, from ten walls and seven
   rooms behind the windows; the shops are rooms with goods, machines or a counter in them.

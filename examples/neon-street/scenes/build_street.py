@@ -20,7 +20,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from pxr import Gf, UsdGeom, UsdLux
 import street_ride as ride
-from street_figures import LAST, blown_papers, drive, flight, people_shapes, person, rides, vehicle_shapes, wheels
+from street_figures import DRIVES, LAST, blown_papers, drive, flight, people_shapes, person, rides, vehicle_shapes, wheels
 from street_life import (
     BAY,
     FLOOR,
@@ -545,7 +545,7 @@ def movement(street: Street):
     vehicle_shapes(street)
     rides(street)
     # Its headlight ahead of it and its tail light behind.
-    it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Rider/Headlight")
+    it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Rider/Body/Headlight")
     it.CreateRadiusAttr(0.05)
     it.CreateNormalizeAttr(False)
     it.CreateIntensityAttr(2600.0)
@@ -555,18 +555,16 @@ def movement(street: Street):
     shaping.CreateShapingConeSoftnessAttr(0.7)
     it.AddTranslateOp().Set(Gf.Vec3d(0, 0.74, -1.0))
     it.AddRotateXYZOp().Set(Gf.Vec3f(-9, 0, 0))
-    it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Rider/Taillight")
+    it = UsdLux.SphereLight.Define(street.stage, "/Street/Moving/Rider/Body/Taillight")
     it.CreateRadiusAttr(0.05)
     it.CreateNormalizeAttr(False)
     it.CreateIntensityAttr(38.0)
     it.CreateColorAttr(Gf.Vec3f(1, .05, .03))
     it.AddTranslateOp().Set(Gf.Vec3d(0, 0.92, 0.76))
-    drive(street, "CarAhead", "sportscar", -2.6, -21.0, 2.1)
-    drive(street, "CarFarther", "sedan", -2.5, -44.0, 1.8)
-    drive(street, "CarComing", "taxi", 2.7, -48.0, 3.1, heading=180.0)
-    drive(street, "CarComingLater", "sedan", 2.8, -76.0, 3.0, heading=180.0)
+    for name in DRIVES:
+        drive(street, name)
     # Parked at the curb.
-    for i, (shape, side, z, heading) in enumerate((("sedan", -1, -19.5, 0.0), ("sportscar", 1, -27.0, 180.0), ("taxi", -1, -37.5, 0.0), ("sedan", 1, -45.0, 180.0))):
+    for i, (shape, side, z, heading) in enumerate((("sedan", -1, -19.5, 0.0), ("sportscar", 1, -27.0, 180.0), ("taxi", -1, -38.4, 0.0), ("sedan", 1, -45.0, 180.0))):
         street.moving(f"Parked{i}", at=(side * (CURB - 1.15), 0.0, z), turn=(0, heading, 0))
         street.moving(f"Parked{i}/Shape", shape)
         wheels(street, f"Parked{i}", shape)
@@ -659,7 +657,7 @@ def build(downloads: Path):
     camera.CreateClippingRangeAttr(Gf.Vec2f(0.05, 260))
     camera.CreateFStopAttr(2.4)
     camera.CreateFocusDistanceAttr(3.5)
-    # It stands still, and goes round the motorbike, held by hand, while its time samples play, one a frame drawn.
+    # It stands still, and goes after the motorbike, carried by hand, while its time samples play.
     # Rolled first, then tilted, then turned.
     place, turn, focus = camera.AddTranslateOp(), camera.AddRotateZXYOp(), camera.GetFocusDistanceAttr()
     at, turned, focused = ride.shot(0.0)
@@ -669,7 +667,7 @@ def build(downloads: Path):
     stage.SetStartTimeCode(0)
     stage.SetEndTimeCode(LAST)
     stage.SetTimeCodesPerSecond(60)
-    for code in range(0, LAST + 1, 5):
+    for code in range(0, LAST + 1, 2):
         at, turned, focused = ride.shot(code / 60)
         place.Set(Gf.Vec3d(*at), code)
         turn.Set(Gf.Vec3f(*turned), code)
