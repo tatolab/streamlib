@@ -14,6 +14,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 use super::SavedPerformanceRecordings;
 use super::one_block_of_a_saved_recording::median_of;
 use super::questions_of_a_saved_recording::how_many_rows_to_answer;
+use super::recording_read_into_memory::messages_between_blocks::BlockByItsPlace;
 use super::recording_read_into_memory::{BlockInMemory, RecordingInMemory, TickOfABlock};
 use super::stretch_of_a_saved_recording::PartOfARecording;
 use super::work_counted_in_a_pass::median_work_of;
@@ -173,10 +174,10 @@ impl<'a> TakenTogether<'a> {
         }
     }
 
-    /// Take `block`, unless it only touches the part; answers those it is among.
+    /// Take `block`, the one at `at`, unless it only touches the part; answers those it is among.
     fn take(
         &mut self,
-        row: u32,
+        at: BlockByItsPlace,
         around_it: WhatIsAroundABlock,
         block: &BlockInMemory,
     ) -> Option<PlaceOfATakenBlock> {
@@ -188,6 +189,7 @@ impl<'a> TakenTogether<'a> {
             WhatIsAroundABlock::Blocks { place, .. } => Some(place.its),
             WhatIsAroundABlock::OneLeftOut => return None,
         };
+        let row = at.row;
         let shared = WhatBlocksShare {
             row: self.recording.row_of_the_node_of(row).unwrap_or(row),
             kind: self.recording.rows[row as usize].kind,
@@ -212,7 +214,7 @@ impl<'a> TakenTogether<'a> {
         let taken_before_it = blocks.times.len() as u32;
         blocks.works.extend(
             self.recording
-                .work_of(row, block)
+                .work_of(at)
                 .map(|work| (blocks.times.len(), work)),
         );
         blocks.times.push(block.lasted_ns);
@@ -243,8 +245,13 @@ impl<'a> TakenTogether<'a> {
     ) -> Option<BlocksOfOneDepth<'a>> {
         let recording = self.recording;
         let mut depths = Vec::<BlocksOfOneDepth<'a>>::new();
-        for blocks in &recording.rows[row as usize].blocks_by_depth {
-            let blocks = self.part.those_around_it(blocks);
+        for (depth, of_its_depth) in recording.rows[row as usize]
+            .blocks_by_depth
+            .iter()
+            .enumerate()
+        {
+            let around_the_part = self.part.places_of_those_around_it(of_its_depth);
+            let blocks = &of_its_depth[around_the_part.clone()];
             let mut finds = FindsWhatIsAround {
                 depths: runs
                     .into_iter()
@@ -252,9 +259,12 @@ impl<'a> TakenTogether<'a> {
                     .map(|depth| (depth, 0))
                     .collect(),
             };
-            let among = blocks
-                .iter()
-                .map(|block| self.take(row, finds.around(block), block))
+            let among = around_the_part
+                .zip(blocks)
+                .map(|(index, block)| {
+                    let at = recording.place_of(row, depth, index);
+                    self.take(at, finds.around(block), block)
+                })
                 .collect();
             depths.push(BlocksOfOneDepth { blocks, among });
         }

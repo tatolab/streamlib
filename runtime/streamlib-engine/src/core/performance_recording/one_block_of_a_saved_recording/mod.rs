@@ -151,7 +151,7 @@ fn block_in(
         processor_time_ns: block.processor_time.ns(),
         core_it_began_on: cores.it_began_on.map(u32::from),
         core_it_ended_on: cores.it_ended_on.map(u32::from),
-        graphics_work: recording.work_of(row, block),
+        graphics_work: recording.work_of(recording.place_of(row, depth as usize, index)),
         median_lasted_ns: median_of(
             &mut of_its_name
                 .iter()

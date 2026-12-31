@@ -93,9 +93,9 @@ pub(super) struct RowInMemory {
     pub(super) blocks_by_depth: Vec<Vec<BlockInMemory>>,
     /// The numbers it holds, each with when it was so, in that order.
     pub(super) numbers: Vec<(u64, f64)>,
-    /// What the graphics card did in each of its blocks that says so, with what tells that block
-    /// apart, in that order.
-    works: Vec<((u64, u64, u32), WorkOfAGraphicsPass)>,
+    /// What the graphics card did in each of its blocks that says so, by that block's place among
+    /// the row's, in that order.
+    works: Vec<(u32, WorkOfAGraphicsPass)>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -600,12 +600,13 @@ impl RecordingBeingRead {
             // The one block on the project's own row is the recording's facts, as long as it is.
             self.holds_its_end = true;
         } else {
-            self.blocks_of_each_row[row as usize].push(block);
+            let blocks = &mut self.blocks_of_each_row[row as usize];
             if work != WorkOfAGraphicsPass::default() {
                 self.recording.rows[row as usize]
                     .works
-                    .push((what_tells_it_apart(&block), work));
+                    .push((blocks.len() as u32, work));
             }
+            blocks.push(block);
         }
         Ok(())
     }
@@ -617,7 +618,10 @@ impl RecordingBeingRead {
             let (blocks_by_depth, places) = sorted_by_depth(blocks);
             row.blocks_by_depth = blocks_by_depth;
             row.numbers.sort_by_key(|(at_ns, _)| *at_ns);
-            row.works.sort_by_key(|(block, _)| *block);
+            for (place, _) in &mut row.works {
+                *place = places[*place as usize];
+            }
+            row.works.sort_unstable_by_key(|(place, _)| *place);
             place_of_each_written.push(places);
         }
         recording.messages.sort_with(&place_of_each_written);
@@ -641,13 +645,13 @@ impl RecordingInMemory {
             .unwrap_or_default()
     }
 
-    /// What the graphics card did in `block` of `row`, where the recording counts that.
-    pub(super) fn work_of(&self, row: u32, block: &BlockInMemory) -> Option<WorkOfAGraphicsPass> {
-        let works = &self.rows[row as usize].works;
-        let place = works
-            .binary_search_by_key(&what_tells_it_apart(block), |(block, _)| *block)
+    /// What the graphics card did in `block`, where the recording counts that.
+    pub(super) fn work_of(&self, block: BlockByItsPlace) -> Option<WorkOfAGraphicsPass> {
+        let works = &self.rows[block.row as usize].works;
+        let found = works
+            .binary_search_by_key(&block.place, |(place, _)| *place)
             .ok()?;
-        Some(works[place].1)
+        Some(works[found].1)
     }
 
     /// The name of the node `row` is of.
@@ -655,12 +659,6 @@ impl RecordingInMemory {
         let node = self.row_of_the_node_of(row)?;
         Some(self.rows[node as usize].name.clone())
     }
-}
-
-/// When `block` began, how long it lasted and its name: what tells it apart from the others of its
-/// row.
-fn what_tells_it_apart(block: &BlockInMemory) -> (u64, u64, u32) {
-    (block.began_after_ns, block.lasted_ns, block.name)
 }
 
 /// `blocks` of one row by how many others each is inside of, and the place of each of `blocks` among
