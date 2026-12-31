@@ -166,7 +166,7 @@ def test_a_light_changed_in_a_dropped_frame_writes_no_corners_again(tmp_path: Pa
     assert written == [], "a scene has millions of corners, which a light changes none of"
 
 
-def test_a_move_of_a_prim_holding_a_light_lays_the_stage_out_again(tmp_path: Path, counted: "list[CountedStage]"):
+def test_a_move_of_a_prim_holding_a_light_places_it_in_the_drawing_before(tmp_path: Path, counted: "list[CountedStage]"):
     each_frame, ctx, states, render, _ = a_scene_render()
     stand = tmp_path / "stand.usda"
     stand.write_text(A_LAMP_ON_A_STAND_USDA)
@@ -175,7 +175,7 @@ def test_a_move_of_a_prim_holding_a_light_lays_the_stage_out_again(tmp_path: Pat
         each_frame(ctx)
 
     (stage,) = counted
-    assert (stage.laid_out, stage.placed_again) == (3, 0)
+    assert (stage.laid_out, stage.placed_again) == (1, 2)
     assert len(render.writes) == 3
 
 
