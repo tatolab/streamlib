@@ -918,6 +918,8 @@ impl DrawingTextures {
 #[cfg(test)]
 mod alike_materials_tests;
 #[cfg(test)]
+mod blend_shape_tests;
+#[cfg(test)]
 mod face_grid_tests;
 #[cfg(test)]
 mod glowing_objects_tests;
