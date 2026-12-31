@@ -33,6 +33,7 @@ fn a_wire(link: usize) -> MeasuredWireOnTheWire {
     MeasuredWireOnTheWire {
         link: format!("L{link}"),
         made: 7,
+        carries: None,
         source: end("Camera", "video"),
         target: end("Blur", "image"),
     }

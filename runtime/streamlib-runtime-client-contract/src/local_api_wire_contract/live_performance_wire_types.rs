@@ -4,6 +4,7 @@
 //! What an open project did in each second, as a client watching it is sent it.
 
 use serde::{Deserialize, Serialize};
+use streamlib_node_schema::pin_type::PinType;
 
 /// `live_performance_measured`'s params: seconds of an open project not sent to this connection
 /// before, oldest first.
@@ -45,6 +46,9 @@ pub struct MeasuredWireOnTheWire {
     /// A number the wire is given as it is made, another when it is made again: counts on either
     /// side of a change of it are not to be subtracted.
     pub made: u64,
+    /// The type of what it carries; absent where its output's is not settled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carries: Option<PinType>,
     /// The output it carries from.
     pub source: EndOfAMeasuredWireOnTheWire,
     /// The input it carries into.

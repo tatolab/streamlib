@@ -15,7 +15,10 @@ use super::lists_seconds_name::WhatASecondLists;
 use super::{the_end_of_the_second_last_ended_by, the_name_and_comp_of};
 use crate::core::compiler::compiler_ops::function_node_island::runs_inside_the_read_of_each_node_it_feeds;
 use crate::core::context::ProjectClock;
-use crate::core::graph::{Graph, LinkAsGiven, MessagesOfEachLinkOfAGraph};
+use crate::core::graph::{
+    Graph, GraphNode, LinkAsGiven, MessagesOfEachLinkOfAGraph,
+    the_pin_a_link_out_of_an_output_carries,
+};
 
 /// The wires of a graph.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -56,22 +59,19 @@ impl WiresOfOneSecond {
         measured_at_monotonic_ns: u64,
         clock_content_ages_on: Option<&ProjectClock>,
     ) -> Self {
-        let end_of = {
-            let nodes: HashMap<_, _> = graph
-                .traversal()
-                .v(())
-                .iter()
-                .map(|node| (node.id.clone(), node))
-                .collect();
-            move |node_id, port: &str| {
-                let node = nodes.get(node_id)?;
-                let (node_name, comp) = the_name_and_comp_of(graph, node);
-                Some(EndOfAMeasuredWireOnTheWire {
-                    node_id: node.node_uuid.to_string(),
-                    node: node_name,
-                    comp,
-                    port: port.to_owned(),
-                })
+        let nodes: HashMap<_, _> = graph
+            .traversal()
+            .v(())
+            .iter()
+            .map(|node| (&node.id, node))
+            .collect();
+        let end_at = |node: &GraphNode, port: &str| {
+            let (node_name, comp) = the_name_and_comp_of(graph, node);
+            EndOfAMeasuredWireOnTheWire {
+                node_id: node.node_uuid.to_string(),
+                node: node_name,
+                comp,
+                port: port.to_owned(),
             }
         };
         let messages_of_each_link = MessagesOfEachLinkOfAGraph::read_off(graph);
@@ -81,9 +81,9 @@ impl WiresOfOneSecond {
         let mut ages_of_the_oldest_read = Vec::new();
         for link in LinkAsGiven::every_one_of(graph) {
             let (source, target) = (link.source(), link.target());
-            let (Some(source_end), Some(target_end)) = (
-                end_of(source.node_run_id(), source.port_name()),
-                end_of(target.node_run_id(), target.port_name()),
+            let (Some(source_node), Some(target_node)) = (
+                nodes.get(source.node_run_id()),
+                nodes.get(target.node_run_id()),
             ) else {
                 continue;
             };
@@ -91,8 +91,14 @@ impl WiresOfOneSecond {
             let wire = MeasuredWireOnTheWire {
                 link: link.link_id().to_string(),
                 made: messages_of_each_link.number_of_the_readers_now_of(link_into_its_reader),
-                source: source_end,
-                target: target_end,
+                carries: the_pin_a_link_out_of_an_output_carries(
+                    graph,
+                    source.node_run_id(),
+                    source.port_name(),
+                )
+                .map(|pin| pin.pin_type),
+                source: end_at(source_node, source.port_name()),
+                target: end_at(target_node, target.port_name()),
             };
             let Some(messages) = messages_of_each_link.of(link_into_its_reader) else {
                 if runs_inside_the_read_of_each_node_it_feeds(graph, source.node_run_id()) {

@@ -56,6 +56,7 @@ async fn a_subscriber_is_sent_the_seconds_measured_so_far_then_each_as_it_ends()
     assert_eq!(counted.len(), 1, "drawn as two, it runs as one: {begun}");
     assert_eq!(counted[0]["source"]["node"], "source", "{begun}");
     assert_eq!(counted[0]["target"]["node"], "sub/pass-sink", "{begun}");
+    assert_eq!(counted[0]["carries"]["type"], "texture", "{begun}");
     let live = engine.the_live_graph_of(&project_id);
     assert_eq!(counted[0]["link"], live["links"][0]["id"], "{live}");
     let second = &begun["seconds"][0];
