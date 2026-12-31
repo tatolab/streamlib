@@ -175,9 +175,19 @@ fn a_recording_of_a_running_project_loads_with_no_error_and_holds_each_run() -> 
         "select count(*) from slice join track on slice.track_id = track.id \
          where track.name in ('log lines', 'edits', 'markers')",
     );
+    // One each second for each figure this machine's card and driver have.
+    let readings_of_the_card = answered_a_count(
+        "select count(*) from counter join track on counter.track_id = track.id \
+         join track card on track.parent_id = card.id where card.name = 'graphics card'",
+    );
     assert_eq!(
         saved.events_recorded,
-        runs_of("source") + runs_of("sink") + blocks_and_values + marked_messages + moments
+        runs_of("source")
+            + runs_of("sink")
+            + blocks_and_values
+            + marked_messages
+            + moments
+            + readings_of_the_card
     );
     assert!(
         answered_a_count(
