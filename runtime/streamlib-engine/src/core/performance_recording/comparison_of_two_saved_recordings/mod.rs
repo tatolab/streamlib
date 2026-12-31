@@ -18,7 +18,7 @@ use super::one_block_of_a_saved_recording::{
 };
 use super::pictures_of_a_saved_recording::when_a_node_finished_its_pictures;
 use super::questions_of_a_saved_recording::how_many_rows_to_answer;
-use super::recording_read_into_memory::RecordingInMemory;
+use super::recording_read_into_memory::{RecordingInMemory, TickOfABlock};
 use super::stretch_of_a_saved_recording::PartOfARecording;
 use super::totals_of_a_saved_recording::{
     BlocksTogether, blocks_taken_together, the_longest_each_after_what_it_is_inside_of,
@@ -255,15 +255,34 @@ struct WhatBlocksOfTwoRecordingsShare<'a> {
 /// The blocks of one recording that are the same as some of the other's.
 #[derive(Default)]
 struct BlocksOfOneSide {
+    /// How long those of each tick took together, and each on no tick alone.
     times: Vec<u64>,
+    /// The place in `times` of each tick.
+    of_each_tick: HashMap<TickOfABlock, usize>,
+    block_count: u32,
     lasted_ns_in_all: u64,
 }
 
 impl BlocksOfOneSide {
+    /// Take blocks that lasted `times`, each on its place of `ticks`.
+    fn take(&mut self, times: &[u64], ticks: &[Option<TickOfABlock>]) {
+        for (lasted_ns, tick) in times.iter().zip(ticks) {
+            let place = match tick {
+                Some(tick) => *self.of_each_tick.entry(*tick).or_insert(self.times.len()),
+                None => self.times.len(),
+            };
+            match self.times.get_mut(place) {
+                Some(together) => *together += lasted_ns,
+                None => self.times.push(*lasted_ns),
+            }
+        }
+        self.block_count += times.len() as u32;
+    }
+
     fn answered(mut self) -> Option<TimesOfRecordedBlocks> {
         let longest_lasted_ns = self.times.iter().copied().max()?;
         Some(TimesOfRecordedBlocks {
-            block_count: self.times.len() as u32,
+            block_count: self.block_count,
             lasted_ns_in_all: self.lasted_ns_in_all,
             ninety_ninth_lasted_ns: the_time_this_many_in_a_hundred_are_within(&mut self.times, 99),
             median_lasted_ns: median_of(&mut self.times),
@@ -303,6 +322,7 @@ impl<'a> BlocksOfTwoRecordings<'a> {
             name,
             inside_of,
             times,
+            ticks,
             lasted_ns_in_the_part,
             ..
         } in blocks_taken_together(recording, part)
@@ -333,7 +353,7 @@ impl<'a> BlocksOfTwoRecordings<'a> {
             });
             place_of_each.push(place);
             let side = side_of(&mut self.together[place as usize]);
-            side.times.extend(times);
+            side.take(&times, &ticks);
             side.lasted_ns_in_all += lasted_ns_in_the_part;
         }
         Ok(())

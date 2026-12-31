@@ -14,7 +14,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 use super::SavedPerformanceRecordings;
 use super::one_block_of_a_saved_recording::median_of;
 use super::questions_of_a_saved_recording::how_many_rows_to_answer;
-use super::recording_read_into_memory::{BlockInMemory, RecordingInMemory};
+use super::recording_read_into_memory::{BlockInMemory, RecordingInMemory, TickOfABlock};
 use super::stretch_of_a_saved_recording::PartOfARecording;
 use crate::core::Result;
 
@@ -48,6 +48,8 @@ pub(super) struct BlocksTogether {
     pub(super) inside_of: Option<u32>,
     /// How long each took, whole.
     pub(super) times: Vec<u64>,
+    /// The tick each was on, in the order of `times`.
+    pub(super) ticks: Vec<Option<TickOfABlock>>,
     pub(super) lasted_ns_in_the_part: u64,
     /// Which of them each of those inside was in, and from when to when it was on the part.
     those_inside: Vec<(u32, u64, u64)>,
@@ -195,6 +197,7 @@ impl<'a> TakenTogether<'a> {
                 name: block.name,
                 inside_of,
                 times: Vec::new(),
+                ticks: Vec::new(),
                 lasted_ns_in_the_part: 0,
                 those_inside: Vec::new(),
             });
@@ -204,6 +207,7 @@ impl<'a> TakenTogether<'a> {
         let blocks = &mut self.together[its as usize];
         let taken_before_it = blocks.times.len() as u32;
         blocks.times.push(block.lasted_ns);
+        blocks.ticks.push(block.tick_of_the_recording());
         blocks.lasted_ns_in_the_part += to_ns - from_ns;
         if let WhatIsAroundABlock::Blocks {
             place: around,

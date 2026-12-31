@@ -98,7 +98,8 @@ pub struct ComparedTimesOfRecordedBlocks {
     pub ninety_ninth_lasted_ns_difference: Option<i64>,
 }
 
-/// How long some blocks of one recording took.
+/// How long some blocks of one recording took. Those that were on one tick count together, so a
+/// pass drawn several times on each is told by what a tick of it took.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct TimesOfRecordedBlocks {
@@ -106,11 +107,11 @@ pub struct TimesOfRecordedBlocks {
     pub block_count: u32,
     /// How long they took in all.
     pub lasted_ns_in_all: u64,
-    /// The time half of them took no longer than.
+    /// The time half of the ticks they were on took no longer than; a block on none is counted alone.
     pub median_lasted_ns: u64,
-    /// The time 99 in 100 of them took no longer than.
+    /// The time 99 in 100 of those ticks took no longer than.
     pub ninety_ninth_lasted_ns: u64,
-    /// How long the longest took.
+    /// How long the longest of those ticks took.
     pub longest_lasted_ns: u64,
 }
 
