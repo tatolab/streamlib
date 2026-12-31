@@ -224,10 +224,12 @@ def counting_for(
     is as bright as its power over its distance squared, no nearer than half a mesh's own size.
     A distant light outshines every other, and none is measured beside it."""
     reaching = numpy.zeros((len(lights) + len(suns), len(meshes)))
-    for at, light in enumerate(lights):
-        if light.kind != DISTANT:
-            distances = numpy.linalg.norm(meshes[:, :3] - light.position, axis=1)
-            reaching[at] = light.power / numpy.maximum(numpy.maximum(distances, 0.5 * meshes[:, 3]), 1e-3) ** 2
+    near = [at for at, light in enumerate(lights) if light.kind != DISTANT]
+    if near:
+        apart = meshes[None, :, :3] - numpy.array([lights[at].position for at in near])[:, None]
+        no_nearer = numpy.maximum(0.5 * meshes[:, 3], 1e-3) ** 2
+        powers = numpy.array([lights[at].power for at in near])
+        reaching[near] = powers[:, None] / numpy.maximum((apart**2).sum(axis=2), no_nearer)
     for number, sun in enumerate(suns):
         reaching[len(lights) + number] = sun_reaching_the_scene(sun, dome_radiance)
     brightest = numpy.maximum(reaching.max(axis=0, initial=0.0), 1e-30)
@@ -390,6 +392,24 @@ def orthographic_tile(forward: "numpy.ndarray", bounds: "tuple[numpy.ndarray, fl
 CUBE_FACES = [numpy.array(axis, float) for axis in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
 
 
+class TilesHeld:
+    """The views of the lights last laid out, each worked out again only for a light that moved."""
+
+    def __init__(self) -> None:
+        self._held: "dict[int, tuple[Any, list[list[list[float]]]]]" = {}
+
+    def of(self, light: ShadowedLight, bounds: "tuple[numpy.ndarray, float]", views: int) -> "list[list[list[float]]]":
+        """`tiles_of` these."""
+        center, radius = bounds
+        told = (
+            light.kind, light.cone_cosine, light.position.tobytes(), light.facing.tobytes(), center.tobytes(), radius, views,
+        )
+        held = self._held.get(light.index)
+        if held is None or held[0] != told:
+            held = self._held[light.index] = (told, tiles_of(light, bounds, views))
+        return held[1]
+
+
 def tiles_of(light: ShadowedLight, bounds: "tuple[numpy.ndarray, float]", views: int) -> "list[list[list[float]]]":
     """The `views` views `light`'s tiles hold, each as its texels."""
     if light.kind == DISTANT:
@@ -438,11 +458,13 @@ def shadow_views_of(
     casting: bool = True,
     faces_are_traced: bool = False,
     held_before: "tuple[Any, ...]" = (),
+    tiles_held: "TilesHeld | None" = None,
 ) -> ShadowViews:
     """The views of `textures`' shadowed lights and of the suns of its dome, `suns`, which share
     the atlas's tiles by how much each counts for in the scene; with `casting` false, every light
     and sun without a shadow. While the shadows of the rect and disk lights, `faces_are_traced`, are
-    found by rays, those of the others come first, and each keeps the tiles it had in `held_before`."""
+    found by rays, those of the others come first, and each keeps the tiles it had in `held_before`.
+    `tiles_held` holds the views of the lights laid out before."""
     entries = numpy.zeros((len(textures.lights), 4), numpy.float32)
     entries[:, 0] = -1.0
     sun_texels = numpy.zeros((FIRST_TILE_AFTER_THE_LIGHTS, 4), numpy.float32)
@@ -473,7 +495,7 @@ def shadow_views_of(
         held_by[place : place + views] = [(*holder, view, views) for view in range(views)]
     for light, views, place in zip(chosen_lights, views_of_the_lights, places):
         entries[light.index] = (place, views, light.softness, 0.0)
-        tile_texels[place : place + views] = tiles_of(light, sphere, views)
+        tile_texels[place : place + views] = (tiles_held or TilesHeld()).of(light, sphere, views)
     of_the_suns = dict(zip(sorted(chosen_suns), places[len(chosen_lights) :]))
     for number, sun in enumerate(suns[:MOST_DOME_SUNS]):
         at = number * TEXELS_PER_DOME_SUN
@@ -513,6 +535,7 @@ class Shadows:
         self._views: Any = None
         self._views_filled_through = TexelsCopiedInOnTheGpu()
         self._views_hold: "bytes | None" = None
+        self._tiles_held = TilesHeld()
         # The views of the drawing taken up last.
         self._laid_out = ShadowViews(numpy.zeros((0, 4), numpy.float32), 0, 0)
         self._atlas: Any = None
@@ -621,7 +644,7 @@ class Shadows:
         suns = self._suns.in_the_stage(textures)
         if not self.draws_in_turns:
             return shadow_views_of(textures, suns, casting=self.casting)
-        return shadow_views_of(textures, suns, self.casting, True, self._laid_out.held_by)
+        return shadow_views_of(textures, suns, self.casting, True, self._laid_out.held_by, self._tiles_held)
 
     def _held_as_laid_out(self, views: ShadowViews) -> None:
         self._laid_out, self.tiles, self.stale = views, views.tiles, views.tiles > 0

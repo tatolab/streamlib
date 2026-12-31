@@ -73,9 +73,12 @@ class TilesInTurns:
         self._last_in_turn: "int | None" = None
         #: The tiles this frame draws.
         self.chosen: "list[int]" = []
-        # The meshes the tiles were last looked at with: where they stood, and which each tile saw.
+        # The meshes the tiles were last looked at with: where they stood, and which each tile saw, and
+        # would have were its view a little wider.
         self._stood: "tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray] | None" = None
-        self._saw = numpy.zeros((0, 0), bool)
+        self._saw = self._saw_beside = numpy.zeros((0, 0), bool)
+        # The planes bounding the views they were looked at through.
+        self._looked_through = numpy.zeros((0, 5, 4))
         # The ranges: where they start, how many indices each draws, and which each tile's draw.
         self._ranges_of: "tuple[Any, tuple[int, int], int] | None" = None
         self._firsts = self._counts = numpy.zeros(0, numpy.int64)
@@ -115,15 +118,18 @@ class TilesInTurns:
         if not self.tiles:
             self.chosen = []
             return
-        sees, beside = self._sees(meshes)
         stood, stands = self._stood, (meshes.middles, meshes.halves, meshes.shown)
-        if stood is None or any(was.shape != now.shape for was, now in zip(stood, stands)):
-            self._stale |= self._holds_a_view
-        elif any(was is not now for was, now in zip(stood, stands)):
+        moved = None
+        if stood is not None and all(was.shape == now.shape for was, now in zip(stood, stands)):
             moved = (stood[0] != stands[0]).any(axis=1) | (stood[1] != stands[1]).any(axis=1) | (stood[2] != stands[2])
-            saw = self._saw if self._saw.shape == sees.shape else numpy.ones_like(sees)
-            self._stale |= (sees | saw)[:, :-1][:, moved].any(axis=1) & self._holds_a_view
-        self._stood, self._saw = stands, sees
+        saw = self._saw
+        sees, beside = self._sees(meshes, moved)
+        if moved is None:
+            self._stale |= self._holds_a_view
+        elif moved.any():
+            before = saw if saw.shape == sees.shape else numpy.ones_like(sees)
+            self._stale |= (sees | before)[:, :-1][:, moved].any(axis=1) & self._holds_a_view
+        self._stood = stands
         at_once = ~self._is_drawn | (self._stale & ~self._takes_turns)
         waiting = numpy.flatnonzero(self._stale & self._takes_turns & self._is_drawn)
         in_turn = sorted(waiting.tolist(), key=lambda tile: (tile - self._next) % self.tiles)[:TILES_IN_A_TURN]
@@ -180,19 +186,39 @@ class TilesInTurns:
         firsts, counts = self._firsts[held], self._counts[held]
         return 1 + int(numpy.count_nonzero(firsts[1:] != (firsts + counts)[:-1])), int(counts.sum())
 
-    def _sees(self, meshes: MeshesShown) -> "tuple[numpy.ndarray, numpy.ndarray]":
+    def _sees(self, meshes: MeshesShown, moved: "numpy.ndarray | None") -> "tuple[numpy.ndarray, numpy.ndarray]":
         """Whether each tile sees each mesh, and whether it would were its view a little wider; after
-        the meshes, whether it draws the see-through ones, which it always does."""
+        the meshes, whether it draws the see-through ones, which it always does. Those `moved` since the
+        last look, and the tiles whose view did, are looked at again, and with `None` all are."""
         planes = _planes_of(self._laid_out)
-        reaches = meshes.reach(planes.reshape(-1, 4)).reshape(-1, *planes.shape[:2])
+        if moved is None or self._looked_through.shape != planes.shape:
+            self._saw, self._saw_beside = self._seen_by(meshes, slice(None), planes)
+        else:
+            turned = (self._looked_through != planes).any(axis=(1, 2))
+            # Written into copies: what was seen before is still read.
+            self._saw, self._saw_beside = self._saw.copy(), self._saw_beside.copy()
+            if moved.any():
+                which = numpy.append(moved, False)
+                for held, now in zip((self._saw, self._saw_beside), self._seen_by(meshes, moved, planes)):
+                    held[:, which] = now[:, :-1]
+            if turned.any():
+                self._saw[turned], self._saw_beside[turned] = self._seen_by(meshes, slice(None), planes[turned], turned)
+        self._looked_through = planes
+        return self._saw, self._saw_beside
+
+    def _seen_by(
+        self, meshes: MeshesShown, which: Any, planes: "numpy.ndarray", tiles: Any = slice(None)
+    ) -> "tuple[numpy.ndarray, numpy.ndarray]":
+        """What `_sees` says of the meshes `which` picks and the `tiles` whose views `planes` bound."""
+        reaches = meshes.reach(planes.reshape(-1, 4), which).reshape(-1, *planes.shape[:2])
         ahead = numpy.maximum(reaches[:, :, 4:], 0.0)
         # A view whose sides run along each other widens by a share of itself instead.
-        perspective = (self._laid_out[:, 5, 1] > 0.5)[:, None]
+        perspective = (self._laid_out[tiles, 5, 1] > 0.5)[:, None]
         wider = _WIDER_ONCE_WRITTEN * numpy.where(perspective, ahead, 1.0)
         sides = numpy.array([1.0, 1.0, 1.0, 1.0, 0.0])
         return (
-            meshes.drawn_where((reaches < 0.0).any(axis=2)).T,
-            meshes.drawn_where((reaches + wider * sides < 0.0).any(axis=2)).T,
+            meshes.drawn_where((reaches < 0.0).any(axis=2), which).T,
+            meshes.drawn_where((reaches + wider * sides < 0.0).any(axis=2), which).T,
         )
 
     def _write_the_ranges(
