@@ -213,9 +213,10 @@ pub struct InboundLinkLossCountBoardSlot {
     pub messages: MessagesOfOneLinkAtItsReader,
 }
 
-/// One output port's counts of bags refused at its channel ceiling and bags
-/// written onto its channel, as a helper process last wrote them, beside the
-/// wiring generation the parent assigned the port's channel.
+/// One output port's counts of bags refused at its channel ceiling, bags
+/// written onto its channel and groups given up upstream of it, as a helper
+/// process last wrote them, beside the wiring generation the parent assigned
+/// the port's channel.
 ///
 /// Read as the port's only while the generation matches, so a reopened
 /// channel never shows the totals of the one before it.
@@ -232,6 +233,8 @@ pub struct OutputPortBagCountBoardEntry {
     pub written_bags: u64,
     /// The number the port's next message is given.
     pub next_number: u64,
+    /// Groups given up upstream of the port since its channel was opened.
+    pub given_up_groups: u64,
 }
 
 /// A helper's callbacks in its project's steps, as it last wrote them: what the

@@ -38,6 +38,7 @@ pub struct MoqReceiveNodeContentSentByTheGateway {
     pub publisher: MoqNodeSlicePublisher<MoqTrackContentReceivedFromTheGatewayHeader>,
     pub notifier: Notifier<ipc_threadsafe::Service>,
     sequence_number: u64,
+    groups_opened_or_given_up_so_far: u64,
 }
 
 impl MoqReceiveNodeContentSentByTheGateway {
@@ -49,6 +50,7 @@ impl MoqReceiveNodeContentSentByTheGateway {
             publisher,
             notifier,
             sequence_number: 0,
+            groups_opened_or_given_up_so_far: 0,
         }
     }
 
@@ -63,6 +65,7 @@ impl MoqReceiveNodeContentSentByTheGateway {
         let user_header = MoqTrackContentReceivedFromTheGatewayHeader {
             sequence_number: self.sequence_number,
             groups_given_up,
+            groups_opened_or_given_up_so_far: self.groups_opened_or_given_up_so_far,
             object_timestamp_ns,
             kind: kind as u32,
             starts_group: u32::from(starts_group),
@@ -164,10 +167,12 @@ pub async fn read_a_track_for_a_receive_node(
                             content.send_the_catalog_entry(catalog_entry.as_ref());
                             *sent_at = Instant::now();
                         }
+                        content.groups_opened_or_given_up_so_far += 1;
                         group_being_read = Some(*group);
                         the_next_object_starts_a_group = true;
                     }
                     Ok(Some(ReleasedRelayTrackGroup::GivenUp { groups })) => {
+                        content.groups_opened_or_given_up_so_far += groups;
                         content.send(MoqReceivedContentSampleKind::GroupsGivenUp, groups, 0, false, &[]);
                     }
                     Ok(None) => return format!("the track `{}` ended", request.track),
@@ -192,7 +197,13 @@ pub async fn read_a_track_for_a_receive_node(
                 Err(refusal) => {
                     tracing::debug!("MoqGateway: a group ended early: {refusal}");
                     group_being_read = None;
-                    content.send(MoqReceivedContentSampleKind::GroupsGivenUp, 1, 0, false, &[]);
+                    content.send(
+                        MoqReceivedContentSampleKind::TheGroupBeingReadEndedEarly,
+                        0,
+                        0,
+                        false,
+                        &[],
+                    );
                 }
             },
         }

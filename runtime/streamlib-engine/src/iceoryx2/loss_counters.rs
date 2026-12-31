@@ -535,14 +535,13 @@ impl OutputPortBagCounters {
         self.0.given_up_groups.add(given_up_group_count);
     }
 
-    /// Write every new total of the refused and written counts through its
-    /// mirror, or refuse where they are already mirrored. Given-up groups are
-    /// not mirrored: only an engine-internal writer in this process declares
-    /// one.
+    /// Write every new total of the refused, written and given-up counts
+    /// through its mirror, or refuse where they are already mirrored.
     pub(crate) fn mirror_every_new_total_into(
         &self,
         refused_bags_mirror: LossCountMirror,
         written_bags_mirror: LossCountMirror,
+        given_up_groups_mirror: LossCountMirror,
     ) -> Result<(), OutputPortBagCountsAlreadyMirrored> {
         self.0
             .refused_bags
@@ -551,6 +550,10 @@ impl OutputPortBagCounters {
         self.0
             .written_bags
             .mirror_every_new_total_into(written_bags_mirror)
+            .map_err(|_| OutputPortBagCountsAlreadyMirrored)?;
+        self.0
+            .given_up_groups
+            .mirror_every_new_total_into(given_up_groups_mirror)
             .map_err(|_| OutputPortBagCountsAlreadyMirrored)
     }
 }
@@ -726,11 +729,19 @@ mod tests {
     fn a_ports_counters_install_their_mirrors_once() {
         let counters = BagCountsByOutputPort::default().counters_for_output_port("video");
         assert_eq!(
-            counters.mirror_every_new_total_into(Box::new(|_| {}), Box::new(|_| {})),
+            counters.mirror_every_new_total_into(
+                Box::new(|_| {}),
+                Box::new(|_| {}),
+                Box::new(|_| {})
+            ),
             Ok(())
         );
         assert_eq!(
-            counters.mirror_every_new_total_into(Box::new(|_| {}), Box::new(|_| {})),
+            counters.mirror_every_new_total_into(
+                Box::new(|_| {}),
+                Box::new(|_| {}),
+                Box::new(|_| {})
+            ),
             Err(OutputPortBagCountsAlreadyMirrored)
         );
     }

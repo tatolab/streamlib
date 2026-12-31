@@ -350,12 +350,19 @@ impl HelperPlacedNodeLossCounts {
             snapshot
                 .dropped_bags_by_inbound_link
                 .insert(assignment.link_id.clone(), this_wirings_counts.dropped_bags);
+            let messages = MessagesOfALinkAtItsReaders::of_its_only_reader(
+                this_wirings_counts.messages,
+                this_wirings_counts.dropped_bags,
+            );
+            let its_helper_ended =
+                board.is_some_and(|board| board.its_helper_ended_at_ns().is_some());
             snapshot.messages_by_inbound_link.insert(
                 assignment.link_id.clone(),
-                MessagesOfALinkAtItsReaders::of_its_only_reader(
-                    this_wirings_counts.messages,
-                    this_wirings_counts.dropped_bags,
-                ),
+                if its_helper_ended {
+                    messages.with_its_reader_ended()
+                } else {
+                    messages
+                },
             );
             snapshot.taken_bags_by_inbound_link.insert(
                 assignment.link_id.clone(),
@@ -383,6 +390,11 @@ impl HelperPlacedNodeLossCounts {
             snapshot
                 .written_bags_by_output_port
                 .insert(output_port.clone(), this_channels_entry.written_bags);
+            if this_channels_entry.given_up_groups > 0 {
+                snapshot
+                    .given_up_groups_by_output_port
+                    .insert(output_port.clone(), this_channels_entry.given_up_groups);
+            }
             let readers = board
                 .and_then(|board| board.readers_of_an_output_port(output_port))
                 .filter(|written| written.wiring_generation == port.wiring_generation)

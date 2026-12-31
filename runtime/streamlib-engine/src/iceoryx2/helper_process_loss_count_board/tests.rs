@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use streamlib_ipc_types::{
     BYTES_ONE_NAME_A_NODE_GIVES_HOLDS, FINISHED_NODE_RUNS_A_BOARD_PAGE_HOLDS,
-    FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS, NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS,
-    ReaderOfAnOutputPort,
+    FINISHED_NODE_RUNS_PAGES_A_BOARD_HOLDS, MessagesOfOneLinkAtItsReader,
+    NAMED_TIMINGS_ONE_NODE_TIMINGS_BOARD_ENTRY_HOLDS, ReaderOfAnOutputPort,
 };
 
 use crate::core::graph::{NODE_TIMINGS_AVERAGED_OVER_NS, NODE_TIMINGS_SHOWN_FOR_NS};
@@ -60,6 +60,7 @@ fn a_count_written_on_a_claimed_slot_is_what_the_parent_reads() {
     video_mirror.mirror_refused_bags(2);
     video_mirror.mirror_written_bags(60);
     video_mirror.mirror_written_bags(59);
+    video_mirror.mirror_given_up_groups(4);
     assert_eq!(
         board.output_port_entry("video"),
         Some(OutputPortBagCountBoardEntry {
@@ -67,6 +68,7 @@ fn a_count_written_on_a_claimed_slot_is_what_the_parent_reads() {
             refused_bags: 2,
             written_bags: 60,
             next_number: 0,
+            given_up_groups: 4,
         }),
         "a written total that arrives late never lowers the count either"
     );
@@ -202,6 +204,12 @@ fn the_parent_reads_each_entry_only_for_the_wiring_it_assigned() {
         .unwrap();
     first_channels_mirror.mirror_refused_bags(3);
     first_channels_mirror.mirror_written_bags(90);
+    first_channels_mirror.mirror_given_up_groups(5);
+    let given_up_groups = || counts.loss_count_snapshot().given_up_groups_by_output_port;
+    assert_eq!(
+        given_up_groups(),
+        BTreeMap::from([("video".to_string(), 5)])
+    );
     assert_eq!(
         refused_bags_of_video(),
         BTreeMap::from([("video".to_string(), 3)])
@@ -222,6 +230,11 @@ fn the_parent_reads_each_entry_only_for_the_wiring_it_assigned() {
         written_bags_of_video(),
         BTreeMap::from([("video".to_string(), 0)]),
         "the earlier channel's written total is not the reopened channel's"
+    );
+    assert_eq!(
+        given_up_groups(),
+        BTreeMap::new(),
+        "nor are the groups given up on it"
     );
     writer
         .claim_output_port_entry("video", second_channel)
@@ -298,6 +311,37 @@ fn the_parent_reads_how_a_helpers_output_port_numbers_its_messages_for_the_chann
 }
 
 #[test]
+fn a_links_unread_messages_go_with_the_helper_that_ended_and_what_it_read_stays() {
+    let counts = HelperPlacedNodeLossCounts::default();
+    let inbound = counts.assign_inbound_link_slot("L-in", false).unwrap();
+    let (board, writer, _helper_node) =
+        a_loss_count_board_and_its_helpers_writer_for_this_test_process(&[], &[]);
+    counts.hold_the_board_of_this_spawn(board);
+    let counted = MessagesOfOneLinkAtItsReader {
+        subscriber: 7,
+        publisher: 40,
+        arrived: 5,
+        read: 3,
+        ..MessagesOfOneLinkAtItsReader::default()
+    };
+    writer
+        .claim_inbound_link_slot(inbound)
+        .unwrap()
+        .mirror_what_became_of_its_messages(counted);
+    let messages = || counts.loss_count_snapshot().messages_by_inbound_link["L-in"].clone();
+    assert_eq!(messages().at_its_reader_now, counted);
+
+    counts.note_the_helper_of_the_latest_spawn_ended();
+    let after_it_ended = messages();
+    assert_eq!(after_it_ended.read, 3);
+    assert_eq!(
+        after_it_ended.at_its_reader_now,
+        MessagesOfOneLinkAtItsReader::default()
+    );
+    assert_eq!(after_it_ended.at_its_earlier_readers, [counted]);
+}
+
+#[test]
 fn a_restarted_helpers_board_keeps_each_wirings_counts_cumulative() {
     let counts = HelperPlacedNodeLossCounts::default();
     let inbound = counts.assign_inbound_link_slot("L-in", false).unwrap();
@@ -309,10 +353,12 @@ fn a_restarted_helpers_board_keeps_each_wirings_counts_cumulative() {
         .claim_inbound_link_slot(inbound)
         .unwrap()
         .mirror_dropped_bags(6);
-    dead_helpers_writer
+    let dead_helpers_mirror = dead_helpers_writer
         .claim_output_port_entry("video", video_channel)
-        .unwrap()
-        .mirror_written_bags(100);
+        .unwrap();
+    dead_helpers_mirror.mirror_written_bags(100);
+    dead_helpers_mirror.mirror_given_up_groups(4);
+    drop(dead_helpers_mirror);
     drop(dead_helpers_writer);
     drop(dead_helper_node);
 
@@ -324,10 +370,11 @@ fn a_restarted_helpers_board_keeps_each_wirings_counts_cumulative() {
         .claim_inbound_link_slot(inbound)
         .unwrap()
         .mirror_dropped_bags(2);
-    new_helpers_writer
+    let new_helpers_mirror = new_helpers_writer
         .claim_output_port_entry("video", video_channel)
-        .unwrap()
-        .mirror_written_bags(5);
+        .unwrap();
+    new_helpers_mirror.mirror_written_bags(5);
+    new_helpers_mirror.mirror_given_up_groups(2);
 
     let snapshot = counts.loss_count_snapshot();
     assert_eq!(
@@ -337,6 +384,10 @@ fn a_restarted_helpers_board_keeps_each_wirings_counts_cumulative() {
     assert_eq!(
         snapshot.written_bags_by_output_port,
         BTreeMap::from([("video".to_string(), 105)])
+    );
+    assert_eq!(
+        snapshot.given_up_groups_by_output_port,
+        BTreeMap::from([("video".to_string(), 6)])
     );
 
     counts.assign_inbound_link_slot("L-in", false).unwrap();
