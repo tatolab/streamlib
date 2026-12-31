@@ -64,8 +64,11 @@ fn a_child_that_ended_uses_nothing_that_is_told() {
     assert_eq!(use_of_the_child_and_what_it_started(ended.id()), None);
 }
 
-/// What the program wrote is told while it runs, once it ended and once its parent knows, and is
-/// none of what this process moved itself.
+/// What the program wrote is told while its parent runs, never twice as that ends, and once that
+/// ended, and is none of what this process moved itself.
+///
+/// The program's own parent waits for it at once: until one is waited for, only an administrator is
+/// told what it moved.
 #[cfg(target_os = "linux")]
 #[test]
 fn what_a_program_the_child_started_wrote_is_told_once() {
@@ -75,7 +78,11 @@ fn what_a_program_the_child_started_wrote_is_told_once() {
     let directory = a_directory_on_disk();
     let mut child = Command::new("sh")
         .arg("-c")
-        .arg("dd if=/dev/zero of=written bs=1048576 count=8 2>/dev/null & read go; wait; read end")
+        .arg(
+            "exec 3<&0; \
+             { dd if=/dev/zero of=written bs=1048576 count=8 2>/dev/null; read go <&3; } & \
+             wait; read end",
+        )
         .current_dir(directory.path())
         .stdin(Stdio::piped())
         .spawn()
@@ -87,9 +94,9 @@ fn what_a_program_the_child_started_wrote_is_told_once() {
         std::thread::sleep(Duration::from_millis(5));
         told.push(use_of_the_child_and_what_it_started(child.id()).unwrap());
     }
+    told.push(used_once(&child, |used| used.bytes_written >= A_FILE));
     assert!(
-        told.iter()
-            .all(|used| (A_FILE..A_FILE * 2).contains(&used.bytes_written)),
+        told.iter().all(|used| used.bytes_written < A_FILE * 2),
         "{told:?}"
     );
     let (_, by_children_before) = moved_by_the_children_waited_for();

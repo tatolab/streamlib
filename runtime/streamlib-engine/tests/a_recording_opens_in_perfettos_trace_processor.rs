@@ -451,8 +451,22 @@ fn the_runtime_answers_questions_of_the_recording(
     assert_eq!(around(rest).name, "sink a tick");
     assert_eq!(around(around(rest)).name, "sink");
 
+    // The sink reads the newest, so it may pass over what the first of all sent.
+    let first_read = recordings.query(
+        recording,
+        "SELECT min(sent.ts) - trace_start() FROM flow \
+         JOIN slice sent ON flow.slice_out = sent.id WHERE sent.name = 'source';",
+        None,
+    )?;
+    let first_read_was_sent_after_ns = serde_json::to_value(&first_read.rows).unwrap()[0][0]
+        .as_u64()
+        .expect("a message of the source is read");
     let source = recordings
-        .block_named_in(recording, "source", WhichBlockFound::FromTheMoment(0))?
+        .block_named_in(
+            recording,
+            "source",
+            WhichBlockFound::FromTheMoment(first_read_was_sent_after_ns),
+        )?
         .block
         .expect("the source ran");
     let its_run = recordings.block_of(
@@ -467,7 +481,8 @@ fn the_runtime_answers_questions_of_the_recording(
         recording,
         "SELECT read.name, read.ts - trace_start(), read.dur FROM flow \
          JOIN slice sent ON flow.slice_out = sent.id JOIN slice read ON flow.slice_in = read.id \
-         WHERE sent.id = (SELECT id FROM slice WHERE name = 'source' ORDER BY ts LIMIT 1);",
+         WHERE sent.id = (SELECT slice_out FROM flow JOIN slice ON slice_out = slice.id \
+                          WHERE slice.name = 'source' ORDER BY slice.ts LIMIT 1);",
         None,
     )?;
     let sent_to: Vec<_> = its_run
