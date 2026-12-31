@@ -29,7 +29,7 @@ import numpy
 
 from . import _native
 from .scene_render_instances import CopiesDrawn
-from .scene_render_shadows import MOST_SHADOW_TILES
+from .scene_render_lights_casting_shadows import MOST_SHADOW_TILES
 from .scene_render_texels_copied_in_on_the_gpu import COPIED_INTO_AND_SAMPLED_USAGE, TexelsCopiedInOnTheGpu
 
 #: The binding the scan reads the glowing parts through.

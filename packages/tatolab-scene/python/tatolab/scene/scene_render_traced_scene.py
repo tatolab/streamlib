@@ -17,7 +17,7 @@ import numpy
 
 from . import _native
 from .scene_render_instances import CopiesDrawn
-from .scene_render_shadows import MOST_SHADOW_TILES
+from .scene_render_lights_casting_shadows import MOST_SHADOW_TILES
 
 #: What a vertex buffer the rays are traced through is used as beside the draws' use of it.
 TRACED_USAGE = "acceleration_structure_input"
