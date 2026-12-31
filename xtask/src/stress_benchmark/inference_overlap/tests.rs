@@ -211,26 +211,23 @@ fn the_windows_inferences_are_those_logged_in_it_and_those_that_ran_during_its_s
 }
 
 /// An overlap and a trace row name each Scene Render and each model node by its place, as the
-/// Scene Render headings do, never by a run id that differs on every run.
-///
-/// Mental-revert: labeled by run id, the overlap says "beside Scene Render Pq7…" under the
-/// headings "Scene Render 1" and "Scene Render 2".
+/// Scene Render headings do, though the window holds only some of the run's nodes.
 #[test]
 fn overlaps_and_trace_rows_name_nodes_by_their_place_of_the_whole_run() {
-    let mut early = inference_of_node("estimate depth", "Pzzz", 0, 1);
+    let mut early = inference_of_node("estimate depth", "Px1", 0, 1);
     early.host_ns = MS;
     let frames = [
         FrameRecord {
             host_ns: MS,
-            ..submission_of("Pyyy", 0, 1)
+            ..submission_of("Pr1", 0, 1)
         },
-        submission_of("Pxxx", 100, 110),
-        submission_of("Pyyy", 100, 110),
+        submission_of("Pr2", 100, 110),
+        submission_of("Pr1", 100, 110),
     ];
     let inferences = [
         early,
-        inference_of_node("estimate depth", "Pzzz", 100, 110),
-        inference_of_node("estimate depth", "Paaa", 100, 105),
+        inference_of_node("estimate depth", "Px1", 100, 110),
+        inference_of_node("estimate depth", "Px2", 100, 105),
     ];
     let places = NodePlaces::of(&frames, &inferences);
     let in_the_window: Vec<&FrameRecord> = frames[1..].iter().collect();
@@ -261,7 +258,7 @@ fn overlaps_and_trace_rows_name_nodes_by_their_place_of_the_whole_run() {
     );
     let written = serde_json::to_string(&overlaps).unwrap();
     assert!(
-        !written.contains("Pzzz") && !written.contains("Pyyy"),
+        !written.contains("Px1") && !written.contains("Pr1"),
         "{written}"
     );
 }
