@@ -30,7 +30,7 @@ PARTICLES_NEARNESS_BINDING = "particles_nearness"
 PARTICLES_NORMALS_BINDING = "particles_normals"
 
 #: The fields of `_PARTICLES_FIELDS`, which come after `rays_view`'s numbers.
-PARTICLES_OWN_FORMAT = "44f8I"
+PARTICLES_OWN_FORMAT = "48f8I"
 _PARTICLES_FIELDS = """
     // Where the box the particles are born in stands, a row for each of its axes, then where it is.
     float4 placed[4];
@@ -48,10 +48,13 @@ _PARTICLES_FIELDS = """
     float4 glow_onward_haze_and_splashes;
     // How far the time is into a lifetime, and into a splash's; how wide a splash is and how long it lasts.
     float4 times_and_splash;
+    // How far the time is into a ripple's life, how steep it is as it starts, and how wide it grows.
+    float4 ripple;
     // How many there are, how many lifetimes and splashes have gone by, and 1 where the box stands
     // around the eye.
     uint4 counts;
-    // How many splashes are alive at once, and what tells these particles' random numbers from others'.
+    // How many splashes are alive at once, what tells these particles' random numbers from others', and
+    // how many ripples are alive at once and how many of their lives have gone by.
     uint4 splashes_and_seed;
 """
 
@@ -333,15 +336,8 @@ float4 main(ParticleToFragment particle) : SV_Target0 {
 _STEPS_DOWN = 14
 _HALVINGS = 7
 
-#: Draws each splash, twelve corners apiece: a ring that widens over what it fell on, then the drops it
-#: throws up.
-SPLASHES_VERTEX_SLANG = (
-    SCENE_RENDER_SHARED_SLANG
-    + f"[[vk::binding({_FIRST}, 0)]] {_OF_BOTH_STAGES_SLANG}"
-    + f"[[vk::binding({_FIRST + 2}, 0)]] Sampler2D {PARTICLES_NORMALS_BINDING};\n"
-    + _LIT_IN_THE_AIR_SLANG
-    + _WHERE_THEY_ARE_SLANG
-    + f"""
+#: Finds where a drop falls on what the picture shows.
+_WHERE_THEY_FALL_SLANG = f"""
 // How far in front of what the picture shows there `p` is, below 0 behind it, with the pixel read.
 // `outside` where the picture does not show there.
 float in_front_by(float3 p, out int2 pixel, out bool outside) {{
@@ -354,22 +350,18 @@ float in_front_by(float3 p, out int2 pixel, out bool outside) {{
     return (nearness > 0.0 ? depth_of(nearness) : 1e9) - depth_along_the_view(p);
 }}
 
-ParticleToFragment main(uint corner : SV_VertexID) {{
-    uint splash = corner / 12u;
-    if (splash >= splashes_and_seed.x) return not_drawn();
-    float lived = times_and_splash.y + random3(splash, 0u, 4u).x;
-    uint life = counts.z + (lived >= 1.0 ? 1u : 0u);
-    float share = frac(lived);
-    float3 up = up_of_the_scene();
+// Where what falls down the column of the box `random` chooses meets what the picture shows, and its pixel.
+bool falls_on(float3 random, float3 up, out float3 p, out int2 pixel) {{
+    p = float3(0.0, 0.0, 0.0);
+    pixel = int2(0, 0);
     float3 sides = max(area_and_lifetime.xyz, 1e-3);
-    float3 chosen = (random3(splash, life, 5u) - 0.5) * sides;
+    float3 chosen = (random - 0.5) * sides;
     // A column of the box, from its top to its bottom.
     float3 middle = counts.w != 0u ? around_the_eye(turned_as_placed(chosen) + placed[3].xyz, sides) : turned_as_placed(chosen) + placed[3].xyz;
     float tall = dot(sides, up);
     float center = counts.w != 0u ? dot(view.eye, up) : dot(placed[3].xyz, up);
     float3 foot = middle - up * dot(middle, up);
     float above = center + 0.5 * tall, below = above;
-    int2 pixel;
     bool outside;
     bool met = false;
     float before = -1.0;
@@ -384,14 +376,37 @@ ParticleToFragment main(uint corner : SV_VertexID) {{
         before = outside ? -1.0 : ahead;
         above = height;
     }}
-    if (!met) return not_drawn();
+    if (!met) return false;
     for (int halving = 0; halving < {_HALVINGS}; halving++) {{
         float height = 0.5 * (above + below);
         if (in_front_by(foot + up * height, pixel, outside) > 0.0) above = height; else below = height;
     }}
-    float3 p = foot + up * above;
+    p = foot + up * above;
     // Behind an edge rather than on a surface, or on one that does not face up.
-    if (abs(in_front_by(p, pixel, outside)) > 0.1 + 0.01 * depth_along_the_view(p)) return not_drawn();
+    if (abs(in_front_by(p, pixel, outside)) > 0.1 + 0.01 * depth_along_the_view(p)) return false;
+    return true;
+}}
+"""
+
+#: Draws each splash, twelve corners apiece: a ring that widens over what it fell on, then the drops it
+#: throws up.
+SPLASHES_VERTEX_SLANG = (
+    SCENE_RENDER_SHARED_SLANG
+    + f"[[vk::binding({_FIRST}, 0)]] {_OF_BOTH_STAGES_SLANG}"
+    + f"[[vk::binding({_FIRST + 2}, 0)]] Sampler2D {PARTICLES_NORMALS_BINDING};\n"
+    + _LIT_IN_THE_AIR_SLANG
+    + _WHERE_THEY_ARE_SLANG
+    + _WHERE_THEY_FALL_SLANG
+    + f"""
+ParticleToFragment main(uint corner : SV_VertexID) {{
+    uint splash = corner / 12u;
+    if (splash >= splashes_and_seed.x) return not_drawn();
+    float lived = times_and_splash.y + random3(splash, 0u, 4u).x;
+    uint life = counts.z + (lived >= 1.0 ? 1u : 0u);
+    float share = frac(lived);
+    float3 up = up_of_the_scene(), p;
+    int2 pixel;
+    if (!falls_on(random3(splash, life, 5u), up, p, pixel)) return not_drawn();
     // Drawn smaller than the picture where the picture is rebuilt larger.
     uint wide_drawn, high_drawn;
     {PARTICLES_NORMALS_BINDING}.GetDimensions(wide_drawn, high_drawn);
@@ -460,6 +475,70 @@ float4 main(ParticleToFragment splash) : SV_Target0 {
     float opacity = saturate(covers * splash.opacity);
     if (opacity <= 0.0) discard;
     return float4(min(splash.light * opacity, 60000.0), opacity);
+}
+""".replace("THE_NEARNESS", PARTICLES_NEARNESS_BINDING)
+)
+
+#: Draws each ripple, six corners apiece: a flat square over the water a drop fell on, as wide as the
+#: ripple grows.
+RIPPLES_VERTEX_SLANG = (
+    SCENE_RENDER_SHARED_SLANG
+    + f"[[vk::binding({_FIRST}, 0)]] {_OF_BOTH_STAGES_SLANG}"
+    + _WHERE_THEY_ARE_SLANG
+    + _WHERE_THEY_FALL_SLANG
+    + """
+ParticleToFragment main(uint corner : SV_VertexID) {
+    uint number = corner / 6u;
+    if (number >= splashes_and_seed.z) return not_drawn();
+    float lived = ripple.x + random3(number, 0u, 7u).x;
+    uint life = splashes_and_seed.w + (lived >= 1.0 ? 1u : 0u);
+    float3 up = up_of_the_scene(), p;
+    int2 pixel;
+    if (!falls_on(random3(number, life, 8u), up, p, pixel)) return not_drawn();
+    float own = random3(number, life, 9u).x;
+    float wide = ripple.z * (0.6 + 0.8 * own);
+    // Rings thinner than a few pixels as they are seen, flat to the eye, shimmer: they fade out first.
+    float3 seen_along = way_from_the_eye(p);
+    float thin = 0.12 * wide * max(abs(dot(seen_along, up)), 0.02);
+    float steep = ripple.y * saturate(thin / pixel_at(depth_along_the_view(p)) - 0.5);
+    if (steep < 0.002) return not_drawn();
+    float3 along = normalize(cross(up, up.y > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0)));
+    float2 at = CORNERS[corner % 6u];
+    float3 placed_at = p + (along * at.x + cross(up, along) * at.y) * 0.5 * wide;
+    ParticleToFragment output;
+    output.clip_position = clip_of(placed_at);
+    output.at = at;
+    output.light = along;
+    output.opacity = steep;
+    output.depth = depth_along_the_view(p);
+    output.deep_age_and_own = float3(dot(p, up), frac(lived), own);
+    return output;
+}
+"""
+)
+
+#: How a ripple leans the water it runs over: what it adds to the surface's own normal, which the
+#: reflections are found by.
+RIPPLES_FRAGMENT_SLANG = (
+    SCENE_RENDER_SHARED_SLANG
+    + f"[[vk::binding({_FIRST}, 0)]] {_OF_BOTH_STAGES_SLANG}"
+    + """
+float4 main(ParticleToFragment ring) : SV_Target0 {
+    float2 pixel = ring.clip_position.xy;
+    float nearness = THE_NEARNESS.Load(int3(int2(pixel), 0)).r;
+    if (nearness <= 0.0) discard;
+    float3 up = (view.flags & FLAG_Z_UP) != 0u ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
+    // Only the surface the drop fell on, not what stands on it or lies below its edge.
+    float3 shown = point_at(int2(pixel), depth_of(nearness));
+    if (abs(dot(shown, up) - ring.deep_age_and_own.x) > 0.012 + 0.002 * ring.depth) discard;
+    float share = ring.deep_age_and_own.y, from_the_middle = length(ring.at);
+    // Three waves that run outward together and flatten as they go.
+    float across = (from_the_middle - 0.85 * share) / 0.16;
+    float lean = sin(across * 2.0 * PI) * exp(-across * across) * (1.0 - share) * (1.0 - share) * saturate(share * 10.0);
+    lean *= saturate((1.0 - from_the_middle) * 6.0);
+    float2 outward = ring.at / max(from_the_middle, 1e-3);
+    float3 along = ring.light;
+    return float4((along * outward.x + cross(up, along) * outward.y) * lean * ring.opacity, 0.0);
 }
 """.replace("THE_NEARNESS", PARTICLES_NEARNESS_BINDING)
 )

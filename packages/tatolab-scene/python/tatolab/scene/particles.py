@@ -132,6 +132,13 @@ def Particles(
         ]
     ] = Input(40.0),
     splash_size: Input[Annotated[float, NumberRange(minimum=0.0), Description("How wide a splash is")]] = Input(0.05),
+    ripples: Input[
+        Annotated[
+            float,
+            NumberRange(minimum=0.0, maximum=1.0),
+            Description("How steeply rings run out from the splashes over what mirrors, such as a puddle; Scene Render's reflections show them"),
+        ]
+    ] = Input(0.25),
     visible: Input[Annotated[bool, Description("Whether they are drawn")]] = Input(True),
     stage: OutputPin[
         Annotated[
@@ -178,6 +185,7 @@ def Particles(
                     onward=onward.get(),
                     splashes=splashes.get() if shown else 0.0,
                     splash_size=splash_size.get(),
+                    ripples=ripples.get(),
                     node=ctx.node_uuid,
                 ),
             )
