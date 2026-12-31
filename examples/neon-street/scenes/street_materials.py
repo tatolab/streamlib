@@ -167,7 +167,7 @@ def coated_paint(look, flakes=0.10, beads=0.5):
                       geometry_coat_normal=g.bumped("beaded", normals, bead, beads), **glow_of(g, look))
 
 
-def leather(look, grained=0.55, beads=0.25):
+def leather(look, grained=0.7, beads=0.4):
     """Leather: its own grain over the seams and folds of the look's normals, waxed and wet. Skin and what is
     metal in the same picture stay as they are."""
     g = Graph()
@@ -175,11 +175,11 @@ def leather(look, grained=0.55, beads=0.25):
     worn = g.node("extract", "worn", "float", in_=g.picture("parts", "color3", look["parts"]), index=Index(0))
     grain = g.picture("grain", "vector3", "leather_grain.png", tiles=look["tiles"])
     bead = g.picture("bead", "vector3", "beads.png", tiles=look["tiles"] * 0.6)
-    waxed = g.times("waxed", "float", worn, 0.7)
+    waxed = g.times("waxed", "float", worn, 0.95)
     return g.document(base_color=g.mix("dyed", "color3", g.node("multiply", "dye", "color3", in1=color, in2=look["dye"]), color, worn), base_metalness=metal,
                       specular_roughness=g.mix("polished", "float", g.times("smoother", "float", rough, 0.72), rough, worn),
                       geometry_normal=g.bumped("grained", normals, grain, g.times("grain_part", "float", worn, grained)),
-                      coat_weight=waxed, coat_ior=1.45, coat_roughness=0.2, coat_darkening=0.3,
+                      coat_weight=waxed, coat_ior=1.5, coat_roughness=0.13, coat_darkening=0.5,
                       geometry_coat_normal=g.bumped("beaded", normals, bead, g.times("bead_part", "float", worn, beads)), **glow_of(g, look))
 
 
@@ -338,7 +338,7 @@ KINDS = (
     ("Neon.*|Edge(Cyan|Pink|Amber|Violet)|TowerEdge", glass_tube, {}),
 )
 #: How deep the dye of a leather look makes its picture's color.
-DYES = {"StreetwearRider": (0.42, 0.40, 0.42)}
+DYES = {"StreetwearRider": (0.17, 0.16, 0.18)}
 #: The cars whose own picture says their paint is bare metal all over, which at night is as dark as the
 #: street it mirrors, and how much of one their paint is.
 PAINTED = {"Taxi": 0.12, "Flyer": 0.12}
