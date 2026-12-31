@@ -18,6 +18,7 @@ A project's own shader may stand in for the first pass; the second averages what
 
 from __future__ import annotations
 
+import functools
 import struct
 from typing import Any
 
@@ -88,6 +89,14 @@ def rays_of(view: Any) -> "tuple[numpy.ndarray, numpy.ndarray]":
     is the one the scene's passes measure: a perspective view's clip w, and an orthographic
     view's clip z from near to far."""
     clip_columns, _, _, near, far, orthographic = view
+    return _rays_through(tuple(map(float, numpy.ravel(clip_columns))), near, far, orthographic)
+
+
+@functools.lru_cache(maxsize=8)
+def _rays_through(
+    clip_columns: "tuple[float, ...]", near: float, far: float, orthographic: bool
+) -> "tuple[numpy.ndarray, numpy.ndarray]":
+    """What `rays_of` answers, worked out once for the many passes that read it in a frame."""
     # Each column is the row of the matrix that takes a point, as a column, to one clip number.
     clip = numpy.array(clip_columns, numpy.float64).reshape(4, 4)
     unclip = numpy.linalg.inv(clip)
@@ -108,6 +117,8 @@ def rays_of(view: Any) -> "tuple[numpy.ndarray, numpy.ndarray]":
     center, along_x, along_y = ray(0.0, 0.0), ray(1.0, 0.0), ray(0.0, 1.0)
     origins = numpy.array([center[0], along_x[0] - center[0], along_y[0] - center[0]])
     directions = numpy.array([center[1], along_x[1] - center[1], along_y[1] - center[1]])
+    # The same arrays are handed to each.
+    origins.flags.writeable = directions.flags.writeable = False
     return origins, directions
 
 
