@@ -47,7 +47,7 @@ impl GpuContext {
             Some(recorder) => recorder,
             None => self.create_command_recorder("pass_list")?,
         };
-        Ok(timing_each_pass_timed_on_its_own(recorder, passes))
+        Ok(self.timing_each_pass_timed_on_its_own(recorder, passes))
     }
 
     /// [`Self::an_idle_pass_list_recorder_for`] of a list submitted alone: one
@@ -78,7 +78,34 @@ impl GpuContext {
                 None => return self.an_idle_pass_list_recorder_for(passes),
             },
         };
-        Ok(timing_each_pass_timed_on_its_own(recorder, passes))
+        Ok(self.timing_each_pass_timed_on_its_own(recorder, passes))
+    }
+
+    /// `recorder`, timing its recording and each pass of `passes` timed on its own
+    /// on the GPU, and counting the work of each where a recording asks for it.
+    fn timing_each_pass_timed_on_its_own(
+        &self,
+        mut recorder: RhiCommandRecorder,
+        passes: &[LoweredPassNamed],
+    ) -> RhiCommandRecorder {
+        let timed_passes = passes
+            .iter()
+            .filter(|named| named.pass.is_timed_on_its_own())
+            .count() as u32;
+        if let Err(no_room) = recorder.time_each_recording_on_the_gpu(timed_passes) {
+            tracing::warn!(%no_room, "a list's passes past the room there is go untimed");
+        }
+        let counted_passes = self
+            .recorder_of_its_project()
+            .is_some_and(|recorder| recorder.a_recording_counts_the_work_of_passes())
+            .then_some(timed_passes);
+        if let Err(no_room) = recorder
+            .host_inner_mut()
+            .count_the_work_of_each_pass(counted_passes)
+        {
+            tracing::warn!(%no_room, "a recording lacks what the passes of a list did");
+        }
+        recorder
     }
 
     /// Hand `recorder`, which submitted nothing since its last submission
@@ -103,22 +130,6 @@ impl GpuContext {
             .let_go_of_the_kernels_its_submission_recorded_once_it_completed();
         self.idle_pass_list_recorders.hand_back(recorder);
     }
-}
-
-/// `recorder`, timing its recording and each pass of `passes` timed on its own
-/// on the GPU.
-fn timing_each_pass_timed_on_its_own(
-    mut recorder: RhiCommandRecorder,
-    passes: &[LoweredPassNamed],
-) -> RhiCommandRecorder {
-    let timed_passes = passes
-        .iter()
-        .filter(|named| named.pass.is_timed_on_its_own())
-        .count();
-    if let Err(no_room) = recorder.time_each_recording_on_the_gpu(timed_passes as u32) {
-        tracing::warn!(%no_room, "a list's passes past the room there is go untimed");
-    }
-    recorder
 }
 
 /// Whether the compute queue can run `passes`: dispatches and copies alone,

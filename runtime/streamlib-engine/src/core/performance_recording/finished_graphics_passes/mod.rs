@@ -5,6 +5,8 @@ use std::borrow::Cow;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use streamlib_runtime_client_contract::local_api_wire_contract::WorkOfAGraphicsPass;
+
 use super::finished_engine_work::{EngineWork, FinishedEngineWork};
 use super::finished_events_awaiting_their_file::{
     FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
@@ -12,6 +14,7 @@ use super::finished_events_awaiting_their_file::{
 use super::finished_node_run::TickOfARecordedRun;
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
 use super::what_each_node_did_lately::{HowASubmissionEnded, WhatEachNodeDidLately};
+use super::work_counted_in_a_pass::work_of_both;
 use crate::core::media_clock::MediaClock;
 
 /// The queue of the graphics card a node's passes ran on.
@@ -29,6 +32,8 @@ pub(super) struct FinishedGraphicsPass {
     /// On the machine's monotonic clock.
     pub(super) began_at_ns: u64,
     pub(super) elapsed_ns: u64,
+    /// What the card counted in it, where the recording asked and the card counts that.
+    pub(super) work_counted: Option<WorkOfAGraphicsPass>,
 }
 
 /// The passes one submission of a node's ran, in the order the card ran them.
@@ -70,6 +75,8 @@ pub(crate) struct WhenGraphicsPassesRan<'names> {
     /// When the first began and then when each finished, on the machine's monotonic clock.
     pub(crate) started_then_finished_at_ns: Vec<u64>,
     pub(crate) clocks_off_by_at_most_ns: u64,
+    /// What the card counted in each pass; empty where it was not asked.
+    pub(crate) work_counted: Vec<WorkOfAGraphicsPass>,
 }
 
 impl WhenGraphicsPassesRan<'_> {
@@ -77,21 +84,28 @@ impl WhenGraphicsPassesRan<'_> {
     /// of its own joins the one before it: an Apple chip times a whole group of draws as one.
     fn as_bars(&self) -> Vec<FinishedGraphicsPass> {
         let mut bars: Vec<FinishedGraphicsPass> = Vec::with_capacity(self.names.len());
-        for (name, ran) in self
+        for (place, (name, ran)) in self
             .names
             .iter()
             .zip(self.started_then_finished_at_ns.windows(2))
+            .enumerate()
         {
+            let work_counted = self.work_counted.get(place).copied();
             let elapsed_ns = ran[1].saturating_sub(ran[0]);
             match bars.last_mut().filter(|_| elapsed_ns == 0) {
                 Some(timed_with) => {
                     timed_with.name.push_str(", ");
                     timed_with.name.push_str(name);
+                    timed_with.work_counted = timed_with
+                        .work_counted
+                        .zip(work_counted)
+                        .map(|(one, other)| work_of_both(&one, &other));
                 }
                 None => bars.push(FinishedGraphicsPass {
                     name: name.to_string(),
                     began_at_ns: ran[0],
                     elapsed_ns,
+                    work_counted,
                 }),
             }
         }

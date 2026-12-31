@@ -8,7 +8,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    KindOfARecordedRow, TotalOfRecordedBlocks, TotalRecordedBlocksToolResult,
+    KindOfARecordedRow, TotalOfRecordedBlocks, TotalRecordedBlocksToolResult, WorkOfAGraphicsPass,
 };
 
 use super::SavedPerformanceRecordings;
@@ -16,6 +16,7 @@ use super::one_block_of_a_saved_recording::median_of;
 use super::questions_of_a_saved_recording::how_many_rows_to_answer;
 use super::recording_read_into_memory::{BlockInMemory, RecordingInMemory, TickOfABlock};
 use super::stretch_of_a_saved_recording::PartOfARecording;
+use super::work_counted_in_a_pass::median_work_of;
 use crate::core::Result;
 
 impl SavedPerformanceRecordings {
@@ -50,6 +51,8 @@ pub(super) struct BlocksTogether {
     pub(super) times: Vec<u64>,
     /// The tick each was on, in the order of `times`.
     pub(super) ticks: Vec<Option<TickOfABlock>>,
+    /// What the graphics card did in each that says so, with its place in `times`.
+    pub(super) works: Vec<(usize, WorkOfAGraphicsPass)>,
     pub(super) lasted_ns_in_the_part: u64,
     /// Which of them each of those inside was in, and from when to when it was on the part.
     those_inside: Vec<(u32, u64, u64)>,
@@ -198,6 +201,7 @@ impl<'a> TakenTogether<'a> {
                 inside_of,
                 times: Vec::new(),
                 ticks: Vec::new(),
+                works: Vec::new(),
                 lasted_ns_in_the_part: 0,
                 those_inside: Vec::new(),
             });
@@ -206,6 +210,11 @@ impl<'a> TakenTogether<'a> {
         let (from_ns, to_ns) = self.part.what_it_holds_of(block);
         let blocks = &mut self.together[its as usize];
         let taken_before_it = blocks.times.len() as u32;
+        blocks.works.extend(
+            self.recording
+                .work_of(row, block)
+                .map(|work| (blocks.times.len(), work)),
+        );
         blocks.times.push(block.lasted_ns);
         blocks.ticks.push(block.tick_of_the_recording());
         blocks.lasted_ns_in_the_part += to_ns - from_ns;
@@ -368,6 +377,13 @@ fn answered(
                     .saturating_sub(blocks.time_of_those_inside()),
                 longest_lasted_ns: blocks.times.iter().copied().max().unwrap_or(0),
                 median_lasted_ns: median_of(&mut blocks.times),
+                median_graphics_work: median_work_of(
+                    &blocks
+                        .works
+                        .iter()
+                        .map(|(_, work)| *work)
+                        .collect::<Vec<_>>(),
+                ),
             }
         })
         .collect();

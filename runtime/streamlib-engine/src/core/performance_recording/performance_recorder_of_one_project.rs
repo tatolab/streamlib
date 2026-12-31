@@ -441,6 +441,16 @@ impl PerformanceRecorderOfOneProject {
         self.a_recording_is_under_way.load(Ordering::Relaxed)
     }
 
+    /// Whether the project is recorded now with the work of each graphics pass counted.
+    pub(crate) fn a_recording_counts_the_work_of_passes(&self) -> bool {
+        self.a_recording_is_under_way()
+            && self
+                .finished_events_of_the_recording
+                .read()
+                .as_ref()
+                .is_some_and(|finished_events| finished_events.counts_the_work_of_passes())
+    }
+
     /// Tell the helpers reading `project_clock`, the clock of a load of the project that starts
     /// now, whether the project is recorded, now and each time that changes.
     pub(crate) fn tell_the_helpers_reading(&self, project_clock: &Arc<ProjectClock>) {

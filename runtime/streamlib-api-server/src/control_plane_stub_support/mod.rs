@@ -840,6 +840,7 @@ macro_rules! a_stub_runtime_loading_this_stub_as_its_only_project {
                 &self,
                 _project_id: &str,
                 _seconds: ::std::option::Option<u32>,
+                _count_graphics_work: bool,
             ) -> ::streamlib::sdk::error::Result<
                 ::streamlib_runtime_client_contract::local_api_wire_contract::StartRecordingToolResult,
             > {

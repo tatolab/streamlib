@@ -92,9 +92,10 @@ impl PerformanceRecordingWrittenToItsFile {
             // Perfetto times a file on this clock, so one always reads it.
             since_boot_ns: time_since_boot_ns().unwrap_or(monotonic_ns),
         };
-        let finished_events = Arc::new(FinishedEventsAwaitingTheirFile::of_a_recording_begun_at(
-            monotonic_ns,
-        ));
+        let finished_events = Arc::new(
+            FinishedEventsAwaitingTheirFile::of_a_recording_begun_at(monotonic_ns)
+                .counting_the_work_of_passes(what_it_is_of.counts_graphics_work),
+        );
         recorder.hand_each_finished_run_to(Arc::clone(&finished_events));
         let graphics_card_read = reads_the_graphics_card.and_then(|reads_the_card| {
             GraphicsCardReadForARecording::start(

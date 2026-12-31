@@ -1,0 +1,110 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What a pass was given and what the graphics card counted in it, each count by itself.
+
+use streamlib_runtime_client_contract::local_api_wire_contract::WorkOfAGraphicsPass;
+
+/// One count of a [`WorkOfAGraphicsPass`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum CountOfAPass {
+    Draws,
+    Instances,
+    PictureWidth,
+    PictureHeight,
+    Vertices,
+    Triangles,
+    TrianglesAfterClipping,
+    PixelShaderRuns,
+    Workgroups,
+    ComputeShaderRuns,
+}
+
+impl CountOfAPass {
+    pub(super) const ALL: [Self; 10] = [
+        Self::Draws,
+        Self::Instances,
+        Self::PictureWidth,
+        Self::PictureHeight,
+        Self::Vertices,
+        Self::Triangles,
+        Self::TrianglesAfterClipping,
+        Self::PixelShaderRuns,
+        Self::Workgroups,
+        Self::ComputeShaderRuns,
+    ];
+
+    /// The words a recording's file states it by.
+    pub(super) fn words(self) -> &'static str {
+        match self {
+            Self::Draws => "draws",
+            Self::Instances => "instances",
+            Self::PictureWidth => "picture_width",
+            Self::PictureHeight => "picture_height",
+            Self::Vertices => "vertices",
+            Self::Triangles => "triangles",
+            Self::TrianglesAfterClipping => "triangles_after_clipping",
+            Self::PixelShaderRuns => "pixel_shader_runs",
+            Self::Workgroups => "workgroups",
+            Self::ComputeShaderRuns => "compute_shader_runs",
+        }
+    }
+
+    pub(super) fn of(self, work: &WorkOfAGraphicsPass) -> Option<u64> {
+        let mut work = *work;
+        *self.place_in(&mut work)
+    }
+
+    pub(super) fn place_in(self, work: &mut WorkOfAGraphicsPass) -> &mut Option<u64> {
+        match self {
+            Self::Draws => &mut work.draws,
+            Self::Instances => &mut work.instances,
+            Self::PictureWidth => &mut work.picture_width,
+            Self::PictureHeight => &mut work.picture_height,
+            Self::Vertices => &mut work.vertices,
+            Self::Triangles => &mut work.triangles,
+            Self::TrianglesAfterClipping => &mut work.triangles_after_clipping,
+            Self::PixelShaderRuns => &mut work.pixel_shader_runs,
+            Self::Workgroups => &mut work.workgroups,
+            Self::ComputeShaderRuns => &mut work.compute_shader_runs,
+        }
+    }
+
+    /// This count of two passes taken as one: a size only where both have the same.
+    fn of_both(self, one: Option<u64>, other: Option<u64>) -> Option<u64> {
+        match (self, one, other) {
+            (_, one, None) => one,
+            (_, None, other) => other,
+            (Self::PictureWidth | Self::PictureHeight, Some(one), Some(other)) => {
+                (one == other).then_some(one)
+            }
+            (_, Some(one), Some(other)) => Some(one + other),
+        }
+    }
+}
+
+/// The work of two passes taken as one.
+pub(super) fn work_of_both(
+    one: &WorkOfAGraphicsPass,
+    other: &WorkOfAGraphicsPass,
+) -> WorkOfAGraphicsPass {
+    let mut both = WorkOfAGraphicsPass::default();
+    for count in CountOfAPass::ALL {
+        *count.place_in(&mut both) = count.of_both(count.of(one), count.of(other));
+    }
+    both
+}
+
+/// The middle one of each count of `works`, those without it left out; `None` for no works.
+pub(super) fn median_work_of(works: &[WorkOfAGraphicsPass]) -> Option<WorkOfAGraphicsPass> {
+    if works.is_empty() {
+        return None;
+    }
+    let mut median = WorkOfAGraphicsPass::default();
+    for count in CountOfAPass::ALL {
+        let mut counted: Vec<_> = works.iter().filter_map(|work| count.of(work)).collect();
+        *count.place_in(&mut median) = (!counted.is_empty())
+            .then(|| super::one_block_of_a_saved_recording::median_of(&mut counted));
+    }
+    Some(median)
+}

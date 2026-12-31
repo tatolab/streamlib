@@ -132,6 +132,7 @@ pub(in crate::core::performance_recording) fn passes_of(
                 name: "pass".to_owned(),
                 began_at_ns: BEGAN_AT_NS + began_at_ns,
                 elapsed_ns: *elapsed_ns,
+                work_counted: None,
             })
             .collect(),
         clocks_off_by_at_most_ns: 0,
@@ -305,6 +306,7 @@ fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
                 name: "Bloom".to_owned(),
                 began_at_ns: BEGAN_AT_NS + 30,
                 elapsed_ns: 5,
+                work_counted: None,
             }],
             clocks_off_by_at_most_ns: 0,
         }))

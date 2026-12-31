@@ -426,6 +426,8 @@ impl HostVulkanDevice {
                     names: vec![completed.name.into()],
                     started_then_finished_at_ns: ran.at_ns,
                     clocks_off_by_at_most_ns: ran.off_by_at_most_ns,
+                    // A query cannot span the command buffers of a submission.
+                    work_counted: Vec::new(),
                 });
         }
         completed.timestamps

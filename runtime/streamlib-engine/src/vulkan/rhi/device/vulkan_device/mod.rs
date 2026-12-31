@@ -166,6 +166,8 @@ pub struct HostVulkanDevice {
     latest_reading_of_both_clocks: gpu_clock_on_the_machines_clock::LatestReadingOfBothClocks,
     /// Whether the device resets a query with no command buffer.
     resets_queries_from_the_host: bool,
+    /// Whether the device counts what each pass does.
+    counts_the_work_of_passes: bool,
     queue_submissions_timed_for_a_recording:
         queue_submissions_timed_for_a_recording::QueueSubmissionsTimedForARecording,
     /// The device itself, once it is made.

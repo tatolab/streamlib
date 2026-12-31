@@ -19,6 +19,8 @@ pub struct StartRecordingToolResult {
     pub path: PathBuf,
     /// How long after it began it ends by itself when nothing stops it first.
     pub ends_by_itself_after_seconds: u32,
+    /// Whether it counts what the graphics card does in each pass.
+    pub counts_graphics_work: bool,
 }
 
 /// The `stop_recording` operation's result: a recording that ended, saved whole.
@@ -138,6 +140,9 @@ pub struct SavedRecordingOnTheWire {
     /// The graphics device the project ran on; absent when none was in use as it began.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graphics_device: Option<GraphicsDeviceOfARecording>,
+    /// Whether it counts what the graphics card does in each pass.
+    #[serde(default)]
+    pub counts_graphics_work: bool,
     /// When it began, in milliseconds since 1970 began, UTC.
     pub began_at_unix_ms: u64,
     /// Its file, on the runtime's machine.

@@ -28,6 +28,11 @@ impl HostVulkanDevice {
         self.device_is_software
     }
 
+    /// Whether the device counts what each pass does.
+    pub(crate) fn counts_the_work_of_passes(&self) -> bool {
+        self.counts_the_work_of_passes
+    }
+
     /// Whether frames can cross as DMA-BUF; never on a software device.
     pub fn supports_dma_buf_export(&self) -> bool {
         self.supports_dma_buf_export
