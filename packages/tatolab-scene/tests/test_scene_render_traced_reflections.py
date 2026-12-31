@@ -1,0 +1,106 @@
+# Copyright (c) 2025 Tatolab LLC
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""Scene Render's reflections found with rays where the march across the picture finds none: when they
+are, in what order, and what keeps the march alone."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled
+from tatolab.scene import SceneState, scene_render_traced_light
+from tatolab.scene.scene_render_images import IMAGE_SAMPLERS
+from tatolab.scene.scene_render_traced_reflections import halvings_to_reflect
+from tatolab.scene.scene_render_traced_reflections_shaders import (
+    REFLECTIONS_FILLED_FRAGMENT_SLANG,
+    REFLECTIONS_LIGHT_RAYS_SLANG,
+    REFLECTIONS_MET_FRAGMENT_SLANG,
+    REFLECTIONS_RAYS_SLANG,
+)
+from tatolab.scene.scene_render_traced_scene import Casters
+from test_scene_render_traced_bounce import drew
+from test_scene_render_traced_shadows import a_room
+
+MARCH = "scene-render-reflections"
+MET = "scene-render-reflections-met"
+FILLED = "scene-render-reflections-filled"
+SMOOTHING = "scene-render-reflections-smoothing"
+
+
+def rays_of_the_reflections(ctx: Any) -> "tuple[Any, Any]":
+    first, second = [k for k in ctx.gpu_limited_access.compute_kernels if "way_reflected" in k.arguments["source"]]
+    return first, second
+
+
+def test_rays_fill_what_the_march_leaves_before_it_is_smoothed(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(True), traces_rays=True)
+    states.waiting.append(SceneState(str(a_room(tmp_path))))
+    each_frame(ctx)
+    assert not drew(ctx, FILLED), "a first frame has no light of a frame before to reflect"
+    each_frame(ctx)
+
+    order = ctx.gpu_limited_access.batches[-1]
+    first, second = rays_of_the_reflections(ctx)
+    named = [kernel_labeled(ctx, label) for label in (MARCH, MET, FILLED, SMOOTHING)]
+    places = [order.index(each) for each in (named[0], first, named[1], second, named[2], named[3])]
+    assert places == sorted(places)
+    marched = named[0].draws[-1]["color_targets"][0]
+    filled = named[2].draws[-1]["color_targets"][0]
+    assert named[2].draws[-1]["bindings"]["reflections_marched"] is marched
+    assert named[3].draws[-1]["bindings"]["reflections_traced"] is filled
+
+
+@pytest.mark.parametrize("why", ["no rays", "something cut out", "no room on the GPU", "no reflections"])
+def test_what_rays_cannot_find_is_left_to_the_march(tmp_path: Path, why: str, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(scene_render_traced_light.log, "warning", lambda message, **_: None)
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(why != "no reflections"), traces_rays=why != "no rays")
+    if why == "something cut out":
+        monkeypatch.setattr(Casters, "are_every_mesh", property(lambda _: False, lambda *_: None), raising=False)
+    if why == "no room on the GPU":
+        ctx.gpu_limited_access.refusing = "traced scene"
+    states.waiting.append(SceneState(str(a_room(tmp_path))))
+    for _ in range(2):
+        assert each_frame(ctx) is not False
+    assert drew(ctx, SMOOTHING) == (why != "no reflections") and not drew(ctx, FILLED)
+
+
+@pytest.mark.parametrize(("extent", "halvings"), [((1920, 1080), 0), ((2560, 1440), 0), ((3840, 2160), 1), ((7680, 4320), 2)])
+def test_a_larger_picture_is_traced_at_half_its_size(extent: "tuple[int, int]", halvings: int):
+    assert halvings_to_reflect(extent) == halvings
+
+
+@pytest.mark.parametrize(
+    ("stage", "source"),
+    [
+        ("compute", REFLECTIONS_RAYS_SLANG),
+        ("fragment", REFLECTIONS_MET_FRAGMENT_SLANG),
+        ("compute", REFLECTIONS_LIGHT_RAYS_SLANG),
+        ("fragment", REFLECTIONS_FILLED_FRAGMENT_SLANG),
+    ],
+    ids=["rays", "met", "light rays", "filled"],
+)
+def test_the_passes_compile(tmp_path: Path, stage: str, source: str):
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        pytest.skip("slangc compiles the shaders")
+    (tmp_path / "pass.slang").write_text(source)
+    compiled = subprocess.run(
+        [slangc, "pass.slang", "-target", "spirv", "-stage", stage, "-entry", "main", "-o", "pass.spv"],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+
+
+@pytest.mark.parametrize("label", [MET, "scene-render-bounce-met"])
+def test_an_image_repeats_where_a_ray_reads_it(tmp_path: Path, label: str):
+    each_frame, ctx, states, _, _ = a_scene_render(
+        reflections=ValueInput(True), ambient_occlusion=ValueInput(True), traces_rays=True
+    )
+    states.waiting.append(SceneState(str(a_room(tmp_path))))
+    each_frame(ctx)
+    assert kernel_labeled(ctx, label).arguments["samplers"] == IMAGE_SAMPLERS

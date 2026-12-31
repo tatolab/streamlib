@@ -7,7 +7,7 @@ use openusd::gf;
 use pyo3::prelude::*;
 
 use crate::drawing_textures::DrawingView;
-use crate::scene_drawing;
+use crate::scene_drawing::{self, DrawnCamera};
 
 /// `view` as `DrawingTextures.view` hands it back.
 pub(crate) fn py_drawing_view(view: &DrawingView) -> PyDrawingView {
@@ -71,3 +71,20 @@ pub(crate) fn triple<T: Into<f64>>([x, y, z]: [T; 3]) -> PyTriple {
 
 /// What `DrawingTextures.view` hands back.
 pub(crate) type PyDrawingView = (Vec<f32>, (f32, f32, f32), (f32, f32, f32), f32, f32, bool);
+
+/// A camera as Python is handed it: its path, half of what it shows across and up, whether it is
+/// orthographic, its lens's opening and the distance in focus.
+pub(crate) type PyCameraRow = (String, f64, f64, bool, f64, f64);
+
+pub(crate) fn camera_row((camera, [across, up]): (&DrawnCamera, [f64; 2])) -> PyCameraRow {
+    let focus_distance = f64::from(camera.focus_distance);
+    let path = camera.path.clone();
+    (
+        path,
+        across,
+        up,
+        camera.orthographic,
+        camera.opening(),
+        focus_distance,
+    )
+}

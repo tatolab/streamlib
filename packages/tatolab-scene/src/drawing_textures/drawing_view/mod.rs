@@ -8,8 +8,7 @@
 use openusd::gf::{Mat4d, Range3d, Vec3d};
 
 use super::DrawingTextures;
-use crate::scene_drawing::DrawnCamera;
-use crate::scene_drawing::UpAxis;
+use crate::scene_drawing::{DrawnCamera, UpAxis};
 
 /// The vertical field of view of the camera that frames a scene without one, in degrees.
 const FRAMING_CAMERA_FIELD_OF_VIEW_DEGREES: f64 = 45.0;
@@ -33,9 +32,6 @@ const NEAREST_DEPTH_FRACTION: f64 = 1e-3;
 
 /// The smallest radius a scene is framed and drawn as, so a single point still has a view.
 const SMALLEST_RADIUS: f64 = 1e-6;
-
-/// USD camera apertures are in tenths of a scene unit.
-const APERTURE_UNITS_PER_SCENE_UNIT: f64 = 10.0;
 
 /// A camera an editor steers, which an editor view of a stage is drawn through in place of the
 /// stage's own.
@@ -161,7 +157,7 @@ fn tan_half_angle(degrees: f64) -> f64 {
 fn half_the_frame_of(camera: &DrawnCamera) -> [f64; 2] {
     if camera.orthographic {
         [camera.horizontal_aperture, camera.vertical_aperture]
-            .map(|aperture| f64::from(aperture) / APERTURE_UNITS_PER_SCENE_UNIT / 2.0)
+            .map(|aperture| f64::from(aperture) / DrawnCamera::APERTURE_UNITS_PER_SCENE_UNIT / 2.0)
     } else {
         camera.tan_half_angles()
     }

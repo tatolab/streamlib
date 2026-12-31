@@ -217,18 +217,19 @@ class SceneStage:
         does not read, or a value no input takes, and the stage keeps the ones it had. Hands back
         the path of each one's prim, in order."""
 
-    def drawing_textures(self) -> DrawingTextures:
-        """What a renderer draws of the stage, laid out as the vertices and textures the Scene
-        Render node's shaders read. Raises `ValueError` for a scene with more to draw than a
-        Scene Render draws."""
+    def drawing_textures(self, told_apart: list[str] = []) -> DrawingTextures:
+        """What a renderer draws of the stage, laid out as Scene Render's shaders read it, the
+        materials drawn alike as one but those at the paths `told_apart`. Raises `ValueError` for a
+        scene with more to draw than a Scene Render draws."""
     def drawing_textures_with_moved_prims(
         self, earlier: DrawingTextures, driven: list[tuple[str, str]]
     ) -> DrawingTextures | None:
-        """`earlier`, this stage's last drawing, with each mesh at or under a prim whose
-        transform operation `driven` names, as `(prim, attribute)`, placed where it stands now,
-        without laying the stage out again. `None` where one of those attributes is not a
-        transform operation, or one of those prims holds something else a drawing reads, a
-        skeleton, or a mesh a move does not place alone, which only `drawing_textures` draws."""
+        """`earlier`, this stage's last drawing, with each mesh, light and camera at or under a prim
+        whose transform operation `driven` names, as `(prim, attribute)`, placed where it stands
+        now, and each mesh posed and weighed by the joints, the skeletons' animations and the blend
+        shapes it names, without laying the stage out again. `None` where one of those attributes
+        does something else, or one of those prims holds something else a drawing reads or a mesh a
+        move does not place alone, which only `drawing_textures` draws."""
 
 @final
 class DrawingTextures:
@@ -290,9 +291,10 @@ class DrawingTextures:
         front faces cover `(sqrt(v Q v) + v . F) / 2` of area."""
     @property
     def meshes_shown(self) -> "list[bytes]":
-        """Each mesh laid out, in order, as three arrays: its first corner, a `uint32`; whether a
-        draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; and the
-        box's middle and half its widths, six `float64`."""
+        """Each mesh laid out, in order, as four arrays: its first corner, a `uint32`; whether a
+        draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; the
+        box's middle and half its widths, six `float64`; and the number of the pose its skin and
+        blend shapes hold it in, a `uint64`, 0 for a mesh with neither."""
     @property
     def see_through(self) -> list[tuple[int, int, tuple[float, float, float]]]:
         """Each see-through mesh's corners and where it stands, in the order they are laid out:
@@ -355,6 +357,10 @@ class DrawingTextures:
     def images_read(self) -> "tuple[list[list[int]], list[int]]":
         """The indices of the images each material's record names, by the material's index, then
         those the lights' records name."""
+    @property
+    def images_of_the_shapes(self) -> "list[int]":
+        """The indices of the images saying what shape the surfaces are, their opacity and their
+        heights: all that a draw of their shadows reads."""
     def image(self, index: int) -> "tuple[int, int, str]":
         """Image `index` of `image_paths` as `(width, height, format)`, its format
         `rgba8_unorm` or `rgba16_float`. Raises `IndexError` for an index past the images."""
@@ -423,10 +429,12 @@ class DrawingTextures:
         places it there with the same lens, as it stands at another time code; a stage without a
         camera ignores it. `copies`, the box the copies of its instanced objects fill together,
         is drawn whole too, as `bounds` leaves them out."""
-    def cameras(self, width: int, height: int) -> list[tuple[str, float, float, bool]]:
+    def cameras(self, width: int, height: int) -> list[tuple[str, float, float, bool, float, float]]:
         """Every camera of the stage, in prim order, as `(path, half_width, half_height,
-        orthographic)`: half of what a picture `width` by `height` pixels shows through it, at a
-        distance of one from a perspective camera and at any from an orthographic one."""
+        orthographic, opening, focus_distance)`: half of what a picture `width` by `height` pixels shows through it, at a
+        distance of one from a perspective camera and at any from an orthographic one, how wide its
+        lens's opening is, 0 for one that focuses everything, and how far away what is in focus is,
+        both in scene units."""
     def editor_view(
         self,
         width: int,

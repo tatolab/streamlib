@@ -71,6 +71,11 @@ def test_film_finish_seeds_its_grain_from_each_frames_own_time_at_film_rate():
     assert "floor(image.time * max(grain_rate, 0.0))" in FilmFinish.__tatolab_node_shader_source__
 
 
+def test_film_finish_s_grain_is_even_noise_until_it_is_asked_to_look_like_film():
+    assert the_input(FilmFinish, "grain_like_film")["pin_default"] == 0.0
+    assert "if (grain_like_film > 0.0)" in FilmFinish.__tatolab_node_shader_source__
+
+
 def test_film_finish_darkens_its_corners_as_vignette_does():
     def shade_body(declared: Any, node_name: str) -> str:
         source = declared.__tatolab_node_shader_source__

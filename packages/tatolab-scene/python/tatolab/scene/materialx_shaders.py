@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
+from .scene_render_reflections import ROUGHNESS_FADED_BY, ROUGHNESS_FADING_FROM
 from .scene_render_shadows import SHADOW_VIEWS_BINDING
 from .scene_render_traced_shadows_read import TRACED_SHADOWS_READ_SLANG
 
@@ -562,6 +563,15 @@ static uint area_light_shadows_read;
 static float3 last_mirrored;
 static float4 last_mirrored_by;
 static float3 last_mirrored_along;
+// The share of what the surface reflects that the scene's reflections found, and how much of it the
+// closure being lit shows: a light standing on an image that glows gives way to it, as they show
+// the image itself.
+static float reflections_found;
+static float images_shown;
+// What the last closure that scatters was sent, and the normal it scattered by with 1 after it, or 0
+// before any did: a surface and the fuzz on it scatter by one normal.
+static float3 last_scattered;
+static float4 last_scattered_by;
 // Which rect and disk lights' shadows rays found, those of `traced_shares`: none, those without a
 // view in the shadow atlas, or every one of them.
 static const uint NO_FACE_TRACED = 0u;
@@ -627,9 +637,12 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     traced_shares[0] = traced_shares[1] = float3(1.0, 1.0, 1.0);
     landing_on = float3(0.0, 0.0, 0.0);
     find_the_live_lights();
+    reflections_found = images_shown = 0.0;
     last_mirrored = float3(0.0, 0.0, 0.0);
     last_mirrored_by = float4(0.0, 0.0, 0.0, -1.0);
     last_mirrored_along = float3(0.0, 0.0, 0.0);
+    last_scattered = float3(0.0, 0.0, 0.0);
+    last_scattered_by = float4(0.0, 0.0, 0.0, 0.0);
 }
 
 // The rect and disk lights at hand, a bit for each light, and those of them that land on a surface
@@ -660,13 +673,18 @@ void find_the_faces_landing_on(float3 n) {
 
 // Adds to `reaching` what the rect or disk light `light`, read from `Records`, sends a closure as
 // `area_lights_reaching` says, `kept_at` the rect and disk lights before it and `without_shadows`
-// what those not worth their shadow add up to; to `traced` instead where rays found its shadow.
-void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, float3 t1, float3 t2, float4 to_the_cosine,
+// what those not worth their shadow add up to, `to_the_cosine` taking a way to the cosine's space; to `traced` instead where rays found its shadow.
+void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 to_the_cosine,
                                             inout float3 without_shadows, inout float3 reaching, inout float3 traced) {
     float4 kind_intensity_cone_size = Records::texel(light, 0u);
     float3 light_sent = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
+    if (images_shown > 0.0) {
+        float4 stood_on = Records::texel(light, 6u);
+        if (stood_on.z < 0.5 && stood_on.x > 0.5) light_sent *= 1.0 - images_shown;
+    }
     if (all(light_sent <= 0.0)) return;
-    light_sent *= light_off(face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position, t1, t2, n), to_the_cosine);
+    light_sent *= light_off(face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position,
+                                                to_the_cosine[0], to_the_cosine[1], to_the_cosine[2]), SCATTERED);
     bool its_shadow_is_traced = is_traced<Records>(light);
     if (its_shadow_is_traced && !SHADOWS_ITSELF) {
         traced += light_sent;
@@ -694,15 +712,19 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, 
 // of it otherwise. The lights at hand and those in the texture have a loop each, as one loop that
 // might read either is as slow as one that reads the texture alone.
 float3 area_lights_reaching(float3 n, float3 v, float roughness) {
+    if (roughness < 0.0 && all(float4(n, 1.0) == last_scattered_by)) return last_scattered;
     float4 mirrored_by_now = float4(n, roughness);
     if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by) && all(v == last_mirrored_along)) return last_mirrored;
+    images_shown = roughness < 0.0 ? 0.0 : reflections_found * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
     float3 reaching = float3(0.0, 0.0, 0.0);
     uint faces = 0u;
     float3 without_shadows = float3(0.0, 0.0, 0.0);
     float3 traced = float3(0.0, 0.0, 0.0);
-    float4 to_the_cosine = roughness < 0.0 ? SCATTERED : mirrored_by(roughness, saturate(dot(n, v)));
+    float4 fitted = roughness < 0.0 ? SCATTERED : mirrored_by(roughness, saturate(dot(n, v)));
     float3 t1, t2;
     fitted_frame(n, v, t1, t2);
+    // The turn into the fitted frame and what the table does there, as one matrix for every face.
+    float3x3 to_the_cosine = float3x3(fitted.x * t1 + fitted.y * n, t2, fitted.z * t1 + fitted.w * n);
     if (any(landing_on != n)) find_the_faces_landing_on(n);
     for (uint word = 0u; word < WORDS_AT_HAND; word++) {
         uint to_add = landing_at_hand[word];
@@ -710,7 +732,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
             uint place = firstbitlow(to_add);
             to_add &= to_add - 1u;
             uint kept_at = faces + countbits(faces_at_hand[word] & ((1u << place) - 1u));
-            add_area_light<LightsAtHand>(word * 32u + place, kept_at, n, t1, t2, to_the_cosine, without_shadows, reaching, traced);
+            add_area_light<LightsAtHand>(word * 32u + place, kept_at, to_the_cosine, without_shadows, reaching, traced);
         }
         faces += countbits(faces_at_hand[word]);
     }
@@ -721,7 +743,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
             if (!shines_from_a_face(kind_intensity_cone_size)) continue;
             uint kept_at = faces++;
             if (face_cannot_land<LightsInTheTexture>(light, kind_intensity_cone_size.x > 2.5, lit_position, n)) continue;
-            add_area_light<LightsInTheTexture>(light, kept_at, n, t1, t2, to_the_cosine, without_shadows, reaching, traced);
+            add_area_light<LightsInTheTexture>(light, kept_at, to_the_cosine, without_shadows, reaching, traced);
         }
     }
     reaching += without_shadows + traced * traced_shares[roughness < 0.0 ? 0 : 1];
@@ -729,10 +751,15 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
         last_mirrored = reaching;
         last_mirrored_by = mirrored_by_now;
         last_mirrored_along = v;
+    } else {
+        last_scattered = reaching;
+        last_scattered_by = float4(n, 1.0);
     }
     return reaching;
 }
-""".replace("THE_TRACED_SHADOWS_READ", TRACED_SHADOWS_READ_SLANG).replace("THE_SHADOW_VIEWS", SHADOW_VIEWS_BINDING)
+""".replace("THE_TRACED_SHADOWS_READ", TRACED_SHADOWS_READ_SLANG).replace("THE_SHADOW_VIEWS", SHADOW_VIEWS_BINDING).replace(
+    "FADING_FROM", repr(ROUGHNESS_FADING_FROM)
+).replace("FADED_BY", repr(ROUGHNESS_FADED_BY))
 
 #: What each field of MaterialX's `VertexData` is, in the surfaces' own `VertexToFragment`.
 _VERTEX_DATA_FROM_THE_COLOR_PASS = {
@@ -803,6 +830,7 @@ _LIGHT_REACHES_THE_FRAGMENT = """    scene_reflection = scene_reflection_reachin
     scene_glow_shine = glow_shine_reaching(fragment.clip_position, fragment.camera_depth);
     dome_light_reaches(fragment.world_position, normalize(fragment.world_normal), fragment.clip_position.xy);
     area_lights_reach(fragment.world_position, normalize(fragment.world_normal));
+    reflections_found = scene_reflection.a;
     traced_shadows_reach(fragment.clip_position, fragment.camera_depth);
 """
 

@@ -11,8 +11,13 @@ use super::{
 };
 use crate::scene_refusal::SceneRefusal;
 
-/// A camera's focal length where it has none authored, as USD's schema defaults it.
-const CAMERA_FOCAL_LENGTH_DEFAULT: f32 = 50.0;
+/// The attributes of a camera's lens an animation or a wire changes, each with what USD's schema
+/// defaults it to.
+pub const LENS_ATTRIBUTES: [(&str, f32); 3] = [
+    ("focalLength", 50.0),
+    ("fStop", 0.0),
+    ("focusDistance", 0.0),
+];
 
 /// A camera's horizontal aperture where it has none authored, as USD's schema defaults it.
 const CAMERA_HORIZONTAL_APERTURE_DEFAULT: f32 = 20.955;
@@ -22,6 +27,26 @@ const CAMERA_VERTICAL_APERTURE_DEFAULT: f32 = 15.2908;
 
 /// A camera's clipping range where it has none authored, as USD's schema defaults it.
 const CAMERA_CLIPPING_RANGE_DEFAULT: [f32; 2] = [1.0, 1_000_000.0];
+
+impl DrawnCamera {
+    /// Its apertures and focal length are in tenths of a scene unit.
+    pub(crate) const APERTURE_UNITS_PER_SCENE_UNIT: f64 = 10.0;
+
+    /// How far a perspective lens's frame reaches across and up at a distance of one, half each
+    /// way: the tangents of half its angles of view.
+    pub fn tan_half_angles(&self) -> [f64; 2] {
+        [self.horizontal_aperture, self.vertical_aperture]
+            .map(|aperture| f64::from(aperture) / (2.0 * f64::from(self.focal_length)))
+    }
+
+    /// How wide the lens's opening is, in scene units: 0 for one that focuses everything.
+    pub fn opening(&self) -> f64 {
+        if self.orthographic || self.f_stop <= 0.0 {
+            return 0.0;
+        }
+        f64::from(self.focal_length) / Self::APERTURE_UNITS_PER_SCENE_UNIT / f64::from(self.f_stop)
+    }
+}
 
 fn number(prim: &usd::Prim, name: &str) -> Option<f32> {
     number_of(&prim.attribute(name)).map(|value| value as f32)
@@ -197,15 +222,19 @@ pub fn drawn_camera(stage: &usd::Stage, prim: &usd::Prim) -> Result<DrawnCamera,
         .ok()
         .flatten()
         .map_or(CAMERA_CLIPPING_RANGE_DEFAULT, |range| [range.x, range.y]);
+    let [focal_length, f_stop, focus_distance] =
+        LENS_ATTRIBUTES.map(|(name, default)| number(prim, name).unwrap_or(default));
     Ok(DrawnCamera {
         path: prim.path().to_string(),
         world: world_transform(stage, prim.path())?,
         orthographic,
-        focal_length: number(prim, "focalLength").unwrap_or(CAMERA_FOCAL_LENGTH_DEFAULT),
+        focal_length,
         horizontal_aperture: number(prim, "horizontalAperture")
             .unwrap_or(CAMERA_HORIZONTAL_APERTURE_DEFAULT),
         vertical_aperture: number(prim, "verticalAperture")
             .unwrap_or(CAMERA_VERTICAL_APERTURE_DEFAULT),
         clipping_range,
+        f_stop,
+        focus_distance,
     })
 }

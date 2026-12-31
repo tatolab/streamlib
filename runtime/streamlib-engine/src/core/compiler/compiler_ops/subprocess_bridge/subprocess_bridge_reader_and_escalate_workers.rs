@@ -5,8 +5,10 @@
 
 use std::io::{BufReader, BufWriter, Read};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
+
+use parking_lot::Mutex;
 
 use crate::core::bytes_read_from_a_helper_process::BytesReadFromAHelperProcess;
 use crate::core::error::{Error, Result};
@@ -35,7 +37,7 @@ use super::{
 pub(super) struct SubprocessBridgeThreads {
     pub(super) frame_demultiplexing_reader_thread: JoinHandle<()>,
     pub(super) escalate_worker_thread: JoinHandle<()>,
-    pub(super) kernel_build_worker_thread: JoinHandle<()>,
+    pub(super) kernel_build_worker_threads: Vec<JoinHandle<()>>,
 }
 
 /// One of the subprocess's sockets as its reader reads it, adding each byte
@@ -67,17 +69,31 @@ struct QueueToOneWorker {
     worker_named_in_a_refusal: &'static str,
 }
 
-/// Spawn the escalate worker and the kernel build worker, then the reader that
-/// feeds them, reading `socket` and counting each byte it reads on
-/// `parent_side`.
+/// How many kernels one helper has built at once: a driver compiles a pipeline
+/// on the thread that asks for it, and a node meeting a scene's materials asks
+/// for dozens that each take many seconds. A share of the machine's processors,
+/// so the frames drawn meanwhile keep theirs.
+pub(super) fn kernels_one_helper_has_built_at_once() -> usize {
+    const MOST: usize = 4;
+    const PROCESSORS_FOR_EACH: usize = 4;
+    thread::available_parallelism()
+        .map_or(1, |processors| processors.get() / PROCESSORS_FOR_EACH)
+        .clamp(1, MOST)
+}
+
+/// Spawn the escalate worker and the kernel build workers,
+/// `kernels_built_at_once` of them taking their requests off one queue, then
+/// the reader that feeds them, reading `socket` and counting each byte it reads
+/// on `parent_side`.
 ///
 /// The reader owns the only sender of each worker's queue, so each worker
 /// leaves once the reader has and every request queued for it is taken off.
-pub(super) fn spawn_the_reader_and_its_two_escalate_workers(
+pub(super) fn spawn_the_reader_and_its_escalate_workers(
     socket: HelperProcessStream,
     parent_side: Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
     escalate_request_dispatch: EscalateRequestDispatch,
     lifecycle_tx: mpsc::Sender<serde_json::Value>,
+    kernels_built_at_once: usize,
 ) -> Result<SubprocessBridgeThreads> {
     let (escalate_requests_tx, escalate_requests_rx) =
         mpsc::sync_channel(ESCALATE_REQUESTS_QUEUED_PER_HELPER);
@@ -97,14 +113,22 @@ pub(super) fn spawn_the_reader_and_its_two_escalate_workers(
         Arc::clone(&escalate_request_dispatch),
         AnAnswerMadeAfterTheGiveUp::IsWrittenLikeAnyOther,
     )?;
-    let kernel_build_worker_thread = spawn_a_worker_answering_each_queued_request_in_order(
-        "br-bld",
-        "kernel build worker",
-        kernel_builds_rx,
-        Arc::clone(&parent_side),
-        Arc::clone(&escalate_request_dispatch),
-        AnAnswerMadeAfterTheGiveUp::ReleasesACountedKernelItRegistered,
-    )?;
+    let kernel_builds_rx = Arc::new(Mutex::new(kernel_builds_rx));
+    let kernel_build_worker_threads = (0..kernels_built_at_once)
+        .map(|_| {
+            let queued = Arc::clone(&kernel_builds_rx);
+            // Held while waiting, so a free worker takes the oldest request.
+            let oldest_queued = std::iter::from_fn(move || queued.lock().recv().ok());
+            spawn_a_worker_answering_each_queued_request_in_order(
+                "br-bld",
+                "kernel build worker",
+                oldest_queued,
+                Arc::clone(&parent_side),
+                Arc::clone(&escalate_request_dispatch),
+                AnAnswerMadeAfterTheGiveUp::ReleasesACountedKernelItRegistered,
+            )
+        })
+        .collect::<Result<Vec<_>>>()?;
     let frame_demultiplexing_reader_thread =
         spawn_a_bridge_thread("br", &node_run_id, "reader", move || {
             reader_loop(
@@ -126,7 +150,7 @@ pub(super) fn spawn_the_reader_and_its_two_escalate_workers(
     Ok(SubprocessBridgeThreads {
         frame_demultiplexing_reader_thread,
         escalate_worker_thread,
-        kernel_build_worker_thread,
+        kernel_build_worker_threads,
     })
 }
 
@@ -340,8 +364,10 @@ enum AnAnswerMadeAfterTheGiveUp {
 /// helper sent it and writes its answer, one at a time.
 ///
 /// The escalate worker keeps a release behind the acquire it releases. Kernel
-/// builds get a worker of their own, so a frame's dispatch never waits out a
-/// compile; nothing the helper sends depends on a build it has no answer for.
+/// builds get workers of their own, so a frame's dispatch never waits out a
+/// compile. Two builds may be answered out of the order they were sent in:
+/// nothing the helper sends depends on a build it has no answer for, and the
+/// context's kernel caches keep one kernel of two built alike at once.
 ///
 /// A request still queued once the subprocess was given up on is passed over:
 /// teardown's drain has released or will release what the helper held, and an
@@ -349,7 +375,7 @@ enum AnAnswerMadeAfterTheGiveUp {
 fn spawn_a_worker_answering_each_queued_request_in_order(
     thread_name_prefix: &str,
     what_the_thread_is: &'static str,
-    queued_requests_rx: Receiver<serde_json::Value>,
+    queued_requests: impl IntoIterator<Item = serde_json::Value> + Send + 'static,
     parent_side: Arc<ParentSideOfOneSubprocessBridgeSharedByItsThreads>,
     escalate_request_dispatch: EscalateRequestDispatch,
     an_answer_made_after_the_give_up: AnAnswerMadeAfterTheGiveUp,
@@ -360,7 +386,7 @@ fn spawn_a_worker_answering_each_queued_request_in_order(
         &node_run_id,
         what_the_thread_is,
         move || {
-            for request in queued_requests_rx {
+            for request in queued_requests {
                 if parent_side.the_subprocess_was_given_up_on() {
                     continue;
                 }

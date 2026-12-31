@@ -8,21 +8,24 @@ all the document's surface could be, such as a coat or a sheen, whatever the val
 times what one with its values built in holds, whose compiler leaves out all a value of 0 turns off.
 So once a material's values have rested a while, a kernel with them built in is made behind the
 picture, and draws for as long as they stay. The first other value draws through the shader that
-reads them again, in the same frame."""
+reads them again, in the same frame.
+
+One draw of documents drawn alike reads the values of many materials, each from its own slot. What
+they all hold alike, such as no coat on any cloth, is built in, and the rest is read."""
 
 from __future__ import annotations
 
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from dataclasses import dataclass, replace
 from typing import Any
 
 from tatolab.sdk import log
 
-from .materialx_inputs import members_given
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings
-from .scene_render_surface_shaders import MaterialXDocument, SurfaceKind, surface_fragment
+from .preview_surface_materialx import READ_FROM_ITS_SLOT
+from .scene_render_surface_shaders import MaterialXDocument, SurfaceKind, shader_of, surface_fragment
 
 #: How long a material's values stay as they are before a kernel is made with them, which takes
 #: seconds: longer than a pause in dragging a slider.
@@ -46,22 +49,29 @@ _BUILT_IN_TYPES = {
 }
 
 
-def with_values_built_in(shader: GeneratedMaterialShader, given: "dict[str, object]") -> GeneratedMaterialShader:
+def with_values_built_in(
+    shader: GeneratedMaterialShader, given: "dict[str, object]", still_read: "Container[str]" = ()
+) -> GeneratedMaterialShader:
     """`shader`, a document's, reading its material's values as constants, those of its document or
-    those `given` by their `cbuffer` members. The `cbuffer` stays laid out as it is, for what each
-    frame writes in it and the images its textures are read from."""
+    those `given` by their `cbuffer` members, but for the members `still_read`. The `cbuffer` stays
+    laid out as it is, for what each frame writes in it and the images its textures are read from."""
     constants = []
     for member in shader.uniforms.members:
         value, slang = given.get(member.name, member.value), _BUILT_IN_TYPES.get(member.type_name)
-        if slang is None or value is None or member.name.startswith("u_") or member.name.endswith("_image"):
+        if slang is None or value is None or member.name in still_read:
+            continue
+        if member.name.startswith("u_") or member.name.endswith("_image"):
             continue
         constants.append(
             f"static const {slang} {member.name}_built_in = {_written(slang, value)};\n"
-            f"#define {member.name} {member.name}_built_in\n"
+            f"#undef {member.name}\n#define {member.name} {member.name}_built_in\n"
         )
     source = shader.pixel_source
-    opened = source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")
-    ends = source.index("\n", source.index("}", source.index("{", opened))) + 1
+    # After the last line saying where a value is read, in the slot of its surface or in the `cbuffer`.
+    last = source.rfind(READ_FROM_ITS_SLOT)
+    if last < 0:
+        last = source.index("}", source.index("{", source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")))
+    ends = source.index("\n", last) + 1
     return replace(shader, pixel_source=source[:ends] + "".join(constants) + source[ends:])
 
 
@@ -76,9 +86,19 @@ def _written(slang: str, value: Any) -> str:
     return f"{slang}({', '.join(repr(float(number)) for number in value)})"
 
 
+#: The surfaces of one draw: their kind, which of its kernels draws them, and each one's material by
+#: its path and what its own shader is written from.
+_Drawn = tuple[SurfaceKind, int, "tuple[tuple[str, Any], ...]"]
+
+
+def _named(materials: "tuple[tuple[str, Any], ...]") -> str:
+    """The materials of one draw in words."""
+    return ", ".join(path for path, _written_from in materials)
+
+
 @dataclass
 class _Rested:
-    """What a surface's material was last drawn with, since when, and its kernel once asked for."""
+    """What a draw's materials were last drawn with, since when, and its kernel once asked for."""
 
     given: Any
     since: float
@@ -98,13 +118,15 @@ class ValuesBuiltIn:
         bindings: SceneRenderBindings,
         shader_of: "Callable[[SurfaceKind], GeneratedMaterialShader]",
         arguments_of: "Callable[[SurfaceKind, int], dict[str, Any]]",
+        values_of: "Callable[[SurfaceKind, dict[str, Any]], dict[str, object]]",
     ) -> None:
         self._bindings = bindings
         self._shader_of = shader_of
         self._arguments_of = arguments_of
-        # By the kind of the surface, which of its kernels it draws with and its material's path.
-        self._rested: "dict[tuple[SurfaceKind, int, str], _Rested]" = {}
-        self._made: "Counter[tuple[SurfaceKind, int, str]]" = Counter()
+        self._values_of = values_of
+        # By the kind of the surfaces of a draw, which of its kernels it draws with and what they draw.
+        self._rested: "dict[_Drawn, _Rested]" = {}
+        self._made: "Counter[_Drawn]" = Counter()
         self._asks_no_more = True
 
     def begin_frame(self, others_are_built: bool) -> None:
@@ -115,21 +137,20 @@ class ValuesBuiltIn:
             if each.request is not None and not (each.drawn or each.refused)
         }
         if asked and all(each.request.state in ("ready", "refused") for each in asked.values()):
-            for (_kind, _number, path), each in asked.items():
+            for (_kind, _number, materials), each in asked.items():
                 each.drawn, each.refused = each.request.state == "ready", each.request.state == "refused"
                 if each.refused:
-                    log.info(f"Scene Render goes on reading the values of {path}: {each.request.refusal}")
+                    log.info(f"Scene Render goes on reading the values of {_named(materials)}: {each.request.refusal}")
         self._asks_no_more = not others_are_built
 
     def kernel(self, gpu: Any, kind: SurfaceKind, number: int, rows: "dict[int, dict[str, Any]]", reading: Any) -> Any:
         """The kernel to draw `rows` of `kind` with, `reading` the values or with them built in."""
         if not isinstance(kind.shader, MaterialXDocument):
             return reading
-        (row,) = rows.values()
-        surface = (kind, number, row["path"])
-        held = self._rested.get(surface)
-        if held is None or held.given != row["given"]:
-            self._rested[surface] = _Rested(row["given"], time.monotonic())
+        surface = (kind, number, tuple((row["path"], shader_of(row)) for row in rows.values()))
+        held, given = self._rested.get(surface), [row["given"] for row in rows.values()]
+        if held is None or held.given != given:
+            self._rested[surface] = _Rested(given, time.monotonic())
             return reading
         if held.drawn:
             return held.request.kernel()
@@ -137,15 +158,17 @@ class ValuesBuiltIn:
         if held.request is None and not self._asks_no_more and time.monotonic() - held.since >= rests_for:
             self._asks_no_more = True
             self._made[surface] += 1
-            held.request = self._asked_for(gpu, kind, number, row)
+            held.request = self._asked_for(gpu, surface, rows)
         return reading
 
-    def _asked_for(self, gpu: Any, kind: SurfaceKind, number: int, row: "dict[str, Any]") -> Any:
-        shader = self._shader_of(kind)
-        built_in = with_values_built_in(shader, members_given(shader, row["given"]))
+    def _asked_for(self, gpu: Any, surface: "_Drawn", rows: "dict[int, dict[str, Any]]") -> Any:
+        kind, number, materials = surface
+        first, *others = (self._values_of(kind, row) for row in rows.values())
+        told_apart_by = {name for name, value in first.items() if any(other[name] != value for other in others)}
+        built_in = with_values_built_in(self._shader_of(kind), first, told_apart_by)
         arguments = self._arguments_of(kind, number)
-        log.info(f"Scene Render builds the values of {row['path']}, which have rested, into its shader")
+        log.info(f"Scene Render builds the values of {_named(materials)}, which have rested, into their shader")
         return gpu.request_graphics_kernel(
             fragment_source=surface_fragment(kind, built_in, self._bindings),
-            **{**arguments, "label": f"{arguments['label']} with the values of {row['path']}"},
+            **{**arguments, "label": f"{arguments['label']} with the values of {_named(materials)}"},
         )

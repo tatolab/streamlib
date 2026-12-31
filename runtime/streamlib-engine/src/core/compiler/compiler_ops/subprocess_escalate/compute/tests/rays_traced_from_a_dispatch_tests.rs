@@ -37,15 +37,15 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 }
 ";
 
-const TRACED_SURFACE_ID: &str = "traced-inline";
+pub(super) const TRACED_SURFACE_ID: &str = "traced-inline";
 const HIT_RGBA: [u8; 4] = [255, 255, 255, 255];
 const MISSED_RGBA: [u8; 4] = [0, 0, 0, 255];
 
 /// A scene whose one square covers the left half of the picture, the kernel
 /// tracing it, and the image it paints.
-struct SceneTracedInline {
-    sandbox: GpuContextLimitedAccess,
-    kernel_id: String,
+pub(super) struct SceneTracedInline {
+    pub(super) sandbox: GpuContextLimitedAccess,
+    pub(super) kernel_id: String,
     bottom_level_id: String,
     top_level_id: String,
     traced: Vec<crate::core::context::PooledTextureHandle>,
@@ -53,7 +53,7 @@ struct SceneTracedInline {
 
 /// `None` on a device that serves no ray queries, whose refusal of the kernel
 /// is checked to say so.
-fn a_scene_traced_inline_if_served() -> Option<SceneTracedInline> {
+pub(super) fn a_scene_traced_inline_if_served() -> Option<SceneTracedInline> {
     let sandbox = make_gpu_sandbox_if_available()?;
     let vulkan_device = std::sync::Arc::clone(&sandbox.host_inner().device().inner);
     if !vulkan_device.shader_capability_support().ray_queries {
@@ -206,7 +206,7 @@ fn only_a_registered_top_level_structure_is_traced_through() {
 /// Two meshes in one vertex buffer of 16-byte corners, each with its position 4
 /// bytes in: a square over the left half of the picture, then one triangle no
 /// ray of it reaches.
-fn corners_of_a_square_and_of_a_triangle_out_of_view() -> Vec<u8> {
+pub(super) fn corners_of_a_square_and_of_a_triangle_out_of_view() -> Vec<u8> {
     let square = [
         [-1.0, -1.0],
         [0.0, -1.0],
@@ -224,12 +224,12 @@ fn corners_of_a_square_and_of_a_triangle_out_of_view() -> Vec<u8> {
         .collect()
 }
 
-fn lowercase_hex(bytes: &[u8]) -> String {
+pub(super) fn lowercase_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Mesh `mesh` moved `x` across, as the wire carries it.
-fn placed_across(x: f32, mesh: u32, mask: u32) -> String {
+pub(super) fn placed_across(x: f32, mesh: u32, mask: u32) -> String {
     placed_scaled_across(1.0, x, mesh, mask)
 }
 
@@ -253,6 +253,11 @@ fn columns_hit(scene: &SceneTracedInline, acceleration_structure_id: &str) -> Ve
         matches!(traced, EscalateResponse::Ok(_)),
         "the dispatch failed: {traced:?}"
     );
+    columns_painted(scene)
+}
+
+/// Which columns of the picture were painted as hit last, every row alike.
+pub(super) fn columns_painted(scene: &SceneTracedInline) -> Vec<bool> {
     let pixels = read_back_rgba8(
         &scene.sandbox,
         TRACED_SURFACE_ID,
@@ -304,6 +309,7 @@ fn a_scene_of_a_geometry_buffers_meshes_is_traced_where_its_meshes_are_placed() 
     let build = |meshes: [u32; 4], placed_hex: String| {
         answered_by_the_host(EscalateRequest::BuildSceneOfTriangleMeshes(
             EscalateRequestBuildSceneOfTriangleMeshes {
+                built_again_hex: String::new(),
                 label: "scene of meshes".to_string(),
                 meshes_hex: lowercase_hex(&meshes.map(u32::to_le_bytes).concat()),
                 placed_hex,
@@ -314,15 +320,18 @@ fn a_scene_of_a_geometry_buffers_meshes_is_traced_where_its_meshes_are_placed() 
             },
         ))
     };
-    let place = |acceleration_structure_id: &str, placed_hex: String| {
-        answered_by_the_host(EscalateRequest::PlaceTheMeshesOfAScene(
-            EscalateRequestPlaceTheMeshesOfAScene {
-                acceleration_structure_id: acceleration_structure_id.to_string(),
-                placed_hex,
-                request_id: "place-scene".to_string(),
-            },
-        ))
-    };
+    let place =
+        |acceleration_structure_id: &str, placed_hex: String, replaced_run: Option<[u32; 2]>| {
+            answered_by_the_host(EscalateRequest::PlaceTheMeshesOfAScene(
+                EscalateRequestPlaceTheMeshesOfAScene {
+                    acceleration_structure_id: acceleration_structure_id.to_string(),
+                    placed_hex,
+                    replaced_runs_hex: replaced_run
+                        .map(|run| lowercase_hex(&run.map(u32::to_le_bytes).concat())),
+                    request_id: "place-scene".to_string(),
+                },
+            ))
+        };
     let square_and_triangle = [0, 6, 6, 3];
     let from_to = |from: usize, to: usize| {
         (0..64)
@@ -343,7 +352,19 @@ fn a_scene_of_a_geometry_buffers_meshes_is_traced_where_its_meshes_are_placed() 
         (placed_scaled_across(0.0, 0.0, 0, 0xff), from_to(0, 0)),
         (placed_across(1.0, 0, 0xff), from_to(32, 64)),
     ] {
-        let answer = place(&built.handle_id, placed);
+        let answer = place(&built.handle_id, placed, None);
+        assert!(matches!(answer, EscalateResponse::Ok(_)), "got: {answer:?}");
+        assert_eq!(columns_hit(&scene, &built.handle_id), hit);
+    }
+    // Those a placing does not replace stay where they were.
+    let two = placed_across(0.0, 0, 0xff).repeat(2);
+    let at_the_right = || placed_across(1.0, 0, 0xff);
+    for (placed, replaced_run, hit) in [
+        (two, None, from_to(0, 32)),
+        (at_the_right(), Some([1, 1]), from_to(0, 64)),
+        (at_the_right(), Some([0, 1]), from_to(32, 64)),
+    ] {
+        let answer = place(&built.handle_id, placed, replaced_run);
         assert!(matches!(answer, EscalateResponse::Ok(_)), "got: {answer:?}");
         assert_eq!(columns_hit(&scene, &built.handle_id), hit);
     }
@@ -362,15 +383,27 @@ fn a_scene_of_a_geometry_buffers_meshes_is_traced_where_its_meshes_are_placed() 
             "names mesh 2",
         ),
         (
-            place(&built.handle_id, placed_across(0.0, 0, 0xff).repeat(3)),
+            place(
+                &built.handle_id,
+                placed_across(0.0, 0, 0xff).repeat(3),
+                None,
+            ),
             "holds from 1 to 2",
         ),
         (
-            place(&built.handle_id, placed_across(f32::NAN, 0, 0xff)),
+            place(&built.handle_id, at_the_right(), Some([2, 1])),
+            "1 placing(s) from 2 are to be replaced, and it holds 2",
+        ),
+        (
+            place(&built.handle_id, at_the_right(), Some([0, 2])),
+            "1 mesh(es) placed for 2 placing(s)",
+        ),
+        (
+            place(&built.handle_id, placed_across(f32::NAN, 0, 0xff), None),
             "not finite",
         ),
         (
-            place(&scene.top_level_id, placed_across(0.0, 0, 0xff)),
+            place(&scene.top_level_id, placed_across(0.0, 0, 0xff), None),
             "was not built as a scene",
         ),
     ] {

@@ -176,6 +176,20 @@ pub fn drawn_mesh(
     Ok(Some(mesh))
 }
 
+impl BoundGeometry {
+    /// Each mesh a skin moves and the skeleton it is bound to, by their paths.
+    pub(crate) fn skinned_meshes(&self) -> impl Iterator<Item = (&str, &str)> {
+        (self.meshes.iter())
+            .filter_map(|(mesh, (_, skin))| Some((mesh.as_str(), skin.as_ref()?.skeleton.as_str())))
+    }
+
+    /// Each mesh with blend shapes, by its path, and their names.
+    pub(crate) fn meshes_with_blend_shapes(&self) -> impl Iterator<Item = (&str, &[String])> {
+        (self.meshes.iter())
+            .filter_map(|(mesh, (shapes, _))| Some((mesh.as_str(), &*shapes.as_ref()?.names)))
+    }
+}
+
 /// What `held` holds under `key`, or what `read` reads, held under it from then on.
 fn held_or_read<K: Eq + Hash, V>(
     held: &mut HashMap<K, V>,

@@ -639,7 +639,8 @@ pub(crate) struct EscalateRequestRegisterGraphicsKernel {
     pub(crate) vertex_spv_hex: String,
 }
 
-/// What a draw may bind a geometry buffer as, or a scene's build read it as.
+/// What a draw may bind a geometry buffer as, a scene's build read it as, or a
+/// kernel read or write it as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum EscalateGeometryBufferUsage {
     #[serde(rename = "acceleration_structure_input")]
@@ -647,6 +648,12 @@ pub(crate) enum EscalateGeometryBufferUsage {
 
     #[serde(rename = "index")]
     Index,
+
+    /// A storage buffer binding, which a dispatch may write. Taken only beside
+    /// another usage, and never beside `index`: a draw's indices are checked
+    /// against what the helper filled the buffer with.
+    #[serde(rename = "storage")]
+    Storage,
 
     #[serde(rename = "vertex")]
     Vertex,
@@ -666,7 +673,7 @@ pub(crate) struct EscalateRequestCreateGeometryBuffer {
     pub(crate) request_id: String,
 
     /// What the buffer is used as: a non-empty array drawn from `vertex`,
-    /// `index` and `acceleration_structure_input`.
+    /// `index`, `storage` and `acceleration_structure_input`.
     pub(crate) usage: Vec<EscalateGeometryBufferUsage>,
 }
 

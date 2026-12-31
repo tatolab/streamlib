@@ -20,6 +20,7 @@ import pytest
 
 from tatolab.scene.scene_render_bounce import bounce_view
 from tatolab.scene.scene_render_frame_passes import SURFACE_ALPHA_SLANG
+from tatolab.scene.scene_render_texels_copied_in_on_the_gpu import CopiesSubmittedTogether
 from tatolab.scene.scene_render_glowing_objects import (
     FLOATS_PER_PART,
     GLOWING_OBJECTS_SLANG,
@@ -373,22 +374,28 @@ class _Gpu:
 
 
 def test_the_parts_are_written_again_only_when_they_change_and_the_brightest_are_kept():
-    gpu, glowing = _Gpu(), GlowingObjects()
+    gpu, copies = _Gpu(), CopiesSubmittedTogether()
+    glowing = GlowingObjects(copies)
     no_copies: Any = SimpleNamespace(rows_as_drawn=numpy.zeros((0, 12)), of_each_object={})
 
     def a_drawing(parts: "list[list[float]]") -> Any:
         return SimpleNamespace(glowing_parts=numpy.array(parts, dtype="<f4").reshape(-1, FLOATS_PER_PART).tobytes())
 
-    glowing.texture(gpu, a_drawing([]), no_copies)
+    def drawn(parts: "list[list[float]]") -> Any:
+        held = glowing.texture(gpu, a_drawing(parts), no_copies)
+        copies.submit(gpu)
+        return held
+
+    drawn([])
     assert gpu.copied.pop()[0, 0] == 0.0
     lamp = a_ball((1.0, 2.0, 3.0), 0.5, (4.0, 2.0, 1.0))
-    held = glowing.texture(gpu, a_drawing([lamp]), no_copies)
-    assert glowing.texture(gpu, a_drawing([lamp]), no_copies) is held
+    held = drawn([lamp])
+    assert drawn([lamp]) is held
     (texels,) = gpu.copied
     assert texels[0, 0] == 1.0 and texels[1, :3].tolist() == [1.0, 2.0, 3.0] and texels[4, :3].tolist() == [4.0, 2.0, 1.0]
 
     dim = a_ball((0.0, 0.0, 0.0), 0.1, (0.1, 0.1, 0.1))
-    glowing.texture(gpu, a_drawing([dim] * MOST_GLOWING_PARTS + [lamp]), no_copies)
+    drawn([dim] * MOST_GLOWING_PARTS + [lamp])
     texels = gpu.copied[-1]
     assert texels[0, 0] == MOST_GLOWING_PARTS
     assert texels[1 + 4 * (MOST_GLOWING_PARTS - 1), :3].tolist() == [1.0, 2.0, 3.0]

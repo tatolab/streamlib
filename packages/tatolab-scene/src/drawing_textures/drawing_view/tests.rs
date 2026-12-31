@@ -21,6 +21,8 @@ fn copies_nearer_and_farther_than_the_scene_are_drawn_whole() {
         horizontal_aperture: 36.0,
         vertical_aperture: 24.0,
         clipping_range: [0.1, 10_000.0],
+        f_stop: 0.0,
+        focus_distance: 0.0,
     }];
     let textures = DrawingTextures::of(&drawing, EarlierLayout::default());
     // Forty in front of the camera and four hundred, the scene a hundred and sixty.
@@ -50,6 +52,8 @@ fn geometry_behind_the_camera_leaves_its_own_near_plane() {
         horizontal_aperture: 36.0,
         vertical_aperture: 24.0,
         clipping_range: [0.1, 1000.0],
+        f_stop: 0.0,
+        focus_distance: 0.0,
     }];
     let mut far_behind = drawing.meshes[0].clone();
     far_behind.world = Mat4d::translation([0.0, 0.0, 50_000.0]);

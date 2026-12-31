@@ -128,7 +128,7 @@ fn timing_each_pass_timed_on_its_own(
 fn runs_on_the_compute_queue(passes: &[LoweredPassNamed]) -> bool {
     passes.iter().all(|named| {
         matches!(named.pass, LoweredPass::Compute(_) | LoweredPass::Copy(_))
-            && !named.pass.traces_rays()
+            && !named.pass.traces_or_builds_a_scene()
             && named.accesses.iter().all(|access| match access.resource() {
                 BoundResource::Texture(registration) => registration
                     .texture()
@@ -139,7 +139,9 @@ fn runs_on_the_compute_queue(passes: &[LoweredPassNamed]) -> bool {
                         && buffer.may_cross_a_process()
                         && buffer.host_inner().is_shared_between_queue_families()
                 }
-                BoundResource::GeometryBuffer(_) | BoundResource::PixelBuffer(_) => false,
+                BoundResource::GeometryBuffer(_)
+                | BoundResource::PixelBuffer(_)
+                | BoundResource::AccelerationStructure(_) => false,
             })
     })
 }
@@ -167,7 +169,8 @@ pub(super) fn submissions_that_used_what_these_use(
             ),
             BoundResource::StorageBuffer(_)
             | BoundResource::GeometryBuffer(_)
-            | BoundResource::PixelBuffer(_) => None,
+            | BoundResource::PixelBuffer(_)
+            | BoundResource::AccelerationStructure(_) => None,
         })
         .fold(used_the_tensors, |all, one| all.covering_both(&one))
 }

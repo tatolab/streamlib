@@ -87,13 +87,17 @@ impl GpuContext {
     /// Have `scene`, which [`Self::build_scene_of_triangle_meshes`] built, place
     /// `placed` instead, no more of them than it was built with, without waiting
     /// for the GPU: what was submitted before this reads the meshes where they
-    /// were.
+    /// were. Where `replaced_runs` names runs of what it holds placed, each its
+    /// first and how many, `placed` replaces those and the others stay.
     pub(crate) fn place_the_meshes_of_a_scene(
         &self,
         scene: &crate::vulkan::rhi::VulkanAccelerationStructure,
         placed: &[crate::vulkan::rhi::MeshPlacedInAScene],
+        replaced_runs: Option<&[[u32; 2]]>,
     ) -> Result<()> {
-        let in_flight = scene.host_inner().place_the_meshes_of_a_scene(placed)?;
+        let in_flight = scene
+            .host_inner()
+            .place_the_meshes_of_a_scene(placed, replaced_runs)?;
         self.hold_until_the_submission_completes(
             GpuQueueSubmissionsSnapshot::of_vulkan_queue_submissions(in_flight.submission),
             Box::new(in_flight),

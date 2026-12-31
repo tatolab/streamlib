@@ -35,7 +35,7 @@ fn each_instanced_objects_meshes_are_laid_out_together_after_the_meshes_drawn_on
     );
 
     assert_eq!(
-        textures.mesh_paths,
+        *textures.mesh_paths,
         [
             "/World/Floor",
             "/World/Lamp",

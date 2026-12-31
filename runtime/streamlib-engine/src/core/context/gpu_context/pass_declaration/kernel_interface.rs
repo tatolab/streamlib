@@ -31,8 +31,6 @@ pub(crate) enum KernelBindingKind {
     StorageBuffer,
     /// Filled from a pass's own bytes, so no access names it.
     UniformBuffer,
-    /// Built before the list is declared and written by no pass, so no
-    /// access names it.
     AccelerationStructure,
 }
 

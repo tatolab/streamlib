@@ -259,11 +259,32 @@ class FrameProgramDeclaration(Protocol):
         enables `enabled_by` where it names an enable flag."""
         ...
 
+    def build_meshes_again(
+        self,
+        structure: AccelerationStructureHandle,
+        corners: GeometryBuffer,
+        meshes: Sequence[tuple[int, int]],
+        stride: int = 12,
+        position_offset: int = 0,
+        name: str | None = None,
+        enabled_by: str | None = None,
+    ) -> None:
+        """A build of meshes of a scene again, as `PassList.build_meshes_again` records it, run
+        only in a frame that enables `enabled_by` where it names an enable flag; the node keeps
+        both the scene and the corners for as long as it runs the program."""
+        ...
+
     def dispatch(
         self,
         kernel: ComputeKernel,
         bindings: dict[
-            str, GpuSurfaceHandle | AccelerationStructureHandle | PassListTexture | FrameProgramSelector | str
+            str,
+            GpuSurfaceHandle
+            | AccelerationStructureHandle
+            | GeometryBuffer
+            | PassListTexture
+            | FrameProgramSelector
+            | str,
         ],
         group_count: tuple[int, int, int] | FrameProgramValue,
         push_constants: bytes | FrameProgramValue | None = None,
@@ -282,6 +303,7 @@ class FrameProgramDeclaration(Protocol):
         bindings: dict[
             str,
             GpuSurfaceHandle
+            | GeometryBuffer
             | PassListTexture
             | FrameProgramSelector
             | FrameProgramValue

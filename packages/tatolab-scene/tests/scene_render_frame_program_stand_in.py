@@ -187,6 +187,13 @@ class DeclarationStandIn:
         arguments = {"bindings": bindings, "group_count": group_count, "push_constants": push_constants}
         self.entries.append(("dispatch", kernel, arguments, name, enabled_by))
 
+    def build_meshes_again(
+        self, structure: Any, corners: Any, meshes: "list[tuple[int, int]]", name: "str | None" = None,
+        enabled_by: "str | None" = None,
+    ) -> None:
+        arguments = {"corners": corners, "meshes": meshes}
+        self.entries.append(("build_meshes_again", structure, arguments, name, enabled_by))
+
     def draw(self, kernel: Any, name: "str | None" = None, enabled_by: "str | None" = None, **arguments: Any) -> None:
         self.entries.append(("draw", kernel, arguments, name, enabled_by))
 
@@ -445,6 +452,10 @@ class FrameProgramStandIn:
             if kind == "copy":
                 source = concrete(arguments["source"])
                 self.gpu.copy_surface_to_surface(getattr(source, "surface_id", source), concrete(arguments["destination"]))
+                continue
+            if kind == "build_meshes_again":
+                kernel.build_again(**arguments)
+                drawn.append(kernel)
                 continue
             assert sum(kernel is each for each in drawn) < self.times.DRAWS_OF_ONE_KERNEL, (
                 "one kernel drawn more often than a batch holds"

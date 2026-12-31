@@ -127,7 +127,6 @@ fn a_compute_pass_s_uniform_fills_are_checked_as_a_raster_pass_s_are() {
             group_count: [1, 1, 1],
             push_constants: Vec::new(),
             uniform_buffers: fills_of(filled_bindings),
-            acceleration_structures: Vec::new(),
         }),
         accesses: Vec::new(),
     };

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from tatolab.scene import _native
-from tatolab.scene.scene_render_frame_program import PerFrame
+from tatolab.scene.scene_render_frame_program import PerFrameAt
 from tatolab.scene.scene_render_lights_at_hand import (
     LIGHT_RECORDS_SLANG,
     LIGHTS_AT_HAND_BINDING,
@@ -82,14 +82,32 @@ def test_the_domes_are_added_up_once_for_every_pixel(
     assert held == pytest.approx((*from_the_domes_images, 0.0, *from_every_way, 0.0))
 
 
-def test_lights_that_change_are_a_value_of_each_frame_from_the_first_change_on() -> None:
-    def lit(intensity: float) -> SimpleNamespace:
-        numbers = of_a_kind(1.0, intensity, (1.0, 1.0, 1.0), False)
-        return SimpleNamespace(records=struct.pack(f"<{len(numbers)}f", *numbers), lights=[None], first_light_texel=0)
+def lights_of(*intensities: float) -> SimpleNamespace:
+    numbers = [number for intensity in intensities for number in of_a_kind(1.0, intensity, (1.0, 1.0, 1.0), False)]
+    return SimpleNamespace(
+        records=struct.pack(f"<{len(numbers)}f", *numbers), lights=[None] * len(intensities), first_light_texel=0
+    )
 
+
+def test_lights_that_change_are_a_value_of_each_frame_from_the_first_change_on() -> None:
     at_hand = LightsAtHand()
-    first, again, changed, back = (at_hand.binding(lit(intensity))[LIGHTS_AT_HAND_BINDING] for intensity in (1.0, 1.0, 2.0, 1.0))
+    first, again, changed = (at_hand.binding(lights_of(each))[LIGHTS_AT_HAND_BINDING] for each in (1.0, 1.0, 2.0))
 
     assert isinstance(first, bytes) and first == again, "declared once while they stay"
-    assert isinstance(changed, PerFrame) and back is changed, "the same value, so the program stays declared"
-    assert changed.data == first
+    assert isinstance(changed, PerFrameAt) and changed.written() == bytes_at_hand(lights_of(2.0))
+    back = at_hand.binding(lights_of(1.0))[LIGHTS_AT_HAND_BINDING]
+    assert back is changed, "the same value, so the program stays declared"
+    assert changed.written() == first
+
+
+def test_only_the_lights_that_change_take_of_what_a_frame_may_change() -> None:
+    at_hand = LightsAtHand()
+    at_hand.binding(lights_of(*[1.0] * 40))
+    one = at_hand.binding(lights_of(*[1.0] * 7, 2.0, *[1.0] * 32))[LIGHTS_AT_HAND_BINDING]
+    two = at_hand.binding(lights_of(*[1.0] * 7, 2.0, 1.0, 3.0, *[1.0] * 30))[LIGHTS_AT_HAND_BINDING]
+    both_moved = at_hand.binding(lights_of(*[1.0] * 7, 4.0, 1.0, 5.0, *[1.0] * 30))[LIGHTS_AT_HAND_BINDING]
+
+    assert isinstance(one, PerFrameAt) and len(one.value.data) == 16, "the one texel that changed"
+    assert isinstance(two, PerFrameAt) and len(two.value.data) == 2 * TEXELS_PER_LIGHT * 16 + 16
+    assert both_moved is two, "declared again only as another light starts to change"
+    assert two.written() == bytes_at_hand(lights_of(*[1.0] * 7, 4.0, 1.0, 5.0, *[1.0] * 30))

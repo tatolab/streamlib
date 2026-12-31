@@ -6,7 +6,8 @@
 //! Preview Surface material each is bound to with its textures decoded to RGBA pixels, the
 //! lights and the first camera.
 
-mod blend_shapes;
+mod alike_materials;
+pub(crate) mod blend_shapes;
 mod camera_cards;
 mod decoded_textures;
 mod drawn_materials;
@@ -18,7 +19,7 @@ mod mesh_parts;
 mod mesh_tangents;
 mod meshes_in_instances;
 mod prim_transform;
-mod skinning;
+pub(crate) mod skinning;
 mod surface_heights;
 
 use std::collections::HashMap;
@@ -34,6 +35,7 @@ pub(crate) use drawn_materials::{
     IOR, METALLIC, NORMAL, OCCLUSION, OPACITY, ROUGHNESS, SPECULAR_COLOR, TRANSLATED_FROM,
     TRANSLATED_FROM_GLTF, bound_material_path, bound_preview_surface, texture_feeding,
 };
+pub(crate) use face_filter::FACE_ANCHOR;
 pub(crate) use face_filter::is_face_anchor;
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
 pub use materialx_source::{DrawnMaterialX, GivenMaterialXValue, MaterialXImage, MaterialXSource};
@@ -42,7 +44,8 @@ pub(crate) use mesh_tangents::{generated_tangents, tangent_perpendicular_to};
 pub use meshes_in_instances::LeftOutOfInstances;
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{
-    RESET_XFORM_STACK, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, is_a_transform_operation,
+    OrderEntry, RESET_XFORM_STACK, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, as_it_applies,
+    is_a_transform_operation, local_transform_in_order, matrix_with_the_value, operation_matrix,
     order_of, prim_pose, transform_time_span, world_transform, world_transform_at,
 };
 pub(crate) use skinning::joint_poses_of;
@@ -56,7 +59,7 @@ use mesh_parts::MeshParts;
 const DEFAULT_TEXTURE_COORDINATES_PRIMVAR: &str = "st";
 
 /// `path` and each of its ancestors, nearest first, short of the absolute root.
-fn ancestors_and_self(path: &sdf::Path) -> impl Iterator<Item = sdf::Path> {
+pub(crate) fn ancestors_and_self(path: &sdf::Path) -> impl Iterator<Item = sdf::Path> {
     std::iter::successors(Some(path.clone()), sdf::Path::parent).take_while(|at| !at.is_abs_root())
 }
 
@@ -708,15 +711,10 @@ pub struct DrawnCamera {
     pub vertical_aperture: f32,
     /// The nearest and farthest distances it draws.
     pub clipping_range: [f32; 2],
-}
-
-impl DrawnCamera {
-    /// How far a perspective lens's frame reaches across and up at a distance of one, half each
-    /// way: the tangents of half its angles of view.
-    pub fn tan_half_angles(&self) -> [f64; 2] {
-        [self.horizontal_aperture, self.vertical_aperture]
-            .map(|aperture| f64::from(aperture) / (2.0 * f64::from(self.focal_length)))
-    }
+    /// The focal length over how wide the lens's opening is; 0 for a lens that focuses everything.
+    pub f_stop: f32,
+    /// How far from the camera what is in focus is, in scene units.
+    pub focus_distance: f32,
 }
 
 /// The axis `stage`'s `upAxis` names, Y for one that names none.
@@ -819,7 +817,7 @@ pub(crate) fn drawing_of_the_stage(
             .map_err(SceneRefusal::stage)?
             .map(|token| token.as_str().to_owned())
             .unwrap_or_default();
-        drawing.holds_a_face_anchor |= type_name == face_filter::FACE_ANCHOR;
+        drawing.holds_a_face_anchor |= type_name == FACE_ANCHOR;
         // A prim of a type nothing draws, such as a character's many blend shapes, is passed
         // over before its visibility is looked up through every prim above it.
         if !DRAWN_TYPES.contains(&type_name.as_str()) || drawn_meshes::is_invisible(stage, &path)? {

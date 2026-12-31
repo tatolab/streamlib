@@ -5,6 +5,7 @@
 //! bright it is, in parts where they are long, each saying whether it is one of many copies.
 
 use super::glowing_objects::FLOATS_PER_GLOWING_PART;
+use super::moved_meshes_tests::placed_at;
 use super::tests::{a_material, a_triangle, texel};
 use super::*;
 use crate::scene_drawing::{DrawnLight, DrawnLightKind, DrawnMaterial};
@@ -130,7 +131,9 @@ fn a_box_covers_about_what_its_faces_do_every_way_and_follows_its_size() {
         "/Lamp".to_owned(),
         world * Mat4d::translation([5.0, 0.0, 0.0]),
     )]);
-    let moved = textures.with_prims_moved(&moved).expect("it moves alone");
+    let moved = textures
+        .with_prims_moved(&placed_at(&moved))
+        .expect("it moves alone");
     assert_eq!(parts(&moved)[0][..3], [5.0, 0.0, 0.0]);
 }
 

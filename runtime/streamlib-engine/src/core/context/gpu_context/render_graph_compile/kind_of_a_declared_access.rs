@@ -20,6 +20,7 @@ impl GraphPassKind {
             PassKind::Copy => Self::Copy,
             PassKind::MipChainFill => Self::MipChainFill,
             PassKind::Clear(_) => Self::Clear,
+            PassKind::MeshesBuiltAgain(_) => Self::MeshesBuiltAgain,
         }
     }
 }
@@ -57,6 +58,13 @@ pub(crate) fn kind_of_the_access(
         AccessUsage::DepthTarget => GraphAccessKind::DepthTarget { load, store },
         AccessUsage::DepthTargetOnlyTested => GraphAccessKind::DepthTargetOnlyTested,
         AccessUsage::TransferSource => GraphAccessKind::TransferSource,
+        AccessUsage::AccelerationStructureTraced { .. } => {
+            GraphAccessKind::AccelerationStructureTraced
+        }
+        AccessUsage::AccelerationStructureBuilt => GraphAccessKind::AccelerationStructureBuilt,
+        AccessUsage::AccelerationStructureBuildInput => {
+            GraphAccessKind::AccelerationStructureBuildInput
+        }
         AccessUsage::TransferDestination => GraphAccessKind::TransferDestination {
             discards: matches!(
                 pass_kind,

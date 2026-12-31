@@ -33,6 +33,8 @@ impl ReadsAndWritesOfAGraph {
     ) -> Self {
         let mut only_read = Vec::new();
         let mut written = Vec::new();
+        // Many passes read the whole of one texture, which is noted once.
+        let mut whole_is_noted = vec![[false; 2]; graph.resources.len()];
         for (place, reached, scope) in order
             .iter()
             .flat_map(|pass| needs_of_each_pass[*pass].each())
@@ -40,11 +42,13 @@ impl ReadsAndWritesOfAGraph {
                 graph.resources[*place].after_the_graph != AfterTheGraph::HeldForThePassesAlone
             })
         {
-            let touched = if scope.writes_anything() {
-                &mut written
-            } else {
-                &mut only_read
-            };
+            let writes = scope.writes_anything();
+            if reached == Reached::TheWhole
+                && std::mem::replace(&mut whole_is_noted[place][usize::from(writes)], true)
+            {
+                continue;
+            }
+            let touched = if writes { &mut written } else { &mut only_read };
             match reached {
                 Reached::TheWhole => touched.extend(
                     graph.resources[place]

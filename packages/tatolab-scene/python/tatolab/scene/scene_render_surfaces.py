@@ -31,14 +31,11 @@ from tatolab.sdk import log
 
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings
 from .preview_surface_materialx import (
-    SurfaceShape,
     fed_by_pictures,
     images_of,
-    shape_of,
     values_of_a_draw,
     where_the_eye_lies,
 )
-from .preview_surfaces_read_alike import shapes_read_alike
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from .scene_render_cut_outs import CutOuts, may_be_cut_out
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
@@ -72,11 +69,14 @@ from .scene_render_see_through import (
 )
 from .scene_render_shadows import SHADOW_ATLAS_BINDING
 from .scene_render_surface_shaders import (
+    DocumentsAlike,
     MaterialXDocument,
     Matte,
     SurfaceKind,
+    kinds_of,
     document_images,
     generated_shader,
+    own_values_of_a_document,
     shader_of,
     surface_fragment,
     values_of_a_surface,
@@ -162,8 +162,14 @@ class Surfaces:
         self._requests: "dict[tuple[SurfaceKind, int], Any]" = {}
         self._asked_at: "dict[SurfaceKind, float]" = {}
         self._failed: "set[SurfaceKind]" = set()
+        self._alike = DocumentsAlike()
         self.behind_the_glass, self.far_sides = LightBehindTheGlass(), far_sides
-        self._values_built_in = ValuesBuiltIn(bindings, self.shader, self._arguments_of_the_kernel)
+        self._values_built_in = ValuesBuiltIn(
+            bindings,
+            self.shader,
+            self._arguments_of_the_kernel,
+            lambda kind, row: own_values_of_a_document(self._own_shader(kind, row), row),
+        )
         # The drawing whose surfaces were last read and the live pictures its inputs were read with.
         self._rows_of: Any = None
         self._rows_with: "dict[tuple[str, str], int]" = {}
@@ -206,7 +212,7 @@ class Surfaces:
                 fed_by_pictures(row, pictures, self._warn_once) if pictures and "model" in row else row
                 for row in self._from_the_files
             ]
-            self._kinds_of_rows = {**_kinds_of(self._from_the_files), **_kinds_of(self._from_the_pictures)}
+            self._kinds_of_rows = {**kinds_of(self._from_the_files), **kinds_of(self._from_the_pictures)}
             self.called = names_of_materials(row["path"] for row in self._from_the_files)
             self._settled = False
             self.values_changed += 1
@@ -219,7 +225,7 @@ class Surfaces:
             for kind in self._kinds_of_rows[id(row)]:
                 material = row["index"]
                 if self._drawn_through(gpu, kind) and self._reads_its_images(kind, row, images_read):
-                    kinds[material, kind.see_through] = kind
+                    kinds[material, kind.see_through] = self._alike.drawn_as(kind)
                 else:
                     kinds[material, kind.see_through] = SurfaceKind(Matte(), kind.see_through)
         waiting = [
@@ -233,6 +239,12 @@ class Surfaces:
         if kinds != self.kinds or images_read != self.images_read or [id(row) for row in rows] != [id(row) for row in self.rows]:
             self.drawn_otherwise += 1
         self.rows, self.kinds, self.images_read = rows, kinds, images_read
+
+    def placed_again(self, before: Any, now: Any) -> None:
+        """`now`, drawn from now on, is the drawing `before` with some of its meshes, lights or cameras
+        moved: every surface stays as it was read, and so do the passes drawing them."""
+        if self._rows_of is before:
+            self._rows_of, self.see_through = now, now.see_through
 
     def _kinds_ready(self, gpu: Any, row: "dict[str, Any]") -> bool:
         return all([self._drawn_through(gpu, kind) for kind in self._kinds_of_rows[id(row)]])
@@ -269,20 +281,25 @@ class Surfaces:
         """The shader of `kind`, whose kernel is ready."""
         return self._generated[kind].result()[0]
 
+    def _own_shader(self, kind: SurfaceKind, row: "dict[str, Any]") -> GeneratedMaterialShader:
+        """The shader the values of the surface `row`, drawn as `kind`, are laid out by: a document's own."""
+        return self.shader(SurfaceKind(shader_of(row), kind.see_through) if "document" in row else kind)
+
     def slots(self, kind: SurfaceKind) -> "float":
         """How many materials, in a row by their index, one draw of `kind` draws the surfaces of."""
         if isinstance(kind.shader, Matte):
             return float("inf")
-        return max(self.shader(kind).slots, 1)
+        return self.shader(kind).slots
 
     def values(self, draw: _Draw) -> bytes:
         """The values the shader of `draw` draws its surfaces with, the eye's position left out."""
-        shader = self.shader(draw.kind)
         packed = {
-            material: values_of_a_surface(draw.kind, shader, row, self.images_read.get(material, {}))
+            material: values_of_a_surface(
+                draw.kind, self._own_shader(draw.kind, row), row, self.images_read.get(material, {})
+            )
             for material, row in draw.rows.items()
         }
-        return values_of_a_draw(shader, packed) if shader.slots else next(iter(packed.values()))
+        return values_of_a_draw(self.shader(draw.kind), packed)
 
     def images_of(self, draw: _Draw) -> "list[int] | None":
         """The images the shader of `draw` reads: the first, which the engine binds in place of any
@@ -334,6 +351,12 @@ class Surfaces:
         if generating.exception() is not None:
             self._fail(kind, generating.exception())
             return False
+        drawn_as = self._alike.written(kind, generating.result()[0])
+        if drawn_as != kind:
+            ready = self.kernel_ready(gpu, drawn_as, number)
+            if drawn_as in self._failed:
+                self._fail(kind, f"it draws through the shader of {drawn_as.named}")
+            return ready
         request = self._requests.get((kind, number))
         if request is None:
             shader, generated_in_ms = generating.result()
@@ -968,30 +991,6 @@ def _drawn_matte(draws: "list[_Draw]") -> "list[_Draw]":
         joined = matte.setdefault(draw.copies_of, _Draw(SurfaceKind(Matte(), False), copies_of=draw.copies_of))
         joined.corners.extend(draw.corners)
     return list(matte.values())
-
-
-def _kinds_of(rows: "list[dict[str, Any]]") -> "dict[int, list[SurfaceKind]]":
-    """The kinds of shader each surface of `rows` draws through, by its row: one for its opaque
-    meshes, one for its see-through ones, which shares its shader with as many others as it can."""
-    drawn = {id(row): _drawn_opaque_and_see_through(row) for row in rows}
-    laid_over = [row for row in rows if drawn[id(row)][1]]
-    alike = shapes_read_alike(shape_of(row) for row in laid_over if "document" not in row)
-    kinds = {}
-    for row in rows:
-        shader = shader_of(row)
-        laid_over_by = alike.get(shader, shader) if isinstance(shader, SurfaceShape) else shader
-        kinds[id(row)] = [
-            SurfaceKind(laid_over_by if see_through else shader, see_through)
-            for see_through, is_drawn in zip((False, True), drawn[id(row)])
-            if is_drawn
-        ]
-    return kinds
-
-
-def _drawn_opaque_and_see_through(row: "dict[str, Any]") -> "tuple[bool, bool]":
-    """Whether the surface `row` has opaque meshes, and see-through ones, instanced ones among them."""
-    copied = {shows_through for _object, _first, _count, shows_through in row["copied"]}
-    return bool(row["opaque"]) or False in copied, bool(row["see_through"]) or True in copied
 
 
 def _generate(kind: SurfaceKind) -> "tuple[GeneratedMaterialShader, float]":

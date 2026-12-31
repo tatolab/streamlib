@@ -8,10 +8,10 @@
 use std::sync::Arc;
 
 use super::super::{
-    AccelerationStructureTraced, AccessUsage, ComputePass, DeclaredKernel, DeclaredResource,
-    DeclaredTextureDescriptor, HistoryView, KernelInterface, PassDeclaration,
-    PassDeclarationRefused, PassKind, PassList, PassStages, ResourceAccess, ResourceIndex,
-    SubresourceRange,
+    AccessUsage, ComputePass, DeclaredKernel, DeclaredResource, DeclaredResourceKind,
+    DeclaredTextureDescriptor, HistoryView, KernelBindingInterface, KernelBindingKind,
+    KernelInterface, PassDeclaration, PassDeclarationRefused, PassKind, PassList, PassStages,
+    ResourceAccess, ResourceIndex, SubresourceRange,
 };
 use super::refusal_test_list::{a_list, refused, sampling_pass};
 use super::{
@@ -246,46 +246,64 @@ fn one_kernel_binding_element_given_two_resources_is_refused() {
     );
 }
 
-/// A dispatch tracing rays through a scene at each of `bindings`.
-fn tracing_pass(name: &str, bindings: &[u32]) -> PassDeclaration {
+/// A dispatch tracing rays through each of `scenes`, at the binding beside it.
+fn tracing_pass(name: &str, scenes: &[(u32, ResourceIndex)]) -> PassDeclaration {
     PassDeclaration {
         name: name.to_owned(),
         kind: PassKind::Compute(ComputePass {
             kernel: DeclaredKernel {
                 kernel_id: "trace".to_owned(),
                 interface: Arc::new(KernelInterface {
-                    bindings: Vec::new(),
+                    bindings: [0, 1]
+                        .map(|binding| KernelBindingInterface {
+                            binding,
+                            name: None,
+                            kind: KernelBindingKind::AccelerationStructure,
+                            count: 1,
+                            stages: PassStages::COMPUTE_SHADER,
+                        })
+                        .to_vec(),
                 }),
             },
             group_count: [1, 1, 1],
             push_constants: Vec::new(),
             uniform_buffers: Vec::new(),
-            acceleration_structures: bindings
-                .iter()
-                .enumerate()
-                .map(|(place, binding)| AccelerationStructureTraced {
-                    binding: *binding,
-                    acceleration_structure: format!("scene {place}"),
-                })
-                .collect(),
         }),
-        accesses: Vec::new(),
+        accesses: scenes
+            .iter()
+            .map(|(binding, scene)| {
+                ResourceAccess::of(
+                    *scene,
+                    AccessUsage::AccelerationStructureTraced { binding: *binding },
+                    PassStages::COMPUTE_SHADER,
+                )
+            })
+            .collect(),
     }
 }
 
 #[test]
 fn one_binding_given_two_scenes_to_trace_is_refused() {
     let (mut list, _) = a_list();
+    let [street, square] = ["street", "square"].map(|name| {
+        list.declare_resource(
+            name,
+            DeclaredResource::Imported(DeclaredResourceKind::AccelerationStructure),
+        )
+    });
     let refusal = refused(
         &mut list,
-        tracing_pass("two scenes at one binding", &[0, 0]),
+        tracing_pass("two scenes at one binding", &[(0, street), (0, square)]),
     );
     assert_eq!(
         slot_named_twice(&refusal),
         ("element 0 of its kernel's binding 0", 0, 1)
     );
-    list.push(tracing_pass("two scenes, a binding each", &[0, 1]))
-        .expect("each binding holds one scene");
+    list.push(tracing_pass(
+        "two scenes, a binding each",
+        &[(0, street), (1, square)],
+    ))
+    .expect("each binding holds one scene");
 }
 
 #[test]

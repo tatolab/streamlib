@@ -84,6 +84,12 @@ pub(crate) struct EscalateRequestRegisterAccelerationStructureTlas {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequestBuildSceneOfTriangleMeshes {
+    /// The meshes a `build_meshes_again` pass may build again, by their place
+    /// among the scene's, lowercase hex-encoded little-endian u32s; empty for
+    /// none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) built_again_hex: String,
+
     /// Human-readable label the host gives the structure.
     pub(crate) label: String,
 
@@ -120,6 +126,12 @@ pub(crate) struct EscalateRequestPlaceTheMeshesOfAScene {
     /// transform as twelve little-endian f32s, then the mesh's place among the
     /// scene's and its 8-bit mask, each a little-endian u32.
     pub(crate) placed_hex: String,
+
+    /// Which of the placings the scene holds `placed_hex` replaces, the others
+    /// staying: runs of them, each its first and how many, as lowercase
+    /// hex-encoded little-endian u32 pairs. Absent where it replaces them all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) replaced_runs_hex: Option<String>,
 
     /// Correlates request with response. UUID string.
     pub(crate) request_id: String,

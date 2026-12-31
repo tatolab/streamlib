@@ -35,16 +35,20 @@ mod light_records;
 mod material_records;
 mod materialx_corners;
 mod moved_meshes;
+mod posed_meshes;
 mod preview_surface_corners;
 mod surface_corners;
 
 pub use deformations::Deformations;
 pub(crate) use deformations::{deformation_texel_count, deformation_texels_of};
+use glow_a_light_stands_on::{LightsOnGlows, glow_to_stand_on};
 pub use glowing_objects::GlowingPart;
 use glowing_objects::glowing_parts_of;
+pub use light_records::PlacedLight;
 pub use materialx_corners::MaterialXCorners;
 use materialx_corners::note_the_materialx_corners;
-pub use moved_meshes::{PlacedRecord, ShownWhere};
+pub use moved_meshes::{PlacedRecord, PrimsMoved, ShownWhere};
+use posed_meshes::{PoseHeld, joint_texels, weight_texels};
 pub use preview_surface_corners::PreviewSurfaceCorners;
 use preview_surface_corners::note_the_preview_surface_corners;
 use surface_corners::CornersDrawn;
@@ -245,15 +249,20 @@ pub struct DrawingTextures {
     pub lights: Vec<(String, &'static str)>,
     /// Every texture a material or a light reads, by the index its records name, each uploaded
     /// at its own resolution; its texels are shared with the stage's decoded textures.
-    pub images: Vec<DrawnTexture>,
+    pub images: Arc<Vec<DrawnTexture>>,
     /// Which of `images` each material's and the lights' records name.
     pub images_read: ImagesRead,
     /// The box the meshes fill in the stage's space, or `None` for a stage with no meshes.
     pub bounds: Option<Range3d>,
-    /// Each part of a mesh that glows, whose light the bounce works out from it.
-    pub glowing_parts: Vec<GlowingPart>,
+    /// Each part of a mesh that glows, whose light the bounce works out from it while no light
+    /// stands on the mesh.
+    pub glowing_parts: Arc<Vec<GlowingPart>>,
+    /// The glowing meshes its lights stand on.
+    pub lights_on_glows: LightsOnGlows,
     /// Where each mesh record's grid stands, by its index, as `with_prims_moved` places it.
     pub placed_records: Vec<PlacedRecord>,
+    /// Where each light the records texture holds stands, by its index in `lights`.
+    pub placed_lights: Vec<PlacedLight>,
     /// The box the camera cards reach in the stage's space, which `bounds` takes in.
     pub reached_by_the_cards: Range3d,
     /// The cameras the stage holds, one of which the view looks through.
@@ -263,9 +272,9 @@ pub struct DrawingTextures {
     pub up_axis: UpAxis,
     /// The prim path of every mesh by the index its corners name, as an editor names the one a
     /// pick pass drew; a camera card and its shadow name the card.
-    pub mesh_paths: Vec<String>,
+    pub mesh_paths: Arc<Vec<String>>,
     /// The instance each mesh inside one is placed by, by the mesh's path.
-    pub instance_of_mesh: HashMap<String, String>,
+    pub instance_of_mesh: Arc<HashMap<String, String>>,
     /// The prim path of every camera card, then every camera background, by its number less one,
     /// as its mesh record names it.
     pub card_paths: Vec<String>,
@@ -721,29 +730,40 @@ impl DrawingTextures {
             let GridCorners {
                 corners,
                 local_bounds,
+                posed,
                 thickness_within,
                 displacement,
             } = grid_corners;
             let heights = heights_moving(drawing, mesh, grid_kind);
+            let glows_in = glowing_parts_of(drawing, mesh, grid_kind, mesh_index);
             let mut placed = PlacedRecord {
                 world: mesh.world,
                 local_bounds: *local_bounds,
+                pose: 0,
                 framed: grid_kind.is_framed(),
                 heights_reach: displacement
                     .and(heights)
                     .map_or(0.0, |heights| heights.reach(&drawing.textures)),
                 has_heights: heights.is_some(),
-                moves_with_its_prim: matches!(grid_kind, DrawnGridKind::Mesh)
-                    && mesh.skin.is_none(),
+                moves_with_its_prim: matches!(grid_kind, DrawnGridKind::Mesh),
                 shown: match grid_kind {
-                    DrawnGridKind::Mesh if mesh.skin.is_none() && mesh.blend_shapes.is_none() => {
-                        ShownWhere::InItsBox
-                    }
+                    DrawnGridKind::Mesh => ShownWhere::InItsBox,
                     DrawnGridKind::Instanced { .. } => ShownWhere::Nowhere,
                     _ => ShownWhere::Anywhere,
                 },
                 see_through: None,
+                glow: matches!(
+                    grid_kind,
+                    DrawnGridKind::Mesh | DrawnGridKind::Instanced { .. }
+                )
+                .then(|| glow_to_stand_on(drawing, mesh, !glows_in.is_empty()))
+                .flatten(),
             };
+            if let Some(posed) = posed {
+                let held = PoseHeld::by(mesh);
+                placed.local_bounds = posed.bounds(local_bounds, &held);
+                placed.pose = held.number();
+            }
             bounds = bounds.union(placed.framed_bounds());
             if matches!(grid_kind, DrawnGridKind::Shadow { .. }) {
                 join(&mut card_shadow_casters, corners);
@@ -817,8 +837,7 @@ impl DrawingTextures {
             records.push(skin_texel);
             records.push(extents_texel(local_bounds, *thickness_within));
             let height_level = displacement.map_or(0.0, |held| held.texels_a_side.log2() + 1.0);
-            let glows_in = glowing_parts_of(drawing, mesh, grid_kind, mesh_paths.len());
-            records.push([height_level, flag(!glows_in.is_empty()), 0.0, 0.0]);
+            records.push([height_level, 0.0, 0.0, 0.0]);
             glowing_parts.extend(glows_in);
             mesh_paths.push(mesh.path.clone());
         }
@@ -837,22 +856,23 @@ impl DrawingTextures {
         let first_light_texel = records.len();
         let environment = laid_out_environment(drawing);
         light_records::push_light_records(&mut records, drawing, environment.as_ref());
+        let placed_lights: Vec<_> = drawing.lights.iter().map(PlacedLight::of).collect();
+        let lights_on_glows =
+            LightsOnGlows::found(&placed_lights, &placed_records, &vertices, None);
+        lights_on_glows.write_into(
+            &mut records,
+            &placed_records,
+            &placed_lights,
+            first_light_texel,
+        );
 
         for (blend_shape_texel, weights) in weights_of_each_mesh {
             records[blend_shape_texel][3] = records.len() as f32;
-            for some in weights.chunks(WEIGHTS_PER_TEXEL) {
-                let mut texel = [0.0; 4];
-                texel[..some.len()].copy_from_slice(some);
-                records.push(texel);
-            }
+            records.extend(weight_texels(weights));
         }
         for (skin_texel, joints) in joints_of_each_mesh {
             records[skin_texel][2] = records.len() as f32;
-            for joint in joints {
-                for column in 0..TEXELS_PER_JOINT {
-                    records.push(std::array::from_fn(|row| joint[(row, column)] as f32));
-                }
-            }
+            records.extend(joint_texels(joints));
         }
 
         Self {
@@ -865,17 +885,19 @@ impl DrawingTextures {
             first_material_texel,
             first_light_texel,
             lights: drawing.lights.iter().map(light_named).collect(),
-            images: drawing.textures.clone(),
+            images: Arc::new(drawing.textures.clone()),
             images_read: ImagesRead::by(drawing),
             bounds: (!bounds.is_empty()).then_some(bounds),
-            glowing_parts,
+            glowing_parts: Arc::new(glowing_parts),
+            lights_on_glows,
             placed_records,
+            placed_lights,
             reached_by_the_cards,
             cameras: drawing.cameras.clone(),
             holds_a_face_anchor: drawing.holds_a_face_anchor,
             up_axis: drawing.up_axis,
-            mesh_paths,
-            instance_of_mesh: drawing.instance_of_mesh.clone(),
+            mesh_paths: Arc::new(mesh_paths),
+            instance_of_mesh: Arc::new(drawing.instance_of_mesh.clone()),
             card_paths: drawing
                 .cards
                 .iter()
@@ -906,6 +928,10 @@ impl DrawingTextures {
     }
 }
 
+#[cfg(test)]
+mod alike_materials_tests;
+#[cfg(test)]
+mod blend_shape_tests;
 #[cfg(test)]
 mod face_grid_tests;
 #[cfg(test)]

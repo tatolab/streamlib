@@ -8,6 +8,7 @@ mod contents_checker;
 mod culled_pass_tests;
 mod every_topological_order_tests;
 mod golden_barrier_list_tests;
+mod meshes_built_again_tests;
 mod order_of_the_lists_tests;
 mod reference_checker;
 mod rendering_scope_tests;
@@ -167,7 +168,7 @@ fn imported_and_sampled() -> SubresourceState {
 
 /// The names of the stage bits in `stages`, joined by `|`.
 fn stage_names(stages: VulkanStage) -> String {
-    const NAMED: [(VulkanStage, &str); 11] = [
+    const NAMED: [(VulkanStage, &str); 13] = [
         (VulkanStage::VERTEX_INPUT, "VERTEX_INPUT"),
         (VulkanStage::VERTEX_SHADER, "VERTEX_SHADER"),
         (VulkanStage::FRAGMENT_SHADER, "FRAGMENT_SHADER"),
@@ -178,6 +179,8 @@ fn stage_names(stages: VulkanStage) -> String {
             "COLOR_ATTACHMENT_OUTPUT",
         ),
         (VulkanStage::COMPUTE_SHADER, "COMPUTE_SHADER"),
+        (VulkanStage::RAY_TRACING_SHADER, "RAY_TRACING_SHADER"),
+        (VulkanStage::ACCELERATION_STRUCTURE_BUILD, "STRUCTURE_BUILD"),
         (VulkanStage::ALL_TRANSFER, "ALL_TRANSFER"),
         (VulkanStage::HOST, "HOST"),
         (VulkanStage::ALL_GRAPHICS, "ALL_GRAPHICS"),
@@ -188,7 +191,8 @@ fn stage_names(stages: VulkanStage) -> String {
 
 /// The names of the access bits in `accesses`, joined by `|`.
 fn access_names(accesses: VulkanAccess) -> String {
-    const NAMED: [(VulkanAccess, &str); 14] = [
+    const NAMED: [(VulkanAccess, &str); 17] = [
+        (VulkanAccess::SHADER_READ, "SHADER_READ"),
         (VulkanAccess::SHADER_SAMPLED_READ, "SAMPLED_READ"),
         (VulkanAccess::SHADER_STORAGE_READ, "STORAGE_READ"),
         (VulkanAccess::SHADER_STORAGE_WRITE, "STORAGE_WRITE"),
@@ -198,6 +202,11 @@ fn access_names(accesses: VulkanAccess) -> String {
         (VulkanAccess::COLOR_ATTACHMENT_WRITE, "COLOR_WRITE"),
         (VulkanAccess::DEPTH_STENCIL_ATTACHMENT_READ, "DEPTH_READ"),
         (VulkanAccess::DEPTH_STENCIL_ATTACHMENT_WRITE, "DEPTH_WRITE"),
+        (VulkanAccess::ACCELERATION_STRUCTURE_READ, "STRUCTURE_READ"),
+        (
+            VulkanAccess::ACCELERATION_STRUCTURE_WRITE,
+            "STRUCTURE_WRITE",
+        ),
         (VulkanAccess::TRANSFER_READ, "TRANSFER_READ"),
         (VulkanAccess::TRANSFER_WRITE, "TRANSFER_WRITE"),
         (VulkanAccess::HOST_READ, "HOST_READ"),
