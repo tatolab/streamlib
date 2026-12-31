@@ -298,7 +298,8 @@ def _on_a_grid(lowest: "numpy.ndarray", highest: "numpy.ndarray") -> "tuple[nump
     views, which reach over the scene, stay as they are while something at its edge moves a little."""
     across = float(numpy.linalg.norm(highest - lowest))
     step = 2.0 ** math.floor(math.log2(across / 16.0)) if across > 0.0 else 1.0
-    return numpy.floor(lowest / step) * step, numpy.ceil(highest / step) * step
+    # A side on a line of the grid, such as a floor at 0, has room too.
+    return numpy.floor(lowest / step - 0.25) * step, numpy.ceil(highest / step + 0.25) * step
 
 
 def shadow_views_of(
