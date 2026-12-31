@@ -475,6 +475,7 @@ def lay_out_the_frame(
             else []
         ),
         *occlusion_passes,
+        *parts.particles.ripple_passes(gpu, frame.particles, targets, targets[NEARNESS], extent, whole, view, scene_bindings, constants),
         *reflection_passes,
         *bounce_passes,
         *traced_passes,

@@ -279,6 +279,7 @@ class AddedParticles:
     onward: float = 0.0
     splashes: float = 0.0
     splash_size: float = 0.05
+    ripples: float = 0.0
     #: The UUID of the node adding them, empty where it is not known.
     node: str = ""
 
