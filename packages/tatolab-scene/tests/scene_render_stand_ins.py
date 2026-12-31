@@ -246,8 +246,11 @@ class PassListStandIn:
         # A list of copies out of pixel buffers, and of what a texture held before one lands in it,
         # fills textures from the CPU: it is counted apart from the batches of draws, and refused
         # only by a refused fill.
-        out_of_pixel_buffers = [getattr(first, "surface_id", first) in self.gpu.pixel_buffers for _, first, *_ in self.passes]
-        if any(out_of_pixel_buffers) and all(kind == "copy" for kind, *_ in self.passes):
+        copies_alone = all(kind == "copy" for kind, *_ in self.passes)
+        out_of_pixel_buffers = copies_alone and [
+            getattr(first, "surface_id", first) in self.gpu.pixel_buffers for _, first, *_ in self.passes
+        ]
+        if out_of_pixel_buffers and any(out_of_pixel_buffers):
             if self.gpu.refusing == "fill":
                 self.gpu.refusing = None
                 raise RuntimeError("the GPU refused the fill")
