@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The blocks a helper's node times and the values it reports, on its board: what those of each name
-//! came to, and of a recorded project each finished block and value on the pages filled in turn, and each block under way in a
-//! place of its own, so one a helper died in is known to its parent.
+//! came to, and of a recorded project each finished block and value on the pages filled in turn, and
+//! each block under way in a place of its own, so one a helper died in is known to its parent.
 
 use std::borrow::Cow;
 use std::sync::Arc;

@@ -3,9 +3,8 @@
 
 //! The blackboard a helper process mirrors its loss counts, its step progress,
 //! its function-node call breadcrumb, its stateful function nodes' state, its
-//! node's named timings and the runs, blocks and values its node finished while
-//! recorded onto, and
-//! what its parent reads `graph`'s `metrics`, the step ledger, each function
+//! node's runs, and the blocks it timed and values it reported onto, and what
+//! its parent reads `graph`'s `metrics`, the step ledger, each function
 //! node's state and a recording's runs off.
 //!
 //! One board per helper spawn: the parent creates it before the child starts

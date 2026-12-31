@@ -144,8 +144,8 @@ def report_value(name: str, value: float) -> None:
     """Report that what `name` names is `value` now, such as how many people a node found.
 
     Studio shows the last value of each name as the project runs, and a recording draws them as a
-    stepped line. A value that
-    is infinite, not a number or too large for a float is left out. Names are as `timed_block`'s.
+    stepped line. A value that is infinite, not a number or too large for a float is left out. Names
+    are as `timed_block`'s.
     """
     try:
         number = float(value)

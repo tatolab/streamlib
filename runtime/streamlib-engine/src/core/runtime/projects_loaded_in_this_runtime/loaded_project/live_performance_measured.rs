@@ -4,6 +4,7 @@
 //! What this project does, measured once a second from its start to its stop.
 
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::LivePerformanceMeasuredOnTheWire;
 
@@ -18,6 +19,10 @@ use crate::core::logging::polled_in_a_project_log_route_entry;
 use crate::core::media_clock::MediaClock;
 use crate::core::pubsub::RuntimeEvent;
 
+/// How long after a second ended all that finished in it is counted: a helper takes the marks its
+/// native code made every five milliseconds.
+const LATE_COUNTS_ARE_IN_WITHIN: Duration = Duration::from_millis(10);
+
 impl LoadedProjectInThisRuntime {
     /// Start measuring what this project does as each second ends, on `runtime_context`'s async
     /// runtime, in place of the measuring an earlier start began.
@@ -29,7 +34,8 @@ impl LoadedProjectInThisRuntime {
                 Arc::clone(runtime_context.this_projects_log_route()),
                 async move {
                     loop {
-                        tokio::time::sleep(until_the_second_ends()).await;
+                        tokio::time::sleep(until_the_second_ends() + LATE_COUNTS_ARE_IN_WITHIN)
+                            .await;
                         let this_project = Weak::clone(&this_project);
                         // Off the async threads: a commit under way holds the graph.
                         let measured = tokio::task::spawn_blocking(move || {

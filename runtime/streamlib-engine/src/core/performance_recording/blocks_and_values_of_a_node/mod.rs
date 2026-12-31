@@ -305,20 +305,25 @@ impl WhatIsRecordedOfABlock {
     }
 }
 
-#[derive(Debug)]
-struct LaneInUse {
-    lane: u32,
+/// One lane of a node's blocks, kept with its room for the next block once it is free.
+#[derive(Debug, Default)]
+struct LaneOfBlocks {
+    /// What runs the blocks under way on it; `None` while it is free.
+    in_use_by: Option<WhatRunsABlock>,
     /// The blocks under way on it, the outermost first.
     blocks: Vec<BlockOnALane>,
-    /// When the latest of its blocks began or finished.
+    /// When the latest of its blocks began or finished, on the machine's monotonic clock.
     latest_at_ns: u64,
 }
 
 #[derive(Debug)]
 struct BlockOnALane {
     number: u64,
-    /// The time spent so far in blocks of the node's own code inside it.
+    /// The time spent so far in blocks of the node's own code inside it, time two of them were both
+    /// under way counted once.
     in_blocks_inside_ns: u64,
+    /// When the latest of those finished.
+    latest_inside_finished_at_ns: u64,
 }
 
 impl BlockOnALane {
@@ -326,7 +331,14 @@ impl BlockOnALane {
         Self {
             number,
             in_blocks_inside_ns: 0,
+            latest_inside_finished_at_ns: 0,
         }
+    }
+
+    fn one_inside_finished(&mut self, began_at_ns: u64, finished_at_ns: u64) {
+        let since_ns = began_at_ns.max(self.latest_inside_finished_at_ns);
+        self.in_blocks_inside_ns += finished_at_ns.saturating_sub(since_ns);
+        self.latest_inside_finished_at_ns = finished_at_ns;
     }
 }
 
@@ -365,9 +377,8 @@ struct NamesLanesAndPlaces {
     names: Vec<NameOfBlocksAndValues>,
     number_of_each_name: HashMap<Arc<str>, u32>,
     blocks_begun: u64,
-    lane_of_each: HashMap<WhatRunsABlock, LaneInUse>,
-    /// Since when each lane is free, on the machine's monotonic clock; `None` for one in use.
-    free_since_ns: Vec<Option<u64>>,
+    /// By number.
+    lanes: Vec<LaneOfBlocks>,
     /// A bit for each place a block under way is kept in.
     places_taken: u64,
 }
@@ -375,6 +386,7 @@ struct NamesLanesAndPlaces {
 const _: () = assert!(BLOCKS_UNDER_WAY_A_BOARD_HOLDS == u64::BITS as usize);
 
 impl NamesLanesAndPlaces {
+    /// The number of `name`, one of [`Self::names`] from now on.
     fn number_of(&mut self, name: &str, goes_to: &impl TakesTheBlocksAndValuesOfANode) -> u32 {
         if let Some(number) = self.number_of_each_name.get(name) {
             return *number;
@@ -396,22 +408,21 @@ impl NamesLanesAndPlaces {
         number
     }
 
-    fn named(&mut self, number: u32) -> &mut NameOfBlocksAndValues {
-        &mut self.names[number as usize]
+    /// The number of the first lane free by `by_ns`.
+    fn a_lane_free_by(&mut self, by_ns: u64) -> usize {
+        self.lanes
+            .iter()
+            .position(|lane| lane.in_use_by.is_none() && lane.latest_at_ns <= by_ns)
+            .unwrap_or_else(|| {
+                self.lanes.push(LaneOfBlocks::default());
+                self.lanes.len() - 1
+            })
     }
 
-    /// The first lane free by `by_ns`, in use from now on, and since when it was free.
-    fn take_a_lane_free_by(&mut self, by_ns: u64) -> (u32, u64) {
-        let free = self
-            .free_since_ns
+    fn lane_in_use_by(&self, runs_on: WhatRunsABlock) -> Option<usize> {
+        self.lanes
             .iter()
-            .position(|free_since_ns| free_since_ns.is_some_and(|free| free <= by_ns));
-        let lane = free.unwrap_or_else(|| {
-            self.free_since_ns.push(None);
-            self.free_since_ns.len() - 1
-        });
-        let free_since_ns = self.free_since_ns[lane].take().unwrap_or(0);
-        (lane as u32, free_since_ns)
+            .position(|lane| lane.in_use_by == Some(runs_on))
     }
 
     fn take_a_place(&mut self) -> Option<u32> {
@@ -434,22 +445,18 @@ impl NamesLanesAndPlaces {
         runs_on: WhatRunsABlock,
         now_ns: u64,
     ) -> (u32, u64) {
-        if let Some(in_use) = self.lane_of_each.get_mut(&runs_on) {
-            in_use.latest_at_ns = now_ns.max(in_use.latest_at_ns + 1);
-            in_use.blocks.push(BlockOnALane::numbered(number));
-            return (in_use.lane, in_use.latest_at_ns);
-        }
-        let (lane, free_since_ns) = self.take_a_lane_free_by(now_ns + A_LANE_IS_FREE_WITHIN_NS);
-        let began_at_ns = now_ns.max(free_since_ns);
-        self.lane_of_each.insert(
-            runs_on,
-            LaneInUse {
-                lane,
-                blocks: vec![BlockOnALane::numbered(number)],
-                latest_at_ns: began_at_ns,
-            },
-        );
-        (lane, began_at_ns)
+        let (number_of_the_lane, began_at_ns) = match self.lane_in_use_by(runs_on) {
+            Some(lane) => (lane, now_ns.max(self.lanes[lane].latest_at_ns + 1)),
+            None => {
+                let lane = self.a_lane_free_by(now_ns + A_LANE_IS_FREE_WITHIN_NS);
+                (lane, now_ns.max(self.lanes[lane].latest_at_ns))
+            }
+        };
+        let lane = &mut self.lanes[number_of_the_lane];
+        lane.in_use_by = Some(runs_on);
+        lane.latest_at_ns = began_at_ns;
+        lane.blocks.push(BlockOnALane::numbered(number));
+        (number_of_the_lane as u32, began_at_ns)
     }
 
     /// How the block numbered `number`, which `runs_on` ran, was on its lane from `began_at_ns`. It
@@ -464,35 +471,34 @@ impl NamesLanesAndPlaces {
         now_ns: u64,
     ) -> FinishedOnItsLane {
         let now_ns = now_ns.max(began_at_ns);
-        let Some(in_use) = self.lane_of_each.get_mut(&runs_on) else {
+        let Some(number_of_the_lane) = self.lane_in_use_by(runs_on) else {
             return FinishedOnItsLane {
                 lane: self.lane_apart(began_at_ns, now_ns),
                 finished_at_ns: now_ns,
                 in_blocks_inside_ns: 0,
             };
         };
-        let finished_at_ns = now_ns.max(in_use.latest_at_ns);
-        in_use.latest_at_ns = finished_at_ns;
-        let lane = in_use.lane;
-        let place = in_use.blocks.iter().rposition(|on| on.number == number);
-        let is_the_innermost = place.is_some_and(|place| place + 1 == in_use.blocks.len());
+        let lane = &mut self.lanes[number_of_the_lane];
+        let finished_at_ns = now_ns.max(lane.latest_at_ns);
+        lane.latest_at_ns = finished_at_ns;
+        let place = lane.blocks.iter().rposition(|on| on.number == number);
+        let is_the_innermost = place.is_some_and(|place| place + 1 == lane.blocks.len());
         let in_blocks_inside_ns =
-            place.map_or(0, |place| in_use.blocks.remove(place).in_blocks_inside_ns);
-        let around = place.and_then(|place| in_use.blocks.get_mut(place.checked_sub(1)?));
+            place.map_or(0, |place| lane.blocks.remove(place).in_blocks_inside_ns);
+        let around = place.and_then(|place| lane.blocks.get_mut(place.checked_sub(1)?));
         if let Some(around) = around {
-            around.in_blocks_inside_ns += if whose == WhoseBlockItIs::TheNodesOwnCode {
-                finished_at_ns - began_at_ns
+            if whose == WhoseBlockItIs::TheNodesOwnCode {
+                around.one_inside_finished(began_at_ns, finished_at_ns);
             } else {
-                in_blocks_inside_ns
-            };
+                around.in_blocks_inside_ns += in_blocks_inside_ns;
+            }
         }
-        if in_use.blocks.is_empty() {
-            self.lane_of_each.remove(&runs_on);
-            self.free_since_ns[lane as usize] = Some(finished_at_ns);
+        if lane.blocks.is_empty() {
+            lane.in_use_by = None;
         }
         FinishedOnItsLane {
             lane: if is_the_innermost {
-                lane
+                number_of_the_lane as u32
             } else {
                 self.lane_apart(began_at_ns, finished_at_ns)
             },
@@ -502,9 +508,9 @@ impl NamesLanesAndPlaces {
     }
 
     fn lane_apart(&mut self, began_at_ns: u64, finished_at_ns: u64) -> u32 {
-        let (lane, _) = self.take_a_lane_free_by(began_at_ns);
-        self.free_since_ns[lane as usize] = Some(finished_at_ns);
-        lane
+        let lane = self.a_lane_free_by(began_at_ns);
+        self.lanes[lane].latest_at_ns = finished_at_ns;
+        lane as u32
     }
 }
 
@@ -644,7 +650,12 @@ impl BlocksAndValuesOfANode {
             at.at_ns,
         );
         let elapsed_ns = finished_at_ns - block.began_at_ns;
-        let NameOfBlocksAndValues { name, came_to } = state.named(block.name_number);
+        // `None` for a block another node's names were asked for.
+        let Some(NameOfBlocksAndValues { name, came_to }) =
+            state.names.get_mut(block.name_number as usize)
+        else {
+            return;
+        };
         if block.whose == WhoseBlockItIs::TheNodesOwnCode && !raised {
             let own_ns = elapsed_ns.saturating_sub(in_blocks_inside_ns);
             came_to.count_a_block(finished_at_ns, elapsed_ns, own_ns);
@@ -708,7 +719,7 @@ impl BlocksAndValuesOfANode {
         let elapsed_ns = (milliseconds * 1_000_000.0).round() as u64;
         let mut state = self.0.lock();
         let number = state.number_of(name, goes_to);
-        let came_to = &mut state.named(number).came_to;
+        let came_to = &mut state.names[number as usize].came_to;
         came_to.count_a_block(reported_at_ns, elapsed_ns, elapsed_ns);
         goes_to.keep_what_one_name_came_to(number, came_to);
         Ok(())
@@ -748,7 +759,7 @@ impl BlocksAndValuesOfANode {
         }
         let mut state = self.0.lock();
         let number = state.number_of(&name_as_recorded(Cow::Borrowed(name)), goes_to);
-        let NameOfBlocksAndValues { name, came_to } = state.named(number);
+        let NameOfBlocksAndValues { name, came_to } = &mut state.names[number as usize];
         let value = if number == NUMBER_OF_OTHER_NAMES {
             (came_to.values_reported + 1) as f64
         } else {

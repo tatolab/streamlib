@@ -445,7 +445,7 @@ class BlocksAndValuesOfThisHelpersNode:
         """Finish `block`, `raised` saying whether it ended by raising."""
 
     def report_a_value(self, name: object, value: float) -> None:
-        """Report that what `name` names is `value` now, for the recording the project is under."""
+        """Report that what `name` names is `value` now."""
 
 @final
 class TimedBlockUnderWay:

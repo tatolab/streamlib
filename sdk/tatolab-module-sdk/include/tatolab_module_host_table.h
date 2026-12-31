@@ -1056,7 +1056,7 @@ typedef struct ModuleHostTable {
      */
     void (*block_end)(void *node_host, ModuleHostTableTimedBlockHandle block, uint32_t failed);
     /**
-     * Minor 21: report that what `name` names is `value` now, for a recording of the project.
+     * Minor 21: report that what `name` names is `value` now.
      */
     void (*report_value)(void *node_host, ModuleHostTableUtf8 name, double value);
 } ModuleHostTable;

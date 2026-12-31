@@ -13,7 +13,8 @@ use streamlib_node_schema::pin_type::PinType;
 pub struct LivePerformanceMeasuredOnTheWire {
     /// The open project, by project id.
     pub project_id: String,
-    /// Whether every second and every list sent before is let go of: on the first sent after each `subscribe_live_performance`, and after the project was loaded again.
+    /// Whether every second and every list sent before is let go of: on the first sent
+    /// after each `subscribe_live_performance`, and after the project was loaded again.
     pub starts_over: bool,
     /// Each list of wires `seconds` names that was not sent before.
     pub wire_lists: Vec<MeasuredWiresOnTheWire>,
@@ -196,7 +197,8 @@ pub struct StepsAndValuesOfOneSecondOnTheWire {
     pub longest_ms: Vec<Option<f64>>,
     /// All of them added up, which may be over a second where several ran at once.
     pub total_ms: Vec<f64>,
-    /// What of `total_ms` was not spent in other steps inside them.
+    /// What of `total_ms` was not spent in other steps inside them. The time of a step given by
+    /// `report_timing` is all its own, and is not taken off a step it was spent in.
     pub own_ms: Vec<f64>,
     /// The last value reported under each of the list's `values`, however long ago.
     pub last_value: Vec<f64>,

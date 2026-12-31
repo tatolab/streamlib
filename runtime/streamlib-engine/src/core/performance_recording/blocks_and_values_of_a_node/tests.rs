@@ -476,6 +476,13 @@ fn each_name_tells_its_blocks_own_time_recorded_or_not() {
     let raises = begin("write", own, 180);
     finish(raises, true, 185);
     finish(whole, false, 200);
+    // As two generators read in turn hold theirs open.
+    let whole = begin("reads two", own, 300);
+    let first = begin("read", own, 300);
+    let second = begin("read", own, 305);
+    finish(first, false, 390);
+    finish(second, false, 395);
+    finish(whole, false, 400);
 
     let own_and_total_ms: Vec<_> = node
         .of_each_name()
@@ -496,6 +503,8 @@ fn each_name_tells_its_blocks_own_time_recorded_or_not() {
             ("model".to_owned(), Some((31, 31))),
             ("garbage collection".to_owned(), None),
             ("write".to_owned(), None),
+            ("reads two".to_owned(), Some((5, 100))),
+            ("read".to_owned(), Some((180, 180))),
         ]
     );
 }

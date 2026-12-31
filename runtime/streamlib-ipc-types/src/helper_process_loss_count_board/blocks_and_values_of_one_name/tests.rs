@@ -91,6 +91,16 @@ fn the_blocks_of_a_second_are_told_by_their_median_and_longest_once_it_ended() {
             .map(|sixth| (sixth.blocks, sixth.median_ns())),
         Some((1, 7_000_000))
     );
+
+    // Late too, after a while in which none finished.
+    entry.count_a_block(20 * SECOND, 3_000_000, 0);
+    entry.count_a_block(20 * SECOND - 1, 2_000_000, 0);
+    assert_eq!(
+        [20, 21].map(|ended| entry
+            .in_the_second_that_ended_at(ended * SECOND)
+            .map(|second| second.longest_ns)),
+        [Some(2_000_000), Some(3_000_000)]
+    );
     assert_eq!(entry.in_the_second_that_ended_at(8 * SECOND), None);
     entry.count_a_block(9 * SECOND, 1, 1);
     entry.count_a_block(5 * SECOND, 1, 1);

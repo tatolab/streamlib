@@ -27,6 +27,13 @@ pub struct BlocksOfOneNameInOneSecond {
 }
 
 impl BlocksOfOneNameInOneSecond {
+    fn numbered(second: u64) -> Self {
+        Self {
+            second,
+            ..Self::default()
+        }
+    }
+
     /// The nanoseconds half of the blocks were within, to about a sixteenth.
     pub fn median_ns(&self) -> u64 {
         CountOfEachLengthOfTime::nanoseconds_as_many_were_within([&self.count_of_each_length], 50)
@@ -99,13 +106,15 @@ impl BlocksAndValuesOfOneNameBoardEntry {
     pub fn count_a_block(&mut self, finished_at_monotonic_ns: u64, elapsed_ns: u64, own_ns: u64) {
         let second = finished_at_monotonic_ns / NANOSECONDS_IN_A_SECOND;
         if self.latest_second.blocks == 0 || self.latest_second.second < second {
-            let started = BlocksOfOneNameInOneSecond {
-                second,
-                ..BlocksOfOneNameInOneSecond::default()
-            };
-            self.second_before = std::mem::replace(&mut self.latest_second, started);
+            self.second_before = std::mem::replace(
+                &mut self.latest_second,
+                BlocksOfOneNameInOneSecond::numbered(second),
+            );
         }
         // One thread may count a block after another counted one that finished later.
+        if self.second_before.second < second && second < self.latest_second.second {
+            self.second_before = BlocksOfOneNameInOneSecond::numbered(second);
+        }
         if let Some(of_its_second) = [&mut self.latest_second, &mut self.second_before]
             .into_iter()
             .find(|held| held.second == second)
