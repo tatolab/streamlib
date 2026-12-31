@@ -247,7 +247,8 @@ def test_a_given_value_is_drawn_with_in_the_shader_already_built(
     metalness = next(
         member for member in generated_material_shader(document).uniforms.members if member.name == "surface_metalness"
     )
-    assert struct.unpack_from("<f", values_of_the_draw(drawn), metalness.offset) == (0.875,)
+    # After how many surfaces' values the draw holds, in a register of its own.
+    assert struct.unpack_from("<f", values_of_the_draw(drawn), 16 + metalness.offset) == (0.875,)
     assert len(gpu.requests) == 1, "another value asks for no other kernel"
 
 
