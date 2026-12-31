@@ -4,15 +4,17 @@
 //! Where the meshes, lights and cameras under prims a wire only moves stand now, read from the stage without drawing
 //! it again.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use openusd::gf::Mat4d;
 use openusd::{tf, usd};
 
 use super::SceneStage;
+use super::played_animation::MatrixPlayed;
 use crate::scene_drawing::{
-    DRAWN_TYPES, FACE_ANCHOR, HEAD_TRANSFORM, ancestors_and_self, is_a_transform_operation,
-    local_transform_in_order, order_of, world_transform,
+    DRAWN_TYPES, FACE_ANCHOR, HEAD_TRANSFORM, OrderEntry, ancestors_and_self, as_it_applies,
+    is_a_transform_operation, local_transform_in_order, operation_matrix, order_of,
+    world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::defined_prim;
@@ -35,8 +37,10 @@ const ONLY_A_DRAWING_PLACES: [&str; 2] = ["Skeleton", FACE_ANCHOR];
 /// The prims some wires or an animation move and every prim under them, as they are read once and
 /// placed for each picture after.
 pub(super) struct MovedPrims {
-    /// The paths of the prims that move, whose own transforms alone are read again.
-    moved: HashSet<String>,
+    /// The transform operations that move them, as `(prim, attribute)`, as they were last named.
+    driven: Vec<(String, String)>,
+    /// The same by their prims' paths. These alone are read again.
+    moved: HashMap<String, Vec<String>>,
     /// Each prim at or under one of them, each after its parent.
     placed: Vec<PrimToPlace>,
 }
@@ -45,11 +49,92 @@ struct PrimToPlace {
     prim: usd::Prim,
     /// Its path, for one a drawing places by it.
     drawn_as: Option<String>,
-    /// Its `xformOpOrder`.
-    order: Vec<tf::Token>,
-    /// Its own transform and whether that drops its parents', kept where it does not move.
-    held: Option<(Mat4d, bool)>,
+    /// Its own transform.
+    own: OwnTransform,
     under: PlacedUnder,
+}
+
+enum OwnTransform {
+    /// It does not move: its transform and whether that drops its parents'.
+    Held(Mat4d, bool),
+    /// Its operations in the order of its `xformOpOrder`, from the last that drops its parents'
+    /// transforms, which the flag says there is.
+    Moves(Vec<OwnOperation>, bool),
+}
+
+enum OwnOperation {
+    /// One that keeps this matrix.
+    Held(Mat4d),
+    /// One an animation plays or a wire drives, applied inverted where `inverted` says: its matrix is
+    /// what is played, else what the stage says of the one of this name.
+    Moves {
+        name: String,
+        inverted: bool,
+        played: Option<MatrixPlayed>,
+    },
+}
+
+impl OwnTransform {
+    /// That of `prim`, which `order` lists and the operations `moving` names move, `played` being
+    /// those an animation plays.
+    fn moving(
+        prim: &usd::Prim,
+        order: &[tf::Token],
+        moving: &[String],
+        played: &HashMap<(&str, &str), &MatrixPlayed>,
+    ) -> Result<Self, SceneRefusal> {
+        let mut resets = false;
+        let mut operations = Vec::new();
+        for entry in order.iter().map(OrderEntry::of) {
+            match entry {
+                OrderEntry::Resets => {
+                    resets = true;
+                    operations.clear();
+                }
+                OrderEntry::Operation { name, inverted } if moving.iter().any(|of| of == name) => {
+                    operations.push(OwnOperation::Moves {
+                        name: name.to_owned(),
+                        inverted,
+                        played: (played.get(&(prim.path().as_str(), name)))
+                            .map(|matrix| MatrixPlayed::clone(matrix)),
+                    });
+                }
+                OrderEntry::Operation { name, inverted } => {
+                    if let Some(matrix) = operation_matrix(prim, name, None)? {
+                        operations.push(OwnOperation::Held(as_it_applies(matrix, inverted)));
+                    }
+                }
+            }
+        }
+        Ok(Self::Moves(operations, resets))
+    }
+
+    /// The transform now of `prim`, whose it is, and whether it drops its parents'.
+    fn now(&self, prim: &usd::Prim) -> Result<(Mat4d, bool), SceneRefusal> {
+        let (operations, resets) = match self {
+            Self::Held(local, resets) => return Ok((*local, *resets)),
+            Self::Moves(operations, resets) => (operations, *resets),
+        };
+        let mut local = Mat4d::IDENTITY;
+        for operation in operations {
+            let matrix = match operation {
+                OwnOperation::Held(matrix) => Some(*matrix),
+                OwnOperation::Moves {
+                    name,
+                    inverted,
+                    played,
+                } => match played.as_ref().and_then(|matrix| matrix.get()) {
+                    Some(matrix) => Some(matrix),
+                    None => operation_matrix(prim, name, None)?,
+                }
+                .map(|matrix| as_it_applies(matrix, *inverted)),
+            };
+            if let Some(matrix) = matrix {
+                local = matrix * local;
+            }
+        }
+        Ok((local, resets))
+    }
 }
 
 enum PlacedUnder {
@@ -60,16 +145,26 @@ enum PlacedUnder {
 }
 
 impl MovedPrims {
-    /// The prims `driven` moves in `stage`, or `None` where one is or holds something only a
-    /// drawing of the stage places.
-    fn of(stage: &usd::Stage, driven: &[(String, String)]) -> Result<Option<Self>, SceneRefusal> {
-        let moved: HashSet<String> = driven.iter().map(|(path, _)| path.clone()).collect();
+    /// The prims `driven` moves in `stage`, by the matrices in `played` where an animation does, or
+    /// `None` where one is or holds something only a drawing of the stage places.
+    fn of(
+        stage: &usd::Stage,
+        driven: &[(String, String)],
+        played: &HashMap<(&str, &str), &MatrixPlayed>,
+    ) -> Result<Option<Self>, SceneRefusal> {
+        let mut moved: HashMap<String, Vec<String>> = HashMap::new();
+        for (path, attribute) in driven {
+            moved
+                .entry(path.clone())
+                .or_default()
+                .push(attribute.clone());
+        }
         let mut placed = Vec::new();
         let mut waiting = Vec::new();
-        for path in &moved {
+        for path in moved.keys() {
             let prim = defined_prim(stage, path)?;
             // One under another that moves is reached from that.
-            if (ancestors_and_self(prim.path()).skip(1)).any(|at| moved.contains(at.as_str())) {
+            if (ancestors_and_self(prim.path()).skip(1)).any(|at| moved.contains_key(at.as_str())) {
                 continue;
             }
             let above = match prim.path().parent().filter(|parent| !parent.is_abs_root()) {
@@ -89,10 +184,12 @@ impl MovedPrims {
                 _ => None,
             };
             let order = order_of(&prim)?;
-            let held = if moved.contains(prim.path().as_str()) {
-                None
-            } else {
-                Some(local_transform_in_order(&prim, &order, None)?)
+            let own = match moved.get(prim.path().as_str()) {
+                Some(moving) => OwnTransform::moving(&prim, &order, moving, played)?,
+                None => {
+                    let (local, resets) = local_transform_in_order(&prim, &order, None)?;
+                    OwnTransform::Held(local, resets)
+                }
             };
             for child in prim
                 .filtered_children(usd::PrimPredicate::DEFAULT_PROXIES)
@@ -103,18 +200,21 @@ impl MovedPrims {
             placed.push(PrimToPlace {
                 prim,
                 drawn_as,
-                order,
-                held,
+                own,
                 under,
             });
         }
-        Ok(Some(Self { moved, placed }))
+        Ok(Some(Self {
+            driven: driven.to_vec(),
+            moved,
+            placed,
+        }))
     }
 
     /// Whether these are what `driven` moves.
     fn are_moved_by(&self, driven: &[(String, String)]) -> bool {
-        let paths: HashSet<&str> = driven.iter().map(|(path, _)| path.as_str()).collect();
-        paths.len() == self.moved.len() && paths.iter().all(|path| self.moved.contains(*path))
+        // Named in the order they were, or read again.
+        self.driven == driven
     }
 
     /// The world transform of each a drawing places by it, by its path.
@@ -122,10 +222,7 @@ impl MovedPrims {
         let mut worlds: Vec<Mat4d> = Vec::with_capacity(self.placed.len());
         let mut by_path = HashMap::new();
         for each in &self.placed {
-            let (local, resets) = match each.held {
-                Some(held) => held,
-                None => local_transform_in_order(&each.prim, &each.order, None)?,
-            };
+            let (local, resets) = each.own.now(&each.prim)?;
             let world = match each.under {
                 _ if resets => local,
                 PlacedUnder::Another(index) => local * worlds[index],
@@ -158,7 +255,9 @@ impl SceneStage {
         }
         let mut kept = self.moved_prims.borrow_mut();
         if !kept.as_ref().is_some_and(|kept| kept.are_moved_by(driven)) {
-            *kept = MovedPrims::of(&self.stage, driven)?;
+            let stage = self.stage()?;
+            let played = self.played_animations.borrow();
+            *kept = MovedPrims::of(stage, driven, &played.matrices())?;
         }
         kept.as_ref().map(MovedPrims::worlds).transpose()
     }
@@ -172,7 +271,10 @@ impl SceneStage {
     /// one that is not among them.
     pub(super) fn note_a_value_set(&self, prim_path: &str, attribute: &str) {
         let places = is_a_transform_operation(attribute) || attribute == HEAD_TRANSFORM;
-        let is_read_again = |kept: &MovedPrims| kept.moved.contains(prim_path);
+        let is_read_again = |kept: &MovedPrims| {
+            (kept.moved.get(prim_path))
+                .is_some_and(|moving| moving.iter().any(|of| of == attribute))
+        };
         if places
             && !self
                 .moved_prims

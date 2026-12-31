@@ -137,6 +137,44 @@ fn stands_on_the_grid(light: &PlacedLight, corners: &[f32], world: &gf::Mat4d) -
         .any(|(middle, normal)| stands_on(light, middle, normal))
 }
 
+/// A ball that holds a thing, which tells most lights and meshes apart at once.
+struct Ball {
+    middle: gf::Vec3d,
+    radius: f64,
+}
+
+impl Ball {
+    /// Around the box `local_bounds` of the space `world` places.
+    fn around(local_bounds: &gf::Range3d, world: &gf::Mat4d) -> Self {
+        let size: [f64; 3] = local_bounds.size().into();
+        Self {
+            middle: world.transform(local_bounds.midpoint()),
+            radius: (0..3)
+                .map(|axis| {
+                    let mut half = [0.0; 3];
+                    half[axis] = size[axis] / 2.0;
+                    world.transform_dir(half.into()).length()
+                })
+                .sum(),
+        }
+    }
+
+    /// Around all that `light` may stand on, by what `stands_on` takes.
+    fn a_light_stands_in(light: &PlacedLight) -> Self {
+        let [across, up] = light.half_sides.map(f64::from);
+        let long = |side: [f64; 3]| light.world.transform_dir(side.into()).length();
+        Self {
+            middle: light.world.transform([0.0; 3].into()),
+            // Its half sides, and what is taken past them and before and behind it.
+            radius: 1.2 * (long([across, 0.0, 0.0]) + long([0.0, up, 0.0])),
+        }
+    }
+
+    fn touches(&self, other: &Self) -> bool {
+        (self.middle - other.middle).length() <= self.radius + other.radius
+    }
+}
+
 /// Each rect or disk light that gives off light and the mesh record it stands on, by their indices,
 /// in the order of the records: a light may stand on several, and several on one.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -152,8 +190,9 @@ impl LightsOnGlows {
         kept: Option<(&Self, &[PlacedLight], &[PlacedRecord])>,
     ) -> Self {
         // Only a light with a face stands on anything.
-        let with_a_face: Vec<(usize, &PlacedLight)> = (lights.iter().enumerate())
+        let with_a_face: Vec<(usize, &PlacedLight, Ball)> = (lights.iter().enumerate())
             .filter(|(_, light)| light.shines && light.half_sides[0] > 0.0)
+            .map(|(index, light)| (index, light, Ball::a_light_stands_in(light)))
             .collect();
         let mut found = Vec::new();
         for (record, (mesh, grid)) in placed.iter().zip(&vertices.grids).enumerate() {
@@ -163,7 +202,9 @@ impl LightsOnGlows {
             let floats =
                 grid.corners.start * FLOATS_PER_CORNER..grid.corners.end * FLOATS_PER_CORNER;
             let corners = vertices.floats.get(floats).unwrap_or_default();
-            found.extend(with_a_face.iter().filter_map(|&(index, light)| {
+            let filled = Ball::around(&mesh.local_bounds, &mesh.world);
+            found.extend(with_a_face.iter().filter_map(|(index, light, reached)| {
+                let (index, light) = (*index, *light);
                 let stands_on_it = match kept {
                     Some((before, lights, placed))
                         if lights[index].world == light.world
@@ -172,7 +213,8 @@ impl LightsOnGlows {
                         before.0.contains(&(index, record))
                     }
                     _ => {
-                        may_stand_in_the_box(light, &mesh.local_bounds, &mesh.world)
+                        reached.touches(&filled)
+                            && may_stand_in_the_box(light, &mesh.local_bounds, &mesh.world)
                             && stands_on_the_grid(light, corners, &mesh.world)
                     }
                 };
