@@ -2542,10 +2542,11 @@ def Xform "Street"
                 uniform token info:id = "UsdPreviewSurface"
                 float inputs:clearcoat = 1
                 float inputs:clearcoatRoughness = 0.03
-                color3f inputs:diffuseColor = (0.02, 0.1, 0.24)
+                color3f inputs:diffuseColor.connect = </Street/Looks/Tarp/diffuseColor_texture.outputs:rgb>
                 float inputs:ior = 1.5
                 float inputs:metallic = 0
-                float inputs:roughness = 0.3
+                normal3f inputs:normal.connect = </Street/Looks/Tarp/normal_texture.outputs:rgb>
+                float inputs:roughness.connect = </Street/Looks/Tarp/roughness_texture.outputs:g>
                 token outputs:surface
             }
 
@@ -2553,6 +2554,42 @@ def Xform "Street"
             {
                 uniform token info:id = "UsdPrimvarReader_float2"
                 string inputs:varname = "st"
+                float2 outputs:result
+            }
+
+            def Shader "diffuseColor_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/tarp.jpg@
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </Street/Looks/Tarp/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                color3f outputs:rgb
+            }
+
+            def Shader "roughness_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/tarp_rough.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/Tarp/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:g
+            }
+
+            def Shader "normal_texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                float4 inputs:bias = (-1, -1, -1, 0)
+                asset inputs:file = @./textures/tarp_normal.jpg@
+                float4 inputs:scale = (2, 2, 2, 1)
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </Street/Looks/Tarp/StReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                normal3f outputs:rgb
             }
 
             def Shader "MaterialX"

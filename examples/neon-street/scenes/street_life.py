@@ -403,6 +403,21 @@ def shops(street: Street):
     return len(made)
 
 
+def tarp(street: Street):
+    """A worn sheet of woven plastic: the creases of how it was folded, wrinkles between them, and grime."""
+    size = 768
+    y, x = np.mgrid[:size, :size] / size
+    wrinkles = sum(np.abs(noise((size, size), 5 * 2**k, 60 + k) - 0.5) * 0.6**k for k in range(4))
+    fold = lambda at, count: np.exp(-(((at * count + 0.5) % 1 - 0.5) / 0.022) ** 2)
+    height = 9.0 * (0.35 - wrinkles) + 2.2 * np.maximum(fold(x, 6), fold(y, 5))
+    way = np.stack([np.roll(height, 1, 1) - np.roll(height, -1, 1), np.roll(height, -1, 0) - np.roll(height, 1, 0), np.full_like(height, 0.42)], -1)
+    way /= np.linalg.norm(way, axis=-1, keepdims=True)
+    grime = np.clip(1.6 * noise((size, size), 4, 70) * noise((size, size), 23, 71) + 0.35 * np.maximum(fold(x, 6), fold(y, 5)), 0, 1)[..., None]
+    color = np.array((0.02, 0.055, 0.105)) * (1 - 0.75 * grime) + np.array((0.035, 0.03, 0.026)) * 0.75 * grime
+    rough = np.repeat(0.28 + 0.5 * grime, 3, -1)
+    street.look("Tarp", save("tarp.jpg", color**0.45, 90), roughness=(save("tarp_rough.jpg", rough), "g"), normal=save("tarp_normal.jpg", way * 0.5 + 0.5, 92))
+
+
 def soft_shapes(street: Street):
     """The shapes of what hangs, grows and lies about."""
     rng = np.random.default_rng(140)
@@ -422,7 +437,7 @@ def soft_shapes(street: Street):
     street.look("Clay", (0.24, 0.085, 0.045), roughness=0.75)
     street.look("Litter", (0.55, 0.52, 0.46), roughness=0.55)
     street.look("Tin", (0.5, 0.5, 0.52), roughness=0.25, metallic=0.9)
-    street.look("Tarp", (0.02, 0.10, 0.24), roughness=0.3)
+    tarp(street)
     kinds = ("shirt", "towel", "trousers", "sheet")
     for i in range(4):
         hung, at = {f"Cloth{k}": [] for k in range(5)}, -1.35
