@@ -149,14 +149,11 @@ fn a_pass_says_what_it_was_given_and_what_the_card_counted_in_it() {
     let Some(passes) = passes_recorded(true) else {
         return;
     };
-    let counted: Vec<_> = passes
-        .iter()
-        .map(counts_of)
-        .filter(|counts| !counts.is_empty())
-        .collect();
-    let [drawn, computed] = &counted[..] else {
-        panic!("the draw and the dispatch are counted, and the copy is not: {passes:?}");
+    let [drawn, copied, computed] = &passes[..] else {
+        panic!("a draw, a copy and a dispatch, each timed on its own: {passes:?}");
     };
+    let [drawn, copied, computed] = [drawn, copied, computed].map(counts_of);
+    assert_eq!(copied, [], "the card counts nothing in a copy: {passes:?}");
     let instances = u64::from(INSTANCES);
     assert_eq!(
         drawn[..6],
@@ -239,19 +236,27 @@ fn each_of_many_draws_keeps_its_own_counts_in_the_recordings_that_ask() {
     ]) {
         let passes =
             passes_of_a_recorded_tick(&recordings, &helper, (kept, tick), counts_graphics_work);
-        let mut triangles: Vec<_> = passes
-            .iter()
-            .filter(|pass| pass.name.starts_with("draw "))
-            .map(|pass| {
-                let count = pass.fact("triangles").map(|count| count.parse().unwrap());
-                (pass.name["draw ".len()..].parse::<u32>().unwrap(), count)
-            })
-            .collect();
-        triangles.sort_unstable();
-        let expected: Vec<_> = (0..draws)
-            .map(|draw| (draw, counts_graphics_work.then(|| instances_of(draw))))
-            .collect();
-        assert_eq!(triangles, expected);
+        let mut drawn = Vec::new();
+        for pass in passes.iter().filter(|pass| pass.name.starts_with("draw ")) {
+            // Draws a card finished within one step of its clock are one pass, of all their names.
+            let of_the_pass: Vec<u32> = pass
+                .name
+                .split(", ")
+                .map(|name| name["draw ".len()..].parse().unwrap())
+                .collect();
+            let triangles = pass
+                .fact("triangles")
+                .map(|count| count.parse::<u32>().unwrap());
+            let expected = of_the_pass.iter().map(|draw| instances_of(*draw)).sum();
+            assert_eq!(
+                triangles,
+                counts_graphics_work.then_some(expected),
+                "{pass:?}"
+            );
+            drawn.extend(of_the_pass);
+        }
+        drawn.sort_unstable();
+        assert!(drawn.into_iter().eq(0..draws));
     }
 }
 

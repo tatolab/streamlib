@@ -5,6 +5,7 @@
 //! are drawn as one, which keeps the longest one's name so a spike does not vanish.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use streamlib_runtime_client_contract::local_api_wire_contract::RowOfARecording;
@@ -138,12 +139,12 @@ impl PartOfARecording {
         to_ns - from_ns
     }
 
-    /// Those of `blocks`, all of one depth of a row, that are on it or touch it.
-    pub(super) fn those_around_it(self, blocks: &[BlockInMemory]) -> &[BlockInMemory] {
-        let began_in_time =
-            &blocks[..blocks.partition_point(|block| block.began_after_ns <= self.to_ns)];
-        &began_in_time
-            [began_in_time.partition_point(|block| block.ended_after_ns() < self.from_ns)..]
+    /// The places of those of `blocks`, all of one depth of a row, that are on it or touch it.
+    pub(super) fn places_of_those_around_it(self, blocks: &[BlockInMemory]) -> Range<usize> {
+        let began_in_time = blocks.partition_point(|block| block.began_after_ns <= self.to_ns);
+        let first =
+            blocks[..began_in_time].partition_point(|block| block.ended_after_ns() < self.from_ns);
+        first..began_in_time
     }
 
     /// Whether `block` was on it for a time, or, taking none, at a moment of it.

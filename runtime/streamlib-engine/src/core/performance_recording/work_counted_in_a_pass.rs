@@ -80,15 +80,20 @@ impl CountOfAPass {
         }
     }
 
-    /// This count of two passes taken as one: a size only where both have the same.
-    fn of_both(self, one: Option<u64>, other: Option<u64>) -> Option<u64> {
-        match (self, one, other) {
-            (_, one, None) => one,
-            (_, None, other) => other,
-            (Self::PictureWidth | Self::PictureHeight, Some(one), Some(other)) => {
-                (one == other).then_some(one)
-            }
-            (_, Some(one), Some(other)) => Some(one.saturating_add(other)),
+    /// This count of two passes taken as one: a size only where all that draw have the same.
+    fn of_both(self, one: &WorkOfAGraphicsPass, other: &WorkOfAGraphicsPass) -> Option<u64> {
+        let (of_one, of_other) = (self.of(one), self.of(other));
+        match self {
+            // Passes that draw and have no size are some taken as one whose sizes differ.
+            Self::PictureWidth | Self::PictureHeight => match (one.draws, other.draws) {
+                (Some(_), Some(_)) => of_one.filter(|_| of_one == of_other),
+                (Some(_), None) => of_one,
+                (None, _) => of_other,
+            },
+            _ => match (of_one, of_other) {
+                (Some(of_one), Some(of_other)) => Some(of_one.saturating_add(of_other)),
+                (of_one, of_other) => of_one.or(of_other),
+            },
         }
     }
 }
@@ -100,7 +105,7 @@ pub(super) fn work_of_both(
 ) -> WorkOfAGraphicsPass {
     let mut both = WorkOfAGraphicsPass::default();
     for count in CountOfAPass::ALL {
-        *count.place_in(&mut both) = count.of_both(count.of(one), count.of(other));
+        *count.place_in(&mut both) = count.of_both(one, other);
     }
     both
 }

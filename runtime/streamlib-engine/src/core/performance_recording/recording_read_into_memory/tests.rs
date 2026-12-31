@@ -587,3 +587,33 @@ fn a_node_none_of_whose_runs_ended_in_the_recording_is_known_by_its_id() {
     assert_eq!(recording.rows[1].kind, KindOfARecordedRow::Node);
     assert_eq!(recording.rows[1].node_id, Some(NODE_ID.to_string()));
 }
+
+/// Fail-without-fix: find a pass's work by when it ran and its name, and both answer the same.
+#[test]
+fn passes_moved_to_one_moment_keep_their_own_work() {
+    // One submission of both, which the card took up while the one before it still ran.
+    let mut overlapping = counted_passes(beat(1), 10, 2, 64);
+    if let (
+        FinishedEventOfARecording::GraphicsPasses(first),
+        FinishedEventOfARecording::GraphicsPasses(second),
+    ) = (&mut overlapping, counted_passes(beat(1), 30, 9, 64))
+    {
+        first.passes.extend(second.passes);
+    }
+    let recording = a_recording_of(&[passes_of(0, beat(1), &[(0, 100)]), overlapping], 1_000);
+    let row = recording
+        .rows
+        .iter()
+        .position(|row| row.name == "graphics card")
+        .unwrap() as u32;
+    let triangles_of_each: Vec<_> = (0..)
+        .zip(&recording.rows[row as usize].blocks_by_depth[0])
+        .filter(|(_, block)| recording.names[block.name as usize] == "lighting")
+        .map(|(index, block)| {
+            assert_eq!((block.began_after_ns, block.lasted_ns), (100, 0));
+            let work = recording.work_of(recording.place_of(row, 0, index));
+            work.unwrap().triangles.unwrap()
+        })
+        .collect();
+    assert_eq!(triangles_of_each, [2, 9]);
+}
