@@ -21,10 +21,11 @@ pub(super) enum CountOfAPass {
     Dispatches,
     Workgroups,
     ComputeShaderRuns,
+    BytesUploaded,
 }
 
 impl CountOfAPass {
-    pub(super) const ALL: [Self; 11] = [
+    pub(super) const ALL: [Self; 12] = [
         Self::Draws,
         Self::Instances,
         Self::PictureWidth,
@@ -36,6 +37,7 @@ impl CountOfAPass {
         Self::Dispatches,
         Self::Workgroups,
         Self::ComputeShaderRuns,
+        Self::BytesUploaded,
     ];
 
     /// The words a recording's file states it by.
@@ -52,6 +54,7 @@ impl CountOfAPass {
             Self::Dispatches => "dispatches",
             Self::Workgroups => "workgroups",
             Self::ComputeShaderRuns => "compute_shader_runs",
+            Self::BytesUploaded => "bytes_uploaded",
         }
     }
 
@@ -73,6 +76,7 @@ impl CountOfAPass {
             Self::Dispatches => &mut work.dispatches,
             Self::Workgroups => &mut work.workgroups,
             Self::ComputeShaderRuns => &mut work.compute_shader_runs,
+            Self::BytesUploaded => &mut work.bytes_uploaded,
         }
     }
 

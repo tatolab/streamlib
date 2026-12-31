@@ -12,6 +12,7 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use streamlib_runtime_client_contract::local_api_wire_contract::WorkOfAGraphicsPass;
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
@@ -38,8 +39,12 @@ const TIMESTAMPS_AROUND_A_SUBMISSION: u32 = 2;
 pub(crate) enum HowARecordingTimesASubmission<'name> {
     /// Its own command buffers write timestamps, which whoever submits it records.
     ByTimestampsOfItsOwn,
-    /// From its first command buffer to its last, as one slice of this name.
-    AsOneSliceNamed(&'name str),
+    /// From its first command buffer to its last, as one slice.
+    AsOneSlice {
+        named: &'name str,
+        /// How many bytes it copies from memory the processor writes into the card's own.
+        bytes_uploaded: u64,
+    },
 }
 
 /// The two command buffers that write the timestamps around a submission, recorded once.
@@ -55,6 +60,7 @@ pub(super) struct SubmissionAboutToBeTimed {
     timestamps: TimestampsAroundASubmission,
     made_for: SubmissionForARun,
     name: String,
+    bytes_uploaded: u64,
     queue: HostVulkanSubmissionQueue,
 }
 
@@ -63,6 +69,7 @@ struct SubmissionBeingTimed {
     timestamps: TimestampsAroundASubmission,
     made_for: SubmissionForARun,
     name: String,
+    bytes_uploaded: u64,
     submission: HostVulkanQueueSubmissionsSnapshot,
     submitted_at: Instant,
 }
@@ -178,7 +185,11 @@ impl HostVulkanDevice {
         queue: HostVulkanSubmissionQueue,
         how: HowARecordingTimesASubmission<'_>,
     ) -> Option<SubmissionAboutToBeTimed> {
-        let HowARecordingTimesASubmission::AsOneSliceNamed(name) = how else {
+        let HowARecordingTimesASubmission::AsOneSlice {
+            named,
+            bytes_uploaded,
+        } = how
+        else {
             return None;
         };
         let run =
@@ -192,7 +203,8 @@ impl HostVulkanDevice {
             Ok(timestamps) => Some(SubmissionAboutToBeTimed {
                 timestamps: timestamps?,
                 made_for,
-                name: name.to_owned(),
+                name: named.to_owned(),
+                bytes_uploaded,
                 queue,
             }),
             Err(refusal) => {
@@ -365,6 +377,7 @@ impl HostVulkanDevice {
                     .made_for
                     .submitted(WhetherTheCardTimesASubmission::ItDoes),
                 name: timed.name,
+                bytes_uploaded: timed.bytes_uploaded,
                 submission,
                 submitted_at,
             });
@@ -426,8 +439,11 @@ impl HostVulkanDevice {
                     names: vec![completed.name.into()],
                     started_then_finished_at_ns: ran.at_ns,
                     clocks_off_by_at_most_ns: ran.off_by_at_most_ns,
-                    // A query cannot span the command buffers of a submission.
-                    work_counted: Vec::new(),
+                    // A query cannot span the command buffers of a submission, so the GPU counts
+                    // nothing in one.
+                    work_counted: work_of_an_upload(completed.bytes_uploaded)
+                        .into_iter()
+                        .collect(),
                 });
         }
         completed.timestamps
@@ -452,6 +468,15 @@ impl ReadsTheGraphicsWorkItTimedForARecording for HostVulkanDevice {
         }
         self.record_the_submissions_timed_that_completed();
     }
+}
+
+/// What a recording says of a submission that uploads `bytes_uploaded`; `None` for one that uploads
+/// nothing.
+fn work_of_an_upload(bytes_uploaded: u64) -> Option<WorkOfAGraphicsPass> {
+    (bytes_uploaded > 0).then(|| WorkOfAGraphicsPass {
+        bytes_uploaded: Some(bytes_uploaded),
+        ..WorkOfAGraphicsPass::default()
+    })
 }
 
 #[cfg(test)]

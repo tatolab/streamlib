@@ -3,8 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
-/// What a pass on the graphics card was given and what the card counted in it, in a recording that
-/// counts the card's work. Each is absent where it does not apply: a pass that draws has no
+/// What a pass on the graphics card was given and what the card counted in it, all but
+/// `bytes_uploaded` only in a recording that counts the card's work. Each is absent where it does not apply: a pass that draws has no
 /// workgroups, and one that computes no triangles.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -44,4 +44,8 @@ pub struct WorkOfAGraphicsPass {
     /// How many times the compute shader ran, once for each invocation in a workgroup.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compute_shader_runs: Option<u64>,
+    /// How many bytes it copied from memory the processor writes into the card's own. What a node
+    /// writes straight into memory the card reads is no copy, and is not in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes_uploaded: Option<u64>,
 }

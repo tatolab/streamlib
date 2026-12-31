@@ -198,7 +198,10 @@ impl RhiCommandRecorderInner {
         if self.wrote_marks_of_its_own() {
             HowARecordingTimesASubmission::ByTimestampsOfItsOwn
         } else {
-            HowARecordingTimesASubmission::AsOneSliceNamed(&self.label)
+            HowARecordingTimesASubmission::AsOneSlice {
+                named: &self.label,
+                bytes_uploaded: self.bytes_uploaded_by_the_recording,
+            }
         }
     }
 

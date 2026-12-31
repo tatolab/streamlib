@@ -378,6 +378,11 @@ fn answered(
                 longest_lasted_ns: blocks.times.iter().copied().max().unwrap_or(0),
                 median_lasted_ns: median_of(&mut blocks.times),
                 median_graphics_work: median_work_of(blocks.works.iter().map(|(_, work)| work)),
+                bytes_uploaded_in_all: blocks
+                    .works
+                    .iter()
+                    .filter_map(|(_, work)| work.bytes_uploaded)
+                    .reduce(u64::saturating_add),
             }
         })
         .collect();

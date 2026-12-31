@@ -283,6 +283,9 @@ pub struct TotalOfRecordedBlocks {
     /// that counts that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub median_graphics_work: Option<WorkOfAGraphicsPass>,
+    /// How many bytes they uploaded to the graphics card in all; absent for those that upload none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_uploaded_in_all: Option<u64>,
 }
 
 /// The `total_recorded_blocks` operation's result.

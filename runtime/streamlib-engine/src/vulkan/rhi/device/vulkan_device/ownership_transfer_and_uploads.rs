@@ -9,8 +9,13 @@ use crate::vulkan::rhi::VulkanTextureLike;
 use crate::vulkan::rhi::device::host_waits_on_gpu_work::HostWaitsOnGpuWorkTimed;
 use crate::vulkan::rhi::{HostVulkanTexture, HostVulkanTimelineSemaphore};
 
-use super::PixelBufferUploadFinalTextureLayout;
-use super::{HostVulkanDevice, host_default_color_subresource_range};
+use crate::vulkan::rhi::command_recording_and_sync::vulkan_queue_submission_completion::HostVulkanSubmissionQueue;
+use crate::vulkan::rhi::memory_and_buffers::vulkan_upload_resources::bytes_of_an_uploaded_picture;
+
+use super::{
+    HostVulkanDevice, HowARecordingTimesASubmission, PixelBufferUploadFinalTextureLayout,
+    WhatASubmissionUses, host_default_color_subresource_range,
+};
 
 impl HostVulkanDevice {
     /// Copy a host-visible VkBuffer to a device-local VkImage (RGBA upload).
@@ -154,7 +159,6 @@ impl HostVulkanDevice {
         use crate::core::Error;
 
         let device = self.device();
-        let queue = self.queue;
 
         let dst_image = dst_texture.image().ok_or_else(|| {
             Error::GpuError("buffer-to-image upload destination has no VkImage".into())
@@ -262,7 +266,22 @@ impl HostVulkanDevice {
             .command_buffer_infos(&cb_submits)
             .signal_semaphore_infos(&signal_infos)
             .build();
-        unsafe { self.submit_to_queue_as("texture upload", queue, &[submit], fence) }?;
+        unsafe {
+            self.submit_to_queue_beside_the_other_queues(
+                HostVulkanSubmissionQueue::Graphics,
+                &[submit],
+                fence,
+                WhatASubmissionUses::Unsaid,
+                HowARecordingTimesASubmission::AsOneSlice {
+                    named: "texture upload",
+                    bytes_uploaded: bytes_of_an_uploaded_picture(
+                        dst_texture.format(),
+                        copied_extent.width,
+                        copied_extent.height,
+                    ),
+                },
+            )
+        }?;
 
         Ok(PixelBufferUploadFinalTextureLayout {
             final_texture_layout,

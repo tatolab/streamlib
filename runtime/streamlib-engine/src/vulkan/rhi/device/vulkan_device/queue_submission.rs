@@ -106,7 +106,10 @@ impl HostVulkanDevice {
                 submits,
                 fence,
                 WhatASubmissionUses::Unsaid,
-                HowARecordingTimesASubmission::AsOneSliceNamed(named),
+                HowARecordingTimesASubmission::AsOneSlice {
+                    named,
+                    bytes_uploaded: 0,
+                },
             )
         }
     }

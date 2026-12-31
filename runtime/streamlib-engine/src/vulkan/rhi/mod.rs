@@ -32,6 +32,7 @@ pub use device::host_marker::HostMarker;
 pub(crate) use device::host_waits_on_gpu_work::{
     this_threads_host_waits_on_gpu_work, timing_this_threads_host_waits_on_gpu_work,
 };
+pub(crate) use device::vulkan_device::CardMemoryByUse;
 pub use device::vulkan_device::PixelBufferUploadFinalTextureLayout;
 pub use device::vulkan_device::{HostVulkanDevice, RayTracingPipelineProperties};
 pub(crate) use device::vulkan_device::{

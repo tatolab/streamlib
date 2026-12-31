@@ -1574,6 +1574,10 @@ export interface TotalOfRecordedBlocks {
    * that counts that.
    */
   median_graphics_work?: WorkOfAGraphicsPass | null;
+  /**
+   * How many bytes they uploaded to the graphics card in all; absent for those that upload none.
+   */
+  bytes_uploaded_in_all?: number | bigint | null;
 }
 
 /**
@@ -1582,8 +1586,8 @@ export interface TotalOfRecordedBlocks {
 export type KindOfARecordedRow = "project" | "node" | "graphics_passes" | "compute_passes" | "transfer_passes" | "waits" | "shader_compiles" | "submissions" | "frames_in_flight" | "blocks" | "values" | "value" | "messages" | "moments_of_the_project" | "log_lines" | "edits" | "markers" | "events_lost" | "graphics_card" | "figure_of_the_graphics_card" | "threads_of_the_project" | "thread_on_its_cores" | "processes_of_the_project" | "process" | "figure_of_a_process" | "other";
 
 /**
- * What a pass on the graphics card was given and what the card counted in it, in a recording that
- * counts the card's work. Each is absent where it does not apply: a pass that draws has no
+ * What a pass on the graphics card was given and what the card counted in it, all but
+ * `bytes_uploaded` only in a recording that counts the card's work. Each is absent where it does not apply: a pass that draws has no
  * workgroups, and one that computes no triangles.
  */
 export interface WorkOfAGraphicsPass {
@@ -1632,6 +1636,11 @@ export interface WorkOfAGraphicsPass {
    * How many times the compute shader ran, once for each invocation in a workgroup.
    */
   compute_shader_runs?: number | bigint | null;
+  /**
+   * How many bytes it copied from memory the processor writes into the card's own. What a node
+   * writes straight into memory the card reads is no copy, and is not in it.
+   */
+  bytes_uploaded?: number | bigint | null;
 }
 
 /**
@@ -11457,7 +11466,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 44;
+export declare const CONTROL_CONTRACT_REVISION: 45;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

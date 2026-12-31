@@ -11,7 +11,10 @@ use crate::core::performance_recording::tests::{
 use crate::core::performance_recording::{
     PerformanceRecorderOfOneProject, this_thread_runs_the_node_of,
 };
-use crate::vulkan::rhi::{RhiCommandRecorder, naming_whose_work_this_thread_submits};
+use crate::core::rhi::{BufferUsages, TextureDescriptor, TextureFormat, TextureUsages};
+use crate::vulkan::rhi::{
+    HostVulkanBuffer, HostVulkanTexture, RhiCommandRecorder, naming_whose_work_this_thread_submits,
+};
 
 /// A device that times submissions for a recording, or `None` where there is none here.
 fn a_device_that_times_submissions() -> Option<Arc<HostVulkanDevice>> {
@@ -264,5 +267,58 @@ fn no_timestamp_is_made_for_a_project_that_is_not_recorded() {
             .lock()
             .iter()
             .all(Option::is_none)
+    );
+}
+
+/// Fail-without-fix: a node that copies pictures or meshes to the graphics card every frame shows
+/// only that it submitted something, and not how much. A copy between two buffers the processor
+/// reaches uploads nothing, and says nothing.
+#[cfg_attr(
+    not(feature = "hardware-tests"),
+    ignore = "hardware integration — set --features streamlib/hardware-tests + run with --test-threads=1"
+)]
+#[test]
+fn an_upload_says_how_many_bytes_it_carried() {
+    let Some(device) = a_device_that_times_submissions() else {
+        return;
+    };
+    let host_buffer_of = |bytes: u64| HostVulkanBuffer::new(&device, bytes).expect("a buffer");
+    let picture = HostVulkanTexture::new(
+        &device,
+        &TextureDescriptor::new(8, 4, TextureFormat::Rgba16Float)
+            .with_usage(TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING),
+    )
+    .expect("a texture");
+    let mesh = HostVulkanBuffer::new_geometry_for(
+        &device,
+        1024,
+        BufferUsages::VERTEX | BufferUsages::COPY_DST,
+    )
+    .expect("a geometry buffer");
+    let (slices, lost) = a_recording_while(|_| {
+        let pixels = host_buffer_of(8 * 4 * 8);
+        unsafe { device.upload_buffer_to_image(pixels.buffer(), &picture, 8, 4) }.unwrap();
+        mesh.copy_in_from_host_bytes_on_the_gpu(16, &[7; 300])
+            .unwrap();
+        let mut recorder = RhiCommandRecorder::new(&device, "between host buffers").unwrap();
+        recorder.begin().unwrap();
+        recorder
+            .record_copy_buffer_to_buffer(&host_buffer_of(64), &host_buffer_of(64), 64)
+            .unwrap();
+        recorder.submit_and_wait().unwrap();
+    });
+    assert_eq!(lost, 0, "{slices:?}");
+    let uploads: Vec<_> = slices
+        .iter()
+        .filter(|slice| slice.track_name == "graphics card")
+        .map(|slice| (slice.name.as_str(), slice.fact("bytes_uploaded")))
+        .collect();
+    assert_eq!(
+        uploads,
+        [
+            ("texture upload", Some("256")),
+            ("copy_in_from_buffer_on_the_gpu", Some("300")),
+            ("between host buffers", None),
+        ]
     );
 }
