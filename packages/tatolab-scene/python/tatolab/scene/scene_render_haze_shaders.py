@@ -8,8 +8,10 @@ Each pixel's way through the air is walked at a few points a light, laid where t
 along it (Kulla and Fajardo, "Importance Sampling Techniques for Path Tracing in Participating Media",
 2012): for a light in the scene evenly by the angle it sees the way under, for a distant one evenly by
 the light the air takes. A point's light is what its light sends there, dimmed on the way from it, in
-the shadow the shadow atlas holds. Each pixel of four by four lays its points between its neighbors',
-and laying the haze over the picture averages them, so a few points do for sixteen times as many.
+the shadow the shadow atlas holds. A light gets as many points as the share it could send of the haze's
+light, so one far off or dim, as most are along any one way, costs one. Each pixel of four by four lays
+its points between its neighbors', and laying the haze over the picture averages them, so a few points
+do for sixteen times as many.
 """
 
 from __future__ import annotations
@@ -34,8 +36,12 @@ HAZE_SCATTERED_BINDING = "haze_scattered"
 #: much of the light it takes in each unit of the scene's length, as the exponent of its falling off.
 HAZE_FORMAT = RAYS_VIEW_FORMAT + "4f"
 
-#: The points each light's haze is found at along a pixel's way.
-POINTS_A_LIGHT = 6
+#: The most points a light's haze is found at along a pixel's way, and how many the lights share, each
+#: getting one at least.
+MOST_POINTS_A_LIGHT = 6
+POINTS_SHARED = 24
+#: The share of the light all could send that a light must reach to be looked at.
+LEAST_SHARE_LOOKED_AT = 1e-4
 
 _AIR_SLANG = (
     f"cbuffer {HAZE_BINDING} {{{RAYS_VIEW_FIELDS}    float4 sent_on_and_density;\n}};\n"
@@ -70,8 +76,6 @@ HAZE_SCATTERED_FRAGMENT_SLANG = (
     + AREA_LIGHT_FACES_SLANG.replace("THE_AREA_LIGHT_TABLE_NUMBER", str(AREA_LIGHT_TABLE_BINDING_NUMBER))
     + AREA_LIGHTS_REACHING_SLANG.replace(TRACED_SHADOWS_READ_SLANG, "")
     + f"""
-static const uint POINTS_A_LIGHT = {POINTS_A_LIGHT}u;
-
 // Whether the light `light` at `light_position` reaches the point `p` of the air: one read of the shadow
 // atlas, whose edges the points around it soften.
 float reaches_the_air(uint light, float3 p, float3 light_position) {{
@@ -116,29 +120,60 @@ float3 sent_to_the_air<Records : LightRecords>(uint light, float4 kind_intensity
     return radiance;
 }}
 
+// About the most the air along `way` from `from`, `reach` long and leaving `left` of the light, could send back of
+// the light `light`, by its brightest color: with nothing in its way, and as though it shone alike every way. 0 for
+// one whose face the whole way is behind.
+float most_haze_of<Records : LightRecords>(uint light, float3 from, float3 way, float reach, float left) {{
+    float4 kind_intensity_cone_size = Records::texel(light, 0u);
+    if (kind_intensity_cone_size.x > 3.5) return 0.0;
+    float3 power = Records::texel(light, 1u).rgb * kind_intensity_cone_size.y;
+    if (kind_intensity_cone_size.x < 0.5) return max(power.r, max(power.g, power.b)) * (1.0 - left);
+    float3 center = Records::texel(light, 2u).xyz;
+    float size = kind_intensity_cone_size.w;
+    if (shines_from_a_face(kind_intensity_cone_size)) {{
+        float3 facing = Records::texel(light, 3u).xyz;
+        if (max(dot(from - center, facing), dot(from + way * reach - center, facing)) <= 0.0) return 0.0;
+        // A rect's size is half the square root of its area, and a disk's its radius.
+        power = face_radiance<Records>(light) * size * size * (kind_intensity_cone_size.x > 2.5 ? PI : 4.0);
+    }}
+    float nearest = dot(center - from, way);
+    float apart = max(length(center - from - way * nearest), max(0.5 * size, 1e-4));
+    float across = atan((reach - nearest) / apart) - atan(-nearest / apart);
+    float left_of_it = left_by_the_air(clamp(nearest, 0.0, reach) + apart);
+    return max(power.r, max(power.g, power.b)) * sent_on_and_density.w * across / apart * left_of_it;
+}}
+
+// How many points a light that could send `most` of the `all` the lights could is found at.
+uint points_for(float most, float all) {{
+    if (most <= all * {LEAST_SHARE_LOOKED_AT}) return 0u;
+    return clamp(uint(ceil(most / all * {POINTS_SHARED}.0)), 1u, {MOST_POINTS_A_LIGHT}u);
+}}
+
 // What the air along `way` from `from`, `reach` long and leaving `left` of the light, sends back of the light `light`,
-// at points `offset` of the way from one to the next.
-float3 haze_of<Records : LightRecords>(uint light, float3 from, float3 way, float reach, float left, float offset) {{
+// at `points` points `offset` of the way from one to the next.
+float3 haze_of<Records : LightRecords>(
+    uint light, uint points, float3 from, float3 way, float reach, float left, float offset
+) {{
     float3 sent = float3(0.0, 0.0, 0.0);
     float4 kind_intensity_cone_size = Records::texel(light, 0u);
     if (kind_intensity_cone_size.x > 3.5) return sent;
     float density = sent_on_and_density.w;
     float3 center = Records::texel(light, 2u).xyz;
     if (kind_intensity_cone_size.x < 0.5) {{
-        for (uint point = 0u; point < POINTS_A_LIGHT; point++) {{
-            float share = (float(point) + offset) / float(POINTS_A_LIGHT);
+        for (uint point = 0u; point < points; point++) {{
+            float share = (float(point) + offset) / float(points);
             float along = min(-log(1.0 - share * (1.0 - left)) / density, reach);
             sent += reaches_the_air(light, from + way * along, center);
         }}
-        return Records::texel(light, 1u).rgb * kind_intensity_cone_size.y * sent * ((1.0 - left) / float(POINTS_A_LIGHT));
+        return Records::texel(light, 1u).rgb * kind_intensity_cone_size.y * sent * ((1.0 - left) / float(points));
     }}
     float nearest = dot(center - from, way);
     // No nearer than a part of its own size, short of which its light no longer grows.
     float apart = max(length(center - from - way * nearest), max(0.5 * kind_intensity_cone_size.w, 1e-4));
     float first = atan(-nearest / apart);
     float across = atan((reach - nearest) / apart) - first;
-    for (uint point = 0u; point < POINTS_A_LIGHT; point++) {{
-        float past = apart * tan(first + across * (float(point) + offset) / float(POINTS_A_LIGHT));
+    for (uint point = 0u; point < points; point++) {{
+        float past = apart * tan(first + across * (float(point) + offset) / float(points));
         float along = clamp(nearest + past, 0.0, reach);
         float3 p = from + way * along;
         float3 arrives = sent_to_the_air<Records>(light, kind_intensity_cone_size, p);
@@ -146,7 +181,7 @@ float3 haze_of<Records : LightRecords>(uint light, float3 from, float3 way, floa
         sent += arrives * reaches_the_air(light, p, center) * left_by_the_air(along + length(center - p))
               * (apart * apart + past * past);
     }}
-    return sent * (density * across / (apart * float(POINTS_A_LIGHT)));
+    return sent * (density * across / (apart * float(points)));
 }}
 
 float4 main(float4 position : SV_Position) : SV_Target0 {{
@@ -166,12 +201,23 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     find_the_live_lights();
     // A light's image is read blurred by how far the air is from it, not by how fast it passes.
     st_slopes = float4(0.0, 0.0, 0.0, 0.0);
-    float3 sent = float3(0.0, 0.0, 0.0);
+    float most_sent = 0.0;
     for (uint light = 0u; light < min(view.light_count, MOST_LIGHTS_AT_HAND); light++) {{
-        sent += haze_of<LightsAtHand>(light, from, way, reach, left, frac(offset + 0.61803399 * float(light)));
+        most_sent += most_haze_of<LightsAtHand>(light, from, way, reach, left);
     }}
     for (uint light = MOST_LIGHTS_AT_HAND; light < view.light_count; light++) {{
-        sent += haze_of<LightsInTheTexture>(light, from, way, reach, left, frac(offset + 0.61803399 * float(light)));
+        most_sent += most_haze_of<LightsInTheTexture>(light, from, way, reach, left);
+    }}
+    float3 sent = float3(0.0, 0.0, 0.0);
+    for (uint light = 0u; light < min(view.light_count, MOST_LIGHTS_AT_HAND); light++) {{
+        uint points = points_for(most_haze_of<LightsAtHand>(light, from, way, reach, left), most_sent);
+        if (points == 0u) continue;
+        sent += haze_of<LightsAtHand>(light, points, from, way, reach, left, frac(offset + 0.61803399 * float(light)));
+    }}
+    for (uint light = MOST_LIGHTS_AT_HAND; light < view.light_count; light++) {{
+        uint points = points_for(most_haze_of<LightsInTheTexture>(light, from, way, reach, left), most_sent);
+        if (points == 0u) continue;
+        sent += haze_of<LightsInTheTexture>(light, points, from, way, reach, left, frac(offset + 0.61803399 * float(light)));
     }}
     // Alike every way, over the whole sphere of ways.
     sent /= 4.0 * PI;
