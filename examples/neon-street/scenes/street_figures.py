@@ -99,12 +99,22 @@ def people_shapes(street: Street):
             modeled(street, part, part)
     for umbrella in UMBRELLAS:
         canopy, metal, center = Pieces(), Pieces(), (0.12, -0.24)
-        rows = [(0.0, 2.20), (0.2, 2.17), (0.38, 2.09), (0.52, 1.98), (0.60, 1.88)]
+        # Cloth held taut between eight ribs, each panel's middle a little lower and nearer than they are.
+        rows = [(0.60 * math.sin(t) / math.sin(1.15), 2.20 - 0.32 * (1 - math.cos(t)) / (1 - math.cos(1.15))) for t in np.linspace(0, 1.15, 9)]
+        across = 6
         for i in range(8):
-            a, b = 2 * math.pi * i / 8, 2 * math.pi * (i + 1) / 8
-            for (r0, y0), (r1, y1) in zip(rows, rows[1:]):
-                p = lambda r, t, y: (center[0] + r * math.cos(t), y, center[1] + r * math.sin(t))
-                canopy.face(p(r0, a, y0), p(r0, b, y0), p(r1, b, y1), p(r1, a, y1))
+            a, start = 2 * math.pi * i / 8, len(canopy.points)
+            for r, y in rows:
+                for j in range(across + 1):
+                    slack = 4 * (j / across) * (1 - j / across)
+                    t, held = a + math.pi / 4 * j / across, r * (1 - 0.075 * slack)
+                    canopy.points.append(np.array((center[0] + held * math.cos(t), y - 0.02 * slack * r, center[1] + held * math.sin(t)), "f8"))
+                    canopy.st.append((held * math.cos(t), held * math.sin(t)))
+            for row in range(len(rows) - 1):
+                for j in range(across):
+                    first = start + row * (across + 1) + j
+                    canopy.smooth.append(len(canopy.faces))
+                    canopy.faces.append([first, first + 1, first + across + 2, first + across + 1])
             metal.tube([(center[0] + r * math.cos(a), y - 0.006, center[1] + r * math.sin(a)) for r, y in rows], 0.0035, 5)
         metal.tube([(center[0], 1.05, center[1] - 0.06), (center[0], 1.6, center[1] - 0.03), (center[0], 2.27, center[1])], 0.007, 7)
         street.shape(umbrella.lower(), {umbrella: canopy, "Metal": metal})

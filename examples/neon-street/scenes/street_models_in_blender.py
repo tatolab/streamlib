@@ -335,7 +335,7 @@ def side(it, s):
 
 
 def umbrella_arm(it: Person, s, hand):
-    it.reach(f"{s} arm", f"{s} forearm", f"{s} hand", hand, (side(it, s) * 0.5, -1, 0.5))
+    it.reach(f"{s} arm", f"{s} forearm", f"{s} hand", hand, (side(it, s) * 1.5, -0.8, 0.45))
     it.aim(f"{s} hand", f"{s} middle1", (-side(it, s) * 0.55, 0.25, -0.6))
     curled(it, s, 62 * -side(it, s), Y)
 
