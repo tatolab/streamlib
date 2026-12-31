@@ -24,10 +24,20 @@ from tatolab.scene.materialx_relief import RELIEF_WALK_SLANG, generated_material
 from tatolab.scene.materialx_shaders import RELIEF_HEIGHTS
 from tatolab.scene.preview_surface_materialx import generated_preview_surface_shader, shape_of, values_of
 from tatolab.scene.scene_render_materialx import BINDINGS
-from tatolab.scene.scene_render_surface_shaders import MaterialXDocument, SurfaceKind, preview_surface_fragment, surface_fragment
+from tatolab.scene.scene_render_surface_shaders import (
+    MaterialXDocument,
+    SurfaceKind,
+    generated_shader,
+    preview_surface_fragment,
+    surface_fragment,
+)
 
-#: The opaque surfaces of a document, by whichever name.
-A_DOCUMENT = SurfaceKind(MaterialXDocument("brick.mtlx", None), False)
+
+def drawn(document: Path) -> str:
+    """The fragment stage the opaque meshes of the material of `document` are drawn through."""
+    kind = SurfaceKind(MaterialXDocument(str(document), None), False)
+    return surface_fragment(kind, generated_shader(kind), BINDINGS)
+
 
 #: How far apart two pixels are on the floor.
 PIXEL = 0.002
@@ -274,9 +284,7 @@ def it_compiles(fragment: str, folder: Path) -> None:
 
 
 def test_the_fragment_reads_every_image_and_dims_every_light_through_the_relief(tmp_path: Path):
-    shader = generated_material_shader(a_document(tmp_path))
-
-    fragment = surface_fragment(A_DOCUMENT, shader, BINDINGS)
+    fragment = drawn(a_document(tmp_path))
 
     assert "_vd.texcoord_0 = relief_reaching(" in fragment
     assert "left *= relief_shadow(l);" in fragment and "SHADOWS_ITSELF = true" in fragment, "traced lights too"
@@ -298,9 +306,8 @@ def test_a_document_is_lit_by_its_heights_unless_it_has_a_normal_map(tmp_path: P
 
 
 def test_a_material_without_a_displacement_draws_through_the_shader_it_did(tmp_path: Path):
-    shader = generated_material_shader(a_document(tmp_path, displaced=False))
-
-    fragment = surface_fragment(A_DOCUMENT, shader, BINDINGS)
+    document = a_document(tmp_path, displaced=False)
+    shader, fragment = generated_material_shader(document), drawn(document)
 
     assert RELIEF_HEIGHTS not in shader.textures and not re.search("relief", fragment)
 

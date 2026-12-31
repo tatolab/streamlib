@@ -265,8 +265,10 @@ def test_a_documents_image_input_reads_the_picture_in_the_shader_already_built(t
     def images_read() -> "list[int]":
         (drawn,) = drawn_by(materials, gpu, textures)
         values = values_of_the_draw(drawn)
+        # After how many surfaces' values the draw holds, in a register of its own.
         return [
-            struct.unpack_from("<i", values, members[f"parquet_{name}_file_image"].offset)[0] for name in ("color", "normal")
+            struct.unpack_from("<i", values, 16 + members[f"parquet_{name}_file_image"].offset)[0]
+            for name in ("color", "normal")
         ]
 
     assert images_read() == [2, 5], "the file's own images"

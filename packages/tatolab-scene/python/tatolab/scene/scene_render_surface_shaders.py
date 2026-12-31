@@ -7,7 +7,9 @@ MaterialX writes for it, its Slang as a fragment stage, and the values the shade
 A surface is a row of `DrawingTextures.preview_surface_materials`, a USD Preview Surface or a glTF
 file's material, or one of `DrawingTextures.materialx_materials`, whose shader is that of the
 MaterialX document it names. Surfaces of one kind share a shader: Preview Surfaces whose textures
-feed the same inputs the same way, and the materials of one document."""
+feed the same inputs the same way, and the materials of one document. Documents that differ in
+nothing but their values and the files they name are written the same shader, so `DocumentsAlike`
+draws them all as the first of them."""
 
 from __future__ import annotations
 
@@ -29,12 +31,14 @@ from .preview_surface_materialx import (
     DOME_SCATTER_OCCLUSION,
     OCCLUSION_DECLARATIONS,
     OCCLUSION_ENTRY_LINES,
+    SLOT_ENTRY_LINE,
     SurfaceShape,
     generated_preview_surface_shader,
     image_of_each_texture,
     is_textured,
     shape_of,
     values_of,
+    with_a_slot_for_each_surface,
 )
 from .preview_surfaces_read_alike import read_as, shapes_read_alike
 from .scene_render_color_pass_outputs import laid_over_the_video
@@ -109,10 +113,32 @@ def _drawn_opaque_and_see_through(row: "dict[str, Any]") -> "tuple[bool, bool]":
     return bool(row["opaque"]) or False in copied, bool(row["see_through"]) or True in copied
 
 
+class DocumentsAlike:
+    """The kind each MaterialX document's surfaces are drawn as: that of the first document MaterialX
+    wrote the same shader for. A value that changes what is written keeps its document apart."""
+
+    def __init__(self) -> None:
+        self._first: "dict[tuple[str, str, bool], SurfaceKind]" = {}
+        self._drawn_as: "dict[SurfaceKind, SurfaceKind]" = {}
+
+    def drawn_as(self, kind: SurfaceKind) -> SurfaceKind:
+        """The kind `kind` is drawn as: itself until its shader is `written`."""
+        return self._drawn_as.get(kind, kind)
+
+    def written(self, kind: SurfaceKind, shader: GeneratedMaterialShader) -> SurfaceKind:
+        """The kind `kind`, whose shader `shader` is, is drawn as from now on."""
+        if kind not in self._drawn_as and isinstance(kind.shader, MaterialXDocument):
+            written = (shader.pixel_source, shader.vertex_data_struct, kind.see_through)
+            self._drawn_as[kind] = self._first.setdefault(written, kind)
+        return self.drawn_as(kind)
+
+
 def generated_shader(kind: SurfaceKind) -> GeneratedMaterialShader:
     """The pixel shader MaterialX writes for the surfaces of `kind`."""
     if isinstance(kind.shader, MaterialXDocument):
-        return generated_material_shader(Path(kind.shader.document), kind.shader.material, kind.see_through)
+        return with_a_slot_for_each_surface(
+            generated_material_shader(Path(kind.shader.document), kind.shader.material, kind.see_through)
+        )
     assert isinstance(kind.shader, SurfaceShape)
     return generated_preview_surface_shader(
         kind.shader.textures, kind.see_through, kind.shader.model, kind.shader.slots
@@ -122,8 +148,14 @@ def generated_shader(kind: SurfaceKind) -> GeneratedMaterialShader:
 def surface_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, bindings: SceneRenderBindings) -> str:
     """The Scene Render fragment stage of `shader`, that of `kind`, bound as `bindings` says."""
     if isinstance(kind.shader, MaterialXDocument):
-        images = {name: f"{name}_image" for name in shader.textures if name not in ENVIRONMENT_TEXTURES}
-        fragment = scene_render_fragment(shader, images, SCENE_RENDER_SHARED_SLANG, bindings, tint="fragment.tint")
+        fragment = scene_render_fragment(
+            shader,
+            image_of_each_texture(shader),
+            SCENE_RENDER_SHARED_SLANG,
+            bindings,
+            entry_lines=SLOT_ENTRY_LINE,
+            tint="fragment.tint",
+        )
     else:
         fragment = preview_surface_fragment(shader, bindings, kind.draws_glass)
     return laid_over_the_video(reading_no_traced_shadows(fragment)) if kind.see_through else fragment
@@ -151,15 +183,21 @@ def preview_surface_fragment(
 def values_of_a_surface(
     kind: SurfaceKind, shader: GeneratedMaterialShader, row: "dict[str, Any]", images_read: "Mapping[str, int]"
 ) -> bytes:
-    """One set of the values of `shader`, that of `kind`: those of the surface `row`, a document's
-    textures read from the images `images_read` holds. The eye's position is left for each frame to
-    write."""
+    """One set of the values of `shader`, that of `kind`, or for a document its own: those of the
+    surface `row`, a document's textures read from the images `images_read` holds. The eye's position
+    is left for each frame to write."""
     if isinstance(kind.shader, SurfaceShape):
         own = values_of(shader, read_as(kind.shader.textures, row))
     else:
-        own = {**members_given(shader, row["given"]), **{f"{name}_image": image for name, image in images_read.items()}}
+        own = {**own_values_of_a_document(shader, row), **{f"{name}_image": image for name, image in images_read.items()}}
     # The dome's color and intensity reach the environment reads themselves.
     return shader.uniforms.packed({**own, "u_envLightIntensity": 1.0, "u_envRadianceMips": SPECULAR_LEVELS})
+
+
+def own_values_of_a_document(shader: GeneratedMaterialShader, row: "dict[str, Any]") -> "dict[str, object]":
+    """Every value of the surface `row`, by the member of `shader`, its document's, holding it: those
+    it is given over those its document says."""
+    return {**{member.name: member.value for member in shader.uniforms.members}, **members_given(shader, row["given"])}
 
 
 def document_images(
