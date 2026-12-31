@@ -22,7 +22,7 @@ import numpy
 from .scene_render_frame_passes import FramePass
 from .scene_render_copies_shadows import TILE_VERTEX_SLANG, VERTICES_PER_TILE
 from .scene_render_in_view import MeshesShown
-from .scene_render_shadows import SHADOW_ATLAS_FORMAT, TEXELS_PER_SHADOW_TILE
+from .scene_render_shadows import SHADOW_ATLAS_FORMAT, SHADOW_TILE_SIZE, TEXELS_PER_SHADOW_TILE
 
 #: How many of the tiles that take turns are drawn in a frame.
 TILES_IN_A_TURN = 2
@@ -31,6 +31,9 @@ TILES_IN_A_TURN = 2
 _WIDER_ONCE_WRITTEN = 1.0 / 8.0
 #: The share of the indices last written that may turn out not to be seen before they are left out.
 _LEFT_OUT_FROM = 1.0 / 8.0
+#: How many texels of a tile that takes turns a mesh reaches across for it to be drawn there. Rays find
+#: the shadow a smaller one casts on every surface, and in haze or rain it is too small to be told.
+TEXELS_ACROSS_FROM = 4
 #: The bytes a range takes: its first index and how many, each a `uint32`.
 _RANGE_BYTES = 8
 
@@ -104,6 +107,9 @@ class TilesInTurns:
         drawn, is_drawn, stale = texels.copy(), numpy.zeros(tiles, bool), numpy.ones(tiles, bool)
         drawn[:before], is_drawn[:before] = self._drawn[:before], self._is_drawn[:before]
         stale[:before] = self._stale[:before]
+        if not numpy.array_equal(takes_turns, self._takes_turns):
+            # Whether a tile draws small meshes changed, so all are looked at again.
+            self._stood = None
         self._held_by, self._takes_turns = held_by, takes_turns
         self._laid_out, self._drawn = texels, drawn
         # A tile left empty is never drawn.
@@ -216,10 +222,20 @@ class TilesInTurns:
         perspective = (self._laid_out[tiles, 5, 1] > 0.5)[:, None]
         wider = _WIDER_ONCE_WRITTEN * numpy.where(perspective, ahead, 1.0)
         sides = numpy.array([1.0, 1.0, 1.0, 1.0, 0.0])
+        small = self._too_small(meshes, which, tiles)
         return (
-            meshes.drawn_where((reaches < 0.0).any(axis=2), which).T,
-            meshes.drawn_where((reaches + wider * sides < 0.0).any(axis=2), which).T,
+            meshes.drawn_where((reaches < 0.0).any(axis=2) | small, which).T,
+            meshes.drawn_where((reaches + wider * sides < 0.0).any(axis=2) | small, which).T,
         )
+
+    def _too_small(self, meshes: MeshesShown, which: Any, tiles: Any) -> "numpy.ndarray":
+        """Whether each mesh `which` picks reaches across less than `TEXELS_ACROSS_FROM` texels of each of
+        the `tiles`, where that tile takes turns."""
+        views, middles, halves = self._laid_out[tiles].astype(float), meshes.middles[which], meshes.halves[which]
+        # A tile is two wide where what is seen is one far ahead.
+        reaches_across = numpy.maximum(*(halves @ numpy.abs(views[:, side, :3]).T for side in (0, 1)))
+        far_ahead = middles @ views[:, 3, :3].T + views[:, 3, 3]
+        return self._takes_turns[tiles] & (reaches_across * SHADOW_TILE_SIZE < TEXELS_ACROSS_FROM * far_ahead)
 
     def _write_the_ranges(
         self, gpu: Any, meshes: MeshesShown, whole: "tuple[int, int]", corners: int, sees: Any, beside: Any

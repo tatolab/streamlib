@@ -162,6 +162,21 @@ def a_stage(tmp_path: Path, *lights: str) -> str:
     return str(stage)
 
 
+def test_what_reaches_across_few_texels_is_drawn_only_where_no_ray_finds_its_shadow():
+    # A tile is 1024 texels across the two units its view is wide: these reach 3 and 5.
+    small, larger = 1.5 / 512, 2.5 / 512
+    meshes = meshes_of(
+        *((3 * at, IN_ITS_BOX, (0.0, 0.0, 0.0, half, half, half)) for at, half in enumerate((small, larger)))
+    )
+    gpu, tiles = AGpu(), tiles_over(AGpu(), 0.0)
+    assert chosen(tiles, gpu, meshes, 6) == [0]
+    assert tiles.draws_and_indices(0, len(tiles._counts))[1] == 3
+    # Its rays let go of, every surface reads the tile, which draws both.
+    tiles.lay_out(numpy.stack([looking_down_at(0.0)]), ("light 0",), numpy.array([False]))
+    assert chosen(tiles, gpu, meshes, 6) == [0]
+    assert tiles.draws_and_indices(0, len(tiles._counts))[1] == 6
+
+
 def test_with_rays_a_moved_mesh_has_the_tiles_that_see_it_take_turns(tmp_path: Path):
     each_frame, ctx, states, _, _ = a_scene_render(traces_rays=True)
     stage = a_stage(tmp_path, "RectLight", "RectLight", "RectLight")
