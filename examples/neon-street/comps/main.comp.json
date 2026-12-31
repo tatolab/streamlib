@@ -845,7 +845,7 @@
     {
       "id": "ed9f8c96-75de-54f3-8486-6cafbea822da",
       "input_values": {
-        "vignette_amount": 0.45,
+        "vignette_amount": 0.3,
         "vignette_size": 0.62,
         "vignette_softness": 0.7,
         "grain_amount": 0.05,

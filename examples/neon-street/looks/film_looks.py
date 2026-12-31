@@ -49,9 +49,11 @@ def neon_noir(rgb):
     red = around_hue(rgb, -15, 48)
     green = around_hue(rgb, 105, 45)
     cyan = around_hue(rgb, 188, 36)
+    # Skin, leather and lamplight keep their warmth where the dark turns to teal.
+    warm = around_hue(rgb, 28, 30)[..., None]
     rgb = saturated(rgb, 0.80 + 0.62 * red + 0.40 * cyan - 0.60 * green)
     rgb = rgb + green[..., None] * np.array([-0.05, -0.02, 0.06])
-    return toned(curved(rgb, 1.24, 0.34, 0.12), (-0.075, 0.050, 0.078), (0.045, -0.045, 0.030), 1.25)
+    return toned(curved(rgb, 1.10, 0.30, 0.12), np.array([-0.050, 0.034, 0.066]) * (1 - 0.8 * warm), (0.056, -0.056, 0.038))
 
 
 def tungsten_night(rgb):

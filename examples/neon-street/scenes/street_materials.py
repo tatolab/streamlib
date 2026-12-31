@@ -355,14 +355,12 @@ KINDS = (
     ("Umbrella(Black|Teal|Red)|Flyer|CarGlass|RunnerMask|Tarp|ConeOrange|Cabinet|Enamel", coated_paint, dict(tiles=4.0, flakes=0.0, beads=0.7)),
     ("Concrete|(Blue|Red)?Plaster|(Dark)?Brick|Cracked|Facade|Tiled|Peeling|Tiles|Posters", rained_wall, dict(tiles=1.0)),
     ("Window[A-Z].*|Sign(?!Ticker|Girder).*|Screens", lit_glass, dict(tiles=2.0)),
-    ("StreetwearRider|StreetwearRed|RunnerJacket.*|Suit(Pink|Boots)?", leather, dict(tiles=9.0)),
-    ("Streetwear|StreetwearSand|StreetwearTeal|RunnerLegs|Cloth[0-9]|Curtain.*|Awning[0-9]", cloth, dict(tiles=10.0)),
+    ("StreetwearRed|RunnerJacket.*|Suit(Pink|Boots)?", leather, dict(tiles=9.0)),
+    ("Streetwear|StreetwearRider|StreetwearSand|StreetwearTeal|RunnerLegs|Cloth[0-9]|Curtain.*|Awning[0-9]", cloth, dict(tiles=10.0)),
     ("Bike8|Bike1[12]|Metal|ChromeEdge|Tin|Iron|Shutter[0-9]|TaxiWheels|SedanWheels|SuitGadgets", worn_metal, dict(tiles=3.0)),
     ("Bike9|Bike10|Rubber", rubber, dict(tiles=(22.0, 5.0))),
     ("Neon.*|Edge(Cyan|Pink|Amber|Violet)|TowerEdge", glass_tube, {}),
 )
-#: How deep the dye of a leather look makes its picture's color.
-DYES = {"StreetwearRider": (0.32, 0.30, 0.34)}
 #: The cars whose own picture says their paint is bare metal all over, which at night is as dark as the
 #: street it mirrors, and how much of one their paint is.
 PAINTED = {"Taxi": 0.12, "Flyer": 0.12}
@@ -414,7 +412,7 @@ def dressed(stage, beside: str):
         # Of what glows evenly, only the tubes are drawn here, and the kinds of matte ground hold no picture's glow.
         if (kind is glass_tube) != bool(held["glow"]) or held["glows"] and kind in (wet_ground, rained_wall):
             continue
-        held.update(tiles=given.pop("tiles", 1.0), dye=Color(DYES.get(name, (0.8, 0.8, 0.8))), parts="white.png")
+        held.update(tiles=given.pop("tiles", 1.0), dye=Color((0.8, 0.8, 0.8)), parts="white.png")
         if kind in (leather, cloth) and name.startswith(("Streetwear", "Runner")):
             # Told by the picture as it was before its cloth was dyed, for a warm dye looks like skin.
             undyed = re.sub("(Rider|Red|Sand|Teal|Yellow)$", "", name)
