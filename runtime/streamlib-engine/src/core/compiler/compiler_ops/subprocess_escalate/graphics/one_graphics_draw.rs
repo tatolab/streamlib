@@ -866,7 +866,7 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
             SurfaceBoundKernelBindingResource::StorageBuffer(buffer) => (
                 bound.resource_of_the_surface(
                     input.target_id,
-                    BoundResource::StorageBuffer(buffer.clone()),
+                    BoundResource::of_a_buffer_a_shader_binds(buffer.clone()),
                 ),
                 AccessUsage::StorageBuffer {
                     binding: input.binding_slot,

@@ -12,6 +12,7 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 use vulkanalia::vk::KhrAccelerationStructureExtensionDeviceCommands as _;
 
+use super::meshes_built_again::{MeshThatMayBeBuiltAgain, WhatBuildingMeshesAgainTakes};
 use super::{
     AccelerationStructureKind, AsBuffer, INSTANCE_BYTES, InstanceToSerialize,
     VulkanAccelerationStructureInner, instance_bytes,
@@ -37,6 +38,9 @@ const SCRATCH_BYTES_OF_BUILDS_RUN_TOGETHER: u64 = 64 << 20;
 pub(crate) struct TriangleMeshOfAScene {
     pub(crate) first_vertex: u32,
     pub(crate) vertex_count: u32,
+    /// Whether [`super::MeshesBuiltAgain`] may build it again over other
+    /// corners, as many as these.
+    pub(crate) is_built_again: bool,
 }
 
 /// One mesh placed in a scene.
@@ -84,23 +88,34 @@ pub(crate) struct SceneBuildInFlight {
     pub(crate) submission: HostVulkanQueueSubmissionsSnapshot,
     _recorder: RhiCommandRecorder,
     _read_or_written: Vec<AsBuffer>,
+    _instances: Arc<AsBuffer>,
     _corners: Option<Buffer>,
+}
+
+/// The instances of a scene's latest placing.
+#[derive(Clone)]
+pub(super) struct MeshesPlaced {
+    pub(super) instances: Arc<AsBuffer>,
+    pub(super) count: u32,
 }
 
 /// The bottom-level structures a scene of meshes instances, and what placing
 /// its meshes again needs.
 pub(super) struct MeshesOfAScene {
-    vulkan_device: Arc<HostVulkanDevice>,
+    pub(super) vulkan_device: Arc<HostVulkanDevice>,
     /// Each mesh's structure and its device address, which is 0 and hit by no
     /// ray where the mesh has no triangle.
-    structures: Vec<(vk::AccelerationStructureKHR, u64)>,
+    pub(super) structures: Vec<(vk::AccelerationStructureKHR, u64)>,
     _storage: AsBuffer,
     placing_scratch: AsBuffer,
     placing_scratch_address: u64,
     /// The most meshes the top-level structure was made to hold placed.
     most_placed: usize,
-    /// Held while a placing is recorded and submitted, so two never cross.
-    placing: Mutex<()>,
+    /// What building the meshes again needs, where any may be.
+    pub(super) built_again: Option<WhatBuildingMeshesAgainTakes>,
+    /// The latest placing; held while one is recorded and submitted, so two
+    /// never cross.
+    placed: Mutex<Option<MeshesPlaced>>,
 }
 
 impl Drop for MeshesOfAScene {
@@ -126,11 +141,11 @@ struct MeshBuild {
     scratch_offset: u64,
 }
 
-fn aligned(offset: u64, alignment: u64) -> u64 {
+pub(super) fn aligned(offset: u64, alignment: u64) -> u64 {
     offset.next_multiple_of(alignment.max(1))
 }
 
-fn refusal(label: &str, reason: impl std::fmt::Display) -> Error {
+pub(super) fn refusal(label: &str, reason: impl std::fmt::Display) -> Error {
     Error::GpuError(format!("Acceleration structure '{label}': {reason}"))
 }
 
@@ -151,10 +166,16 @@ fn scratch_alignment(vulkan_device: &HostVulkanDevice) -> u64 {
 
 fn build_info(
     level: vk::AccelerationStructureTypeKHR,
+    is_built_again: bool,
 ) -> vk::AccelerationStructureBuildGeometryInfoKHR {
     vk::AccelerationStructureBuildGeometryInfoKHR::builder()
         .type_(level)
-        .flags(vk::BuildAccelerationStructureFlagsKHR::PREFER_FAST_TRACE)
+        .flags(if is_built_again {
+            vk::BuildAccelerationStructureFlagsKHR::PREFER_FAST_TRACE
+                | vk::BuildAccelerationStructureFlagsKHR::ALLOW_UPDATE
+        } else {
+            vk::BuildAccelerationStructureFlagsKHR::PREFER_FAST_TRACE
+        })
         .mode(vk::BuildAccelerationStructureModeKHR::BUILD)
         .build()
 }
@@ -182,6 +203,44 @@ fn build_sizes(
     sizes
 }
 
+/// The build of a mesh a [`super::MeshesBuiltAgain`] builds again: its
+/// `triangle_count` triangles start at `positions` itself, so each build of it
+/// says the same of its geometry, as a refit has to.
+pub(super) fn build_of_a_mesh_built_again(
+    positions: u64,
+    stride: u32,
+    triangle_count: u32,
+) -> AccelerationStructureBuildToRecord {
+    AccelerationStructureBuildToRecord {
+        geometry_info: build_info(vk::AccelerationStructureTypeKHR::BOTTOM_LEVEL, true),
+        geometry: geometry_of_triangles(positions, stride, 3 * triangle_count - 1),
+        primitive_count: triangle_count,
+        first_vertex: 0,
+    }
+}
+
+fn geometry_of_triangles(
+    positions: u64,
+    stride: u32,
+    max_vertex: u32,
+) -> vk::AccelerationStructureGeometryKHR {
+    vk::AccelerationStructureGeometryKHR::builder()
+        .geometry_type(vk::GeometryTypeKHR::TRIANGLES)
+        .geometry(vk::AccelerationStructureGeometryDataKHR {
+            triangles: vk::AccelerationStructureGeometryTrianglesDataKHR::builder()
+                .vertex_format(vk::Format::R32G32B32_SFLOAT)
+                .vertex_data(vk::DeviceOrHostAddressConstKHR {
+                    device_address: positions,
+                })
+                .vertex_stride(u64::from(stride))
+                .max_vertex(max_vertex)
+                .index_type(vk::IndexType::NONE_KHR)
+                .build(),
+        })
+        .flags(vk::GeometryFlagsKHR::OPAQUE)
+        .build()
+}
+
 fn geometry_of_instances(device_address: u64) -> vk::AccelerationStructureGeometryKHR {
     vk::AccelerationStructureGeometryKHR::builder()
         .geometry_type(vk::GeometryTypeKHR::INSTANCES)
@@ -195,9 +254,30 @@ fn geometry_of_instances(device_address: u64) -> vk::AccelerationStructureGeomet
         .build()
 }
 
+/// The build of `top_level` over the `count` instances at `instances`, in
+/// `scratch`.
+fn build_of_the_placing(
+    top_level: vk::AccelerationStructureKHR,
+    scratch: u64,
+    instances: u64,
+    count: u32,
+) -> AccelerationStructureBuildToRecord {
+    let mut geometry_info = build_info(vk::AccelerationStructureTypeKHR::TOP_LEVEL, false);
+    geometry_info.dst_acceleration_structure = top_level;
+    geometry_info.scratch_data = vk::DeviceOrHostAddressKHR {
+        device_address: scratch,
+    };
+    AccelerationStructureBuildToRecord {
+        geometry_info,
+        geometry: geometry_of_instances(instances),
+        primitive_count: count,
+        first_vertex: 0,
+    }
+}
+
 /// The address the corners' positions start at, refused for a buffer a build
 /// may not read and for a mesh reaching past its end.
-fn address_of_the_positions(
+pub(super) fn address_of_the_positions(
     vulkan_device: &HostVulkanDevice,
     label: &str,
     corners: &CornersOfAScene<'_>,
@@ -264,6 +344,8 @@ struct MeshBuildsLaidOut {
     groups: Vec<Vec<(usize, MeshBuild)>>,
     storage_bytes: u64,
     scratch_bytes: u64,
+    /// By the mesh's place; `None` for one never built again.
+    built_again: Vec<Option<MeshThatMayBeBuiltAgain>>,
 }
 
 fn lay_out_the_mesh_builds(
@@ -277,6 +359,7 @@ fn lay_out_the_mesh_builds(
         groups: vec![Vec::new()],
         storage_bytes: 0,
         scratch_bytes: 0,
+        built_again: vec![None; meshes.len()],
     };
     let mut scratch_taken = 0;
     for (place, mesh) in meshes.iter().enumerate() {
@@ -284,23 +367,27 @@ fn lay_out_the_mesh_builds(
         if triangle_count == 0 {
             continue;
         }
-        let geometry = vk::AccelerationStructureGeometryKHR::builder()
-            .geometry_type(vk::GeometryTypeKHR::TRIANGLES)
-            .geometry(vk::AccelerationStructureGeometryDataKHR {
-                triangles: vk::AccelerationStructureGeometryTrianglesDataKHR::builder()
-                    .vertex_format(vk::Format::R32G32B32_SFLOAT)
-                    .vertex_data(vk::DeviceOrHostAddressConstKHR {
-                        device_address: positions,
-                    })
-                    .vertex_stride(u64::from(stride))
-                    .max_vertex(mesh.first_vertex + mesh.vertex_count - 1)
-                    .index_type(vk::IndexType::NONE_KHR)
-                    .build(),
-            })
-            .flags(vk::GeometryFlagsKHR::OPAQUE)
-            .build();
-        let geometry_info = build_info(vk::AccelerationStructureTypeKHR::BOTTOM_LEVEL);
-        let sizes = build_sizes(vulkan_device, geometry_info, &geometry, triangle_count);
+        let to_record = if mesh.is_built_again {
+            let first = u64::from(mesh.first_vertex) * u64::from(stride);
+            build_of_a_mesh_built_again(positions + first, stride, triangle_count)
+        } else {
+            AccelerationStructureBuildToRecord {
+                geometry_info: build_info(vk::AccelerationStructureTypeKHR::BOTTOM_LEVEL, false),
+                geometry: geometry_of_triangles(
+                    positions,
+                    stride,
+                    mesh.first_vertex + mesh.vertex_count - 1,
+                ),
+                primitive_count: triangle_count,
+                first_vertex: mesh.first_vertex,
+            }
+        };
+        let sizes = build_sizes(
+            vulkan_device,
+            to_record.geometry_info,
+            &to_record.geometry,
+            triangle_count,
+        );
         let scratch_size = aligned(sizes.build_scratch_size, alignment);
         if scratch_taken > 0 && scratch_taken + scratch_size > SCRATCH_BYTES_OF_BUILDS_RUN_TOGETHER
         {
@@ -309,12 +396,7 @@ fn lay_out_the_mesh_builds(
         }
         let storage_offset = aligned(laid_out.storage_bytes, STRUCTURE_ALIGNMENT);
         let build = MeshBuild {
-            build: AccelerationStructureBuildToRecord {
-                geometry_info,
-                geometry,
-                primitive_count: triangle_count,
-                first_vertex: mesh.first_vertex,
-            },
+            build: to_record,
             storage_offset,
             storage_size: sizes.acceleration_structure_size,
             scratch_offset: scratch_taken,
@@ -322,6 +404,13 @@ fn lay_out_the_mesh_builds(
         laid_out.storage_bytes = storage_offset + sizes.acceleration_structure_size;
         scratch_taken += scratch_size;
         laid_out.scratch_bytes = laid_out.scratch_bytes.max(scratch_taken);
+        if mesh.is_built_again {
+            laid_out.built_again[place] = Some(MeshThatMayBeBuiltAgain {
+                triangle_count,
+                scratch_of_a_build: scratch_size,
+                scratch_of_a_refit: aligned(sizes.update_scratch_size, alignment),
+            });
+        }
         if let Some(group) = laid_out.groups.last_mut() {
             group.push((place, build));
         }
@@ -394,22 +483,34 @@ impl MeshesOfAScene {
         label: &str,
         top_level: vk::AccelerationStructureKHR,
         placed: &[MeshPlacedInAScene],
-    ) -> Result<AsBuffer> {
-        let instances = self.instances_written(label, placed)?;
-        let mut geometry_info = build_info(vk::AccelerationStructureTypeKHR::TOP_LEVEL);
-        geometry_info.dst_acceleration_structure = top_level;
-        geometry_info.scratch_data = vk::DeviceOrHostAddressKHR {
-            device_address: self.placing_scratch_address,
+    ) -> Result<MeshesPlaced> {
+        let placed = MeshesPlaced {
+            instances: Arc::new(self.instances_written(label, placed)?),
+            count: placed.len() as u32,
         };
         let recorder = recorder.host_inner_mut();
-        recorder.record_acceleration_structure_builds(&[AccelerationStructureBuildToRecord {
-            geometry_info,
-            geometry: geometry_of_instances(instances.device_address),
-            primitive_count: placed.len() as u32,
-            first_vertex: 0,
-        }])?;
+        recorder.record_acceleration_structure_builds(&[self.build_placing(top_level, &placed)])?;
         recorder.record_acceleration_structures_built_before_they_are_read()?;
-        Ok(instances)
+        Ok(placed)
+    }
+
+    /// The build of `top_level` over `placed`.
+    pub(super) fn build_placing(
+        &self,
+        top_level: vk::AccelerationStructureKHR,
+        placed: &MeshesPlaced,
+    ) -> AccelerationStructureBuildToRecord {
+        build_of_the_placing(
+            top_level,
+            self.placing_scratch_address,
+            placed.instances.device_address,
+            placed.count,
+        )
+    }
+
+    /// The meshes as they were last placed; `None` before the first placing.
+    pub(super) fn placed_last(&self) -> Option<MeshesPlaced> {
+        self.placed.lock().clone()
     }
 }
 
@@ -439,7 +540,7 @@ impl VulkanAccelerationStructureInner {
         let most_placed = placed.len().max(1);
         let sizes = build_sizes(
             vulkan_device,
-            build_info(vk::AccelerationStructureTypeKHR::TOP_LEVEL),
+            build_info(vk::AccelerationStructureTypeKHR::TOP_LEVEL, false),
             &geometry_of_instances(0),
             most_placed as u32,
         );
@@ -459,7 +560,13 @@ impl VulkanAccelerationStructureInner {
             placing_scratch_address: aligned(placing_scratch.device_address, alignment),
             placing_scratch,
             most_placed,
-            placing: Mutex::new(()),
+            built_again: WhatBuildingMeshesAgainTakes::for_the_meshes(
+                vulkan_device,
+                label,
+                laid_out.built_again,
+                alignment,
+            )?,
+            placed: Mutex::new(None),
         };
 
         let mut recorder = RhiCommandRecorder::new(vulkan_device, label)?;
@@ -543,7 +650,7 @@ impl VulkanAccelerationStructureInner {
         &self,
         mut recorder: RhiCommandRecorder,
         placed: &[MeshPlacedInAScene],
-        mut read_or_written: Vec<AsBuffer>,
+        read_or_written: Vec<AsBuffer>,
         corners: Option<Buffer>,
     ) -> Result<SceneBuildInFlight> {
         let Some(meshes) = &self.meshes_of_a_scene else {
@@ -553,30 +660,32 @@ impl VulkanAccelerationStructureInner {
                  were built",
             ));
         };
-        let _placed_one_at_a_time = meshes.placing.lock();
-        read_or_written.push(meshes.record_the_placing(
-            &mut recorder,
-            &self.label,
-            self.handle,
-            placed,
-        )?);
+        let mut placed_last = meshes.placed.lock();
+        let placed = meshes.record_the_placing(&mut recorder, &self.label, self.handle, placed)?;
         recorder.submit()?;
+        *placed_last = Some(placed.clone());
         let submission = recorder.latest_submission();
         self.note_a_submission_reading_it(&submission);
         Ok(SceneBuildInFlight {
             submission,
             _recorder: recorder,
             _read_or_written: read_or_written,
+            _instances: placed.instances,
             _corners: corners,
         })
     }
 
     /// The bytes of GPU memory the scene's structures take, its scratch for
-    /// placing its meshes again included.
+    /// placing its meshes and building them again included.
     pub(crate) fn storage_size_with_its_meshes(&self) -> u64 {
         self.storage_size
             + self.meshes_of_a_scene.as_ref().map_or(0, |meshes| {
-                meshes._storage.size + meshes.placing_scratch.size
+                meshes._storage.size
+                    + meshes.placing_scratch.size
+                    + meshes
+                        .built_again
+                        .as_ref()
+                        .map_or(0, WhatBuildingMeshesAgainTakes::scratch_bytes)
             })
     }
 }

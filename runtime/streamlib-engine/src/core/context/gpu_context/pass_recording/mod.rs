@@ -132,6 +132,10 @@ fn record_one_pass(
             pass.slot_of_its_kernels_ring()?,
             barriers,
         ),
+        LoweredPass::MeshesBuiltAgain(meshes) => {
+            recorder.host_inner_mut().record_barrier_batch(barriers)?;
+            meshes.record(recorder)
+        }
         LoweredPass::Raster(_) => Err(Error::GpuError(
             "a draw records in a rendering scope".into(),
         )),

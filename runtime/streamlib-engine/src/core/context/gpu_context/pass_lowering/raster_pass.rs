@@ -60,7 +60,7 @@ impl GpuContext {
                 }
                 (
                     AccessUsage::StorageBuffer { binding, .. },
-                    BoundResource::StorageBuffer(buffer),
+                    BoundResource::StorageBuffer(buffer) | BoundResource::GeometryBuffer(buffer),
                 ) => {
                     draw_bindings.set_storage_buffer(binding, buffer)?;
                     bound_storage_buffers.push(LoweredBoundStorageBuffer::of_the_access(

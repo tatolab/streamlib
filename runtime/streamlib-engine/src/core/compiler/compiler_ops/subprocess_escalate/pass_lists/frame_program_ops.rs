@@ -21,10 +21,12 @@ use super::frame_programs_of_one_helper::{
     declare_a_retained_frame_program, refuse_a_name_a_retained_program_holds,
 };
 use super::imported_versions_leased::ImportedVersionLease;
-use super::passes_without_a_kernel::{declare_a_clear, declare_a_copy, declare_a_mip_chain_fill};
+use super::passes_without_a_kernel::{
+    declare_a_clear, declare_a_copy, declare_a_mip_chain_fill,
+    refuse_a_copy_into_an_import_sampled_from_a_copy,
+};
 use super::resources_of_a_list::{
-    FrameCopiedToBeSampled, ResourcesOfAListResolved, place_of_the_pixel_buffer_among,
-    resolve_the_resources_of_a_list,
+    ResourcesOfAListResolved, place_of_the_pixel_buffer_among, resolve_the_resources_of_a_list,
 };
 use super::selector_choices_of_a_tick::set_each_selector_to_its_choice_this_tick;
 use super::tick_answered_at_its_collection::TickToAnswerAtItsCollection;
@@ -49,8 +51,8 @@ use crate::core::context::{
 use crate::core::error::{Error, Result};
 use crate::iceoryx2::FRAME_PROGRAM_ANSWER_PIXEL_BUFFERS_READ;
 
-/// Record a frame program, a list of passes, each a draw, a dispatch, a copy
-/// or a mip-chain fill, in the order it names them. A declaration naming a
+/// Record a frame program, a list of passes, each a draw, a dispatch, a copy,
+/// a mip-chain fill or a build of a scene's meshes, in the order it names them. A declaration naming a
 /// program is resolved and kept, as [`declare_a_retained_frame_program`]
 /// keeps it, and runs no tick. A one-shot, naming none, is resolved once, as
 /// [`resolve_a_frame_program`] resolves it, then run for one tick, as
@@ -673,6 +675,13 @@ pub(super) fn run_one_tick(
                     )
                 })
             }
+            PassKindResolvedOnce::BuildMeshesAgain(build) => build.declare_for_a_tick(
+                host_gpu_context,
+                registry,
+                &surface_id_of,
+                name,
+                &mut bound,
+            ),
         }
         .and_then(|declared| bound.push(declared))
         .map_err(|refusal| OneTickRefused {
@@ -688,10 +697,14 @@ pub(super) fn run_one_tick(
     }
     let passes = host_gpu_context.lower_the_pass_list(&bound)?;
     let binding_resolution = resolution_started.elapsed();
-    // A list copying out of a pixel buffer holds the helper's buffers through
-    // its submit too, and its submission is noted as one reading each, which
-    // the helper's write of one waits for.
-    if !pixel_buffers_copied_out_of.is_empty() {
+    // A list copying out of a pixel buffer, or handing a geometry buffer to a
+    // pass that draws nothing, holds the helper's buffers through its submit
+    // too, and its submission is noted as one reading each, which the helper's
+    // write of one waits for.
+    let touches_geometry_buffers = passes
+        .iter()
+        .any(|named| named.pass.touches_geometry_buffers());
+    if touches_geometry_buffers || !pixel_buffers_copied_out_of.is_empty() {
         helper_buffers.get_or_insert_with(hold_the_helper_buffers);
     }
     // A pixel buffer whose memory the helper handed out as a raw handle may be
@@ -800,10 +813,7 @@ pub(super) fn run_one_tick(
             reservation.note_the_submission(submission, in_flight.completions_signaled().to_vec());
         }
         if let Some(helper_buffers) = helper_buffers.as_mut() {
-            if passes
-                .iter()
-                .any(|named| named.pass.reads_geometry_buffers())
-            {
+            if touches_geometry_buffers {
                 helper_buffers.geometry_buffers_read_by(submission);
             }
             if !pixel_buffers_copied_out_of.is_empty() {
@@ -945,27 +955,9 @@ pub(super) fn run_one_tick(
     }))
 }
 
-/// Refuse a copy into the resource at `destination` where it is an import that
-/// reads its frame through a copy: what is written there reaches no one.
-fn refuse_a_copy_into_an_import_sampled_from_a_copy(
-    frames_copied_first: &[FrameCopiedToBeSampled],
-    destination: u32,
-) -> Result<()> {
-    if frames_copied_first
-        .iter()
-        .any(|copied| copied.resource == destination)
-    {
-        return Err(Error::GpuError(format!(
-            "the imported resource {destination} is read through a copy this tick, so nothing \
-             written to it would reach its frame"
-        )));
-    }
-    Ok(())
-}
-
 /// Refuse `tick` for values it hands a pass `resolved` does not hold, and for
-/// values of one kind of pass handed a pass of another; a copy and a
-/// mip-chain fill take none.
+/// values of one kind of pass handed a pass of another; a pass that runs no
+/// kernel takes none.
 fn refuse_values_the_passes_do_not_take(
     resolved: &FrameProgramResolved,
     tick: &FrameProgramTick<'_>,

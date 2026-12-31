@@ -19,6 +19,7 @@ impl LoweredPass {
             Self::Copy(_) => GraphPassKind::Copy,
             Self::MipChainFill(_) => GraphPassKind::MipChainFill,
             Self::Clear(_) => GraphPassKind::Clear,
+            Self::MeshesBuiltAgain(_) => GraphPassKind::MeshesBuiltAgain,
         }
     }
 
@@ -30,7 +31,8 @@ impl LoweredPass {
     }
 
     /// The key of the kernel this pass runs and how many slots of its
-    /// descriptor ring a batch may record it through; `None` for a copy.
+    /// descriptor ring a batch may record it through; `None` for one that runs
+    /// none.
     pub(crate) fn kernel_and_its_ring(&self) -> Option<(usize, u32)> {
         match self {
             Self::Raster(raster) => {
@@ -47,40 +49,59 @@ impl LoweredPass {
                     crate::vulkan::rhi::COMPUTE_BATCH_DESCRIPTOR_SETS as u32,
                 ))
             }
-            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => None,
+            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) | Self::MeshesBuiltAgain(_) => {
+                None
+            }
         }
     }
 
-    /// Whether this pass pulls vertices or indices from a geometry buffer.
-    pub(crate) fn reads_geometry_buffers(&self) -> bool {
-        matches!(self, Self::Raster(raster) if !raster.geometry_buffers.is_empty())
+    /// Whether this pass reads or writes a geometry buffer: pulls from it,
+    /// binds it to a shader or builds a scene's meshes over it.
+    pub(crate) fn touches_geometry_buffers(&self) -> bool {
+        match self {
+            Self::MeshesBuiltAgain(_) => true,
+            Self::Raster(raster) if !raster.geometry_buffers.is_empty() => true,
+            _ => self
+                .storage_buffers_bound()
+                .any(crate::core::rhi::Buffer::is_bound_as_geometry),
+        }
     }
 
-    /// Whether this pass may write a storage buffer it binds.
+    /// Whether this pass may write a storage buffer it binds, but for a
+    /// geometry buffer: nothing outside the engine reads what one holds.
     pub(crate) fn writes_a_storage_buffer(&self) -> bool {
         match self {
             Self::Raster(raster) => raster
                 .bound_storage_buffers
                 .iter()
-                .any(|bound| bound.written),
+                .any(|bound| bound.written && !bound.buffer.is_bound_as_geometry()),
             Self::Compute(compute) => compute.bindings.iter().any(|bound| {
                 bound.written
                     && matches!(
-                        bound.dispatch_binding.surface_bound_resource,
-                        SurfaceBoundKernelBindingResource::StorageBuffer(_)
+                        &bound.dispatch_binding.surface_bound_resource,
+                        SurfaceBoundKernelBindingResource::StorageBuffer(buffer)
+                            if !buffer.is_bound_as_geometry()
                     )
             }),
-            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => false,
+            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) | Self::MeshesBuiltAgain(_) => {
+                false
+            }
         }
     }
 
     /// Whether this pass's shader traces rays through an acceleration
-    /// structure.
-    pub(crate) fn traces_rays(&self) -> bool {
-        matches!(self, Self::Compute(compute) if compute.bindings.iter().any(|bound| matches!(
-            bound.dispatch_binding.surface_bound_resource,
-            SurfaceBoundKernelBindingResource::AccelerationStructure(_)
-        )))
+    /// structure, or the pass builds one's meshes again.
+    pub(crate) fn traces_or_builds_a_scene(&self) -> bool {
+        match self {
+            Self::MeshesBuiltAgain(_) => true,
+            Self::Compute(compute) => compute.bindings.iter().any(|bound| {
+                matches!(
+                    bound.dispatch_binding.surface_bound_resource,
+                    SurfaceBoundKernelBindingResource::AccelerationStructure(_)
+                )
+            }),
+            Self::Raster(_) | Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => false,
+        }
     }
 
     /// Every storage buffer this pass binds.
@@ -91,7 +112,9 @@ impl LoweredPass {
         ) = match self {
             Self::Raster(raster) => (&raster.bound_storage_buffers, &[]),
             Self::Compute(compute) => (&[], &compute.bindings),
-            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) => (&[], &[]),
+            Self::Copy(_) | Self::MipChainFill(_) | Self::Clear(_) | Self::MeshesBuiltAgain(_) => {
+                (&[], &[])
+            }
         };
         raster_bound
             .iter()

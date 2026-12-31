@@ -52,8 +52,10 @@ use rendering_scopes::{
 };
 use scope_of_an_access::AccessScope;
 pub(crate) use scope_of_an_access::{
-    GraphAccessKind, TargetLoad, TargetStore, scope_of, where_a_later_reader_reads_a_buffer,
-    where_a_later_reader_reads_an_image_in,
+    GraphAccessKind, TargetLoad, TargetStore, scope_of, where_a_later_reader_reads_an_image_in,
+};
+use scope_of_an_access::{
+    where_a_later_reader_reads_a_buffer, where_a_later_reader_reads_an_acceleration_structure,
 };
 use state_of_each_resource::StateOfOneResource;
 pub(crate) use subresource_states::{BarrierNeeded, SubresourceState, SubresourcesWritten};
@@ -67,13 +69,28 @@ use crate::vulkan::rhi::{BarrierBatch, ImageAspect, StagesAndAccesses, VulkanAcc
 pub(crate) enum GraphResourceKey {
     Image(u64),
     Buffer(u64),
+    /// A top-level acceleration structure, by the buffer it lies in.
+    AccelerationStructure(u64),
 }
 
 impl GraphResourceKey {
     /// The image's or buffer's raw Vulkan handle.
     pub(crate) fn handle(self) -> u64 {
         match self {
-            Self::Image(handle) | Self::Buffer(handle) => handle,
+            Self::Image(handle) | Self::Buffer(handle) | Self::AccelerationStructure(handle) => {
+                handle
+            }
+        }
+    }
+
+    /// Where later work reads what this names, which is no image: what the
+    /// graph's closing barrier makes its writes visible to.
+    pub(crate) fn where_a_later_reader_reads_it(self) -> StagesAndAccesses {
+        match self {
+            Self::AccelerationStructure(_) => {
+                where_a_later_reader_reads_an_acceleration_structure()
+            }
+            Self::Image(_) | Self::Buffer(_) => where_a_later_reader_reads_a_buffer(),
         }
     }
 }
@@ -141,7 +158,7 @@ impl GraphResource {
         // Named without `..`, so a field added is compared or left out here
         // by name.
         let Self {
-            key: _,
+            key,
             #[cfg(test)]
                 name: _,
             mip_levels,
@@ -152,7 +169,7 @@ impl GraphResource {
             rests_in,
             after_the_graph,
         } = self;
-        self.is_an_image() == other.is_an_image()
+        std::mem::discriminant(key) == std::mem::discriminant(&other.key)
             && *mip_levels == other.mip_levels
             && *array_layers == other.array_layers
             && *aspect == other.aspect
@@ -259,6 +276,8 @@ pub(crate) enum GraphPassKind {
     /// the source of the next once written.
     MipChainFill,
     Clear,
+    /// Meshes of a scene built again and the scene placed over them.
+    MeshesBuiltAgain,
 }
 
 /// One pass of the graph.
@@ -778,7 +797,7 @@ fn close_the_graph(
         }
         let closing_access = match (resource.after_the_graph, resource.is_an_image()) {
             (AfterTheGraph::LeftForLaterReaders, false) => Some(AccessScope::only_reading(
-                where_a_later_reader_reads_a_buffer(),
+                resource.key.where_a_later_reader_reads_it(),
                 None,
             )),
             (

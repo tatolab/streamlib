@@ -37,15 +37,15 @@ void main(uint3 invocation : SV_DispatchThreadID) {
 }
 ";
 
-const TRACED_SURFACE_ID: &str = "traced-inline";
+pub(super) const TRACED_SURFACE_ID: &str = "traced-inline";
 const HIT_RGBA: [u8; 4] = [255, 255, 255, 255];
 const MISSED_RGBA: [u8; 4] = [0, 0, 0, 255];
 
 /// A scene whose one square covers the left half of the picture, the kernel
 /// tracing it, and the image it paints.
-struct SceneTracedInline {
-    sandbox: GpuContextLimitedAccess,
-    kernel_id: String,
+pub(super) struct SceneTracedInline {
+    pub(super) sandbox: GpuContextLimitedAccess,
+    pub(super) kernel_id: String,
     bottom_level_id: String,
     top_level_id: String,
     traced: Vec<crate::core::context::PooledTextureHandle>,
@@ -53,7 +53,7 @@ struct SceneTracedInline {
 
 /// `None` on a device that serves no ray queries, whose refusal of the kernel
 /// is checked to say so.
-fn a_scene_traced_inline_if_served() -> Option<SceneTracedInline> {
+pub(super) fn a_scene_traced_inline_if_served() -> Option<SceneTracedInline> {
     let sandbox = make_gpu_sandbox_if_available()?;
     let vulkan_device = std::sync::Arc::clone(&sandbox.host_inner().device().inner);
     if !vulkan_device.shader_capability_support().ray_queries {
@@ -206,7 +206,7 @@ fn only_a_registered_top_level_structure_is_traced_through() {
 /// Two meshes in one vertex buffer of 16-byte corners, each with its position 4
 /// bytes in: a square over the left half of the picture, then one triangle no
 /// ray of it reaches.
-fn corners_of_a_square_and_of_a_triangle_out_of_view() -> Vec<u8> {
+pub(super) fn corners_of_a_square_and_of_a_triangle_out_of_view() -> Vec<u8> {
     let square = [
         [-1.0, -1.0],
         [0.0, -1.0],
@@ -224,12 +224,12 @@ fn corners_of_a_square_and_of_a_triangle_out_of_view() -> Vec<u8> {
         .collect()
 }
 
-fn lowercase_hex(bytes: &[u8]) -> String {
+pub(super) fn lowercase_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Mesh `mesh` moved `x` across, as the wire carries it.
-fn placed_across(x: f32, mesh: u32, mask: u32) -> String {
+pub(super) fn placed_across(x: f32, mesh: u32, mask: u32) -> String {
     placed_scaled_across(1.0, x, mesh, mask)
 }
 
@@ -253,6 +253,11 @@ fn columns_hit(scene: &SceneTracedInline, acceleration_structure_id: &str) -> Ve
         matches!(traced, EscalateResponse::Ok(_)),
         "the dispatch failed: {traced:?}"
     );
+    columns_painted(scene)
+}
+
+/// Which columns of the picture were painted as hit last, every row alike.
+pub(super) fn columns_painted(scene: &SceneTracedInline) -> Vec<bool> {
     let pixels = read_back_rgba8(
         &scene.sandbox,
         TRACED_SURFACE_ID,
@@ -304,6 +309,7 @@ fn a_scene_of_a_geometry_buffers_meshes_is_traced_where_its_meshes_are_placed() 
     let build = |meshes: [u32; 4], placed_hex: String| {
         answered_by_the_host(EscalateRequest::BuildSceneOfTriangleMeshes(
             EscalateRequestBuildSceneOfTriangleMeshes {
+                built_again_hex: String::new(),
                 label: "scene of meshes".to_string(),
                 meshes_hex: lowercase_hex(&meshes.map(u32::to_le_bytes).concat()),
                 placed_hex,

@@ -119,7 +119,8 @@ fn what_follows_the_list(
             _,
             BoundResource::StorageBuffer(_)
             | BoundResource::GeometryBuffer(_)
-            | BoundResource::PixelBuffer(_),
+            | BoundResource::PixelBuffer(_)
+            | BoundResource::AccelerationStructure(_),
         ) if kind.writes() || kind == GraphAccessKind::DepthTargetOnlyTested => {
             AfterTheGraph::LeftForLaterReaders
         }
@@ -188,7 +189,10 @@ fn the_subresources_reached(
         GraphPassKind::Clear => return (every_level, every_layer),
         GraphPassKind::Copy if copies_between_two_textures => return (every_level, every_layer),
         GraphPassKind::Copy => return (0..1, 0..1),
-        GraphPassKind::Raster { .. } | GraphPassKind::Compute | GraphPassKind::MipChainFill => {}
+        GraphPassKind::Raster { .. }
+        | GraphPassKind::Compute
+        | GraphPassKind::MipChainFill
+        | GraphPassKind::MeshesBuiltAgain => {}
     }
     if every_layer.end == 1 {
         return (access.subresources.mip_levels.clone(), every_layer);

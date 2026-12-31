@@ -14,6 +14,7 @@ use super::super::graphics::{
 };
 use super::super::handle_lifecycle::{ComputeKernelHold, EscalateHandleRegistry};
 use super::super::surface_bound_kernel_binding::KernelBindingPlannedOverTheListsResources;
+use super::build_of_a_scenes_meshes::BuildOfAScenesMeshesResolvedOnce;
 use super::frame_program_declared::{
     FrameProgramDeclared, PassDeclared, PassKindDeclared, SelectorDeclared,
     TemporalHistoryFallback, declared_frame_program_of, extent_the_rule_comes_to,
@@ -164,7 +165,9 @@ impl FrameProgramResolved {
                             });
                     }
                 }
-                PassKindResolvedOnce::Copy { .. } | PassKindResolvedOnce::FillMipChain { .. } => {}
+                PassKindResolvedOnce::Copy { .. }
+                | PassKindResolvedOnce::FillMipChain { .. }
+                | PassKindResolvedOnce::BuildMeshesAgain(_) => {}
             }
         }
     }
@@ -466,6 +469,7 @@ pub(super) enum PassKindResolvedOnce {
     FillMipChain {
         resource: u32,
     },
+    BuildMeshesAgain(BuildOfAScenesMeshesResolvedOnce),
 }
 
 impl PassKindResolvedOnce {
@@ -478,17 +482,17 @@ impl PassKindResolvedOnce {
         match self {
             Self::Draw(draw) => draw.place_a_selector_chooses(chooses),
             Self::Dispatch(dispatch) => dispatch.place_a_selector_chooses(chooses),
-            Self::Copy { .. } | Self::FillMipChain { .. } => None,
+            Self::Copy { .. } | Self::FillMipChain { .. } | Self::BuildMeshesAgain(_) => None,
         }
     }
 
     /// Each binding of the pass, planned over the list's resources; none for
-    /// a copy and a mip-chain fill, which bind none.
+    /// a pass that runs no kernel.
     fn bindings_planned(&self) -> &[KernelBindingPlannedOverTheListsResources] {
         match self {
             Self::Draw(draw) => draw.bindings_planned(),
             Self::Dispatch(dispatch) => dispatch.bindings_planned(),
-            Self::Copy { .. } | Self::FillMipChain { .. } => &[],
+            Self::Copy { .. } | Self::FillMipChain { .. } | Self::BuildMeshesAgain(_) => &[],
         }
     }
 
@@ -499,6 +503,7 @@ impl PassKindResolvedOnce {
             Self::Dispatch(_) => "dispatch",
             Self::Copy { .. } => "copy",
             Self::FillMipChain { .. } => "fill_mip_chain",
+            Self::BuildMeshesAgain(_) => "build_meshes_again",
         }
     }
 }
@@ -757,9 +762,7 @@ pub(in super::super) fn resolve_a_frame_program(
     {
         let render_area_rule = match &pass {
             PassKindDeclared::Draw { draw, .. } => Some(draw.render_area),
-            PassKindDeclared::Dispatch(_)
-            | PassKindDeclared::Copy(_)
-            | PassKindDeclared::FillMipChain(_) => None,
+            _ => None,
         };
         let (resolved, slots) = pass
             .places_in_the_list_named()
@@ -815,6 +818,12 @@ pub(in super::super) fn resolve_a_frame_program(
                     PassKindResolvedOnce::FillMipChain {
                         resource: fill.resource,
                     },
+                    PerFrameSlotsOfOnePass::TakesNoPerFrameValue,
+                )),
+                PassKindDeclared::BuildMeshesAgain(build) => Ok((
+                    PassKindResolvedOnce::BuildMeshesAgain(
+                        BuildOfAScenesMeshesResolvedOnce::of_the_wire(&build)?,
+                    ),
                     PerFrameSlotsOfOnePass::TakesNoPerFrameValue,
                 )),
             })
@@ -912,7 +921,9 @@ fn refuse_a_candidate_its_place_does_not_take(
         PassKindResolvedOnce::Dispatch(dispatch) => {
             dispatch.what_a_selector_s_place_takes(&selector.chooses)
         }
-        PassKindResolvedOnce::Copy { .. } | PassKindResolvedOnce::FillMipChain { .. } => None,
+        PassKindResolvedOnce::Copy { .. }
+        | PassKindResolvedOnce::FillMipChain { .. }
+        | PassKindResolvedOnce::BuildMeshesAgain(_) => None,
     };
     let Some(takes) = takes else {
         return Ok(());

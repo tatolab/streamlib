@@ -12,7 +12,7 @@ use super::pass_lowering::{LoweredAccess, LoweredPass, LoweredPassNamed};
 use super::render_graph_compile::{
     AfterTheGraph, GraphAccess, GraphPassKind, GraphResource, GraphResourceKey, PassOfTheGraph,
     RenderGraphOfOneCompile, RenderGraphRefused, SubresourceState, SubresourcesWritten,
-    where_a_later_reader_reads_a_buffer, where_a_later_reader_reads_an_image_in,
+    where_a_later_reader_reads_an_image_in,
 };
 use crate::core::rhi::BufferUsages;
 use crate::vulkan::rhi::{ImageAspect, StagesAndAccesses, VulkanAccess, VulkanStage};
@@ -103,7 +103,7 @@ impl RenderGraphOfAPassList {
         let registration = access.resource().texture_registration();
         let key = match registration {
             Some(registration) => key_of_the_image_of(registration)?,
-            None => GraphResourceKey::Buffer(access.resource().vulkan_buffer()?.as_raw()),
+            None => key_of_the_buffer_of(access.resource())?,
         };
         let place = *place_of_each_resource.entry(key).or_insert_with(|| {
             self.graph.resources.push(match registration {
@@ -195,6 +195,14 @@ fn key_of_the_image_of(registration: &TextureRegistration) -> Option<GraphResour
     Some(GraphResourceKey::Image(image.as_raw()))
 }
 
+fn key_of_the_buffer_of(resource: &BoundResource) -> Option<GraphResourceKey> {
+    let handle = resource.vulkan_buffer()?.as_raw();
+    Some(match resource {
+        BoundResource::AccelerationStructure(_) => GraphResourceKey::AccelerationStructure(handle),
+        _ => GraphResourceKey::Buffer(handle),
+    })
+}
+
 /// `registration`'s image, which `access` names, as a resource of the graph;
 /// its entry is read once every pass is named.
 fn an_image_of_the_graph(
@@ -238,14 +246,25 @@ fn the_layout_a_texture_rests_in_for_its_readers(texture: &Texture) -> VulkanLay
 /// what the host wrote, submitting makes visible. A dispatch or a copy
 /// recorded outside a list closes behind none, so the first access of a
 /// buffer either can write waits for them, and makes visible what another
-/// process wrote.
+/// process wrote. A scene's build and its placing outside a list close behind
+/// a barrier too.
 fn a_buffer_of_the_graph(key: GraphResourceKey, access: &LoweredAccess) -> GraphResource {
     let written_by_dispatches_or_copies = match access.resource() {
         BoundResource::StorageBuffer(buffer) | BoundResource::GeometryBuffer(buffer) => {
             buffer.usages().contains(BufferUsages::STORAGE)
         }
         BoundResource::PixelBuffer(_) | BoundResource::Texture(_) => true,
+        BoundResource::AccelerationStructure(_) => false,
     };
+    let is_built_over = matches!(access.resource(), BoundResource::GeometryBuffer(buffer)
+        if buffer.usages().contains(BufferUsages::ACCELERATION_STRUCTURE_INPUT));
+    let mut reads = key.where_a_later_reader_reads_it();
+    if is_built_over {
+        reads = reads.and(StagesAndAccesses::of(
+            VulkanStage::ACCELERATION_STRUCTURE_BUILD,
+            VulkanAccess::SHADER_READ,
+        ));
+    }
     let entry = if written_by_dispatches_or_copies {
         SubresourceState::written_in(
             VulkanLayout::UNDEFINED,
@@ -267,10 +286,7 @@ fn a_buffer_of_the_graph(key: GraphResourceKey, access: &LoweredAccess) -> Graph
         mip_levels: 1,
         array_layers: 1,
         aspect: ImageAspect::Color,
-        entry: SubresourceState {
-            reads: where_a_later_reader_reads_a_buffer(),
-            ..entry
-        },
+        entry: SubresourceState { reads, ..entry },
         written_before: SubresourcesWritten::default(),
         rests_in: VulkanLayout::UNDEFINED,
         after_the_graph: access.after_the_list,
@@ -291,10 +307,12 @@ fn refusal_of_a_texture_with_no_image(pass: &LoweredPass, access: &LoweredAccess
                 "surface {surface_id} names a texture with no image, which has nothing to clear"
             )
         }
-        LoweredPass::Raster(_) | LoweredPass::Compute(_) => format!(
-            "surface {surface_id} names a texture with no image, which a pass can neither bind \
+        LoweredPass::Raster(_) | LoweredPass::Compute(_) | LoweredPass::MeshesBuiltAgain(_) => {
+            format!(
+                "surface {surface_id} names a texture with no image, which a pass can neither bind \
              nor draw into"
-        ),
+            )
+        }
         LoweredPass::Copy(_) => {
             format!("surface {surface_id} names a texture with no image, which holds no pixels")
         }

@@ -31,6 +31,9 @@ impl VulkanStage {
     /// Named only on a device whose ray tracing pipeline feature is on.
     pub const RAY_TRACING_SHADER: Self =
         Self(vk::PipelineStageFlags2::RAY_TRACING_SHADER_KHR.bits());
+    /// Named only on a device whose acceleration structure feature is on.
+    pub const ACCELERATION_STRUCTURE_BUILD: Self =
+        Self(vk::PipelineStageFlags2::ACCELERATION_STRUCTURE_BUILD_KHR.bits());
     pub const VERTEX_INPUT: Self = Self(vk::PipelineStageFlags2::VERTEX_INPUT.bits());
     pub const VERTEX_SHADER: Self = Self(vk::PipelineStageFlags2::VERTEX_SHADER.bits());
     pub const FRAGMENT_SHADER: Self = Self(vk::PipelineStageFlags2::FRAGMENT_SHADER.bits());
@@ -91,6 +94,10 @@ impl VulkanAccess {
         Self(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE.bits());
     pub const SHADER_STORAGE_READ: Self = Self(vk::AccessFlags2::SHADER_STORAGE_READ.bits());
     pub const SHADER_STORAGE_WRITE: Self = Self(vk::AccessFlags2::SHADER_STORAGE_WRITE.bits());
+    pub const ACCELERATION_STRUCTURE_READ: Self =
+        Self(vk::AccessFlags2::ACCELERATION_STRUCTURE_READ_KHR.bits());
+    pub const ACCELERATION_STRUCTURE_WRITE: Self =
+        Self(vk::AccessFlags2::ACCELERATION_STRUCTURE_WRITE_KHR.bits());
     pub const MEMORY_READ: Self = Self(vk::AccessFlags2::MEMORY_READ.bits());
     pub const MEMORY_WRITE: Self = Self(vk::AccessFlags2::MEMORY_WRITE.bits());
 
