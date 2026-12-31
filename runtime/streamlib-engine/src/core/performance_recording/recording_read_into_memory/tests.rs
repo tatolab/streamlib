@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use streamlib_project_repository::ProjectTransactionAuthorKind;
-use streamlib_runtime_client_contract::local_api_wire_contract::WhyARecordingEndedOnTheWire;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    HowThreadsWereSeenOnTheirCores, WhyARecordingEndedOnTheWire,
+};
 use streamlib_runtime_client_contract::runtime_log_event::LogLevel;
 use uuid::Uuid;
 
@@ -21,7 +23,7 @@ use crate::core::performance_recording::finished_graphics_passes::{
     FinishedGraphicsPass, FinishedGraphicsPasses, QueueARecordedPassRanOn,
 };
 use crate::core::performance_recording::finished_node_run::{
-    FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
+    FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts, WhereARunRan,
 };
 use crate::core::performance_recording::messages_of_a_node::{
     MarkedMessage, MarkedMessageOfANode, MessageOnItsLink, MessagesOfARun, WhatBecameOfAMessage,
@@ -62,6 +64,11 @@ pub(in crate::core::performance_recording) fn a_run(
     FinishedEventOfARecording::NodeRun(FinishedNodeRun {
         row: RowOfANodeInRecordings(row),
         measured: MeasuredNodeRun {
+            ran_on: WhereARunRan {
+                thread: Some(7),
+                core_it_began_on: Some(11),
+                core_it_ended_on: Some(300),
+            },
             ticks_skipped: 0,
             began_at_ns: BEGAN_AT_NS + from_ns,
             elapsed_ns: to_ns - from_ns,
@@ -222,6 +229,7 @@ pub(in crate::core::performance_recording) fn a_file_of(
         encoder.append_the_end(
             EndOfARecording {
                 graphics_card: None,
+                threads_on_cores: HowThreadsWereSeenOnTheirCores::AtEachSwitch,
                 recorded_for_ns,
                 events_recorded: events.len() as u64,
                 events_lost: 0,
@@ -376,6 +384,14 @@ fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
             tick_counts: 1,
             marks: 0,
             level: None,
+            place_of_its_cores: run.place_of_its_cores,
+        }
+    );
+    assert_eq!(
+        recording.cores_of(&run),
+        CoresOfARun {
+            it_began_on: Some(11),
+            it_ended_on: Some(300)
         }
     );
     let (sort, its_name) = only_block_of(KindOfARecordedRow::Blocks);
@@ -384,6 +400,7 @@ fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
         ("sort", MARK_OF_A_BLOCK_THAT_RAISED)
     );
     assert_eq!(sort.processor_time.ns(), Some(1));
+    assert_eq!(recording.cores_of(&sort), CoresOfARun::default());
     let (compile, its_name) = only_block_of(KindOfARecordedRow::ShaderCompiles);
     assert_eq!((its_name, compile.lasted_ns), ("bloom.slang", 5));
     let (lost, its_name) = only_block_of(KindOfARecordedRow::Messages);

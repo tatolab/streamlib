@@ -399,9 +399,12 @@ pub const FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT: u32 = 2;
 /// [`HelperProcessFinishedNodeRun::what_its_tick_counts`] for a step of the project.
 pub const FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS: u32 = 3;
 
+/// A core of a [`HelperProcessFinishedNodeRun`] the platform did not say.
+pub const FINISHED_NODE_RUN_ON_A_CORE_NOT_KNOWN: u32 = u32::MAX;
+
 /// One run of a helper's node, as the helper wrote it once the run finished.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
-#[type_name("HelperProcessFinishedNodeRunRecordedOrNot")]
+#[type_name("HelperProcessFinishedNodeRunOnItsCores")]
 #[repr(C)]
 pub struct HelperProcessFinishedNodeRun {
     /// When it began, on the machine's monotonic clock.
@@ -419,6 +422,15 @@ pub struct HelperProcessFinishedNodeRun {
     pub its_thread_processor_time_was_measured: u16,
     /// One when its project was recorded as it ran, zero otherwise.
     pub its_project_was_recorded: u16,
+    /// The kernel's number of its thread, by which its parent sees it on its core; zero where the
+    /// platform has none of that.
+    pub thread_number: u32,
+    /// The core its thread was on as it began, or [`FINISHED_NODE_RUN_ON_A_CORE_NOT_KNOWN`].
+    pub core_it_began_on: u32,
+    /// The core its thread was on as it ended, so.
+    pub core_it_ended_on: u32,
+    /// Zero; keeps the run free of padding.
+    pub reserved: u32,
 }
 
 /// One page of the runs a helper's node finished: the helper fills
@@ -427,7 +439,7 @@ pub struct HelperProcessFinishedNodeRun {
 /// Pinned under a type name of its own, so a helper and an engine that disagree about its bytes
 /// are refused the entry rather than share it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ZeroCopySend)]
-#[type_name("HelperProcessFinishedNodeRunsPageBoardEntryRecordedOrNot")]
+#[type_name("HelperProcessFinishedNodeRunsPageBoardEntryOnTheirCores")]
 #[repr(C)]
 pub struct HelperProcessFinishedNodeRunsPageBoardEntry {
     /// How many runs the helper wrote before the first of this page.

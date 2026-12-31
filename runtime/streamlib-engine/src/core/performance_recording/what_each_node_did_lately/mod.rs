@@ -13,6 +13,7 @@ use parking_lot::Mutex;
 use super::finished_graphics_passes::WhenGraphicsPassesRan;
 use super::finished_node_run::{MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts};
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
+use super::threads_of_the_project_on_their_cores::ThreadOfANode;
 
 const KEPT_FOR_NS: u64 = Duration::from_secs(60).as_nanos() as u64;
 
@@ -94,6 +95,8 @@ struct RunsOfANodeLately {
     graphics_by_moment: BTreeMap<u64, GraphicsOfARun>,
     /// Whether it ever submitted graphics work, kept as the project starts again.
     does_graphics_work: bool,
+    /// The kernel's number of the thread its latest run ran on, where that has one.
+    thread_it_last_ran_on: Option<u32>,
 }
 
 /// A picture a node finished.
@@ -176,6 +179,7 @@ impl WhatEachNodeDidLately {
         let mut by_row = self.by_row.lock();
         let node = by_row.entry(row).or_default();
         node.runs.push_back(ran);
+        node.thread_it_last_ran_on = ran.ran_on.thread;
         if node.runs.len() > MOST_RUNS_KEPT {
             node.runs.pop_front();
             node.runs_let_go_of += 1;
@@ -224,6 +228,18 @@ impl WhatEachNodeDidLately {
         if let Some(graphics) = graphics {
             graphics.a_submission_is_over(ended);
         }
+    }
+
+    /// The thread each node last ran on, since the project started.
+    pub(super) fn threads_of_the_nodes(&self) -> Vec<ThreadOfANode> {
+        self.by_row
+            .lock()
+            .iter()
+            .filter_map(|(row, node)| {
+                node.thread_it_last_ran_on
+                    .map(|number| ThreadOfANode { row: *row, number })
+            })
+            .collect()
     }
 
     /// Let go of all that is more than a minute old at `now_ns`.

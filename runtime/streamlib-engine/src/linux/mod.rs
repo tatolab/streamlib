@@ -5,6 +5,7 @@
 
 pub(crate) mod alsa_audio_device_backend;
 pub(crate) mod audio_clock;
+pub(crate) mod core_switches_of_a_thread;
 pub(crate) mod dma_buf_mapped_for_cpu_reads;
 pub(crate) mod folder_moved_to_the_freedesktop_trash;
 pub(crate) mod pipewire_audio_device_backend;

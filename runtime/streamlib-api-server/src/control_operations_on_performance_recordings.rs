@@ -291,6 +291,8 @@ impl ControlOperationDispatcher {
                 beat_epoch: read.beat_epoch,
                 began_after_its_tick_ns: read.began_after_its_tick_ns,
                 processor_time_ns: read.processor_time_ns,
+                core_it_began_on: read.core_it_began_on,
+                core_it_ended_on: read.core_it_ended_on,
                 median_lasted_ns: read.median_lasted_ns,
                 of_its_name_count: read.of_its_name_count,
                 of_its_name_base64: STANDARD_BASE64.encode(read.of_its_name),

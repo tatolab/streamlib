@@ -133,11 +133,12 @@ pub use performance_recording_wire_types::{
     AddRecordingMarkerToolResult, CellOfARecordingQuery, ChangeRecordingLimitsToolResult,
     ChangeRecordingToolResult, DeleteRecordingToolResult, EndOfASavedRecording,
     EventsOfASavedRecording, ExportRecordingToolResult, GraphicsCardDuringARecording,
-    GraphicsDeviceOfARecording, ListRecordedRunsToolResult, ListRecordingsToolResult,
-    LowestAndHighestReading, MOST_ROWS_A_RECORDING_ANSWERS, QueryRecordingToolResult, RecordedRun,
-    RecordedRunsOfANode, RecordingLimits, RecordingUnderWaySoFar, SavedRecordingOnTheWire,
-    StartRecordingToolResult, StopRecordingToolResult, TotalRecordedRunsByNodeToolResult,
-    WhatARecordedTickCountsOnTheWire, WhyARecordingEndedOnTheWire,
+    GraphicsDeviceOfARecording, HowThreadsWereSeenOnTheirCores, ListRecordedRunsToolResult,
+    ListRecordingsToolResult, LowestAndHighestReading, MOST_ROWS_A_RECORDING_ANSWERS,
+    QueryRecordingToolResult, RecordedRun, RecordedRunsOfANode, RecordingLimits,
+    RecordingUnderWaySoFar, SavedRecordingOnTheWire, StartRecordingToolResult,
+    StopRecordingToolResult, TotalRecordedRunsByNodeToolResult, WhatARecordedTickCountsOnTheWire,
+    WhyARecordingEndedOnTheWire,
 };
 pub use project_beat::{
     AnchoredProjectBeat, ProjectBeat, ProjectBeatAnchor, ProjectBeatTick, ticks_passed_over_between,

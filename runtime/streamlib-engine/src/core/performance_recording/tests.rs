@@ -16,7 +16,7 @@ use super::finished_events_awaiting_their_file::{
     FinishedEventOfARecording, FinishedEventsAwaitingTheirFile,
 };
 use super::finished_node_run::{
-    FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
+    FinishedNodeRun, MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts, WhereARunRan,
 };
 use super::messages_of_a_node::MessagesOfARun;
 use super::performance_recorder_of_one_project::{NodeAsItsProjectNamesIt, RowOfANodeInRecordings};
@@ -293,6 +293,7 @@ fn a_run_of_row(row: RowOfANodeInRecordings) -> FinishedNodeRun {
     FinishedNodeRun {
         row,
         measured: MeasuredNodeRun {
+            ran_on: WhereARunRan::default(),
             ticks_skipped: 0,
             began_at_ns: 0,
             elapsed_ns: 1,
@@ -333,12 +334,18 @@ fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
     recorder.record_a_run_of_the_node(Some(camera_row), &project_clock, || ());
 
     assert_eq!(saved.path, started.path);
-    assert_eq!((saved.events_recorded, saved.events_lost), (4, 0));
     assert_eq!(saved.ended_because, WhyARecordingEndedOnTheWire::Stopped);
     let slices = slices_of_the_file_at(&saved.path);
+    assert_eq!(
+        (saved.events_recorded as usize, saved.events_lost),
+        (slices.len() - 1, 0),
+        "each but the recording itself"
+    );
     let camera_runs: Vec<_> = slices
         .iter()
-        .filter(|slice| slice.track_name == "camera")
+        .filter(|slice| {
+            slice.track_name == "camera" && slice.under_the_track.as_deref() == Some("The Show")
+        })
         .collect();
     assert_eq!(
         camera_runs
@@ -386,6 +393,64 @@ fn each_run_is_a_slice_on_its_nodes_track_with_its_tick() {
         assert_eq!(end.fact(fact), Some(stated), "{fact}");
     }
     assert_eq!(end.fact("ended_because"), Some("stopped"));
+}
+
+#[test]
+fn a_run_names_its_cores_and_its_thread_is_off_every_core_while_it_sleeps() {
+    let state_directory =
+        crate::core::test_support::a_temporary_directory_at_owner_only_mode().unwrap();
+    let recordings = recordings_saved_in(state_directory.path());
+    let recorder = recordings.recorder_of_the_project("show");
+    let project_clock = ProjectClock::starting_now(ProjectClockSpec::real());
+    let row = recorder.row_of_the_node(&"camera-1".into(), None, "camera");
+    // Its thread is known by its last run as the recording begins.
+    recorder.record_a_run_of_the_node(Some(row), &project_clock, || ());
+    let started = recordings
+        .start_a_recording_of_the_project(the_show("show"), None, None, |_| None)
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    recorder.record_a_run_of_the_node(Some(row), &project_clock, || {
+        std::thread::sleep(Duration::from_millis(20));
+    });
+    let saved = recordings
+        .stop_the_recording(&started.recording_id)
+        .unwrap();
+
+    let slices = slices_of_the_file_at(&saved.path);
+    let under = |track: &str| -> Vec<_> {
+        slices
+            .iter()
+            .filter(|slice| slice.under_the_track.as_deref() == Some(track))
+            .collect()
+    };
+    let [run] = under("The Show")[..] else {
+        panic!("one run is recorded")
+    };
+    for core in ["core_it_began_on", "core_it_ended_on"] {
+        assert!(run.fact(core).unwrap().parse::<u32>().is_ok());
+    }
+    let on_a_core = under("this project's threads");
+    let how = slices.last().unwrap().fact("threads_on_cores");
+    if how == Some("as_each_run_began_and_ended") {
+        assert!(on_a_core.is_empty());
+        return;
+    }
+    assert_eq!(how, Some("at_each_switch"));
+    assert!(on_a_core.iter().all(|time| time.track_name == "camera"));
+    let run_ended_at_ns = run.began_at_ns + run.lasts_ns;
+    let on_one_within_the_run_ns: u64 = on_a_core
+        .iter()
+        .map(|time| {
+            (time.began_at_ns + time.lasts_ns)
+                .min(run_ended_at_ns)
+                .saturating_sub(time.began_at_ns.max(run.began_at_ns))
+        })
+        .sum();
+    assert!(on_one_within_the_run_ns > 0, "it ran before it slept");
+    assert!(
+        run.lasts_ns - on_one_within_the_run_ns >= 19_000_000,
+        "it slept for 20 ms of the run: {run:?} {on_a_core:?}"
+    );
 }
 
 #[test]
@@ -699,10 +764,10 @@ fn a_node_in_its_own_process_is_recorded_through_its_helper_dying_and_starting_a
         .unwrap();
 
     assert!(!its_helpers_are_told_it_is_recorded());
-    assert_eq!((saved.events_recorded, saved.events_lost), (3, 0));
+    assert_eq!(saved.events_lost, 0);
     let runs: Vec<_> = slices_of_the_file_at(&saved.path)
         .into_iter()
-        .filter(|slice| slice.track_name == "glow")
+        .filter(|slice| slice.under_the_track.as_deref() == Some("The Show"))
         .collect();
     let mut ticks: Vec<_> = runs.iter().map(|run| run.fact("tick").unwrap()).collect();
     ticks.sort_unstable();
@@ -754,6 +819,7 @@ fn a_run_a_helper_writes_reads_back_as_it_was_measured() {
     ];
     for tick_counts in counted.map(Some).into_iter().chain([None]) {
         let measured = MeasuredNodeRun {
+            ran_on: WhereARunRan::default(),
             ticks_skipped: 0,
             began_at_ns: 5,
             elapsed_ns: 7,

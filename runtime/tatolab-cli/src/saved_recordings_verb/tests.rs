@@ -31,6 +31,7 @@ pub(super) fn a_recording(recording_id: &str) -> SavedRecordingOnTheWire {
             }),
             because: WhyARecordingEndedOnTheWire::Stopped,
             graphics_card: None,
+            threads_on_cores: None,
         }),
     }
 }
@@ -54,6 +55,7 @@ fn each_recording_is_a_row_with_its_name_project_time_length_and_size() {
             events: None,
             because: WhyARecordingEndedOnTheWire::Interrupted,
             graphics_card: None,
+            threads_on_cores: None,
         }),
         ..a_recording("show-3")
     };

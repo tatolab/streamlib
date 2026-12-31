@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use streamlib_ipc_types::{
-    FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN, FINISHED_NODE_RUN_ON_NO_TICK,
-    FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT, FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS,
-    HelperProcessFinishedNodeRun, RunOfANodeToCount,
+    FINISHED_NODE_RUN_ON_A_CORE_NOT_KNOWN, FINISHED_NODE_RUN_ON_AN_INTERVAL_OF_ITS_OWN,
+    FINISHED_NODE_RUN_ON_NO_TICK, FINISHED_NODE_RUN_ON_THE_PROJECTS_BEAT,
+    FINISHED_NODE_RUN_ON_THE_PROJECTS_STEPS, HelperProcessFinishedNodeRun, RunOfANodeToCount,
 };
 
+use super::core_a_thread_is_on::{core_this_thread_is_on, number_of_this_thread};
 use super::machine_clocks_a_recording_reads::processor_time_of_this_thread_ns;
 use super::messages_of_a_node::{MessagesOfARun, gather_the_messages_of_a_run};
 use super::performance_recorder_of_one_project::RowOfANodeInRecordings;
@@ -90,6 +91,15 @@ impl TickOfARecordedRun {
     }
 }
 
+/// The thread a run ran on, and the cores it was on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) struct WhereARunRan {
+    /// The kernel's number of its thread, where another may see it by that.
+    pub(super) thread: Option<u32>,
+    pub(super) core_it_began_on: Option<u32>,
+    pub(super) core_it_ended_on: Option<u32>,
+}
+
 /// When one run of a node ran, for how long and for which tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MeasuredNodeRun {
@@ -100,6 +110,7 @@ pub(crate) struct MeasuredNodeRun {
     pub(super) thread_processor_time_ns: Option<u64>,
     /// The tick it was for, for a run that had one.
     pub(super) tick: Option<TickOfARecordedRun>,
+    pub(super) ran_on: WhereARunRan,
     /// The ticks skipped just before it, which a recording tells by its ticks' own numbers.
     pub(super) ticks_skipped: u64,
 }
@@ -113,6 +124,7 @@ pub(crate) fn measure_when_a_node_ran<R>(
     let on_tick = tick_of_the_run_in_progress();
     let ticks_skipped = on_tick.map_or(0, |tick| tick.ticks_skipped);
     let tick = on_tick.map(|tick| TickOfARecordedRun::of_a_run_on(tick, project_clock));
+    let core_it_began_on = core_this_thread_is_on();
     let processor_time_before_ns = processor_time_of_this_thread_ns();
     let began_at_ns = MediaClock::now().as_nanos() as u64;
     let outcome = run(began_at_ns);
@@ -125,6 +137,11 @@ pub(crate) fn measure_when_a_node_ran<R>(
         elapsed_ns,
         thread_processor_time_ns,
         tick,
+        ran_on: WhereARunRan {
+            thread: number_of_this_thread(),
+            core_it_began_on,
+            core_it_ended_on: core_this_thread_is_on(),
+        },
         ticks_skipped,
     };
     (outcome, measured)
@@ -150,6 +167,7 @@ impl MeasuredNodeRun {
             elapsed_ns,
             thread_processor_time_ns: None,
             tick: None,
+            ran_on: WhereARunRan::default(),
             ticks_skipped: 1,
         }
     }
@@ -198,6 +216,16 @@ impl MeasuredNodeRun {
                 self.thread_processor_time_ns.is_some(),
             ),
             its_project_was_recorded: u16::from(its_project_was_recorded),
+            thread_number: self.ran_on.thread.unwrap_or_default(),
+            core_it_began_on: self
+                .ran_on
+                .core_it_began_on
+                .unwrap_or(FINISHED_NODE_RUN_ON_A_CORE_NOT_KNOWN),
+            core_it_ended_on: self
+                .ran_on
+                .core_it_ended_on
+                .unwrap_or(FINISHED_NODE_RUN_ON_A_CORE_NOT_KNOWN),
+            reserved: 0,
         }
     }
 
@@ -215,6 +243,14 @@ impl MeasuredNodeRun {
                     beat_epoch: written.beat_epoch,
                 },
             ),
+            ran_on: {
+                let known = |core| (core != FINISHED_NODE_RUN_ON_A_CORE_NOT_KNOWN).then_some(core);
+                WhereARunRan {
+                    thread: (written.thread_number != 0).then_some(written.thread_number),
+                    core_it_began_on: known(written.core_it_began_on),
+                    core_it_ended_on: known(written.core_it_ended_on),
+                }
+            },
             ticks_skipped: 0,
         }
     }

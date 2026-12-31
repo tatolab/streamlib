@@ -10,7 +10,7 @@ use crate::core::context::{ProjectClock, ProjectClockSpec};
 use crate::core::execution::continuous_schedule::run_on_a_tick;
 use crate::core::media_clock::MediaClock;
 use crate::core::performance_recording::finished_node_run::{
-    MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts,
+    MeasuredNodeRun, TickOfARecordedRun, WhatARecordedTickCounts, WhereARunRan,
 };
 use crate::core::performance_recording::performance_recorder_of_one_project::{
     PerformanceRecorderOfOneProject, RowOfANodeInRecordings,
@@ -47,6 +47,7 @@ fn a_run(began_at_ns: u64, elapsed_ns: u64, tick: Option<TickOfARecordedRun>) ->
         elapsed_ns,
         thread_processor_time_ns: Some(elapsed_ns / 2),
         tick,
+        ran_on: WhereARunRan::default(),
         ticks_skipped: 0,
     }
 }

@@ -55,6 +55,12 @@ pub enum KindOfARecordedRow {
     GraphicsCard,
     /// One figure the graphics card gave of itself, read about once a second.
     FigureOfTheGraphicsCard,
+    /// What the project's threads are under, each that ran a node.
+    ThreadsOfTheProject,
+    /// One thread that ran a node, named after it: a block for each time it was on a processor
+    /// core, by the core's name, or had more to do and waited for one. It waited for something
+    /// else where it has no block.
+    ThreadOnItsCores,
     /// Something this client does not know; the runtime never sends it.
     // `#[serde(other)]` holds only on the last variant, so a new one goes above this one.
     #[serde(other)]
@@ -169,6 +175,13 @@ pub struct ReadRecordedBlockToolResult {
     /// The processor time its thread spent in it, where that was measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processor_time_ns: Option<u64>,
+    /// The number of the processor core its thread was on as it began; absent for anything but a
+    /// run of a node, and where the platform did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_it_began_on: Option<u32>,
+    /// The number of the core its thread was on as it ended, so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_it_ended_on: Option<u32>,
     /// The time half of the blocks in `of_its_name_base64` took no longer than.
     pub median_lasted_ns: u64,
     /// How many blocks `of_its_name_base64` holds.

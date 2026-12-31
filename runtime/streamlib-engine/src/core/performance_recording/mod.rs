@@ -25,6 +25,9 @@
 //!
 //! A thread of the recording's own reads the graphics card's figures once a second.
 //!
+//! Where the system lets an ordinary user, the recording's thread also sees each thread that ran a
+//! node go on a processor core and off it, which costs that thread nothing it does itself.
+//!
 //! Recorded or not, each run and the graphics work submitted for it are kept for a minute, for a
 //! client that watches the project live. What else a recording holds costs a run of a project that
 //! is not recorded one relaxed load, or in a process of its own one read of the project's clock
@@ -33,6 +36,7 @@
 mod blocks_and_values_of_a_node;
 mod blocks_named_in_a_saved_recording;
 mod comparison_of_two_saved_recordings;
+mod core_a_thread_is_on;
 mod finished_engine_work;
 mod finished_events_awaiting_their_file;
 mod finished_graphics_passes;
@@ -56,6 +60,7 @@ mod recording_read_into_memory;
 mod recordings_held_in_memory;
 mod saved_performance_recordings;
 mod stretch_of_a_saved_recording;
+mod threads_of_the_project_on_their_cores;
 mod totals_of_a_saved_recording;
 mod what_each_node_did_lately;
 mod work_read_off_helper_boards;
@@ -65,6 +70,8 @@ pub(crate) use blocks_and_values_of_a_node::{
     BlocksAndValuesOfANode, FinishedBlockOrValue, TakesTheBlocksAndValuesOfANode,
 };
 pub use blocks_named_in_a_saved_recording::WhichBlockFound;
+#[cfg(test)]
+pub(crate) use core_a_thread_is_on::number_of_this_thread;
 pub(crate) use finished_engine_work::EngineWork;
 pub(crate) use finished_graphics_passes::{
     QueueARecordedPassRanOn, ReadsTheGraphicsWorkItTimedForARecording, RunGraphicsWorkIsFor,
@@ -100,7 +107,10 @@ pub(crate) use saved_performance_recordings::{
     InputValuesOfANodeAsARecordingBegan, WhatARecordingIsOf,
 };
 pub use stretch_of_a_saved_recording::{StretchAskedFor, StretchOfARecording};
-
+#[cfg(target_os = "linux")]
+pub(crate) use threads_of_the_project_on_their_cores::{
+    ChangeOfAThreadOnItsCore, SeenOfAThread, SeesAThreadOnItsCore, WhatAThreadDid,
+};
 pub(crate) use what_each_node_did_lately::ProjectTickOfARun;
 #[cfg(test)]
 pub(crate) use what_each_node_did_lately::{PictureFinishedLately, PicturesFinishedLately};

@@ -12,7 +12,8 @@ use parking_lot::{Condvar, Mutex};
 use streamlib_project_repository::ProjectTransactionAuthor;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     EndOfASavedRecording, EventsOfASavedRecording, GraphicsCardDuringARecording,
-    RecordingUnderWaySoFar, StopRecordingToolResult, WhyARecordingEndedOnTheWire,
+    HowThreadsWereSeenOnTheirCores, RecordingUnderWaySoFar, StopRecordingToolResult,
+    WhyARecordingEndedOnTheWire,
 };
 
 use super::finished_events_awaiting_their_file::{
@@ -25,6 +26,9 @@ use super::perfetto_trace_encoding::{
 use super::performance_recorder_of_one_project::PerformanceRecorderOfOneProject;
 use super::readings_of_the_graphics_card::{GraphicsCardReadForARecording, ReadsTheGraphicsCard};
 use super::saved_performance_recordings::{SavedPerformanceRecordings, WhatARecordingIsOf};
+use super::threads_of_the_project_on_their_cores::{
+    ThreadsOfTheProjectOnTheirCores, what_sees_a_thread_here,
+};
 use crate::core::media_clock::MediaClock;
 use crate::core::{Error, Result};
 
@@ -97,6 +101,7 @@ impl PerformanceRecordingWrittenToItsFile {
             saved: Arc::clone(&saved),
             how_it_ended: Arc::clone(&how_it_ended),
             graphics_card: None,
+            threads_on_cores: None,
             outcome: Err("the recording's thread ended before its file was whole".to_owned()),
         };
         let its_thread = RecordingThread {
@@ -108,6 +113,7 @@ impl PerformanceRecordingWrittenToItsFile {
             asked_to_end,
             began_at: Duration::from_nanos(monotonic_ns),
             at_most,
+            threads: ThreadsOfTheProjectOnTheirCores::seen_by(what_sees_a_thread_here()),
             _graphics_card_read: graphics_card_read,
         };
         let saved_as = {
@@ -134,6 +140,8 @@ impl PerformanceRecordingWrittenToItsFile {
                         .record_until_it_ends(what_it_is_of, clocks)
                         .map(|end| {
                             answered_as_its_thread_ends.graphics_card = end.graphics_card;
+                            answered_as_its_thread_ends.threads_on_cores =
+                                Some(end.threads_on_cores);
                             saved_as(&end)
                         })
                         .map_err(|failure| {
@@ -217,6 +225,7 @@ struct AnsweredAsTheRecordingsThreadEnds {
     saved: Arc<SavedPerformanceRecordings>,
     how_it_ended: Arc<HowARecordingEnded>,
     graphics_card: Option<GraphicsCardDuringARecording>,
+    threads_on_cores: Option<HowThreadsWereSeenOnTheirCores>,
     outcome: std::result::Result<StopRecordingToolResult, String>,
 }
 
@@ -238,6 +247,7 @@ impl Drop for AnsweredAsTheRecordingsThreadEnds {
                     }),
                     because: saved.ended_because,
                     graphics_card: self.graphics_card,
+                    threads_on_cores: self.threads_on_cores,
                 }),
         );
         *self.how_it_ended.outcome.lock() = Some(self.outcome.clone());
@@ -255,6 +265,7 @@ struct RecordingThread {
     /// On the machine's monotonic clock.
     began_at: Duration,
     at_most: Duration,
+    threads: ThreadsOfTheProjectOnTheirCores,
     _graphics_card_read: Option<GraphicsCardReadForARecording>,
 }
 
@@ -270,12 +281,27 @@ impl RecordingThread {
         let mut events_recorded = 0;
         let mut lost_by_the_last_write = 0;
         let mut lost_at_the_earliest_ns = 0;
+        self.see_the_threads_that_ran_a_node();
         loop {
             let ended_because = self.why_it_ended_by_the_next_write();
             if ended_because.is_some() {
                 self.recorder.hand_no_more_finished_runs();
             }
             let recorded_for = MediaClock::now().saturating_sub(self.began_at);
+            events_recorded += self.encode_where_the_threads_were(&mut encoder, &mut encoded);
+            if ended_because.is_some() {
+                let ended_at_ns = (self.began_at + recorded_for).as_nanos() as u64;
+                self.threads.end_each_time_under_way(ended_at_ns, |time| {
+                    encoder.append_a_time_of_a_thread(
+                        &time,
+                        |row| self.recorder.node_of_the_row(row),
+                        &mut encoded,
+                    );
+                    events_recorded += 1;
+                });
+            } else {
+                self.see_the_threads_that_ran_a_node();
+            }
             if ended_because.is_some() {
                 self.finished_events
                     .end_once_the_submissions_on_the_card_are_read(
@@ -307,6 +333,7 @@ impl RecordingThread {
                 events_lost,
                 ended_because,
                 graphics_card: encoder.graphics_card_so_far(),
+                threads_on_cores: self.threads.how_they_were_seen(),
             });
             if let Some(end) = end {
                 encoder.append_the_end(end, &mut encoded);
@@ -352,6 +379,33 @@ impl RecordingThread {
                 Some(WhyARecordingEndedOnTheWire::RuntimeShutDown)
             }
         }
+    }
+
+    fn see_the_threads_that_ran_a_node(&mut self) {
+        self.threads.see(
+            self.recorder.threads_of_the_nodes(),
+            MediaClock::now().as_nanos() as u64,
+        );
+    }
+
+    /// Append where each thread that ran a node was since this last did to `encoded`, and answer
+    /// how many times that was.
+    fn encode_where_the_threads_were(
+        &mut self,
+        encoder: &mut PerfettoTraceEncoder,
+        encoded: &mut Vec<u8>,
+    ) -> u64 {
+        let mut times = 0;
+        let lost = self.threads.take_the_times_that_ended(|time| {
+            encoder.append_a_time_of_a_thread(
+                &time,
+                |row| self.recorder.node_of_the_row(row),
+                encoded,
+            );
+            times += 1;
+        });
+        self.finished_events.count_lost(lost);
+        times
     }
 
     /// Append what waits to `encoded`, no more than the queue holds, since one filled as fast as

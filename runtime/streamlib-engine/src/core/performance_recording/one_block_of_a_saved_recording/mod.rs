@@ -52,6 +52,10 @@ pub struct BlockOfARecording {
     pub began_after_its_tick_ns: Option<u64>,
     /// The processor time its thread spent in it.
     pub processor_time_ns: Option<u64>,
+    /// The processor core its thread was on as it began, for a run of a node.
+    pub core_it_began_on: Option<u32>,
+    /// The core its thread was on as it ended.
+    pub core_it_ended_on: Option<u32>,
     /// The time half of the blocks of its name took no longer than.
     pub median_lasted_ns: u64,
     /// How many blocks `of_its_name` holds.
@@ -113,6 +117,7 @@ fn block_in(
             ))
         })?;
     let of_its_name = blocks_named_as(block, on_row, recording);
+    let cores = recording.cores_of(block);
     if of_its_name.len() > MOST_ANSWERED {
         return Err(Error::Configuration(format!(
             "row {row} holds more than {MOST_ANSWERED} blocks of that name; ask \
@@ -142,6 +147,8 @@ fn block_in(
             .and_then(|tick| when_a_tick_began(recording, tick))
             .and_then(|tick_began| block.began_after_ns.checked_sub(tick_began)),
         processor_time_ns: block.processor_time.ns(),
+        core_it_began_on: cores.it_began_on,
+        core_it_ended_on: cores.it_ended_on,
         median_lasted_ns: median_of(
             &mut of_its_name
                 .iter()

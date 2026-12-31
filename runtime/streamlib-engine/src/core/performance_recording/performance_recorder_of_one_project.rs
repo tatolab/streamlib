@@ -23,6 +23,7 @@ use super::finished_node_run::{
 use super::messages_of_a_node::{
     MarkedMessage, MarkedMessageOfANode, TakesTheMarkedMessagesOfANode,
 };
+use super::threads_of_the_project_on_their_cores::ThreadOfANode;
 use super::what_each_node_did_lately::{
     PicturesFinishedLately, ProjectTickOfARun, WhatANodeDidInATick, WhatEachNodeDidLately,
 };
@@ -375,6 +376,12 @@ impl PerformanceRecorderOfOneProject {
             .take_the_runs_since_this_last_did(|row, ran| self.did_lately.note_a_run(row, ran));
         self.did_lately
             .let_go_of_what_is_old(MediaClock::now().as_nanos() as u64);
+    }
+
+    /// The thread each node last ran on, a helper's by the runs it wrote until now.
+    pub(super) fn threads_of_the_nodes(&self) -> Vec<ThreadOfANode> {
+        self.note_what_the_helpers_ran_lately();
+        self.did_lately.threads_of_the_nodes()
     }
 
     /// The project's past hour.
