@@ -591,15 +591,15 @@ def build(downloads: Path):
     street = Street(downloads)
     stage = street.stage
     P = lambda *a, **k: Prop(downloads, *a, **k)
-    P("exterior_aircon_unit", {"unit": ["exterior_aircon_unit"], "unit_rusted": ["exterior_aircon_unit_rusted"]})
-    P("utility_box_01", {"cabinet": ["utility_box_01_box"]})
-    P("trashbag", {"bag": ["trashbag"]})
+    P("exterior_aircon_unit", {"unit": ["exterior_aircon_unit"], "unit_rusted": ["exterior_aircon_unit_rusted"]}, share=0.3)
+    P("utility_box_01", {"cabinet": ["utility_box_01_box"]}, share=0.35)
+    P("trashbag", {"bag": ["trashbag"]}, share=0.45)
     P("metal_trash_can", {"can": ["metal_trash_can", "metal_trash_can_handle_left", "metal_trash_can_handle_right", "metal_trash_can_lid"],
                           "can_rusted": ["metal_trash_can_rust", "metal_trash_can_rust_handle_left", "metal_trash_can_rust_handle_right", "metal_trash_can_rust_lid"]})
-    P("plastic_crate_01", {"crate": ["plastic_crate_01"]})
-    P("cardboard_box_01", {"carton": ["cardboard_box_01"]})
-    P("metal_stool_01", {"stool": ["metal_stool_01"]})
-    P("water_manhole_cover", {"manhole": ["water_manhole_cover", "water_manhole_cover_frame"]})
+    P("plastic_crate_01", {"crate": ["plastic_crate_01"]}, share=0.35)
+    P("cardboard_box_01", {"carton": ["cardboard_box_01"]}, share=0.12)
+    P("metal_stool_01", {"stool": ["metal_stool_01"]}, share=0.25)
+    P("water_manhole_cover", {"manhole": ["water_manhole_cover", "water_manhole_cover_frame"]}, share=0.3)
     P("modular_pipes", {"pipe": ["pipe_200cm_metal"]})
     for i, (name, (source, meters, color)) in enumerate(WALLS.items()):
         weathered_wall(street, name, source, meters, color, 200 + 7 * i)

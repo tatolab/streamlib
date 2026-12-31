@@ -42,10 +42,43 @@ def turned(q, v):
     return v + w * t + np.cross(axis, t)
 
 
-class Prop:
-    """The parts of a downloaded model, written once as a file the street places many times."""
+def fewer_triangles(points, normals, st, faces, share):
+    """`share` of the triangles of a mesh, picked by Blender's Decimate modifier, with the places on its
+    pictures kept and its edges as sharp as they were."""
+    import bpy
 
-    def __init__(self, downloads: Path, name: str, parts: dict[str, list[str]], scale: float = 1.0):
+    _, first, welded = np.unique(np.round(points, 6), axis=0, return_index=True, return_inverse=True)
+    welded = welded.reshape(-1)[faces]
+    whole = (welded[:, 0] != welded[:, 1]) & (welded[:, 1] != welded[:, 2]) & (welded[:, 2] != welded[:, 0])
+    held = bpy.data.meshes.new("fewer")
+    held.from_pydata(points[first].tolist(), [], welded[whole].tolist())
+    held.uv_layers.new(name="st").data.foreach_set("uv", st[faces[whole].reshape(-1)].astype("f4").reshape(-1))
+    held.shade_smooth()
+    held.set_sharp_from_angle(angle=math.radians(38))
+    it = bpy.data.objects.new("fewer", held)
+    bpy.context.scene.collection.objects.link(it)
+    it.modifiers.new("Decimate", "DECIMATE").ratio = share
+    made = it.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+    made.calc_loop_triangles()
+    corners, count = np.empty(len(made.loop_triangles) * 3, "i4"), len(made.loops)
+    made.loop_triangles.foreach_get("loops", corners)
+    at, ways, places, vertex = np.empty(len(made.vertices) * 3, "f4"), np.empty(count * 3, "f4"), np.empty(count * 2, "f4"), np.empty(count, "i4")
+    made.vertices.foreach_get("co", at)
+    made.corner_normals.foreach_get("vector", ways)
+    made.uv_layers[0].data.foreach_get("uv", places)
+    made.loops.foreach_get("vertex_index", vertex)
+    each = np.concatenate([at.reshape(-1, 3)[vertex], ways.reshape(-1, 3), places.reshape(-1, 2)], 1)
+    bpy.data.objects.remove(it)
+    bpy.data.meshes.remove(held)
+    each, place = np.unique(np.round(each, 5), axis=0, return_inverse=True)
+    return each[:, :3].astype("f8"), each[:, 3:6].astype("f8"), each[:, 6:].astype("f8"), place.reshape(-1)[corners].reshape(-1, 3)
+
+
+class Prop:
+    """The parts of a downloaded model, written once as a file the street places many times, with `share` of
+    its triangles."""
+
+    def __init__(self, downloads: Path, name: str, parts: dict[str, list[str]], scale: float = 1.0, share: float = 1.0):
         self.name, folder = name, downloads / "p" / name
         gltf = json.loads((folder / f"{name}.gltf").read_text())
         data = [(folder / b["uri"]).read_bytes() for b in gltf["buffers"]]
@@ -86,10 +119,11 @@ class Prop:
                     by_material.setdefault(primitive["material"], []).append((points * scale, normals, st, read(primitive["indices"])[:, 0]))
             for number, (material, pieces) in enumerate(by_material.items()):
                 offsets = np.cumsum([0] + [len(p[0]) for p in pieces])
-                mesh(stage, f"/Prop/Mesh{number}", np.concatenate([p[0] for p in pieces]),
-                     np.concatenate([p[3].astype("i8") + o for p, o in zip(pieces, offsets)]).reshape(-1, 3),
-                     np.concatenate([p[2] for p in pieces]), f"/Prop/Looks/Material{number}",
-                     np.concatenate([p[1] for p in pieces]))
+                points, normals, st = (np.concatenate([p[i] for p in pieces]) for i in range(3))
+                faces = np.concatenate([p[3].astype("i8") + o for p, o in zip(pieces, offsets)]).reshape(-1, 3)
+                if share < 1.0:
+                    points, normals, st, faces = fewer_triangles(points, normals, st, faces, share)
+                mesh(stage, f"/Prop/Mesh{number}", points, faces, st, f"/Prop/Looks/Material{number}", normals)
                 self._material(stage, gltf, gltf["materials"][material], folder, into, f"/Prop/Looks/Material{number}")
             stage.GetRootLayer().Save()
 
