@@ -40,7 +40,7 @@ mod surface_corners;
 
 pub use deformations::Deformations;
 pub(crate) use deformations::{deformation_texel_count, deformation_texels_of};
-use glow_a_light_stands_on::is_a_glow_to_stand_on;
+use glow_a_light_stands_on::{LightsOnGlows, glow_to_stand_on};
 pub use glowing_objects::GlowingPart;
 use glowing_objects::glowing_parts_of;
 pub use light_records::PlacedLight;
@@ -252,8 +252,11 @@ pub struct DrawingTextures {
     pub images_read: ImagesRead,
     /// The box the meshes fill in the stage's space, or `None` for a stage with no meshes.
     pub bounds: Option<Range3d>,
-    /// Each part of a mesh that glows, whose light the bounce works out from it.
-    pub glowing_parts: Vec<GlowingPart>,
+    /// Each part of a mesh that glows, whose light the bounce works out from it while no light
+    /// stands on the mesh.
+    pub glowing_parts: Arc<Vec<GlowingPart>>,
+    /// The glowing meshes its lights stand on.
+    pub lights_on_glows: LightsOnGlows,
     /// Where each mesh record's grid stands, by its index, as `with_prims_moved` places it.
     pub placed_records: Vec<PlacedRecord>,
     /// Where each light the records texture holds stands, by its index in `lights`.
@@ -729,6 +732,7 @@ impl DrawingTextures {
                 displacement,
             } = grid_corners;
             let heights = heights_moving(drawing, mesh, grid_kind);
+            let glows_in = glowing_parts_of(drawing, mesh, grid_kind, mesh_index);
             let mut placed = PlacedRecord {
                 world: mesh.world,
                 local_bounds: *local_bounds,
@@ -747,10 +751,12 @@ impl DrawingTextures {
                     _ => ShownWhere::Anywhere,
                 },
                 see_through: None,
-                is_a_glow_to_stand_on: matches!(
+                glow: matches!(
                     grid_kind,
                     DrawnGridKind::Mesh | DrawnGridKind::Instanced { .. }
-                ) && is_a_glow_to_stand_on(drawing, mesh),
+                )
+                .then(|| glow_to_stand_on(drawing, mesh, !glows_in.is_empty()))
+                .flatten(),
             };
             bounds = bounds.union(placed.framed_bounds());
             if matches!(grid_kind, DrawnGridKind::Shadow { .. }) {
@@ -825,8 +831,7 @@ impl DrawingTextures {
             records.push(skin_texel);
             records.push(extents_texel(local_bounds, *thickness_within));
             let height_level = displacement.map_or(0.0, |held| held.texels_a_side.log2() + 1.0);
-            let glows_in = glowing_parts_of(drawing, mesh, grid_kind, mesh_paths.len());
-            records.push([height_level, flag(!glows_in.is_empty()), 0.0, 0.0]);
+            records.push([height_level, 0.0, 0.0, 0.0]);
             glowing_parts.extend(glows_in);
             mesh_paths.push(mesh.path.clone());
         }
@@ -845,6 +850,15 @@ impl DrawingTextures {
         let first_light_texel = records.len();
         let environment = laid_out_environment(drawing);
         light_records::push_light_records(&mut records, drawing, environment.as_ref());
+        let placed_lights: Vec<_> = drawing.lights.iter().map(PlacedLight::of).collect();
+        let lights_on_glows =
+            LightsOnGlows::found(&placed_lights, &placed_records, &vertices, None);
+        lights_on_glows.write_into(
+            &mut records,
+            &placed_records,
+            &placed_lights,
+            first_light_texel,
+        );
 
         for (blend_shape_texel, weights) in weights_of_each_mesh {
             records[blend_shape_texel][3] = records.len() as f32;
@@ -876,9 +890,10 @@ impl DrawingTextures {
             images: drawing.textures.clone(),
             images_read: ImagesRead::by(drawing),
             bounds: (!bounds.is_empty()).then_some(bounds),
-            glowing_parts,
+            glowing_parts: Arc::new(glowing_parts),
+            lights_on_glows,
             placed_records,
-            placed_lights: drawing.lights.iter().map(PlacedLight::of).collect(),
+            placed_lights,
             reached_by_the_cards,
             cameras: drawing.cameras.clone(),
             holds_a_face_anchor: drawing.holds_a_face_anchor,

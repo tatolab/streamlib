@@ -6,39 +6,58 @@
 
 use openusd::gf;
 
-use super::FLOATS_PER_CORNER;
 use super::glowing_objects::MOST_TRIANGLES_TOLD;
-use super::light_records::PlacedLight;
-use crate::scene_drawing::{DrawnLightKind, DrawnMesh, MaterialInput, SceneDrawing};
+use super::laid_out_vertices::Vertices;
+use super::light_records::{PlacedLight, TEXEL_OF_THE_IMAGE_OR_GLOW, TEXELS_PER_LIGHT};
+use super::moved_meshes::PlacedRecord;
+use super::{DrawingTextures, FLOATS_PER_CORNER, TEXELS_PER_MESH, Texel, flag};
+use crate::scene_drawing::{DrawnMesh, MaterialInput, SceneDrawing};
 
-/// How many triangles a mesh may have for a light to be looked for on it: a screen or a lamp's
-/// panel has a few, and looking through a whole model for each drawing would hold it up.
-const MOST_TRIANGLES_LOOKED_THROUGH: usize = 4096;
+/// How many triangles a mesh may have for a rect light on it to shine as the mesh glows: a screen
+/// or a lamp's panel has a few.
+const MOST_TRIANGLES_SHONE_FOR: usize = 4096;
+/// The texel of a mesh's record whose second number says whether its glow is told in
+/// `glowing_parts`.
+pub(super) const TEXEL_OF_THE_GLOW_TOLD: usize = 12;
 
-/// The glow a light stands on.
+/// How a mesh a light may stand on glows.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct GlowStoodOn {
-    /// The index of the surface's material in the drawing's.
-    pub material: usize,
-    /// The light's radiance over the surface's own, by the brightest channel of each, or 1 where
-    /// an image is what the surface gives off.
-    pub as_bright_as: f32,
-    /// Whether an image is what the surface gives off, which its reflection shows and the light's
-    /// face does not.
-    pub is_an_image: bool,
+pub struct GlowToStandOn {
+    /// The index of its material in the drawing's.
+    material: usize,
+    /// How bright it is by its brightest channel, or `None` where an image says.
+    brightest: Option<f32>,
+    /// Whether a rect light on it shines as the mesh glows.
+    is_shone_for: bool,
+    /// Whether its light is worked out from its parts while no light stands on it.
+    pub(super) is_told_in_parts: bool,
 }
 
-/// How bright the surface of `mesh` glows by its brightest channel, or `None` for one that does not
-/// glow; `Some(None)` where an image says.
-fn glow_of(drawing: &SceneDrawing, mesh: &DrawnMesh) -> Option<(usize, Option<f32>)> {
+/// How `mesh` glows, whose light is worked out from its parts where it `is_told_in_parts`, or
+/// `None` for one that does not glow or is too large to look for lights on.
+pub(super) fn glow_to_stand_on(
+    drawing: &SceneDrawing,
+    mesh: &DrawnMesh,
+    is_told_in_parts: bool,
+) -> Option<GlowToStandOn> {
+    let triangles = mesh.positions.len() / 3;
     let material = mesh.material?;
-    match &drawing.materials.get(material)?.emissive {
-        MaterialInput::Texture(_) => Some((material, None)),
+    let brightest = match &drawing.materials.get(material)?.emissive {
+        MaterialInput::Texture(_) => None,
         MaterialInput::Value(color) => {
             let brightest = color.iter().copied().fold(0.0, f32::max);
-            (brightest > 0.0).then_some((material, Some(brightest)))
+            if brightest <= 0.0 {
+                return None;
+            }
+            Some(brightest)
         }
-    }
+    };
+    (triangles <= MOST_TRIANGLES_TOLD).then_some(GlowToStandOn {
+        material,
+        brightest,
+        is_shone_for: triangles <= MOST_TRIANGLES_SHONE_FOR,
+        is_told_in_parts,
+    })
 }
 
 /// Whether `light`'s face lies over the triangle whose middle is `middle` and whose front faces
@@ -64,11 +83,6 @@ fn stands_on(light: &PlacedLight, middle: gf::Vec3d, normal: gf::Vec3d) -> bool 
         && off.dot(up).abs() / sides[1].max(1e-6) < sides[1] + 0.02 * reach
 }
 
-/// Each of the triangles of `mesh` where it stands: its middle and the way its front faces.
-fn faces_of(mesh: &DrawnMesh) -> impl Iterator<Item = (gf::Vec3d, gf::Vec3d)> {
-    (mesh.positions.as_chunks::<3>().0.iter()).filter_map(|corners| face_of(&mesh.world, *corners))
-}
-
 /// The middle of the triangle of `corners` that `world` places and the way its front faces, or
 /// `None` for one with no area.
 fn face_of(world: &gf::Mat4d, corners: [[f32; 3]; 3]) -> Option<(gf::Vec3d, gf::Vec3d)> {
@@ -78,15 +92,9 @@ fn face_of(world: &gf::Mat4d, corners: [[f32; 3]; 3]) -> Option<(gf::Vec3d, gf::
     (normal.length() > 0.0).then(|| ((a + b + c) * (1.0 / 3.0), normal.normalize()))
 }
 
-/// Whether a light may stand on `mesh`: one that glows, as the drawing tells its light from its
-/// triangles.
-pub(super) fn is_a_glow_to_stand_on(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
-    mesh.positions.len() / 3 <= MOST_TRIANGLES_TOLD && glow_of(drawing, mesh).is_some()
-}
-
 /// Whether `light`'s face may lie over anything in the box `local_bounds` of the space `world`
 /// places: within what `stands_on` takes along the way it faces and along each of its sides.
-pub(super) fn may_stand_in_the_box(
+fn may_stand_in_the_box(
     light: &PlacedLight,
     local_bounds: &gf::Range3d,
     world: &gf::Mat4d,
@@ -120,7 +128,7 @@ pub(super) fn may_stand_in_the_box(
 
 /// Whether `light` stands on any of the triangles whose corners' floats are `corners`, which
 /// `world` places.
-pub(super) fn stands_on_the_grid(light: &PlacedLight, corners: &[f32], world: &gf::Mat4d) -> bool {
+fn stands_on_the_grid(light: &PlacedLight, corners: &[f32], world: &gf::Mat4d) -> bool {
     let (corners, _) = corners.as_chunks::<FLOATS_PER_CORNER>();
     let (triangles, _) = corners.as_chunks::<3>();
     triangles
@@ -129,70 +137,118 @@ pub(super) fn stands_on_the_grid(light: &PlacedLight, corners: &[f32], world: &g
         .any(|(middle, normal)| stands_on(light, middle, normal))
 }
 
-/// Whether a rect or disk light that gives off light stands on any of `mesh`, which the light then
-/// shines for: the shaders leave its glow to the light.
-pub(super) fn a_light_stands_on_the_mesh(drawing: &SceneDrawing, mesh: &DrawnMesh) -> bool {
-    let standing: Vec<PlacedLight> = drawing
-        .lights
-        .iter()
-        .filter(|light| {
-            matches!(
-                light.kind,
-                DrawnLightKind::Rect { .. } | DrawnLightKind::Disk { .. }
-            )
-        })
-        .map(PlacedLight::of)
-        .filter(|light| light.shines)
-        .collect();
-    !standing.is_empty()
-        && faces_of(mesh).any(|(middle, normal)| {
-            standing
-                .iter()
-                .any(|light| stands_on(light, middle, normal))
-        })
+/// Each rect or disk light that gives off light and the mesh record it stands on, by their indices,
+/// in the order of the records: a light may stand on several, and several on one.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LightsOnGlows(Vec<(usize, usize)>);
+
+impl LightsOnGlows {
+    /// Which of `lights` stand on which of `placed`, whose corners `vertices` hold. What `kept` says
+    /// of a light and a mesh that stand where they did when it was found is taken from it.
+    pub(super) fn found(
+        lights: &[PlacedLight],
+        placed: &[PlacedRecord],
+        vertices: &Vertices,
+        kept: Option<(&Self, &[PlacedLight], &[PlacedRecord])>,
+    ) -> Self {
+        // Only a light with a face stands on anything.
+        let with_a_face: Vec<(usize, &PlacedLight)> = (lights.iter().enumerate())
+            .filter(|(_, light)| light.shines && light.half_sides[0] > 0.0)
+            .collect();
+        let mut found = Vec::new();
+        for (record, (mesh, grid)) in placed.iter().zip(&vertices.grids).enumerate() {
+            if mesh.glow.is_none() {
+                continue;
+            }
+            let floats =
+                grid.corners.start * FLOATS_PER_CORNER..grid.corners.end * FLOATS_PER_CORNER;
+            let corners = vertices.floats.get(floats).unwrap_or_default();
+            found.extend(with_a_face.iter().filter_map(|&(index, light)| {
+                let stands_on_it = match kept {
+                    Some((before, lights, placed))
+                        if lights[index].world == light.world
+                            && placed[record].world == mesh.world =>
+                    {
+                        before.0.contains(&(index, record))
+                    }
+                    _ => {
+                        may_stand_in_the_box(light, &mesh.local_bounds, &mesh.world)
+                            && stands_on_the_grid(light, corners, &mesh.world)
+                    }
+                };
+                stands_on_it.then_some((index, record))
+            }));
+        }
+        Self(found)
+    }
+
+    /// Whether a light stands on the mesh of `record`, which leaves its glow to the light.
+    pub(super) fn has_one_on(&self, record: usize) -> bool {
+        self.0.iter().any(|(_, stood_on)| *stood_on == record)
+    }
+
+    /// Writes into `records`' texels what the shaders tell each glow and each light by: whether a
+    /// mesh's glow is told in parts, and what glow a rect light with no image stands on and how
+    /// bright the light is to it.
+    pub(super) fn write_into(
+        &self,
+        records: &mut [Texel],
+        placed: &[PlacedRecord],
+        lights: &[PlacedLight],
+        first_light_texel: usize,
+    ) {
+        for (record, mesh) in placed.iter().enumerate() {
+            if let Some(glow) = &mesh.glow
+                && let Some(texel) =
+                    records.get_mut(record * TEXELS_PER_MESH + TEXEL_OF_THE_GLOW_TOLD)
+            {
+                texel[1] = flag(glow.is_told_in_parts && !self.has_one_on(record));
+            }
+        }
+        for (index, light) in lights.iter().enumerate() {
+            let Some(radiance) = light.radiance_like_a_glow else {
+                continue;
+            };
+            let stood_on = (self.0.iter())
+                .filter(|(standing, _)| *standing == index)
+                .filter_map(|(_, record)| placed.get(*record)?.glow)
+                .find(|glow| glow.is_shone_for);
+            let at = first_light_texel + index * TEXELS_PER_LIGHT + TEXEL_OF_THE_IMAGE_OR_GLOW;
+            if let Some(texel) = records.get_mut(at) {
+                *texel = stood_on.map_or([0.0; 4], |glow| {
+                    let as_bright_as = glow.brightest.map_or(1.0, |brightest| radiance / brightest);
+                    // Its reflection shows an image, which the light's face does not.
+                    let is_an_image = flag(glow.brightest.is_none());
+                    [is_an_image, as_bright_as, 0.0, glow.material as f32 + 1.0]
+                });
+            }
+        }
+    }
 }
 
-/// The glow each of the drawing's lights stands on, by the light's index: none for a light that is
-/// no rect, has an image of its own or gives off nothing.
-pub(super) fn glows_the_lights_stand_on(drawing: &SceneDrawing) -> Vec<Option<GlowStoodOn>> {
-    let mut standing_on = vec![None; drawing.lights.len()];
-    let looked_for: Vec<(usize, PlacedLight, f32)> = drawing
-        .lights
-        .iter()
-        .enumerate()
-        .filter_map(|(index, light)| {
-            if !matches!(light.kind, DrawnLightKind::Rect { .. }) {
-                return None;
-            }
-            let radiance = light.intensity * light.color.iter().copied().fold(0.0, f32::max);
-            (light.texture.is_none() && radiance > 0.0).then_some((
-                index,
-                PlacedLight::of(light),
-                radiance,
-            ))
-        })
-        .collect();
-    if looked_for.is_empty() {
-        return standing_on;
-    }
-    for mesh in &drawing.meshes {
-        if mesh.positions.len() / 3 > MOST_TRIANGLES_LOOKED_THROUGH {
-            continue;
-        }
-        let Some((material, glow)) = glow_of(drawing, mesh) else {
-            continue;
-        };
-        for (middle, normal) in faces_of(mesh) {
-            for (index, light, radiance) in &looked_for {
-                if standing_on[*index].is_none() && stands_on(light, middle, normal) {
-                    standing_on[*index] = Some(GlowStoodOn {
-                        material,
-                        as_bright_as: glow.map_or(1.0, |glow| radiance / glow),
-                        is_an_image: glow.is_none(),
-                    });
-                }
-            }
+impl DrawingTextures {
+    /// Finds the glows the lights stand on again after a move of some of its meshes and lights from
+    /// where `before` had them, and writes what changed of them into the records.
+    pub(super) fn stand_the_lights_again(&mut self, before: &Self) {
+        let kept = (
+            &before.lights_on_glows,
+            &before.placed_lights[..],
+            &before.placed_records[..],
+        );
+        let found = LightsOnGlows::found(
+            &self.placed_lights,
+            &self.placed_records,
+            &self.vertices,
+            Some(kept),
+        );
+        if found != self.lights_on_glows {
+            found.write_into(
+                self.records.texels.as_chunks_mut::<4>().0,
+                &self.placed_records,
+                &self.placed_lights,
+                self.first_light_texel,
+            );
+            self.lights_on_glows = found;
         }
     }
-    standing_on
 }

@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use super::glowing_objects::FLOATS_PER_GLOWING_PART;
 use super::tests::{a_material, a_triangle};
 use super::*;
 use crate::scene_drawing::{
@@ -231,9 +232,9 @@ fn a_mesh_its_skin_moves_is_shown_anywhere() {
 
 /// Mental-revert: without the look at what each light stands on, a light dragged onto a glowing
 /// screen adds its light to the screen's own, and one dragged off leaves the screen lighting
-/// nothing.
+/// nothing. Laid out again for it, a large scene stops for as long as that takes.
 #[test]
-fn a_moved_light_is_placed_until_it_comes_to_stand_on_a_glow_or_leaves_one() {
+fn a_moved_light_is_placed_as_it_comes_to_stand_on_a_glow_and_leaves_one() {
     let lit_from = |light: Mat4d, screen: Mat4d| {
         let mut glowing = a_material(MaterialInput::Value(1.0), 0.0);
         glowing.emissive = MaterialInput::Value([2.0; 3]);
@@ -277,24 +278,30 @@ fn a_moved_light_is_placed_until_it_comes_to_stand_on_a_glow_or_leaves_one() {
         again.vertices = Arc::clone(&placed.vertices);
         again.deformations = Arc::clone(&placed.deformations);
         assert_eq!(placed, again);
-        Some(())
+        Some(placed.floats_of_the_glowing_parts().len() / FLOATS_PER_GLOWING_PART)
     };
     let off = lit_from(at(3.0), Mat4d::IDENTITY);
     let on = lit_from(at(0.3), Mat4d::IDENTITY);
 
-    assert!(laid_out(&on).glowing_parts.is_empty());
-    assert_eq!(laid_out(&off).glowing_parts.len(), 1);
-    assert_eq!(placed(&off, &lit_from(at(4.0), Mat4d::IDENTITY)), Some(()));
+    let glow_stood_on = |drawing: &SceneDrawing| {
+        let textures = laid_out(drawing);
+        let texel = textures.first_light_texel + light_records::TEXEL_OF_THE_IMAGE_OR_GLOW;
+        <[f32; 4]>::try_from(&textures.records.texels[texel * 4..][..4]).expect("four floats")
+    };
+    assert_eq!(glow_stood_on(&off), [0.0; 4]);
+    assert_eq!(glow_stood_on(&on), [0.0, 1.5, 0.0, 1.0]);
+    let (told, left_to_the_light) = (Some(1), Some(0));
+    assert_eq!(placed(&off, &lit_from(at(4.0), Mat4d::IDENTITY)), told);
     assert_eq!(
         placed(&on, &lit_from(at(5.3), there)),
-        Some(()),
+        left_to_the_light,
         "both move together"
     );
-    assert_eq!(placed(&off, &on), None);
-    assert_eq!(placed(&on, &off), None);
+    assert_eq!(placed(&off, &on), left_to_the_light);
+    assert_eq!(placed(&on, &off), told);
     assert_eq!(
         placed(&on, &lit_from(at(0.3), there)),
-        None,
+        told,
         "the screen moves from under it"
     );
     assert_eq!(
