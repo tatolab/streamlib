@@ -19,7 +19,7 @@ from typing import Any
 from .scene_render_bounce import BOUNCE_FORMAT, BRIGHTEST_BOUNCED, BouncedLight, LightTheRaysFound, halvings_to_scan
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, HDR_BRIGHTEST, NEARNESS, NORMALS, FramePass, ProgramTargets
 from .scene_render_frame_program import ExtentOf, Groups, PerFrame, ProgramTexture
-from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
+from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG, IMAGE_SAMPLERS
 from .scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_SIZE
 from .scene_render_traced_bounce_shaders import (
     BOUNCE_LIGHT_RAYS_SLANG,
@@ -94,6 +94,7 @@ class TracedBounce:
             vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
             fragment_source=BOUNCE_MET_FRAGMENT_SLANG,
             label="scene-render-bounce-met",
+            samplers=IMAGE_SAMPLERS,
             push_constant_size=SCENE_RENDER_PUSH_CONSTANT_SIZE,
         )
         self._over_the_frames = gpu.create_graphics_kernel(

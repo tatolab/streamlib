@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled
 from tatolab.scene import SceneState, scene_render_traced_light
+from tatolab.scene.scene_render_images import IMAGE_SAMPLERS
 from tatolab.scene.scene_render_traced_reflections import halvings_to_reflect
 from tatolab.scene.scene_render_traced_reflections_shaders import (
     REFLECTIONS_FILLED_FRAGMENT_SLANG,
@@ -93,3 +94,13 @@ def test_the_passes_compile(tmp_path: Path, stage: str, source: str):
         cwd=tmp_path, capture_output=True, text=True,
     )
     assert compiled.returncode == 0, compiled.stderr
+
+
+@pytest.mark.parametrize("label", [MET, "scene-render-bounce-met"])
+def test_an_image_repeats_where_a_ray_reads_it(tmp_path: Path, label: str):
+    each_frame, ctx, states, _, _ = a_scene_render(
+        reflections=ValueInput(True), ambient_occlusion=ValueInput(True), traces_rays=True
+    )
+    states.waiting.append(SceneState(str(a_room(tmp_path))))
+    each_frame(ctx)
+    assert kernel_labeled(ctx, label).arguments["samplers"] == IMAGE_SAMPLERS
