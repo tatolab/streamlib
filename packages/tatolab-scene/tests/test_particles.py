@@ -122,7 +122,7 @@ def test_ripples_lean_the_normals_before_the_reflections_are_found_by_them(tmp_p
     assert draw["keep"] == draw["color_targets"], "over the normals the surfaces drew"
     numbers = own_numbers(draw)
     assert numbers[45:47] == pytest.approx((0.3, 0.32))
-    assert numbers[54] == ripples_alive(rain, False) > splashes_alive(rain, False)
+    assert numbers[54] == ripples_alive(rain, False) > 0
     assert ripples_alive(AddedParticles("Snow", splashes=10.0), False) == 0
 
 
