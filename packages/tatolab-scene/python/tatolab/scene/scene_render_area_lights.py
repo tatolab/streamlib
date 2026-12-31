@@ -126,6 +126,9 @@ DISK_POLYGON_REACH = 1.1
 SMALL_FACE = 0.1
 THIN_STRIP = 0.0025
 SHORT_STRIP = 0.6
+#: The faces seen as one point, by what their half sides' squares add up to over that of the distance to
+#: them. Such a face's light is under 2% off, and over a street of 35 signs all of it under 0.5%.
+FAR_FACE = 0.04
 
 #: What a rect or disk light's face lands on a point and sends the eye off it, with
 #: `THE_AREA_LIGHT_TABLE_NUMBER` for the table's binding. It reads the records and the images
@@ -218,6 +221,19 @@ float form_factor_of_four_points(float3 c, float3 a, float3 u, bool disk, bool s
                             + 2.0 * (x * dot(c, longer) + y * dot(c, shorter) + x * y * dot(a, u));
     float4 height = c.z + x * longer.z + y * shorter.z;
     return max(dot(cross(a, u), c), 0.0) * dot(area, height / (distance_squared * distance_squared)) / PI;
+}
+
+// Whether the face of center `c` and half sides or radius vectors `a` and `u` in the cosine's space
+// lies wholly above the horizon and so far for its size that it is as good as one point.
+bool is_far(float3 c, float3 a, float3 u, bool disk) {
+    float reach = disk ? DISK_POLYGON_REACH * sqrt(a.z * a.z + u.z * u.z) : abs(a.z) + abs(u.z);
+    return c.z - reach > 0.0 && dot(a, a) + dot(u, u) < FAR_FACE * dot(c, c);
+}
+
+// The form factor of a face `is_far` says that of.
+float form_factor_of_a_far_face(float3 c, float3 a, float3 u, bool disk) {
+    float distance_squared = dot(c, c);
+    return (disk ? 1.0 : 4.0 / PI) * max(dot(cross(a, u), c), 0.0) * c.z / (distance_squared * distance_squared);
 }
 
 // The form factor of what is above the horizon of the face of center `c` and half sides or radius
@@ -366,6 +382,12 @@ float3 light_off(FaceSeen face, float4 m) {
     float3 c = taken(face.center, m);
     float3 a = taken(face.across, m);
     float3 u = taken(face.up, m);
+    [branch]
+    if (is_far(c, a, u, face.disk) && !face.has_an_image) {
+        // That far off, a live picture is read as blurred as it gets.
+        float seen = form_factor_of_a_far_face(c, a, u, face.disk);
+        return face.live >= 0 ? seen * live_light_mean(face.live) : float3(seen, seen, seen);
+    }
     float share = face_form_factor(c, a, u, face.disk);
     float3 light = float3(share, share, share);
     if (share <= 0.0) return light;
@@ -391,6 +413,7 @@ bool face_cannot_land<Records : LightRecords>(uint light, bool disk, float3 p, f
     .replace("THE_AREA_LIGHT_TEXTURE_EXTENT", ", ".join(f"{side}.0" for side in AREA_LIGHT_TEXTURE_EXTENT))
     .replace("DISK_POLYGON_REACH", f"{DISK_POLYGON_REACH!r}")
     .replace("SMALL_FACE", f"{SMALL_FACE!r}")
+    .replace("FAR_FACE", f"{FAR_FACE!r}")
     .replace("THIN_STRIP", f"{THIN_STRIP!r}")
     .replace("SHORT_STRIP", f"{SHORT_STRIP!r}")
     .replace("THE_AREA_LIGHT_TABLE_SIDE", f"{AREA_LIGHT_TABLE_SIDE}.0")

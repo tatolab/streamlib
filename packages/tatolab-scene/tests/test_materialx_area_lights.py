@@ -299,7 +299,8 @@ def added_up_over_its_face(light: "list[tuple[float, ...]]") -> "list[float]":
 @pytest.mark.parametrize(
     "light",
     [
-        # Small for how far they are, and just past being so.
+        # As good as one point, small for how far they are, and just past being so.
+        a_light(2.0, (0.5, 9.0, 0.4), DOWN, (0.5, 0.0, 0.0), (0.0, 0.0, -1.5)),
         a_light(2.0, (0.5, 3.0, 0.4), DOWN, (0.5, 0.0, 0.0), (0.0, 0.0, -0.5)),
         a_light(2.0, (0.5, 1.5, 0.4), DOWN, (0.5, 0.0, 0.0), (0.0, 0.0, -0.01)),
         # A light strip as the virtual set's risers have: seen from far, from as near as its points
@@ -310,7 +311,7 @@ def added_up_over_its_face(light: "list[tuple[float, ...]]") -> "list[float]":
         # Upright beside the surface.
         a_light(2.0, (0.0, 2.0, -2.5), (0.0, 0.0, 1.0), (-0.015, 0.0, 0.0), (0.0, 1.5, 0.0)),
     ],
-    ids=["small", "strip, end on", "strip, far", "strip, near", "strip, nearer", "strip, upright"],
+    ids=["one point", "small", "strip, end on", "strip, far", "strip, near", "strip, nearer", "strip, upright"],
 )
 def test_a_small_or_thin_face_lights_with_what_its_whole_face_sends(light: "list[tuple[float, ...]]", tmp_path: Path) -> None:
     lit, _ = lit_by([light], tmp_path)
