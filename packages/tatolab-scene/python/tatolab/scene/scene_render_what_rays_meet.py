@@ -292,6 +292,8 @@ struct SurfaceMet {{
     float3 glow;
     // Whether its glow is worked out from the object itself.
     bool told_apart;
+    // The number of its material, below 0 for none.
+    int material;
 }};
 
 float2 unpacked(float two) {{
@@ -322,6 +324,7 @@ SurfaceMet surface_met(float4 met, float3 along, float slope) {{
     st *= exp2(float(packed >> 20u) - {LEAST_DOUBLINGS}.0);
     st_slopes = float4(slope, 0.0, 0.0, slope);
     int material = int(round(texel_of(records, mesh + 7u).x));
+    surface.material = material;
     surface.color = texel_of(records, mesh + 8u).xyz;
     surface.glow = float3(0.0, 0.0, 0.0);
     if (material >= 0) {{

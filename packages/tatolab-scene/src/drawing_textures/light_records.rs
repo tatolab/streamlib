@@ -12,7 +12,8 @@ use crate::scene_drawing::{DrawnLight, DrawnLightKind, SceneDrawing};
 /// whether it is lit from the environment's image, where it is and its cone's softness, which way
 /// it faces and how soft its shadow's edges are, the two half sides of a rect or disk light's face with whether its image is sRGB,
 /// and that image's index in `images`, or the glowing surface a rect light with no image stands on:
-/// how bright the light is to that surface's own glow, and its material's index and 1.
+/// whether an image is what that surface gives off, how bright the light is to its own glow, and its
+/// material's index and 1.
 pub const TEXELS_PER_LIGHT: usize = 7;
 
 /// The path of `light` and its kind as an editor names it.
@@ -111,7 +112,12 @@ pub(super) fn push_light_records(
         // The image's index in `images`, and 1 where the light has one.
         records.push(match (image, standing_on.get(index).copied().flatten()) {
             (Some((_, texture)), _) => [texture as f32, 0.0, 1.0, 0.0],
-            (None, Some(glow)) => [0.0, glow.as_bright_as, 0.0, glow.material as f32 + 1.0],
+            (None, Some(glow)) => [
+                flag(glow.is_an_image),
+                glow.as_bright_as,
+                0.0,
+                glow.material as f32 + 1.0,
+            ],
             (None, None) => [0.0; 4],
         });
     }

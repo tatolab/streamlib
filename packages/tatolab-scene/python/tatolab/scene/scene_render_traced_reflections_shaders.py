@@ -88,8 +88,8 @@ Met main(float4 position : SV_Position) {{
     float3 p = from + along * met.x;
     // An image without the grain a rough surface's reflection would not show.
     SurfaceMet surface = surface_met(met, along, lerp(1.0 / 512.0, 1.0 / 32.0, saturate(roughness_held(normal_and_roughness.w) / 0.3)));
-    // The light standing on a glowing surface is reflected by itself.
-    if (any(surface.glow > 0.0) && a_light_stands_on(p, surface.n)) return result;
+    // The light standing on a glowing surface is reflected by itself, but where the glow is an image.
+    if (any(surface.glow > 0.0) && a_light_stands_on(p, surface.n) && !the_light_gives_way(p, surface.n, surface.material)) return result;
     float2 at;
     float3 light;
     if (the_picture_shows(p, surface.n, at) && light_the_frame_before(p, light)) {{

@@ -132,6 +132,7 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
     // What a GPU's register may hold before anything is written there.
     traced_shares[0] = traced_shares[1] = asfloat(uint3(0x7fc00000u, 0x7fc00000u, 0x7fc00000u));
     area_lights_reach(p, surface_normal);
+    reflections_found = THE_REFLECTIONS_FOUND;
     if (THE_FACES_TRACED != NO_FACE_TRACED) {
         traced_faces = THE_FACES_TRACED;
         traced_shares[0] = float3(0.9, 0.8, 0.7);
@@ -186,7 +187,7 @@ def without_its_textures(area_lights: str) -> str:
     return without_the_image
 
 
-def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: str = "NO_FACE_TRACED") -> "tuple[list[float], list[float]]":
+def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: str = "NO_FACE_TRACED", reflections_found: float = 0.0) -> "tuple[list[float], list[float]]":
     """What `lights` light the material with, through `area_lights_reaching` and added up one by one."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
@@ -197,6 +198,7 @@ def lit_by(lights: "list[Any]", tmp_path: Path, most_at_hand: int = 64, traced: 
         HARNESS.replace("THE_RECORDS", records)
         .replace("THE_MOST_AT_HAND", str(most_at_hand))
         .replace("THE_FACES_TRACED", traced)
+        .replace("THE_REFLECTIONS_FOUND", repr(reflections_found))
         .replace("THE_LIGHT_COUNT", str(len(lights)))
         .replace("THE_AREA_LIGHTS", without_its_textures(AREA_LIGHT_FACES_SLANG))
         .replace("THE_REACHING", AREA_LIGHTS_REACHING_SLANG)
@@ -237,6 +239,25 @@ def test_a_light_on_a_live_screen_sends_the_picture_and_one_on_a_still_screen_it
     assert live == pytest.approx(lit_by([SENDING_THE_PICTURE], tmp_path)[0], rel=1e-5)
     still, _ = lit_by([ON_A_STILL_SCREEN], tmp_path)
     assert still == pytest.approx(lit_by([OVERHEAD], tmp_path)[0], rel=1e-5)
+
+
+def test_a_light_on_an_image_gives_way_where_the_reflections_show_the_image(tmp_path: Path) -> None:
+    on_an_image = [*ON_A_STILL_SCREEN[:-1], (1.0, *ON_A_STILL_SCREEN[-1][1:])]
+    own_color, _ = lit_by([ON_A_STILL_SCREEN], tmp_path, reflections_found=1.0)
+    alone, _ = lit_by([on_an_image], tmp_path)
+    found, _ = lit_by([on_an_image], tmp_path, reflections_found=1.0)
+    half_found, _ = lit_by([on_an_image], tmp_path, reflections_found=0.5)
+
+    assert alone == own_color, "a surface of one color is mirrored as its light, and so is an image nothing found"
+    # Of what a surface as rough as 0.4 mirrors, the reflections show 5/32.
+    share = 5.0 / 32.0
+    given_up = [(whole - left) / mirrored for whole, left, mirrored in zip(alone, found, (0.13, 0.12, 0.11))]
+    assert all(each > 0.0 for each in given_up)
+    assert [(whole - left) * 2.0 for whole, left in zip(alone, half_found)] == pytest.approx(
+        [whole - left for whole, left in zip(alone, found)], rel=1e-3
+    )
+    scattered_alone = [whole - given * mirrored / share for whole, given, mirrored in zip(alone, given_up, (0.13, 0.12, 0.11))]
+    assert all(0.0 < scattered < whole for scattered, whole in zip(scattered_alone, alone)), "what it scatters stays"
 
 
 def _dot(a, b) -> float:

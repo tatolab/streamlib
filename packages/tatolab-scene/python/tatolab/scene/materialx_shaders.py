@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
+from .scene_render_reflections import ROUGHNESS_FADED_BY, ROUGHNESS_FADING_FROM
 from .scene_render_shadows import SHADOW_VIEWS_BINDING
 from .scene_render_traced_shadows_read import TRACED_SHADOWS_READ_SLANG
 
@@ -562,6 +563,11 @@ static uint area_light_shadows_read;
 static float3 last_mirrored;
 static float4 last_mirrored_by;
 static float3 last_mirrored_along;
+// The share of what the surface reflects that the scene's reflections found, and how much of it the
+// closure being lit shows: a light standing on an image that glows gives way to it, as they show
+// the image itself.
+static float reflections_found;
+static float images_shown;
 // Which rect and disk lights' shadows rays found, those of `traced_shares`: none, those without a
 // view in the shadow atlas, or every one of them.
 static const uint NO_FACE_TRACED = 0u;
@@ -627,6 +633,7 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     traced_shares[0] = traced_shares[1] = float3(1.0, 1.0, 1.0);
     landing_on = float3(0.0, 0.0, 0.0);
     find_the_live_lights();
+    reflections_found = images_shown = 0.0;
     last_mirrored = float3(0.0, 0.0, 0.0);
     last_mirrored_by = float4(0.0, 0.0, 0.0, -1.0);
     last_mirrored_along = float3(0.0, 0.0, 0.0);
@@ -665,6 +672,10 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, 
                                             inout float3 without_shadows, inout float3 reaching, inout float3 traced) {
     float4 kind_intensity_cone_size = Records::texel(light, 0u);
     float3 light_sent = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
+    if (images_shown > 0.0) {
+        float4 stood_on = Records::texel(light, 6u);
+        if (stood_on.z < 0.5 && stood_on.x > 0.5) light_sent *= 1.0 - images_shown;
+    }
     if (all(light_sent <= 0.0)) return;
     light_sent *= light_off(face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position, t1, t2, n), to_the_cosine);
     bool its_shadow_is_traced = is_traced<Records>(light);
@@ -696,6 +707,7 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3 n, 
 float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     float4 mirrored_by_now = float4(n, roughness);
     if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by) && all(v == last_mirrored_along)) return last_mirrored;
+    images_shown = roughness < 0.0 ? 0.0 : reflections_found * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
     float3 reaching = float3(0.0, 0.0, 0.0);
     uint faces = 0u;
     float3 without_shadows = float3(0.0, 0.0, 0.0);
@@ -732,7 +744,9 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     }
     return reaching;
 }
-""".replace("THE_TRACED_SHADOWS_READ", TRACED_SHADOWS_READ_SLANG).replace("THE_SHADOW_VIEWS", SHADOW_VIEWS_BINDING)
+""".replace("THE_TRACED_SHADOWS_READ", TRACED_SHADOWS_READ_SLANG).replace("THE_SHADOW_VIEWS", SHADOW_VIEWS_BINDING).replace(
+    "FADING_FROM", repr(ROUGHNESS_FADING_FROM)
+).replace("FADED_BY", repr(ROUGHNESS_FADED_BY))
 
 #: What each field of MaterialX's `VertexData` is, in the surfaces' own `VertexToFragment`.
 _VERTEX_DATA_FROM_THE_COLOR_PASS = {
@@ -803,6 +817,7 @@ _LIGHT_REACHES_THE_FRAGMENT = """    scene_reflection = scene_reflection_reachin
     scene_glow_shine = glow_shine_reaching(fragment.clip_position, fragment.camera_depth);
     dome_light_reaches(fragment.world_position, normalize(fragment.world_normal), fragment.clip_position.xy);
     area_lights_reach(fragment.world_position, normalize(fragment.world_normal));
+    reflections_found = scene_reflection.a;
     traced_shadows_reach(fragment.clip_position, fragment.camera_depth);
 """
 
