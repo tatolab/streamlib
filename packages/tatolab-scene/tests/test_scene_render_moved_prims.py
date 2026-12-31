@@ -16,7 +16,7 @@ import pytest
 import tatolab.scene.scene_render_opened_stage
 from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import THE_FLOOR_RAISED, a_scene_render, driving, the_room, uploaded
-from tatolab.scene import SceneState, _native
+from tatolab.scene import SceneState, _native, scene_render_surfaces
 from tatolab.scene.scene_render_opened_stage import OpenedStage
 from tatolab.scene.scene_state import AddedObject
 
@@ -122,6 +122,26 @@ def test_a_prim_a_wire_moves_each_frame_is_placed_again_without_laying_out_or_de
     records = uploaded(ctx, "rgba32_float", _native.DrawingTextures.DATA_TEXTURE_WIDTH)[0]
     # The records texture's fourth texel is the floor's translation row.
     assert records.pixels[0, 3].tolist() == [3.0, 3.0, 3.0, 1.0]
+
+
+def test_a_move_reads_no_surface_of_the_drawing_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    read: "list[None]" = []
+    named = scene_render_surfaces.names_of_materials
+    monkeypatch.setattr(
+        scene_render_surfaces, "names_of_materials", lambda paths: read.append(None) or named(paths)
+    )
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = str(the_room(tmp_path))
+    for height in (0.5, 1.0, 1.5):
+        states.waiting.append(the_floor_at(room, height))
+        each_frame(ctx)
+
+    assert len(read) == 1, "a move changes no material, so its passes stay as they were made"
+
+    states.waiting.append(replace(the_floor_at(room, 1.5), overrides=""))
+    each_frame(ctx)
+
+    assert len(read) == 2, "the stage laid out again may hold others"
 
 
 def test_a_move_whose_fill_is_dropped_at_the_frames_in_flight_budget_is_drawn_by_the_next_frame(tmp_path: Path):

@@ -637,6 +637,8 @@ def SceneRender(
         # Everything is in hand: the stage, its drawing and what it is drawn from change together.
         if following is not opened:
             picked.forget_the_copy()
+        if changed_values is not None:
+            materialx.placed_again(drawing_textures, textures)
         opened, drawing_textures, drawn_from = following, textures, uploaded_drawing
         lit_by = {**shadowed_by, **environment_light.bindings(ctx.gpu_limited_access, textures), **area_lit_by, **lights_at_hand.binding(textures)}
         card_shadows.taken_up(scene_shadows)
