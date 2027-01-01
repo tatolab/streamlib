@@ -149,7 +149,7 @@ from .scene_render_instances import CopiesDrawn, mesh_and_copy_drawn_at
 from .scene_render_cameras import CAMERA_DESCRIPTION, DEPTH_IN_FOCUS_DESCRIPTION, FOCUS_DISTANCE_DESCRIPTION, LENS_BLUR_DESCRIPTION, CamerasOfTheScene
 from .scene_render_lights_seen import LightsSeen
 from .scene_render_picked import PickedInTheView
-from .scene_render_particles import ParticlesOfAFrame, any_fall_in_the_open
+from .scene_render_particles_numbers import ParticlesOfAFrame, any_fall_in_the_open
 from .scene_render_push_constants import push_constants
 from .scene_render_traced_light import TracedLight
 from .scene_render_targets import (

@@ -29,14 +29,10 @@ PARTICLES_BINDING = "particles_of_the_air"
 PARTICLES_NEARNESS_BINDING = "particles_nearness"
 PARTICLES_NORMALS_BINDING = "particles_normals"
 PARTICLES_COVERED_BINDING = "particles_covered"
-PARTICLES_COVERED_WRITTEN_BINDING = "particles_covered_written"
-PARTICLES_RAYS_SCENE_BINDING = "particles_rays_scene"
-#: How many particles one group of the dispatch finding the covered ones looks at.
-PARTICLES_IN_A_GROUP = 64
 
-#: The fields of `_PARTICLES_FIELDS`, which come after `rays_view`'s numbers.
+#: The fields of `PARTICLES_FIELDS`, which come after `rays_view`'s numbers.
 PARTICLES_OWN_FORMAT = "48f8I"
-_PARTICLES_FIELDS = """
+PARTICLES_FIELDS = """
     // Where the box the particles are born in stands, a row for each of its axes, then where it is.
     float4 placed[4];
     // The box's sides, and how long a particle lives.
@@ -66,13 +62,9 @@ _PARTICLES_FIELDS = """
 
 _FIRST = FIRST_BINDING_PAST_THE_SURFACES
 
-_OF_BOTH_STAGES_SLANG = (
-    f"cbuffer {PARTICLES_BINDING} {{{RAYS_VIEW_FIELDS}{_PARTICLES_FIELDS}}};\n"
-    + SURFACE_OF_A_PIXEL_SLANG
-    + f"""
-[[vk::binding({_FIRST + 1}, 0)]] Sampler2D {PARTICLES_NEARNESS_BINDING};
-
-struct ParticleToFragment {{
+#: What one corner of a particle's shape hands its pixels.
+PARTICLE_TO_FRAGMENT_SLANG = """
+struct ParticleToFragment {
     float4 clip_position : SV_Position;
     // Where on the shape: across and along it, each -1 to 1.
     float2 at : AT;
@@ -81,8 +73,14 @@ struct ParticleToFragment {{
     nointerpolation float depth : DEPTH;
     // How deep a soft particle is, how old, as a share of its life, and its own random number.
     nointerpolation float3 deep_age_and_own : DEEP_AGE_AND_OWN;
-}};
+};
 """
+
+_OF_BOTH_STAGES_SLANG = (
+    f"cbuffer {PARTICLES_BINDING} {{{RAYS_VIEW_FIELDS}{PARTICLES_FIELDS}}};\n"
+    + SURFACE_OF_A_PIXEL_SLANG
+    + f"\n[[vk::binding({_FIRST + 1}, 0)]] Sampler2D {PARTICLES_NEARNESS_BINDING};\n"
+    + PARTICLE_TO_FRAGMENT_SLANG
 )
 
 _LIT_IN_THE_AIR_SLANG = (
@@ -155,7 +153,7 @@ float3 light_sent_from(float3 p, float wide, float3 from_the_eye, float onward) 
 """
 )
 
-_WHERE_THEY_ARE_SLANG = """
+WHERE_THEY_ARE_SLANG = """
 // Six corners a shape, the two triangles of a flat square.
 static const float2 CORNERS[6] = {
     float2(-1.0, -1.0), float2(1.0, -1.0), float2(1.0, 1.0), float2(-1.0, -1.0), float2(1.0, 1.0), float2(-1.0, 1.0)
@@ -281,7 +279,7 @@ PARTICLES_VERTEX_SLANG = (
     SCENE_RENDER_SHARED_SLANG
     + f"[[vk::binding({_FIRST}, 0)]] {_OF_BOTH_STAGES_SLANG}"
     + _LIT_IN_THE_AIR_SLANG
-    + _WHERE_THEY_ARE_SLANG
+    + WHERE_THEY_ARE_SLANG
     + """
 ParticleToFragment main(uint corner : SV_VulkanVertexID) {
     uint particle = corner / 6u;
@@ -402,7 +400,7 @@ _STEPS_DOWN = 14
 _HALVINGS = 7
 
 #: Finds where a drop falls on what the picture shows.
-_WHERE_THEY_FALL_SLANG = f"""
+WHERE_THEY_FALL_SLANG = f"""
 // How far in front of what the picture shows there `p` is, below 0 behind it, with the pixel read.
 // `outside` where the picture does not show there.
 float in_front_by(float3 p, out int2 pixel, out bool outside) {{
@@ -460,8 +458,8 @@ SPLASHES_VERTEX_SLANG = (
     + f"[[vk::binding({_FIRST}, 0)]] {_OF_BOTH_STAGES_SLANG}"
     + f"[[vk::binding({_FIRST + 2}, 0)]] Sampler2D {PARTICLES_NORMALS_BINDING};\n"
     + _LIT_IN_THE_AIR_SLANG
-    + _WHERE_THEY_ARE_SLANG
-    + _WHERE_THEY_FALL_SLANG
+    + WHERE_THEY_ARE_SLANG
+    + WHERE_THEY_FALL_SLANG
     + f"""
 ParticleToFragment main(uint corner : SV_VulkanVertexID) {{
     uint splash = corner / 12u;
@@ -556,8 +554,8 @@ float4 main(ParticleToFragment splash) : SV_Target0 {
 RIPPLES_VERTEX_SLANG = (
     SCENE_RENDER_SHARED_SLANG
     + f"[[vk::binding({_FIRST}, 0)]] {_OF_BOTH_STAGES_SLANG}"
-    + _WHERE_THEY_ARE_SLANG
-    + _WHERE_THEY_FALL_SLANG
+    + WHERE_THEY_ARE_SLANG
+    + WHERE_THEY_FALL_SLANG
     + """
 ParticleToFragment main(uint corner : SV_VulkanVertexID) {
     uint number = corner / 6u;
@@ -616,75 +614,17 @@ float4 main(ParticleToFragment ring) : SV_Target0 {
 )
 
 #: Where a particle is told whether something stands over it, one after another along the texture's rows.
-_TOLD_AT_SLANG = """
+TOLD_AT_SLANG = """
 int3 told_at(uint number, uint wide) {
     uint texel = uint(ripple.w) + number;
     return int3(texel % wide, texel / wide, 0);
 }
 """
 
-#: Finds which of the particles, splashes and ripples falling now have something over them: a ray from each
-#: goes up the way they fall, as far as the sky, or as the top of a box that stays where it is.
-PARTICLES_COVERED_SLANG = (
-    SCENE_RENDER_SHARED_SLANG
-    + f"[[vk::binding({_FIRST}, 0)]] {_OF_BOTH_STAGES_SLANG}"
-    + f"[[vk::binding({_FIRST + 2}, 0)]] RaytracingAccelerationStructure {PARTICLES_RAYS_SCENE_BINDING};\n"
-    + f'[[vk::binding({_FIRST + 3}, 0)]] [format("rgba8")] RWTexture2D<float4> {PARTICLES_COVERED_WRITTEN_BINDING};\n'
-    + _WHERE_THEY_ARE_SLANG
-    + _WHERE_THEY_FALL_SLANG
-    + _TOLD_AT_SLANG
-    + f"""
-// Where the particle, splash or ripple `number` is, and whether it is anywhere the eye may see.
-bool is_at(uint number, float3 up, out float3 p) {{
-    if (number < counts.x) {{
-        p = particle_now(number).p;
-        return depth_along_the_view(p) > 0.0;
-    }}
-    number -= counts.x;
-    bool splash = number < splashes_and_seed.x;
-    if (!splash) number -= splashes_and_seed.x;
-    float share;
-    uint life = splash ? life_of_a_splash(number, share) : life_of_a_ripple(number, share);
-    int2 pixel;
-    return falls_on(random3(number, life, splash ? 5u : 8u), up, p, pixel);
-}}
-
-[shader("compute")]
-[numthreads({PARTICLES_IN_A_GROUP}, 1, 1)]
-void main(uint3 invocation : SV_DispatchThreadID) {{
-    uint number = invocation.x, wide, high;
-    {PARTICLES_COVERED_WRITTEN_BINDING}.GetDimensions(wide, high);
-    int2 at = told_at(number, wide).xy;
-    if (number >= counts.x + splashes_and_seed.x + splashes_and_seed.z || at.y >= int(high)) return;
-    float3 up = up_of_the_scene(), p;
-    bool covered = false;
-    if (is_at(number, up, p)) {{
-        float3 falls = turned_as_placed(velocity_and_spread.xyz + 0.5 * pull_and_swirl.xyz * area_and_lifetime.w);
-        RayDesc ray;
-        ray.Origin = p;
-        ray.Direction = -normalize(falls);
-        // What a splash fell on does not cover it.
-        ray.TMin = 0.02 + 1e-3 * depth_along_the_view(p);
-        ray.TMax = 1e30;
-        if (counts.w == 0u) {{
-            float top = dot(placed[3].xyz, up);
-            for (int side = 0; side < 3; side++) top += 0.5 * abs(dot(placed[side].xyz, up)) * area_and_lifetime[side];
-            ray.TMax = max((top - dot(p, up)) / max(dot(ray.Direction, up), 1e-3), ray.TMin);
-        }}
-        RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
-        query.TraceRayInline({PARTICLES_RAYS_SCENE_BINDING}, RAY_FLAG_NONE, 0xff, ray);
-        query.Proceed();
-        covered = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
-    }}
-    {PARTICLES_COVERED_WRITTEN_BINDING}[at] = float4(covered ? 1.0 : 0.0, 0.0, 0.0, 0.0);
-}}
-"""
-)
-
 
 def leaving_out_the_covered(vertex: str) -> str:
     """The vertex shader `vertex` of particles, splashes or ripples drawing none the rays found covered."""
-    told = f"""{_TOLD_AT_SLANG}
+    told = f"""{TOLD_AT_SLANG}
 [[vk::binding({_FIRST + 3}, 0)]] Sampler2D {PARTICLES_COVERED_BINDING};
 bool is_covered(uint number) {{
     uint wide, high;

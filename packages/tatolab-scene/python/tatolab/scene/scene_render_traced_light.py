@@ -12,8 +12,7 @@ from tatolab.sdk import log
 
 from .scene_render_bent_meshes_posed import BentMeshesPosed
 from .scene_render_frame_passes import FramePass
-from .scene_render_particles_shaders import PARTICLES_COVERED_SLANG
-from .scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_SIZE
+from .scene_render_particles_covered import covered_kernel
 from .scene_render_traced_bounce import TracedBounce
 from .scene_render_traced_reflections import TracedReflections
 from .scene_render_traced_scene import TRACED_USAGE, TracedScene
@@ -32,11 +31,7 @@ class TracedLight:
         self.bounce = TracedBounce(gpu, frame_gpu)
         self.reflections = TracedReflections(gpu, frame_gpu)
         #: The kernel finding what something stands over of the particles that fall; `None` where no rays are traced.
-        self.covering_particles = (
-            frame_gpu.create_compute_kernel(source=PARTICLES_COVERED_SLANG, push_constant_size=SCENE_RENDER_PUSH_CONSTANT_SIZE)
-            if self.shadows.served
-            else None
-        )
+        self.covering_particles = covered_kernel(frame_gpu) if self.shadows.served else None
         self._surfaces = TracedSurfaces()
         self._bent = BentMeshesPosed(frame_gpu) if self.shadows.served else None
         self._warned = False

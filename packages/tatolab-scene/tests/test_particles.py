@@ -17,15 +17,18 @@ import pytest
 from scene_render_stand_ins import ValueInput, a_scene_render, kernel_labeled, the_room
 from tatolab.scene import SceneState, scene_render_particles
 from tatolab.scene.particles import Particles
-from tatolab.scene.scene_render_particles import MOST_CLOUDS, SPLASH_SECONDS, drawn_for, falls_in_the_open, ripples_alive, splashes_alive
+from tatolab.scene.scene_render_particles_covered import (
+    COVERED_PUSH_CONSTANT_FORMAT,
+    COVERED_RAYS_SCENE_BINDING,
+    COVERED_SLANG,
+    COVERED_WRITTEN_BINDING,
+)
+from tatolab.scene.scene_render_particles_numbers import MOST_CLOUDS, SPLASH_SECONDS, drawn_for, falls_in_the_open, ripples_alive, splashes_alive
 from tatolab.scene.scene_render_particles_shaders import (
     PARTICLES_BINDING,
     PARTICLES_COVERED_BINDING,
-    PARTICLES_COVERED_SLANG,
-    PARTICLES_COVERED_WRITTEN_BINDING,
     PARTICLES_FRAGMENT_SLANG,
     PARTICLES_OWN_FORMAT,
-    PARTICLES_RAYS_SCENE_BINDING,
     PARTICLES_VERTEX_SLANG,
     RIPPLES_FRAGMENT_SLANG,
     RIPPLES_VERTEX_SLANG,
@@ -152,7 +155,7 @@ def test_only_so_many_nodes_particles_are_drawn(tmp_path: Path, monkeypatch: pyt
 
 
 def finding_the_covered(ctx: Any) -> "list[Any]":
-    return [each for each in ctx.gpu_limited_access.compute_kernels if each.arguments["source"] == PARTICLES_COVERED_SLANG]
+    return [each for each in ctx.gpu_limited_access.compute_kernels if each.arguments["source"] == COVERED_SLANG]
 
 
 def test_what_falls_under_a_roof_is_found_before_any_of_it_is_drawn(tmp_path: Path):
@@ -170,14 +173,19 @@ def test_what_falls_under_a_roof_is_found_before_any_of_it_is_drawn(tmp_path: Pa
     order = ctx.gpu_limited_access.batches[-1]
     assert max(at for at, each in enumerate(order) if each is covering) < min(order.index(each) for each in told.values())
     of_the_rain, of_the_hail = covering.dispatches[-2:]
-    assert of_the_rain["bindings"][PARTICLES_RAYS_SCENE_BINDING] is not None
+    assert of_the_rain["bindings"][COVERED_RAYS_SCENE_BINDING] is not None
     held = 1000 + splashes_alive(rain, False) + ripples_alive(rain, False)
     assert of_the_rain["group_count"] == (-(-held // 64), 1, 1)
-    assert [own_numbers(each)[47] for each in (of_the_rain, of_the_hail)] == [0, held], "each told apart from the others"
+    pushed = [struct.unpack(COVERED_PUSH_CONSTANT_FORMAT, each["push_constants"]) for each in (of_the_rain, of_the_hail)]
+    assert [each[27] for each in pushed] == [0, held], "each told apart from the others"
+    assert [each[31] & 0xFF for each in pushed] == [0, 1], "each reads its own node's numbers"
     for kernel in told.values():
         draws = kernel.draws[-2:]
         assert [own_numbers(draw)[47] for draw in draws] == [0, held]
-        assert all(draw["bindings"][PARTICLES_COVERED_BINDING] is of_the_rain["bindings"][PARTICLES_COVERED_WRITTEN_BINDING] for draw in draws)
+        # The rays go from where each is drawn: at the same time, for the same view.
+        assert [own_numbers(draw)[at] for draw in draws for at in (40, 41, 44)] == [each[at] for each in pushed for at in (24, 25, 26)]
+        assert struct.unpack_from("<19f", draws[0]["push_constants"]) == pushed[0][:19]
+        assert all(draw["bindings"][PARTICLES_COVERED_BINDING] is of_the_rain["bindings"][COVERED_WRITTEN_BINDING] for draw in draws)
 
 
 def test_a_gpu_without_rays_draws_them_under_roofs_too(tmp_path: Path):
@@ -208,7 +216,7 @@ def test_how_many_are_drawn_changes_only_by_doubling():
 @pytest.mark.parametrize(
     ("stage", "source"),
     [("vertex", PARTICLES_VERTEX_SLANG), ("fragment", PARTICLES_FRAGMENT_SLANG), ("vertex", SPLASHES_VERTEX_SLANG), ("fragment", SPLASHES_FRAGMENT_SLANG), ("vertex", RIPPLES_VERTEX_SLANG), ("fragment", RIPPLES_FRAGMENT_SLANG),
-     ("compute", PARTICLES_COVERED_SLANG), *(("vertex", leaving_out_the_covered(each)) for each in (PARTICLES_VERTEX_SLANG, SPLASHES_VERTEX_SLANG, RIPPLES_VERTEX_SLANG))],
+     ("compute", COVERED_SLANG), *(("vertex", leaving_out_the_covered(each)) for each in (PARTICLES_VERTEX_SLANG, SPLASHES_VERTEX_SLANG, RIPPLES_VERTEX_SLANG))],
     ids=["particles placed", "particles", "splashes placed", "splashes", "ripples placed", "ripples", "covered found", "open particles", "open splashes", "open ripples"],
 )
 def test_the_shaders_compile(tmp_path: Path, stage: str, source: str):

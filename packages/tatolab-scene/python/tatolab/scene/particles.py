@@ -24,7 +24,7 @@ from tatolab.sdk import (
 )
 
 from .light import linear_light_of
-from .scene_render_particles import MOST_PARTICLES
+from .scene_render_particles_numbers import MOST_PARTICLES
 from .scene_state import AddedParticles, SceneState
 
 
