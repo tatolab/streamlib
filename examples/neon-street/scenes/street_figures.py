@@ -14,10 +14,13 @@ import numpy as np
 import street_ride as ride
 import street_weight as weight
 from pxr import Gf, Usd, UsdGeom, UsdSkel, Vt
+from street_feet import Soles, planted
 from street_parts import CURB_HEIGHT, HERE, Pieces, Street, mesh
 
 #: The frames, at 60 a second, the street moves through before it starts again.
 LAST = 1500
+#: How many of those frames one kept pose of someone who walks stands for.
+EVERY = 2
 #: The arrays `street_models_in_blender.py` writes, by their names.
 MODELS: dict[str, np.ndarray] = {}
 UMBRELLAS = {
@@ -235,15 +238,21 @@ def person(street: Street, name, who, umbrella, walk, points, height=1.0, first=
         return (0, float(np.interp(speed * code / 60, far, headings)), 0)
 
     codes = range(0, LAST + 1, 10)
-    street.moving(name, at=at(0), turn=turned(0), places={c: at(c) for c in codes}, turns={c: turned(c) for c in codes})
+    ways, headed = {c: at(c) for c in codes}, {c: turned(c) for c in codes}
+    street.moving(name, at=at(0), turn=turned(0), places=ways, turns=headed)
     if height != 1.0:
         street.sized(name, height)
-    codes = np.arange(0, LAST + 1, 3)
+    kept, codes = np.arange(0, LAST + 1, 10), np.arange(0, LAST + 1, EVERY)
     poses = (first * len(turns) + codes / 2 * haste) % len(turns)
     before, share = np.floor(poses).astype(int), (poses % 1)[:, None, None]
     after = (before + 1) % len(turns)
     mixed = turns[before] * (1 - share[..., None]) + turns[after] * share[..., None]
     now = places[before] * (1 - share) + places[after] * share
+    names = [str(j) for j in MODELS[f"{model}@joints"]]
+    # Where the engine has them between two of the places kept.
+    root = np.stack([np.interp(codes, kept, [ways[c][i] for c in kept]) for i in range(3)], 1)
+    yaw = np.radians(np.interp(codes, kept, [headed[c][1] for c in kept]))
+    mixed, now, landed = planted(Soles(bodies(model), names, MODELS[f"{model}@places"]), names, mixed, now, root, yaw, height, speed, EVERY / 60)
     bending(street, f"{name}/Figure", who, model, mixed, now, codes)
     if umbrella:
         hand = MODELS[f"{model}@hand"]
@@ -256,12 +265,7 @@ def person(street: Street, name, who, umbrella, walk, points, height=1.0, first=
         about = {c: gripped - _tipped(gripped, *tip) for c, tip in tips.items()}
         places = {int(c): tuple(about[int(c)] + o + [hand[0] - 0.12, 0, 0]) for c, o in zip(codes, off)}
         street.moving(f"{name}/Umbrella", umbrella, at=places[0], turn=tips[0], places=places, turns=tips)
-    # A foot lands where it is furthest ahead of the hips.
-    landed, names = [], [str(j) for j in MODELS[f"{model}@joints"]]
-    for right, side in enumerate(("l foot", "r foot")):
-        ahead = now[:, next(i for i, j in enumerate(names) if j.endswith(side)), 2]
-        landed += [(codes[i] / 60, bool(right)) for i in range(1, len(codes) - 1) if ahead[i] < ahead.mean() and ahead[i] <= ahead[max(i - 6, 0) : i + 7].min()]
-    return who, umbrella, sorted(landed)
+    return who, umbrella, [(codes[i] / 60, right) for i, right in landed]
 
 
 #: Each car's lamps: which end, their look, and each lamp's middle, x and y, and half its width and height.
@@ -370,7 +374,7 @@ def vehicle_shapes(street: Street):
     tail = Pieces()
     tail.tube([(0.075, 0.955, 0.60), (0.045, 0.94, 0.668), (-0.045, 0.94, 0.668), (-0.075, 0.955, 0.60)], 0.008, 8)
     modeled(street, "motorbike", "motorbike", more={"TailLamp": tail})
-    for wheel in ("motorbike_front", "motorbike_rear", "motorbike_fork", "motorbike_bars", *(f"{car}_wheel{i}" for car in ("sedan", "taxi") for i in range(4))):
+    for wheel in ("motorbike_front", "motorbike_rear", "motorbike_fork", "motorbike_bars", *(f"{car}_wheel{i}" for car in ("sedan", "taxi", "sportscar") for i in range(4))):
         modeled(street, wheel, wheel)
     modeled(street, "rider", "rider", {"Streetwear": "StreetwearRider"})
     # And its brake light, over the same lens and the light under it.
@@ -389,11 +393,16 @@ def vehicle_shapes(street: Street):
         modeled(street, name, name, more={**lamps(name), **(lifts() if name == "flyer" else {})})
 
 
+#: How far a tire sinks into the patch it stands on, in meters: it is not as round as its shape is there.
+FLATTENED = 0.006
+
+
 def wheels(street: Street, name, shape, gone=None):
     """The wheels of `shape` on what is at `name`, turned by the meters `gone` at each time code."""
     for key in sorted(k for k in MODELS if k.startswith((f"{shape}@rear", f"{shape}@wheel"))):
         *axle, reach = map(float, MODELS[key][:4])
         steered = tuple(map(float, MODELS[key][4:])) or (0, 0)
+        axle[1] = reach - FLATTENED
         wheel = key.split("@")[1]
         turns = {c: (-math.degrees(far / reach), *steered) for c, far in (gone or {0: 0.0}).items()}
         street.moving(f"{name}/{wheel.capitalize()}", f"{shape}_{wheel}", at=axle, turn=turns[0], turns=turns if gone else None)
@@ -420,6 +429,7 @@ def rides(street: Street):
     bending(street, "Rider/Body/Person", "rider", "rider", MODELS["rider@ride@turns"], MODELS["rider@ride@places"].astype("f8"), codes)
     high, back, rake = map(float, MODELS["motorbike@steering"])
     *axle, reach, off = map(float, MODELS["motorbike@front"])
+    axle[1] -= FLATTENED
     turned = {c: (0, ride.steered(c / 60), 0) for c in codes}
     for path, shape, up in (("Rider/Body/Bars", "motorbike_bars", 0.0), ("Rider/Fork", "motorbike_fork", off)):
         street.moving(path, at=(0, high + up, back), turn=(rake, 0, 0))

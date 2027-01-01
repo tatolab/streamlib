@@ -24,6 +24,10 @@ MOST_SHADOW_TILES = SHADOW_ATLAS_TILES * SHADOW_ATLAS_TILES
 #: most, that its shadow is drawn for, each shadow costing every pixel the light reaches. A light
 #: that counts for less lights through what stands in its way, too faint to show it.
 FAINTEST_SHADOWED_SHARE = 0.05
+#: The least of what the brightest light there sends it that a sphere or spot light sends some mesh,
+#: that its shadow is drawn for however little it counts for in the scene: a headlight lights only what
+#: stands before it, and shining through that shows.
+LEAST_SHARE_NEARBY = 0.25
 #: The most meshes the lights are measured at, picked evenly from a scene of more: a light moving
 #: is measured again every frame.
 MOST_MESHES_MEASURED_AT = 1024
@@ -127,12 +131,13 @@ def meshes_measured_at(textures: Any) -> "numpy.ndarray":
 
 def counting_for(
     lights: "Sequence[ShadowedLight]", suns: "Sequence[DomeSun]", dome_radiance: "Sequence[float]", meshes: "numpy.ndarray"
-) -> "list[float]":
+) -> "tuple[list[float], list[float]]":
     """How much each of `lights`, and then each of `suns`, counts for in the scene of `meshes`: the
     light it sends a mesh as a share of what the brightest there sends it, averaged over the
     meshes, so a lamp counts for the room it stands in however wide a sky surrounds it. A light
     is as bright as its power over its distance squared, no nearer than half a mesh's own size.
-    A distant light outshines every other, and none is measured beside it."""
+    A distant light outshines every other, and none is measured beside it. Then the same of the
+    mesh each sends the largest share of what the brightest there does."""
     reaching = numpy.zeros((len(lights) + len(suns), len(meshes)))
     near = [at for at, light in enumerate(lights) if light.kind != DISTANT]
     if near:
@@ -146,10 +151,12 @@ def counting_for(
     for number, sun in enumerate(suns):
         reaching[len(lights) + number] = sun_reaching_the_scene(sun, dome_radiance)
     brightest = numpy.maximum(reaching.max(axis=0, initial=0.0), 1e-30)
-    shares = (reaching / brightest).mean(axis=1)
-    return [math.inf if light.kind == DISTANT else share for light, share in zip(lights, shares, strict=False)] + [
+    of_the_brightest = reaching / brightest
+    shares = of_the_brightest.mean(axis=1)
+    counts = [math.inf if light.kind == DISTANT else share for light, share in zip(lights, shares, strict=False)] + [
         *shares[len(lights) :]
     ]
+    return counts, of_the_brightest.max(axis=1, initial=0.0).tolist()
 
 
 def casting_shadows(
@@ -162,11 +169,12 @@ def casting_shadows(
     """The lights, and the dome's suns by their number, that cast a shadow over the scene of
     `meshes`: those that count for the most in it first, while their tiles fit in the atlas, and
     none counting for less than `FAINTEST_SHADOWED_SHARE` of what the one counting for the most
-    does, whose shadow cannot show beside it. A light whose shadow is turned off casts none and
+    does, whose shadow cannot show beside it, unless it is a sphere or spot light that sends some mesh
+    `LEAST_SHARE_NEARBY` of what the brightest there does. A light whose shadow is turned off casts none and
     takes no tiles. While rays find the shadows of the rect and disk lights, `faces_are_traced`, the
     surfaces read no tile of theirs, so the others' tiles come first."""
     suns = suns[:MOST_DOME_SUNS]
-    counts = counting_for(lights, suns, dome_radiance, meshes)
+    counts, nearby = counting_for(lights, suns, dome_radiance, meshes)
     candidates: "list[tuple[float, bool, int, int]]" = [
         (count, False, at, light.tiles if light.casts_shadow else 0)
         for at, (light, count) in enumerate(zip(lights, counts, strict=False))
@@ -183,7 +191,8 @@ def casting_shadows(
         return faces_are_traced and not is_sun and lights[at].kind in (RECT, DISK), -count, is_sun, at
 
     for count, is_sun, at, needed in sorted(candidates, key=place_in_line):
-        if count < FAINTEST_SHADOWED_SHARE * most or not needed or tiles + needed > MOST_SHADOW_TILES:
+        shows_nearby = not is_sun and lights[at].kind == SPHERE and nearby[at] >= LEAST_SHARE_NEARBY
+        if (count < FAINTEST_SHADOWED_SHARE * most and not shows_nearby) or not needed or tiles + needed > MOST_SHADOW_TILES:
             continue
         if is_sun:
             chosen_suns.append(at)

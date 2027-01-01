@@ -504,13 +504,10 @@ def lanterns(street: Street):
         street.of("Cable").tube([(x, 3.72 - 0.03 * math.sin(math.pi * t), a + (b - a) * t) for t in np.linspace(0, 1, 12)], 0.012)
         for z in (a, b):
             street.of("Metal").tube([(x, 0.1, z), (x, 3.75, z)], 0.035, 8)
-    for x, z in ((7.6, -0.8), (-7.8, -14.3)):
-        it = UsdLux.SphereLight.Define(street.stage, f"/Street/Lights/{street.number('Lanterns')}")
-        it.CreateRadiusAttr(0.25)
-        it.CreateNormalizeAttr(False)
-        it.CreateIntensityAttr(34.0)
-        it.CreateColorAttr(Gf.Vec3f(1.0, 0.22, 0.08))
-        it.AddTranslateOp().Set(Gf.Vec3d(x, 2.7, z))
+    # Each row shines as one long panel to the street and one to the wall behind it, which rays find the shadows of.
+    for side, x, z in ((1, 7.7, -0.65), (-1, -7.9, -14.35)):
+        for ahead, facing, mirrored in ((-0.33, 90, True), (0.33, -90, False)):
+            street.rect_light("Lanterns", (x + side * ahead, 2.98, z), 6.2, 0.42, facing * side, (1.0, 0.22, 0.08), 2.2, mirrored)
 
 
 def left_about(street: Street):
@@ -531,14 +528,14 @@ def left_about(street: Street):
             street.prop("modular_pipes", "pipe", (wall - side * 0.16, 4.4 + 2 * i, z), 0)
     for side, x, z, turn in ((1, 8.6, -7.4, -90), (-1, -8.6, -8.7, 90), (1, 8.6, -24, -90)):
         street.prop("utility_box_01", "cabinet", (x, CURB_HEIGHT, z), turn, 1.1)
-    for i, (x, z, turn, size) in enumerate(((-6.75, 3.9, 20, 1.1), (-7.2, 3.3, 150, 1.2), (-6.9, 2.8, 260, 0.9), (8.2, -8.6, 80, 1.2), (7.7, -9.0, 10, 1.0), (-8.3, -20, 40, 1.1))):
+    for i, (x, z, turn, size) in enumerate(((-6.5, 3.9, 20, 1.0), (-6.55, 3.2, 150, 1.0), (-6.45, 2.6, 260, 0.9), (8.2, -8.6, 80, 1.2), (8.3, -9.3, 10, 1.0), (-8.3, -20, 40, 1.1))):
         street.prop("trashbag", "bag", (x, CURB_HEIGHT, z), turn, size)
     street.prop("metal_trash_can", "can", (-8.45, CURB_HEIGHT, 4.6), 40)
     street.prop("metal_trash_can", "can_rusted", (-8.4, CURB_HEIGHT, 3.85), 110)
-    for i, (x, y, z, turn) in enumerate(((8.4, 0, 0.9, 4), (8.42, 0.26, 0.9, 12), (8.4, 0.52, 0.92, -5), (8.0, 0, 0.8, 78), (-8.4, 0, -9.7, 8), (-8.4, 0.26, -9.7, -6))):
+    for i, (x, y, z, turn) in enumerate(((8.4, 0, 0.9, 4), (8.42, 0.26, 0.9, 12), (8.4, 0.52, 0.92, -5), (8.25, 0, 0.35, 78), (-8.4, 0, -9.7, 8), (-8.4, 0.26, -9.7, -6))):
         street.prop("plastic_crate_01", "crate", (x, CURB_HEIGHT + y, z), turn)
-    street.prop("cardboard_box_01", "carton", (7.7, CURB_HEIGHT + 0.18, 1.5), 30)
-    street.prop("cardboard_box_01", "carton", (7.72, CURB_HEIGHT + 0.53, 1.5), 65, 0.9)
+    street.prop("cardboard_box_01", "carton", (8.3, CURB_HEIGHT + 0.18, 1.6), 30)
+    street.prop("cardboard_box_01", "carton", (8.32, CURB_HEIGHT + 0.53, 1.6), 65, 0.9)
     for i in range(4):
         street.prop("metal_stool_01", "stool", (-8.0, CURB_HEIGHT, 2.4 - i * 0.8), i * 31)
     cable = street.of("Cable")

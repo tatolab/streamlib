@@ -280,9 +280,19 @@ pub struct TotalOfRecordedBlocks {
     /// How long the longest took, whole.
     pub longest_lasted_ns: u64,
     /// The middle one of each count of what the graphics card did in them, where the recording has
-    /// any.
+    /// any. One with no upload, or that built, moved or placed nothing for rays, counts as 0 where
+    /// another had any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub median_graphics_work: Option<WorkOfAGraphicsPass>,
+    /// Each count of what the graphics card did in them added up, but for the sizes of their pictures,
+    /// where the recording has any: what tells apart one upload, or one building for rays, from one
+    /// each time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphics_work_in_all: Option<WorkOfAGraphicsPass>,
+    /// The middle one of how often the pixel shader ran for each million pixels of the pictures drawn
+    /// into, worked out for each of them: 1,000,000 is once for each pixel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub median_pixel_shader_runs_for_each_million_pixels: Option<u64>,
     /// How many bytes they uploaded to the graphics card in all; absent for those that upload none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bytes_uploaded_in_all: Option<u64>,

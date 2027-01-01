@@ -47,7 +47,8 @@ its props from the assets `CREDITS.md` names, downloaded beside it.
   paper, with Blender's cloth and modifiers, into `scenes/shapes.npz`; `scenes/street_life.py` places it.
 - `scenes/street_models_in_blender.py` gives the downloaded people one set of joints and the vehicles
   wheels that turn; `scenes/street_walks.py` fits recorded walks to those joints, so any person takes any
-  walk; `scenes/street_ride.py` holds the motorbike's way, the rider's looks around and the camera's shot.
+  walk, and `scenes/street_feet.py` holds each foot still and flat on the ground while it stands;
+  `scenes/street_ride.py` holds the motorbike's way, the rider's looks around and the camera's shot.
   `scenes/street_figures.py` places them.
 - `Shot` is a large-format camera: 40 mm before a 54 mm wide sensor at f/2.4. It swings
   around the motorbike, waits with it while people cross and rises after it, pulling its focus as it goes.
