@@ -81,6 +81,7 @@ mod queue_submissions_timed_for_a_recording;
 pub(crate) use queue_submissions_timed_for_a_recording::HowARecordingTimesASubmission;
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod ray_tracing_device_extensions;
+mod shading_rate_device_extension;
 mod texture_creation;
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod vulkan_memory_budget_readings;
@@ -170,6 +171,9 @@ pub struct HostVulkanDevice {
     resets_queries_from_the_host: bool,
     /// Whether the device counts what each pass does.
     counts_the_work_of_passes: bool,
+    /// The tile a shading rate picture holds one rate of; `None` on a device
+    /// that shades every pixel of a draw at one rate.
+    shading_rate_tile: Option<shading_rate_device_extension::ShadingRateTile>,
     queue_submissions_timed_for_a_recording:
         queue_submissions_timed_for_a_recording::QueueSubmissionsTimedForARecording,
     /// The device itself, once it is made.

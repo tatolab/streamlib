@@ -47,6 +47,7 @@ use super::ray_tracing_device_extensions::{
     enable_inline_ray_queries_if_present,
     enable_the_ray_tracing_pipeline_extensions_if_all_are_present,
 };
+use super::shading_rate_device_extension::enable_shading_rates_of_tiles_if_present;
 use super::{
     AllocatorNotingWhatItHolds, HostVulkanDevice, HostVulkanQueueFamilySelection,
     RayTracingPipelineProperties, VulkanLogicalDeviceDestroyedUnlessTaken,
@@ -321,6 +322,13 @@ impl HostVulkanDevice {
         let has_ray_queries = false;
         shader_capability_support.ray_queries = has_ray_queries;
 
+        let shading_rate_tile = enable_shading_rates_of_tiles_if_present(
+            instance,
+            physical_device,
+            &available_device_ext_names,
+            &mut device_extensions,
+        );
+
         let extension_reading_the_gpu_clock =
             ExtensionReadingTheGpuClock::enable_where_the_device_reads_its_gpus_clock(
                 instance,
@@ -555,6 +563,10 @@ impl HostVulkanDevice {
             .is_none_or(|features| features.image_view_2d_on_3d_image == vk::TRUE);
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let serves_2d_views_of_3d_images = true;
+        let mut shading_rate_features = vk::PhysicalDeviceFragmentShadingRateFeaturesKHR::builder()
+            .pipeline_fragment_shading_rate(true)
+            .attachment_fragment_shading_rate(true)
+            .build();
         let device_create_info = {
             let mut builder = vk::DeviceCreateInfo::builder()
                 .queue_create_infos(&queue_create_infos)
@@ -568,6 +580,9 @@ impl HostVulkanDevice {
                 .push_next(&mut descriptor_indexing_features)
                 .push_next(&mut shader_float16_features)
                 .push_next(&mut vulkan_1_1_features);
+            if shading_rate_tile.is_some() {
+                builder = builder.push_next(&mut shading_rate_features);
+            }
             #[cfg(not(any(target_os = "macos", target_os = "ios")))]
             if has_ray_tracing_pipeline {
                 builder = builder
@@ -784,6 +799,7 @@ impl HostVulkanDevice {
             latest_reading_of_both_clocks: Default::default(),
             resets_queries_from_the_host,
             counts_the_work_of_passes,
+            shading_rate_tile,
             queue_submissions_timed_for_a_recording: Default::default(),
             itself: Default::default(),
             has_ray_tracing_pipeline,

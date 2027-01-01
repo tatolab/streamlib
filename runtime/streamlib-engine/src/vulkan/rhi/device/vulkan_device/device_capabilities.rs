@@ -33,6 +33,12 @@ impl HostVulkanDevice {
         self.counts_the_work_of_passes
     }
 
+    /// The pixels across and down one texel of a shading rate picture covers;
+    /// `None` on a device that shades every pixel of a draw at one rate.
+    pub(crate) fn shading_rate_tile(&self) -> Option<(u32, u32)> {
+        self.shading_rate_tile
+    }
+
     /// Whether frames can cross as DMA-BUF; never on a software device.
     pub fn supports_dma_buf_export(&self) -> bool {
         self.supports_dma_buf_export
