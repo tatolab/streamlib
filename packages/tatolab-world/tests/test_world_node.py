@@ -346,3 +346,33 @@ def test_a_scene_that_stops_opening_leaves_the_world_running_as_it_was(tmp_path:
     Path(scene.source).write_text(whole)
     world.look(3 * SECOND)
     assert (world.ctx.not_ready, world.step) == (None, 360)
+
+
+def test_a_world_turned_off_hands_the_scene_on_as_it_came_and_starts_over_as_it_is_turned_on(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, CRATE, running=False)
+    world.look(0)
+    world.look(SECOND)
+    assert world.outputs["stage"].writes == [scene]
+    assert world.ctx.not_ready is None
+    assert list(world.outputs["motion"].writes[-1].bodies) == ["/World/Crate"]
+
+    world.pins["running"].value = True
+    assert placed(world.look(2 * SECOND), "/World/Crate") == pytest.approx((0.0, 3.0, 0.0))
+    assert placed(world.look(3 * SECOND), "/World/Crate")[1] < 1.0
+
+    world.pins["running"].value = False
+    assert world.look(4 * SECOND) == scene
+    assert world.step == 0
+
+
+def test_a_scene_that_draws_nothing_yet_goes_on_and_starts_no_rules(tmp_path: Path):
+    nothing_yet = SceneState("")
+    world = RunningWorld(tmp_path, nothing_yet, FLOOR, CRATE, rules=RULES_THAT_COUNT_HITS_AND_PUSH)
+    assert world.look(0) == nothing_yet
+    assert world.ctx.not_ready == "World waits for a scene that draws something"
+
+    world.scene.arrived.append(a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0))))
+    world.look(SECOND)
+    assert world.ctx.not_ready is None
+    assert world.step == 0

@@ -128,6 +128,7 @@ class RunningWorld:
             )),
             "cameras": ValueInput(tuple(WiredCamera(camera) for camera in cameras)),
             "rules": ValueInput("rules.py" if rules else ""),
+            "running": ValueInput(True),
             "speed": ValueInput(1.0),
             "gravity": ValueInput(Vector3(0.0, -9.81, 0.0)),
             "steps_per_second": ValueInput(120),

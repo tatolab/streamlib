@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Two cars to drive through the street into crates and cones, for the World of `comps/drive.comp.json`.
+"""Two cars to drive through the street into crates and cones, for the World of `comps/main.comp.json`.
 
 Each player has the actions `gas`, `back`, `left`, `right` and `brake`, held down or pushed part of
 the way, and 10 points of the score are in each crate, carton and cone a car sends flying."""

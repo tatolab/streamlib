@@ -173,7 +173,8 @@ class StartedWorld:
         "The world takes `steps_per_second` steps each second at any frame rate, and the picture is "
         "drawn between the last two, so the same presses at the same times end the same way. "
         "`speed` slows it down, speeds it up, or with 0 pauses it, and nothing else of the project "
-        "waits for it. `reset` starts it over exactly.\n\n"
+        "waits for it. `reset` starts it over exactly. With `running` off the scene goes on as it "
+        "came, and turning it on starts the world at once.\n\n"
         "A Chase Camera node's `camera`, linked to one of `cameras`, follows a body, and a Body Motion "
         "node hands a body's speed and the force it feels to the rest of the graph.\n\n"
         "Each World keeps its own bodies, rules, score and time, so a project can hold several."
@@ -191,6 +192,12 @@ def World(
     rules: Input[
         Annotated[str, Description("A Python file of the project with the rules, such as `rules/race.py`")]
     ] = Input(""),
+    running: Input[
+        Annotated[
+            bool,
+            Description("On, the world runs, started over as it is turned on; off, the scene goes on as it came"),
+        ]
+    ] = Input(True),
     reset: InputPin[Annotated[Trigger, Description("Starts the world over")]],
     speed: Input[
         Annotated[
@@ -236,6 +243,7 @@ def World(
     rules_file: "RulesFile | None" = None
     players = ActionsOfThePlayers()
     not_ready: "str | None" = None
+    ran = False
 
     def find_the_bodies(arrived: SceneState, *, as_it_starts: bool) -> None:
         """Find the bodies where the scene or the Body nodes changed, or, for a world about to
@@ -272,8 +280,13 @@ def World(
         else:
             ctx.report_not_ready(why)
 
+    def what_it_runs_without(world: StartedWorld) -> "str | None":
+        rules_stopped = [] if rules_file is None or rules_file.failure is None else [rules_file.failure]
+        wrong = [*why_not, *world.refused, *world.cameras.why_not, *rules_stopped]
+        return f"World runs without part of it: {'; '.join(wrong)}" if wrong else None
+
     def each_look(ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal newest, world, rules_file
+        nonlocal newest, world, rules_file, ran
         arrived = scene.read()
         if isinstance(arrived, SceneState):
             newest = arrived
@@ -286,6 +299,17 @@ def World(
         if newest is None:
             say_what_is_wrong(ctx, "World has no scene. To fix: link a Scene node's `stage` to `scene`")
             return
+        runs = running.get()
+        if not runs and (isinstance(arrived, SceneState) or ran):
+            stage.write(newest)
+        if not newest.source and not newest.added:
+            if runs:
+                stage.write(newest)
+            say_what_is_wrong(ctx, "World waits for a scene that draws something")
+            return
+        if runs != ran and starts_at_ns is None:
+            starts_at_ns = now_ns
+        ran = runs
         if rules_file is None:
             rules_file = RulesFile(ctx.project_directory)
         if rules_file.follow(rules.get()) and starts_at_ns is None:
@@ -306,6 +330,13 @@ def World(
             world.take_up_the_feel_of(found)
         world.pulled_by(pulled_by)
         world.cameras.follow_as([each.camera for each in cameras.get() if each.camera is not None], world.game)
+        if not runs:
+            if starts_at_ns is not None:
+                motion.write(world.drawn_in(newest)[1])
+                score.write(world.game.score, now_ns)
+                step.write(world.game.step, now_ns)
+            say_what_is_wrong(ctx, what_it_runs_without(world))
+            return
         # Each node of a stepped project finishes each of its steps, so there none are dropped.
         live = ctx.project_clock.mode != "stepped"
         for _ in range(world.steps.due(now_ns, speed.get(), at_most_caught_up=live)):
@@ -320,7 +351,6 @@ def World(
         motion.write(moving)
         score.write(world.game.score, now_ns)
         step.write(world.game.step, now_ns)
-        wrong = [*why_not, *world.refused, *world.cameras.why_not, *([] if rules_file.failure is None else [rules_file.failure])]
-        say_what_is_wrong(ctx, f"World runs without part of it: {'; '.join(wrong)}" if wrong else None)
+        say_what_is_wrong(ctx, what_it_runs_without(world))
 
     return each_look

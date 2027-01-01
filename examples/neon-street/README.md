@@ -45,21 +45,21 @@ on in Perform's Controls. Change or remove each there, or right-click an input t
 
 ## Drive through it
 
-`comps/drive.comp.json` is the same street with two cars to drive, each into crates and cones stacked in the other's
-way. It has the nodes of `main` but `depth_of_field`, and these:
+Turn `driving` of `take_the_wheel` on, and the film gives way to a game: two cars to drive, each into crates and cones
+stacked in the other's way, seen from behind the first. Off again, the film goes on.
 
 | Node | Type | What it does here |
 | --- | --- | --- |
+| `take_the_wheel` | `TakeTheWheel` (`nodes/driving.py`) | Starts the World and looks and listens from behind the first car, or stops it and goes back to `/Street/Shot`. |
 | `first_gas`, `first_back`, `first_left`, `first_right`, `first_brake`, and five more from `second_gas` on | `Action` | What each player does. Press and let go of one, or move its `move_to` from 0 to 1 to push it part of the way. |
-| `world` | `World` (`tatolab-world`) | Moves the cars, the crates and the cones by physics and by `rules/drive.py`, which keeps the score: 10 for each thing sent flying. |
+| `world` | `World` (`tatolab-world`) | Moves the cars, the crates and the cones by physics and by `rules/drive.py`, which keeps the score: 10 for each thing sent flying. Its `reset` puts everything back. |
 | `first_car`, `second_car` | `Body` (`tatolab-world`) | `/Street/Moving/CarAhead` and `/Street/Moving/CarComing`, on their own wheels. |
 | `parked_cars`, `car_farther`, `car_coming_later` | `Body` (`tatolab-world`) | The street's other cars, which stand until they are hit. |
 | `crates`, `cartons`, `cones`, `road`, `pavement`, `buildings` | `Body` (`tatolab-world`) | What they drive on and into. |
-| `chase`, `second_chase` | `ChaseCamera` (`tatolab-world`) | A camera behind each car. `scene_render` looks through the first, `/AddedCameras/drive_chase`. |
+| `chase` | `ChaseCamera` (`tatolab-world`) | The camera behind the first car. |
 | `crash` | `BodyMotion` (`tatolab-world`) | The speed of the first car and the force it feels, in g. |
 
-Learn a control for an action's `press`, `release` or `move_to`, as above, to drive with it. The World's `reset` puts
-everything back.
+Learn a control for `driving`, and for an action's `press`, `release` or `move_to`, as above, to drive with it.
 
 ## The scene
 
