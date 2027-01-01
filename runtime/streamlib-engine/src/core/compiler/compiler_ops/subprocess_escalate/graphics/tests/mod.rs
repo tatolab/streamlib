@@ -73,6 +73,8 @@ mod a_depth_target_only_tested_tests;
 #[cfg(target_os = "linux")]
 mod a_dispatch_writing_a_tensor_answered_at_its_submit_tests;
 #[cfg(target_os = "linux")]
+mod a_draw_shading_each_tile_at_a_rate_of_its_own_tests;
+#[cfg(target_os = "linux")]
 mod a_first_write_read_in_its_own_compile_tests;
 #[cfg(target_os = "linux")]
 mod a_frame_past_the_budget_tests;
@@ -465,6 +467,7 @@ fn make_run_req(request_id: &str, kernel_id: &str, surface_uuid: &str) -> DrawRe
             index_buffer: None,
             index_ranges: None,
             depth_target_uuid: None,
+            shading_rates: None,
             viewport: None,
             scissor: None,
         },

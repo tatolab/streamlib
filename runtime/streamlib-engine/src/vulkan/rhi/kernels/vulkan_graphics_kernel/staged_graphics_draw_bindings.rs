@@ -146,6 +146,15 @@ impl StagedGraphicsDrawBindings {
         self.staged.read_the_index_ranges(ranges);
     }
 
+    /// Have the draw shade each tile of its picture at the rate `texture`
+    /// holds of it.
+    pub(crate) fn set_shading_rates(&mut self, texture: &Texture) -> Result<()> {
+        use crate::host_rhi::HostTextureExt;
+        self.staged
+            .shade_at_the_rates_of(texture.vulkan_inner().shading_rate_view()?);
+        Ok(())
+    }
+
     /// What this draw staged, with each uniform buffer filled into the buffer
     /// the kernel holds for descriptor-ring slot `slot` and bound there.
     pub(crate) fn staged_through_slot(&self, slot: u32) -> Result<PendingState> {

@@ -163,6 +163,7 @@ static const Picture THE_PICTURE = {};
 static const Dome THE_DOME = {};
 static const float4 from_the_domes_images = float4(1.0, 1.0, 1.0, 0.0);
 static const float4 from_every_way = float4(0.0, 0.0, 0.0, 0.0);
+static const bool THE_SURROUNDINGS_LIGHT = true;
 float depth_behind_the_glass(float2 uv) { return 4.0; }
 float video_behind_the_glass(float2 uv) { return uv.x > 0.5 ? 1.0 : 0.0; }
 static float glass_roughness;

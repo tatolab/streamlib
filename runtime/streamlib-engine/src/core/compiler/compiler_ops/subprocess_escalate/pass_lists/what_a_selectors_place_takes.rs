@@ -5,7 +5,7 @@
 //! not take a resource.
 
 use super::resources_of_a_list::ResourceKnownAtDeclaration;
-use crate::core::rhi::{TextureFormat, TextureUsages};
+use crate::core::rhi::{SurfaceBoundKernelBindingKind, TextureFormat, TextureUsages};
 
 /// How the binding or target a resource is checked against names it: as a
 /// candidate of the selector choosing for it, or as the resource it binds.
@@ -37,6 +37,16 @@ pub(in super::super) enum WhatASelectorsPlaceTakes {
 }
 
 impl WhatASelectorsPlaceTakes {
+    /// What a binding of `kind` takes.
+    pub(in super::super) fn of_a_binding(kind: SurfaceBoundKernelBindingKind) -> Self {
+        match kind {
+            SurfaceBoundKernelBindingKind::SampledTexture => Self::SampledTexture,
+            SurfaceBoundKernelBindingKind::StorageImage => Self::StorageImage,
+            SurfaceBoundKernelBindingKind::StorageBuffer => Self::StorageBuffer,
+            SurfaceBoundKernelBindingKind::AccelerationStructure => Self::AccelerationStructure,
+        }
+    }
+
     /// Why this place does not take a resource `known` to be what it is,
     /// the place named from the resource as `how_named` names it; `None`
     /// where it takes it. A storage buffer binds only a tensor storage

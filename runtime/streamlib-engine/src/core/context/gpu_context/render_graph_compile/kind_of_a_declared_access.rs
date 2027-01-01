@@ -57,6 +57,7 @@ pub(crate) fn kind_of_the_access(
         AccessUsage::ColorTarget { .. } => GraphAccessKind::ColorTarget { load, store },
         AccessUsage::DepthTarget => GraphAccessKind::DepthTarget { load, store },
         AccessUsage::DepthTargetOnlyTested => GraphAccessKind::DepthTargetOnlyTested,
+        AccessUsage::ShadingRates => GraphAccessKind::ShadingRates,
         AccessUsage::TransferSource => GraphAccessKind::TransferSource,
         AccessUsage::AccelerationStructureTraced { .. } => {
             GraphAccessKind::AccelerationStructureTraced

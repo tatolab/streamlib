@@ -9,6 +9,7 @@ mod helper_buffers_rewritten_once_unread;
 mod one_graphics_draw;
 mod pass_lists_of_one_helper;
 mod pipeline_state_from_wire;
+mod rates_of_one_draw;
 mod target_of_one_draw;
 #[cfg(test)]
 mod tests;
@@ -26,7 +27,7 @@ pub(super) use helper_buffers_rewritten_once_unread::{
 };
 pub(super) use one_graphics_draw::{
     GraphicsDrawResolvedOnce, declare_one_graphics_draw_for_a_tick, every_subresource_of,
-    resolve_one_graphics_draw, what_a_binding_of_the_kind_takes,
+    resolve_one_graphics_draw,
 };
 pub(super) use pass_lists_of_one_helper::{
     GpuTimesKeptFor, PassListAdmission, PassListNumbered, PassListsOfOneHelper,

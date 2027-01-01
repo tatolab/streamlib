@@ -32,6 +32,9 @@ impl PassStages {
     /// A build of an acceleration structure.
     pub(crate) const ACCELERATION_STRUCTURE_BUILD: Self = Self(1 << 8);
 
+    /// A draw reading the rate it shades each tile at.
+    pub(crate) const SHADING_RATE_ATTACHMENT: Self = Self(1 << 9);
+
     /// Both stages of a depth test.
     pub(crate) const FRAGMENT_TESTS: Self =
         Self(Self::EARLY_FRAGMENT_TESTS.0 | Self::LATE_FRAGMENT_TESTS.0);
@@ -42,13 +45,14 @@ impl PassStages {
             | Self::FRAGMENT_SHADER.0
             | Self::EARLY_FRAGMENT_TESTS.0
             | Self::LATE_FRAGMENT_TESTS.0
-            | Self::COLOR_ATTACHMENT_OUTPUT.0,
+            | Self::COLOR_ATTACHMENT_OUTPUT.0
+            | Self::SHADING_RATE_ATTACHMENT.0,
     );
     /// Every stage a shader reads or writes a binding in.
     pub(crate) const SHADERS: Self =
         Self(Self::VERTEX_SHADER.0 | Self::FRAGMENT_SHADER.0 | Self::COMPUTE_SHADER.0);
 
-    const NAMED: [(Self, &'static str); 9] = [
+    const NAMED: [(Self, &'static str); 10] = [
         (Self::VERTEX_INPUT, "vertex input"),
         (Self::VERTEX_SHADER, "vertex shader"),
         (Self::FRAGMENT_SHADER, "fragment shader"),
@@ -61,6 +65,7 @@ impl PassStages {
             Self::ACCELERATION_STRUCTURE_BUILD,
             "acceleration structure build",
         ),
+        (Self::SHADING_RATE_ATTACHMENT, "shading rate attachment"),
     ];
 
     pub(crate) const fn contains(self, other: Self) -> bool {
@@ -250,6 +255,8 @@ pub(crate) enum AccessUsage {
     /// writes it: kept as it is, so other passes may test and sample it in
     /// any order.
     DepthTargetOnlyTested,
+    /// The rate a draw shades each tile of its picture at, read and kept.
+    ShadingRates,
     /// What a copy or a mip-chain fill reads.
     TransferSource,
     /// What a copy or a mip-chain fill writes.
@@ -279,6 +286,7 @@ impl AccessUsage {
             | Self::VertexBuffer { .. }
             | Self::IndexBuffer { .. }
             | Self::DepthTargetOnlyTested
+            | Self::ShadingRates
             | Self::TransferSource
             | Self::AccelerationStructureTraced { .. }
             | Self::AccelerationStructureBuilt
@@ -303,6 +311,7 @@ impl AccessUsage {
             | Self::VertexBuffer { .. }
             | Self::IndexBuffer { .. }
             | Self::DepthTargetOnlyTested
+            | Self::ShadingRates
             | Self::TransferSource
             | Self::AccelerationStructureTraced { .. }
             | Self::AccelerationStructureBuildInput => false,
@@ -340,6 +349,7 @@ impl AccessUsage {
             | Self::ColorTarget { .. }
             | Self::DepthTarget
             | Self::DepthTargetOnlyTested
+            | Self::ShadingRates
             | Self::TransferSource
             | Self::TransferDestination
             | Self::AccelerationStructureBuilt
@@ -357,6 +367,7 @@ impl AccessUsage {
             Self::VertexBuffer { .. } | Self::IndexBuffer { .. } => PassStages::VERTEX_INPUT,
             Self::ColorTarget { .. } => PassStages::COLOR_ATTACHMENT_OUTPUT,
             Self::DepthTarget | Self::DepthTargetOnlyTested => PassStages::FRAGMENT_TESTS,
+            Self::ShadingRates => PassStages::SHADING_RATE_ATTACHMENT,
             Self::TransferSource | Self::TransferDestination => PassStages::TRANSFER,
             Self::AccelerationStructureBuilt | Self::AccelerationStructureBuildInput => {
                 PassStages::ACCELERATION_STRUCTURE_BUILD
@@ -381,6 +392,7 @@ impl AccessUsage {
             Self::ColorTarget { location } => format!("color target {location}"),
             Self::DepthTarget => "the depth target".to_string(),
             Self::DepthTargetOnlyTested => "the depth target it only tests".to_string(),
+            Self::ShadingRates => "the rates it shades at".to_string(),
             Self::TransferSource => "the transfer source".to_string(),
             Self::TransferDestination => "the transfer destination".to_string(),
             Self::AccelerationStructureTraced { binding } => {

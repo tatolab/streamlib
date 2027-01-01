@@ -15,7 +15,8 @@ from ._pass_list_protocol import PassListTexture
 from ._runtime_lend import runtime_backed_protocol
 
 if TYPE_CHECKING:
-    from ._gpu_protocols import AccelerationStructureHandle, ComputeKernel, GeometryBuffer, GraphicsKernel
+    from ._gpu_geometry_protocols import AccelerationStructureHandle, GeometryBuffer
+    from ._gpu_protocols import ComputeKernel, GraphicsKernel
     from .array_frame import TensorGpuAttribute
     from .node_output_texture_ring import NodeOutputTextureRing
 
@@ -339,6 +340,7 @@ class FrameProgramDeclaration(Protocol):
         index_ranges: GeometryBuffer | None = None,
         range_count: int | None = None,
         first_range: int = 0,
+        shading_rates: GpuSurfaceHandle | PassListTexture | str | None = None,
     ) -> None:
         """A draw, as `PassList.draw` records it: `extent` may be the rule `of_the_extent`
         answers, `push_constants` and a uniform-buffer binding a per-frame value of bytes, a

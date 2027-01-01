@@ -691,6 +691,7 @@ def a_scene_render(
         view_field_of_view=editor.field_of_view,
         view_width=editor.width,
         view_height=editor.height,
+        surfaces_drawn_without=ValueInput("nothing"),
         pick_at=editor.pick_at,
         view_prim=editor.view_prim,
         view_copy=editor.view_copy,

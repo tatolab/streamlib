@@ -280,6 +280,7 @@ impl PythonGraphicsKernel {
         index_ranges = None,
         range_count = None,
         first_range = 0,
+        shading_rates = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -309,6 +310,7 @@ impl PythonGraphicsKernel {
         index_ranges: Option<PyRef<'_, PythonGeometryBuffer>>,
         range_count: Option<u32>,
         first_range: u32,
+        shading_rates: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
         let call = GraphicsDrawCall {
             bindings,
@@ -332,6 +334,7 @@ impl PythonGraphicsKernel {
             keep,
             color_target_mip_levels,
             color_target_array_layers,
+            shading_rates,
         };
         let wire_entry = self.validated_wire_draw(python, &call)?;
         order_tensor_device_writes_ahead_of_the_kernel(python, &bound_surface_handles(bindings)?)?;

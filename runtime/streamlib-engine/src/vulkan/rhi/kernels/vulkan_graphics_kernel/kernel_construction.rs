@@ -148,6 +148,7 @@ impl VulkanGraphicsKernelInner {
             &descriptor.pipeline_state,
             descriptor.label,
             pipeline_cache_directory_of_its_project,
+            vulkan_device.shades_tiles_at_rates_of_their_own(),
         ) {
             Ok(p) => p,
             Err(e) => {

@@ -40,6 +40,7 @@ from .materialx_shaders import (
 _IMAGE_READ_UNDER_A_RELIEF = """static float image_level_bias = 0.0;
 static float2x2 image_footprint = float2x2(1.0, 0.0, 0.0, 1.0);
 float4 texture(Sampler2D tex, float2 uv) {
+    if (!THE_TEXTURES_ARE_READ) return IN_PLACE_OF_A_TEXTURE;
     float2x2 slopes = mul(image_footprint, float2x2(ddx(uv), ddy(uv))) * exp2(image_level_bias);
     return tex.SampleGrad(uv, slopes[0], slopes[1]);
 }"""
@@ -369,6 +370,7 @@ float relief_height_at(float2 coordinates) {{
 // The normal of the relief at the point the eye sees, from the heights two texels to each side of it
 // at the level they are read at: nearer ones would show the steps of a map of 8 bits as ripples.
 float3 relief_lit_normal() {{
+    if (!THE_TEXTURES_ARE_READ) return relief_surface_normal;
     float2 at = relief_map_coordinates(relief_coordinates_seen);
     float2 apart = min(2.0 * exp2(max(relief_level, 0.0)) / relief_texels, 0.25);
     float2 climb = float2(
@@ -382,13 +384,14 @@ float3 relief_lit_normal() {{
 // The coordinates every image of the material is read at for the fragment at `coordinates` and
 // `world`, seen towards `eye`, on a surface moved as `displaced` says.
 float2 relief_reaching(float2 coordinates, float3 world, float3 surface_normal, float3 eye, float2 displaced) {{
+    relief_surface_normal = surface_normal;
+    if (!THE_TEXTURES_ARE_READ) return coordinates;
     float4 slopes = float4(ddx(coordinates), ddy(coordinates));
     uint width, height;
     {RELIEF_HEIGHTS}.GetDimensions(width, height);
     float2 texels = float2(width, height) * relief_tiling / relief_image_size * relief_tile_size;
     float2 across = slopes.xy * texels, down = slopes.zw * texels;
     relief_level = 0.5 * log2(max(max(dot(across, across), dot(down, down)), 1e-12)) + image_level_bias;
-    relief_surface_normal = surface_normal;
     relief_world_across = ddx(world);
     relief_world_down = ddy(world);
     relief_flat_slopes = slopes;

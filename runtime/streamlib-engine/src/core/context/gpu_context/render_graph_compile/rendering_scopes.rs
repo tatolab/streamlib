@@ -39,7 +39,7 @@ pub(super) fn targets_of(
 }
 
 /// Whether `later` draws over just what `earlier` drew: the same targets, at
-/// least one, over the same extent, each kept.
+/// least one, over the same extent, each kept, shaded at the same rates.
 pub(super) fn draws_over_what_the_other_drew(
     later: &PassOfTheGraph,
     earlier: &PassOfTheGraph,
@@ -55,7 +55,20 @@ pub(super) fn draws_over_what_the_other_drew(
         any = true;
         load.reads_what_it_held() && targets_drawn.next() == Some(access.what_it_names())
     });
-    extent == drawn && any && each_kept && targets_drawn.next().is_none()
+    extent == drawn
+        && any
+        && each_kept
+        && targets_drawn.next().is_none()
+        && rates_shaded_at(later) == rates_shaded_at(earlier)
+}
+
+/// What holds the rates `pass` shades its tiles at, one for a whole scope;
+/// `None` for a pass that shades every pixel.
+fn rates_shaded_at(pass: &PassOfTheGraph) -> Option<impl PartialEq + use<'_>> {
+    pass.accesses
+        .iter()
+        .find(|access| access.kind == GraphAccessKind::ShadingRates)
+        .map(GraphAccess::what_it_names)
 }
 
 /// Whether `later`, which draws into the targets of `opens_the_scope`, writes

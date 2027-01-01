@@ -308,7 +308,10 @@ class DrawingTextures:
         """Each mesh laid out, in order, as four arrays: its first corner, a `uint32`; whether a
         draw of the scene shows it in its box alone, 0, anywhere, 1, or nowhere, 2, a byte; the
         box's middle and half its widths, six `float64`; and the number of the pose its skin and
-        blend shapes hold it in, a `uint64`, 0 for a mesh with neither."""
+        blend shapes hold it in, a `uint64`, 0 for a mesh with neither. Then each simpler mesh, four
+        `float64`: the first corner of the mesh it stands for, where its own corners are in
+        `vertex_of_each_corner` and how many, and how far off it lies, as a share of half the
+        diagonal of its box; those of one mesh after each other, the finest first."""
     @property
     def see_through(self) -> list[tuple[int, int, tuple[float, float, float]]]:
         """Each see-through mesh's corners and where it stands, in the order they are laid out:
@@ -386,7 +389,7 @@ class DrawingTextures:
     @property
     def vertex_of_each_corner(self) -> bytes:
         """The vertex each corner is drawn as, a `uint32` each by the corner's index: the first
-        corner that holds all a draw reads of it."""
+        corner that holds all a draw reads of it. After them those of the simpler meshes."""
     @property
     def vertices_generation(self) -> int:
         """A number no other vertices have, the same as the drawing before's when this drawing

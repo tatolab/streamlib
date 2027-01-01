@@ -121,6 +121,7 @@ static float glass_scatter;
 static float glass_turn;
 
 float3 dome_through_the_glass(float3 way) {{
+    if (!THE_SURROUNDINGS_LIGHT) return float3(0.0, 0.0, 0.0);
     float level = glass_scatter > 0.0 ? {SPECULAR_LEVELS - 1}.0 * glass_roughness * (2.0 - glass_roughness) : 0.0;
     return {SPECULAR_BINDING}.SampleLevel(way, level).rgb * from_the_domes_images.rgb + from_every_way.rgb;
 }}

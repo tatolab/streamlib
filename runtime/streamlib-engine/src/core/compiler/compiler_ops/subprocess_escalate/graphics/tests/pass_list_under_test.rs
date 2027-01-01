@@ -12,10 +12,10 @@ use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalat
     EscalateRequestDrawPass, EscalateRequestDrawPassBinding, EscalateRequestDrawPassDraw,
     EscalateRequestDrawPassIndexBuffer, EscalateRequestDrawPassIndexRanges,
     EscalateRequestDrawPassIndexType, EscalateRequestDrawPassScissor,
-    EscalateRequestDrawPassUniformBuffer, EscalateRequestDrawPassVertexBuffer,
-    EscalateRequestDrawPassViewport, EscalateRequestExtent, EscalateRequestExtentRule,
-    EscalateRequestFrameProgramResource, EscalateRequestPass, EscalateRequestPassTarget,
-    EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
+    EscalateRequestDrawPassShadingRates, EscalateRequestDrawPassUniformBuffer,
+    EscalateRequestDrawPassVertexBuffer, EscalateRequestDrawPassViewport, EscalateRequestExtent,
+    EscalateRequestExtentRule, EscalateRequestFrameProgramResource, EscalateRequestPass,
+    EscalateRequestPassTarget, EscalateRequestTargetLoadOp, EscalateRequestTargetStoreOp,
 };
 
 /// One resource a test's draw binds, by surface id.
@@ -64,6 +64,8 @@ pub(super) struct DrawUnderTest {
     /// The surface id of the buffer of index ranges the draw reads.
     pub(super) index_ranges: Option<String>,
     pub(super) depth_target_uuid: Option<String>,
+    /// The surface id of the texture of the rates the draw shades its tiles at.
+    pub(super) shading_rates: Option<String>,
     pub(super) viewport: Option<EscalateRequestDrawPassViewport>,
     pub(super) scissor: Option<EscalateRequestDrawPassScissor>,
 }
@@ -218,6 +220,11 @@ fn draw_pass_of(
             .depth_target_uuid
             .as_deref()
             .map(|surface_id| target_of(resources, surface_id, 0, 0, draw.keep_depth_target)),
+        shading_rates: draw.shading_rates.as_deref().map(|surface_id| {
+            EscalateRequestDrawPassShadingRates {
+                resource: resources.of(surface_id),
+            }
+        }),
         vertex_buffers: draw
             .vertex_buffers
             .iter()

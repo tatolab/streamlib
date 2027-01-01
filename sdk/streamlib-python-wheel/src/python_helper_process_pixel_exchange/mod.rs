@@ -229,19 +229,20 @@ pub(crate) struct HelperProcessGpuExchangeClient {
     vulkan_device_uuid_the_runtime_named_at_spawn: streamlib_consumer_rhi::Result<[u8; 16]>,
     /// One Vulkan device per child, created at first import.
     consumer_vulkan_device: Mutex<Option<Arc<ConsumerVulkanDevice>>>,
-    /// Device exports memoised per surface id: the CUDA import and the
+    /// Device exports memoised per pool slot: the CUDA import and the
     /// timeline import are per-surface setup costs, never per-frame ones.
     ///
-    /// Keyed by the source surface's id and held for this child's
-    /// lifetime. The parent can evict a staging (its surface was
-    /// unregistered), and this side cannot observe that — the next
-    /// refill's escalate round trip fails by name instead, which is the
+    /// Held for this child's lifetime: a CUDA stream can still use an import
+    /// whose surface was let go of. The parent can evict a staging (its
+    /// surface was unregistered), and this side cannot observe that — the
+    /// next refill's escalate round trip fails by name instead, which is the
     /// honest answer to a surface that is gone.
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     device_exports_by_surface: Mutex<std::collections::HashMap<String, Arc<HelperDeviceExport>>>,
     /// CPU-readback exports memoised on the same key, for the same reason:
     /// the checkout and the Vulkan import are per-pool-slot setup costs,
-    /// never per-frame ones.
+    /// never per-frame ones. A surface this child acquired outside a pool
+    /// leaves it once let go of.
     ///
     /// Its own map rather than a shared one because a surface can be
     /// reached through both doors in one helper process, and the two are
