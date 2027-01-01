@@ -31,7 +31,8 @@ from .scene_render_frame_program import ExtentOf, Groups, PerFrame, ProgramTextu
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_occlusion import rays_of
 from .scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_SIZE
-from .scene_render_lights_worth_adding import WORTH_FRAGMENT_SLANG
+from .scene_render_lights_worth_adding import LANDED_FRAGMENT_SLANG, WORTH_FRAGMENT_SLANG
+from .scene_render_area_lights_reaching import TRIAL_LIGHTS
 from .scene_render_lights_casting_shadows import DISK, RECT, lights_of
 from .scene_render_traced_scene import TracedScene
 from .scene_render_traced_shadow_shaders import (
@@ -70,6 +71,8 @@ _SHARE_FORMAT = "rgba16_float"
 _ARRIVES_FORMAT = "rgba8_unorm"
 _WORTH_FORMAT = "rgba32_float"
 _SHARES = (SCATTERED_SHARE_BINDING, MIRRORED_SHARE_BINDING)
+#: A measurement's: the targets what lands on each pixel is drawn into.
+_LANDED = ("lamps landed scattered", "lamps landed mirrored") if TRIAL_LIGHTS == "landed" else ()
 
 
 def halvings_to_trace(extent: "tuple[int, int]") -> int:
@@ -129,7 +132,7 @@ class TracedShadows:
         self._frames_since_it_moved = 0
         self._drawing: Any = None
         self._held: "dict[int, _Held]" = {}
-        self._targets = ProgramTargets({name: (_SHARE_FORMAT, DRAWN_AND_READ_USAGE) for name in _SHARES})
+        self._targets = ProgramTargets({name: (_SHARE_FORMAT, DRAWN_AND_READ_USAGE) for name in (*_SHARES, *_LANDED)})
         #: Whether the GPU traces rays from a dispatch.
         self.served = True
         try:
@@ -158,6 +161,7 @@ class TracedShadows:
             label="scene-render-lights-worth-adding",
             push_constant_size=SCENE_RENDER_PUSH_CONSTANT_SIZE,
         )
+        self._landed = kernel("landed", LANDED_FRAGMENT_SLANG, push_constant_size=SCENE_RENDER_PUSH_CONSTANT_SIZE) if _LANDED else None
         self._average = kernel("average", AVERAGE_FRAGMENT_SLANG)
         self._smoothing = [kernel(f"smoothing-{step}", smoothing_fragment_slang(step)) for step in SMOOTHING_STEPS]
         self._spread = kernel("spread", SPREAD_FRAGMENT_SLANG)
@@ -312,6 +316,31 @@ class TracedShadows:
                 tuple(self._targets[name] for name in _SHARES),
                 extent=ExtentOf(),
             ),
+            *(
+                [
+                    FramePass(
+                        "lamps landing",
+                        self._landed,
+                        {
+                            "bindings": {
+                                name: bound
+                                for name, bound in {
+                                    **scene_bindings, **surfaces, TRACED_NEARNESS_BINDING: nearness,
+                                    **{name: self._targets[name] for name in _SHARES},
+                                    **{texture.name: texture for texture in held.worth},
+                                }.items()
+                                if name in set(self._landed.binding_names)
+                            },
+                            "color_targets": [self._targets[name] for name in _LANDED],
+                            "extent": ExtentOf(),
+                            "vertex_count": 3,
+                            "push_constants": constants,
+                        },
+                    )
+                ]
+                if self._landed is not None
+                else []
+            ),
         ]
 
     def refused(self, extent: "tuple[int, int]", reason: str) -> None:
@@ -333,7 +362,7 @@ class TracedShadows:
         """What the surfaces bind: the shares found where they are `traced` this frame, and
         otherwise the stand-ins that leave each light the atlas's shadow."""
         if traced:
-            return {**{name: self._targets[name] for name in _SHARES}, **{texture.name: texture for texture in self._worth_now}}
+            return {**{name: self._targets[read] for name, read in zip(_SHARES, _LANDED or _SHARES)}, **{texture.name: texture for texture in self._worth_now}}
         if self._nothing_traced is None:
             self._nothing_traced = {
                 name: gpu.acquire_texture(1, 1, _SHARE_FORMAT, DRAWN_AND_READ_USAGE, stays_in_the_node=True)

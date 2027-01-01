@@ -11,6 +11,7 @@ and roughness, and take what the rest send from the pass.
 
 from __future__ import annotations
 
+from .scene_render_traced_shadows_read import TRACED_SHADOWS_READ_SLANG
 from .scene_render_traced_shadow_shaders import PICKS_FRAGMENT_SLANG, TRACED_NEARNESS_BINDING, TRACED_NORMALS_BINDING
 
 #: A light sending less than this much of all a surface is sent is one of the rest.
@@ -127,6 +128,39 @@ Worth main(float4 position : SV_Position) {{
     worth.rest_scattered = float4(found.rest[0], depth);
     worth.rest_mirrored = float4(found.rest[1], roughness);
     return worth;
+}}
+"""
+)
+
+#: A measurement's: what lands on the surface at each pixel, scattered and mirrored, its shadows taken.
+LANDED_FRAGMENT_SLANG = (
+    PICKS_FRAGMENT_SLANG[: PICKS_FRAGMENT_SLANG.index("void meet_both<")]
+    .replace("static const bool TRIAL_LANDED = true;", "static const bool TRIAL_LANDED = false;")
+    .replace("static const bool A_FACES_SHADOW_IS_IN_THE_ATLAS = true;", "static const bool A_FACES_SHADOW_IS_IN_THE_ATLAS = false;")
+    + TRACED_SHADOWS_READ_SLANG
+    + f"""
+struct Landed {{
+    float4 scattered : SV_Target0;
+    float4 mirrored : SV_Target1;
+}};
+
+Landed main(float4 position : SV_Position) {{
+    Landed landed;
+    landed.scattered = landed.mirrored = float4(0.0, 0.0, 0.0, 0.0);
+    int2 pixel = int2(position.xy);
+    float nearness = {TRACED_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
+    if (nearness <= 0.0) return landed;
+    float4 normal_and_roughness = {TRACED_NORMALS_BINDING}.Load(int3(pixel, 0));
+    float3 n = normalize(normal_and_roughness.xyz);
+    float depth = depth_of(nearness);
+    float3 p = point_at(pixel, depth);
+    float3 v = normalize(ray_origin.w > 0.5 ? view.eye - p : -view.forward);
+    if (dot(n, v) < 0.0) n = -n;
+    area_lights_reach(p, n);
+    traced_shadows_reach(position, depth);
+    landed.scattered = float4(area_lights_reaching(n, v, -1.0), depth);
+    landed.mirrored = float4(area_lights_reaching(n, v, clamp(roughness_held(normal_and_roughness.w), 0.0, 1.0)), 1.0);
+    return landed;
 }}
 """
 )

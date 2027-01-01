@@ -11,7 +11,9 @@ from .scene_render_traced_shadows_read import TRACED_SHADOWS_READ_SLANG
 #: its shadow: MaterialX's environment lighting adds it to the dome's,
 #: so every closure lights from a whole face as it does from the whole sky. It reads
 #: A measurement's: "as built", "few" where no surface ever adds up every light, and "none" where
-#: none is added up at all with every line of the code in place. Never merged.
+#: none is added up at all with every line of the code in place, "few from the texture" where the few
+#: are read from the lights' texture, and "landed" where a pass over the picture adds up the few and
+#: the surfaces read what it found, by the surface's own normal without its bumps. Never merged.
 TRIAL_LIGHTS = "as built"
 
 #: `AREA_LIGHT_FACES_SLANG` and `shadow_reaching`. The entry point calls `area_lights_reach` first.
@@ -226,8 +228,10 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 t
 // below 0, and what it sends the eye along `v` off a GGX surface of `roughness` that reflects all
 // of it otherwise. The lights at hand and those in the texture have a loop each, as one loop that
 // might read either is as slow as one that reads the texture alone.
+static const bool TRIAL_LANDED = TRIAL_Z;
 float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     if (!THE_LIGHTS_LIGHT) return float3(0.0, 0.0, 0.0);
+    if (TRIAL_LANDED && traced_faces != NO_FACE_TRACED) return traced_shares[roughness < 0.0 ? 0 : 1];
     if (roughness < 0.0 && all(float4(n, 1.0) == last_scattered_by)) return last_scattered;
     float4 mirrored_by_now = float4(n, roughness);
     if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by) && all(v == last_mirrored_along)) return last_mirrored;
@@ -283,4 +287,9 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
 }
 """.replace("THE_TRACED_SHADOWS_READ", TRACED_SHADOWS_READ_SLANG).replace("THE_SHADOW_VIEWS", SHADOW_VIEWS_BINDING).replace(
     "FADING_FROM", repr(ROUGHNESS_FADING_FROM)
-).replace("FADED_BY", repr(ROUGHNESS_FADED_BY)).replace("TRIAL_X", str(TRIAL_LIGHTS in ("few", "none")).lower()).replace("TRIAL_Y", str(TRIAL_LIGHTS == "none").lower())
+).replace("FADED_BY", repr(ROUGHNESS_FADED_BY)).replace("TRIAL_X", str(TRIAL_LIGHTS in ("few", "few from the texture", "none")).lower()).replace("TRIAL_Y", str(TRIAL_LIGHTS == "none").lower()).replace("TRIAL_Z", str(TRIAL_LIGHTS == "landed").lower())
+if TRIAL_LIGHTS == "few from the texture":
+    _LOOPS = AREA_LIGHTS_REACHING_SLANG.index("void find_the_faces_landing_on")
+    AREA_LIGHTS_REACHING_SLANG = AREA_LIGHTS_REACHING_SLANG[:_LOOPS] + AREA_LIGHTS_REACHING_SLANG[_LOOPS:].replace(
+        "LightsAtHand", "LightsInTheTexture"
+    )
