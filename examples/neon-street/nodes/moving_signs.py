@@ -86,7 +86,7 @@ def AdTower(
 
 @node.meta(
     category="Neon street",
-    description="A shop's wall of screens, eight across two rows, each showing its own test film: rings, bars of sound, a turning grid or falling signs.",
+    description="A shop's wall of screens, eight across two rows, each showing its own test film: rings, bars of sound, a turning grid or falling signs, but for one, which shows the live picture wired into Watch.",
 )
 @node.shader(
     """
@@ -100,7 +100,7 @@ float3 WallOfScreens_hue(float turn)
     return 0.5 + 0.5 * cos(6.2831853 * (turn + float3(0.0, 0.33, 0.67)));
 }
 
-float4 WallOfScreens(ImageInput size_from, float speed)
+float4 WallOfScreens(ImageInput size_from, ImageInput watch, float speed)
 {
     float time = size_from.time * speed;
     float2 across = size_from.uv * float2(4.0, 2.0);
@@ -110,7 +110,11 @@ float4 WallOfScreens(ImageInput size_from, float speed)
     float film = fmod(number * 3.0 + floor(time / 9.0 + number * 0.37), 4.0);
     float2 middle = (at - 0.5) * float2(1.0, 1.2);
     float3 color;
-    if (film < 0.5)
+    if (number == 1.0)
+    {
+        color = watch.sample(at).rgb;
+    }
+    else if (film < 0.5)
     {
         float ring = 0.5 + 0.5 * sin(length(middle) * 42.0 - time * 5.0);
         color = WallOfScreens_hue(0.55 + 0.1 * number + length(middle)) * pow(ring, 3.0);
@@ -145,7 +149,7 @@ float4 WallOfScreens(ImageInput size_from, float speed)
 }
 """,
 )
-def WallOfScreens(size_from: Texture, speed: float = 1.0) -> Texture: ...
+def WallOfScreens(size_from: Texture, watch: Texture, speed: float = 1.0) -> Texture: ...
 
 
 @node.meta(

@@ -17,13 +17,12 @@ where it is, as the camera hears it. Nothing leaves the GPU.
 | `scene` | `Scene` (`tatolab-scene`) | Loads `scenes/neon_street.usda` and plays its people, vehicles and swinging lanterns. |
 | `glass_signs` | `Model` (`tatolab-scene`) | Hangs `scenes/props/made/glass_signs.glb`, three pierced discs of cast glass, over the left pavement. |
 | `rain`, `manhole_steam_1` to `_4` | `Particles` (`tatolab-scene`) | Add the rain with its splashes, and the steam over four manholes. |
-| `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the street at 1920×1080 through `/Street/Shot` and, over the same loaded scene, at 640×360 through `/Street/Watch`, a camera on the footbridge. |
+| `scene_render` | `SceneRender` (`tatolab-scene`) | Draws the street at 1920×1080 through `/Street/Shot` and, over the same loaded scene, at 640×360 through `/Street/Watch`, a camera on the footbridge, whose picture one of `wall_of_screens`' screens shows. |
 | `depth_of_field` | core nodes | Blurs what the camera's lens has out of focus. |
 | `motion_blur`, `bloom`, `output_transform`, `color_grade`, `rgb_split`, `film_finish` | core nodes | The finish, in this order. |
 | `street_sound` | `SceneSound` (`tatolab-scene`) | Plays the sounds placed in the scene as `/Street/Shot` hears them. |
 | `speaker` | `SpeakerSink` (`tatolab-speaker`) | Plays `street_sound` on the default speakers. |
 | `preview` | Preview | Shows `film_finish`'s result. |
-| `watch_preview` | Preview | Shows what `/Street/Watch` sees. |
 
 `play` on `scene` also moves the camera. Turn it off and all of the street stands
 still, seen from its near end.

@@ -337,8 +337,8 @@
         "port": "more_cameras.0.render"
       },
       "target": {
-        "node": "521bd184-c304-4280-bb09-ee2e20205c03",
-        "port": "video"
+        "node": "f522596b-69d8-5e89-ab3a-396b91251c97",
+        "port": "watch"
       }
     }
   ],
@@ -973,18 +973,6 @@
         "position": [
           2720,
           100
-        ]
-      },
-      "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
-    },
-    {
-      "id": "521bd184-c304-4280-bb09-ee2e20205c03",
-      "name": "watch_preview",
-      "studio": {
-        "contract": 1,
-        "position": [
-          920,
-          400
         ]
       },
       "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
