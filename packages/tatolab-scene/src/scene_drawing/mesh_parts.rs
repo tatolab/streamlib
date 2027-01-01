@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use openusd::{sdf, tf, usd};
 
+use super::built_in_shapes::BuiltInShape;
 use super::{array_of, meshes_in_instances, value_of};
 use crate::scene_refusal::SceneRefusal;
 
@@ -34,6 +35,10 @@ impl MeshParts {
     /// index past the mesh's faces is passed over.
     fn of(prim: &usd::Prim) -> Result<Self, SceneRefusal> {
         let mut parts = Self::default();
+        // A subset names faces a prim authors, and one of USD's own shapes authors none.
+        if BuiltInShape::of(prim)?.is_some() {
+            return Ok(parts);
+        }
         for child in prim
             .filtered_children(usd::PrimPredicate::DEFAULT_PROXIES)
             .map_err(SceneRefusal::stage)?
