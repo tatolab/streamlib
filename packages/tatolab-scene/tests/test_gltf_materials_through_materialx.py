@@ -3,7 +3,8 @@
 
 """A glTF file's materials drawn through MaterialX's own `gltf_pbr`: every factor, texture and
 extension reaches the node's input of that name, what transmits light draws as glass, bent only
-where it bounds a volume, and what blends or cuts by its alpha does so; and each shader compiles."""
+where it bounds a volume, and what blends or cuts by its alpha does so; each texture is read at the
+set of coordinates it names, placed as its transform says; and each shader compiles."""
 
 from __future__ import annotations
 
@@ -19,8 +20,14 @@ import pytest
 
 from tatolab.scene import _native
 from tatolab.scene.preview_surface_materialx import SURFACE, generated_preview_surface_shader, shape_of, values_of
+from tatolab.scene.scene_render_far_sides import is_a_tinted_shell
 from tatolab.scene.scene_render_glass import BEHIND_THE_GLASS_BINDING, hides_its_depth
 from tatolab.scene.scene_render_materialx import BINDINGS
+from tatolab.scene.scene_render_shaders import (
+    SCENE_RENDER_COLOR_FRAGMENT_SLANG,
+    SCENE_RENDER_DEPTH_FRAGMENT_SLANG,
+    SCENE_RENDER_PICK_FRAGMENT_SLANG,
+)
 from tatolab.scene.scene_render_surface_shaders import SurfaceKind, generated_shader, surface_fragment
 
 #: A white pixel.
@@ -70,14 +77,24 @@ MATERIALS: "dict[str, dict[str, Any]]" = {
     },
     "Blended": {"alphaMode": "BLEND", "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 0.25]}},
     "Cut": {"alphaMode": "MASK", "alphaCutoff": 0.6, "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
+    "Lens": {
+        "alphaMode": "MASK",
+        "alphaCutoff": 0.6,
+        "pbrMetallicRoughness": {"baseColorTexture": {"index": 0, "extensions": {"KHR_texture_transform": {"scale": [2.0, 4.0]}}}},
+        "extensions": {
+            "KHR_materials_transmission": {"transmissionFactor": 1.0},
+            "KHR_materials_volume": {"thicknessFactor": 0.5, "thicknessTexture": {"index": 0, "texCoord": 1}},
+        },
+    },
 }
 
 
 def a_gltf_file(folder: Path, materials: "dict[str, dict[str, Any]]") -> Path:
-    """A .gltf of one triangle for each of `materials`, each texture the one white pixel."""
+    """A .gltf of one triangle for each of `materials`, whose two sets of texture coordinates are
+    alike, each texture the one white pixel."""
     (folder / "white.png").write_bytes(PNG)
     triangle = struct.pack("<9f6f", 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1)
-    vertex = {"POSITION": 0, "TEXCOORD_0": 1}
+    vertex = {"POSITION": 0, "TEXCOORD_0": 1, "TEXCOORD_1": 1}
     path = folder / "materials.gltf"
     path.write_text(
         json.dumps(
@@ -195,6 +212,31 @@ def test_what_transmits_light_is_glass_and_what_blends_by_its_alpha_is_not(rows)
     assert blended["opacity_mode"] == cut["opacity_mode"] == "presence"
 
 
+def test_a_thickness_texture_bends_light_where_it_says_and_leaves_a_sheet_where_it_holds_none(rows):
+    lens = rows["Lens"]
+
+    thickness = lens["inputs"]["thickness"]
+    assert (thickness["channel"], thickness["scale"][1], thickness["second_set"]) == ("g", 0.5, True)
+    source = generated_preview_surface_shader(shape_of(lens).textures, True, "gltf_pbr").pixel_source
+    assert "texcoord_1" in source
+    colored = {**lens, "inputs": {**lens["inputs"], "base_color": [1.0, 0.5, 0.5]}}
+    assert is_a_tinted_shell(colored), "its texture may hold no thickness somewhere"
+
+
+def test_a_texture_s_transform_reaches_the_values_its_coordinates_are_placed_by(rows):
+    lens = rows["Lens"]
+    shader = generated_preview_surface_shader(shape_of(lens).textures, True, "gltf_pbr")
+
+    held = values_of(shader, lens)
+
+    assert [fed.name for fed in shape_of(lens).textures if fed.placed] == ["alpha", "base_color"]
+    for name in ("alpha", "base_color"):
+        # glTF's v runs down the image and USD's t up it.
+        assert held[f"{name}_across_in2"] == (2.0, 0.0) and held[f"{name}_up_in2"] == (0.0, 4.0)
+        assert held[f"{name}_moved_in2"] == (0.0, -3.0)
+    assert "thickness_across_in2" not in held
+
+
 def test_an_edited_opacity_changes_how_much_light_a_transmitting_surface_lets_through(tmp_path: Path):
     stage = _native.SceneStage(str(a_gltf_file(tmp_path, {"Sheet": MATERIALS["Sheet"]})), "", str(tmp_path / "scratch"))
     (row,) = stage.drawing_textures().preview_surface_materials
@@ -229,10 +271,30 @@ def test_the_fragment_of_each_material_compiles(name: str, rows, tmp_path: Path)
 
     assert (BEHIND_THE_GLASS_BINDING in fragment) is row["glass"]
     if row["glass"]:
-        bent = f"({SURFACE}_thickness > 0.0 ? {SURFACE}_ior : 1.0)"
+        thickness = "thickness_texture_g" if name == "Lens" else f"{SURFACE}_thickness"
+        bent = f"({thickness} > 0.0 ? {SURFACE}_ior : 1.0)"
         assert f"{bent}, {SURFACE}_roughness, {SURFACE}_ior);" in fragment, "a sheet scatters light it does not bend"
     assert fragment.index("    take_the_texture_coordinates(fragment, ") < fragment.rindex("discard_what_is_not_drawn(fragment);")
     (tmp_path / "fragment.slang").write_text(fragment)
     command = [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", "fragment.spv"]
     run = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
+
+
+@pytest.mark.parametrize(
+    "drawn", [SCENE_RENDER_COLOR_FRAGMENT_SLANG, SCENE_RENDER_DEPTH_FRAGMENT_SLANG, SCENE_RENDER_PICK_FRAGMENT_SLANG, None],
+    ids=["color", "depth", "pick", "glass"],
+)  # fmt: skip
+def test_every_pass_drops_what_glass_s_alpha_cuts_away_before_it_draws(drawn: "str | None", rows):
+    """Fail-without-fix: the cut-away parts of glass stand as glass in the pass."""
+    if drawn is None:
+        kind = SurfaceKind(shape_of(rows["Lens"]), True)
+        drawn = surface_fragment(kind, generated_shader(kind), BINDINGS)
+    dropping = drawn.index("void discard_what_is_not_drawn(")
+    closed = drawn.index("\n}", dropping)
+    # The stage itself: a see-through surface's `main` lays over what it works out in another.
+    stage = drawn[drawn.rindex("    take_the_texture_coordinates(fragment, ") :]
+
+    assert "discard_what_its_material_cuts_away(fragment);" in drawn[dropping:closed]
+    assert "input_texel(record, 7)" in drawn
+    assert stage.index("discard_what_is_not_drawn(fragment);") < stage.index("return ")

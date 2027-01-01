@@ -360,14 +360,15 @@ def _coordinates_of(doc: Any, texture: TextureFed) -> Any:
     if not texture.placed:
         return coordinates
     turned = doc.addNode("combine2", f"{name}_turned", "vector2")
-    for into, axis in (("in1", "across"), ("in2", "up")):
+    across, up, _ = AS_THEY_ARE
+    for into, axis, row in (("in1", "across", across), ("in2", "up", up)):
         along = doc.addNode("dotproduct", f"{name}_{axis}", "float")
         along.addInput("in1", "vector2").setNodeName(coordinates.getName())
-        along.addInput("in2", "vector2")
+        along.addInput("in2", "vector2").setValueString(f"{row[0]}, {row[1]}")
         turned.addInput(into, "float").setNodeName(along.getName())
     moved = doc.addNode("add", f"{name}_moved", "vector2")
     moved.addInput("in1", "vector2").setNodeName(turned.getName())
-    moved.addInput("in2", "vector2")
+    moved.addInput("in2", "vector2").setValueString("0, 0")
     return moved
 
 
@@ -497,9 +498,9 @@ def values_of(shader: GeneratedMaterialShader, material: "dict[str, Any]") -> "d
         put(f"{node}/wrapS", _WRAP_NUMBERS[value["wrap"][0]])
         put(f"{node}/wrapT", _WRAP_NUMBERS[value["wrap"][1]])
         across, up, moved = value.get("placement") or AS_THEY_ARE
-        put(f"{name}_across/in2", across)
-        put(f"{name}_up/in2", up)
-        put(f"{name}_moved/in2", moved)
+        put(f"{name}_across/in2", tuple(across))
+        put(f"{name}_up/in2", tuple(up))
+        put(f"{name}_moved/in2", tuple(moved))
         for texture in by_input.get(f"{node}/file", ()):
             values[f"{texture}_image"] = int(value["image"])
     return values
