@@ -12,7 +12,10 @@ use parking_lot::Mutex;
 
 use crate::core::bytes_read_from_a_helper_process::BytesReadFromAHelperProcess;
 use crate::core::error::{Error, Result};
-use crate::core::logging::carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe;
+use crate::core::logging::{
+    carrying_this_threads_project_log_route_entry,
+    carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe,
+};
 use crate::core::nodes::{
     LinksAwaitingTheirOutOfProcessWireReply, OutOfProcessCommandId, OutOfProcessLinkWireAnswerNoted,
 };
@@ -172,19 +175,34 @@ pub(super) fn spawn_the_reader_and_its_escalate_workers(
 }
 
 /// Start one named bridge thread carrying the caller's log route, its name
-/// `<thread_name_prefix>-<node run id, shortened>`.
+/// `<thread_name_prefix>-<node run id, shortened>`. A sync of that route's
+/// records waits for it, so the last lines it writes are in them.
 pub(super) fn spawn_a_bridge_thread(
     thread_name_prefix: &str,
     node_run_id: &str,
     what_the_thread_is: &str,
     body: impl FnOnce() + Send + 'static,
 ) -> Result<JoinHandle<()>> {
+    start_a_named_bridge_thread(
+        thread_name_prefix,
+        node_run_id,
+        what_the_thread_is,
+        carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe(body),
+    )
+}
+
+fn start_a_named_bridge_thread(
+    thread_name_prefix: &str,
+    node_run_id: &str,
+    what_the_thread_is: &str,
+    body_carrying_its_log_route: impl FnOnce() + Send + 'static,
+) -> Result<JoinHandle<()>> {
     thread::Builder::new()
         .name(format!(
             "{thread_name_prefix}-{}",
             node_run_id_shortened_for_a_thread_name(node_run_id)
         ))
-        .spawn(carrying_this_threads_project_log_route_entry_and_reading_a_helper_pipe(body))
+        .spawn(body_carrying_its_log_route)
         .map_err(|spawn_failure| {
             Error::Runtime(format!(
                 "[{node_run_id}] could not start its bridge's {what_the_thread_is}: \
@@ -408,44 +426,57 @@ fn spawn_a_worker_answering_each_queued_request_in_order(
     an_answer_made_after_the_give_up: AnAnswerMadeAfterTheGiveUp,
 ) -> Result<JoinHandle<()>> {
     let node_run_id = parent_side.node_run_id.clone();
-    spawn_a_bridge_thread(
-        thread_name_prefix,
-        &node_run_id,
-        what_the_thread_is,
-        move || {
-            for request in queued_requests {
-                if parent_side.the_subprocess_was_given_up_on() {
-                    continue;
-                }
-                let Some(answer) = escalate_request_dispatch(&request) else {
-                    continue;
-                };
-                if matches!(
-                    an_answer_made_after_the_give_up,
-                    AnAnswerMadeAfterTheGiveUp::ReleasesACountedKernelItRegistered
-                ) && parent_side.the_subprocess_was_given_up_on()
-                {
-                    if a_build_registers_a_counted_kernel(&request) {
-                        release_the_kernel_an_unanswered_build_registered(
-                            &answer,
-                            &parent_side,
-                            &escalate_request_dispatch,
-                        );
-                    }
-                    continue;
-                }
-                if let Err(write_failure) =
-                    parent_side.write_frame_or_give_up_on_the_subprocess(&answer)
-                {
-                    tracing::warn!(
-                        "[{}] its bridge's {what_the_thread_is} failed to write an answer: {}",
-                        parent_side.node_run_id,
-                        write_failure
+    let answer_each_request = move || {
+        for request in queued_requests {
+            if parent_side.the_subprocess_was_given_up_on() {
+                continue;
+            }
+            let Some(answer) = escalate_request_dispatch(&request) else {
+                continue;
+            };
+            if matches!(
+                an_answer_made_after_the_give_up,
+                AnAnswerMadeAfterTheGiveUp::ReleasesACountedKernelItRegistered
+            ) && parent_side.the_subprocess_was_given_up_on()
+            {
+                if a_build_registers_a_counted_kernel(&request) {
+                    release_the_kernel_an_unanswered_build_registered(
+                        &answer,
+                        &parent_side,
+                        &escalate_request_dispatch,
                     );
                 }
+                continue;
             }
-        },
-    )
+            if let Err(write_failure) =
+                parent_side.write_frame_or_give_up_on_the_subprocess(&answer)
+            {
+                tracing::warn!(
+                    "[{}] its bridge's {what_the_thread_is} failed to write an answer: {}",
+                    parent_side.node_run_id,
+                    write_failure
+                );
+            }
+        }
+    };
+    match an_answer_made_after_the_give_up {
+        AnAnswerMadeAfterTheGiveUp::IsWrittenLikeAnyOther => spawn_a_bridge_thread(
+            thread_name_prefix,
+            &node_run_id,
+            what_the_thread_is,
+            answer_each_request,
+        ),
+        // A build outlasts its helper by as long as the driver takes, so no
+        // close of the project's log waits for one.
+        AnAnswerMadeAfterTheGiveUp::ReleasesACountedKernelItRegistered => {
+            start_a_named_bridge_thread(
+                thread_name_prefix,
+                &node_run_id,
+                what_the_thread_is,
+                carrying_this_threads_project_log_route_entry(answer_each_request),
+            )
+        }
+    }
 }
 
 /// Release the kernel a build's `answer` names, if it registered one, through
