@@ -302,7 +302,7 @@ class LampsLanding:
         few = self._few.setdefault(
             halvings,
             tuple(
-                ProgramTexture(name, format, tuple(DRAWN_AND_READ_USAGE), halvings, False)
+                ProgramTexture(name, format, tuple(DRAWN_AND_READ_USAGE), halvings + 1, False)
                 for names, format in ((FEW_BINDINGS, "rgba32_float"), (REST_BINDINGS, "rgba16_float"))
                 for name in names
             ),
@@ -330,6 +330,6 @@ class LampsLanding:
         # Both added to: a surface leaving its lamps' light draws none of the share it mirrors itself.
         light = [targets[HDR_COLOR], targets[SHOWN_AS_IT_ARRIVES]]
         return [
-            drawing(FEW_LIGHTS_PART, self._few_lights, list(few), ExtentOf(halvings)),
+            drawing(FEW_LIGHTS_PART, self._few_lights, list(few), ExtentOf(halvings + 1)),
             drawing(LANDING_PART, self._landing, light, ExtentOf(), keep=light),
         ]
