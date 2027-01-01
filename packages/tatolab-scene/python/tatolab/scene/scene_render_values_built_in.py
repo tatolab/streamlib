@@ -217,19 +217,17 @@ class ValuesBuiltIn:
         if left_out != "nothing" and self._any_drawn:
             self._say_whether_it_is_left_out(PARTS[left_out].in_words)
         self._any_drawn = self._any_holds_it = False
-        asked = {
-            surface: each
-            for surface, each in self._rested.items()
-            if each.request is not None and not (each.drawn or each.refused)
-        }
-        if asked and all(each.request.state in ("ready", "refused") for each in asked.values()):
-            for surface, each in asked.items():
-                each.drawn, each.refused = each.request.state == "ready", each.request.state == "refused"
-                if each.refused:
-                    log.info(f"Scene Render goes on drawing {surface[0].named} without {each.named} built in: {each.request.refusal}")
+        for surface, each in self._rested.items():
+            if each.request is not None and not each.refused and each.request.state == "refused":
+                each.refused = True
+                log.info(f"Scene Render goes on drawing {surface[0].named} without {each.named} built in: {each.request.refusal}")
+        asked = [each for each in self._rested.values() if each.request is not None and not (each.drawn or each.refused)]
+        if asked and all(each.request.state == "ready" for each in asked):
+            for each in asked:
+                each.drawn = True
             log.info(
-                f"Scene Render draws with {sum(each.drawn for each in asked.values())} kernels of what rested, the last in use "
-                f"{time.monotonic() - min(each.asked_at for each in asked.values()):.1f} s after the first was asked for"
+                f"Scene Render draws with {len(asked)} kernels of what rested, the last in use "
+                f"{time.monotonic() - min(each.asked_at for each in asked):.1f} s after the first was asked for"
             )
         self._asks_no_more = not others_are_built
 

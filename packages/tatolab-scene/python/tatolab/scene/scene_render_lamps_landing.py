@@ -49,11 +49,13 @@ struct BSDF {
     float3 response;
     float3 throughput;
     float3 scatters;
-    float3 mirrors[2];
+    // Off the one skin and off the other.
+    float3 mirrors_0;
+    float3 mirrors_1;
     __init(float3 of_response, float3 of_throughput) {
         response = of_response;
         throughput = of_throughput;
-        scatters = mirrors[0] = mirrors[1] = float3(0.0, 0.0, 0.0);
+        scatters = mirrors_0 = mirrors_1 = float3(0.0, 0.0, 0.0);
     }
 };
 
@@ -63,17 +65,22 @@ static bool lamps_land_later;
 static float3 way_to_the_eye;
 static bool scatters_by_a_normal;
 static float3 normal_scattering;
-static uint skins;
-static float4 skin_mirroring[2];
+static bool skin_0_mirrors;
+static bool skin_1_mirrors;
+static float4 skin_0;
+static float4 skin_1;
 // What the last closure asking for the lamps' light left: of which kind, and the share of it beside
 // what it says itself.
 static bool left_scattering;
 static int left_to_skin;
 static float3 left_by_the_closure;
 static float3 left_scattered;
-static float3 left_mirrored[2];
+static float3 left_mirrored_0;
+static float3 left_mirrored_1;
 
 bool is_by_the_same(float3 one, float3 other) { return all(abs(one - other) < 1e-3); }
+
+bool is_the_skin(float4 one, float4 other) { return all(abs(one - other) < 1e-3); }
 
 float3 lamps_scattered(float3 n) {
     left_scattering = lamps_land_later && (!scatters_by_a_normal || is_by_the_same(n, normal_scattering));
@@ -90,16 +97,17 @@ float3 lamps_mirrored(float3 n, float3 v, float roughness, float3 reflects) {
     left_by_the_closure = reflects;
     // A closure sending light back where it came from is seen along another way.
     if (lamps_land_later && is_by_the_same(v, way_to_the_eye)) {
-        for (uint skin = 0u; skin < 2u; skin++) {
-            if (skin == skins) {
-                skin_mirroring[skin] = float4(n, roughness);
-                skins++;
-            }
-            if (is_by_the_same(n, skin_mirroring[skin].xyz) && abs(roughness - skin_mirroring[skin].w) < 1e-3) {
-                left_to_skin = int(skin);
-                return float3(0.0, 0.0, 0.0);
-            }
+        float4 skin = float4(n, roughness);
+        if (!skin_0_mirrors || is_the_skin(skin, skin_0)) {
+            skin_0_mirrors = true;
+            skin_0 = skin;
+            left_to_skin = 0;
+        } else if (!skin_1_mirrors || is_the_skin(skin, skin_1)) {
+            skin_1_mirrors = true;
+            skin_1 = skin;
+            left_to_skin = 1;
         }
+        if (left_to_skin >= 0) return float3(0.0, 0.0, 0.0);
     }
     return area_lights_reaching(n, v, roughness) * reflects;
 }
@@ -109,10 +117,10 @@ void nothing_is_left_yet(float3 towards_the_eye) {
     lamps_land_later = THE_LIGHTS_LIGHT && THE_LIGHTS_CAST_SHADOWS && traced_faces == EVERY_FACE_TRACED;
     scatters_by_a_normal = left_scattering = false;
     normal_scattering = float3(0.0, 0.0, 1.0);
-    skins = 0u;
-    skin_mirroring[0] = skin_mirroring[1] = float4(0.0, 0.0, 1.0, 1.0);
+    skin_0_mirrors = skin_1_mirrors = false;
+    skin_0 = skin_1 = float4(0.0, 0.0, 1.0, 1.0);
     left_to_skin = -1;
-    left_by_the_closure = left_scattered = left_mirrored[0] = left_mirrored[1] = float3(0.0, 0.0, 0.0);
+    left_by_the_closure = left_scattered = left_mirrored_0 = left_mirrored_1 = float3(0.0, 0.0, 0.0);
 }
 """
 )
@@ -131,13 +139,15 @@ Drawn main(VertexToFragment fragment) {
     Drawn result;
     result.light = light_drawn(fragment);
     // The skin mirroring the grayer, a film's, is left as its brightness alone.
-    uint film = apart(left_mirrored[0]) < apart(left_mirrored[1]) && skins > 1u ? 0u : 1u;
+    bool film_first = skin_1_mirrors && apart(left_mirrored_0) < apart(left_mirrored_1);
+    float3 film_mirrored = film_first ? left_mirrored_0 : left_mirrored_1;
+    float3 under_mirrored = film_first ? left_mirrored_1 : left_mirrored_0;
+    float4 film = film_first ? skin_0 : skin_1, under = film_first ? skin_1 : skin_0;
     float3 tinted = THE_TINT;
-    result.left_scattered = float4(left_scattered * tinted, dot(left_mirrored[film] * tinted, float3(1.0 / 3.0)));
-    result.left_mirrored = float4(left_mirrored[1u - film] * tinted, reflections_found);
-    result.left_by = float4(packed_way(normal_scattering), packed_way(skin_mirroring[1u - film].xyz),
-                            packed_way(skin_mirroring[film].xyz),
-                            packed(float2(skin_mirroring[1u - film].w, skin_mirroring[film].w)));
+    result.left_scattered = float4(left_scattered * tinted, dot(film_mirrored * tinted, float3(1.0 / 3.0)));
+    result.left_mirrored = float4(under_mirrored * tinted, reflections_found);
+    result.left_by = float4(packed_way(normal_scattering), packed_way(under.xyz), packed_way(film.xyz),
+                            packed(float2(under.w, film.w)));
     return result;
 }
 """
@@ -170,12 +180,12 @@ def leaving_its_lamps(fragment: str, tint: "str | None") -> str:
     fragment = _RESULT.sub(_carried_on, fragment)
     fragment = _CLOSURE.sub(_left, fragment)
     fragment = _ADDED.sub(
-        r"\g<0>\n\1left_scattered = occlusion * \3.scatters;\n\1left_mirrored[0] = occlusion * \3.mirrors[0];"
-        r"\n\1left_mirrored[1] = occlusion * \3.mirrors[1];",
+        r"\g<0>\n\1left_scattered = occlusion * \3.scatters;\n\1left_mirrored_0 = occlusion * \3.mirrors_0;"
+        r"\n\1left_mirrored_1 = occlusion * \3.mirrors_1;",
         fragment,
     )
     fragment = _OPACITY.sub(
-        r"\g<0>\n\1left_scattered *= surfaceOpacity; left_mirrored[0] *= surfaceOpacity; left_mirrored[1] *= surfaceOpacity;",
+        r"\g<0>\n\1left_scattered *= surfaceOpacity; left_mirrored_0 *= surfaceOpacity; left_mirrored_1 *= surfaceOpacity;",
         fragment,
     )
     reached = "traced_shadows_reach(fragment.clip_position, fragment.camera_depth);\n"
@@ -188,7 +198,7 @@ def _carried_on(line: "re.Match[str]") -> str:
     """What a closure combining others' light sends on, as it does their light."""
     indent, sent = line.groups()
     return line[0] + "".join(
-        f"\n{indent}result.{kind} = {sent.replace('.response', f'.{kind}')};" for kind in ("scatters", "mirrors[0]", "mirrors[1]")
+        f"\n{indent}result.{kind} = {sent.replace('.response', f'.{kind}')};" for kind in ("scatters", "mirrors_0", "mirrors_1")
     )
 
 
@@ -198,7 +208,7 @@ def _left(lines: "re.Match[str]") -> str:
     if read == "irradiance":
         return f"{lines[0]}\n        if (left_scattering) bsdf.scatters = {share};"
     return lines[0] + "".join(
-        f"\n        if (left_to_skin == {skin}) bsdf.mirrors[{skin}] = left_by_the_closure * {share};" for skin in (0, 1)
+        f"\n        if (left_to_skin == {skin}) bsdf.mirrors_{skin} = left_by_the_closure * {share};" for skin in (0, 1)
     )
 
 
