@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from tatolab.scene.materialx_shaders import AREA_LIGHTS_REACHING_SLANG
+from tatolab.scene.scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
 from tatolab.scene.scene_render_area_lights import AREA_LIGHT_FACES_SLANG
 
 NO_CONE = -2.0
