@@ -11,7 +11,11 @@ picture, and draws for as long as they stay. The first other value draws through
 reads them again, in the same frame.
 
 One draw of documents drawn alike reads the values of many materials, each from its own slot. What
-they all hold alike, such as no coat on any cloth, is built in, and the rest is read."""
+they all hold alike, such as no coat on any cloth, is built in, and the rest is read.
+
+What the scene is without is built in with them, as its compiler leaves out all that lights no
+surface of it: a shader is ready for disk lights, for more lights than lie at hand, for cards that
+cast shadows and for a dome's suns. The first of any the scene gains is such another value."""
 
 from __future__ import annotations
 
@@ -25,6 +29,8 @@ from tatolab.sdk import log
 
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings
 from .preview_surface_materialx import READ_FROM_ITS_SLOT
+from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
+from .scene_render_lights_at_hand import MOST_LIGHTS_AT_HAND
 from .scene_render_surface_shaders import MaterialXDocument, SurfaceKind, shader_of, surface_fragment
 
 #: How long a material's values stay as they are before a kernel is made with them, which takes
@@ -73,6 +79,30 @@ def with_values_built_in(
         last = source.index("}", source.index("{", source.index(f"cbuffer {PIXEL_UNIFORM_BUFFER}")))
     ends = source.index("\n", last) + 1
     return replace(shader, pixel_source=source[:ends] + "".join(constants) + source[ends:])
+
+
+#: What the shaders read of a scene, by the Slang constant that says whether they do.
+_SUNS_OF_THE_DOME = "THE_DOME_HOLDS_SUNS"
+
+
+def what_it_is_without(textures: Any) -> "frozenset[str]":
+    """The Slang constants of what the shaders read of a scene that the one of `textures` has none of."""
+    kinds = [kind for _path, kind in textures.lights]
+    holds = {
+        "LIGHTS_PAST_THOSE_AT_HAND": len(kinds) > MOST_LIGHTS_AT_HAND,
+        "DISK_LIGHTS": "disk" in kinds,
+        "CARDS_CAST_SHADOWS": textures.card_shadow_casters[1] > 0,
+        # Only an image a dome lights the scene from has suns to find.
+        _SUNS_OF_THE_DOME: textures.environment is not None,
+    }
+    return frozenset(name for name, held in holds.items() if not held)
+
+
+def reading_none_of(source: str, missing: "frozenset[str]") -> str:
+    """The Slang `source` of a surface, of a scene without what the constants `missing` name."""
+    for name in missing:
+        source = source.replace(f"static const bool {name} = true;", f"static const bool {name} = false;")
+    return source
 
 
 def _written(slang: str, value: Any) -> str:
@@ -128,9 +158,15 @@ class ValuesBuiltIn:
         self._rested: "dict[_Drawn, _Rested]" = {}
         self._made: "Counter[_Drawn]" = Counter()
         self._asks_no_more = True
+        # The drawing drawn, and what its scene is without.
+        self._drawing: Any = None
+        self._missing: "frozenset[str]" = frozenset()
 
-    def begin_frame(self, others_are_built: bool) -> None:
-        """Begin a frame, in which one kernel may be asked for, where `others_are_built`."""
+    def begin_frame(self, others_are_built: bool, textures: Any) -> None:
+        """Begin a frame of the drawing `textures`, in which one kernel may be asked for, where
+        `others_are_built`."""
+        if self._drawing is not textures:
+            self._drawing, self._missing = textures, what_it_is_without(textures)
         asked = {
             surface: each
             for surface, each in self._rested.items()
@@ -148,7 +184,7 @@ class ValuesBuiltIn:
         if not isinstance(kind.shader, MaterialXDocument):
             return reading
         surface = (kind, number, tuple((row["path"], shader_of(row)) for row in rows.values()))
-        held, given = self._rested.get(surface), [row["given"] for row in rows.values()]
+        held, given = self._rested.get(surface), (self._missing, [row["given"] for row in rows.values()])
         if held is None or held.given != given:
             self._rested[surface] = _Rested(given, time.monotonic())
             return reading
@@ -167,8 +203,11 @@ class ValuesBuiltIn:
         told_apart_by = {name for name, value in first.items() if any(other[name] != value for other in others)}
         built_in = with_values_built_in(self._shader_of(kind), first, told_apart_by)
         arguments = self._arguments_of(kind, number)
+        if _SUNS_OF_THE_DOME in self._missing:
+            # The engine refuses a sampler for a binding the shader does not read.
+            arguments["samplers"] = {name: of for name, of in arguments["samplers"].items() if name != SUNS_SPECULAR_BINDING}
         log.info(f"Scene Render builds the values of {_named(materials)}, which have rested, into their shader")
         return gpu.request_graphics_kernel(
-            fragment_source=surface_fragment(kind, built_in, self._bindings),
+            fragment_source=reading_none_of(surface_fragment(kind, built_in, self._bindings), self._missing),
             **{**arguments, "label": f"{arguments['label']} with the values of {_named(materials)}"},
         )

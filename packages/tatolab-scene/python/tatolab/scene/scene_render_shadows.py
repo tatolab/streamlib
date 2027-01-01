@@ -638,7 +638,8 @@ class Shadows:
 SHADOW_READ_SLANG = f"""
 [[vk::binding(THE_SHADOW_VIEWS_BINDING_NUMBER, 0)]] Sampler2D {SHADOW_VIEWS_BINDING};
 [[vk::binding(THE_SHADOW_ATLAS_BINDING_NUMBER, 0)]] Sampler2D {SHADOW_ATLAS_BINDING};
-// One texel wide where no card casts a shadow.
+// Whether a card may cast a shadow, and the atlas of those that do, one texel wide where none does.
+static const bool CARDS_CAST_SHADOWS = true;
 [[vk::binding(THE_CARD_SHADOW_ATLAS_BINDING_NUMBER, 0)]] Sampler2D {CARD_SHADOW_ATLAS_BINDING};
 
 static const float SHADOW_TILE_SIZE = {SHADOW_TILE_SIZE}.0;
@@ -857,6 +858,7 @@ float shadow_reaching_of(bool dome_sun, uint entry_texel, float3 world, float3 n
     float bias = texel_span * (1.0 + slope);
     float lit = soft_shadow_over(false, tile, st, depth, search, bias, texel_span, slope, span,
                                  softness, perspective, dome_sun);
+    if (!CARDS_CAST_SHADOWS) return lit;
     uint card_atlas_width, card_atlas_height;
     {CARD_SHADOW_ATLAS_BINDING}.GetDimensions(card_atlas_width, card_atlas_height);
     if (card_atlas_width > 1u) {{

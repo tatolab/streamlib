@@ -535,7 +535,7 @@ void light_reaching(int index, float3 position, float3 surface_normal, float3 ey
 {
     if (view.light_count > 0u) {
         [branch]
-        if (uint(index) < MOST_LIGHTS_AT_HAND) scene_light<LightsAtHand>(index, position, surface_normal, eye, result);
+        if (!LIGHTS_PAST_THOSE_AT_HAND || uint(index) < MOST_LIGHTS_AT_HAND) scene_light<LightsAtHand>(index, position, surface_normal, eye, result);
         else scene_light<LightsInTheTexture>(index, position, surface_normal, eye, result);
         return;
     }
@@ -588,6 +588,11 @@ THE_TRACED_SHADOWS_READ
 static const float WORTH_ITS_SHADOW = 0.002;
 static float3 lit_position;
 static float3 lit_surface_normal;
+
+// Whether a rect or disk light of these numbers is a disk.
+bool is_a_disk(float4 kind_intensity_cone_size) {
+    return DISK_LIGHTS && kind_intensity_cone_size.x > 2.5;
+}
 
 bool shines_from_a_face(float4 kind_intensity_cone_size) {
     return kind_intensity_cone_size.x > 1.5 && kind_intensity_cone_size.x < 3.5;
@@ -666,7 +671,7 @@ void find_the_faces_landing_on(float3 n) {
             if (!shines_from_a_face(kind_intensity_cone_size)) continue;
             uint its_bit = 1u << (light & 31u);
             faces |= its_bit;
-            if (!face_cannot_land<LightsAtHand>(light, kind_intensity_cone_size.x > 2.5, lit_position, n)) landing |= its_bit;
+            if (!face_cannot_land<LightsAtHand>(light, is_a_disk(kind_intensity_cone_size), lit_position, n)) landing |= its_bit;
         }
         faces_at_hand[word] = faces;
         landing_at_hand[word] = landing;
@@ -687,7 +692,7 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 t
     }
     if (it_mirrors) light_sent *= Records::texel(light, 5u).w;
     if (all(light_sent <= 0.0)) return;
-    light_sent *= light_off(face_seen<Records>(light, kind_intensity_cone_size.x > 2.5, lit_position,
+    light_sent *= light_off(face_seen<Records>(light, is_a_disk(kind_intensity_cone_size), lit_position,
                                                 to_the_cosine[0], to_the_cosine[1], to_the_cosine[2]), SCATTERED);
     bool its_shadow_is_traced = is_traced<Records>(light);
     if (its_shadow_is_traced && !SHADOWS_ITSELF) {
@@ -742,12 +747,12 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
         faces += countbits(faces_at_hand[word]);
     }
     [branch]
-    if (view.light_count > MOST_LIGHTS_AT_HAND) {
+    if (LIGHTS_PAST_THOSE_AT_HAND && view.light_count > MOST_LIGHTS_AT_HAND) {
         for (uint light = MOST_LIGHTS_AT_HAND; light < view.light_count; light++) {
             float4 kind_intensity_cone_size = LightsInTheTexture::texel(light, 0u);
             if (!shines_from_a_face(kind_intensity_cone_size)) continue;
             uint kept_at = faces++;
-            if (face_cannot_land<LightsInTheTexture>(light, kind_intensity_cone_size.x > 2.5, lit_position, n)) continue;
+            if (face_cannot_land<LightsInTheTexture>(light, is_a_disk(kind_intensity_cone_size), lit_position, n)) continue;
             add_area_light<LightsInTheTexture>(light, kept_at, to_the_cosine, without_shadows, reaching, traced);
         }
     }

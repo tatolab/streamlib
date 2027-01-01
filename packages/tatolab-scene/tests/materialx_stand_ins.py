@@ -144,6 +144,10 @@ class StandInTextures:
         self.images_read: "tuple[list[list[int]], list[int]]" = ([[], [], [], [2, 5]], [])
         self.see_through = [mesh for row in self.materialx_materials for mesh in row["see_through"]]
         self.meshes_shown = SHOWN_ANYWHERE
+        #: What lights its scene: each light's path and kind, its cards' shadows and its dome's image.
+        self.lights: "list[tuple[str, str]]" = []
+        self.card_shadow_casters = (0, 0)
+        self.environment: "tuple[object, ...] | None" = None
 
 
 DRAW_ARGUMENTS = {
