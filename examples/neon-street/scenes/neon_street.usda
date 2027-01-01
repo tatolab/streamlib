@@ -4584,6 +4584,7 @@ def Xform "Street"
 
         def Material "SuitHead"
         {
+            token outputs:mtlx:surface.connect = </Street/Looks/SuitHead/MaterialX.outputs:surface>
             token outputs:surface.connect = </Street/Looks/SuitHead/PreviewSurface.outputs:surface>
 
             def Shader "PreviewSurface"
@@ -4626,6 +4627,14 @@ def Xform "Street"
                 token inputs:wrapS = "repeat"
                 token inputs:wrapT = "repeat"
                 normal3f outputs:rgb
+            }
+
+            def Shader "MaterialX"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mtlx:sourceAsset = @./materials/SuitHead.mtlx@
+                uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                token outputs:surface
             }
         }
 
@@ -4993,6 +5002,7 @@ def Xform "Street"
 
         def Material "RunnerHead"
         {
+            token outputs:mtlx:surface.connect = </Street/Looks/RunnerHead/MaterialX.outputs:surface>
             token outputs:surface.connect = </Street/Looks/RunnerHead/PreviewSurface.outputs:surface>
 
             def Shader "PreviewSurface"
@@ -5057,6 +5067,14 @@ def Xform "Street"
                 token inputs:wrapS = "repeat"
                 token inputs:wrapT = "repeat"
                 normal3f outputs:rgb
+            }
+
+            def Shader "MaterialX"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mtlx:sourceAsset = @./materials/RunnerHead.mtlx@
+                uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                token outputs:surface
             }
         }
 
@@ -52076,6 +52094,19 @@ def Xform "Street"
                             float inputs:clearcoatRoughness = 0.03
                         }
                     }
+
+                    over "RunnerHead"
+                    {
+                        token outputs:mtlx:surface.connect = </Street/Moving/Walker1/Figure/Looks/RunnerHead/MaterialX.outputs:surface>
+
+                        def Shader "MaterialX"
+                        {
+                            uniform token info:implementationSource = "sourceAsset"
+                            uniform asset info:mtlx:sourceAsset = @./materials/RunnerHead.mtlx@
+                            uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                            token outputs:surface
+                        }
+                    }
                 }
             }
 
@@ -54362,6 +54393,19 @@ def Xform "Street"
                         {
                             uniform token info:implementationSource = "sourceAsset"
                             uniform asset info:mtlx:sourceAsset = @./materials/SuitBoots.mtlx@
+                            uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                            token outputs:surface
+                        }
+                    }
+
+                    over "SuitHead"
+                    {
+                        token outputs:mtlx:surface.connect = </Street/Moving/Walker3/Figure/Looks/SuitHead/MaterialX.outputs:surface>
+
+                        def Shader "MaterialX"
+                        {
+                            uniform token info:implementationSource = "sourceAsset"
+                            uniform asset info:mtlx:sourceAsset = @./materials/SuitHead.mtlx@
                             uniform token info:mtlx:sourceAsset:subIdentifier = "look"
                             token outputs:surface
                         }
@@ -60446,6 +60490,19 @@ def Xform "Street"
                             token outputs:surface
                         }
                     }
+
+                    over "SuitHead"
+                    {
+                        token outputs:mtlx:surface.connect = </Street/Moving/Walker7/Figure/Looks/SuitHead/MaterialX.outputs:surface>
+
+                        def Shader "MaterialX"
+                        {
+                            uniform token info:implementationSource = "sourceAsset"
+                            uniform asset info:mtlx:sourceAsset = @./materials/SuitHead.mtlx@
+                            uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                            token outputs:surface
+                        }
+                    }
                 }
             }
 
@@ -64267,6 +64324,19 @@ def Xform "Street"
                         {
                             float inputs:clearcoat = 1
                             float inputs:clearcoatRoughness = 0.03
+                        }
+                    }
+
+                    over "RunnerHead"
+                    {
+                        token outputs:mtlx:surface.connect = </Street/Moving/Walker9/Figure/Looks/RunnerHead/MaterialX.outputs:surface>
+
+                        def Shader "MaterialX"
+                        {
+                            uniform token info:implementationSource = "sourceAsset"
+                            uniform asset info:mtlx:sourceAsset = @./materials/RunnerHead.mtlx@
+                            uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                            token outputs:surface
                         }
                     }
                 }
@@ -68838,6 +68908,19 @@ def Xform "Street"
                             float inputs:clearcoatRoughness = 0.03
                         }
                     }
+
+                    over "RunnerHead"
+                    {
+                        token outputs:mtlx:surface.connect = </Street/Moving/Walker13/Figure/Looks/RunnerHead/MaterialX.outputs:surface>
+
+                        def Shader "MaterialX"
+                        {
+                            uniform token info:implementationSource = "sourceAsset"
+                            uniform asset info:mtlx:sourceAsset = @./materials/RunnerHead.mtlx@
+                            uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                            token outputs:surface
+                        }
+                    }
                 }
             }
 
@@ -69222,6 +69305,19 @@ def Xform "Street"
                         {
                             uniform token info:implementationSource = "sourceAsset"
                             uniform asset info:mtlx:sourceAsset = @./materials/SuitBoots.mtlx@
+                            uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                            token outputs:surface
+                        }
+                    }
+
+                    over "SuitHead"
+                    {
+                        token outputs:mtlx:surface.connect = </Street/Moving/Walker14/Figure/Looks/SuitHead/MaterialX.outputs:surface>
+
+                        def Shader "MaterialX"
+                        {
+                            uniform token info:implementationSource = "sourceAsset"
+                            uniform asset info:mtlx:sourceAsset = @./materials/SuitHead.mtlx@
                             uniform token info:mtlx:sourceAsset:subIdentifier = "look"
                             token outputs:surface
                         }
@@ -73785,6 +73881,19 @@ def Xform "Street"
                         {
                             uniform token info:implementationSource = "sourceAsset"
                             uniform asset info:mtlx:sourceAsset = @./materials/SuitBoots.mtlx@
+                            uniform token info:mtlx:sourceAsset:subIdentifier = "look"
+                            token outputs:surface
+                        }
+                    }
+
+                    over "SuitHead"
+                    {
+                        token outputs:mtlx:surface.connect = </Street/Moving/Walker18/Figure/Looks/SuitHead/MaterialX.outputs:surface>
+
+                        def Shader "MaterialX"
+                        {
+                            uniform token info:implementationSource = "sourceAsset"
+                            uniform asset info:mtlx:sourceAsset = @./materials/SuitHead.mtlx@
                             uniform token info:mtlx:sourceAsset:subIdentifier = "look"
                             token outputs:surface
                         }

@@ -1,8 +1,8 @@
 # Copyright (c) 2025 Tatolab LLC
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Gives the street's looks their MaterialX surfaces: wet ground, clear-coated paint, leather, cloth, worn
-metal and glass tubes.
+"""Gives the street's looks their MaterialX surfaces: wet ground, clear-coated paint, leather, cloth, skin,
+worn metal and glass tubes.
 
     python street_materials.py
 
@@ -198,6 +198,21 @@ def cloth(look, woven=0.9, fuzz=0.35, soaked=0.85):
                       fuzz_color=g.mix("fiber", "color3", color, g.node("constant", "pale", "color3", value=Color((0.5, 0.5, 0.5))), 0.5), **glow_of(g, look))
 
 
+def skin(look, wet=0.35):
+    """Skin under a film of rain. Light soaks into it and comes out up to millimeters away, red the
+    farthest, so it goes on past the edge of a shadow and through an ear. Hair, which is darker, stays as it is."""
+    g = Graph()
+    color, rough, metal, normals = pictures_of(g, look)
+    bead = g.picture("bead", "vector3", "beads.png", tiles=look["tiles"])
+    red = g.node("extract", "red", "float", in_=color, index=Index(0))
+    bare = g.node("smoothstep", "bare", "float", in_=red, low=0.08, high=0.25)
+    return g.document(base_color=color, base_metalness=metal, specular_roughness=rough, subsurface_weight=bare, subsurface_color=color,
+                      # In meters, as the street is.
+                      subsurface_radius=0.0035, subsurface_radius_scale=Color((1.0, 0.37, 0.19)),
+                      geometry_normal=g.node("normalmap", "way", "vector3", in_=normals), coat_weight=g.times("film", "float", bare, wet), coat_roughness=0.15, coat_darkening=0.0,
+                      geometry_coat_normal=g.bumped("beaded", normals, bead, g.times("bead_part", "float", bare, 0.4)), **glow_of(g, look))
+
+
 def worn_metal(look, scratches=0.35):
     """Bare metal, brushed and handled: streaks and prints change how it shines from place to place."""
     g = Graph()
@@ -357,6 +372,7 @@ KINDS = (
     ("Window[A-Z].*|Sign(?!Ticker|Girder).*|Screens", lit_glass, dict(tiles=2.0)),
     ("StreetwearRed|RunnerJacket.*|Suit(Pink|Boots)?", leather, dict(tiles=9.0)),
     ("Streetwear|StreetwearRider|StreetwearSand|StreetwearTeal|RunnerLegs|Cloth[0-9]|Curtain.*|Awning[0-9]", cloth, dict(tiles=10.0)),
+    ("(Runner|Suit)Head", skin, dict(tiles=6.0)),
     ("Bike8|Bike1[12]|Metal|ChromeEdge|Tin|Iron|Shutter[0-9]|TaxiWheels|SedanWheels|SuitGadgets", worn_metal, dict(tiles=3.0)),
     ("Bike9|Bike10|Rubber", rubber, dict(tiles=(22.0, 5.0))),
     ("Neon.*|Edge(Cyan|Pink|Amber|Violet)|TowerEdge", glass_tube, {}),
