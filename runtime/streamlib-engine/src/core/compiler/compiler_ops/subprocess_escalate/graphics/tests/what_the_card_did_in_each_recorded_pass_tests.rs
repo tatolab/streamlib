@@ -402,7 +402,7 @@ fn what_each_mesh_was_drawn_with(
         &recordings,
         &helper,
         &kept,
-        ticks,
+        1..=ticks,
         WhatARecordingIsOf {
             counts_graphics_work: true,
             counts_each_mesh: true,
@@ -429,18 +429,18 @@ fn what_each_mesh_was_drawn_with(
     ))
 }
 
-/// The id of a recording, `what_it_is_of`, of the first `ticks` ticks of `kept`, which the card ran.
+/// The id of a recording, `what_it_is_of`, of `ticks` of `kept`, which the card ran.
 pub(super) fn a_recording_of_ticks(
     recordings: &PerformanceRecordingsOfThisRuntime,
     helper: &HelperDeclaringPrograms,
     kept: &EscalateResponseFrameProgramRetained,
-    ticks: u64,
+    ticks: std::ops::RangeInclusive<u64>,
     what_it_is_of: WhatARecordingIsOf,
 ) -> String {
     let started = recordings
         .start_a_recording_of_the_project(what_it_is_of, None, None, |_| None)
         .expect("a recording starts");
-    for tick in 1..=ticks {
+    for tick in ticks {
         naming_whose_work_this_thread_submits(
             helper.sandbox.host_inner().recorder_of_its_project(),
             || vec![(NODE.to_owned(), Some(tick as i64))],

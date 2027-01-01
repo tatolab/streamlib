@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What a graphics kernel's shaders print, left out of its own pipeline, and its second pipeline,
-//! which adds up the numbers its pixels tell, built once a recording that asks for them first
-//! records the kernel.
+//! which adds up the numbers its pixels tell, built beside the frames once a recording that asks for
+//! them first records the kernel.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 use vulkanalia::vk;
 
@@ -18,9 +20,11 @@ use crate::core::rhi::{
     spirv_without_what_it_prints,
 };
 use crate::vulkan::rhi::HostVulkanDevice;
+use crate::vulkan::rhi::kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelPipelineSharedByItsDescriptorRings;
 use crate::vulkan::rhi::kernels::pipeline_counting_in_its_shader::{
     PassCountingInItsShader, PipelineCountingInItsShader,
 };
+use crate::vulkan::rhi::kernels::pipelines_built_beside_the_frames::build_beside_the_frames;
 
 use super::VulkanGraphicsKernelInner;
 use super::pipeline_creation::{
@@ -64,12 +68,18 @@ impl<'a> StagePrintingNothing<'a> {
 /// Shared by every kernel over the kernel's own pipeline.
 pub(super) struct PipelineAddingUpWhatItTellsOnceBuilt {
     device: Arc<HostVulkanDevice>,
+    /// The kernel's own pipeline, whose set layout this one is built over.
+    kernels_own: Arc<KernelPipelineSharedByItsDescriptorRings>,
+    pipeline_state: GraphicsPipelineState,
     label: String,
     /// The kernel's stages as they came, by the bytes and the entry point of each.
     stages: Vec<(GraphicsShaderStage, Vec<u8>, String)>,
     push_constants: GraphicsPushConstants,
     pipeline_cache_directory_of_its_project: Option<PathBuf>,
-    /// `None` within for a shader that tells nothing, or that can't be made to count.
+    /// Whether it was asked for, and so is built, being built, or waiting to be.
+    asked_for: AtomicBool,
+    /// Empty until it is built; `None` within for a shader that tells nothing, or that can't be
+    /// made to count.
     built: OnceLock<Option<PipelineAddingUpWhatItTells>>,
 }
 
@@ -83,6 +93,7 @@ impl PipelineAddingUpWhatItTellsOnceBuilt {
     /// `printing_nothing` tells, and `device` can add them up.
     pub(super) fn of(
         device: &Arc<HostVulkanDevice>,
+        kernels_own: &Arc<KernelPipelineSharedByItsDescriptorRings>,
         descriptor: &GraphicsKernelDescriptor<'_>,
         printing_nothing: &[StagePrintingNothing<'_>],
         pipeline_cache_directory_of_its_project: Option<&Path>,
@@ -95,6 +106,8 @@ impl PipelineAddingUpWhatItTellsOnceBuilt {
         }
         Some(Arc::new(Self {
             device: Arc::clone(device),
+            kernels_own: Arc::clone(kernels_own),
+            pipeline_state: descriptor.pipeline_state.clone(),
             label: format!("{}, adding up what it tells", descriptor.label),
             stages: descriptor
                 .stages
@@ -110,15 +123,51 @@ impl PipelineAddingUpWhatItTellsOnceBuilt {
             push_constants: descriptor.push_constants,
             pipeline_cache_directory_of_its_project: pipeline_cache_directory_of_its_project
                 .map(Path::to_owned),
+            asked_for: AtomicBool::new(false),
             built: OnceLock::new(),
         }))
     }
 
-    fn build(
-        &self,
-        set_layout_of_the_kernel: vk::DescriptorSetLayout,
-        state: &GraphicsPipelineState,
-    ) -> Result<Option<PipelineAddingUpWhatItTells>> {
+    /// The pipeline, once it is built; asks for it the first time, and never waits for it.
+    fn built_or_asked_for(self: &Arc<Self>) -> Option<&PipelineAddingUpWhatItTells> {
+        if let Some(built) = self.built.get() {
+            return built.as_ref();
+        }
+        if !self.asked_for.swap(true, Ordering::Relaxed) {
+            tracing::info!(
+                pipeline = %self.label,
+                "a recording adds up what this shader tells once the pipeline that does is built"
+            );
+            let weakly_held = Arc::downgrade(self);
+            build_beside_the_frames(move || {
+                // Nothing draws with a kernel let go of before its turn came.
+                if let Some(once_built) = weakly_held.upgrade() {
+                    once_built.build_it_once();
+                }
+            });
+        }
+        None
+    }
+
+    fn build_it_once(&self) {
+        let began = Instant::now();
+        let built = self.build().unwrap_or_else(|refusal| {
+            tracing::warn!(pipeline = %self.label, %refusal, "a recording lacks the numbers a kernel tells");
+            None
+        });
+        if built.is_some() {
+            tracing::info!(
+                pipeline = %self.label,
+                took_ms = began.elapsed().as_millis() as u64,
+                "a recording adds up what this shader tells from here on"
+            );
+        }
+        // Empty until here, as only the first to ask has it built.
+        let _ = self.built.set(built);
+    }
+
+    fn build(&self) -> Result<Option<PipelineAddingUpWhatItTells>> {
+        let state = &self.pipeline_state;
         let writes_depth = state.depth_stencil.writes_depth();
         let mut names = None;
         let stages: Vec<_> = self
@@ -154,7 +203,7 @@ impl PipelineAddingUpWhatItTellsOnceBuilt {
         let device = self.device.device();
         let pipeline = PipelineCountingInItsShader::build(
             &self.device,
-            set_layout_of_the_kernel,
+            self.kernels_own.descriptor_set_layout,
             |set_layouts| create_pipeline_layout(device, set_layouts, self.push_constants),
             |pipeline_layout| {
                 let shader_modules = create_shader_modules(device, &stages, &self.label)?;
@@ -180,25 +229,16 @@ impl VulkanGraphicsKernelInner {
     /// The kernel recorded so that it adds up the numbers its pixels tell from
     /// `byte_offset_of_its_counts` into the buffer of `descriptor_set`, and their names, in the
     /// order they are kept there. `None` for a kernel whose pixels tell none, or whose shader can't
-    /// be made to count. The first call builds the pipeline that counts.
+    /// be made to count, and until the pipeline that counts is built, which the first call asks for.
     pub(crate) fn adding_up_what_it_tells_in(
         &self,
         descriptor_set: vk::DescriptorSet,
         byte_offset_of_its_counts: u32,
     ) -> Option<(PassCountingInItsShader, Arc<[Arc<str>]>)> {
-        let once_built = self.adding_up_what_it_tells.as_ref()?;
-        let built = once_built.built.get_or_init(|| {
-            once_built
-                .build(
-                    self.shared_pipeline.descriptor_set_layout,
-                    &self.pipeline_state,
-                )
-                .unwrap_or_else(|refusal| {
-                    tracing::warn!(kernel = %self.label, %refusal, "a recording lacks the numbers a kernel tells");
-                    None
-                })
-        });
-        let PipelineAddingUpWhatItTells { pipeline, names } = built.as_ref()?;
+        let PipelineAddingUpWhatItTells { pipeline, names } = self
+            .adding_up_what_it_tells
+            .as_ref()?
+            .built_or_asked_for()?;
         Some((
             pipeline.counting_in(descriptor_set, byte_offset_of_its_counts),
             Arc::clone(names),

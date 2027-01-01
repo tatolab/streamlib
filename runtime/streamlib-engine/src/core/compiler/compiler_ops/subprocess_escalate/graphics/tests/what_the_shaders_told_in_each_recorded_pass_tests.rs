@@ -14,6 +14,7 @@ use super::{every_pixel_of, register_from_slang, register_graphics_kernel_or_pan
 use crate::core::Result;
 use crate::core::performance_recording::WhatARecordingIsOf;
 use crate::core::performance_recording::tests::the_show;
+use crate::vulkan::rhi::{hold_every_build, wait_until_none_is_building};
 
 const SIDE: u32 = 64;
 const TICKS: u64 = 2;
@@ -34,7 +35,8 @@ float4 main(float4 at : SV_Position) : SV_Target {
 type WhatWasTold = (String, u64, u64, u64, u64);
 
 /// What the shaders told in a recording of [`TICKS`] ticks of one draw over a whole picture, one
-/// that `counts_shader_numbers`, and every pixel drawn; `None` where the card does not count.
+/// that `counts_shader_numbers`, and every pixel drawn; `None` where the card does not count. A
+/// recording made before it, while nothing can be built, is not held up, and tells nothing.
 fn what_was_told(counts_shader_numbers: bool) -> Option<(Result<Vec<WhatWasTold>>, Vec<u8>)> {
     let directory =
         crate::core::test_support::a_temporary_directory_at_owner_only_mode().expect("a directory");
@@ -62,37 +64,51 @@ fn what_was_told(counts_shader_numbers: bool) -> Option<(Result<Vec<WhatWasTold>
         vec![a_draw_pass(draw)],
         Vec::new(),
     ));
-    let recording_id = a_recording_of_ticks(
-        &recordings,
-        &helper,
-        &kept,
-        TICKS,
-        WhatARecordingIsOf {
-            counts_graphics_work: true,
-            counts_shader_numbers,
-            ..the_show("show")
-        },
-    );
-    let told = recordings
-        .saved()
-        .unwrap()
-        .totals_of_shader_numbers(&recording_id, Some("painter"), Some("tells"), None)
-        .map(|answered| {
-            let totals = answered.numbers.into_iter().map(|total| {
-                (
-                    total.number,
-                    total.counted_in_passes,
-                    total.told,
-                    total.average_in_thousandths,
-                    total.most,
-                )
-            });
-            totals.collect()
+    let a_recording_of = |ticks| {
+        a_recording_of_ticks(
+            &recordings,
+            &helper,
+            &kept,
+            ticks,
+            WhatARecordingIsOf {
+                counts_graphics_work: true,
+                counts_shader_numbers,
+                ..the_show("show")
+            },
+        )
+    };
+    let totals_of = |recording_id: &str| {
+        recordings.saved().unwrap().totals_of_shader_numbers(
+            recording_id,
+            Some("painter"),
+            Some("tells"),
+            None,
+        )
+    };
+    let held = hold_every_build();
+    let made_while_held = a_recording_of(1..=TICKS);
+    if counts_shader_numbers {
+        let told = totals_of(&made_while_held).expect("the recording asked for them");
+        assert!(told.numbers.is_empty(), "nothing counts yet");
+    }
+    drop(held);
+    wait_until_none_is_building();
+    let told = totals_of(&a_recording_of(TICKS + 1..=2 * TICKS)).map(|answered| {
+        let totals = answered.numbers.into_iter().map(|total| {
+            (
+                total.number,
+                total.counted_in_passes,
+                total.told,
+                total.average_in_thousandths,
+                total.most,
+            )
         });
+        totals.collect()
+    });
     Some((told, every_pixel_of(sandbox, picture.texture(), SIDE)))
 }
 
-/// Fail-without-fix: drop what a sum carries, bind the next pass's numbers, count a number in the place of another, or let
+/// Fail-without-fix: build the pipeline that counts while a frame waits, drop what a sum carries, bind the next pass's numbers, count a number in the place of another, or let
 /// what a shader tells change what it draws, and a total or a pixel differs.
 #[test]
 fn each_number_a_pixel_tells_is_added_up_and_the_picture_is_the_same() {

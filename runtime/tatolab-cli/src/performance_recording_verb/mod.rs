@@ -38,7 +38,8 @@ pub(crate) struct GraphicsWorkToAskFor {
     count_each_mesh: bool,
     /// Add up the numbers the pixel shaders of a pass tell as well, which `tatolab recordings
     /// shader-numbers` prints, as how many lights a pixel worked out. It slows the card more:
-    /// take times from another recording.
+    /// take times from another recording. The first time, shaders are built for it as the project
+    /// runs, and each is counted only once it is: record again if any is missing.
     #[arg(long = "count-shader-numbers")]
     count_shader_numbers: bool,
 }

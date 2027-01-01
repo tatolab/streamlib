@@ -8,6 +8,7 @@ pub(crate) mod a_release_while_gpu_work_is_held_back_test_fixture;
 
 pub(super) mod kernel_pipeline_shared_by_its_descriptor_rings;
 pub(super) mod pipeline_counting_in_its_shader;
+pub(super) mod pipelines_built_beside_the_frames;
 pub(super) mod vulkan_acceleration_structure;
 pub(super) mod vulkan_compute_kernel;
 pub(super) mod vulkan_graphics_kernel;

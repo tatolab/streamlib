@@ -27,7 +27,7 @@ use crate::TatolabCommandFailure;
 use crate::local_api_mcp_tool_client::ONE_SHOT_VERB_TOOL_CALL_TIMEOUT;
 use crate::project_actions_on_the_runtime::call_one_tool_reading_its_result;
 use crate::verb_output_table::rendered_padded_table;
-use crate::verb_standard_output::write_verb_standard_output;
+use crate::verb_standard_output::{write_verb_standard_error, write_verb_standard_output};
 
 mod two_recordings_compared;
 
@@ -265,16 +265,22 @@ pub(crate) fn list_or_change_the_saved_recordings(
             node,
             pass,
             at_most,
-        }) => rendered_shader_numbers(&call_answered_within(
-            LONGEST_QUESTION,
-            "total_recorded_shader_numbers",
-            [
-                ("recording_id", recording.into()),
-                ("node", node.into()),
-                ("pass", pass.into()),
-                ("at_most", at_most.into()),
-            ],
-        )?),
+        }) => {
+            let listed: TotalRecordedShaderNumbersToolResult = call_answered_within(
+                LONGEST_QUESTION,
+                "total_recorded_shader_numbers",
+                [
+                    ("recording_id", recording.into()),
+                    ("node", node.into()),
+                    ("pass", pass.into()),
+                    ("at_most", at_most.into()),
+                ],
+            )?;
+            if listed.numbers.is_empty() {
+                write_verb_standard_error(NO_SHADER_NUMBERS);
+            }
+            rendered_shader_numbers(&listed)
+        }
         Some(SavedRecordingsSubcommand::Compare {
             recording_a,
             recording_b,
@@ -502,6 +508,10 @@ fn rendered_meshes(listed: &TotalRecordedMeshesToolResult) -> String {
     });
     rendered_rows_answered(header, rows, listed.more)
 }
+
+/// What to do about a recording that asked for the numbers its shaders tell and has none.
+const NO_SHADER_NUMBERS: &str = "No shader told a number. The first recording that asks has the \
+     shaders built for it as the project runs, which can take a minute or more: record again.\n";
 
 fn rendered_shader_numbers(listed: &TotalRecordedShaderNumbersToolResult) -> String {
     let header = [
