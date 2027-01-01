@@ -161,6 +161,16 @@ impl From<f64> for WiredValue {
     }
 }
 
+/// The path of every prim `stage` composes, defined or only overridden, parents before their
+/// children.
+fn every_composed_path(stage: &usd::Stage) -> Result<Vec<sdf::Path>, SceneRefusal> {
+    let mut paths = Vec::new();
+    stage
+        .traverse(usd::PrimPredicate::ALL, |path| paths.push(path.clone()))
+        .map_err(SceneRefusal::stage)?;
+    Ok(paths)
+}
+
 impl SceneStage {
     /// Open the scene file at `source` under the override layer `overrides_usda`, writing what
     /// the stage reads from into `scratch_folder`. An empty override layer is one with no edits.
@@ -342,11 +352,7 @@ impl SceneStage {
     /// Every prim the stage composes, defined or only overridden, parents before their
     /// children.
     fn composed_prims(&self) -> Result<Vec<usd::Prim>, SceneRefusal> {
-        let mut paths = Vec::new();
-        self.stage()?
-            .traverse(usd::PrimPredicate::ALL, |path| paths.push(path.clone()))
-            .map_err(SceneRefusal::stage)?;
-        paths
+        every_composed_path(self.stage()?)?
             .into_iter()
             .map(|path| self.stage()?.prim(path).map_err(SceneRefusal::stage))
             .collect()

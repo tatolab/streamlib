@@ -289,8 +289,9 @@ impl MovedPrims {
 }
 
 impl SceneStage {
-    /// Where each mesh, light and camera at or under a prim whose transform operation or their order `driven`
-    /// names, as `(prim, attribute)`, stands now, a skinned mesh where its skeleton does; how each
+    /// Where each mesh, light and camera stands now that is at or under a prim `driven` names, as
+    /// `(prim, attribute)`, a transform operation of, or the order of those; a skinned mesh where
+    /// its skeleton does; how each
     /// skeleton a joint or an animation `driven` names moves poses its meshes; and how much each
     /// blend shape weighs of the meshes `driven` weighs any of; and the lens of each camera `driven`
     /// changes it of. Those that moved with these before

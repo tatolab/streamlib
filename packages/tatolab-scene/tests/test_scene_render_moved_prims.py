@@ -3,7 +3,8 @@
 
 """A prim a wire only moves is placed again from the drawing drawn last: Scene Render lays the
 stage out once and declares its frame program once, however many frames move it, and so is one an
-edit in the override layer only moves. A move of a prim holding anything but meshes, and any other change, lays the stage out again."""
+edit in the override layer only moves. A move of a prim holding anything but meshes, and any other
+change, lays the stage out again."""
 
 from __future__ import annotations
 

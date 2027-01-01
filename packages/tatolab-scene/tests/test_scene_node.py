@@ -683,18 +683,41 @@ def test_moves_read_again_the_prims_they_moved_alone(
     overrides.value = ctx.editor(MOVE_THE_CHAIR)["overrides"]
     each_frame(ctx)
     edited = prims.writes[-1]
+    handed_on = len(prims.writes)
     overrides.value = overrides.value.replace("(4, 5, 6)", "(4.0, 5.0, 6.0)")
     each_frame(ctx)
-    set_again = prims.writes[-1]
+    assert len(prims.writes) == handed_on, "the same positions set again hand nothing on"
     overrides.value = CHAIR_MOVED_OVERRIDES
     each_frame(ctx)
 
     assert read_whole == [2], "every prim is read as the scene opens alone"
-    assert edited == set_again == ["/World Xform", "/World/Chair Xform translate=(4, 5, 6)"]
+    assert edited == ["/World Xform", "/World/Chair Xform translate=(4, 5, 6)"]
     assert prims.writes[-1] == ["/World Xform", "/World/Chair Xform translate=(0, 2.5, -1)"]
     assert [report[1]["properties"]["translate"] for report in ctx.contents_reports] == [
-        [1.0, 0.0, 0.0], [4.0, 5.0, 6.0], [4.0, 5.0, 6.0], [0.0, 2.5, -1.0]
+        [1.0, 0.0, 0.0], [4.0, 5.0, 6.0], [0.0, 2.5, -1.0]
     ], "each report stays as it was made"
+
+
+def test_an_animation_an_edit_was_first_to_read_still_plays(tmp_path: Path, logged: "list[str]"):
+    """An edit that lands before the node looks at new overrides follows them itself."""
+    room = tmp_path / "room.usda"
+    room.write_text(A_ROOM_USDA)
+    ctx = ProjectContext({ROOM_ASSET.asset: room})
+    length = RecordingOutputPin()
+    each_frame, _, overrides, _ = a_scene_node(ROOM_ASSET, animation_length=length)
+    each_frame(ctx)
+
+    overrides.value = (
+        '#usda 1.0\ndef Xform "Clock"\n{\n'
+        "    double3 xformOp:translate.timeSamples = {0: (0, 0, 0), 48: (0, 0, 8)}\n"
+        '    uniform token[] xformOpOrder = ["xformOp:translate"]\n}\n'
+    )
+    overrides.value = ctx.editor(MOVE_THE_CHAIR)["overrides"]
+    each_frame(ctx)
+    overrides.value = overrides.value.replace("(4, 5, 6)", "(7, 5, 6)")
+    each_frame(ctx)
+
+    assert length.writes[-1] == 2.0
 
 
 def test_a_change_of_more_than_places_reads_every_prim_again(

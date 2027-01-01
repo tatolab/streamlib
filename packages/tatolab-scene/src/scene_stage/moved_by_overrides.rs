@@ -5,12 +5,12 @@
 //! what follows the stage reads and places those alone.
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use openusd::{pcp, sdf, usd};
 
 use super::kept_geometry::LayerOpinions;
-use super::{SceneStage, a_new_geometry_generation};
+use super::{SceneStage, a_new_geometry_generation, every_composed_path};
 use crate::scene_drawing::{TRANSFORM_OPERATION_NAMESPACE, ancestors_and_self};
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
@@ -31,31 +31,29 @@ pub(super) fn override_layer_text(overrides_usda: &str) -> &str {
 }
 
 /// The layers the stage composes as its own: its session's, its scene file and their sublayers, and
-/// none of what they reference.
-fn layers_of_the_stage_itself(stage: &usd::Stage) -> Result<HashSet<pcp::LayerId>, SceneRefusal> {
+/// none of what they reference; `None` where the stage does not say.
+fn layers_of_the_stage_itself(
+    stage: &usd::Stage,
+) -> Result<Option<HashSet<pcp::LayerId>>, SceneRefusal> {
     let root = (stage.prim_index(sdf::Path::abs_root()))
         .map_err(SceneRefusal::stage)?
         .graph()
         .map_err(SceneRefusal::stage)?;
     let layers = (root.root()).and_then(|node| stage.node_layer_stack(root.node(node)));
-    Ok((layers.into_iter().flatten())
-        .map(|(layer, _)| layer)
-        .collect())
+    Ok(layers.map(|layers| layers.into_iter().map(|(layer, _)| layer).collect()))
 }
 
 /// The prims of a stage that others compose too, by a reference, an inherit or a specialize within
-/// its own layers: an edit of one reaches each of those as well.
-pub(super) struct SharedPrims(HashSet<String>);
+/// its own layers: an edit of one reaches each of those as well. `None` where any prim may be one.
+pub(super) struct SharedPrims(Option<HashSet<String>>);
 
 impl SharedPrims {
     fn of(stage: &usd::Stage) -> Result<Self, SceneRefusal> {
-        let mut paths = Vec::new();
-        stage
-            .traverse(usd::PrimPredicate::ALL, |path| paths.push(path.clone()))
-            .map_err(SceneRefusal::stage)?;
+        let Some(own_layers) = layers_of_the_stage_itself(stage)? else {
+            return Ok(Self(None));
+        };
         let mut shared = HashSet::new();
-        let own_layers = layers_of_the_stage_itself(stage)?;
-        for path in paths {
+        for path in every_composed_path(stage)? {
             let index = stage
                 .prim_index(path.clone())
                 .map_err(SceneRefusal::stage)?;
@@ -71,29 +69,40 @@ impl SharedPrims {
                 .map_err(SceneRefusal::stage)?;
             shared.extend(composed_from);
         }
-        Ok(Self(shared))
+        Ok(Self(Some(shared)))
     }
 
     /// Whether an edit of the prim at `path` reaches another.
     fn holds(&self, path: &sdf::Path) -> bool {
-        ancestors_and_self(path).any(|at| self.0.contains(at.as_str()))
+        (self.0.as_ref())
+            .is_none_or(|shared| ancestors_and_self(path).any(|at| shared.contains(at.as_str())))
     }
 }
 
 impl SceneStage {
+    /// The folder that holds the override layer's file.
+    fn scratch_folder(&self) -> &Path {
+        self.override_layer_file.parent().unwrap_or(Path::new("."))
+    }
+
+    /// The file `overrides_usda` is written to beside the override layer's, before it replaces that
+    /// one or is only compared with it.
+    fn candidate_override_layer(&self, overrides_usda: &str) -> Result<PathBuf, SceneRefusal> {
+        written_into(
+            self.scratch_folder(),
+            REPLACING_OVERRIDE_LAYER_FILE_NAME,
+            override_layer_text(overrides_usda),
+        )
+    }
+
     /// Replace the override layer with `overrides_usda`, as when the node's `overrides` input
     /// changes, without reading the scene file again. A broken layer is refused and the stage
     /// keeps the one it had.
     pub fn replace_overrides(&self, overrides_usda: &str) -> Result<(), SceneRefusal> {
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
-        let candidate = written_into(
-            folder,
-            REPLACING_OVERRIDE_LAYER_FILE_NAME,
-            override_layer_text(overrides_usda),
-        )?;
+        let candidate = self.candidate_override_layer(overrides_usda)?;
         refuse_an_unreadable_override_layer(layer_path(&candidate)?)?;
         std::fs::rename(&candidate, &self.override_layer_file)
-            .map_err(|failure| SceneRefusal::scratch_folder(folder, failure))?;
+            .map_err(|failure| SceneRefusal::scratch_folder(self.scratch_folder(), failure))?;
         self.forget_the_moved_prims();
         let layer = self.override_layer_handle()?;
         let before = LayerOpinions::of(&layer.borrow())?;
@@ -116,12 +125,7 @@ impl SceneStage {
         &self,
         overrides_usda: &str,
     ) -> Result<Option<Vec<(String, String)>>, SceneRefusal> {
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
-        let candidate = written_into(
-            folder,
-            REPLACING_OVERRIDE_LAYER_FILE_NAME,
-            override_layer_text(overrides_usda),
-        )?;
+        let candidate = self.candidate_override_layer(overrides_usda)?;
         let Ok(layer) = sdf::Layer::open(layer_path(&candidate)?) else {
             return Ok(None);
         };
@@ -147,7 +151,7 @@ impl SceneStage {
     fn is_shared(&self, path: &sdf::Path) -> Result<bool, SceneRefusal> {
         self.find_the_shared_prims()?;
         let found = self.shared_prims.borrow();
-        Ok(found.as_ref().is_some_and(|shared| shared.holds(path)))
+        Ok(found.as_ref().is_none_or(|shared| shared.holds(path)))
     }
 
     /// Find the prims others compose, where they are not known since the last edit that may have
@@ -160,7 +164,7 @@ impl SceneStage {
         Ok(())
     }
 
-    /// Find the prims others compose again, after an edit that may have changed which they are.
+    /// Drop which prims others compose, after an edit that may have changed it.
     pub(super) fn forget_the_shared_prims(&self) {
         self.shared_prims.replace(None);
     }

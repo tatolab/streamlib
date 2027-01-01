@@ -79,7 +79,9 @@ class OpenedStage:
         it changes of the state the stage follows; `None` where it changes anything else, which only a
         drawing of the whole stage takes up."""
         held = self.state
-        if (state.source, state.lights, state.materials) != (held.source, held.lights, held.materials) or (len(state.added), len(state.cameras)) != (len(held.added), len(held.cameras)):
+        if (state.source, state.lights, state.materials) != (held.source, held.lights, held.materials) or (
+            len(state.added), len(state.cameras)
+        ) != (len(held.added), len(held.cameras)):
             return None
         changed: "set[tuple[str, str]]" = set()
         times = [(THE_WHOLE_SCENE, held.animated_at, state.animated_at)]

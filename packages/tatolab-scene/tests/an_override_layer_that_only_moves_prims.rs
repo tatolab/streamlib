@@ -181,3 +181,46 @@ fn a_drawing_with_what_an_override_layer_moves_placed_again_is_the_one_laid_out_
         assert_eq!(placed, drawn, "{overrides}");
     }
 }
+
+#[test]
+fn a_prim_others_inherit_through_a_file_the_scene_refers_to_is_not_moved_alone() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("part.usda"),
+        r#"#usda 1.0
+(
+    defaultPrim = "Part"
+)
+def Xform "Part"
+{
+    def Xform "Shape"
+    {
+    }
+
+    def Xform "Like" (
+        inherits = </Part/Shape>
+    )
+    {
+    }
+}
+"#,
+    )
+    .unwrap();
+    let scene = folder.path().join("scene.usda");
+    std::fs::write(
+        &scene,
+        "#usda 1.0\ndef \"World\" (\n    references = @./part.usda@\n)\n{\n}\n",
+    )
+    .unwrap();
+    let stage = SceneStage::open(&scene, "", &folder.path().join("scratch")).unwrap();
+    let placed = |name| {
+        let overrides = of(
+            name,
+            &format!("{AT_TWO}\n        uniform token[] xformOpOrder = [\"xformOp:translate\"]"),
+        );
+        stage.prims_alone_moved_by_overrides(&overrides).unwrap()
+    };
+
+    assert_eq!(placed("Shape"), None);
+    assert!(placed("Like").is_some());
+}

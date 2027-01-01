@@ -434,8 +434,9 @@ def Scene(
     # Until when the input is given to catch up, from the last edit answered.
     on_their_way_until = 0.0
     editor_named = False
-    # The scene file's own animation.
+    # The scene file's own animation, and whether its span is the open stage's as it stands.
     animation = FileAnimation()
+    span_is_read = False
     # The inputs of the MaterialX documents the stage's materials draw through.
     documents = DocumentsInputs(log.warning)
     # The context of the last look, which an edit finding the stage behind the inputs opens
@@ -451,7 +452,6 @@ def Scene(
         its file are the same, so changing one prim reads no scene file again, or else one newly
         opened. Notes which prims that moved. Raises `ValueError` or `LookupError` saying why it
         cannot open, the open stage keeping the override layer it had."""
-        nonlocal moved_since
         if (
             opened is None
             or opened_from is None
@@ -460,7 +460,7 @@ def Scene(
         ):
             source = ctx.asset_content_path(wanted.scene.asset, wanted.scene.from_project)
             opening = _OpenedScene(source, wanted.overrides)
-            moved_since = None
+            note_moved(None)
             return opening
         moved = opened.stage.prims_alone_moved_by_overrides(wanted.overrides)
         opened.stage.replace_overrides(wanted.overrides)
@@ -469,8 +469,9 @@ def Scene(
 
     def note_moved(prims_moved: "set[str] | None") -> None:
         """Have the prims at `prims_moved` read again before they are next handed on, or every
-        prim for `None`."""
-        nonlocal moved_since
+        prim and the span of the file's animation for `None`."""
+        nonlocal moved_since, span_is_read
+        span_is_read = span_is_read and prims_moved is not None
         moved_since = None if moved_since is None or prims_moved is None else moved_since | prims_moved
 
     def edit_the_contents(edit: "dict[str, Any]") -> "dict[str, Any]":
@@ -545,6 +546,13 @@ def Scene(
         # Asked once for each document, as inputs read between two materials' rows would be told of to one.
         return _PrimsRead(rows_of_the_prims(stage, cache(documents.of)))
 
+    def read_the_span(stage: _native.SceneStage) -> None:
+        """Have the animation play the span `stage` has, where that may have changed since."""
+        nonlocal span_is_read
+        if not span_is_read:
+            animation.of(stage.animation_span())
+            span_is_read = True
+
     def hand_on_the_prims(ctx: RuntimeContextLimitedAccess, read: _PrimsRead) -> None:
         nonlocal handed_on, moved_since
         handed_on, moved_since = read, set()
@@ -600,15 +608,20 @@ def Scene(
             if documents.some_became_ready():
                 moved_since = None
             if opened is not None and moved_since != set():
+                read_the_span(opened.stage)
                 hand_on_the_prims(ctx, prims_read(opened.stage))
             return
         try:
             opening = stage_following(ctx, wanted)
-            # Moves alone leave the prims the edits lack and the file's animation as they were.
-            moves_alone = moved_since is not None
+            if moved_since == set():
+                # The prims stand as they were last handed on.
+                opened_from = wanted
+                overrides_on_their_way.clear()
+                return
             read = prims_read(opening.stage)
-            lacked = [] if moves_alone else opening.stage.overridden_prims_the_scene_lacks()
-            span = None if moves_alone else opening.stage.animation_span()
+            # Moves alone leave the prims the edits lack as they were.
+            lacked = [] if moved_since is not None else opening.stage.overridden_prims_the_scene_lacks()
+            read_the_span(opening.stage)
         except (ValueError, LookupError) as failure:
             if opened is not None:
                 ctx.report_contents(None)
@@ -618,8 +631,6 @@ def Scene(
             ctx.report_not_ready(f"Scene cannot open: {failure}")
             return
         opened, opened_from = opening, wanted
-        if not moves_alone:
-            animation.of(span)
         overrides_on_their_way.clear()
         hand_on_the_prims(ctx, read)
         lines = read.lines
