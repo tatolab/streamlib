@@ -136,6 +136,7 @@ class _Rested:
     given: Any
     since: float
     request: Any = None
+    asked_at: float = 0.0
     #: Whether it draws with the kernel, which is built, and whether the engine refused it.
     drawn: bool = False
     refused: bool = False
@@ -180,6 +181,10 @@ class ValuesBuiltIn:
                 each.drawn, each.refused = each.request.state == "ready", each.request.state == "refused"
                 if each.refused:
                     log.info(f"Scene Render goes on reading {_named(surface)} in {surface[0].named}: {each.request.refusal}")
+            log.info(
+                f"Scene Render draws with {sum(each.drawn for each in asked.values())} kernels of what rested, the last in use "
+                f"{time.monotonic() - min(each.asked_at for each in asked.values()):.1f} s after the first was asked for"
+            )
         self._asks_no_more = not others_are_built
 
     def kernel(self, gpu: Any, kind: SurfaceKind, number: int, rows: "dict[int, dict[str, Any]]", reading: Any) -> Any:
@@ -198,6 +203,7 @@ class ValuesBuiltIn:
         if held.request is None and not self._asks_no_more and time.monotonic() - held.since >= rests_for:
             self._asks_no_more = True
             self._made[surface] += 1
+            held.asked_at = time.monotonic()
             held.request = self._asked_for(gpu, surface, rows)
         return reading
 
