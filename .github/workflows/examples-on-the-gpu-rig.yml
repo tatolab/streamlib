@@ -5,29 +5,46 @@ name: Examples on the GPU rig
 # it, and stopped (tests/project-on-runtime/test_every_shipped_example_plays.py). The rig has
 # what a hosted runner lacks: a real GPU, the `vivid` virtual camera and a PipeWire session for a
 # virtual audio device, so the examples needing them play here too, on those virtual devices and
-# never on a camera, microphone or speaker plugged into the rig. Once they have played, the stress-benchmark job runs the stress projects on a
-# release unit, reports their timings and fails a pull request that makes the engine slower than
-# a committed baseline past its tolerance.
+# never on a camera, microphone or speaker plugged into the rig. Once they have played, the
+# stress-benchmark job runs the stress projects on a release unit, reports their timings and
+# fails a branch that makes the engine slower than a committed baseline past its tolerance.
+#
+# The rig is one machine that other work needs, so no pull request and no merge starts a run.
+# Someone asks for one, with the reason and only the tests that matter to it:
+#
+#   gh workflow run examples-on-the-gpu-rig.yml --ref my-branch \
+#     -f reason="a new ray query path, which lavapipe runs differently" \
+#     -f engine_gpu_tests="test(rays_traced)" -f examples="neon-street"
 #
 # The rig is a self-hosted runner labeled `tatolab-gpu-rig`, running as the owner's own user so
-# it has the toolchains and the audio session. This repository is public, and a pull
-# request runs the workflow files on its own branch, so the job's `if` below only spares a fork's
-# pull request a run; what keeps an outside contributor's code off the owner's machine is the
-# repository's Actions setting requiring approval for every outside contributor's run.
+# it has the toolchains and the audio session. This repository is public; only someone who can
+# write to it can ask for a run, on a branch of its own, so a fork's code never starts one here.
 
 on:
-  # A draft leaves the rig free; marking the pull request ready for review starts its first run.
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      reason:
+        description: Why this needs the rig's GPU
+        type: string
+        required: true
+      engine_gpu_tests:
+        description: "Engine GPU tests under synchronization validation: a nextest filter, or all"
+        type: string
+        default: ''
+      picture_order_tests:
+        description: The tests that every reader sees each picture fully drawn
+        type: boolean
+        default: false
+      examples:
+        description: "Shipped examples to play: a pytest -k expression, or all"
+        type: string
+        default: ''
+      stress_projects:
+        description: "Stress projects to measure: names separated by spaces, or all"
+        type: string
+        default: ''
 
-# The rig runs one comp suite at a time; a newer push to a pull request replaces its run.
-concurrency:
-  group: examples-on-the-gpu-rig-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+run-name: "GPU rig: ${{ inputs.reason }}"
 
 permissions:
   contents: read
@@ -46,15 +63,63 @@ defaults:
     shell: bash
 
 jobs:
+  # On a hosted runner, so a run that names no reason or no test never reaches the rig.
+  what-was-asked-for:
+    name: What was asked for
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      engine_gpu_tests: ${{ steps.asked.outputs.engine_gpu_tests }}
+      picture_order_tests: ${{ steps.asked.outputs.picture_order_tests }}
+      examples: ${{ steps.asked.outputs.examples }}
+      stress_projects: ${{ steps.asked.outputs.stress_projects }}
+    steps:
+      - id: asked
+        env:
+          REASON: ${{ inputs.reason }}
+          ENGINE_GPU_TESTS: ${{ inputs.engine_gpu_tests }}
+          PICTURE_ORDER_TESTS: ${{ inputs.picture_order_tests }}
+          EXAMPLES: ${{ inputs.examples }}
+          STRESS_PROJECTS: ${{ inputs.stress_projects }}
+        run: |
+          # One line each, as each is written to the outputs as one.
+          case "$REASON$ENGINE_GPU_TESTS$EXAMPLES$STRESS_PROJECTS" in
+            *$'\n'*) echo "::error title=GPU rig::Write each input on one line."; exit 1 ;;
+          esac
+          # `read` drops the spaces around a value, so one of spaces alone counts as none.
+          read -r REASON <<< "$REASON"
+          read -r ENGINE_GPU_TESTS <<< "$ENGINE_GPU_TESTS"
+          read -r EXAMPLES <<< "$EXAMPLES"
+          read -r STRESS_PROJECTS <<< "$STRESS_PROJECTS"
+          if [ -z "$REASON" ]; then
+            echo "::error title=GPU rig::Say why this needs the rig's GPU."
+            exit 1
+          fi
+          if [ -z "$ENGINE_GPU_TESTS$EXAMPLES$STRESS_PROJECTS" ] && [ "$PICTURE_ORDER_TESTS" != true ]; then
+            echo "::error title=GPU rig::Name at least one test to run."
+            exit 1
+          fi
+          {
+            echo "engine_gpu_tests=$ENGINE_GPU_TESTS"
+            echo "picture_order_tests=$PICTURE_ORDER_TESTS"
+            echo "examples=$EXAMPLES"
+            echo "stress_projects=$STRESS_PROJECTS"
+          } | tee -a "$GITHUB_OUTPUT"
+          printf '%s\n' "$REASON" >> "$GITHUB_STEP_SUMMARY"
+
   every-example-plays:
-    name: Every example plays (Linux GPU rig)
+    name: Engine tests and examples (Linux GPU rig)
+    needs: what-was-asked-for
     if: >-
-      github.event_name != 'pull_request'
-      || (github.event.pull_request.head.repo.full_name == github.repository
-      && !github.event.pull_request.draft)
+      needs.what-was-asked-for.outputs.engine_gpu_tests != ''
+      || needs.what-was-asked-for.outputs.picture_order_tests == 'true'
+      || needs.what-was-asked-for.outputs.examples != ''
     runs-on: [self-hosted, linux, x64, tatolab-gpu-rig]
     timeout-minutes: 120
     env:
+      ENGINE_GPU_TESTS: ${{ needs.what-was-asked-for.outputs.engine_gpu_tests }}
+      PICTURE_ORDER_TESTS: ${{ needs.what-was-asked-for.outputs.picture_order_tests }}
+      EXAMPLES: ${{ needs.what-was-asked-for.outputs.examples }}
       # The skip line `rig_only_capability_skip` prints, and the closed list it may name, as
       # `ci.yml` sets them; the engine's `core::test_support` tests hold both workflows to it.
       HARDWARE_TEST_SKIP_LINE_PREFIX: "hardware test skipped, needing "
@@ -84,6 +149,7 @@ jobs:
       # The browser host the lower third's Browser Source leases is staged into the unit only
       # when `CEF_PATH` names a CEF distribution; kept on the rig, one per pinned CEF version.
       - name: Fetch the CEF distribution the browser host links
+        if: env.PICTURE_ORDER_TESTS == 'true' || env.EXAMPLES != ''
         run: |
           cef_directory="$HOME/.cache/tatolab-gpu-rig/cef-${{ hashFiles('packages/tatolab-browser/Cargo.lock') }}"
           [ -f "$cef_directory/archive.json" ] || python3 -I scripts/fetch_cef_binary_distribution.py "$cef_directory" 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
@@ -91,9 +157,11 @@ jobs:
 
       # With the machine directories under a test root, which the project suite requires.
       - name: Build the runtime unit
+        if: env.PICTURE_ORDER_TESTS == 'true' || env.EXAMPLES != ''
         run: cargo xtask build-runtime --machine-directories-under-a-test-root 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       - name: Install cargo-nextest
+        if: env.ENGINE_GPU_TESTS != ''
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
@@ -102,15 +170,19 @@ jobs:
       # Khronos validation layer with synchronization validation: the first validation error
       # panics the test it happens in, so any error fails the job.
       - name: Engine GPU tests under synchronization validation
+        if: env.ENGINE_GPU_TESTS != ''
         env:
           STREAMLIB_VULKAN_SYNC_VALIDATION: "1"
           STREAMLIB_VULKAN_VALIDATION_ABORT_ON_ERROR: "1"
-        run: >-
-          cargo nextest run --locked --profile ci-synchronization-validation
-          -p streamlib-engine --features streamlib-engine/hardware-tests --lib
-          2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+        run: |
+          only=()
+          [ "$ENGINE_GPU_TESTS" = all ] || only=(-E "$ENGINE_GPU_TESTS")
+          cargo nextest run --locked --profile ci-synchronization-validation \
+            -p streamlib-engine --features streamlib-engine/hardware-tests --lib "${only[@]}" \
+            2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       - name: The validation layer reports a deliberate error
+        if: env.ENGINE_GPU_TESTS != ''
         env:
           STREAMLIB_VULKAN_SYNC_VALIDATION: "1"
         run: >-
@@ -121,6 +193,7 @@ jobs:
       # The validation tests skip where no messenger is installed; here the layer is on, so one
       # that skipped means the rig lacks the layer.
       - name: Every validation test ran under the layer
+        if: env.ENGINE_GPU_TESTS != ''
         run: >-
           python3 -I scripts/ci/check_hardware_test_skip_lines.py
           --skip-line-prefix "$HARDWARE_TEST_SKIP_LINE_PREFIX"
@@ -133,6 +206,7 @@ jobs:
 
       # The runtime syncs each sample's venv, which requires this checkout's `tatolab-sdk`.
       - name: Build this checkout's tatolab-sdk
+        if: env.PICTURE_ORDER_TESTS == 'true' || env.EXAMPLES != ''
         run: |
           rm -rf "$RUNNER_TEMP/tatolab-sdk-dist"
           uv build --wheel --out-dir "$RUNNER_TEMP/tatolab-sdk-dist" sdk/tatolab-sdk 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
@@ -140,6 +214,7 @@ jobs:
       # The venv is kept between runs, and uv takes a package in this checkout whose version has
       # not changed as installed already, so the one a test below draws with is built again.
       - name: The suite's venv, from its lockfile
+        if: env.PICTURE_ORDER_TESTS == 'true' || env.EXAMPLES != ''
         working-directory: tests/project-on-runtime
         run: >-
           uv sync --frozen --reinstall-package tatolab-scene 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
@@ -148,6 +223,7 @@ jobs:
       # test: the frame-ordering test end to end, each reader in a process of its own, and the card
       # that keeps a frame the GPU still draws, which needs a GPU exporting timeline semaphores.
       - name: Every reader sees each picture fully drawn, under synchronization validation
+        if: env.PICTURE_ORDER_TESTS == 'true'
         working-directory: tests/project-on-runtime
         env:
           UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
@@ -164,6 +240,7 @@ jobs:
       # itself when a reboot has unloaded it; where that is refused, the check below names the
       # command.
       - name: The rig's virtual camera and audio device are there
+        if: env.EXAMPLES != ''
         working-directory: tests/project-on-runtime
         run: |
           if ! grep -qs '^vivid-.*-vid-cap$' /sys/class/video4linux/*/name; then
@@ -195,6 +272,7 @@ jobs:
       # The runner is a service, so it is handed the owner's desktop session: PipeWire for the
       # audio examples' null sink and the display for the examples that open a window.
       - name: Every shipped example plays, shows in each view and stops
+        if: env.EXAMPLES != ''
         working-directory: tests/project-on-runtime
         env:
           UV_FIND_LINKS: ${{ runner.temp }}/tatolab-sdk-dist
@@ -215,7 +293,9 @@ jobs:
             echo "::warning::the session has no XAUTHORITY, so the browser host cannot open the X display"
           fi
           export TATOLAB_TEST_KEPT_SERVICE_LOGS="$RUNNER_TEMP/service-logs"
-          .venv/bin/pytest -v -rfEs --basetemp="$RUNNER_TEMP/pytest" test_every_shipped_example_plays.py 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
+          only=()
+          [ "$EXAMPLES" = all ] || only=(-k "$EXAMPLES")
+          .venv/bin/pytest -v -rfEs --basetemp="$RUNNER_TEMP/pytest" "${only[@]}" test_every_shipped_example_plays.py 2>&1 | tee -a "$RUNNER_TEMP/rig.log"
 
       # Each test root's CEF log, copied out before the root is removed.
       - name: Keep the browser host's CEF logs
@@ -227,7 +307,7 @@ jobs:
           if-no-files-found: ignore
 
       # What the run ended with, as an annotation, which the checks API serves to anyone reading
-      # the pull request without the run's log: each test's outcome and the summary on a pass, the
+      # the commit without the run's log: each test's outcome and the summary on a pass, the
       # test summary or else the end of the failed step's output on a failure.
       - name: Annotate the run with how it ended
         if: always()
@@ -255,34 +335,32 @@ jobs:
 
   # The stress projects (tests/project-on-runtime/stress-projects) on a release unit, once every
   # example has played, so the GPU is the stress benchmark's alone. Each Scene Render's frame
-  # period, CPU wait on the GPU and GPU time go to the job's summary and, on a pull request, to
-  # one comment the job keeps up to date. It reports only: a slower engine does not fail the job,
-  # and the job's own failure does not fail the run.
+  # period, CPU wait on the GPU and GPU time go to the job's summary and, for a branch with an
+  # open pull request, to one comment the job keeps up to date there. A branch slower than a
+  # baseline fails; main only reports.
   stress-benchmark:
     name: Stress benchmark (Linux GPU rig)
-    needs: every-example-plays
+    needs: [what-was-asked-for, every-example-plays]
     if: >-
-      github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository
+      !cancelled()
+      && needs.what-was-asked-for.result == 'success'
+      && needs.what-was-asked-for.outputs.stress_projects != ''
+      && (needs.every-example-plays.result == 'success' || needs.every-example-plays.result == 'skipped')
     runs-on: [self-hosted, linux, x64, tatolab-gpu-rig]
     # The build and the stress projects each have a step timeout below this one. A step that
     # times out fails rather than cancels the job, so the summary and comment steps, which skip
     # a canceled job, still post the results written as each project ended. This job timeout
     # is a backstop above the steps' budgets together.
     timeout-minutes: 150
-    # Writing the pull request's comment is this job's alone; the fork guard above keeps an
-    # outside contributor's code off a job holding this token.
+    # Writing the pull request's comment is this job's alone.
     permissions:
       contents: read
       pull-requests: write
     steps:
-      # Two commits deep, so a pull request's merge commit has its base branch's tip as its first
-      # parent, whose baselines and stress set the gate reads.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           clean: false
-          fetch-depth: 2
 
       - name: Remove what an earlier run left untracked, keeping the ignored build
         run: git clean -ffd
@@ -303,17 +381,18 @@ jobs:
         timeout-minutes: 50
         run: cargo xtask build-runtime --release --machine-directories-under-a-test-root
 
-      # The gate reads the baselines and the stress set as the base branch has them, never as
-      # the pull request changes them, so a pull request cannot loosen its own gate through the
-      # baseline files or the stress set. A push to main reads its own. The step fails when the
+      # The gate reads the baselines and the stress set as main has them, never as the measured
+      # branch changes them, so a branch cannot loosen its own gate through the baseline files or
+      # the stress set. The step fails when the
       # base commit does not resolve or a file it holds cannot be read; a baseline the base
       # commit does not hold is left out, and a base commit without a stress set has no gate
       # yet, so the run reports only.
       - name: Take the baselines the gate reads
         id: baselines
         env:
-          GATED_COMMIT: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}
+          GATED_COMMIT: refs/remotes/origin/main
         run: |
+          git fetch --no-tags --depth=1 origin "+refs/heads/main:$GATED_COMMIT"
           directory="$RUNNER_TEMP/stress-baselines"
           rm -rf "$directory"
           mkdir -p "$directory"
@@ -342,7 +421,7 @@ jobs:
             rm -f "$directory"/rig-baseline-*.json
             echo '{"stress_projects": {}}' > "$directory/stress-set.json"
             {
-              echo "> $GATED_COMMIT has no stress set, so there is no gate yet: this run reports the timings and fails no pull request on them."
+              echo "> $GATED_COMMIT has no stress set, so there is no gate yet: this run reports the timings and fails nothing on them."
               echo
             } > "$RUNNER_TEMP/stress-gate-note.md"
           fi
@@ -352,18 +431,21 @@ jobs:
       # once unpaced unless the stress set leaves its unpaced run out. A gated one past a
       # metric's limit, or that ran while another process computed on the GPU, runs twice more
       # and is read as the median of its runs; one with a failed run fails and is not run
-      # again. A push to main is measured and compared, and never fails on its timings.
+      # again. Main itself is measured and compared, and never fails on its timings.
       - name: Run every stress project and gate it against the baselines
         id: stress
         timeout-minutes: 80
-        continue-on-error: ${{ github.event_name != 'pull_request' }}
+        continue-on-error: ${{ github.ref == 'refs/heads/main' }}
+        env:
+          STRESS_PROJECTS: ${{ needs.what-was-asked-for.outputs.stress_projects }}
         run: |
+          read -ra stress_projects <<< "$STRESS_PROJECTS"
           rm -rf "$RUNNER_TEMP/stress-benchmark"
           baselines=()
           for baseline in "$RUNNER_TEMP"/stress-baselines/rig-baseline-*.json; do
             [ -f "$baseline" ] && baselines+=(--compare-against "$baseline")
           done
-          cargo xtask stress-benchmark all --unpaced --first-frames-within-seconds 300 \
+          cargo xtask stress-benchmark "${stress_projects[@]}" --unpaced --first-frames-within-seconds 300 \
             --stress-set "$RUNNER_TEMP/stress-baselines/stress-set.json" \
             "${baselines[@]}" --out "$RUNNER_TEMP/stress-benchmark"
 
@@ -378,20 +460,24 @@ jobs:
           cat "$RUNNER_TEMP/stress-benchmark-summary.md" >> "$GITHUB_STEP_SUMMARY"
 
       # One comment, found again by its first line and edited in place on each run.
-      - name: Post the results on the pull request
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+      - name: Post the results on the branch's pull request
+        if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
-          PULL_REQUEST_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          pull_request_number="$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" --jq '.[0].number // empty')"
+          if [ -z "$pull_request_number" ]; then
+            echo "$GITHUB_REF_NAME has no open pull request, so the results are in the summary alone"
+            exit 0
+          fi
           marker="<!-- stress-benchmark -->"
           {
             echo "$marker"
             cat "$RUNNER_TEMP/stress-benchmark-summary.md"
             echo
-            echo "From [this run]($RUN_URL), for the head $PULL_REQUEST_HEAD_SHA, measured as its merge commit $GITHUB_SHA."
+            echo "From [this run]($RUN_URL), measured at $GITHUB_SHA."
           } > "$RUNNER_TEMP/stress-benchmark-comment.md"
           # A comment's body takes at most 65,536 characters; the summary is cut below that, and
           # this keeps the lines around it from crossing it.
@@ -420,14 +506,14 @@ jobs:
                   kept += "\n" + open_fence
               open(path, "w", encoding="utf-8").write(kept + rest)
           EOF
-          comment_id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST_NUMBER/comments" \
+          comment_id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$pull_request_number/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" \
             | tail -n 1)"
           if [ -n "$comment_id" ]; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" \
               -F body=@"$RUNNER_TEMP/stress-benchmark-comment.md" > /dev/null
           else
-            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST_NUMBER/comments" \
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$pull_request_number/comments" \
               -F body=@"$RUNNER_TEMP/stress-benchmark-comment.md" > /dev/null
           fi
 
