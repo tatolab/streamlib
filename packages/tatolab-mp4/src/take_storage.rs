@@ -5,6 +5,7 @@
 
 use std::fs::File;
 use std::io::{self, Seek, SeekFrom, Write};
+use std::path::Path;
 
 /// A file being written from its start to its end, except for the few bytes that change once.
 pub trait TakeStorage {
@@ -16,6 +17,9 @@ pub trait TakeStorage {
 
     /// Return once what is written would survive a power cut.
     fn sync(&mut self) -> io::Result<()>;
+
+    /// Remove the file itself, which stands at `path`.
+    fn remove(self, path: &Path) -> io::Result<()>;
 }
 
 impl TakeStorage for File {
@@ -30,5 +34,10 @@ impl TakeStorage for File {
 
     fn sync(&mut self) -> io::Result<()> {
         self.sync_data()
+    }
+
+    fn remove(self, path: &Path) -> io::Result<()> {
+        drop(self);
+        std::fs::remove_file(path)
     }
 }

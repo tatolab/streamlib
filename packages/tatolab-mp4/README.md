@@ -23,6 +23,6 @@ from tatolab.mp4 import Mp4TakeWriter
 never overwrites one. A take starts at the last keyframe before `write_take` was turned on, holds
 pictures and no sound, and shows each picture for as long as its stamps say.
 
-The file is readable while it grows, so a crash or a power cut loses about the last second. Once the
-take ends it is an ordinary MP4. The disk is written by a thread of its own: one that is full or too
+The file is readable while it grows, so a crash or a power cut loses about the last second, and with
+a slow disk what still waited for it. Once the take ends it is an ordinary MP4. The disk is written by a thread of its own: one that is full or too
 slow shows on the node and never holds the project up.

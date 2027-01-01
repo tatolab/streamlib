@@ -1918,7 +1918,7 @@
           420
         ]
       },
-      "type": "tatolab.h264:H264Encoder"
+      "type": "tatolab.h264.nodes:H264Encoder"
     },
     {
       "id": "8e11a20c-0037-5a86-be00-cc4dedd68f0b",

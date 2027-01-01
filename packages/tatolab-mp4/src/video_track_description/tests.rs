@@ -3,6 +3,8 @@
 
 use mp4_atom::{Codec, Colr};
 
+use streamlib_video_bitstream::annex_b_access_unit::parameter_sets_of_annex_b_access_unit;
+
 use super::*;
 use crate::encoded_test_source::encoded_test_source;
 
@@ -13,14 +15,18 @@ const BT709_LIMITED_RANGE: Colr = Colr::Nclx {
     full_range_flag: false,
 };
 
-fn description_of_the_test_source(codec: VideoCodec) -> VideoTrackDescription {
+fn description_of_the_test_source(codec: VideoCodecElementaryStream) -> VideoTrackDescription {
     let keyframe = &encoded_test_source(codec, 0)[0].access_unit;
-    VideoTrackDescription::read_from_keyframe(codec, keyframe).unwrap()
+    VideoTrackDescription::of_a_keyframe(
+        codec,
+        parameter_sets_of_annex_b_access_unit(keyframe, codec),
+    )
+    .unwrap()
 }
 
 #[test]
 fn an_h264_track_states_its_size_its_color_and_its_parameter_sets() {
-    let description = description_of_the_test_source(VideoCodec::H264);
+    let description = description_of_the_test_source(VideoCodecElementaryStream::H264);
 
     assert_eq!((description.width, description.height), (64, 36));
     let Codec::Avc1(entry) = description.sample_entry() else {
@@ -33,11 +39,20 @@ fn an_h264_track_states_its_size_its_color_and_its_parameter_sets() {
         entry.avcc.avc_profile_indication,
         entry.avcc.sequence_parameter_sets[0][1]
     );
+    let format = entry.avcc.ext.expect("the High profile states its format");
+    assert_eq!(
+        (
+            format.chroma_format,
+            format.bit_depth_luma,
+            format.bit_depth_chroma
+        ),
+        (1, 8, 8)
+    );
 }
 
 #[test]
 fn an_h265_track_states_its_size_its_color_and_its_profile() {
-    let description = description_of_the_test_source(VideoCodec::H265);
+    let description = description_of_the_test_source(VideoCodecElementaryStream::H265);
 
     assert_eq!((description.width, description.height), (64, 36));
     let Codec::Hvc1(entry) = description.sample_entry() else {
@@ -60,27 +75,15 @@ fn an_h265_track_states_its_size_its_color_and_its_profile() {
 }
 
 #[test]
-fn a_sample_holds_each_picture_nal_unit_after_its_length_and_no_parameter_sets() {
-    let access_unit = [
-        &[0, 0, 0, 1, 0x09, 0xF0][..],
-        &[0, 0, 0, 1, 0x67, 1, 2, 3],
-        &[0, 0, 0, 1, 0x68, 4],
-        &[0, 0, 1, 0x65, 0, 0, 3, 1, 7, 0, 0],
-        &[0, 0, 1, 0x65, 8],
-    ]
-    .concat();
-
-    assert_eq!(
-        picture_sample(VideoCodec::H264, &access_unit).unwrap(),
-        [0, 0, 0, 6, 0x65, 0, 0, 3, 1, 7, 0, 0, 0, 2, 0x65, 8]
-    );
-}
-
-#[test]
 fn what_is_not_an_encoders_keyframe_is_refused_by_name() {
-    let read = |bytes: &[u8]| VideoTrackDescription::read_from_keyframe(VideoCodec::H264, bytes);
+    let read = |bytes: &[u8]| {
+        let codec = VideoCodecElementaryStream::H264;
+        VideoTrackDescription::of_a_keyframe(
+            codec,
+            parameter_sets_of_annex_b_access_unit(bytes, codec),
+        )
+    };
 
-    assert_eq!(read(b"\x65picture"), Err(EncodedVideoRefusal::NotAnnexB));
     assert_eq!(
         read(b"\0\0\0\x01\x65picture"),
         Err(EncodedVideoRefusal::KeyframeWithoutParameterSets)

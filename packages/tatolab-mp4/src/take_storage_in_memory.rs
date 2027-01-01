@@ -4,6 +4,7 @@
 //! Storage a test fills, blocks and reads back.
 
 use std::io;
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 
 use crate::take_storage::TakeStorage;
@@ -19,6 +20,7 @@ struct Held {
     bytes_at_each_sync: Vec<Vec<u8>>,
     holds_at_most: Option<usize>,
     blocked: bool,
+    removed: bool,
 }
 
 impl TakeStorageInMemory {
@@ -35,6 +37,10 @@ impl TakeStorageInMemory {
     /// The whole file as it stood at each sync, which is what a power cut leaves.
     pub fn bytes_at_each_sync(&self) -> Vec<Vec<u8>> {
         self.shared.0.lock().unwrap().bytes_at_each_sync.clone()
+    }
+
+    pub fn is_removed(&self) -> bool {
+        self.shared.0.lock().unwrap().removed
     }
 
     pub fn block(&self, blocked: bool) {
@@ -80,6 +86,11 @@ impl TakeStorage for TakeStorageInMemory {
         let mut held = self.shared.0.lock().unwrap();
         let bytes = held.bytes.clone();
         held.bytes_at_each_sync.push(bytes);
+        Ok(())
+    }
+
+    fn remove(self, _path: &Path) -> io::Result<()> {
+        self.shared.0.lock().unwrap().removed = true;
         Ok(())
     }
 }

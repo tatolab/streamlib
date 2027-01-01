@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import itertools
 import sys
+import threading
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -128,10 +129,35 @@ class _Take:
         for level, message in self._writer.take_notices():
             (log.warn if level == "warn" else log.info)(f"Mp4TakeWriter: {message}")
 
-    def close(self) -> None:
-        """End the take, and say what its file holds."""
+    def end(self) -> None:
+        """Write what still waits for the disk, and say what the take's file holds."""
         self._writer.close()
         self.log_notices()
+
+
+class _TakesOfTheNode:
+    """The take being written and those still ending, each of which ends on a thread of its own, so
+    the next one starts at once however slow the disk."""
+
+    def __init__(self) -> None:
+        self._being_written: "_Take | None" = None
+        self._ending: "list[threading.Thread]" = []
+
+    def go_on_with(self, take: "_Take | None") -> "_Take | None":
+        """End the take being written, and have `take` be the one that is."""
+        ended, self._being_written = self._being_written, take
+        self._ending = [thread for thread in self._ending if thread.is_alive()]
+        if ended is not None:
+            thread = threading.Thread(target=ended.end, name="mp4-take-ending")
+            thread.start()
+            self._ending.append(thread)
+        return take
+
+    def close(self) -> None:
+        """End every take, as the node stops."""
+        self.go_on_with(None)
+        for thread in self._ending:
+            thread.join()
 
 
 class _PicturesSinceAKeyframe:
@@ -165,7 +191,8 @@ class _PicturesSinceAKeyframe:
         "Wire an `H264Encoder` or an `H265Encoder` into `encoded_video` and turn `write_take` on; "
         "turn it off to end the take. Each take is a new file, and never overwrites one. It starts "
         "at the last keyframe before it was turned on, and holds pictures and no sound.\n\n"
-        "A crash or a power cut loses about the last second. A disk that is full or too slow shows "
+        "A crash or a power cut loses about the last second, and with a slow disk what still waited "
+        "for it. A disk that is full or too slow shows "
         "here and never holds the project up. To write several cameras, use one of these for each."
     ),
 )
@@ -206,19 +233,24 @@ def Mp4TakeWriter(
     """
     project_directory = ctx.project_directory
 
+    takes = computed(_TakesOfTheNode)
+
     def the_take() -> "_Take | None":
-        if not write_take.get():
-            return None
-        return _Take(folder_of_the_takes(folder.get(), project_directory), take_name.get())
+        new_take = None
+        if write_take.get():
+            new_take = _Take(
+                folder_of_the_takes(folder.get(), project_directory), take_name.get()
+            )
+        return takes.get().go_on_with(new_take)
 
     take = computed(the_take)
     pictures_since_a_keyframe = _PicturesSinceAKeyframe()
     number_of_the_take_written: "int | None" = None
-    awaits_a_keyframe = True
+    codec: "str | None" = None
     trouble_shown: "str | None" = None
 
     def write_each_picture(frame_ctx: RuntimeContextLimitedAccess) -> None:
-        nonlocal number_of_the_take_written, awaits_a_keyframe, trouble_shown
+        nonlocal number_of_the_take_written, codec, trouble_shown
         being_written = take.get()
         wait_for_room = frame_ctx.project_clock.mode == "stepped"
 
@@ -233,15 +265,17 @@ def Mp4TakeWriter(
                     f"Mp4TakeWriter: `{message.inbound_link}` lost {message.lost_since_last_read} "
                     f"pictures; the take goes on from the next keyframe"
                 )
-                awaits_a_keyframe = True
+                codec = None
                 pictures_since_a_keyframe.forget()
-            if awaits_a_keyframe and not message.starts_group:
-                continue
-            awaits_a_keyframe = False
-            picture = EncodedPicture(
-                codec_from_upstream_stream_facts(
+            if message.starts_group:
+                codec = None
+                codec = codec_from_upstream_stream_facts(
                     encoded_video.upstream_stream_facts(), message.inbound_link
-                ),
+                )
+            if codec is None:
+                continue
+            picture = EncodedPicture(
+                codec,
                 bytes(message.payload.payload),
                 message.timestamp_ns,
                 message.starts_group,

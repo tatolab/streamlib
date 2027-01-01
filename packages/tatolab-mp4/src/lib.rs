@@ -5,20 +5,20 @@ use std::path::PathBuf;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use streamlib_video_bitstream::VideoCodecElementaryStream;
 
 #[cfg(test)]
 mod encoded_test_source;
 #[cfg(test)]
 mod mp4_file_as_a_player_reads_it;
-pub mod mp4_take_file;
-pub mod mp4_take_writer;
-pub mod take_storage;
+mod mp4_take_file;
+mod mp4_take_writer;
+mod take_storage;
 #[cfg(test)]
 mod take_storage_in_memory;
-pub mod video_track_description;
+mod video_track_description;
 
-use crate::mp4_take_writer::{EncodedPicture, Mp4TakeWriter, TakeNotice};
-use crate::video_track_description::VideoCodec;
+use crate::mp4_take_writer::{EncodedPicture, Mp4TakeWriter, TakeNotice, WhenTheDiskIsBehind};
 
 /// One take, written by a thread of its own until it is closed.
 #[pyclass(name = "Mp4TakeWriter", frozen)]
@@ -48,8 +48,8 @@ impl Mp4TakeWriterForPython {
         wait_for_room: bool,
     ) -> PyResult<()> {
         let codec = match codec {
-            "h264" => VideoCodec::H264,
-            "h265" => VideoCodec::H265,
+            "h264" => VideoCodecElementaryStream::H264,
+            "h265" => VideoCodecElementaryStream::H265,
             _ => {
                 return Err(PyValueError::new_err(format!(
                     "a take holds h264 or h265 video, not {codec:?}"
@@ -62,7 +62,12 @@ impl Mp4TakeWriterForPython {
             keyframe,
             timestamp_ns,
         };
-        python.detach(|| self.writer.write(picture, wait_for_room));
+        let when_the_disk_is_behind = if wait_for_room {
+            WhenTheDiskIsBehind::Wait
+        } else {
+            WhenTheDiskIsBehind::LeavePicturesOut
+        };
+        python.detach(|| self.writer.write(picture, when_the_disk_is_behind));
         Ok(())
     }
 

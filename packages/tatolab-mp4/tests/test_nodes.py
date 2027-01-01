@@ -11,17 +11,19 @@ runtime unit's lend.
 import os
 import re
 import struct
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
 import pytest
-from helper_process_link_wiring import wire_one_link
+from helper_process_link_wiring import INPUT_PORT_RING_DEPTH, wire_one_link
 from parent_stream_facts_stand_in import ParentHoldingStreamFacts
 from tatolab.mp4 import (
     Mp4TakeWriter,
     TakeNameIsNotAFileName,
+    _Take,
     file_stem_of_a_take,
     folder_of_the_takes,
 )
@@ -83,6 +85,20 @@ def pictures_indexed_in(file: Path) -> int:
     return struct.unpack_from(">I", content, sample_sizes + 12)[0]
 
 
+class FrameContextKeepingWhatTheNodeReports:
+    """The node's context in a frame, with what it says of its readiness kept to read back."""
+
+    def __init__(self, project_clock: Any, reported: "list[str | None]") -> None:
+        self.project_clock = project_clock
+        self._reported = reported
+
+    def report_not_ready(self, reason: str) -> None:
+        self._reported.append(reason)
+
+    def report_ready(self) -> None:
+        self._reported.append(None)
+
+
 class NodeOnAWiredLink:
     """A source endpoint into `Mp4TakeWriter`, run a frame at a time as its helper runs it."""
 
@@ -125,6 +141,8 @@ class NodeOnAWiredLink:
         )
         self.running.setup(self.context)
         self.sent = 0
+        #: Each reason the node gave for not being ready, and `None` for each time it was again.
+        self.why_not_ready: "list[str | None]" = []
 
     def _context(self, links: Any, node_run_id: str) -> Any:
         return _engine.open_runtime_context_full_access_for_helper_process(
@@ -133,10 +151,11 @@ class NodeOnAWiredLink:
 
     def frame(self) -> bool:
         frame_ctx = _engine.limited_access_view_of_runtime_context_for_helper_process(self.context)
-        return self.running._running.run_frame(lambda: self.running._per_frame(frame_ctx))
+        kept = FrameContextKeepingWhatTheNodeReports(frame_ctx.project_clock, self.why_not_ready)
+        return self.running._running.run_frame(lambda: self.running._per_frame(kept))
 
-    def send(self, pictures: int) -> None:
-        """Send the next `pictures` of the fixture, a frame of the node after each."""
+    def send(self, pictures: int, *, frames: bool = True) -> None:
+        """Send the next `pictures` of the fixture, with `frames` a frame of the node after each."""
         for _ in range(pictures):
             access_unit, keyframe = PICTURES[self.sent]
             link_output_data_writer_of(self.source_context).write(
@@ -148,7 +167,8 @@ class NodeOnAWiredLink:
                 codec="h264",
             )
             self.sent += 1
-            self.frames_until(self.frame)
+            if frames:
+                self.frames_until(self.frame)
 
     def set(self, **values: object) -> None:
         self.running.write_inputs(values)
@@ -158,6 +178,12 @@ class NodeOnAWiredLink:
         while not holds():
             assert time.monotonic() < deadline, self.log_records
             self.frame()
+            time.sleep(0.005)
+
+    def waits_without_a_frame_until(self, holds: "Callable[[], object]") -> None:
+        deadline = time.monotonic() + 10
+        while not holds():
+            assert time.monotonic() < deadline, self.log_records
             time.sleep(0.005)
 
     def files(self) -> "list[Path]":
@@ -200,13 +226,16 @@ def test_nothing_is_written_until_a_take_is_turned_on(node_on_a_link: NodeOnAWir
 def test_a_take_starts_at_the_keyframe_before_it_was_turned_on_and_is_an_mp4_once_it_ends(
     node_on_a_link: NodeOnAWiredLink,
 ):
-    """Mental-revert: drop the pictures kept since a keyframe, and the take is empty."""
+    """It ends with no picture coming, as when the encoder has stopped."""
     node_on_a_link.send(KEYFRAMES[1] + 4)
     node_on_a_link.set(write_take=True)
     node_on_a_link.frames_until(node_on_a_link.files)
     node_on_a_link.send(6)
     node_on_a_link.set(write_take=False)
-    node_on_a_link.frames_until(node_on_a_link.finished_files)
+    node_on_a_link.waits_without_a_frame_until(node_on_a_link.finished_files)
+    node_on_a_link.waits_without_a_frame_until(
+        lambda: any(" wrote " in message for _, message in node_on_a_link.log_records)
+    )
 
     [file] = node_on_a_link.files()
     assert pictures_indexed_in(file) == 4 + 6
@@ -222,6 +251,76 @@ def test_turned_on_again_it_writes_another_file(node_on_a_link: NodeOnAWiredLink
         node_on_a_link.frames_until(lambda: len(node_on_a_link.finished_files()) == files)
 
 
+def test_a_take_starts_at_once_while_the_one_before_it_still_waits_for_its_disk(
+    node_on_a_link: NodeOnAWiredLink, monkeypatch: pytest.MonkeyPatch
+):
+    """Mental-revert: end a take where it is replaced, and the second waits for the first."""
+    disk_catches_up = threading.Event()
+    end_at_once = _Take.end
+
+    def end_once_the_disk_catches_up(take: _Take) -> None:
+        disk_catches_up.wait(10)
+        end_at_once(take)
+
+    monkeypatch.setattr(_Take, "end", end_once_the_disk_catches_up)
+    node_on_a_link.set(write_take=True)
+    node_on_a_link.send(5)
+    node_on_a_link.set(write_take=False)
+    node_on_a_link.frames_until(lambda: node_on_a_link.frame())
+    node_on_a_link.set(write_take=True)
+    try:
+        node_on_a_link.frames_until(lambda: len(node_on_a_link.files()) == 2)
+        assert node_on_a_link.finished_files() == []
+    finally:
+        disk_catches_up.set()
+    node_on_a_link.waits_without_a_frame_until(node_on_a_link.finished_files)
+
+
+def test_a_new_name_or_folder_during_a_take_goes_on_in_another_file(
+    node_on_a_link: NodeOnAWiredLink, tmp_path: Path
+):
+    node_on_a_link.set(write_take=True)
+    node_on_a_link.send(5)
+    node_on_a_link.set(take_name="street")
+    node_on_a_link.frames_until(lambda: len(node_on_a_link.files()) == 2)
+    node_on_a_link.send(5)
+    node_on_a_link.set(folder=str(tmp_path / "elsewhere"))
+    node_on_a_link.frames_until(lambda: list((tmp_path / "elsewhere").glob("street *.mp4")))
+    node_on_a_link.waits_without_a_frame_until(lambda: len(node_on_a_link.finished_files()) == 2)
+
+    [street] = node_on_a_link.folder.glob("street *.mp4")
+    assert pictures_indexed_in(street) == 10
+
+
+def test_a_name_no_file_can_have_leaves_the_take_going_on(node_on_a_link: NodeOnAWiredLink):
+    node_on_a_link.set(write_take=True)
+    node_on_a_link.send(5)
+    node_on_a_link.set(take_name="a/b")
+    node_on_a_link.send(5)
+    node_on_a_link.running.stop(node_on_a_link.context)
+
+    [file] = node_on_a_link.finished_files()
+    assert pictures_indexed_in(file) == 10
+
+
+def test_a_folder_that_cannot_be_written_shows_on_the_node_until_one_that_can_is_set(
+    node_on_a_link: NodeOnAWiredLink, tmp_path: Path
+):
+    a_file = tmp_path / "a file"
+    a_file.write_text("")
+    node_on_a_link.set(folder=str(a_file), write_take=True)
+    node_on_a_link.send(3)
+    node_on_a_link.frames_until(lambda: node_on_a_link.why_not_ready)
+    [why_not_ready] = node_on_a_link.why_not_ready
+    assert why_not_ready is not None
+    assert "no file could be made" in why_not_ready
+    assert str(a_file) in why_not_ready
+
+    node_on_a_link.set(folder=str(node_on_a_link.folder))
+    node_on_a_link.frames_until(lambda: node_on_a_link.why_not_ready[1:] == [None])
+    assert len(node_on_a_link.files()) == 1
+
+
 def test_a_take_still_being_written_is_finished_when_the_node_stops(
     node_on_a_link: NodeOnAWiredLink,
 ):
@@ -231,6 +330,21 @@ def test_a_take_still_being_written_is_finished_when_the_node_stops(
 
     [file] = node_on_a_link.finished_files()
     assert pictures_indexed_in(file) == 5
+
+
+def test_pictures_lost_on_the_link_leave_the_take_going_on_from_the_next_keyframe(
+    node_on_a_link: NodeOnAWiredLink,
+):
+    node_on_a_link.set(write_take=True)
+    node_on_a_link.send(5)
+    node_on_a_link.send(INPUT_PORT_RING_DEPTH + 8, frames=False)
+    assert node_on_a_link.sent < KEYFRAMES[2]
+    node_on_a_link.send(KEYFRAMES[2] + 3 - node_on_a_link.sent)
+    node_on_a_link.running.stop(node_on_a_link.context)
+
+    [file] = node_on_a_link.finished_files()
+    assert pictures_indexed_in(file) < node_on_a_link.sent
+    assert any("lost" in message for _, message in node_on_a_link.log_records)
 
 
 def test_a_link_that_carries_another_codec_is_refused_by_name(node_on_a_link: NodeOnAWiredLink):

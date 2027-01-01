@@ -3,8 +3,9 @@
 
 //! One MP4 file written while its show plays, readable at every moment of it.
 //!
-//! The file grows as a fragmented MP4: a header, then about a second of pictures at a time, each fragment whole on the disk before the next begins. Ending the take appends the one
-//! index an ordinary MP4 has, then turns the 16 bytes ahead of the first fragment from a `free`
+//! The file grows as a fragmented MP4: a header, then about a second of pictures at a time, each
+//! fragment whole on the disk before the next begins. Ending the take appends the one index an
+//! ordinary MP4 has, then turns the 16 bytes ahead of the first fragment from a `free`
 //! box into the header of an `mdat` that covers every fragment. Until those bytes change the file
 //! reads as fragments, and from then on as an ordinary MP4.
 
@@ -42,8 +43,8 @@ const BOX_HEADER_BYTES: usize = 8;
 const LARGE_BOX_HEADER_BYTES: usize = 16;
 
 /// What a file holds, once it is ended.
-#[derive(Debug)]
-pub struct EndedTakeFile {
+pub struct EndedTakeFile<S> {
+    pub storage: S,
     pub pictures: u64,
     pub seconds: f64,
     pub bytes: u64,
@@ -65,6 +66,9 @@ pub struct Mp4TakeFile<S: TakeStorage> {
     fragments_start_at: Option<u64>,
     fragments_written: u32,
     stopped_by: Option<io::Error>,
+    /// Whether part of a refused write may still follow the last whole fragment, where an index
+    /// would land on it.
+    is_torn: bool,
 }
 
 struct PictureAwaitingItsDuration {
@@ -88,6 +92,7 @@ impl<S: TakeStorage> Mp4TakeFile<S> {
             fragments_start_at: None,
             fragments_written: 0,
             stopped_by: None,
+            is_torn: false,
         }
     }
 
@@ -129,7 +134,7 @@ impl<S: TakeStorage> Mp4TakeFile<S> {
 
     /// End the take: write what waits and the index, and make the file an ordinary MP4. A disk that
     /// refuses either leaves the file as it was, which opens up to its last whole fragment.
-    pub fn end(mut self) -> EndedTakeFile {
+    pub fn end(mut self) -> EndedTakeFile<S> {
         if let Some(last) = self.picture_awaiting_its_duration.take() {
             let duration = self.duration_of_the_last_picture;
             self.add_picture_lasting(last, duration);
@@ -138,10 +143,13 @@ impl<S: TakeStorage> Mp4TakeFile<S> {
         if cut_short_by.is_none() {
             cut_short_by = self.write_what_waits().err();
         }
-        if let Err(refusal) = self.write_the_index() {
+        if !self.is_torn
+            && let Err(refusal) = self.write_the_index()
+        {
             cut_short_by.get_or_insert(refusal);
         }
         EndedTakeFile {
+            storage: self.storage,
             pictures: self.pictures.written(),
             seconds: self.pictures.duration_written() as f64 / f64::from(TICKS_A_SECOND),
             bytes: self.length,
@@ -169,7 +177,7 @@ impl<S: TakeStorage> Mp4TakeFile<S> {
         let written = self.try_to_write_what_waits();
         if let Err(refusal) = &written {
             self.stopped_by = Some(io::Error::new(refusal.kind(), refusal.to_string()));
-            let _ = self.storage.cut_to(self.length);
+            self.is_torn = self.storage.cut_to(self.length).is_err();
         }
         written
     }

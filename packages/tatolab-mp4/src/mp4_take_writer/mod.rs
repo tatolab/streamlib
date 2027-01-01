@@ -7,13 +7,19 @@
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
+use streamlib_video_bitstream::VideoCodecElementaryStream;
+use streamlib_video_bitstream::annex_b_access_unit::{
+    LengthPrefixedSampleFromAnnexBAccessUnit, length_prefix_annex_b_access_unit,
+};
+
 use crate::mp4_take_file::{EndedTakeFile, Mp4TakeFile};
 use crate::take_storage::TakeStorage;
-use crate::video_track_description::{VideoCodec, VideoTrackDescription, picture_sample};
+use crate::video_track_description::VideoTrackDescription;
 
 #[cfg(test)]
 mod tests;
@@ -26,11 +32,20 @@ const HIGHEST_NUMBER_OF_A_TAKE: u32 = 10_000;
 /// One encoded picture, with when it is shown.
 #[derive(Debug, Clone)]
 pub struct EncodedPicture {
-    pub codec: VideoCodec,
+    pub codec: VideoCodecElementaryStream,
     /// In Annex B form.
     pub access_unit: Vec<u8>,
     pub keyframe: bool,
     pub timestamp_ns: i64,
+}
+
+/// What becomes of a picture that comes while too much waits for the disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhenTheDiskIsBehind {
+    /// It is left out, with everything after it up to a keyframe the disk has caught up by.
+    LeavePicturesOut,
+    /// Whoever hands it over waits for the disk.
+    Wait,
 }
 
 /// Something the writer did that is worth a line in the log.
@@ -71,6 +86,14 @@ struct TakeState {
     notices: Vec<TakeNotice>,
 }
 
+impl TakeState {
+    /// Whether a picture may wait beside those that do. One larger than `most_bytes` waits alone.
+    fn has_room_for(&self, picture_bytes: usize, most_bytes: usize) -> bool {
+        self.awaiting_the_disk.is_empty()
+            || self.bytes_awaiting_the_disk + picture_bytes <= most_bytes
+    }
+}
+
 impl Mp4TakeWriter {
     /// A take in a new file of `folder`, named `file_stem` or, when that is taken, numbered after
     /// it. The file is made when the first keyframe comes.
@@ -95,7 +118,12 @@ impl Mp4TakeWriter {
         };
         let writer_thread = std::thread::Builder::new()
             .name("mp4-take-writer".to_string())
-            .spawn(move || writing.write_until_closed())?;
+            .spawn(move || {
+                let shared = Arc::clone(&writing.shared);
+                if catch_unwind(AssertUnwindSafe(|| writing.write_until_closed())).is_err() {
+                    shared.stop_after_a_panic();
+                }
+            })?;
         Ok(Self {
             shared,
             writer_thread: Mutex::new(Some(writer_thread)),
@@ -103,17 +131,14 @@ impl Mp4TakeWriter {
         })
     }
 
-    /// Hand `picture` over to be written. When too much waits for the disk already, it is left out
-    /// with everything after it up to a keyframe the disk has caught up by; with `wait_for_room`
-    /// this call waits for the disk instead.
-    pub fn write(&self, picture: EncodedPicture, wait_for_room: bool) {
+    /// Hand `picture` over to be written.
+    pub fn write(&self, picture: EncodedPicture, when_the_disk_is_behind: WhenTheDiskIsBehind) {
         let picture_bytes = picture.access_unit.len();
         let mut state = self.shared.lock();
-        if wait_for_room {
+        if when_the_disk_is_behind == WhenTheDiskIsBehind::Wait {
             while state.stopped_because.is_none()
                 && !state.closing
-                && !state.awaiting_the_disk.is_empty()
-                && state.bytes_awaiting_the_disk + picture_bytes > self.most_bytes_awaiting_the_disk
+                && !state.has_room_for(picture_bytes, self.most_bytes_awaiting_the_disk)
             {
                 state = self.shared.wait(state);
             }
@@ -123,8 +148,7 @@ impl Mp4TakeWriter {
         }
         if let Some(left_out) = state.left_out_since_the_disk_fell_behind {
             let caught_up = picture.keyframe
-                && state.bytes_awaiting_the_disk + picture_bytes
-                    <= self.most_bytes_awaiting_the_disk / 2;
+                && state.has_room_for(picture_bytes, self.most_bytes_awaiting_the_disk / 2);
             if !caught_up {
                 state.left_out_since_the_disk_fell_behind = Some(left_out + 1);
                 return;
@@ -133,9 +157,7 @@ impl Mp4TakeWriter {
             state.notices.push(TakeNotice::Warn(format!(
                 "the disk caught up; {left_out} pictures are missing from the take"
             )));
-        } else if !state.awaiting_the_disk.is_empty()
-            && state.bytes_awaiting_the_disk + picture_bytes > self.most_bytes_awaiting_the_disk
-        {
+        } else if !state.has_room_for(picture_bytes, self.most_bytes_awaiting_the_disk) {
             state.left_out_since_the_disk_fell_behind = Some(1);
             return;
         }
@@ -225,6 +247,22 @@ impl SharedWithTheWriterThread {
         }
     }
 
+    fn stop_after_a_panic(&self) {
+        let reason = match self.lock().file_being_written.take() {
+            Some(path) => format!(
+                "the writer failed. What was written is kept in {}",
+                path.display()
+            ),
+            None => "the writer failed before it made a file".to_string(),
+        };
+        self.warn(reason.clone());
+        self.stop_because(reason);
+    }
+
+    fn warn(&self, message: String) {
+        self.lock().notices.push(TakeNotice::Warn(message));
+    }
+
     fn stop_because(&self, reason: String) {
         let mut state = self.lock();
         state.awaiting_the_disk.clear();
@@ -247,15 +285,17 @@ impl<S: TakeStorage> WritingATake<S> {
         while let Some(picture) = self.shared.next() {
             let written = self.write_picture(picture);
             if let Err(refusal) = written {
-                let kept_at = self.shared.lock().file_being_written.clone();
-                self.end_the_file();
-                self.shared.stop_because(match kept_at {
+                let made_a_file = self.file.is_some();
+                let reason = match self.end_the_file() {
                     Some(path) => format!(
                         "writing stopped: {refusal}. What was written is kept in {}",
                         path.display()
                     ),
+                    None if made_a_file => format!("nothing could be written: {refusal}"),
                     None => format!("no file could be made: {refusal}"),
-                });
+                };
+                self.shared.warn(reason.clone());
+                self.shared.stop_because(reason);
             }
         }
         self.end_the_file();
@@ -273,12 +313,17 @@ impl<S: TakeStorage> WritingATake<S> {
         if self.awaits_a_keyframe && !keyframe {
             return Ok(());
         }
-        let sample = match picture_sample(codec, &access_unit) {
-            Ok(sample) => sample,
-            Err(refusal) => return self.refuse_until_a_keyframe(refusal.to_string()),
-        };
+        let LengthPrefixedSampleFromAnnexBAccessUnit {
+            length_prefixed_sample_bytes: sample,
+            parameter_sets,
+        } = length_prefix_annex_b_access_unit(&access_unit, codec);
+        if sample.is_empty() {
+            return self.refuse_until_a_keyframe(
+                "a message holds no picture in the Annex B form the encoders write".to_string(),
+            );
+        }
         if keyframe {
-            let video = match VideoTrackDescription::read_from_keyframe(codec, &access_unit) {
+            let video = match VideoTrackDescription::of_a_keyframe(codec, parameter_sets) {
                 Ok(video) => video,
                 Err(refusal) => return self.refuse_until_a_keyframe(refusal.to_string()),
             };
@@ -320,32 +365,54 @@ impl<S: TakeStorage> WritingATake<S> {
         Ok(())
     }
 
-    fn end_the_file(&mut self) {
-        let Some(file) = self.file.take() else {
-            return;
-        };
+    /// End the file being written and say where it is, unless the disk took none of it: an empty
+    /// file is removed.
+    fn end_the_file(&mut self) -> Option<PathBuf> {
         let EndedTakeFile {
+            storage,
             pictures,
             seconds,
             bytes,
             cut_short_by,
-        } = file.end();
-        let mut state = self.shared.lock();
-        let path = state.file_being_written.take().unwrap_or_default();
+        } = self.file.take()?.end();
+        let path = self
+            .shared
+            .lock()
+            .file_being_written
+            .take()
+            .unwrap_or_default();
+        let why_cut_short = cut_short_by.map(|refusal| refusal.to_string());
+        if pictures == 0 {
+            let removed = match storage.remove(&path) {
+                Ok(()) => "was removed",
+                Err(_) => "is empty",
+            };
+            self.shared.warn(format!(
+                "{} {removed}: {}",
+                path.display(),
+                why_cut_short.as_deref().unwrap_or("it held no picture")
+            ));
+            return None;
+        }
         let wrote = format!(
             "wrote {}: {seconds:.1} s, {pictures} pictures, {:.1} MB",
             path.display(),
             bytes as f64 / 1e6
         );
-        state.notices.push(match cut_short_by {
+        self.shared.lock().notices.push(match why_cut_short {
             None => TakeNotice::Info(wrote),
             Some(refusal) => TakeNotice::Warn(format!("{wrote}, cut short: {refusal}")),
         });
+        Some(path)
     }
 
     fn refuse_until_a_keyframe(&mut self, reason: String) -> io::Result<()> {
         self.awaits_a_keyframe = true;
-        self.shared.lock().refused_because = Some(reason);
+        let mut state = self.shared.lock();
+        if state.refused_because.as_ref() != Some(&reason) {
+            state.notices.push(TakeNotice::Warn(reason.clone()));
+            state.refused_because = Some(reason);
+        }
         Ok(())
     }
 }

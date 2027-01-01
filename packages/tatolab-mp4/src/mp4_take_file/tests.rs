@@ -1,12 +1,14 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use streamlib_video_bitstream::VideoCodecElementaryStream;
+use streamlib_video_bitstream::annex_b_access_unit::length_prefix_annex_b_access_unit;
+
 use super::*;
 use crate::encoded_test_source::{PICTURE_LASTS_NS, PICTURES, encoded_test_source};
 use crate::mp4_file_as_a_player_reads_it::{PlayedPicture, play};
 use crate::mp4_take_writer::EncodedPicture;
 use crate::take_storage_in_memory::TakeStorageInMemory;
-use crate::video_track_description::{VideoCodec, picture_sample};
 
 const STARTED_AT_NS: i64 = 7_000_000_123;
 
@@ -15,7 +17,11 @@ fn take_file_of(
     pictures: &[EncodedPicture],
 ) -> Mp4TakeFile<TakeStorageInMemory> {
     let first = &pictures[0];
-    let video = VideoTrackDescription::read_from_keyframe(first.codec, &first.access_unit).unwrap();
+    let video = VideoTrackDescription::of_a_keyframe(
+        first.codec,
+        length_prefix_annex_b_access_unit(&first.access_unit, first.codec).parameter_sets,
+    )
+    .unwrap();
     Mp4TakeFile::begin(storage.clone(), video, first.timestamp_ns)
 }
 
@@ -29,7 +35,8 @@ fn add_each(
 }
 
 fn sample_of(picture: &EncodedPicture) -> Vec<u8> {
-    picture_sample(picture.codec, &picture.access_unit).unwrap()
+    length_prefix_annex_b_access_unit(&picture.access_unit, picture.codec)
+        .length_prefixed_sample_bytes
 }
 
 fn assert_plays(played: &[PlayedPicture], pictures: &[EncodedPicture]) {
@@ -44,7 +51,10 @@ fn assert_plays(played: &[PlayedPicture], pictures: &[EncodedPicture]) {
 
 #[test]
 fn an_ended_take_is_an_ordinary_mp4_of_every_picture_at_its_stamp() {
-    for codec in [VideoCodec::H264, VideoCodec::H265] {
+    for codec in [
+        VideoCodecElementaryStream::H264,
+        VideoCodecElementaryStream::H265,
+    ] {
         let pictures = encoded_test_source(codec, STARTED_AT_NS);
         let storage = TakeStorageInMemory::default();
         let mut file = take_file_of(&storage, &pictures);
@@ -64,7 +74,7 @@ fn an_ended_take_is_an_ordinary_mp4_of_every_picture_at_its_stamp() {
 
 #[test]
 fn a_take_cut_off_at_any_moment_plays_up_to_its_last_second() {
-    let pictures = encoded_test_source(VideoCodec::H264, STARTED_AT_NS);
+    let pictures = encoded_test_source(VideoCodecElementaryStream::H264, STARTED_AT_NS);
     let storage = TakeStorageInMemory::default();
     let mut file = take_file_of(&storage, &pictures);
     let mut handed_over = 0;
@@ -92,7 +102,7 @@ fn a_take_cut_off_at_any_moment_plays_up_to_its_last_second() {
 
 #[test]
 fn a_crash_while_the_index_is_written_leaves_every_picture_playable() {
-    let pictures = encoded_test_source(VideoCodec::H264, STARTED_AT_NS);
+    let pictures = encoded_test_source(VideoCodecElementaryStream::H264, STARTED_AT_NS);
     let storage = TakeStorageInMemory::default();
     let mut file = take_file_of(&storage, &pictures);
     add_each(&mut file, &pictures).unwrap();
@@ -116,7 +126,7 @@ fn a_crash_while_the_index_is_written_leaves_every_picture_playable() {
 
 #[test]
 fn a_disk_that_fills_leaves_what_it_took_playable() {
-    let pictures = encoded_test_source(VideoCodec::H264, STARTED_AT_NS);
+    let pictures = encoded_test_source(VideoCodecElementaryStream::H264, STARTED_AT_NS);
     let whole = TakeStorageInMemory::default();
     let mut file = take_file_of(&whole, &pictures);
     add_each(&mut file, &pictures).unwrap();
@@ -147,7 +157,7 @@ fn a_disk_that_fills_leaves_what_it_took_playable() {
 
 #[test]
 fn a_picture_that_comes_late_holds_the_one_before_it() {
-    let mut pictures = encoded_test_source(VideoCodec::H264, STARTED_AT_NS);
+    let mut pictures = encoded_test_source(VideoCodecElementaryStream::H264, STARTED_AT_NS);
     for picture in &mut pictures[10..] {
         picture.timestamp_ns += 30 * PICTURE_LASTS_NS;
     }
@@ -163,7 +173,7 @@ fn a_picture_that_comes_late_holds_the_one_before_it() {
 
 #[test]
 fn a_take_of_one_picture_plays() {
-    let pictures = encoded_test_source(VideoCodec::H264, STARTED_AT_NS);
+    let pictures = encoded_test_source(VideoCodecElementaryStream::H264, STARTED_AT_NS);
     let storage = TakeStorageInMemory::default();
     let mut file = take_file_of(&storage, &pictures);
     add_each(&mut file, &pictures[..1]).unwrap();
