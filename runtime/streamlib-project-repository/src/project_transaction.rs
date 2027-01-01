@@ -14,10 +14,9 @@ use uuid::Uuid;
 use crate::comp_graph_document::{CompGraphDocumentLink, CompGraphOperation};
 use crate::project_asset::{ProjectAsset, ProjectAssetKind, ProjectRelativeAssetPath};
 use crate::project_file::ProjectImport;
-#[cfg(feature = "history")]
-use crate::project_file::TatolabProjectFile;
 use crate::project_file_access::ProjectRelativeFilePath;
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
+use crate::project_settings_change::{ProjectSettingsAction, ProjectSettingsOperation};
 
 /// Who a transaction is by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,65 +137,6 @@ pub enum ProjectAction {
     CompGraph(crate::comp_graph_action::CompGraphAction),
     /// An action on how people see the project.
     Settings(ProjectSettingsAction),
-}
-
-/// One action on how people see a project, as every caller sends it and history records it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ProjectSettingsAction {
-    /// Name the project `name`.
-    SetProjectName { name: String },
-    /// Describe the project as `description`, `None` for none.
-    SetProjectDescription { description: Option<String> },
-    /// Make the media asset `cover` the project's cover, `None` for none.
-    SetProjectCover { cover: Option<Uuid> },
-    /// File the node type `node_type` under `group` in the project, or with `None` put it back
-    /// under the group its author declared.
-    SetNodeTypeGroup {
-        node_type: String,
-        group: Option<String>,
-    },
-    /// Take the project's color spaces, displays, views and looks from the OpenColorIO config
-    /// `config`, a built-in one by its `ocio://` name or a file by its path inside the project,
-    /// or with `None` from OCIO's ACES studio config.
-    SetProjectOcio { ocio: Option<String> },
-}
-
-#[cfg(feature = "history")]
-impl ProjectSettingsAction {
-    /// The operation this action records against `project_file` as it is now.
-    pub(crate) fn operation_against(
-        &self,
-        project_file: &TatolabProjectFile,
-    ) -> ProjectSettingsOperation {
-        match self.clone() {
-            Self::SetProjectName { name } => ProjectSettingsOperation::SetProjectName {
-                from: project_file.name.clone(),
-                to: name,
-            },
-            Self::SetProjectDescription { description } => {
-                ProjectSettingsOperation::SetProjectDescription {
-                    from: project_file.description.clone(),
-                    to: description,
-                }
-            }
-            Self::SetProjectCover { cover } => ProjectSettingsOperation::SetProjectCover {
-                from: project_file.cover,
-                to: cover,
-            },
-            Self::SetNodeTypeGroup { node_type, group } => {
-                ProjectSettingsOperation::SetNodeTypeGroup {
-                    from: project_file.node_type_groups.get(&node_type).cloned(),
-                    node_type,
-                    to: group,
-                }
-            }
-            Self::SetProjectOcio { ocio } => ProjectSettingsOperation::SetProjectOcio {
-                from: project_file.ocio.clone(),
-                to: ocio,
-            },
-        }
-    }
 }
 
 /// One action on a project's assets, as every caller sends it and history records it.
@@ -554,94 +494,6 @@ impl ProjectCompDocumentOperation {
             Self::CreateCompDocument { path, .. } => format!("create_comp_document {path}"),
             Self::DeleteCompDocument { path, .. } => format!("delete_comp_document {path}"),
             Self::SetCompDisplayName { path, .. } => format!("set_comp_display_name {path}"),
-        }
-    }
-}
-
-/// One change to how people see a project, a field of `tatolab-project.json`, recorded with
-/// its value before and after.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "operation", rename_all = "snake_case")]
-pub enum ProjectSettingsOperation {
-    /// The project's name went from `from` to `to`.
-    SetProjectName { from: String, to: String },
-    /// The project's description went from `from` to `to`, `None` for none.
-    SetProjectDescription {
-        from: Option<String>,
-        to: Option<String>,
-    },
-    /// The project's cover went from the image asset `from` to `to`, `None` for none.
-    SetProjectCover {
-        from: Option<Uuid>,
-        to: Option<Uuid>,
-    },
-    /// The group the project files `node_type` under went from `from` to `to`, `None` for the
-    /// group its author declared.
-    SetNodeTypeGroup {
-        node_type: String,
-        from: Option<String>,
-        to: Option<String>,
-    },
-    /// The OpenColorIO config the project takes its color from went from `from` to `to`,
-    /// `None` for OCIO's ACES studio config.
-    SetProjectOcio {
-        from: Option<String>,
-        to: Option<String>,
-    },
-}
-
-impl ProjectSettingsOperation {
-    /// The operation that undoes this one.
-    pub fn inverse(&self) -> Self {
-        match self.clone() {
-            Self::SetProjectName { from, to } => Self::SetProjectName { from: to, to: from },
-            Self::SetProjectDescription { from, to } => {
-                Self::SetProjectDescription { from: to, to: from }
-            }
-            Self::SetProjectCover { from, to } => Self::SetProjectCover { from: to, to: from },
-            Self::SetNodeTypeGroup {
-                node_type,
-                from,
-                to,
-            } => Self::SetNodeTypeGroup {
-                node_type,
-                from: to,
-                to: from,
-            },
-            Self::SetProjectOcio { from, to } => Self::SetProjectOcio { from: to, to: from },
-        }
-    }
-
-    /// Set the field this operation changes in `project_file` to its value after.
-    #[cfg(feature = "history")]
-    pub(crate) fn write_into(&self, project_file: &mut TatolabProjectFile) {
-        match self {
-            Self::SetProjectName { to, .. } => project_file.name = to.clone(),
-            Self::SetProjectDescription { to, .. } => project_file.description = to.clone(),
-            Self::SetProjectCover { to, .. } => project_file.cover = *to,
-            Self::SetNodeTypeGroup { node_type, to, .. } => match to {
-                Some(group) => {
-                    project_file
-                        .node_type_groups
-                        .insert(node_type.clone(), group.clone());
-                }
-                None => {
-                    project_file.node_type_groups.remove(node_type);
-                }
-            },
-            Self::SetProjectOcio { to, .. } => project_file.ocio = to.clone(),
-        }
-    }
-
-    /// The operation as a commit's summary line names it.
-    #[cfg(feature = "history")]
-    pub(crate) fn summary(&self) -> String {
-        match self {
-            Self::SetProjectName { to, .. } => format!("rename_project {to}"),
-            Self::SetProjectDescription { .. } => "set_project_description".to_owned(),
-            Self::SetProjectCover { .. } => "set_project_cover".to_owned(),
-            Self::SetNodeTypeGroup { node_type, .. } => format!("set_node_type_group {node_type}"),
-            Self::SetProjectOcio { .. } => "set_project_ocio".to_owned(),
         }
     }
 }

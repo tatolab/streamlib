@@ -24,8 +24,8 @@ use streamlib_ipc_types::MAX_INBOUND_LINKS_PER_DESTINATION;
 use super::{
     DestinationOfALinkAsItsWiringReadsIt, RoomForAWindowedReaderTheSourcesGraphCannotSee,
     channel_service_name, get_single_node, insert_loss_counts_on_graph_node_once,
-    node_to_reclaim_from, notify_service_name_for, out_of_process_link_wiring_of,
-    publish_loss_counts_on_graph_node,
+    leaves_with_the_ends_of_its_links, node_to_reclaim_from, notify_service_name_for,
+    out_of_process_link_wiring_of, publish_loss_counts_on_graph_node,
     refuse_a_windowed_port_onto_a_channel_created_shallower_than_its_ring, resolve_channel_sizing,
 };
 
@@ -361,6 +361,8 @@ pub(super) fn release_the_source_side_of_a_link(
             source_port,
             link_id.as_str(),
         );
+    } else if leaves_with_the_ends_of_its_links(graph, source_proc_id) {
+        tracing::debug!(source = %source_proc_id, "The source leaves, and its end of the link with it");
     } else if let Some(source_node) = node_to_reclaim_from(graph, source_proc_id) {
         let source_guard = source_node.lock();
         if let Some(output_inner) = source_guard.iceoryx2_output_writer_inner() {

@@ -587,11 +587,12 @@ impl GpuContext {
         }
         Self::refuse_a_kernel_run_past_its_ring(passes)?;
 
-        let counts_their_work = submitted_for
+        let graphics_work = submitted_for
             .as_ref()
-            .is_some_and(SubmissionForARun::counts_the_work_of_passes);
+            .map(SubmissionForARun::graphics_work)
+            .unwrap_or_default();
         let mut recorder =
-            self.an_idle_recorder_for_a_pass_list_submitted_alone(passes, counts_their_work)?;
+            self.an_idle_recorder_for_a_pass_list_submitted_alone(passes, graphics_work)?;
         match self.record_and_submit_the_passes(&mut recorder, passes, compiles_kept, reserved) {
             Ok(submitted) => Ok(self.pass_list_in_flight(
                 passes,

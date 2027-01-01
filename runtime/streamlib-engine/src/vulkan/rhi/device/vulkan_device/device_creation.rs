@@ -528,8 +528,11 @@ impl HostVulkanDevice {
             unsafe { instance.get_physical_device_features(physical_device) };
         let counts_the_work_of_passes =
             served_device_features.pipeline_statistics_query == vk::TRUE;
+        let pixels_write_to_buffers =
+            served_device_features.fragment_stores_and_atomics == vk::TRUE;
         let enabled_device_features = vk::PhysicalDeviceFeatures::builder()
             .pipeline_statistics_query(counts_the_work_of_passes)
+            .fragment_stores_and_atomics(pixels_write_to_buffers)
             .shader_storage_image_read_without_format(true)
             .shader_storage_image_write_without_format(true)
             .shader_int64(number_widths.int64)
@@ -799,6 +802,7 @@ impl HostVulkanDevice {
             latest_reading_of_both_clocks: Default::default(),
             resets_queries_from_the_host,
             counts_the_work_of_passes,
+            pixels_write_to_buffers,
             shades_tiles_at_rates_of_their_own,
             queue_submissions_timed_for_a_recording: Default::default(),
             itself: Default::default(),

@@ -91,6 +91,17 @@ impl TatolabStateDirectory {
         self.path.join("recordings")
     }
 
+    /// `<state>/osc-listening.json`, whether and where OSC messages are listened for.
+    pub fn osc_listening_path(&self) -> PathBuf {
+        self.path.join("osc-listening.json")
+    }
+
+    /// `<state>/remote-events.json`, which projects take events from other programs, each with its
+    /// token, and where.
+    pub fn remote_events_path(&self) -> PathBuf {
+        self.path.join("remote-events.json")
+    }
+
     /// `<state>/runtime-run-in-progress`, present while the runtime runs and
     /// left behind by a crash, naming each project the crash was pinned on.
     pub fn runtime_run_in_progress_record_path(&self) -> PathBuf {

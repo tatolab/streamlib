@@ -582,6 +582,55 @@ fn a_class_node_link_into_a_function_node_an_edit_takes_out_of_its_island_is_clo
     assert_eq!(link_state_of(&graph, &into_remap), LinkState::Wired);
 }
 
+/// The source a compile opens a read at, or closes one at, is named before it does, so the
+/// compile waits out that node's run with the graph let go; a read already open, or still
+/// needed, names none, so it waits for nothing.
+///
+/// Mental-revert: naming every source an island reads has each compile wait for all of them.
+#[test]
+fn the_source_of_a_read_about_to_open_or_close_is_named_and_no_other() {
+    let mut graph = a_graph_resolving_three_function_node_types();
+    let mix = add_a_node(&mut graph, "test_ops:mix", JsonValue::Null);
+    let reader = a_helper_reader_before_its_setup(&mut graph);
+    let into_the_reader = link(&mut graph, (&mix, "result"), (&reader, "in1"));
+    let source = a_class_node_feeding(&mut graph);
+    let remap = add_a_node(&mut graph, "test_ops:remap", JsonValue::Null);
+    link(&mut graph, (&source, "out1"), (&remap, "x"));
+    let remap_into_mix = link(&mut graph, (&remap, "result"), (&mix, "a"));
+    let no_node: Vec<NodeRunId> = Vec::new();
+    let the_source = vec![source.clone()];
+
+    assert_eq!(
+        the_sources_of_the_links_each_island_newly_reads(&graph),
+        the_source
+    );
+    assert_eq!(
+        the_sources_of_the_links_an_island_link_reads(&graph, &into_the_reader),
+        the_source
+    );
+    open_the_channels_each_island_newly_reads(&mut graph, &Iceoryx2Node::for_this_test_process())
+        .unwrap();
+    assert_eq!(
+        the_sources_of_the_links_each_island_newly_reads(&graph),
+        no_node
+    );
+    assert_eq!(
+        the_sources_of_the_links_no_island_reads_any_more(&graph),
+        no_node
+    );
+
+    graph.traversal_mut().e(&remap_into_mix).drop();
+    assert_eq!(
+        the_sources_of_the_links_no_island_reads_any_more(&graph),
+        the_source
+    );
+    assert_eq!(
+        the_sources_of_the_links_an_island_link_reads(&graph, &into_the_reader),
+        the_source,
+        "a read still held for the island link is closed as it is unwired"
+    );
+}
+
 #[test]
 fn a_class_node_link_its_island_still_reads_stays_open() {
     let mut graph = a_graph_resolving_three_function_node_types();

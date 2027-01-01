@@ -576,6 +576,9 @@ the helper owns on Linux, VideoToolbox on macOS.
 Opus is a package: `uv add tatolab-opus` gives `tatolab.opus.OpusEncoder` and `OpusDecoder`,
 libopus linked statically into the wheel.
 
+To keep a show as a file, `uv add tatolab-mp4` gives `tatolab.mp4.Mp4TakeWriter`, which writes what an
+`H264Encoder` or `H265Encoder` sends to an MP4 while the project plays. A crash loses about its last second.
+
 From Python you also get compute, graphics and ray-tracing kernels written in Slang, a
 model-input tensor kernel, and the project clock every node reads as `ctx.time`.
 

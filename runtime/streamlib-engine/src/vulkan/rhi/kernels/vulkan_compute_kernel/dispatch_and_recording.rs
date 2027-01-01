@@ -7,13 +7,12 @@ use parking_lot::{Mutex, MutexGuard};
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
-use crate::core::rhi::{ComputeBindingKind, DESCRIPTOR_SET_OF_THE_RAY_COUNT};
+use crate::core::rhi::ComputeBindingKind;
 use crate::core::{Error, Result};
 
-use super::pipeline_counting_rays::PipelineRecordedThrough;
-use super::{
-    BindingResource, ComputeDispatchSlot, PassCountingItsRays, PendingState,
-    VulkanComputeKernelInner,
+use super::{BindingResource, ComputeDispatchSlot, PendingState, VulkanComputeKernelInner};
+use crate::vulkan::rhi::kernels::pipeline_counting_in_its_shader::{
+    PassCountingInItsShader, PipelineRecordedThrough,
 };
 
 impl VulkanComputeKernelInner {
@@ -142,7 +141,7 @@ impl VulkanComputeKernelInner {
     pub(crate) fn record(
         &self,
         command_buffer: vk::CommandBuffer,
-        counting_its_rays: Option<PassCountingItsRays>,
+        counting_its_rays: Option<PassCountingInItsShader>,
         group_count_x: u32,
         group_count_y: u32,
         group_count_z: u32,
@@ -167,7 +166,7 @@ impl VulkanComputeKernelInner {
         command_buffer: vk::CommandBuffer,
         batch_descriptor_set: usize,
         staged: &PendingState,
-        counting_its_rays: Option<PassCountingItsRays>,
+        counting_its_rays: Option<PassCountingInItsShader>,
         group_count_x: u32,
         group_count_y: u32,
         group_count_z: u32,
@@ -222,7 +221,7 @@ impl VulkanComputeKernelInner {
         command_buffer: vk::CommandBuffer,
         descriptor_set: vk::DescriptorSet,
         pending: &PendingState,
-        counting_its_rays: Option<PassCountingItsRays>,
+        counting_its_rays: Option<PassCountingInItsShader>,
         group_count_x: u32,
         group_count_y: u32,
         group_count_z: u32,
@@ -252,13 +251,10 @@ impl VulkanComputeKernelInner {
                 &[],
             );
             if let Some(counting) = counting_its_rays {
-                self.device.cmd_bind_descriptor_sets(
+                counting.bind_its_counts(
+                    &self.device,
                     command_buffer,
                     vk::PipelineBindPoint::COMPUTE,
-                    pipeline_layout,
-                    DESCRIPTOR_SET_OF_THE_RAY_COUNT,
-                    &[counting.descriptor_set],
-                    &[counting.byte_offset_of_the_count],
                 );
             }
 

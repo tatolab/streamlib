@@ -179,6 +179,15 @@ jobs:
       extension_distribution_name: tatolab-virtualcamera
       ref: ${{ inputs.tag_name }}
 
+  build-tatolab-mp4-distribution:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-extension-wheel.yml
+    with:
+      extension_package_directory: packages/tatolab-mp4
+      extension_distribution_name: tatolab-mp4
+      ref: ${{ inputs.tag_name }}
+
   build-tatolab-opus-distribution:
     permissions:
       contents: read
@@ -204,6 +213,15 @@ jobs:
     with:
       extension_package_directory: packages/tatolab-scene
       extension_distribution_name: tatolab-scene
+      ref: ${{ inputs.tag_name }}
+
+  build-tatolab-world-distribution:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-extension-wheel.yml
+    with:
+      extension_package_directory: packages/tatolab-world
+      extension_distribution_name: tatolab-world
       ref: ${{ inputs.tag_name }}
 
   # The node side of a web page source: its wheel carries no browser, which is
@@ -464,9 +482,11 @@ jobs:
       - build-tatolab-webrtc-distribution
       - build-tatolab-microphone-distribution
       - build-tatolab-speaker-distribution
+      - build-tatolab-mp4-distribution
       - build-tatolab-opus-distribution
       - build-tatolab-moq-distribution
       - build-tatolab-scene-distribution
+      - build-tatolab-world-distribution
       - build-tatolab-browser-distribution
       - build-tatolab-virtualcamera-distribution
       - build-tatolab-h264-distribution

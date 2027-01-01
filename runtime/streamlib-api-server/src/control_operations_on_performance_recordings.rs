@@ -18,7 +18,7 @@ use streamlib_control_contract::{
     ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
     StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
     SubscribeRecordingChangesResult, TotalRecordedBlocksRequest, TotalRecordedMeshesRequest,
-    TotalRecordedRunsByNodeRequest,
+    TotalRecordedRunsByNodeRequest, TotalRecordedShaderNumbersRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
@@ -28,7 +28,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
     RecordingLimits, StartRecordingToolResult, StopRecordingToolResult,
     TotalRecordedBlocksToolResult, TotalRecordedMeshesToolResult,
-    TotalRecordedRunsByNodeToolResult,
+    TotalRecordedRunsByNodeToolResult, TotalRecordedShaderNumbersToolResult,
 };
 
 use crate::control_operation_dispatcher::{
@@ -44,13 +44,18 @@ impl ControlOperationDispatcher {
             seconds,
             count_graphics_work,
             count_each_mesh,
+            count_shader_numbers,
         }: StartRecordingRequest,
     ) -> Result<StartRecordingToolResult, ControlOperationRefusal> {
         self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
             operations_on_the_loaded_projects.start_recording(
                 &project_id,
                 seconds,
-                GraphicsWorkToCount::asked_for(count_graphics_work, count_each_mesh),
+                GraphicsWorkToCount::asked_for(
+                    count_graphics_work,
+                    count_each_mesh,
+                    count_shader_numbers,
+                ),
             )
         })
         .await
@@ -177,6 +182,21 @@ impl ControlOperationDispatcher {
     ) -> Result<TotalRecordedMeshesToolResult, ControlOperationRefusal> {
         self.on_the_saved_recordings(move |saved| {
             saved.totals_of_meshes(&recording_id, node.as_deref(), pass.as_deref(), at_most)
+        })
+        .await
+    }
+
+    pub(crate) async fn total_recorded_shader_numbers(
+        &self,
+        TotalRecordedShaderNumbersRequest {
+            recording_id,
+            node,
+            pass,
+            at_most,
+        }: TotalRecordedShaderNumbersRequest,
+    ) -> Result<TotalRecordedShaderNumbersToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| {
+            saved.totals_of_shader_numbers(&recording_id, node.as_deref(), pass.as_deref(), at_most)
         })
         .await
     }

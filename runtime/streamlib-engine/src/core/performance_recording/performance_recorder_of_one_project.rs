@@ -448,7 +448,7 @@ impl PerformanceRecorderOfOneProject {
                 .finished_events_of_the_recording
                 .read()
                 .as_ref()
-                .is_some_and(|finished_events| finished_events.counts_each_mesh())
+                .is_some_and(|finished_events| finished_events.graphics_work().each_mesh)
     }
 
     /// Tell the helpers reading `project_clock`, the clock of a load of the project that starts

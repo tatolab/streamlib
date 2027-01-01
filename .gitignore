@@ -69,12 +69,14 @@ Cargo.lock
 !/packages/streamlib-webrtc/Cargo.lock
 !/packages/tatolab-camera/Cargo.lock
 !/packages/tatolab-microphone/Cargo.lock
+!/packages/tatolab-mp4/Cargo.lock
 !/packages/tatolab-opus/Cargo.lock
 !/packages/tatolab-speaker/Cargo.lock
 !/packages/tatolab-rive/Cargo.lock
 !/packages/tatolab-virtualcamera/Cargo.lock
 !/packages/tatolab-moq/Cargo.lock
 !/packages/tatolab-scene/Cargo.lock
+!/packages/tatolab-world/Cargo.lock
 
 # Node/Nx
 node_modules/
