@@ -200,9 +200,10 @@ class TracedScene:
             room = min(2 * len(placed), MOST_PLACED) if grows else len(placed)
             with_room = numpy.concatenate([placed, numpy.resize(placed, max(room - len(placed), 0))])
             with_room["mask"][len(placed) :] = _HIDDEN
+            boxes = numpy.frombuffer(_native.boxes_laid_out(textures), dtype="<f4").reshape(-1, 6)[casters.places]
             self.structure = gpu.build_scene_of_triangle_meshes(
                 vertices, _CORNER_BYTES, casters.ranges, with_room.tobytes(), label="scene-render-traced-scene",
-                built_again=numpy.flatnonzero(casters.bent).tolist(),
+                built_again=numpy.flatnonzero(casters.bent).tolist(), boxes=boxes.tobytes(),
             )
             self._built_of, self._room = built_of, len(with_room)
         self._placed = laid_out

@@ -110,7 +110,26 @@ fn meshes_laid_out(
     })
 }
 
+/// The box each mesh `textures` lays out fills in its own space, in order, as its pose holds it: the
+/// lowest and then the highest corner, three little-endian `float32`s each; a box that is empty, its
+/// lowest above its highest, for a mesh with no corners.
+#[pyfunction]
+fn boxes_laid_out<'py>(
+    python: Python<'py>,
+    textures: &PyDrawingTextures,
+) -> Bound<'py, PyBytes> {
+    let boxes: Vec<u8> = (textures.textures.grids_boxes())
+        .flat_map(|lies_in| {
+            let [lowest, highest]: [[f64; 3]; 2] = [lies_in.min().into(), lies_in.max().into()];
+            [lowest, highest].concat()
+        })
+        .flat_map(|number| (number as f32).to_le_bytes())
+        .collect();
+    PyBytes::new(python, &boxes)
+}
+
 /// Add what this module hands on to `module`.
 pub fn add_to(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(boxes_laid_out, module)?)?;
     module.add_function(wrap_pyfunction!(meshes_laid_out, module)?)
 }
