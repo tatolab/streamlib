@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, HDR_COLOR, HDR_COLOR_FORMAT, NORMALS, FramePass, ProgramTargets
+from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, HDR_COLOR, HDR_COLOR_FORMAT, NEARNESS, NORMALS, FramePass, ProgramTargets
 from .scene_render_frame_program import ExtentOf, ProgramTexture
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_lamps_landing_shaders import (
@@ -34,8 +34,8 @@ from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_SAMPLER
 from .scene_render_traced_shadow_shaders import TRACED_NEARNESS_BINDING, TRACED_NORMALS_BINDING
 
 #: What the surfaces leave, by what each is read as: what they scatter, with what a film mirrors in
-#: alpha; what lies under it mirrors, with the share the scene's reflections found; and the normals
-#: they do it by, with both roughnesses.
+#: alpha; what lies under it mirrors, with the surface's depth; and the normals they do it by, with both
+#: roughnesses and the share the scene's reflections found.
 LEFT_FORMATS = ("rgba16_float", "rgba16_float", "rgba32_float")
 #: What the passes are timed as: finding the few lights that matter, and adding them up.
 FEW_LIGHTS_PART = "lights worth adding"
@@ -130,9 +130,9 @@ Drawn main(VertexToFragment fragment) {
     float4 film = film_first ? skin_0 : skin_1, under = film_first ? skin_1 : skin_0;
     float3 tinted = THE_TINT;
     result.left_scattered = float4(left_scattered * tinted, dot(film_mirrored * tinted, float3(1.0 / 3.0)));
-    result.left_mirrored = float4(under_mirrored * tinted, reflections_found);
+    result.left_mirrored = float4(under_mirrored * tinted, fragment.camera_depth);
     result.left_by = float4(packed_way(normal_scattering), packed_way(under.xyz), packed_way(film.xyz),
-                            packed(float2(under.w, film.w)));
+                            packed_three(float3(under.w, film.w, reflections_found)));
     return result;
 }
 """
@@ -265,11 +265,10 @@ class LampsLanding:
             {"bindings": {}, "color_targets": [self.left[name] for name in LEFT_BINDINGS], "extent": extent, "vertex_count": 3},
         )
 
-    def passes(self, bindings: "dict[str, Any]", targets: Any, nearness: Any, halvings: int, constants: Any) -> "list[FramePass]":
+    def passes(self, bindings: "dict[str, Any]", targets: Any, halvings: int, constants: Any) -> "list[FramePass]":
         """The passes adding to the light in `targets` what the lights land on what the opaque surfaces
         drawn there left, of a picture halved `halvings` times for its rays; `bindings` what the
-        surfaces and the passes finding the traced shadows read, `nearness` how near the opaque
-        surfaces are, `constants` the block they read."""
+        surfaces and the passes finding the traced shadows read, `constants` the block they read."""
         few = self._few.setdefault(
             halvings,
             tuple(
@@ -280,7 +279,7 @@ class LampsLanding:
         )
         bound = {
             **bindings,
-            TRACED_NEARNESS_BINDING: nearness,
+            TRACED_NEARNESS_BINDING: targets[NEARNESS],
             TRACED_NORMALS_BINDING: targets[NORMALS],
             **self.left.held,
             **{texture.name: texture for texture in few},
