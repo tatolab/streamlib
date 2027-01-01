@@ -402,7 +402,7 @@ pub fn drawn_material(
                     .reflected_roughness
                     .clone()
                     .unwrap_or(defaults.roughness.clone()),
-                shading: MaterialShading::MaterialXDocument(materialx),
+                shading: MaterialShading::MaterialXDocument(Box::new(materialx)),
                 ..defaults
             }
         }));
@@ -427,7 +427,7 @@ pub fn drawn_material(
     }
     let base_color = reader.color(DIFFUSE_COLOR)?;
     let shading = match materialx {
-        Some(materialx) => MaterialShading::MaterialXDocument(materialx),
+        Some(materialx) => MaterialShading::MaterialXDocument(Box::new(materialx)),
         None if material.as_ref().is_some_and(translated_from_gltf) => {
             MaterialShading::GltfPbrInMaterialX(Box::new(reader.gltf_pbr()?))
         }

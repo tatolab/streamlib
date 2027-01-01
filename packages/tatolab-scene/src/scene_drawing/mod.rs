@@ -322,7 +322,7 @@ pub enum MaterialShading {
     GltfPbrInMaterialX(Box<GltfPbrInputs>),
     /// The MaterialX document the material's `mtlx` render context names; its Preview Surface's
     /// inputs are what the matte stand-in draws it with where that document's shader cannot be made.
-    MaterialXDocument(DrawnMaterialX),
+    MaterialXDocument(Box<DrawnMaterialX>),
 }
 
 impl DrawnMaterial {

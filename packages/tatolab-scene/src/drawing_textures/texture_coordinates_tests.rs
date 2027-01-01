@@ -58,7 +58,7 @@ fn second_coordinates_read(textures: &DrawingTextures, index: usize) -> Vec<[f32
                 &textures.deformations.texture,
                 first as usize - 1 + within / 2,
             );
-            if within % 2 == 0 {
+            if within.is_multiple_of(2) {
                 [two[0], two[1]]
             } else {
                 [two[2], two[3]]
@@ -127,7 +127,6 @@ fn an_earlier_deformations_texture_is_kept_only_while_it_holds_the_same_second_c
         let earlier = EarlierLayout {
             vertices: Some(Arc::clone(&first.vertices)),
             deformations: Some(Arc::clone(&first.deformations)),
-            ..EarlierLayout::default()
         };
         DrawingTextures::of(drawing, earlier)
     };
