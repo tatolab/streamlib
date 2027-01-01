@@ -287,9 +287,10 @@ class TracedShadows:
     def drawn(self, with_them: bool) -> None:
         """A frame was drawn, `with_them` or without, and is the one before the next."""
         self._extent_before = self._extent_planned if with_them else None
+        # Counted from the first frame with them, as the bounced light's are.
+        self._frame = self._frame + 1 if with_them else 0
         if with_them:
             self._refused_at = None
-            self._frame += 1
 
     def binding(self, gpu: Any, traced: bool) -> "dict[str, Any]":
         """What the surfaces bind: the shares found where they are `traced` this frame, and
