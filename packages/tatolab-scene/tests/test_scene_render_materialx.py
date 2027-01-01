@@ -51,7 +51,7 @@ def test_a_material_is_drawn_matte_until_its_materialx_kernel_is_ready_over_the_
 
     (waiting,) = passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
     (request,) = gpu.requests
-    assert request.arguments["depth_test"] == "less_or_equal" and request.arguments["depth_write"] is False
+    assert request.arguments["depth_test"] == "greater_or_equal" and request.arguments["depth_write"] is False
     assert set(request.arguments["samplers"]) == {
         "images", "clamped_images", "environment_specular", "dome_suns_specular", "shadow_atlas"
     }, "only what its stages read"
@@ -161,7 +161,7 @@ def test_the_solid_parts_of_cut_out_meshes_hide_what_is_behind_them_ahead_of_the
 
     assert [draws_solid_parts(each) for each in (opaque, of_the_copies, of_the_scene, *lights)] == [False, True, True, False, False]
     (kernel,) = [arguments for arguments in gpu.matte if arguments["label"] == "scene-render-cut-outs"]
-    assert (kernel["depth_write"], kernel["depth_test"]) == (True, "less_or_equal")
+    assert (kernel["depth_write"], kernel["depth_test"]) == (True, "greater_or_equal")
     for solid, light in zip((of_the_copies, of_the_scene), lights):
         drawn, shaded = solid.arguments, light.arguments
         assert drawn["keep"] == ["hdr", "depth"] and drawn["color_targets"] == ["hdr"], "the light behind stays"
