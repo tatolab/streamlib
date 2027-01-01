@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
+from ._gpu_geometry_protocols import AccelerationStructureHandle, GeometryBuffer
 from ._gpu_surface_protocols import (
     GpuSurfaceCheckOutLease,
     GpuSurfaceHandle,
@@ -925,33 +926,6 @@ class GraphicsKernel(Protocol):
 
 
 @runtime_backed_protocol
-class GeometryBuffer(Protocol):
-    """A vertex or index buffer the engine holds, which its node fills again, or a kernel writes."""
-
-    @property
-    def byte_size(self) -> int:
-        """How many bytes the buffer holds."""
-        ...
-
-    @property
-    def usage(self) -> list[str]:
-        """What the buffer was created to be used as, as `create_geometry_buffer` takes it."""
-        ...
-
-    def write(self, data: bytes, offset: int = 0) -> None:
-        """Write `data` into the buffer from byte `offset` on, leaving every other byte as it was.
-
-        A draw answered after this returns reads the new bytes; one answered
-        before it began reads the old. A write past 1 MiB lands a mebibyte at a
-        time, so a draw from another thread answered while it runs can read the
-        new bytes of the mebibytes already landed and the old of the rest.
-        Allowed while a frame runs. Bytes that do not fit raise, naming the
-        buffer's size.
-        """
-        ...
-
-
-@runtime_backed_protocol
 class RayTracingKernel(Protocol):
     """A ray-tracing kernel the engine built and holds, traced by name.
 
@@ -980,32 +954,4 @@ class RayTracingKernel(Protocol):
 
         Returns when the GPU work has retired and the writes are visible.
         """
-        ...
-
-
-@runtime_backed_protocol
-class AccelerationStructureHandle(Protocol):
-    """An acceleration structure the engine built and holds.
-
-    The object is the handle: a bottom-level structure is placed in a scene by
-    `build_tlas`, and the top-level one it returns is what a trace, or a
-    dispatch tracing rays inline, binds. No id string reaches Python, and nothing publishes an acceleration structure for
-    another node to resolve.
-
-    The engine holds the structure's device memory for as long as this object
-    lives, and releases it when the last reference goes away. A scene keeps
-    every bottom-level structure it instances alive, so dropping a BLAS a live
-    TLAS uses frees nothing until the TLAS goes too.
-    """
-
-    @property
-    def label(self) -> str:
-        """The name this structure was built under, as engine logs show it."""
-        ...
-
-    def place(self, placed: bytes) -> None:
-        """Have this scene, which `build_scene_of_triangle_meshes` returned,
-        hold `placed`, as that call takes it, in place of what it held: no more
-        meshes than it was built with. Allowed while a frame runs, and waits
-        for none: what ran before it traces the meshes where they were."""
         ...

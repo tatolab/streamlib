@@ -13,7 +13,8 @@ from ._gpu_surface_protocols import GpuSurfaceHandle
 from ._runtime_lend import runtime_backed_protocol
 
 if TYPE_CHECKING:
-    from ._gpu_protocols import AccelerationStructureHandle, ComputeKernel, GeometryBuffer, GraphicsKernel
+    from ._gpu_geometry_protocols import AccelerationStructureHandle, GeometryBuffer
+    from ._gpu_protocols import ComputeKernel, GraphicsKernel
     from .node_output_texture_ring import NodeOutputTextureRing
 
 

@@ -25,8 +25,7 @@ use super::kernel_binding_names::{
 };
 use super::{SamplerDescriptor, TextureFormat};
 
-/// The pixels across, and down, a tile whose every shade covers one count of
-/// pixels: a texel of a texture of shading rates.
+/// The pixels across, and down, the tile a texel of shading rates is for.
 pub const PIXELS_ACROSS_A_TILE_OF_ONE_SHADING_RATE: u32 = 16;
 
 /// Shader stages that contribute to a graphics pipeline.
