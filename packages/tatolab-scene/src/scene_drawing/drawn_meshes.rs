@@ -282,6 +282,14 @@ impl MeshFaces {
     }
 }
 
+/// The points of `prim`, a mesh or one of USD's own shapes, in its own space.
+pub fn points_of_the_mesh(prim: &usd::Prim) -> Result<Vec<gf::Vec3f>, SceneRefusal> {
+    Ok(match BuiltInShape::of(prim)? {
+        Some(shape) => shape.faces().points,
+        None => array_of(prim, "points"),
+    })
+}
+
 /// How many triangles the polygons of `prim`, a mesh or one of USD's own shapes, fan into, without
 /// reading a mesh's points.
 pub(super) fn triangles_of_the_faces(prim: &usd::Prim) -> Result<usize, SceneRefusal> {

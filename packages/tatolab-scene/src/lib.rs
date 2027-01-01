@@ -178,6 +178,14 @@ impl PySceneStage {
         }))
     }
 
+    /// The box the meshes at and under the prim at `prim_path` fill at rest, in that prim's own
+    /// space before its transform sizes and places it, as `(lowest, highest)`, or `None` where it
+    /// draws none. Meshes inside an instance, and those not drawn, are left out. Raises
+    /// `ValueError` for a prim the stage does not define.
+    fn own_box_of(&self, prim_path: &str) -> PyResult<Option<PyBounds>> {
+        Ok(self.stage.own_box_of(prim_path)?.map(py_bounds))
+    }
+
     /// Author the parts of the prim at `prim_path`'s pose given, in the override layer, keeping
     /// the others. Raises `ValueError` for a prim the stage does not hold or one with no
     /// transform of its own.
