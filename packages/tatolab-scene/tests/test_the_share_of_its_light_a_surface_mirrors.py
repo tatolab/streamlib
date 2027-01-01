@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 """How much of a surface's light it mirrors, as its MaterialX shader says it: evaluated on the CPU, seen
-straight on with light of 1 from all around and no lamps."""
+straight on with light of 1 from all around and no lamps. It is written only while it is asked for."""
 
 from __future__ import annotations
 
@@ -14,7 +14,9 @@ from typing import Any
 
 import pytest
 
-from tatolab.scene.materialx_shaders import MaterialXShaderNotGenerated, _telling_what_it_mirrors
+from materialx_stand_ins import StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, passes_until, ready_passes
+from tatolab.scene import scene_render_materialx
+from tatolab.scene.materialx_shaders import MaterialXShaderNotGenerated, telling_what_it_mirrors
 from tatolab.scene.scene_render_materialx import BINDINGS
 from tatolab.scene.scene_render_surface_shaders import (
     MaterialXDocument,
@@ -23,6 +25,7 @@ from tatolab.scene.scene_render_surface_shaders import (
     generated_shader,
     surface_fragment,
 )
+from test_materialx_shaders import the_parquet
 
 GRAY = (0.5, 0.5, 0.5)
 #: About what of light straight on a smooth surface that is not metal reflects.
@@ -122,7 +125,7 @@ int main() {{
 
 def of_the_drawing(model: str, **inputs: Any) -> "tuple[SurfaceKind, dict[str, Any]]":
     """The kind of a surface the drawing holds itself, drawn through `model`, and its values."""
-    return SurfaceKind(SurfaceShape((), model, False), False), {f"usd_preview_surface_{name}": value for name, value in inputs.items()}
+    return SurfaceKind(SurfaceShape((), model, False), False, True), {f"usd_preview_surface_{name}": value for name, value in inputs.items()}
 
 
 @pytest.mark.parametrize("model", ["UsdPreviewSurface", "gltf_pbr"])
@@ -159,7 +162,7 @@ def test_a_document_s_surface_mirrors_as_much_as_it_is_metal(tmp_path: Path, sur
 </materialx>
 """
     )
-    _, share = light_and_mirrored_share(SurfaceKind(MaterialXDocument(str(document), "M"), False), {}, tmp_path)
+    _, share = light_and_mirrored_share(SurfaceKind(MaterialXDocument(str(document), "M"), False, True), {}, tmp_path)
     assert share == pytest.approx(expected, abs=0.02)
 
 
@@ -174,6 +177,53 @@ def test_a_lobe_written_otherwise_is_refused_rather_than_taken_for_one_that_mirr
     closure = "struct BSDF { float3 response; float3 throughput; };\n"
     lobe = "        float3 Li = mx_environment_radiance(N, V, X, safeAlpha, distribution, fd);\n        bsdf.response = Li * comp;\n"
     given = "    shaded.color += occlusion * out.response;\n"
-    assert "mirrored_light += occlusion * out.mirrored;" in _telling_what_it_mirrors(closure + lobe + given)
+    assert "mirrored_light += occlusion * out.mirrored;" in telling_what_it_mirrors(closure + lobe + given)
     with pytest.raises(MaterialXShaderNotGenerated):
-        _telling_what_it_mirrors(closure + lobe.replace("Li * comp", "comp * Li") + given)
+        telling_what_it_mirrors(closure + lobe.replace("Li * comp", "comp * Li") + given)
+
+
+def test_a_surface_writes_its_share_only_while_asked_to_and_is_drawn_as_before_until_the_kernel_writing_it_is_built(tmp_path: Path):
+    gpu, textures = StandInGpu(), StandInTextures(the_parquet(tmp_path))
+    materials = a_scene_render_s_materials(gpu)
+    assert [each.arguments["color_targets"] for each in ready_passes(materials, gpu, textures)] == [["hdr"]]
+    (alone,) = gpu.requests
+    assert "static float mirrored_share" not in alone.arguments["fragment_source"]
+
+    materials.surfaces.tell_what_they_mirror = True
+    (waiting,) = drawn_by(materials, gpu, textures)
+    telling = gpu.requests[-1]
+    assert len(gpu.requests) == 2 and waiting.kernel is alone.built, "never matte for it"
+    assert len(telling.arguments["color_attachment_formats"]) == 2
+    assert telling.arguments["label"] != alone.arguments["label"]
+    telling.state = "ready"
+    (told,) = drawn_by(materials, gpu, textures)
+    assert told.kernel is telling.built and told.arguments["color_targets"] == ["hdr", "shown"]
+
+    materials.surfaces.tell_what_they_mirror = False
+    (again,) = drawn_by(materials, gpu, textures)
+    assert again.kernel is alone.built and again.arguments["color_targets"] == ["hdr"]
+    assert len(gpu.requests) == 2
+
+
+def test_a_surface_first_drawn_while_asked_to_is_asked_for_that_way_alone(tmp_path: Path):
+    gpu, textures = StandInGpu(), StandInTextures(the_parquet(tmp_path))
+    materials = a_scene_render_s_materials(gpu)
+    materials.surfaces.tell_what_they_mirror = True
+    (drawn,) = ready_passes(materials, gpu, textures)
+    assert len(gpu.requests) == 1 and drawn.arguments["color_targets"] == ["hdr", "shown"]
+
+
+def test_a_surface_that_cannot_write_its_share_is_drawn_without_it_and_named_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    warnings: "list[str]" = []
+    monkeypatch.setattr(scene_render_materialx.log, "warning", lambda message, **_: warnings.append(message))
+    gpu, textures = StandInGpu(), StandInTextures(the_parquet(tmp_path))
+    materials = a_scene_render_s_materials(gpu)
+    materials.surfaces.tell_what_they_mirror = True
+    passes_until(materials, gpu, textures, lambda drawn: bool(gpu.requests))
+    gpu.requests[0].state, gpu.requests[0].refusal = "refused", "slangc said no"
+    (drawn,) = ready_passes(materials, gpu, textures)
+    assert drawn.kernel is gpu.requests[1].built and drawn.arguments["color_targets"] == ["hdr"]
+    drawn_by(materials, gpu, textures)
+    assert warnings == [
+        "Scene Render draws the MaterialX material parquet of parquet.mtlx without telling what they mirror: slangc said no"
+    ]

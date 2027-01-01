@@ -4,7 +4,8 @@
 """What Scene Render's color pass writes to each of its three targets, and the Slang that writes
 it: the light, the share of it that is a camera card's video, and that video's own light, so the
 passes after it keep the set's light apart from the video. Beside the video's share, in green, goes how
-much of an opaque surface's light it mirrors, which says how far away what the pixel shows is."""
+much of an opaque surface's light it mirrors, which says how far away what the pixel shows is, while the
+camera's lens blurs by that."""
 
 from __future__ import annotations
 
@@ -19,8 +20,6 @@ from .scene_render_frame_passes import (
 
 #: The formats of the targets `COLOR_PASS_OUTPUTS_SLANG` writes.
 COLOR_PASS_OUTPUT_FORMATS = [HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT, VIDEO_LIGHT_FORMAT]
-#: The formats of the targets a surface's stage writes `beside_its_mirrored_share`.
-OPAQUE_SURFACE_OUTPUT_FORMATS = [HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT]
 
 #: The color pass's outputs and the functions its fragment stage returns them through.
 COLOR_PASS_OUTPUTS_SLANG = f"""

@@ -28,7 +28,7 @@ from materialx_stand_ins import (
     ready_passes,
 )
 from tatolab.scene import _native
-from tatolab.scene.scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS, OPAQUE_SURFACE_OUTPUT_FORMATS
+from tatolab.scene.scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from tatolab.scene.scene_render_frame_passes import HDR_COLOR_FORMAT
 from tatolab.scene.scene_render_frame_program import PerFrame, PerFrameAt
 from tatolab.scene.scene_render_instances import CopiesOfAnObject
@@ -67,9 +67,8 @@ def test_a_material_is_drawn_matte_until_its_materialx_kernel_is_ready_over_the_
     arguments = drawn.arguments
     assert (arguments["first_index"], arguments["index_count"]) == (0, 12), "one draw of its meshes alone"
     assert arguments["index_buffer"].indices(0, 12) == (*range(6), *range(12, 18))
-    assert "discard;" not in request.arguments["fragment_source"].split("float4 light_drawn(")[1].split("discard_what")[0]
-    assert request.arguments["color_attachment_formats"] == OPAQUE_SURFACE_OUTPUT_FORMATS
-    assert arguments["color_targets"] == ["hdr", "shown"] and arguments["keep"] == ["hdr", "shown", "depth"]
+    assert "discard;" not in request.arguments["fragment_source"].split("float4 main(")[1].split("discard_what")[0]
+    assert arguments["keep"] == ["hdr", "depth"] and arguments["color_targets"] == ["hdr"]
     assert set(arguments["bindings"]) == {
         "records",
         "images",

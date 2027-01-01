@@ -10,7 +10,8 @@ that also keeps that, and the rays where it met nothing. Where neither met anyth
 dome, as far away as anything is. Nearness falls as 1 over the distance does, and so does the size of a
 lens's disc, so a pixel partly mirrored lies as far between the two as it is mirrored.
 
-Only a lens that blurs has any of it drawn: for any other the picture's own depth is handed on.
+Only a lens that blurs has any of it drawn, or the surfaces draw with the shaders that say what they
+mirror: for any other the picture's own depth is handed on.
 """
 
 from __future__ import annotations
@@ -93,7 +94,7 @@ int2 size_of(Sampler2D texture) {{
 }}
 
 // How near what the surface at `pixel`, `nearness` near, mirrors is: 0, as far as anything, where
-// neither the march nor a ray met anything, which shows the dome.
+// neither the march nor a ray met anything, which shows the dome, and less where no ray looked.
 float mirrored_nearness(int2 pixel, int2 size, float nearness) {{
     float way = {MARCH_MET_BINDING}.Load(int3(pixel, 0)).r;
     if (way <= 0.0) {{
@@ -101,7 +102,7 @@ float mirrored_nearness(int2 pixel, int2 size, float nearness) {{
         int2 rays = size_of({RAYS_MET_FOR_THE_DEPTH_BINDING});
         way = {RAYS_MET_FOR_THE_DEPTH_BINDING}.Load(int3(min(pixel * rays / size, rays - 1), 0)).r;
     }}
-    if (way <= 0.0) return 0.0;
+    if (way <= 0.0) return way;
     float2 at = (float2(pixel) + 0.5) / float2(size) * 2.0 - 1.0;
     float3 along = seen.direction_and_near.xyz + at.x * seen.direction_x_and_far.xyz + at.y * seen.direction_y.xyz;
     return nearness_shown_by_a_mirror(nearness, way, along, seen.direction_and_near.w, seen.direction_x_and_far.w);
@@ -122,7 +123,10 @@ float main(float4 position : SV_Position) : SV_Target0 {{
         int2 at = clamp(pixel + int2(beside % 3 - 1, beside / 3 - 1), int2(0, 0), size - 1);
         float there = {SURFACES_NEARNESS_BINDING}.Load(int3(at, 0)).r;
         if (abs(there - nearness) > 0.02 * nearness) continue;
-        sum += mirrored_nearness(at, size, there);
+        float shown = mirrored_nearness(at, size, there);
+        // The march met what the pixel a ray stands for mirrors, and nothing traced this one's.
+        if (shown < 0.0) continue;
+        sum += shown;
         weights += 1.0;
     }}
     return weights > 0.0 ? lerp(nearness, sum / weights, mirrored) : nearness;

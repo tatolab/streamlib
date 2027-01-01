@@ -36,7 +36,7 @@ from .preview_surface_materialx import (
     values_of_a_draw,
     where_the_eye_lies,
 )
-from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS, OPAQUE_SURFACE_OUTPUT_FORMATS
+from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
 from .scene_render_cut_outs import CutOuts, may_be_cut_out
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
 from .scene_render_far_sides import FarSidesOfTheGlass, shows_its_far_side
@@ -73,7 +73,7 @@ from .scene_render_surface_shaders import (
     SurfaceKind,
     kinds_of,
     document_images,
-    generated_shader,
+    generated_in_ms,
     own_values_of_a_document,
     shader_of,
     surface_fragment,
@@ -92,9 +92,9 @@ CardsLaidOver = Callable[["tuple[int, int]"], "list[FramePass]"]
 @dataclass(eq=False)
 class _Draw:
     """One draw of surfaces of one kind: each surface by its material's index, the corners drawn in
-    order, those `held` in the index buffer for it, its simpler meshes' after them, whether the light behind it is copied ahead of it, the instanced object it draws the
-    copies of, where it does, and the place it is laid over in, for see-through surfaces of the
-    scene itself, which says what it draws each frame."""
+    order, those `held` in the index buffer for it, its simpler meshes' after them, whether the light behind it
+    is copied ahead of it, the instanced object it draws the copies of, where it does, and the place it is laid
+    over in, for see-through surfaces of the scene itself, which says what it draws each frame."""
 
     kind: SurfaceKind
     rows: "dict[int, dict[str, Any]]" = field(default_factory=dict)
@@ -189,6 +189,8 @@ class Surfaces:
         # The images each material's and the lights' records name.
         self._images_of_materials: "list[list[int]]" = []
         self._images_of_lights: "list[int]" = []
+        #: Whether opaque surfaces are to write how much of their light they mirror, now and when last taken up.
+        self.tell_what_they_mirror = self._told_what_they_mirror = False
         #: Changes with the surfaces' values, and with what each draws through.
         self.values_changed = 0
         self.drawn_otherwise = 0
@@ -216,23 +218,22 @@ class Surfaces:
             self.called = names_of_materials(row["path"] for row in self._from_the_files)
             self._settled = False
             self.values_changed += 1
+        if self._told_what_they_mirror != self.tell_what_they_mirror:
+            self._told_what_they_mirror, self._settled = self.tell_what_they_mirror, False
         if self._settled:
             return
+        drawn_as = {kind: self._drawn_as(gpu, kind) for of_a_row in self._kinds_of_rows.values() for kind in of_a_row}
         rows, kinds, images_read = [], {}, {}
         for fed, own in zip(self._from_the_pictures, self._from_the_files):
-            row = fed if fed is own or self._kinds_ready(gpu, fed) else own
+            row = fed if fed is own or all(drawn_as[kind][0] for kind in self._kinds_of_rows[id(fed)]) else own
             rows.append(row)
             for kind in self._kinds_of_rows[id(row)]:
-                material = row["index"]
-                if self._drawn_through(gpu, kind) and self._reads_its_images(kind, row, images_read):
-                    kinds[material, kind.see_through] = self._alike.drawn_as(kind)
+                material, (drawn, _) = row["index"], drawn_as[kind]
+                if drawn is not None and self._reads_its_images(drawn, row, images_read):
+                    kinds[material, kind.see_through] = self._alike.drawn_as(drawn)
                 else:
                     kinds[material, kind.see_through] = SurfaceKind(Matte(), kind.see_through)
-        waiting = [
-            kind
-            for kind in {kind for of_a_row in self._kinds_of_rows.values() for kind in of_a_row}
-            if kind not in self._failed and not self._drawn_through(gpu, kind) and kind not in self._failed
-        ]
+        waiting = [kind for kind, (_, stays) in drawn_as.items() if not stays]
         self._settled = not waiting
         if any(kind.see_through for kind in waiting):
             kinds.update({at: SurfaceKind(Matte(), True) for at in kinds if at[1]})
@@ -246,8 +247,18 @@ class Surfaces:
         if self._rows_of is before:
             self._rows_of, self.see_through = now, now.see_through
 
-    def _kinds_ready(self, gpu: Any, row: "dict[str, Any]") -> bool:
-        return all([self._drawn_through(gpu, kind) for kind in self._kinds_of_rows[id(row)]])
+    def _drawn_as(self, gpu: Any, kind: SurfaceKind) -> "tuple[SurfaceKind | None, bool]":
+        """What the surfaces of `kind` are drawn as this frame, telling what they mirror or not as asked
+        for, but the other way while only the kernels for that are built, `None` while neither's are; and
+        whether they stay drawn so."""
+        kind, other = kind.telling(self._told_what_they_mirror), kind.telling(not self._told_what_they_mirror)
+        if kind.tells_what_it_mirrors and kind in self._failed:
+            kind, other = other, kind
+        others = self.kernels_ready(self._alike.drawn_as(other)) if other != kind else 0
+        if self._drawn_through(gpu, kind) and all([self.kernel_ready(gpu, kind, number) for number in range(1, others)]):
+            return kind, True
+        # One that cannot tell what it mirrors is asked for without from the next frame on.
+        return other if others else None, kind in self._failed and not kind.tells_what_it_mirrors
 
     def _drawn_through(self, gpu: Any, kind: SurfaceKind) -> bool:
         """Whether the kernel of `kind`, and the copy it reads where it shows what is behind it, is
@@ -279,7 +290,7 @@ class Surfaces:
 
     def shader(self, kind: SurfaceKind) -> GeneratedMaterialShader:
         """The shader of `kind`, whose kernel is ready."""
-        return self._generated[kind].result()[0]
+        return self._generated[kind.telling(False)].result()[0]
 
     def _own_shader(self, kind: SurfaceKind, row: "dict[str, Any]") -> GeneratedMaterialShader:
         """The shader the values of the surface `row`, drawn as `kind`, are laid out by: a document's own."""
@@ -342,9 +353,9 @@ class Surfaces:
             return number == 0
         if kind in self._failed:
             return False
-        generating = self._generated.get(kind)
+        generating = self._generated.get(kind.telling(False))
         if generating is None:
-            self._generated[kind] = self._generating.submit(_generate, kind)
+            self._generated[kind.telling(False)] = self._generating.submit(generated_in_ms, kind.telling(False))
             return False
         if not generating.done():
             return False
@@ -359,7 +370,7 @@ class Surfaces:
             return ready
         request = self._requests.get((kind, number))
         if request is None:
-            shader, generated_in_ms = generating.result()
+            shader, took_ms = generating.result()
             try:
                 fragment = surface_fragment(kind, shader, self._bindings)
             except Exception as failure:
@@ -367,7 +378,7 @@ class Surfaces:
                 return False
             if number == 0:
                 self._asked_at[kind] = time.perf_counter()
-                log.info(f"Scene Render generated the MaterialX shader of {kind.named} in {generated_in_ms:.0f} ms")
+                log.info(f"Scene Render generated the MaterialX shader of {kind.named} in {took_ms:.0f} ms")
             request = gpu.request_graphics_kernel(
                 fragment_source=fragment, **self._arguments_of_the_kernel(kind, number)
             )
@@ -414,8 +425,8 @@ class Surfaces:
         }
         samplers = {name: sampler for name, sampler in self._kernel_arguments["samplers"].items() if name not in unread}
         return {
-            "color_attachment_formats": COLOR_PASS_OUTPUT_FORMATS if kind.see_through else OPAQUE_SURFACE_OUTPUT_FORMATS,
-            "label": f"materialx {kind.named}{' see-through' if kind.see_through else ''}{f' {number + 1}' if number else ''}",
+            "color_attachment_formats": COLOR_PASS_OUTPUT_FORMATS[: len(targets_of(kind))],
+            "label": f"materialx {kind.labeled}{f' {number + 1}' if number else ''}",
             **self._kernel_arguments,
             "samplers": samplers,
             **({"color_blend": COLOR_BLEND} if kind.see_through else {}),
@@ -423,7 +434,7 @@ class Surfaces:
 
     def _fail(self, kind: SurfaceKind, failure: object) -> None:
         self._failed.add(kind)
-        self._warn_once(f"Scene Render draws {kind.named} matte: {failure}")
+        self._warn_once(f"Scene Render draws {kind.named} {kind.drawn_instead}: {failure}")
 
 
 @dataclass(eq=False)
@@ -987,9 +998,3 @@ def _drawn_matte(draws: "list[_Draw]") -> "list[_Draw]":
         joined = matte.setdefault(draw.copies_of, _Draw(SurfaceKind(Matte(), False), copies_of=draw.copies_of))
         joined.corners.extend(draw.corners)
     return list(matte.values())
-
-
-def _generate(kind: SurfaceKind) -> "tuple[GeneratedMaterialShader, float]":
-    started = time.perf_counter()
-    shader = generated_shader(kind)
-    return shader, (time.perf_counter() - started) * 1000.0

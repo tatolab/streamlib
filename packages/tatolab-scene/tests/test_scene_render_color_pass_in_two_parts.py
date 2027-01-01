@@ -175,7 +175,7 @@ def test_the_color_pass_draws_in_two_parts_around_the_materialx_pass_once_every_
     (copied,), (pane,) = behind_the_glass.draws, see_through.draws
     assert copied["bindings"]["light_so_far"] is first_part["color_targets"][0]
     assert pane["bindings"]["behind_the_glass"] is copied["color_targets"][0]
-    assert opaque.draws[-1]["keep"] == [*first_part["color_targets"][:2], first_part["depth_target"]]
+    assert opaque.draws[-1]["keep"] == [first_part["color_targets"][0], first_part["depth_target"]]
 
 
 def test_every_surface_reads_the_scene_s_reflections_traced_this_frame(tmp_path: Path):

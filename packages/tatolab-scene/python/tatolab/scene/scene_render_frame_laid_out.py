@@ -402,6 +402,7 @@ def lay_out_the_frame(
         else []
     )
     surfaces, copies = parts.materialx.in_the_picture, parts.copies
+    parts.materialx.surfaces.tell_what_they_mirror = {DepthShown.PART, SceneReflections.PART} <= drawn_with
     parts.materialx.plan(gpu, surfaces, frame.textures, view, copies.of_each_object)
     # The color pass draws in two parts around the passes drawing the opaque surfaces, the second in
     # turns with those drawing the see-through ones.

@@ -452,12 +452,20 @@ _CLOSURES_JOINED = re.compile(r"( *)result\.response = ([^;]*in1\.response[^;]*|
 _ENVIRONMENT_GIVEN = re.compile(r"( *)\w+\.color \+= occlusion \* (\w+)\.response;\n")
 
 
-def _telling_what_it_mirrors(source: str) -> str:
-    """`source`, a pixel shader, each of its closures carrying beside what it responds with how much of
-    that is mirrored by a surface smooth enough to show the scene, weighed and hidden by the layers over
-    it as the rest is, which ends in `mirrored_light`."""
+#: What the surface shader adds up of the light around the fragment that it mirrors to the eye, as far as
+#: its surface is smooth enough to show the scene in it, and how much of all the light leaving it that is.
+_MIRRORED_SLANG = """static float3 mirrored_light = float3(0.0, 0.0, 0.0);
+static float mirrored_share = 0.0;
+"""
+
+
+def telling_what_it_mirrors(source: str) -> str:
+    """`source`, a stage `scene_render_fragment` wrote, leaving how much of its light is mirrored in
+    `mirrored_share`: each of its closures carries beside what it responds with how much of that is
+    mirrored by a surface smooth enough to show the scene, weighed and hidden by the layers over it as
+    the rest is."""
     if _CLOSURE not in source:
-        return source
+        return _MIRRORED_SLANG + source
     source = source.replace(_CLOSURE, _CLOSURE.replace(" };", " float3 mirrored; };"))
     source = source.replace(_NO_CLOSURE, "BSDF(float3(0.0),float3(1.0),float3(0.0))")
     lobes = len(re.findall(r"float3 Li = mx_environment_radiance\(", source))
@@ -470,7 +478,8 @@ def _telling_what_it_mirrors(source: str) -> str:
     source, given = _ENVIRONMENT_GIVEN.subn(r"\g<0>\1mirrored_light += occlusion * \2.mirrored;\n", source)
     if told != lobes or (lobes and not given):
         raise MaterialXShaderNotGenerated("the generated shader reflects its environment otherwise than Scene Render expects")
-    return source
+    light, returned, rest = source.rpartition("    return float4(min(")
+    return f"{_MIRRORED_SLANG}{light}{_MIRRORED_SHARE_SLANG}{returned}{rest}"
 
 
 #: How much of the light an entry point returns is mirrored, before its surface's tint.
@@ -512,10 +521,6 @@ _MATERIAL_OF_SLANG = """
 int material_of(VertexToFragment fragment) {
     return fragment.material;
 }
-// The light around the fragment it mirrors to the eye, as far as its surface is smooth enough to show
-// the scene in it, and how much of all the light leaving it that is.
-static float3 mirrored_light = float3(0.0, 0.0, 0.0);
-static float mirrored_share = 0.0;
 """
 
 #: The scene's light the reflections found at the fragment, which its entry point
@@ -768,7 +773,6 @@ def _lit_by_the_scene(
         "    if (!fd.refraction) from_the_faces = area_lights_reaching(N, V, sqrt(avgAlpha)) * FG;\n"
         "    return Li * FG * u_envLightIntensity + from_the_faces;\n}",
     )
-    source = _telling_what_it_mirrors(source)
     left = [name for name in ENVIRONMENT_TEXTURES if _names(source, name)]
     if left:
         raise MaterialXShaderNotGenerated(f"the generated shader still reads {left} somewhere Scene Render does not bind")
@@ -873,5 +877,5 @@ def scene_render_fragment(
     if not source.rstrip().endswith(returned):
         raise MaterialXShaderNotGenerated("the generated shader's entry point does not end returning `out1`")
     light = "out1.rgb" if tint is None else f"out1.rgb * {tint}"
-    source = source.rstrip()[: -len(returned)] + _MIRRORED_SHARE_SLANG + f"    return float4(min({light}, {bindings.brightest!r}), out1.a);\n}}\n"
+    source = source.rstrip()[: -len(returned)] + f"    return float4(min({light}, {bindings.brightest!r}), out1.a);\n}}\n"
     return declared + source

@@ -9,6 +9,7 @@ from __future__ import annotations
 import shutil
 import struct
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -178,6 +179,46 @@ def test_nothing_of_it_is_asked_for_or_drawn_without_a_lens_that_blurs_or_reflec
     assert len(ctx.depth_shown.writes) == 3
 
 
+A_POLISHED_WALL = A_LENS.replace(
+    'def Mesh "Wall"\n{', 'def Mesh "Wall" ( prepend apiSchemas = ["MaterialBindingAPI"] )\n{\n    rel material:binding = </Polished>'
+) + """
+def Material "Polished"
+{
+    token outputs:surface.connect = </Polished/Surface.outputs:surface>
+    def Shader "Surface"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        float inputs:metallic = 1
+        float inputs:roughness = 0.1
+        token outputs:surface
+    }
+}
+"""
+
+
+@pytest.mark.parametrize(
+    ("focus_distance", "reflections", "tells"), [(None, True, True), (0.0, True, False), (None, False, False)],
+    ids=["a lens that blurs", "no blur", "no reflections"],
+)
+def test_the_surfaces_write_how_much_they_mirror_only_where_the_pass_reads_it(
+    tmp_path: Path, focus_distance: "float | None", reflections: bool, tells: bool
+):
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(reflections), focus_distance=ValueInput(focus_distance))
+    scene = tmp_path / "wall.usda"
+    scene.write_text(A_POLISHED_WALL)
+    states.waiting.append(SceneState(str(scene)))
+    asked: "list[Any]" = []
+    for _ in range(500):
+        each_frame(ctx)
+        asked = [each for each in ctx.gpu_limited_access.requested if each.arguments["label"].startswith("materialx ")]
+        if asked:
+            break
+        time.sleep(0.02)
+    (surfaces,) = asked
+    assert len(surfaces.arguments["color_attachment_formats"]) == (2 if tells else 1)
+    assert ("static float mirrored_share" in surfaces.arguments["fragment_source"]) == tells
+
+
 def test_the_march_alone_keeps_nothing_of_how_far_it_went():
     assert "how_far" not in REFLECTIONS_TRACE_FRAGMENT_SLANG and "HOW_FAR" not in REFLECTIONS_TRACE_FRAGMENT_SLANG
 
@@ -203,18 +244,14 @@ def test_the_passes_compile(tmp_path: Path, source: str):
     assert compiled.returncode == 0, compiled.stderr
 
 
-def nearness_shown(tmp_path: Path, nearness: float, way: float, along: "tuple[float, ...]", near: float, far: float) -> float:
-    """How near the shader says what a mirror shows is, evaluated on the CPU."""
+def evaluated(tmp_path: Path, declared: str, result: str) -> float:
+    """`result`, a number in the terms of the Slang `declared`, evaluated on the CPU."""
     slangc, compiler = shutil.which("slangc"), shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate it on the CPU")
-    source = DEPTH_SHOWN_FRAGMENT_SLANG
-    function = source[source.index("float nearness_shown_by_a_mirror(") : source.index("int2 size_of(")]
-    given = ", ".join(repr(float(each)) for each in (nearness, way))
     (tmp_path / "shown.slang").write_text(
-        f"{function}\nRWStructuredBuffer<float> results;\n[numthreads(1, 1, 1)]\n"
-        f"void evaluate(uint3 id : SV_DispatchThreadID) {{ results[0] = nearness_shown_by_a_mirror({given}, "
-        f"float3({', '.join(repr(float(each)) for each in along)}), {near!r}, {far!r}); }}\n"
+        f"{declared}\nRWStructuredBuffer<float> results;\n[numthreads(1, 1, 1)]\n"
+        f"void evaluate(uint3 id : SV_DispatchThreadID) {{ results[0] = {result}; }}\n"
     )
     command = [slangc, "shown.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "shown.cpp"]
     translated = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
@@ -228,6 +265,53 @@ def nearness_shown(tmp_path: Path, nearness: float, way: float, along: "tuple[fl
     built = subprocess.run([compiler, "-std=c++17", "-w", "-o", "shown", "shown.cpp"], cwd=tmp_path, capture_output=True, text=True)
     assert built.returncode == 0, built.stderr[-4000:]
     return float(subprocess.run([str(tmp_path / "shown")], capture_output=True, text=True, check=True).stdout)
+
+
+def nearness_shown(tmp_path: Path, nearness: float, way: float, along: "tuple[float, ...]", near: float, far: float) -> float:
+    """How near the shader says what a mirror shows is."""
+    source = DEPTH_SHOWN_FRAGMENT_SLANG
+    function = source[source.index("float nearness_shown_by_a_mirror(") : source.index("int2 size_of(")]
+    given = ", ".join(repr(float(each)) for each in (nearness, way))
+    return evaluated(
+        tmp_path, function,
+        f"nearness_shown_by_a_mirror({given}, float3({', '.join(repr(float(each)) for each in along)}), {near!r}, {far!r})",
+    )
+
+
+def shown_in_the_middle_of_a_mirror(tmp_path: Path, march_met: str, rays_met: str) -> float:
+    """How near the whole pass says what the middle of a mirror of 8 by 8 pixels 2 deep shows is, all of its
+    light mirrored, where the march and its 4 by 4 rays met things as far off as these say by the place `at`."""
+    held = {
+        HANDED_ON_NEARNESS_BINDING: (8, "0.5"),
+        SURFACES_NEARNESS_BINDING: (8, "0.5"),
+        MIRRORED_SHARE_BINDING: (8, "1.0"),
+        MARCH_MET_BINDING: (8, march_met),
+        RAYS_MET_FOR_THE_DEPTH_BINDING: (4, rays_met),
+    }
+    declared = DEPTH_SHOWN_FRAGMENT_SLANG.replace(" : SV_Position) : SV_Target0", ")").replace("float main(", "float shown(")
+    declared = declared.replace("[[vk::push_constant]] ConstantBuffer<Seen> seen;", (
+        # Near at 1 and so far that nearness is 1 over the depth, each ray straight on.
+        "static const Seen seen = { float4(0, 0, 1, 1), float4(0, 0, 0, 1e9), float4(0, 0, 0, 0) };"
+    ))
+    for number, (name, (size, value)) in enumerate(held.items()):
+        declared = declared.replace(
+            f"[[vk::binding({number}, 0)]] Sampler2D {name};",
+            f"struct Held{number} : IHeld {{ float4 Load(int3 at) {{ return float4({value}); }} "
+            f"void GetDimensions(out uint width, out uint height) {{ width = height = {size}; }} }};\nstatic const Held{number} {name} = {{}};",
+        )
+    held_by = "interface IHeld { float4 Load(int3 at); void GetDimensions(out uint width, out uint height); }\n"
+    declared = held_by + declared.replace("int2 size_of(Sampler2D texture)", "int2 size_of<T : IHeld>(T texture)")
+    return evaluated(tmp_path, declared, "shown(float4(4.5, 4.5, 0, 1))")
+
+
+def test_a_mirror_s_pixel_no_ray_looked_from_shows_what_those_beside_it_do(tmp_path: Path):
+    """In a large picture one ray stands for four pixels, and none is traced for one the march found."""
+    # 6 more behind a mirror 2 deep, found by the march left of the middle and by nothing from there on.
+    beside = "at.x < 4 ? 6.0 : 0.0"
+    assert shown_in_the_middle_of_a_mirror(tmp_path, beside, "-1.0") == pytest.approx(1 / 8, rel=1e-4)
+    assert shown_in_the_middle_of_a_mirror(tmp_path, beside, "0.0") == pytest.approx(1 / 8 / 3, rel=1e-4), "the dome"
+    assert shown_in_the_middle_of_a_mirror(tmp_path, "0.0", "2.0") == pytest.approx(1 / 4, rel=1e-4)
+    assert shown_in_the_middle_of_a_mirror(tmp_path, "0.0", "-1.0") == pytest.approx(1 / 2, rel=1e-4), "its own"
 
 
 def test_what_a_mirror_shows_is_as_far_along_the_view_as_its_image_behind_the_mirror(tmp_path: Path):
