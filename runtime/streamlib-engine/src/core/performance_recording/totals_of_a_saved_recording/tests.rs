@@ -309,10 +309,17 @@ fn a_pass_that_built_nothing_counts_as_none_beside_one_that_did() {
             })
             .collect();
         let totals = totals(&a_recording_of(&passes, 1_000), 0, 1_000);
-        let work = named(&totals, "rays' structures").median_graphics_work;
-        work.and_then(|work| work.triangles_built_for_rays)
+        let total = named(&totals, "rays' structures");
+        [total.median_graphics_work, total.graphics_work_in_all]
+            .map(|work| work.and_then(|work| work.triangles_built_for_rays))
     };
-    assert_eq!(ten_passes_building_on(|_| true), Some(1_200_000));
-    assert_eq!(ten_passes_building_on(|at| at == 0), Some(0));
-    assert_eq!(ten_passes_building_on(|_| false), None);
+    assert_eq!(
+        ten_passes_building_on(|_| true),
+        [Some(1_200_000), Some(12_000_000)]
+    );
+    assert_eq!(
+        ten_passes_building_on(|at| at == 0),
+        [Some(0), Some(1_200_000)]
+    );
+    assert_eq!(ten_passes_building_on(|_| false), [None, None]);
 }

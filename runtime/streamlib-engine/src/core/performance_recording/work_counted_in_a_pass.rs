@@ -137,6 +137,20 @@ pub(super) fn work_of_both(
     both
 }
 
+/// Each count of `works` added up, the sizes of their pictures left out; `None` for no works.
+pub(super) fn work_in_all_of<'works>(
+    works: impl Iterator<Item = &'works WorkOfAGraphicsPass>,
+) -> Option<WorkOfAGraphicsPass> {
+    let together = works
+        .copied()
+        .reduce(|one, other| work_of_both(&one, &other))?;
+    Some(WorkOfAGraphicsPass {
+        picture_width: None,
+        picture_height: None,
+        ..together
+    })
+}
+
 /// How many pixels the picture a pass's pixel shader ran for has; `None` for one that ran none, or
 /// where several taken as one drew into pictures of different sizes.
 pub(super) fn pixels_drawn_into(work: &WorkOfAGraphicsPass) -> Option<u64> {

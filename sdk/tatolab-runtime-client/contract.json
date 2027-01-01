@@ -12897,6 +12897,17 @@
             ],
             "description": "The middle one of each count of what the graphics card did in them, where the recording has\nany. One with no upload, or that built, moved or placed nothing for rays, counts as 0 where\nanother had any."
           },
+          "graphics_work_in_all": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkOfAGraphicsPass"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Each count of what the graphics card did in them added up, but for the sizes of their pictures,\nwhere the recording has any: what tells apart one upload, or one building for rays, from one\neach time."
+          },
           "median_pixel_shader_runs_for_each_thousand_pixels": {
             "type": [
               "integer",
@@ -13510,7 +13521,18 @@
                 "type": "null"
               }
             ],
-            "description": "The middle one of each count of what the graphics card did on one of those ticks, for passes\nof a recording that counts that. A tick with no upload, or nothing built, moved or placed for\nrays, counts as 0 where another had any."
+            "description": "The middle one of each count of what the graphics card did on one of those ticks, for passes\nof a recording that counts that. A tick they ran on without uploading, or without building,\nmoving or placing anything for rays, counts as 0 where they did on another."
+          },
+          "graphics_work_in_all": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkOfAGraphicsPass"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Each count of what the graphics card did in them added up, but for the sizes of their pictures,\nwhere the recording has any. It grows with the length of the recording: what tells apart one upload, or one building for rays, from one\neach time."
           },
           "median_pixel_shader_runs_for_each_thousand_pixels": {
             "type": [

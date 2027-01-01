@@ -19,6 +19,7 @@ use super::recording_read_into_memory::{BlockInMemory, RecordingInMemory, TickOf
 use super::stretch_of_a_saved_recording::PartOfARecording;
 use super::work_counted_in_a_pass::{
     median_pixel_shader_runs_for_each_thousand_pixels, median_work_of, pixels_drawn_into,
+    work_in_all_of,
 };
 use crate::core::Result;
 
@@ -400,6 +401,7 @@ fn answered(
                             .iter()
                             .map(|(_, work)| (work.pixel_shader_runs, pixels_drawn_into(work))),
                     ),
+                graphics_work_in_all: work_in_all_of(blocks.works.iter().map(|(_, work)| work)),
                 bytes_uploaded_in_all: blocks
                     .works
                     .iter()

@@ -25,7 +25,7 @@ use super::totals_of_a_saved_recording::{
 };
 use super::work_counted_in_a_pass::{
     median_pixel_shader_runs_for_each_thousand_pixels, median_work_of, pixels_drawn_into,
-    work_of_both,
+    work_in_all_of, work_of_both,
 };
 use super::{InputValuesOfANodeAsARecordingBegan, SavedPerformanceRecordings};
 use crate::core::Result;
@@ -320,6 +320,7 @@ impl BlocksOfOneSide {
             ninety_ninth_lasted_ns: the_time_this_many_in_a_hundred_are_within(&mut self.times, 99),
             median_lasted_ns: median_of(&mut self.times),
             longest_lasted_ns,
+            graphics_work_in_all: work_in_all_of(self.works.values()),
             median_graphics_work: median_work_of(self.works.values(), self.times.len()),
             median_pixel_shader_runs_for_each_thousand_pixels:
                 median_pixel_shader_runs_for_each_thousand_pixels(
