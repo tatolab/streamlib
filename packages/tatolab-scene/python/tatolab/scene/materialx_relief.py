@@ -40,7 +40,7 @@ from .materialx_shaders import (
 _IMAGE_READ_UNDER_A_RELIEF = """static float image_level_bias = 0.0;
 static float2x2 image_footprint = float2x2(1.0, 0.0, 0.0, 1.0);
 float4 texture(Sampler2D tex, float2 uv) {
-    if (!THE_TEXTURES_ARE_READ) return IN_PLACE_OF_A_TEXTURE;
+    if (!THE_TEXTURES_ARE_READ) return in_place_of_a_texture;
     float2x2 slopes = mul(image_footprint, float2x2(ddx(uv), ddy(uv))) * exp2(image_level_bias);
     return tex.SampleGrad(uv, slopes[0], slopes[1]);
 }"""

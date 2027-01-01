@@ -19,7 +19,7 @@ from test_scene_materialx_inputs import PARQUET, logged
 from test_scene_render_values_built_in import IMAGES, rests
 
 from tatolab.scene.scene_render_dome_suns import SUNS_SPECULAR_BINDING
-from tatolab.scene.preview_surface_materialx import SurfaceShape
+from tatolab.scene.preview_surface_materialx import SurfaceShape, TextureFed, generated_preview_surface_shader
 from tatolab.scene.scene_render_images import CLAMPED_IMAGES_BINDING, IMAGES_BINDING
 from tatolab.scene.scene_render_left_out import PARTS, LeftOut
 from tatolab.scene.scene_render_materialx import BINDINGS
@@ -82,6 +82,7 @@ def test_a_part_is_left_out_of_the_shaders_until_it_is_asked_for_again(left_out,
     materials.surfaces.values_built_in.left_out = "nothing"
     (again,) = drawn_by(materials, gpu, textures)
     assert again.kernel is reading.kernel, "the part is back in the same frame"
+    assert sum("leaves nothing out of its surfaces from this frame on" in line for line in logged) == 1
 
 
 def test_a_shader_the_gpu_refuses_without_a_part_is_never_said_to_be_without_it(document: Path, rests, logged):
@@ -96,6 +97,56 @@ def test_a_shader_the_gpu_refuses_without_a_part_is_never_said_to_be_without_it(
 
     assert any("no room" in line for line in logged)
     assert not any("from now on" in line for line in logged)
+
+
+#: A document whose images feed the surface's color, its glow, its normal through a graph of its own and
+#: its opacity, as one each is named.
+IMAGES_OF_EVERY_KIND = """<?xml version="1.0"?>
+<materialx version="1.39" colorspace="lin_rec709">
+  <image name="paint" type="color3"><input name="file" type="filename" value="./paint.png" /></image>
+  <image name="neon" type="color3"><input name="file" type="filename" value="./neon.png" /></image>
+  <multiply name="brighter" type="color3"><input name="in1" type="color3" nodename="neon" /><input name="in2" type="float" value="4.0" /></multiply>
+  <image name="cut_out" type="float"><input name="file" type="filename" value="./cut_out.png" /></image>
+  <nodegraph name="relief">
+    <image name="bumps" type="vector3"><input name="file" type="filename" value="./bumps.png" /></image>
+    <normalmap name="bumped" type="vector3"><input name="in" type="vector3" nodename="bumps" /></normalmap>
+    <image name="worn" type="float"><input name="file" type="filename" value="./worn.png" /></image>
+    <output name="normal" type="vector3" nodename="bumped" />
+    <output name="roughness" type="float" nodename="worn" />
+  </nodegraph>
+  <open_pbr_surface name="surface" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="paint" />
+    <input name="emission_color" type="color3" nodename="brighter" />
+    <input name="geometry_opacity" type="float" nodename="cut_out" />
+    <input name="geometry_normal" type="vector3" nodegraph="relief" output="normal" />
+    <input name="specular_roughness" type="float" nodegraph="relief" output="roughness" />
+  </open_pbr_surface>
+  <surfacematerial name="look" type="material"><input name="surfaceshader" type="surfaceshader" nodename="surface" /></surfacematerial>
+</materialx>"""
+
+
+def stood_in_for(source: str) -> "dict[str, str]":
+    """What `source` sets in place of a texture ahead of the call reading each of its own."""
+    return {
+        texture: texel
+        for texel, texture in re.findall(r"in_place_of_a_texture = (float4\(.*?\));\n +\w+\((\w+_file)\b", source)
+    }
+
+
+def test_a_texture_left_out_reads_as_what_changes_the_picture_least(tmp_path: Path):
+    (tmp_path / "every.mtlx").write_text(IMAGES_OF_EVERY_KIND)
+    kind = SurfaceKind(MaterialXDocument(str(tmp_path / "every.mtlx"), None), False)
+    flat, black = "float4(0.5, 0.5, 1.0, 1.0)", "float4(0.0, 0.0, 0.0, 1.0)"
+    opaque, gray = "float4(1.0, 1.0, 1.0, 1.0)", "float4(0.5, 0.5, 0.5, 1.0)"
+    fragment = surface_fragment(kind, generated_shader(kind), BINDINGS)
+    stood_in = {name.removeprefix("relief_"): texel for name, texel in stood_in_for(fragment).items()}
+    assert stood_in == {
+        "paint_file": gray, "neon_file": black, "cut_out_file": opaque, "bumps_file": flat, "worn_file": gray,
+    }
+
+    preview = (TextureFed("diffuseColor", "rgb", True), TextureFed("emissiveColor", "rgb", True), TextureFed("normal", "rgb", False))
+    source = generated_preview_surface_shader(preview, False).pixel_source
+    assert sorted(stood_in_for(source).values()) == [black, gray, flat]
 
 
 def compiled_spirv(source: str, name: str, scratch: Path) -> str:
