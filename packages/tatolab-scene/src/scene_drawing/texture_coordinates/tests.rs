@@ -4,7 +4,9 @@
 use openusd::usd;
 
 use super::TexturePlacement;
-use crate::scene_drawing::{BoundGeometry, DecodedTextures, SceneDrawing, drawing_of_the_stage};
+use crate::scene_drawing::{
+    BoundGeometry, DecodedTextures, SceneDrawing, drawing_of_the_stage, prims_drawn,
+};
 
 /// A triangle whose normal map is turned by `DEGREES`, with no tangents of its own.
 const UNDER_A_TURNED_NORMAL_MAP: &str = r#"#usda 1.0
@@ -75,7 +77,16 @@ fn drawn_of(layer: &str, bound: &mut BoundGeometry) -> SceneDrawing {
         .save(folder.path().join("map.png"))
         .unwrap();
     let stage = usd::Stage::open(scene.to_str().unwrap()).unwrap();
-    drawing_of_the_stage(&stage, &mut DecodedTextures::default(), bound, 1, 100).unwrap()
+    let prims = prims_drawn(&stage).unwrap();
+    drawing_of_the_stage(
+        &stage,
+        &prims,
+        &mut DecodedTextures::default(),
+        bound,
+        1,
+        100,
+    )
+    .unwrap()
 }
 
 /// Fail-without-fix: each turn's triangles are held until the geometry changes, a mesh more a

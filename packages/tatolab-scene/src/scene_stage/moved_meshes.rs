@@ -8,17 +8,19 @@
 use std::collections::HashMap;
 
 use openusd::gf::Mat4d;
-use openusd::{tf, usd};
+use openusd::{sdf, tf, usd};
 
 use super::SceneStage;
+use super::drawn_prims::DrawnPrims;
 use super::moved_lenses::{MovedLenses, can_be_of_a_lens, only_changes_a_lens};
 use super::moved_poses::{MovedPoses, WhatMoves, can_pose, only_poses};
+use super::places_waiting::PlacesWaiting;
 use super::played_animation::{MatrixPlayed, PlayedAnimations};
 use crate::drawing_textures::PrimsMoved;
 use crate::scene_drawing::{
-    BoundGeometry, DRAWN_TYPES, FACE_ANCHOR, HEAD_TRANSFORM, OrderEntry, ancestors_and_self,
-    as_it_applies, is_drawn_as_a_mesh, is_invisible, local_transform_in_order, operation_matrix,
-    order_of, places_a_prim, world_transform,
+    BoundGeometry, HEAD_TRANSFORM, OrderEntry, PrimDrawn, ancestors_and_self, as_it_applies,
+    is_at_or_under, is_drawn_as_a_mesh, local_transform_in_order, operation_matrix, places_a_prim,
+    world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::defined_prim;
@@ -32,9 +34,6 @@ const PLACED_BY_THEIR_WORLD: [&str; 5] = [
     "RectLight",
     "DiskLight",
 ];
-
-/// The prim type that places the skinned meshes bound to it, wherever they are.
-const SKELETON: &str = "Skeleton";
 
 /// The prims some wires or an animation move and every prim under them, as they are read once and
 /// placed for each picture after.
@@ -143,6 +142,55 @@ impl OwnTransform {
     }
 }
 
+/// The prims to place, as they are found under those that move.
+struct PrimsToPlace<'a> {
+    stage: &'a usd::Stage,
+    moved: &'a HashMap<String, Vec<String>>,
+    waiting: &'a PlacesWaiting,
+    matrices: &'a HashMap<(&'a str, &'a str), &'a MatrixPlayed>,
+    placed: Vec<PrimToPlace>,
+    /// Where in `placed` the prim at each path is.
+    index_of_each: HashMap<sdf::Path, usize>,
+}
+
+impl PrimsToPlace<'_> {
+    fn add(&mut self, path: sdf::Path, under: PlacedUnder) -> Result<usize, SceneRefusal> {
+        let prim = (self.stage.prim(path.clone())).map_err(SceneRefusal::stage)?;
+        let order = self.waiting.order_of(&prim)?;
+        let own = match self.moved.get(path.as_str()) {
+            Some(moving) => OwnTransform::moving(&prim, &order, moving, self.matrices)?,
+            None => {
+                let (local, resets) = local_transform_in_order(&prim, &order, None)?;
+                OwnTransform::Held(local, resets)
+            }
+        };
+        let index = self.placed.len();
+        self.placed.push(PrimToPlace {
+            prim,
+            drawn_as: None,
+            own,
+            under,
+        });
+        self.index_of_each.insert(path, index);
+        Ok(index)
+    }
+
+    /// Where in `placed` the prim at `path` is, added with each above it that is not there yet;
+    /// `None` for one under none of them.
+    fn index_of(&mut self, path: &sdf::Path) -> Result<Option<usize>, SceneRefusal> {
+        let mut to_add = Vec::new();
+        for at in ancestors_and_self(path) {
+            if let Some(&found) = self.index_of_each.get(&at) {
+                return (to_add.into_iter().rev())
+                    .try_fold(found, |above, at| self.add(at, PlacedUnder::Another(above)))
+                    .map(Some);
+            }
+            to_add.push(at);
+        }
+        Ok(None)
+    }
+}
+
 enum PlacedUnder {
     /// The one of `placed` at this index.
     Another(usize),
@@ -152,26 +200,36 @@ enum PlacedUnder {
 
 impl MovedPrims {
     /// The prims `driven` moves in `stage`, as `played` has them where an animation does, `bound`
-    /// holding the meshes drawn, or `None` where one is or holds something only a drawing of the
+    /// holding the meshes drawn, and those `waiting` places where it has them, or `None` where one is or holds something only a drawing of the
     /// stage places.
     fn of(
         stage: &usd::Stage,
         driven: &[(String, String)],
         played: &PlayedAnimations,
+        waiting: &PlacesWaiting,
         bound: &BoundGeometry,
+        drawn: &DrawnPrims,
     ) -> Result<Option<Self>, SceneRefusal> {
         let mut moved: HashMap<String, Vec<String>> = HashMap::new();
-        for (path, attribute) in driven {
-            moved
-                .entry(path.clone())
-                .or_default()
-                .push(attribute.clone());
+        let driven = (driven.iter()).map(|(path, attribute)| (path.as_str(), attribute.as_str()));
+        for (path, attribute) in driven.chain(waiting.attributes()) {
+            let attributes = moved.entry(path.to_owned()).or_default();
+            if !attributes.iter().any(|named| named == attribute) {
+                attributes.push(attribute.to_owned());
+            }
         }
-        let matrices = played.matrices();
+        let mut matrices = played.matrices();
+        matrices.extend(waiting.matrices());
         let skeletons_of_the_skinned: HashMap<&str, &str> = bound.skinned_meshes().collect();
-        let mut skeletons: HashMap<String, usize> = HashMap::new();
-        let mut placed = Vec::new();
-        let mut waiting = Vec::new();
+        let mut to_place = PrimsToPlace {
+            stage,
+            moved: &moved,
+            waiting,
+            matrices: &matrices,
+            placed: Vec::new(),
+            index_of_each: HashMap::new(),
+        };
+        let mut topmost = Vec::new();
         let mut cameras_whose_lens_moves = Vec::new();
         let places = |names: &Vec<String>| names.iter().any(|name| places_a_prim(name));
         for (path, attributes) in &moved {
@@ -202,50 +260,31 @@ impl MovedPrims {
                 Some(parent) => world_transform(stage, &parent)?,
                 None => Mat4d::IDENTITY,
             };
-            waiting.push((prim, PlacedUnder::TheWorldAbove(above)));
+            to_place.add(prim.path().clone(), PlacedUnder::TheWorldAbove(above))?;
+            topmost.push(path.as_str());
         }
-        while let Some((prim, under)) = waiting.pop() {
-            let type_name = prim.type_name().map_err(SceneRefusal::stage)?;
-            let drawn_as = match type_name.as_ref().map(tf::Token::as_str) {
-                // Its skeleton places it instead.
-                Some(_) if skeletons_of_the_skinned.contains_key(prim.path().as_str()) => None,
-                Some(name) if is_drawn_as_a_mesh(name) || PLACED_BY_THEIR_WORLD.contains(&name) => {
-                    Some(prim.path().to_string())
-                }
-                Some(SKELETON) => {
-                    skeletons.insert(prim.path().to_string(), placed.len());
-                    None
-                }
-                Some(FACE_ANCHOR) => return Ok(None),
-                Some(name) if DRAWN_TYPES.contains(&name) && !is_invisible(stage, prim.path())? => {
-                    return Ok(None);
-                }
-                _ => None,
-            };
-            let order = order_of(&prim)?;
-            let own = match moved.get(prim.path().as_str()) {
-                Some(moving) => OwnTransform::moving(&prim, &order, moving, &matrices)?,
-                None => {
-                    let (local, resets) = local_transform_in_order(&prim, &order, None)?;
-                    OwnTransform::Held(local, resets)
-                }
-            };
-            for child in prim
-                .filtered_children(usd::PrimPredicate::DEFAULT_PROXIES)
-                .map_err(SceneRefusal::stage)?
-            {
-                waiting.push((child, PlacedUnder::Another(placed.len())));
+        for PrimDrawn { path, type_name } in topmost.iter().flat_map(|top| drawn.at_or_under(top)) {
+            // Its skeleton places it instead.
+            if skeletons_of_the_skinned.contains_key(path.as_str()) {
+                continue;
             }
-            placed.push(PrimToPlace {
-                prim,
-                drawn_as,
-                own,
-                under,
-            });
+            if !is_drawn_as_a_mesh(type_name) && !PLACED_BY_THEIR_WORLD.contains(&&**type_name) {
+                return Ok(None);
+            }
+            if let Some(index) = to_place.index_of(path)? {
+                to_place.placed[index].drawn_as = Some(path.to_string());
+            }
         }
-        let skinned = (skeletons_of_the_skinned.iter())
-            .filter_map(|(mesh, skeleton)| Some(((*mesh).to_owned(), *skeletons.get(*skeleton)?)))
-            .collect();
+        let mut skinned = Vec::new();
+        for (mesh, skeleton) in skeletons_of_the_skinned {
+            if topmost.iter().any(|top| is_at_or_under(skeleton, top))
+                && let Some(index) =
+                    to_place.index_of(&sdf::Path::new(skeleton).map_err(SceneRefusal::stage)?)?
+            {
+                skinned.push((mesh.to_owned(), index));
+            }
+        }
+        let placed = to_place.placed;
         let what_moves = WhatMoves {
             moved: &moved,
             played: &played.values(),
@@ -308,15 +347,18 @@ impl SceneStage {
         }) {
             return Ok(None);
         }
+        let stage = self.stage_to_place(driven.iter().map(|(path, _)| path.as_str()))?;
         let mut kept = self.moved_prims.borrow_mut();
         // Those that moved for a picture before and rest in this one are read with the others.
         let holds_them_all = |kept: &MovedPrims| {
             (driven.iter()).all(|(path, attribute)| kept.are_moved_by(path, attribute))
         };
         if !kept.as_ref().is_some_and(holds_them_all) {
-            let stage = self.stage()?;
             let played = self.played_animations.borrow();
-            *kept = MovedPrims::of(stage, driven, &played, &self.bound_geometry.borrow())?;
+            let waiting = self.places_waiting.borrow();
+            let bound = self.bound_geometry.borrow();
+            let drawn = self.drawn_prims_of(stage)?;
+            *kept = MovedPrims::of(stage, driven, &played, &waiting, &bound, &drawn)?;
         }
         let Some(moved) = &*kept else {
             return Ok(None);

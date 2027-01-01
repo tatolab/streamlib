@@ -5,6 +5,7 @@
 //! drawing after one reads and lays out no mesh again.
 
 use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
 
 use openusd::{sdf, vt};
 
@@ -14,6 +15,7 @@ use crate::scene_drawing::{
     places_a_prim,
 };
 use crate::scene_refusal::SceneRefusal;
+use crate::scene_stage_layers::layer_path;
 
 /// The fields of a spec that list the specs under it, each compared as a spec itself.
 const CHILDREN_FIELDS: [&str; 2] = [PRIM_CHILDREN_FIELD, "propertyChildren"];
@@ -24,10 +26,12 @@ const SPECIFIER_FIELD: &str = "specifier";
 
 const CONNECTIONS_FIELD: &str = "connectionPaths";
 
+const VALUE_FIELD: &str = "default";
+
 const VALUE_TYPE_FIELD: &str = "typeName";
 
 /// The fields of an attribute that holds one value, whatever the time.
-const FIELDS_OF_ONE_VALUE: [&str; 4] = ["custom", "default", VALUE_TYPE_FIELD, "variability"];
+const FIELDS_OF_ONE_VALUE: [&str; 4] = ["custom", VALUE_FIELD, VALUE_TYPE_FIELD, "variability"];
 
 /// The value types of an input that can name the primvar a texture is laid over a mesh by.
 const NAME_VALUE_TYPES: [&str; 2] = ["string", "token"];
@@ -104,6 +108,21 @@ impl LayerOpinions {
             of_each_spec,
             child_prims_of_each_spec,
         })
+    }
+
+    /// Those of the layer file at `path`, or `None` where it does not open.
+    pub(super) fn of_the_file(path: &Path) -> Result<Option<Self>, SceneRefusal> {
+        match sdf::Layer::open(layer_path(path)?) {
+            Ok(layer) => Self::of(&layer).map(Some),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// The value `attribute` of the prim at `path` has whatever the time, where the layer says it.
+    pub(super) fn value_of(&self, path: &str, attribute: &str) -> Option<&vt::Value> {
+        (self.of_each_spec.get(&format!("{path}.{attribute}"))?)
+            .fields
+            .get(VALUE_FIELD)
     }
 
     /// Whether the prims both `self` and `other` list are in one order.

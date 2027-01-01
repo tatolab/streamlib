@@ -30,11 +30,15 @@ impl SceneStage {
             let mut converted = self.added_files.borrow_mut();
             usda_of_the_added_objects(objects, folder, &mut converted)?
         };
-        let driven = usda_of_the_driven_parts(parts, self.stage()?)?;
+        for part in parts {
+            self.take_in_what_places(&part.path)?;
+        }
+        let stage = self.stage_but_for_places_waiting()?;
+        let driven = usda_of_the_driven_parts(parts, stage)?;
         self.layers_in_memory
-            .replace(self.stage()?, folder, DRIVEN_LAYER_FILE_NAME, &driven)?;
+            .replace(stage, folder, DRIVEN_LAYER_FILE_NAME, &driven)?;
         self.layers_in_memory
-            .replace(self.stage()?, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
+            .replace(stage, folder, ADDED_LAYER_FILE_NAME, &added.usda)?;
         // An object or part moved keeps the meshes drawn and their layout; one added, let go
         // of, given another file or material, hidden or shown changes them.
         let paths = added.prims.iter().map(|(path, ..)| path.clone()).collect();
@@ -52,6 +56,7 @@ impl SceneStage {
         {
             self.geometry_generation.set(a_new_geometry_generation());
             self.forget_the_shared_prims();
+            self.forget_the_drawn_prims();
             self.added_prims.replace(drawn);
             self.instanced_prims.replace(added.instanced);
         }
@@ -64,9 +69,10 @@ impl SceneStage {
     pub fn replace_added_lights(&self, lights: &[AddedLight]) -> Result<Vec<String>, SceneRefusal> {
         self.forget_the_moved_prims();
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
+        self.forget_the_drawn_prims();
         let (usda, paths) = usda_of_the_added_lights(lights)?;
         self.layers_in_memory.replace(
-            self.stage()?,
+            self.stage_but_for_places_waiting()?,
             folder,
             ADDED_LIGHTS_LAYER_FILE_NAME,
             &usda,
@@ -84,8 +90,9 @@ impl SceneStage {
         self.forget_the_moved_prims();
         let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
         let (usda, paths) = usda_of_the_added_cameras(cameras)?;
+        self.forget_the_drawn_prims_without(&paths);
         self.layers_in_memory.replace(
-            self.stage()?,
+            self.stage_but_for_places_waiting()?,
             folder,
             ADDED_CAMERAS_LAYER_FILE_NAME,
             &usda,
@@ -107,7 +114,7 @@ impl SceneStage {
             usda_of_the_added_materials(materials, folder, &mut converted)?
         };
         self.layers_in_memory.replace(
-            self.stage()?,
+            self.stage_but_for_places_waiting()?,
             folder,
             ADDED_MATERIALS_LAYER_FILE_NAME,
             &usda,
