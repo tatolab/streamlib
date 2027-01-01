@@ -749,3 +749,104 @@ def test_each_live_fire_of_an_unwired_event_reaches_every_node_wired_to_it_once(
     assert first == second, "both listeners hear the same fires, each at the time it was made"
     assert len(first) == FIRES_OF_THE_EVENT
     assert first == sorted(set(first)), f"each fire keeps a time of its own: {first}"
+
+
+THROTTLE_SET_LIVE = 0.75
+
+A_REACTIVE_NODE_THAT_REPORTS_AN_ACTION_PRESSED_PUSHED_AND_LET_GO = f"""\
+import json
+
+from tatolab.sdk import InputPin, Trigger, log, node
+
+
+@node(execution="reactive")
+def ActionListener(
+    *,
+    pressed: InputPin[Trigger],
+    released: InputPin[Trigger],
+    held: InputPin[bool],
+    amount: InputPin[float],
+):
+    heard = {{"pressed": [], "released": [], "held": [], "amount": []}}
+    ports = {{"pressed": pressed, "released": released, "held": held, "amount": amount}}
+
+    def each_wake(ctx):
+        for name, port in ports.items():
+            while (message := port.read_message()) is not None:
+                heard[name].append([message.payload, message.timestamp_ns])
+        last = {{name: messages[-1][0] for name, messages in heard.items() if messages}}
+        if "released" in last and last.get("held") is False and last.get("amount") == {THROTTLE_SET_LIVE}:
+            log.info("MARKER:ACTION_HEARD " + json.dumps(heard))
+
+    return each_wake
+"""
+
+
+def test_an_action_set_live_gives_the_graph_its_press_release_hold_and_amount(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
+    tmp_path: Path,
+):
+    project_directory = a_project_with_one_node_of_its_own(
+        tmp_path / "an-action",
+        "action_listener",
+        A_REACTIVE_NODE_THAT_REPORTS_AN_ACTION_PRESSED_PUSHED_AND_LET_GO,
+    )
+    action, listener = str(uuid.uuid4()), str(uuid.uuid4())
+    comp_document = {
+        "asset": str(uuid.uuid4()),
+        "display_name": "Main",
+        "nodes": [
+            {
+                "id": action,
+                "name": "throttle",
+                "type": f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.action:Action",
+                "config": {"action": "throttle"},
+            },
+            {
+                "id": listener,
+                "name": "listener",
+                "type": "nodes.action_listener:ActionListener",
+                "config": {},
+            },
+        ],
+        "links": [
+            {
+                "source": {"node": action, "port": port},
+                "target": {"node": listener, "port": port},
+            }
+            for port in ("pressed", "released", "held", "amount")
+        ],
+    }
+    (project_directory / "comps" / "main.comp.json").write_text(
+        json.dumps(comp_document, indent=2) + "\n", encoding="utf-8"
+    )
+
+    tatolabd = start_tatolabd_running_project(
+        TatolabRunOfAProject(working_directory=project_directory)
+    )
+    project_id = tatolabd.await_the_latest_project_loaded(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    local_api = tatolabd.local_api_client()
+    local_api.await_every_node_running(project=project_id, timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    for live_set in (
+        {"input": "press"},
+        {"input": "move_to", "value": THROTTLE_SET_LIVE},
+        {"input": "release"},
+    ):
+        local_api.call_tool(
+            "set_node_input_value",
+            {
+                "comp": local_api.the_comp_placed_alone(project_id),
+                "node": action,
+                "mode": "live",
+                **live_set,
+            },
+        )
+    heard = tatolabd.await_marker("ACTION_HEARD")
+    tatolabd.interrupt()
+    tatolabd.await_clean_exit()
+
+    [[_, pressed_at_ns]] = heard["pressed"]
+    [[_, released_at_ns]] = heard["released"]
+    assert pressed_at_ns < released_at_ns
+    assert heard["held"][-2:] == [[True, pressed_at_ns], [False, released_at_ns]]
+    assert heard["amount"][-1][0] == THROTTLE_SET_LIVE
