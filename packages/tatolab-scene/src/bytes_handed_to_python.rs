@@ -114,10 +114,7 @@ fn meshes_laid_out(
 /// lowest and then the highest corner, three little-endian `float32`s each; a box that is empty, its
 /// lowest above its highest, for a mesh with no corners.
 #[pyfunction]
-fn boxes_laid_out<'py>(
-    python: Python<'py>,
-    textures: &PyDrawingTextures,
-) -> Bound<'py, PyBytes> {
+fn boxes_laid_out<'py>(python: Python<'py>, textures: &PyDrawingTextures) -> Bound<'py, PyBytes> {
     let boxes: Vec<u8> = (textures.textures.grids_boxes())
         .flat_map(|lies_in| {
             let [lowest, highest]: [[f64; 3]; 2] = [lies_in.min().into(), lies_in.max().into()];

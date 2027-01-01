@@ -126,6 +126,14 @@ class SceneStage:
         `None` for a prim with no transform of its own or one the stage does not define. Raises
         `ValueError` saying why the stage cannot read the prim's transform."""
 
+    def own_box_of(
+        self, prim_path: str
+    ) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None:
+        """The box the meshes at and under the prim at `prim_path` fill at rest, in that prim's own
+        space before its transform sizes and places it, as `(lowest, highest)`, or `None` where it
+        draws none. Meshes inside an instance, and those not drawn, are left out. Raises
+        `ValueError` for a prim the stage does not define."""
+
     def set_pose(
         self,
         prim_path: str,
