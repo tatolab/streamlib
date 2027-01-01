@@ -33,6 +33,14 @@ use crate::python_message_kind_read_types::{
 use crate::python_node_context::{PooledGpuFrameClaimHeldByARead, PythonGpuContextLimitedAccess};
 use crate::python_port_payload::PythonPortPayloadBorrow;
 
+/// A message's payload as a node reads it, the message, and the inbound link that brought it,
+/// if one did.
+type PayloadAndItsMessage<'py> = (
+    Bound<'py, PyAny>,
+    MessageReadFromInputPort,
+    Option<InboundLinkName>,
+);
+
 impl PythonNodeLinkDataAccess {
     /// The next message's payload on `port_name`, offering
     /// `offered_gpu_limited_access` to the type of its kind a read builds.
@@ -166,13 +174,7 @@ impl PythonNodeLinkDataAccess {
         port_name: &str,
         read_shape: PortPayloadReadShape,
         offered_gpu_limited_access: Option<&Bound<'py, PythonGpuContextLimitedAccess>>,
-    ) -> PyResult<
-        Option<(
-            Bound<'py, PyAny>,
-            MessageReadFromInputPort,
-            Option<InboundLinkName>,
-        )>,
-    > {
+    ) -> PyResult<Option<PayloadAndItsMessage<'py>>> {
         let port_name = &*declared_port_name_the_spelling_names(port_name)?;
         let Some(input_mailboxes) = self.input_mailboxes_reaching(port_name)? else {
             return Ok(None);
