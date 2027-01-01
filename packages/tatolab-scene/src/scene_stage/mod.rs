@@ -10,6 +10,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use openusd::{gf, sdf, tf, usd, vt};
@@ -19,8 +20,8 @@ use crate::scene_drawing::prim_pose::{self, COMMON_OPS, OpOrder, TRANSLATE_OP};
 use crate::scene_drawing::{
     BoundGeometry, DecodedTextures, EDITABLE_INPUTS, EditableInput, PivotAndAxes,
     RESET_XFORM_STACK, SceneDrawing, XFORM_OP_ORDER, blend_shape_weights_of, bound_preview_surface,
-    drawing_of_the_stage, joint_poses_of, texture_feeding, transform_time_span, world_transform,
-    world_transform_at,
+    drawing_of_the_stage, joint_poses_of, prims_drawn, texture_feeding, transform_time_span,
+    world_transform, world_transform_at,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{
@@ -32,8 +33,10 @@ use crate::scene_stage_layers::{
     refuse_an_unreadable_override_layer, transposed, written_into,
 };
 
+use drawn_prims::DrawnPrims;
 use moved_by_overrides::{SharedPrims, override_layer_text};
 use moved_meshes::MovedPrims;
+use places_waiting::PlacesWaiting;
 use played_animation::PlayedAnimations;
 
 use kept_geometry::leaves_the_geometry_as_it_is;
@@ -81,9 +84,9 @@ pub struct ScenePrim {
 
 /// A composed USD stage over one scene file, editable through its override layer.
 pub struct SceneStage {
-    /// The stage, which lacks what the animations being played have moved since it was last read:
-    /// `stage` writes that into it first.
-    but_for_what_plays: usd::Stage,
+    /// The stage, which lacks what the animations being played have moved since it was last read and
+    /// where an override layer that only moves prims has them: `stage` has it take those in first.
+    but_for_what_waits: usd::Stage,
     /// The override layer's identifier in the stage's layer stack.
     override_layer: String,
     /// The override layer's file, which a replaced override layer is written over.
@@ -109,6 +112,10 @@ pub struct SceneStage {
     bound_geometry: RefCell<BoundGeometry>,
     /// What the animations being played move.
     played_animations: RefCell<PlayedAnimations>,
+    /// The places an override layer moves prims to that the stage has yet to take in.
+    places_waiting: RefCell<PlacesWaiting>,
+    /// The prims the last drawing drew, kept until an edit may have changed which they are.
+    drawn_prims: RefCell<Option<Rc<DrawnPrims>>>,
     /// The prims that moved last, kept until an edit may have changed what they hold.
     moved_prims: RefCell<Option<MovedPrims>>,
     /// The prims other prims compose, kept until an edit may have changed which they are.
@@ -238,7 +245,7 @@ impl SceneStage {
             .identifier()
             .to_string();
         Ok(Self {
-            but_for_what_plays: stage,
+            but_for_what_waits: stage,
             override_layer,
             override_layer_file,
             layers_in_memory,
@@ -250,6 +257,8 @@ impl SceneStage {
             geometry_generation: Cell::new(a_new_geometry_generation()),
             bound_geometry: RefCell::default(),
             played_animations: RefCell::default(),
+            places_waiting: RefCell::default(),
+            drawn_prims: RefCell::default(),
             moved_prims: RefCell::default(),
             shared_prims: RefCell::default(),
         })
@@ -258,14 +267,19 @@ impl SceneStage {
     /// What a renderer draws of the stage: its meshes, materials, textures, lights and first
     /// camera. Each texture is decoded the first time a drawing reads it, and kept.
     pub fn drawing(&self) -> Result<SceneDrawing, SceneRefusal> {
+        let stage = self.stage()?;
+        let prims = prims_drawn(stage)?;
         let mut drawing = drawing_of_the_stage(
-            self.stage()?,
+            stage,
+            &prims,
             &mut self.decoded_textures.borrow_mut(),
             &mut self.bound_geometry.borrow_mut(),
             self.geometry_generation.get(),
             crate::drawing_textures::MOST_TRIANGLES,
         )?;
         drawing.instanced = self.instanced_prims.borrow().clone();
+        self.drawn_prims
+            .replace(Some(Rc::new(DrawnPrims::of(prims))));
         // Those that move are found among the meshes drawn.
         self.forget_the_moved_prims();
         // Found while the whole stage is read anyway, so the next move waits for none of it.
@@ -286,12 +300,9 @@ impl SceneStage {
         prim_path: &str,
         time_code: f64,
     ) -> Result<gf::Mat4d, SceneRefusal> {
-        let prim = self.defined_prim(prim_path)?;
-        world_transform_at(
-            self.stage()?,
-            prim.path(),
-            Some(usd::TimeCode::new(time_code)),
-        )
+        let stage = self.stage_at(prim_path)?;
+        let prim = defined_prim(stage, prim_path)?;
+        world_transform_at(stage, prim.path(), Some(usd::TimeCode::new(time_code)))
     }
 
     /// The first and last time code the transform of the prim at `prim_path` holds a time
@@ -301,8 +312,8 @@ impl SceneStage {
         &self,
         prim_path: &str,
     ) -> Result<Option<(f64, f64)>, SceneRefusal> {
-        let prim = self.defined_prim(prim_path)?;
-        transform_time_span(self.stage()?, prim.path())
+        let stage = self.stage_at(prim_path)?;
+        transform_time_span(stage, defined_prim(stage, prim_path)?.path())
     }
 
     /// Every prim the stage defines, parents before their children; a prim that only an `over`
@@ -371,12 +382,17 @@ impl SceneStage {
     /// a gizmo on it, or `None` for a prim with no transform of its own or one the stage does not
     /// define, as a selection left over from another scene names.
     pub fn pivot_and_axes_of(&self, prim_path: &str) -> Result<Option<PivotAndAxes>, SceneRefusal> {
-        let prim = match self.transformable_prim(prim_path) {
-            Ok(Some((prim, _))) => prim,
-            Ok(None) | Err(SceneRefusal::NoSuchPrim { .. }) => return Ok(None),
+        let stage = self.stage_to_place([prim_path])?;
+        let prim = match defined_prim(stage, prim_path) {
+            Ok(prim) => prim,
+            Err(SceneRefusal::NoSuchPrim { .. }) => return Ok(None),
             Err(refusal) => return Err(refusal),
         };
-        world_transform(self.stage()?, prim.path())
+        let waiting = self.places_waiting.borrow();
+        if !prim_pose::has_a_transform_of_its_own(&prim, &waiting.order_of(&prim)?)? {
+            return Ok(None);
+        }
+        (waiting.world_transform(stage, prim.path()))
             .map(PivotAndAxes::of)
             .map(Some)
     }
@@ -609,8 +625,10 @@ impl SceneStage {
         attribute: &str,
         value: impl Into<WiredValue>,
     ) -> Result<(), SceneRefusal> {
+        // The wire's value goes over the one the override layer has for it.
+        self.take_in_what_places(prim_path)?;
         // What an animation has yet to write is of no attribute a wire drives.
-        let prim = defined_prim(&self.but_for_what_plays, prim_path)?;
+        let prim = defined_prim(&self.but_for_what_waits, prim_path)?;
         if !leaves_the_geometry_as_it_is(attribute) {
             self.geometry_generation.set(a_new_geometry_generation());
         }
@@ -648,7 +666,7 @@ impl SceneStage {
             });
         }
         self.edit_into(
-            self.but_for_what_plays.edit_target_session(),
+            self.but_for_what_waits.edit_target_session(),
             SceneRefusal::NoWiredLayer,
         )?;
         prim.create_attribute(attribute, MATRIX)
@@ -689,7 +707,7 @@ impl SceneStage {
             _ => 0,
         };
         self.edit_into(
-            self.but_for_what_plays.edit_target_session(),
+            self.but_for_what_waits.edit_target_session(),
             SceneRefusal::NoWiredLayer,
         )?;
         let attribute = prim
@@ -795,41 +813,25 @@ impl SceneStage {
         prim: &usd::Prim,
         attributes: impl Iterator<Item = &'a str>,
     ) -> Result<(), SceneRefusal> {
-        let wired_layer = self
-            .stage()?
-            .session_layer()
-            .ok_or(SceneRefusal::NoWiredLayer)?;
-        let folder = self.override_layer_file.parent().unwrap_or(Path::new("."));
-        let driven_layer = self
-            .stage()?
-            .layer(layer_path(&folder.join(DRIVEN_LAYER_FILE_NAME))?)
-            .map_err(SceneRefusal::stage)?
-            .ok_or(SceneRefusal::NoAddedLayer)?;
-        let layers = [wired_layer, driven_layer];
-        let layers = layers
-            .iter()
-            .map(|layer| layer.try_borrow().map_err(SceneRefusal::stage))
-            .collect::<Result<Vec<_>, _>>()?;
-        for attribute in attributes {
-            let Ok(path) = prim.path().append_property(attribute) else {
-                continue;
-            };
-            let driven = layers
-                .iter()
-                .any(|layer| layer.attribute(path.clone()).ok().flatten().is_some());
-            if driven {
-                return Err(SceneRefusal::PoseDrivenByAWire {
-                    path: prim.path().as_str().to_owned(),
-                    attribute: attribute.to_owned(),
-                });
-            }
+        let path = prim.path().as_str();
+        match self.driven_among(attributes.map(|attribute| (path, attribute)))? {
+            None => Ok(()),
+            Some((path, attribute)) => Err(SceneRefusal::PoseDrivenByAWire {
+                path: path.to_owned(),
+                attribute: attribute.to_owned(),
+            }),
         }
-        Ok(())
     }
 
-    /// The override layer, as the stage holds it.
+    /// The override layer, once the stage has taken in the newest.
     fn override_layer_handle(&self) -> Result<sdf::LayerHandle, SceneRefusal> {
-        self.stage()?
+        self.stage()?;
+        self.held_override_layer()
+    }
+
+    /// The override layer as the stage holds it, which may lack places it has yet to take in.
+    fn held_override_layer(&self) -> Result<sdf::LayerHandle, SceneRefusal> {
+        self.but_for_what_waits
             .layer(&self.override_layer)
             .map_err(SceneRefusal::stage)?
             .ok_or(SceneRefusal::NoOverrideLayer)
@@ -851,7 +853,7 @@ impl SceneStage {
         target: Option<usd::EditTarget>,
         missing: SceneRefusal,
     ) -> Result<(), SceneRefusal> {
-        self.but_for_what_plays
+        self.but_for_what_waits
             .set_edit_target(target.ok_or(missing)?)
             .map_err(SceneRefusal::authoring)
     }
@@ -961,6 +963,7 @@ where
 }
 mod added_by_nodes;
 mod box_of_a_prim;
+mod drawn_prims;
 mod driven_value;
 mod kept_geometry;
 mod materialx_inputs;
@@ -968,5 +971,6 @@ mod moved_by_overrides;
 mod moved_lenses;
 mod moved_meshes;
 mod moved_poses;
+mod places_waiting;
 mod played_animation;
 mod sounds;
