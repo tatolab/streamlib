@@ -4,6 +4,8 @@
 //! The glowing surface each rect light stands on, as a set's screen is lit: a light laid over the
 //! surface, facing the way it does, stands in for the light the surface gives off.
 
+use std::cell::LazyCell;
+
 use openusd::gf;
 
 use super::glowing_objects::MOST_TRIANGLES_TOLD;
@@ -60,29 +62,44 @@ pub(super) fn glow_to_stand_on(
     })
 }
 
-/// How far `light`'s face lies off the triangle whose middle is `middle` and whose front faces
-/// `normal`, or `None` where it does not lie over it, by what `a_light_stands_on` in the shaders tells a glowing pixel by.
-fn stands_off(light: &PlacedLight, middle: gf::Vec3d, normal: gf::Vec3d) -> Option<f64> {
-    let off = middle - light.world.transform([0.0; 3].into());
-    let across = light
-        .world
-        .transform_dir([f64::from(light.half_sides[0]), 0.0, 0.0].into());
-    let up = light
-        .world
-        .transform_dir([0.0, f64::from(light.half_sides[1]), 0.0].into());
-    let facing = light
-        .world
-        .transform_dir([0.0, 0.0, -1.0].into())
-        .normalize();
-    let sides = [across.length(), up.length()];
-    let reach = sides[0] + sides[1];
-    let how_far = off.dot(facing).abs();
-    let stands_on_it = reach > 0.0
-        && normal.dot(facing) > 0.5
-        && how_far < 0.1 * reach
-        && off.dot(across).abs() / sides[0].max(1e-6) < sides[0] + 0.02 * reach
-        && off.dot(up).abs() / sides[1].max(1e-6) < sides[1] + 0.02 * reach;
-    stands_on_it.then_some(how_far)
+/// A light's face where it stands, to tell many triangles by.
+struct FaceOfALight {
+    middle: gf::Vec3d,
+    facing: gf::Vec3d,
+    across: gf::Vec3d,
+    up: gf::Vec3d,
+    /// How long `across` and `up` are.
+    sides: [f64; 2],
+}
+
+impl FaceOfALight {
+    fn of(light: &PlacedLight) -> Self {
+        let along = |way: [f64; 3]| light.world.transform_dir(way.into());
+        let [across, up] = light.half_sides.map(f64::from);
+        let (across, up) = (along([across, 0.0, 0.0]), along([0.0, up, 0.0]));
+        Self {
+            middle: light.world.transform([0.0; 3].into()),
+            facing: along([0.0, 0.0, -1.0]).normalize(),
+            across,
+            up,
+            sides: [across.length(), up.length()],
+        }
+    }
+
+    /// How far it lies off the triangle whose middle is `middle` and whose front faces `normal`, or
+    /// `None` where it does not lie over it, by what `a_light_stands_on` in the shaders tells a
+    /// glowing pixel by.
+    fn stands_off(&self, middle: gf::Vec3d, normal: gf::Vec3d) -> Option<f64> {
+        let off = middle - self.middle;
+        let reach = self.sides[0] + self.sides[1];
+        let how_far = off.dot(self.facing).abs();
+        let stands_on_it = reach > 0.0
+            && how_far < 0.1 * reach
+            && normal.dot(self.facing) > 0.5
+            && off.dot(self.across).abs() / self.sides[0].max(1e-6) < self.sides[0] + 0.02 * reach
+            && off.dot(self.up).abs() / self.sides[1].max(1e-6) < self.sides[1] + 0.02 * reach;
+        stands_on_it.then_some(how_far)
+    }
 }
 
 /// The middle of the triangle of `corners` that `world` places and the way its front faces, or
@@ -131,12 +148,13 @@ fn may_stand_in_the_box(
 /// How far `light` stands off the nearest it stands on of the triangles whose corners' floats are
 /// `corners`, which `world` places, or `None` where it stands on none.
 fn stands_off_the_grid(light: &PlacedLight, corners: &[f32], world: &gf::Mat4d) -> Option<f64> {
+    let face = FaceOfALight::of(light);
     let (corners, _) = corners.as_chunks::<FLOATS_PER_CORNER>();
     let (triangles, _) = corners.as_chunks::<3>();
     triangles
         .iter()
         .filter_map(|corners| face_of(world, corners.map(|[x, y, z, ..]| [x, y, z])))
-        .filter_map(|(middle, normal)| stands_off(light, middle, normal))
+        .filter_map(|(middle, normal)| face.stands_off(middle, normal))
         .min_by(f64::total_cmp)
 }
 
@@ -222,12 +240,13 @@ impl LightsOnGlows {
             }
             // What is found is in the order of the records.
             before = &before[before.partition_point(|stood| stood.record < record)..];
+            // Worked out once for all the lights it is compared with, and only where there are any.
+            let held_in = LazyCell::new(|| Ball::around(&grid.local_bounds, &mesh.world));
             let stands_on_it = |(index, light, reached): &(usize, &PlacedLight, Ball)| {
                 let floats =
                     grid.corners.start * FLOATS_PER_CORNER..grid.corners.end * FLOATS_PER_CORNER;
                 let corners = || vertices.floats.get(floats).unwrap_or_default();
-                let may_stand_on_it = reached
-                    .touches(&Ball::around(&grid.local_bounds, &mesh.world))
+                let may_stand_on_it = reached.touches(&held_in)
                     && may_stand_in_the_box(light, &grid.local_bounds, &mesh.world);
                 let how_far = may_stand_on_it
                     .then(|| stands_off_the_grid(light, corners(), &mesh.world))
