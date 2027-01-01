@@ -391,7 +391,7 @@ impl HelperProcessGpuExchangeClient {
     /// chain or shape.
     pub(crate) fn texture_an_acquire_answered(
         self: &Arc<Self>,
-        python: Python<'_>,
+        _python: Python<'_>,
         answered: AcquireAnswered<'_, '_>,
         node_output_pool: Option<NodeOutputPoolRequest<'_>>,
     ) -> PyResult<HelperAcquiredTexture> {
