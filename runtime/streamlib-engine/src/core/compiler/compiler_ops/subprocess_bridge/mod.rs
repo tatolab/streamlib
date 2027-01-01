@@ -3,6 +3,7 @@
 
 mod contents_edits_awaiting_their_answer;
 mod escalate_transport;
+mod graphics_kernel_built_logged;
 mod host_wait_on_the_gpu_logged;
 mod lifecycle_commands_to_one_subprocess;
 mod subprocess_bridge_frame_program_worker;

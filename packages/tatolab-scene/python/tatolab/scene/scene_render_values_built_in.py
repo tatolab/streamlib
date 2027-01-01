@@ -137,8 +137,10 @@ class _Rested:
     since: float
     request: Any = None
     asked_at: float = 0.0
-    #: Whether it draws with the kernel, which is built, and whether the engine refused it.
+    #: Whether it draws with the kernel, which is built, whether the log says so, and whether the
+    #: engine refused it.
     drawn: bool = False
+    said_drawn: bool = False
     refused: bool = False
 
 
@@ -198,6 +200,9 @@ class ValuesBuiltIn:
             self._rested[surface] = _Rested(given, time.monotonic())
             return reading
         if held.drawn:
+            if not held.said_drawn:
+                held.said_drawn = True
+                log.info(f"Scene Render draws {kind.named} with {_named(surface)} built in from this frame on")
             return held.request.kernel()
         rests_for = RESTED_AFTER_SECONDS * 2 ** max(0, self._made[surface] + 1 - KERNELS_MADE_SOON)
         if held.request is None and not self._asks_no_more and time.monotonic() - held.since >= rests_for:
