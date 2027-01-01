@@ -569,6 +569,26 @@ fn a_mesh_authoring_its_tangents_keeps_them() {
     );
 }
 
+#[test]
+fn a_mesh_authoring_a_tangent_of_no_length_takes_the_ones_its_texture_coordinates_say() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = folder.path().join("shard.usda");
+    let one_of_no_length = A_TRIANGLE_AUTHORING_TANGENTS_USDA
+        .replace(
+            "[(0, 1, 0, -1)]",
+            "[(0, 1, 0, -1), (0, 1, 0, -1), (0, 0, 0, 1)]",
+        )
+        .replace("\"constant\"", "\"vertex\"");
+    std::fs::write(&source, one_of_no_length).unwrap();
+
+    let drawing = opened(&source, folder.path()).drawing().unwrap();
+
+    assert_eq!(
+        *the_only_mesh(&drawing).tangents,
+        vec![[1.0, 0.0, 0.0, 1.0]; 3]
+    );
+}
+
 /// How far out of the surface the tangent of each of `mesh`'s corners leans, at most: 1 straight
 /// out of it.
 fn farthest_out_of_the_surface(mesh: &DrawnMesh) -> f32 {

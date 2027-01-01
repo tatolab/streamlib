@@ -237,7 +237,7 @@ pub struct DrawnMesh {
     pub second_texture_coordinates: Option<Arc<[[f32; 2]]>>,
     /// Each corner's tangent, the way its texture's `s` runs, with `w` saying which way `t`
     /// runs, never straight out of the surface: the mesh's own `primvars:tangents`, or MikkTSpace's
-    /// where it authors none.
+    /// where it authors none, or one of them straight out of the surface or of no length.
     pub tangents: Arc<[[f32; 4]]>,
     /// The index in `SceneDrawing::materials` of the material the mesh is bound to, or `None`
     /// for one drawn in its display color.
