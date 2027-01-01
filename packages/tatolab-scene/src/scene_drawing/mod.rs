@@ -31,6 +31,7 @@ use openusd::{gf, sdf, usd};
 
 pub use blend_shapes::DrawnBlendShapes;
 pub(crate) use blend_shapes::blend_shape_weights_of;
+pub(crate) use built_in_shapes::is_drawn_as_a_mesh;
 pub(crate) use drawn_materials::{
     CLEARCOAT, CLEARCOAT_ROUGHNESS, DIFFUSE_COLOR, EDITABLE_INPUTS, EMISSIVE_COLOR, EditableInput,
     IOR, METALLIC, NORMAL, OCCLUSION, OPACITY, ROUGHNESS, SPECULAR_COLOR, TRANSLATED_FROM,
@@ -746,11 +747,6 @@ pub(crate) const DRAWN_TYPES: &[&str] = &[
     "DiskLight",
     "DomeLight",
 ];
-
-/// Whether a prim of `type_name` is drawn as a mesh: a `Mesh`, or one of USD's own shapes.
-pub(crate) fn is_drawn_as_a_mesh(type_name: &str) -> bool {
-    type_name == "Mesh" || built_in_shapes::is_a_built_in_shape(type_name)
-}
 
 /// Each mesh's geometry, read once while the stage's geometry stays the same: its triangles, by
 /// the mesh's path, or its prototype's for one inside an instance, and the primvar its texture

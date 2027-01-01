@@ -23,6 +23,11 @@ pub(super) fn is_a_built_in_shape(type_name: &str) -> bool {
     BUILT_IN_SHAPES.contains(&type_name)
 }
 
+/// Whether a prim of `type_name` is drawn as a mesh: a `Mesh`, or one of USD's own shapes.
+pub(crate) fn is_drawn_as_a_mesh(type_name: &str) -> bool {
+    type_name == "Mesh" || is_a_built_in_shape(type_name)
+}
+
 /// The faces of a shape, counter-clockwise from outside, each corner with a point, a normal and
 /// texture coordinates of its own.
 #[derive(Debug, Default)]
@@ -103,7 +108,8 @@ impl Axis {
         }
     }
 
-    /// What lies `along` this axis and `across` it, along the two axes after it in turn.
+    /// The point, or direction, that lies `along` this axis and as far as `first` and `second` say
+    /// along the two axes after it in turn, as Y and Z come after X.
     fn placed(self, [first, second]: [f64; 2], along: f64) -> gf::Vec3f {
         let [x, y, z] = match self {
             Self::X => [along, first, second],
