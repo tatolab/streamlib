@@ -409,7 +409,7 @@ pub(crate) fn the_value_an_input_reads(
 /// The value input `port` of `node` in `graph` reads while no link feeds it, as its node is
 /// handed it: what [`the_value_an_input_reads`] renders, and for a bundle input the bundle its
 /// members read. `None` when it reads nothing.
-fn the_value_an_unlinked_input_is_handed(
+pub(crate) fn the_value_an_unlinked_input_is_handed(
     graph: &Graph,
     node: &GraphNode,
     port: &PortInfo,
@@ -608,6 +608,16 @@ pub enum InputValuesSetLive {
     /// One value is held on the graph: a setting, a config field exposed as an input, an input
     /// its node does not have, or a node the graph does not hold. None was set.
     OnTheGraph,
+}
+
+/// A value left out of those moved live, every other one still made: its input does not take it,
+/// or nothing in the project holds its input live.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputValueNotSetLive {
+    /// The index of the value among those asked.
+    pub set_index: usize,
+    /// Why, in the runtime's words.
+    pub runtime_words: String,
 }
 
 /// Why a live set of values was refused, every value left as it was.

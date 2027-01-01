@@ -14,14 +14,15 @@ use crate::core::nodes::NodeTypesOneProjectResolves;
 mod bundle_input_read;
 mod live_input_values;
 mod live_input_values_kept_in_the_project_store;
+mod value_part_way_to_another;
 mod values_wires_carry_into_settings;
 
 pub(crate) use bundle_input_read::{
     ValuesABundleInputHolds, the_bundle_members_of, the_input_values_a_live_set_is_checked_against,
 };
 pub use live_input_values::{
-    InputValueSetLive, InputValueToSetLive, InputValuesSetLive, LiveInputValueSetRefusal,
-    LiveInputValuesOfAProject, a_live_set_replaces_an_earlier_one,
+    InputValueNotSetLive, InputValueSetLive, InputValueToSetLive, InputValuesSetLive,
+    LiveInputValueSetRefusal, LiveInputValuesOfAProject, a_live_set_replaces_an_earlier_one,
     the_words_of_an_input_set_twice_live,
 };
 pub(crate) use live_input_values::{
@@ -29,9 +30,11 @@ pub(crate) use live_input_values::{
     the_lifetime_of_the_input, the_node_reads_a_value_set_on_the_input_whole,
     the_pin_values_with_the_live_ones_over_them, the_read_of_an_input_a_link_feeds,
     the_read_of_an_unfed_input, the_settings_rendered_reading_the_values_held,
-    the_unlinked_input_values, the_value_an_input_reads, the_values_of_the_inputs_no_link_feeds,
+    the_unlinked_input_values, the_value_an_input_reads, the_value_an_unlinked_input_is_handed,
+    the_values_of_the_inputs_no_link_feeds,
 };
 pub(crate) use live_input_values_kept_in_the_project_store::LiveInputValuesKeptInTheProjectStore;
+pub(crate) use value_part_way_to_another::the_value_part_way_to_another;
 pub(crate) use values_wires_carry_into_settings::{
     ValuesWiresCarryIntoSettings, forget_what_a_link_into_a_setting_carried,
 };

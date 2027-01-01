@@ -18,7 +18,7 @@ use crate::core::compiler::{Compiler, CompilerTransactionHandle, PendingOperatio
 use crate::core::descriptors::{NodeClassImportPath, PinGroupDescriptor};
 use crate::core::graph::graph_snapshot::NodeChangeADrawnLinkBlocks;
 use crate::core::graph::input_values::{
-    InputValueToSetLive, InputValuesSetLive, LiveInputValueSetRefusal,
+    InputValueNotSetLive, InputValueToSetLive, InputValuesSetLive, LiveInputValueSetRefusal,
 };
 use crate::core::graph::{
     ALinkConnected, Graph, GraphEdgeWithComponents, GraphNodeWithComponents, LinkUniqueId,
@@ -674,6 +674,23 @@ impl RuntimeOperations for LoadedProjectInThisRuntime {
         sets: &[InputValueToSetLive],
     ) -> std::result::Result<InputValuesSetLive, LiveInputValueSetRefusal> {
         LoadedProjectInThisRuntime::set_input_values_live(self, sets)
+    }
+
+    fn move_input_values_live(
+        &self,
+        sets: &[InputValueToSetLive],
+        over: std::time::Duration,
+    ) -> std::result::Result<Vec<InputValueNotSetLive>, LiveInputValueSetRefusal> {
+        LoadedProjectInThisRuntime::move_input_values_live(self, sets, over)
+    }
+
+    fn the_value_an_input_reads_now(
+        &self,
+        node: uuid::Uuid,
+        input: &str,
+        member: Option<&str>,
+    ) -> Option<serde_json::Value> {
+        LoadedProjectInThisRuntime::the_value_an_input_reads_now(self, node, input, member)
     }
 
     fn edit_the_contents_of_a_running_node(

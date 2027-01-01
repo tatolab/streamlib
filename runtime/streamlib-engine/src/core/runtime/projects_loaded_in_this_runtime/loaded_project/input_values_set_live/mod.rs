@@ -28,13 +28,16 @@ use crate::core::graph::input_values::{
     a_live_set_replaces_an_earlier_one, refuse_an_input_value_its_input_does_not_take,
     the_control_value_of_a_pin, the_input_value_change,
     the_input_values_a_live_set_is_checked_against, the_lifetime_of_the_input,
-    the_words_of_an_input_set_twice_live,
+    the_value_an_unlinked_input_is_handed, the_words_of_an_input_set_twice_live,
 };
-use crate::core::graph::{Graph, GraphNode, NodeRunId};
+use crate::core::graph::{Graph, GraphNode, NodeRunId, WhatTheLinksIntoAnInputFeed};
 use crate::core::pin_value_packing::channel_count_of;
 use crate::core::pubsub::RuntimeEvent;
 
+mod input_values_moved_over_time;
 mod trigger_fires_set_live;
+
+pub(super) use input_values_moved_over_time::InputValuesMovingToNewOnes;
 
 use trigger_fires_set_live::{
     TriggerFiresDelivery, is_a_fire, refuse_a_fire_no_running_node_reads,
@@ -64,6 +67,29 @@ impl LoadedProjectInThisRuntime {
             }
             Ok(InputValuesSetLive::ApartFromTheGraph(held_live.made))
         })
+    }
+
+    /// The value input `input` of `node` of this project, or its member `member`, reads now
+    /// while no link feeds it; `None` while one does, and where there is none.
+    pub(crate) fn the_value_an_input_reads_now(
+        &self,
+        node: Uuid,
+        input: &str,
+        member: Option<&str>,
+    ) -> Option<serde_json::Value> {
+        let graph = self.compiler.graph_lock().read();
+        let node = graph.node_by_uuid(node)?;
+        let port = node.input_port(input)?;
+        let fed = WhatTheLinksIntoAnInputFeed::of(&graph, &node.id, &port.name);
+        if member.map_or_else(|| fed.anything(), |member| fed.the_member(member)) {
+            return None;
+        }
+        let whole_value = the_value_an_unlinked_input_is_handed(&graph, node, port)?;
+        streamlib_project_repository::the_value_held_on_the_input_or_its_member(
+            Some(&whole_value),
+            member,
+        )
+        .cloned()
     }
 
     /// Run `change`, a change of one of this project's input values, while no other is made.
@@ -215,6 +241,34 @@ fn the_live_value_each_input_holds_after_the_sets<'set>(
     live_after_the_sets
 }
 
+/// Refuse `set` on `set_on` of `graph` when its input does not take its value, the input's live
+/// value being `live_after_the_set` once it and every set made with it is.
+fn refuse_a_set_its_input_does_not_take(
+    graph: &Graph,
+    set_on: &GraphNode,
+    set: &InputValueToSetLive,
+    live_after_the_set: Option<&serde_json::Value>,
+) -> std::result::Result<(), InputValueRefusal> {
+    // The set names the node in its comp, so the refusal names it there too.
+    let own_name = graph.the_own_name_of(set_on);
+    refuse_an_input_value_its_input_does_not_take(
+        graph.node_types_this_project_resolves(),
+        &NodeAnInputValueIsSetOn {
+            name: &own_name,
+            node_type: &set_on.node_type,
+            input_values_after_the_set: &the_input_values_a_live_set_is_checked_against(
+                set_on,
+                &set.input,
+                live_after_the_set,
+            ),
+        },
+        &set.input,
+        set.member.as_deref(),
+        set.value.as_ref(),
+    )?;
+    refuse_a_value_its_own_helper_does_not_read(graph, set_on, &set.input, live_after_the_set)
+}
+
 /// Set each of `sets` live in `graph`'s live values and answer how each node set on takes its
 /// values and each node fired its fires; `None`, with nothing set, when one is held on the graph.
 /// A value its input does not take, a second value on one input of one node, and a fire no
@@ -251,35 +305,11 @@ fn set_the_input_values_live(
             .get(&(set.node, set.input.as_str()))
             .cloned()
             .flatten();
-        // The set names the node in its comp, so the refusal names it there too.
-        let own_name = graph.the_own_name_of(set_on);
-        refuse_an_input_value_its_input_does_not_take(
-            graph.node_types_this_project_resolves(),
-            &NodeAnInputValueIsSetOn {
-                name: &own_name,
-                node_type: &set_on.node_type,
-                input_values_after_the_set: &the_input_values_a_live_set_is_checked_against(
-                    set_on,
-                    &set.input,
-                    live_after_the_set.as_ref(),
-                ),
-            },
-            &set.input,
-            set.member.as_deref(),
-            set.value.as_ref(),
-        )
-        .and_then(|()| {
-            refuse_a_value_its_own_helper_does_not_read(
-                graph,
-                set_on,
-                &set.input,
-                live_after_the_set.as_ref(),
-            )
-        })
-        .map_err(|refusal| LiveInputValueSetRefusal::TheInputDoesNotTakeIt {
-            set_index,
-            refusal,
-        })?;
+        refuse_a_set_its_input_does_not_take(graph, set_on, set, live_after_the_set.as_ref())
+            .map_err(|refusal| LiveInputValueSetRefusal::TheInputDoesNotTakeIt {
+                set_index,
+                refusal,
+            })?;
         value_sets.push((set_index, set));
         set_on_each.push(set_on);
     }
