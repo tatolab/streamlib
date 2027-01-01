@@ -27,7 +27,6 @@ from .scene_render_frame_program import ExtentOf, Groups, PerFrame, ProgramTextu
 from .scene_render_particles_shaders import (
     PARTICLES_BINDING,
     PARTICLES_COVERED_BINDING,
-    PARTICLES_COVERED_SLANG,
     PARTICLES_COVERED_WRITTEN_BINDING,
     PARTICLES_FRAGMENT_SLANG,
     PARTICLES_IN_A_GROUP,
@@ -159,7 +158,6 @@ class ParticlesDrawn:
         self._requests: "dict[tuple[str, bool], Any]" = {}
         self._refused = False
         self._left_out = 0
-        self._covering: Any = None
         self._told = ProgramTexture("particles covered", "rgba8_unorm", ("storage_binding", "texture_binding"), 1)
         # By the name of the node adding each that this frame's rays look over, the texel its first is told at.
         self._told_from: "dict[str, int]" = {}
@@ -176,17 +174,16 @@ class ParticlesDrawn:
         log.warning(f"Scene Render draws particles under roofs too at {extent[0]}x{extent[1]}: {reason}")
 
     def covering_passes(
-        self, gpu: Any, frame: ParticlesOfAFrame, structure: Any, nearness: Any, extent: "tuple[int, int]", view: Any, constants: Any
+        self, covering: Any, frame: ParticlesOfAFrame, structure: Any, nearness: Any, extent: "tuple[int, int]", view: Any, constants: Any
     ) -> "list[FramePass]":
         """The passes finding which of `frame`'s falling particles, their splashes and ripples have
-        something over them, by rays through `structure`, ahead of every pass drawing them; none where it
-        is `None`. The picture, `extent` pixels drawn through `view`, shows surfaces as near as `nearness`."""
+        something over them, by the kernel `covering` with rays through `structure`, ahead of every
+        pass drawing them; none where that is `None`. The picture, `extent` pixels drawn through `view`,
+        shows surfaces as near as `nearness`."""
         self._told_from = {}
         falling = [each for each in frame.added[:MOST_CLOUDS] if falls_in_the_open(each, frame.z_up)]
         if structure is None or self._no_room_to_tell or not falling:
             return []
-        if self._covering is None:
-            self._covering = gpu.create_compute_kernel(source=PARTICLES_COVERED_SLANG, push_constant_size=SCENE_RENDER_PUSH_CONSTANT_SIZE)
         found, told_from = [], 0
         for each in falling:
             self._told_from[each.name] = told_from
@@ -196,7 +193,7 @@ class ParticlesDrawn:
             found.append(
                 FramePass(
                     self.PART,
-                    self._covering,
+                    covering,
                     {
                         "bindings": {
                             PARTICLES_BINDING: numbers,

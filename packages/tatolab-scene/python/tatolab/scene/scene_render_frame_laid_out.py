@@ -424,7 +424,7 @@ def lay_out_the_frame(
     haze_passes = parts.haze.passes(targets, extent, view, frame.haze, scene_bindings, constants) if hazed else []
     # Planned first, as the passes drawing them read which are covered.
     covering_passes = parts.particles.covering_passes(
-        gpu, frame.particles, parts.traced.structure, targets[NEARNESS], extent, view, constants
+        parts.traced.covering_particles, frame.particles, parts.traced.structure, targets[NEARNESS], extent, view, constants
     )
     # Over the finished light, as they are gone too soon for the anti-aliasing to follow.
     particle_passes = parts.particles.passes(
