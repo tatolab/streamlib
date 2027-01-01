@@ -54,7 +54,7 @@ pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{
     OrderEntry, RESET_XFORM_STACK, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER, as_it_applies,
     is_a_transform_operation, local_transform_in_order, matrix_with_the_value, operation_matrix,
-    order_of, prim_pose, transform_time_span, world_transform, world_transform_at,
+    order_of, places_a_prim, prim_pose, transform_time_span, world_transform, world_transform_at,
 };
 pub(crate) use skinning::joint_poses_of;
 pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
