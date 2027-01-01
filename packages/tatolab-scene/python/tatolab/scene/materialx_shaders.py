@@ -469,6 +469,9 @@ static float3 mirrored_of_even_light = float3(0.0, 0.0, 0.0);
 static float3 sent_of_even_light = float3(0.0, 0.0, 0.0);
 // What it glows with and what passes through it, which no light shining on it makes more or less.
 static float3 its_own_light = float3(0.0, 0.0, 0.0);
+// How much of its light it mirrors, of what shines on it and were that even all around; the larger counts.
+static float mirrored_of_its_light = 0.0;
+static float mirrored_were_it_even = 0.0;
 static float mirrored_share = 0.0;
 // How much of the light around the last lobe asking for it reflects.
 static float3 last_reflects = float3(0.0, 0.0, 0.0);
@@ -524,10 +527,10 @@ def telling_what_it_mirrors(source: str) -> str:
 #: How much of the light an entry point returns is mirrored, before its surface's tint.
 _MIRRORED_SHARE_SLANG = """    const float3 seen_as = float3(0.2126, 0.7152, 0.0722);
     float all_its_light = max(dot(out1.rgb, seen_as), 1e-6);
-    mirrored_share = saturate(max(
-        dot(mirrored_light, seen_as) / all_its_light,
-        dot(mirrored_of_even_light, seen_as) / max(dot(sent_of_even_light, seen_as), 1e-6)
-            * saturate(1.0 - dot(its_own_light, seen_as) / all_its_light)));
+    mirrored_of_its_light = dot(mirrored_light, seen_as) / all_its_light;
+    mirrored_were_it_even = dot(mirrored_of_even_light, seen_as) / max(dot(sent_of_even_light, seen_as), 1e-6)
+                          * saturate(1.0 - dot(its_own_light, seen_as) / all_its_light);
+    mirrored_share = saturate(max(mirrored_of_its_light, mirrored_were_it_even));
 """
 
 

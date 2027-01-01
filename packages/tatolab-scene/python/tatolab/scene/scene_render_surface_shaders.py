@@ -53,6 +53,10 @@ from .scene_render_soaked_light import with_the_soaked_light_drawn_apart
 from .scene_render_traced_shadows_read import reading_no_traced_shadows
 
 
+#: What colors the light a document's material draws, Slang of the fragment.
+TINT_OF_A_DOCUMENT = "fragment.tint"
+
+
 class MaterialXDocument(NamedTuple):
     """The document a material draws through, and the material of it, or `None` for its first, and
     whether the stage has light soak into it, whatever its document says."""
@@ -190,6 +194,17 @@ def generated_in_ms(kind: SurfaceKind) -> "tuple[GeneratedMaterialShader, float]
 
 def surface_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, bindings: SceneRenderBindings) -> str:
     """The Scene Render fragment stage of `shader`, that of `kind`, bound as `bindings` says."""
+    fragment = light_fragment(kind, shader, bindings)
+    if kind.see_through:
+        return laid_over_the_video(reading_no_traced_shadows(fragment))
+    if shader.soaks:
+        return with_the_soaked_light_drawn_apart(fragment, kind.tells_what_it_mirrors)
+    return beside_its_mirrored_share(fragment) if kind.tells_what_it_mirrors else fragment
+
+
+def light_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, bindings: SceneRenderBindings) -> str:
+    """The fragment stage of `surface_fragment` that returns the light alone, leaving how much of it is mirrored
+    in `mirrored_share` where its `kind` tells, and the light that soaks into it in what `materialx_soaked_light` names."""
     if isinstance(kind.shader, MaterialXDocument):
         fragment = scene_render_fragment(
             shader,
@@ -197,15 +212,11 @@ def surface_fragment(kind: SurfaceKind, shader: GeneratedMaterialShader, binding
             SCENE_RENDER_SHARED_SLANG,
             bindings,
             entry_lines=SLOT_ENTRY_LINE,
-            tint="fragment.tint",
+            tint=TINT_OF_A_DOCUMENT,
         )
     else:
         fragment = preview_surface_fragment(shader, bindings, kind.draws_glass)
-    if kind.see_through:
-        return laid_over_the_video(reading_no_traced_shadows(fragment))
-    if shader.soaks:
-        return with_the_soaked_light_drawn_apart(fragment, kind.tells_what_it_mirrors)
-    return beside_its_mirrored_share(telling_what_it_mirrors(fragment)) if kind.tells_what_it_mirrors else fragment
+    return telling_what_it_mirrors(fragment) if kind.tells_what_it_mirrors and not shader.soaks else fragment
 
 
 def preview_surface_fragment(

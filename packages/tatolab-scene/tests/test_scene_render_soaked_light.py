@@ -15,7 +15,8 @@ from typing import Any
 
 import numpy
 import pytest
-from materialx_stand_ins import TARGETS, StandInGpu, StandInTextures, a_scene_render_s_materials, ready_passes, view_from
+from materialx_stand_ins import TARGETS, StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, ready_passes, view_from
+from tatolab.scene import scene_render_values_built_in
 from tatolab.scene.scene_render_frame_passes import (
     HDR_COLOR,
     HDR_COLOR_FORMAT,
@@ -23,6 +24,7 @@ from tatolab.scene.scene_render_frame_passes import (
     SHOWN_AS_IT_ARRIVES_FORMAT,
     PassTargets,
 )
+from tatolab.scene.scene_render_lamps_landing import LEFT_FORMATS
 from tatolab.scene.scene_render_materialx import BINDINGS
 from tatolab.scene.scene_render_soaked_light import (
     ALONG_COLUMNS_FRAGMENT_SLANG,
@@ -140,6 +142,33 @@ def test_the_light_is_spread_right_after_the_opaque_surfaces(tmp_path: Path):
     assert SOAKED_LIGHT_ALONG_ROWS in along_columns.arguments["bindings"].values()
     assert see_through.arguments["color_targets"][0] == TARGETS[HDR_COLOR]
     assert {each.enabled_by for each in (surface, along_rows, along_columns)} == {SoakedLight.FLAG}
+
+
+@pytest.mark.parametrize("soaks", [True, False])
+@pytest.mark.parametrize("told", [True, False])
+def test_a_soaking_surface_at_rest_adds_its_lamps_up_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, soaks: bool, told: bool
+):
+    monkeypatch.setattr(scene_render_values_built_in, "RESTED_AFTER_SECONDS", 0.0)
+    gpu, textures = StandInGpu(), StandInTextures(a_document(tmp_path, {"subsurface_weight": float(soaks)}))
+    materials = a_scene_render_s_materials(gpu)
+    materials.surfaces.tell_what_they_mirror = told
+    reading = ready_passes(materials, gpu, textures, view=VIEW)[0]
+    left = tuple(f"left {number}" for number in range(len(LEFT_FORMATS)))
+    for _frame in range(3):
+        materials.surfaces.values_built_in.leave_the_lamps_in(left)
+        at_rest = drawn_by(materials, gpu, textures, view=VIEW)[0]
+        gpu.build_all()
+
+    assert at_rest.kernel is not reading.kernel, "its values are built in"
+    asked_for = next(each.arguments for each in gpu.requests if each.built is at_rest.kernel)
+    assert len(asked_for["color_attachment_formats"]) == len(at_rest.arguments["color_targets"])
+    if soaks:
+        assert at_rest.arguments["color_targets"] == reading.arguments["color_targets"]
+        assert "area_lights_reaching(N, N, -1.0);" in asked_for["fragment_source"]
+    else:
+        assert at_rest.arguments["color_targets"] == [TARGETS[HDR_COLOR], *left]
+    assert materials.surfaces.values_built_in.lamps_are_left != soaks
 
 
 def test_every_soaking_surface_after_the_first_is_drawn_beside_it(tmp_path: Path):

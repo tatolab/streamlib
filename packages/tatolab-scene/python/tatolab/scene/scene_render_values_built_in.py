@@ -35,10 +35,12 @@ from tatolab.sdk import log
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings
 from .preview_surface_materialx import READ_FROM_ITS_SLOT
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
+from .scene_render_frame_passes import HDR_COLOR_FORMAT
+from .scene_render_lamps_landing import LEFT_FORMATS, leaves_its_lamps, leaving_its_lamps
 from .scene_render_left_out import PARTS, LeftOut
 from .scene_render_lights_at_hand import MOST_LIGHTS_AT_HAND
 from .scene_render_shadows import SHADOW_ATLAS_BINDING
-from .scene_render_surface_shaders import MaterialXDocument, SurfaceKind, shader_of, surface_fragment
+from .scene_render_surface_shaders import TINT_OF_A_DOCUMENT, MaterialXDocument, SurfaceKind, light_fragment, shader_of, surface_fragment
 
 #: How long a material's values stay as they are before a kernel is made with them, which takes
 #: seconds: longer than a pause in dragging a slider.
@@ -137,9 +139,10 @@ def _written(slang: str, value: Any) -> str:
     return f"{slang}({', '.join(repr(float(number)) for number in value)})"
 
 
-#: The surfaces of one draw: their kind, which of its kernels draws them, and each one's material by
-#: its path and what its own shader is written from.
-_Drawn = tuple[SurfaceKind, int, "tuple[tuple[str, Any], ...]"]
+#: The surfaces of one draw: their kind, which of its kernels draws them, each one's material by
+#: its path and what its own shader is written from, and whether they leave the lamps' light to the
+#: pass landing it: the picture and the editor view draw the same surfaces in one frame.
+_Drawn = tuple[SurfaceKind, int, "tuple[tuple[str, Any], ...]", bool]
 
 
 @dataclass
@@ -155,6 +158,8 @@ class _Rested:
     #: Whether it draws with the kernel, which is built, whether the log says so, and whether the
     #: engine refused it.
     drawn: bool = False
+    #: Whether its shader leaves the lamps' light to the pass landing it.
+    leaves_its_lamps: bool = False
     said_drawn: bool = False
     refused: bool = False
 
@@ -183,6 +188,12 @@ class ValuesBuiltIn:
         # The drawing drawn, and what its scene is without.
         self._drawing: Any = None
         self._missing: "frozenset[str]" = frozenset()
+        # What the opaque surfaces drawn next leave the lamps' light in, and that by each kernel leaving it,
+        # with the kernel, held so that no other has its id.
+        self._left_in: "tuple[Any, ...]" = ()
+        self._left_by: "dict[int, tuple[Any, tuple[Any, ...]]]" = {}
+        #: Whether a surface drawn since `leave_the_lamps_in` left any.
+        self.lamps_are_left = False
         #: The part of the surfaces' shaders to leave out from the next frame on.
         self.left_out: LeftOut = "nothing"
         # The part left out this frame, whether a surface was drawn since the last frame began, whether
@@ -207,19 +218,17 @@ class ValuesBuiltIn:
         if left_out != "nothing" and self._any_drawn:
             self._say_whether_it_is_left_out(PARTS[left_out].in_words)
         self._any_drawn = self._any_holds_it = False
-        asked = {
-            surface: each
-            for surface, each in self._rested.items()
-            if each.request is not None and not (each.drawn or each.refused)
-        }
-        if asked and all(each.request.state in ("ready", "refused") for each in asked.values()):
-            for surface, each in asked.items():
-                each.drawn, each.refused = each.request.state == "ready", each.request.state == "refused"
-                if each.refused:
-                    log.info(f"Scene Render goes on drawing {surface[0].named} without {each.named} built in: {each.request.refusal}")
+        for surface, each in self._rested.items():
+            if each.request is not None and not each.refused and each.request.state == "refused":
+                each.refused = True
+                log.info(f"Scene Render goes on drawing {surface[0].named} without {each.named} built in: {each.request.refusal}")
+        asked = [each for each in self._rested.values() if each.request is not None and not (each.drawn or each.refused)]
+        if asked and all(each.request.state == "ready" for each in asked):
+            for each in asked:
+                each.drawn = True
             log.info(
-                f"Scene Render draws with {sum(each.drawn for each in asked.values())} kernels of what rested, the last in use "
-                f"{time.monotonic() - min(each.asked_at for each in asked.values()):.1f} s after the first was asked for"
+                f"Scene Render draws with {len(asked)} kernels of what rested, the last in use "
+                f"{time.monotonic() - min(each.asked_at for each in asked):.1f} s after the first was asked for"
             )
         self._asks_no_more = not others_are_built
 
@@ -235,6 +244,15 @@ class ValuesBuiltIn:
             self._said_left_out = True
             log.info(f"Scene Render draws every surface without {part} from now on")
 
+    def leave_the_lamps_in(self, textures: "tuple[Any, ...]") -> None:
+        """Have the opaque surfaces drawn next leave the lamps' light in `textures` for a pass to land,
+        once a shader doing so is built for each; for none, they add it up themselves."""
+        self._left_in, self.lamps_are_left, self._left_by = textures, False, {}
+
+    def what_it_leaves_in(self, kernel: Any) -> "tuple[Any, ...]":
+        """What `kernel` draws the lamps' light it leaves into, beside the light: none for most."""
+        return self._left_by.get(id(kernel), (kernel, ()))[1]
+
     def holding_every_part(self, kernel: Any) -> Any:
         """`kernel`, which a surface is drawn with and no part is left out of."""
         self._any_drawn = self._any_holds_it = True
@@ -249,9 +267,10 @@ class ValuesBuiltIn:
 
     def _kernel_at_rest(self, gpu: Any, kind: SurfaceKind, number: int, rows: "dict[int, dict[str, Any]]", reading: Any) -> Any:
         built_in = rows.values() if isinstance(kind.shader, MaterialXDocument) else ()
-        if not built_in and not self._missing:
+        leaving = bool(self._left_in) and not kind.see_through
+        if not built_in and not self._missing and not leaving:
             return reading
-        surface = (kind, number, tuple((row["path"], shader_of(row)) for row in built_in))
+        surface = (kind, number, tuple((row["path"], shader_of(row)) for row in built_in), leaving)
         held, given = self._rested.get(surface), (self._missing, [row["given"] for row in built_in])
         if held is None or held.given != given:
             self._rested[surface] = _Rested(given, time.monotonic())
@@ -260,23 +279,27 @@ class ValuesBuiltIn:
             if not held.said_drawn:
                 held.said_drawn = True
                 log.info(f"Scene Render draws {kind.named} with {held.named} built in from this frame on")
-            return held.request.kernel()
+            kernel = held.request.kernel()
+            if held.leaves_its_lamps:
+                self.lamps_are_left = True
+                self._left_by[id(kernel)] = (kernel, self._left_in)
+            return kernel
         rests_for = RESTED_AFTER_SECONDS * 2 ** max(0, self._made[surface, self._left_out] + 1 - KERNELS_MADE_SOON)
         if held.request is None and not self._asks_no_more and time.monotonic() - held.since >= rests_for:
             self._asks_no_more = True
             self._made[surface, self._left_out] += 1
             held.asked_at, held.named = time.monotonic(), self._named(surface)
-            held.request = self._asked_for(gpu, surface, rows, held.named)
+            held.request, held.leaves_its_lamps = self._asked_for(gpu, surface, rows, held.named)
         return reading
 
     def _named(self, surface: _Drawn) -> str:
         """What is built into the kernel of the surfaces of one draw, in words."""
-        _kind, _number, materials = surface
+        _kind, _number, materials, _leaving = surface
         named = f"the values of {', '.join(path for path, _written_from in materials)}" if materials else "what the scene holds"
         return named if self._left_out == "nothing" else f"{named} but {PARTS[self._left_out].in_words}"
 
-    def _asked_for(self, gpu: Any, surface: "_Drawn", rows: "dict[int, dict[str, Any]]", named: str) -> Any:
-        kind, number, materials = surface
+    def _asked_for(self, gpu: Any, surface: "_Drawn", rows: "dict[int, dict[str, Any]]", named: str) -> "tuple[Any, bool]":
+        kind, number, materials, leaving = surface
         shader = self._shader_of(kind)
         if materials:
             first, *others = (self._values_of(kind, row) for row in rows.values())
@@ -285,7 +308,15 @@ class ValuesBuiltIn:
         arguments = self._arguments_of(kind, number)
         arguments["samplers"] = samplers_read(arguments["samplers"], self._missing, self._bindings.specular)
         log.info(f"Scene Render builds {named}, which rested, into the shader of {kind.named}")
+        # The pass landing the lamps adds to the picture's light alone, never to the light that soaks in.
+        leaving = leaving and not shader.soaks
+        light = reading_none_of(light_fragment(kind, shader, self._bindings), self._missing) if leaving else ""
+        leaving = leaving and leaves_its_lamps(light)
+        if leaving:
+            fragment = leaving_its_lamps(light, TINT_OF_A_DOCUMENT if isinstance(kind.shader, MaterialXDocument) else None)
+            arguments["color_attachment_formats"] = [HDR_COLOR_FORMAT, *LEFT_FORMATS]
+        else:
+            fragment = reading_none_of(surface_fragment(kind, shader, self._bindings), self._missing)
         return gpu.request_graphics_kernel(
-            fragment_source=reading_none_of(surface_fragment(kind, shader, self._bindings), self._missing),
-            **{**arguments, "label": f"{arguments['label']} with {named}"},
-        )
+            fragment_source=fragment, **{**arguments, "label": f"{arguments['label']} with {named}"}
+        ), leaving

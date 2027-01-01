@@ -12,6 +12,7 @@ from tatolab.sdk import log
 
 from .scene_render_bent_meshes_posed import BentMeshesPosed
 from .scene_render_frame_passes import FramePass
+from .scene_render_lamps_landing import LampsLanding
 from .scene_render_particles_covered import covered_kernel
 from .scene_render_traced_bounce import TracedBounce
 from .scene_render_traced_reflections import TracedReflections
@@ -29,6 +30,8 @@ class TracedLight:
         limited access `frame_gpu`, which alone creates them."""
         self._scene = TracedScene()
         self.shadows = TracedShadows(gpu, frame_gpu, self._scene)
+        #: What adds the lights up where rays find their shadows; `None` where no rays are traced.
+        self.landing = LampsLanding(gpu) if self.shadows.served else None
         self.bounce = TracedBounce(gpu, frame_gpu)
         self.reflections = TracedReflections(gpu, frame_gpu)
         self.soaked = TracedSoakedLight(frame_gpu)

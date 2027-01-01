@@ -525,6 +525,14 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
 }}
 """
 
+SHARE_SHOWN_SLANG = f"""
+// How much of what was traced one of the surface's reflections shows, by its own `roughness`: a
+// smooth coat shows the scene and the rough surface below it the dome.
+float share_shown_by(float roughness) {{
+    return 1.0 - smoothstep({ROUGHNESS_FADING_FROM}, {ROUGHNESS_FADED_BY}, roughness);
+}}
+"""
+
 #: The surfaces' reading of the reflections at its pixel, inserted with its bindings' first
 #: number in place of `THE_SCENE_REFLECTIONS_BINDING_NUMBER`.
 SCENE_REFLECTIONS_READ_SLANG = f"""
@@ -547,13 +555,7 @@ float4 scene_reflection_reaching(float4 position, float depth) {{
     if (abs(traced_depth - depth) > 0.02 * depth + 1e-3) return float4(0.0, 0.0, 0.0, 0.0);
     return {SCENE_REFLECTIONS_BINDING}.Load(at);
 }}
-
-// How much of what was traced one of the surface's reflections shows, by its own `roughness`: a
-// smooth coat shows the scene and the rough surface below it the dome.
-float share_shown_by(float roughness) {{
-    return 1.0 - smoothstep({ROUGHNESS_FADING_FROM}, {ROUGHNESS_FADED_BY}, roughness);
-}}
-"""
+{SHARE_SHOWN_SLANG}"""
 
 
 class ReflectionsTheRaysFind(Protocol):

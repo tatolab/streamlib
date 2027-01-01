@@ -146,11 +146,9 @@ void find_the_faces_landing_on(float3 n) {
     landing_on = n;
 }
 
-// Adds to `reaching` what the rect or disk light `light`, read from `Records`, sends a closure as
-// `area_lights_reaching` says, `kept_at` the rect and disk lights before it and `without_shadows`
-// what those not worth their shadow add up to, `to_the_cosine` taking a way to the cosine's space; to `traced` instead where rays found its shadow.
-void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 to_the_cosine,
-                                            inout float3 without_shadows, inout float3 reaching, inout float3 traced) {
+// What the rect or disk light `light` sends the closure last turned to, `to_the_cosine` taking a way
+// to the cosine's space, before its shadow.
+float3 sent_by_a_face<Records : LightRecords>(uint light, float3x3 to_the_cosine) {
     float4 kind_intensity_cone_size = Records::texel(light, 0u);
     float3 light_sent = radiance_of_a_face<Records>(light, kind_intensity_cone_size);
     if (images_shown > 0.0) {
@@ -158,11 +156,31 @@ void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 t
         if (stood_on.z < 0.5 && stood_on.x > 0.5) light_sent *= 1.0 - images_shown;
     }
     if (it_mirrors) light_sent *= Records::texel(light, 5u).w;
-    if (all(light_sent <= 0.0)) return;
+    if (all(light_sent <= 0.0)) return float3(0.0, 0.0, 0.0);
     if (it_mirrors) area_lights_mirrored++;
     else area_lights_scattered++;
-    light_sent *= light_off(face_seen<Records>(light, is_a_disk(kind_intensity_cone_size), lit_position,
-                                                to_the_cosine[0], to_the_cosine[1], to_the_cosine[2]), SCATTERED);
+    return light_sent * light_off(face_seen<Records>(light, is_a_disk(kind_intensity_cone_size), lit_position,
+                                                     to_the_cosine[0], to_the_cosine[1], to_the_cosine[2]), SCATTERED);
+}
+
+// Turns to a closure facing `n`, seen along `v`, that mirrors by `roughness` or scatters where that is
+// below 0. The turn into the fitted frame and what the table does there, as one matrix for every face.
+float3x3 turned_to_a_closure(float3 n, float3 v, float roughness) {
+    images_shown = roughness < 0.0 ? 0.0 : reflections_found * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
+    it_mirrors = roughness >= 0.0;
+    float4 fitted = roughness < 0.0 ? SCATTERED : mirrored_by(roughness, saturate(dot(n, v)));
+    float3 t1, t2;
+    fitted_frame(n, v, t1, t2);
+    return float3x3(fitted.x * t1 + fitted.y * n, t2, fitted.z * t1 + fitted.w * n);
+}
+
+// Adds to `reaching` what the rect or disk light `light`, read from `Records`, sends a closure as
+// `area_lights_reaching` says, `kept_at` the rect and disk lights before it and `without_shadows`
+// what those not worth their shadow add up to, `to_the_cosine` taking a way to the cosine's space; to `traced` instead where rays found its shadow.
+void add_area_light<Records : LightRecords>(uint light, uint kept_at, float3x3 to_the_cosine,
+                                            inout float3 without_shadows, inout float3 reaching, inout float3 traced) {
+    float3 light_sent = sent_by_a_face<Records>(light, to_the_cosine);
+    if (all(light_sent <= 0.0)) return;
     bool its_shadow_is_traced = is_traced<Records>(light);
     if (its_shadow_is_traced && !SHADOWS_ITSELF) {
         traced += light_sent;
@@ -194,17 +212,11 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     if (roughness < 0.0 && all(float4(n, 1.0) == last_scattered_by)) return last_scattered;
     float4 mirrored_by_now = float4(n, roughness);
     if (roughness >= 0.0 && all(mirrored_by_now == last_mirrored_by) && all(v == last_mirrored_along)) return last_mirrored;
-    images_shown = roughness < 0.0 ? 0.0 : reflections_found * (1.0 - smoothstep(FADING_FROM, FADED_BY, roughness));
-    it_mirrors = roughness >= 0.0;
     float3 reaching = float3(0.0, 0.0, 0.0);
     uint faces = 0u;
     float3 without_shadows = float3(0.0, 0.0, 0.0);
     float3 traced = float3(0.0, 0.0, 0.0);
-    float4 fitted = roughness < 0.0 ? SCATTERED : mirrored_by(roughness, saturate(dot(n, v)));
-    float3 t1, t2;
-    fitted_frame(n, v, t1, t2);
-    // The turn into the fitted frame and what the table does there, as one matrix for every face.
-    float3x3 to_the_cosine = float3x3(fitted.x * t1 + fitted.y * n, t2, fitted.z * t1 + fitted.w * n);
+    float3x3 to_the_cosine = turned_to_a_closure(n, v, roughness);
     if (any(landing_on != n)) find_the_faces_landing_on(n);
     for (uint word = 0u; word < WORDS_AT_HAND; word++) {
         uint to_add = landing_at_hand[word];
