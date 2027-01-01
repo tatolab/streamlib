@@ -283,7 +283,7 @@ float fade_at_the_edge(float2 uv) {{
     return saturate(min(inside.x, inside.y) / 0.08);
 }}
 
-float4 main(float4 position : SV_PositionTHE_TARGET_OF_HOW_FAR) : SV_Target0 {{
+THE_ENTRY_POINT {{
 THE_START_OF_HOW_FAR    float2 pixel = position.xy;
     float nearness_here = {REFLECTIONS_NEARNESS_BINDING}.Load(int3(int2(pixel), 0)).r;
     float4 normal_and_roughness = {REFLECTIONS_NORMALS_BINDING}.Load(int3(int2(pixel), 0));
@@ -411,19 +411,35 @@ THE_WAY_TO_WHAT_IS_MET    // The light standing on a glowing surface is reflecte
 """
 
 _KEEPING_HOW_FAR = {
-    "THE_TARGET_OF_HOW_FAR": ", out float how_far : SV_Target1",
+    "THE_ENTRY_POINT": "float4 marched(float4 position, out float how_far)",
     "THE_START_OF_HOW_FAR": "    how_far = 0.0;\n",
     # Also where the light met is left to another pass to find, or faded: it is as far away.
     "THE_WAY_TO_WHAT_IS_MET": "    if (dot(normalize(hit_normal_and_roughness.xyz), r) <= 0.2) how_far = length(point_at(hit, hit_scene_depth) - p);\n",
 }
 
 
+# Both targets in one struct: slangc numbers an `out` parameter's before the one returned, whatever they say.
+_MARCHED_AND_HOW_FAR_SLANG = """
+struct Kept {
+    float4 light : SV_Target0;
+    float how_far : SV_Target1;
+};
+
+Kept main(float4 position : SV_Position) {
+    Kept kept;
+    kept.light = marched(position, kept.how_far);
+    return kept;
+}
+"""
+
+
 def _trace(slang: str, keeping_how_far: bool) -> str:
     """The trace `slang`, writing how far from its surface what each pixel's march met is, 0 where it met
     nothing, into a second target where it is `keeping_how_far`."""
+    without = {"THE_ENTRY_POINT": "float4 main(float4 position : SV_Position) : SV_Target0"}
     for name, kept in _KEEPING_HOW_FAR.items():
-        slang = slang.replace(name, kept if keeping_how_far else "")
-    return slang
+        slang = slang.replace(name, kept if keeping_how_far else without.get(name, ""))
+    return slang + _MARCHED_AND_HOW_FAR_SLANG if keeping_how_far else slang
 
 
 _WHOLE_TRACE_SLANG = _TRACE_SLANG.replace("THE_LOOK_THROUGH_THE_SPARSE_PICTURE", "").replace("THE_SPARSE_PICTURE", "")

@@ -6,6 +6,7 @@ travels, found only while the camera's lens blurs."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import struct
 import subprocess
@@ -242,6 +243,25 @@ def test_the_passes_compile(tmp_path: Path, source: str):
         cwd=tmp_path, capture_output=True, text=True,
     )
     assert compiled.returncode == 0, compiled.stderr
+
+
+@pytest.mark.parametrize(
+    "source",
+    [REFLECTIONS_TRACE_KEEPING_HOW_FAR_FRAGMENT_SLANG, REFLECTIONS_SPARSE_TRACE_KEEPING_HOW_FAR_FRAGMENT_SLANG],
+    ids=["march", "sparse march"],
+)
+def test_the_march_writes_the_light_into_the_first_target_and_how_far_it_went_into_the_second(tmp_path: Path, source: str):
+    slangc = shutil.which("slangc")
+    if slangc is None:
+        pytest.skip("slangc compiles the shaders")
+    (tmp_path / "march.slang").write_text(source)
+    command = [slangc, "march.slang", "-target", "spirv-asm", "-stage", "fragment", "-entry", "main", "-o", "march.asm"]
+    compiled = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    assert compiled.returncode == 0, compiled.stderr
+    written = (tmp_path / "march.asm").read_text()
+    outputs = dict(re.findall(r"(%\w+) = OpVariable %_ptr_Output_(\w+) Output", written))
+    locations = {int(at): outputs[name] for name, at in re.findall(r"OpDecorate (%\w+) Location (\d+)", written) if name in outputs}
+    assert locations == {0: "v4float", 1: "float"}
 
 
 def evaluated(tmp_path: Path, declared: str, result: str) -> float:
