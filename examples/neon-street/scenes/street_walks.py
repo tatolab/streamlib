@@ -19,6 +19,9 @@ FOLLOWS = {
     "shoulder": ("Collar", None), "arm": ("Shoulder", "Elbow"), "forearm": ("Elbow", "Wrist"),
     "leg": ("Hip", "Knee"), "knee": ("Knee", "Ankle"), "foot": ("Ankle", None), "toes": ("Toe", None),
 }  # fmt: skip
+#: How many degrees an elbow bends and straightens by at most in a walk. One recording of someone in a hurry
+#: throws the forearms about by more than a hundred twice a second, which on a person in a street looks broken.
+ELBOW_BENDS = 40.0
 
 
 def _turned(axis, degrees):
@@ -152,6 +155,18 @@ def _between(a, b):
     return np.eye(3) + k + k @ k / (1 + np.maximum(c, -0.9999))
 
 
+def _calmer(forearm, arm, lies, arm_lies):
+    """The turns of a `forearm`, which lies along `lies` at rest and the `arm` along `arm_lies`, kept nearer the
+    middle of how the walk holds it beside the arm where the elbow bends by more than it may."""
+    ways = [turns @ (way / np.linalg.norm(way)) for turns, way in ((forearm, lies), (arm, arm_lies))]
+    bends = np.ptp(np.degrees(np.arccos(np.clip((ways[0] * ways[1]).sum(-1), -1, 1))))
+    if bends <= ELBOW_BENDS:
+        return forearm
+    beside = np.swapaxes(arm, -1, -2) @ forearm
+    middle = _upright(beside.mean(0))
+    return arm @ _upright(middle + ELBOW_BENDS / bends * (beside - middle))
+
+
 def walked(walk: Walk, joints: dict, parents: dict, held=None):
     """How each joint of a person is turned from rest and where it is, at each pose of `walk`, and how large
     they are beside whoever walked it. The hand on the side `held` holds an umbrella: it goes with the
@@ -171,6 +186,8 @@ def walked(walk: Walk, joints: dict, parents: dict, held=None):
             if after:
                 end = {"arm": "forearm", "forearm": "hand", "leg": "knee", "knee": "foot"}[plain]
                 turn = turn @ _between(joints[f"{side} {end}"] - joints[joint], r.lies(source, after, side))
+            if plain == "forearm":
+                turn = _calmer(turn, turns[up], joints[f"{side} hand"] - joints[joint], joints[joint] - joints[up])
         else:
             turn = turns[up]
         turns[joint] = turn
