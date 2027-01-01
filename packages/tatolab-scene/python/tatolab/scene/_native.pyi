@@ -24,6 +24,7 @@ __all__ = [
     "first_visible_camera",
     "gain_of_the_sound_at",
     "gltf_animation_length",
+    "meshes_laid_out",
     "sound_samples",
     "sounds_of",
     "time_and_length_units",
