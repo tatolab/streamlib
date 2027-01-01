@@ -9,7 +9,10 @@
 # Usage:
 #   ./virtual_audio_device.sh check   — is a session reachable and are the tools here
 #   ./virtual_audio_device.sh start   — create the null sink, print its name
+#   ./virtual_audio_device.sh unlink  — destroy every link to or from it, leaving it in the session
 #   ./virtual_audio_device.sh stop    — destroy it
+#
+# STREAMLIB_FIXTURE_AUDIO_SINK_NAME names the sink, so tests running at once each have their own.
 #
 # Requires: a running PipeWire session (pw-cli, pw-play, pw-record).
 #
@@ -24,7 +27,7 @@ set -uo pipefail
 
 if [ "$(uname -s)" = Darwin ]; then
     case "${1:-}" in
-        check|start)
+        check|start|unlink)
             echo "UNAVAILABLE: macOS has no null sink"
             exit 1
             ;;
@@ -33,13 +36,13 @@ if [ "$(uname -s)" = Darwin ]; then
             exit 0
             ;;
         *)
-            echo "Usage: $0 {check|start|stop}" >&2
+            echo "Usage: $0 {check|start|unlink|stop}" >&2
             exit 1
             ;;
     esac
 fi
 
-NODE_NAME="streamlib-fixture-audio-sink"
+NODE_NAME="${STREAMLIB_FIXTURE_AUDIO_SINK_NAME:-streamlib-fixture-audio-sink}"
 
 # Prints the sink's node id, or nothing when the session lists no such sink; fails when the
 # session's nodes could not be listed, so a cleanup never takes a failed listing for an absent
@@ -51,6 +54,18 @@ node_id_of_the_fixture_sink() {
         | awk -v name="\"$NODE_NAME\"" '
             /^[[:space:]]*id / { id = $2; sub(/,$/, "", id) }
             $0 ~ "node.name = " name { print id; exit }
+        '
+}
+
+# Prints the id of each link whose output or input node is the given one; fails when the session's
+# links could not be listed.
+link_ids_of_node() {
+    local links
+    links="$(timeout 10 pw-cli ls Link 2>/dev/null)" || return 1
+    printf '%s\n' "$links" \
+        | awk -v node="\"$1\"" '
+            /^[[:space:]]*id / { id = $2; sub(/,$/, "", id) }
+            /link\.(output|input)\.node = / && $NF == node { print id }
         '
 }
 
@@ -93,6 +108,18 @@ case "${1:-}" in
         echo "ERROR: the null sink did not appear in the graph" >&2
         exit 1
         ;;
+    unlink)
+        id="$(node_id_of_the_fixture_sink)"
+        if [ -z "$id" ] || ! links="$(link_ids_of_node "$id")" || [ -z "$links" ]; then
+            echo "ERROR: $NODE_NAME has no link to destroy" >&2
+            exit 1
+        fi
+        for link in $links; do
+            timeout 10 pw-cli destroy "$link" >/dev/null 2>&1
+        done
+        echo "unlinked"
+        exit 0
+        ;;
     stop)
         if ! id="$(node_id_of_the_fixture_sink)"; then
             echo "ERROR: the session's nodes could not be listed, so $NODE_NAME may still be there" >&2
@@ -118,7 +145,7 @@ case "${1:-}" in
         exit 0
         ;;
     *)
-        echo "Usage: $0 {check|start|stop}" >&2
+        echo "Usage: $0 {check|start|unlink|stop}" >&2
         exit 1
         ;;
 esac

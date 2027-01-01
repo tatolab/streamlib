@@ -81,7 +81,9 @@ extern "C" {
     ENTRY_POINT(pw_stream_set_active, int, (struct pw_stream * stream, bool active))               \
     ENTRY_POINT(pw_stream_trigger_process, int, (struct pw_stream * stream))                       \
     ENTRY_POINT(pw_stream_get_state, enum pw_stream_state,                                         \
-                (struct pw_stream * stream, const char **error))
+                (struct pw_stream * stream, const char **error))                                   \
+    ENTRY_POINT(pw_stream_get_core, struct pw_core *, (struct pw_stream * stream))                 \
+    ENTRY_POINT(pw_stream_get_node_id, uint32_t, (struct pw_stream * stream))
 
 /// The typed view of the pointer array Rust fills.
 struct StreamLibPipeWireEntryPoints {
