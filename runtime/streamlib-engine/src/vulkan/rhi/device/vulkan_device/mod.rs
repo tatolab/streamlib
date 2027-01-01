@@ -171,9 +171,9 @@ pub struct HostVulkanDevice {
     resets_queries_from_the_host: bool,
     /// Whether the device counts what each pass does.
     counts_the_work_of_passes: bool,
-    /// The tile a shading rate picture holds one rate of; `None` on a device
-    /// that shades every pixel of a draw at one rate.
-    shading_rate_tile: Option<shading_rate_device_extension::ShadingRateTile>,
+    /// Whether a draw shades each tile of its picture at a rate read from a
+    /// texture.
+    shades_tiles_at_rates_of_their_own: bool,
     queue_submissions_timed_for_a_recording:
         queue_submissions_timed_for_a_recording::QueueSubmissionsTimedForARecording,
     /// The device itself, once it is made.

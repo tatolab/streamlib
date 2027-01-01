@@ -339,6 +339,7 @@ class FrameProgramDeclaration(Protocol):
         index_ranges: GeometryBuffer | None = None,
         range_count: int | None = None,
         first_range: int = 0,
+        shading_rates: GpuSurfaceHandle | PassListTexture | str | None = None,
     ) -> None:
         """A draw, as `PassList.draw` records it: `extent` may be the rule `of_the_extent`
         answers, `push_constants` and a uniform-buffer binding a per-frame value of bytes, a

@@ -610,6 +610,7 @@ impl PythonPassList {
         range_count = None,
         first_range = 0,
         name = None,
+        shading_rates = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -641,6 +642,7 @@ impl PythonPassList {
         range_count: Option<u32>,
         first_range: u32,
         name: Option<&str>,
+        shading_rates: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
         // Taken into a list once, so the targets validated are the targets
         // held, even when the caller passed an iterator.
@@ -651,6 +653,7 @@ impl PythonPassList {
         let held_until_the_list_runs: Vec<Py<PyAny>> = color_targets
             .iter()
             .chain(depth_target.cloned())
+            .chain(shading_rates.cloned())
             .chain(
                 vertex_buffers
                     .iter()
@@ -683,6 +686,7 @@ impl PythonPassList {
             keep,
             color_target_mip_levels,
             color_target_array_layers,
+            shading_rates,
         };
         // Scope state first, and the lock dropped before validation, which
         // calls back into the interpreter over caller-supplied objects.

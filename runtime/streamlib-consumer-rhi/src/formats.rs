@@ -241,6 +241,8 @@ impl TextureUsages {
     pub const RENDER_ATTACHMENT: Self = Self(1 << 4);
     /// Can be used as a render pass's depth attachment.
     pub const DEPTH_ATTACHMENT: Self = Self(1 << 5);
+    /// Can hold the rate a draw shades each tile of its picture at.
+    pub const SHADING_RATE: Self = Self(1 << 6);
     /// What an image CUDA maps always carries: the copies that fill and
     /// read it back, and the texture- and surface-object bindings.
     pub const EVERY_USAGE_A_CUDA_MAPPED_IMAGE_CARRIES: Self = Self(
@@ -271,7 +273,8 @@ impl TextureUsages {
             | TextureUsages::TEXTURE_BINDING.0
             | TextureUsages::STORAGE_BINDING.0
             | TextureUsages::RENDER_ATTACHMENT.0
-            | TextureUsages::DEPTH_ATTACHMENT.0;
+            | TextureUsages::DEPTH_ATTACHMENT.0
+            | TextureUsages::SHADING_RATE.0;
         Self(bits & ALL)
     }
 }

@@ -680,6 +680,7 @@ impl PythonFrameProgramDeclaration {
         index_ranges = None,
         range_count = None,
         first_range = 0,
+        shading_rates = None,
     ))]
     #[expect(
         clippy::too_many_arguments,
@@ -714,6 +715,7 @@ impl PythonFrameProgramDeclaration {
         index_ranges: Option<&Bound<'_, PyAny>>,
         range_count: Option<u32>,
         first_range: u32,
+        shading_rates: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
         let _running = self.a_builder_runs(PassKind::Draw)?;
         let mut taken = TakenByThePass::of_the_pass(self.list.get().passes_recorded());
@@ -804,6 +806,7 @@ impl PythonFrameProgramDeclaration {
         arguments.set_item("keep", keep)?;
         arguments.set_item("color_target_mip_levels", color_target_mip_levels)?;
         arguments.set_item("color_target_array_layers", color_target_array_layers)?;
+        arguments.set_item("shading_rates", shading_rates)?;
         arguments.set_item("name", name)?;
         self.record_a_pass(
             python,

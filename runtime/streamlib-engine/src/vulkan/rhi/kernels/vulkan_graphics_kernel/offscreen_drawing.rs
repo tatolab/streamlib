@@ -5,8 +5,8 @@ use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::core::rhi::{
-    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsDynamicState, IndexRange, ScissorRect,
-    VertexInputState, Viewport,
+    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsDynamicState, IndexRange,
+    PIXELS_ACROSS_A_TILE_OF_ONE_SHADING_RATE, ScissorRect, VertexInputState, Viewport,
 };
 use crate::core::{Error, Result};
 
@@ -122,6 +122,16 @@ impl VulkanGraphicsKernelInner {
                     .store_op(store_op_at(pass.color_attachments.len()))
                     .build()
             });
+            let tile = vk::Extent2D {
+                width: PIXELS_ACROSS_A_TILE_OF_ONE_SHADING_RATE,
+                height: PIXELS_ACROSS_A_TILE_OF_ONE_SHADING_RATE,
+            };
+            let mut shading_rates = pass.staged.shading_rates.map(|view| {
+                vk::RenderingFragmentShadingRateAttachmentInfoKHR::builder()
+                    .image_view(view)
+                    .image_layout(vk::ImageLayout::GENERAL)
+                    .shading_rate_attachment_texel_size(tile)
+            });
             let rendering_info = vk::RenderingInfo::builder()
                 .render_area(vk::Rect2D {
                     offset: vk::Offset2D { x: 0, y: 0 },
@@ -131,6 +141,10 @@ impl VulkanGraphicsKernelInner {
                 .color_attachments(&color_attachments);
             let rendering_info = match &depth_rendering_attachment {
                 Some(depth) => rendering_info.depth_attachment(depth),
+                None => rendering_info,
+            };
+            let rendering_info = match &mut shading_rates {
+                Some(shading_rates) => rendering_info.push_next(shading_rates),
                 None => rendering_info,
             }
             .build();

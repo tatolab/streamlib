@@ -570,6 +570,17 @@ pub(crate) struct EscalateRequestDrawPassVertexBuffer {
     pub(crate) resource: u32,
 }
 
+/// The texture of the rate a draw shades each tile of its picture at: an
+/// `r8_unorm` one created with `shading_rate` usage, a texel for each 16 by 16
+/// pixels of the render area at least. A texel of `n / 255` shades each block
+/// of `2^(n >> 2)` pixels across and `2^(n & 3)` down once, each at most 4.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EscalateRequestDrawPassShadingRates {
+    /// The texture, by its place in the list's resources.
+    pub(crate) resource: u32,
+}
+
 /// The geometry buffer an indexed draw reads its indices from.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -620,6 +631,12 @@ pub(crate) struct EscalateRequestDrawPass {
     /// Present exactly when the kernel declared an `attachment_depth_format`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) depth_target: Option<EscalateRequestPassTarget>,
+
+    /// The texture of the rate the draw shades each tile of its picture at;
+    /// every pixel is shaded when left out, and on a device that serves no
+    /// rates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) shading_rates: Option<EscalateRequestDrawPassShadingRates>,
 
     /// One per vertex input binding the kernel declares.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

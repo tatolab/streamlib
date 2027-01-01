@@ -87,6 +87,8 @@ pub(crate) struct PendingState {
     /// The stretches of the index buffer an indexed draw reads in place of
     /// the one its call names, one draw of each in order.
     index_ranges: Option<Arc<[IndexRange]>>,
+    /// The view the draw reads the rate it shades each tile at through.
+    shading_rates: Option<vk::ImageView>,
 }
 
 impl PendingState {
@@ -97,12 +99,18 @@ impl PendingState {
             vertex_buffers: HashMap::new(),
             index_buffer: None,
             index_ranges: None,
+            shading_rates: None,
         }
     }
 
     /// Have an indexed draw read `ranges` of the index buffer.
     pub(crate) fn read_the_index_ranges(&mut self, ranges: Arc<[IndexRange]>) {
         self.index_ranges = Some(ranges);
+    }
+
+    /// Have the draw shade each tile at the rate `view` holds of it.
+    pub(crate) fn shade_at_the_rates_of(&mut self, view: vk::ImageView) {
+        self.shading_rates = Some(view);
     }
 }
 

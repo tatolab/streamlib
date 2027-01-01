@@ -840,6 +840,7 @@ class GraphicsKernel(Protocol):
         index_ranges: GeometryBuffer | None = None,
         range_count: int | None = None,
         first_range: int = 0,
+        shading_rates: GpuSurfaceHandle | str | None = None,
     ) -> None:
         """Render one offscreen pass, binding each declared resource by name.
 
@@ -880,6 +881,16 @@ class GraphicsKernel(Protocol):
         without it every target is drawn at layer 0. A target not in `keep`
         has only that face or slice cleared, and the draw leaves the others as
         they were.
+
+        `shading_rates` names a texture of how many pixels each shade of the
+        draw covers, chosen for each 16 by 16 pixels of it: an `r8_unorm` one
+        acquired with `shading_rate` usage, holding at least a texel for each
+        such tile, the first at the picture's first pixel. A texel of `n / 255`
+        shades once for each block `2 ** (n >> 2)` pixels across and
+        `2 ** (n & 3)` down, each 1, 2 or 4, so 0 shades every pixel and 5
+        every block of 2 by 2. Its edges and depth stay as sharp as without
+        it; what the fragment stage works out is the same over a block. A GPU
+        that serves no rates, as Apple's, shades every pixel.
 
         Bindings never persist on the kernel, so every draw supplies all of
         them. Supplying an unknown name or omitting a declared one raises

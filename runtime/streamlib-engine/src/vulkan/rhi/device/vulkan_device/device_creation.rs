@@ -322,7 +322,7 @@ impl HostVulkanDevice {
         let has_ray_queries = false;
         shader_capability_support.ray_queries = has_ray_queries;
 
-        let shading_rate_tile = enable_shading_rates_of_tiles_if_present(
+        let shades_tiles_at_rates_of_their_own = enable_shading_rates_of_tiles_if_present(
             instance,
             physical_device,
             &available_device_ext_names,
@@ -580,7 +580,7 @@ impl HostVulkanDevice {
                 .push_next(&mut descriptor_indexing_features)
                 .push_next(&mut shader_float16_features)
                 .push_next(&mut vulkan_1_1_features);
-            if shading_rate_tile.is_some() {
+            if shades_tiles_at_rates_of_their_own {
                 builder = builder.push_next(&mut shading_rate_features);
             }
             #[cfg(not(any(target_os = "macos", target_os = "ios")))]
@@ -799,7 +799,7 @@ impl HostVulkanDevice {
             latest_reading_of_both_clocks: Default::default(),
             resets_queries_from_the_host,
             counts_the_work_of_passes,
-            shading_rate_tile,
+            shades_tiles_at_rates_of_their_own,
             queue_submissions_timed_for_a_recording: Default::default(),
             itself: Default::default(),
             has_ray_tracing_pipeline,

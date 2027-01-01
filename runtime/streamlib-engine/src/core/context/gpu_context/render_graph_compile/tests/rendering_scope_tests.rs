@@ -107,6 +107,42 @@ fn draws_over_one_target_share_a_scope_behind_one_barrier() {
     );
 }
 
+/// Draws shading their tiles at the rates one image holds share a scope, which
+/// has one image of rates; a draw that shades every pixel, or reads its rates
+/// from another image, opens the next.
+#[test]
+fn a_draw_at_other_shading_rates_opens_a_scope_of_its_own() {
+    let at_the_rates_of = |rates: Option<usize>, load| {
+        let mut pass = draw("draw", &[], 0, load);
+        pass.accesses.extend(
+            rates.map(|image| access(image, GraphAccessKind::ShadingRates, VulkanStage::NONE)),
+        );
+        pass
+    };
+    let held = (imported_and_sampled(), AfterTheGraph::KeptAsLeft);
+    let never = (SubresourceState::never_written(), AfterTheGraph::KeptAsLeft);
+    let (graph, compiled) = compiled(RenderGraphOfOneCompile {
+        resources: images(&[never, held, held]),
+        passes: vec![
+            at_the_rates_of(Some(1), TargetLoad::Clear),
+            at_the_rates_of(Some(1), TargetLoad::Keep),
+            at_the_rates_of(Some(2), TargetLoad::Keep),
+            at_the_rates_of(None, TargetLoad::Keep),
+        ],
+    });
+    assert_eq!(
+        passes_of_each_scope(&compiled),
+        [vec![0, 1], vec![2], vec![3]]
+    );
+    let first_barriers = golden_lines_of(&graph);
+    assert!(
+        first_barriers
+            .iter()
+            .any(|line| line.contains("image 2") && line.contains("-> GENERAL")),
+        "the rates are read in the layout a dispatch writes them in: {first_barriers:?}"
+    );
+}
+
 /// A color draw over the first image and the depth at 1, of `depth`'s kind.
 fn draw_with_depth(name: &str, color: TargetLoad, depth: GraphAccessKind) -> PassOfTheGraph {
     let mut pass = draw(name, &[], 0, color);
