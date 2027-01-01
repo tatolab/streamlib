@@ -98,6 +98,7 @@ fn two_helpers_drawing_one_kernel_through_every_slot_of_their_rings_share_one_ba
                             scissor: None,
                         }),
                         index_ranges: None,
+                        meshes: None,
                         extent: (SIDE, SIDE),
                         push_constants: Vec::new(),
                         uniform_buffers: vec![UniformBufferFill {

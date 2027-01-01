@@ -29,6 +29,12 @@ pub struct StartRecordingRequest {
         description = "Whether it counts what the graphics card does in each pass, such as the triangles drawn and how often its shaders ran, which slows the card a little; not when absent."
     )]
     pub count_graphics_work: bool,
+    /// Whether it counts each mesh of a pass by itself too.
+    #[serde(default)]
+    #[schemars(
+        description = "Whether it counts, as well as each pass, each mesh a pass draws by itself, for the passes of a node that names its meshes, as the one rendering a scene does. It draws in many parts what one draw drew, so the times of such a recording are not those of the project: take them from another. Not when absent."
+    )]
+    pub count_each_mesh: bool,
 }
 
 /// `stop_recording`'s params.
@@ -176,6 +182,31 @@ pub struct TotalRecordedBlocksRequest {
         description = "Where the stretch ends, in nanoseconds after the recording began; the recording's end when absent."
     )]
     pub to_ns: Option<u64>,
+    /// The most totals to answer.
+    #[serde(default)]
+    #[schemars(range(min = 1), description = ROWS_ARGUMENT_DESCRIPTION)]
+    pub at_most: Option<u32>,
+}
+
+/// `total_recorded_meshes`' params.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TotalRecordedMeshesRequest {
+    /// The recording, by id.
+    #[schemars(description = RECORDING_ARGUMENT_DESCRIPTION)]
+    pub recording_id: String,
+    /// The one node whose meshes to total.
+    #[serde(default)]
+    #[schemars(
+        description = "Only the meshes of this node, by its `node` or its `node_id` as a total answers them; every node's when absent."
+    )]
+    pub node: Option<String>,
+    /// The one pass whose meshes to total.
+    #[serde(default)]
+    #[schemars(
+        description = "Only the meshes the pass of this name drew, as a total's `pass` names it; every pass's when absent."
+    )]
+    pub pass: Option<String>,
     /// The most totals to answer.
     #[serde(default)]
     #[schemars(range(min = 1), description = ROWS_ARGUMENT_DESCRIPTION)]

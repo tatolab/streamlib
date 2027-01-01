@@ -108,7 +108,11 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   total_recorded_blocks(params: ControlOperations["total_recorded_blocks"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_blocks"]["result"]>;
   /**
-   * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs whose value differed.
+   * Total the triangles and the pixel shader runs of each mesh in each pass of a recording, the most triangles for the fewest pixels first.
+   */
+  total_recorded_meshes(params: ControlOperations["total_recorded_meshes"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["total_recorded_meshes"]["result"]>;
+  /**
+   * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs and packages that differed.
    */
   compare_recordings(params: ControlOperations["compare_recordings"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["compare_recordings"]["result"]>;
   /**

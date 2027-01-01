@@ -40,9 +40,9 @@ use crate::control_operation_requests::{
     SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
     SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
     SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
-    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
-    TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest,
-    UseDependencyCompRequest, WriteProjectFileRequest,
+    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedMeshesRequest,
+    TotalRecordedRunsByNodeRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
+    UpdateDependencyRequest, UseDependencyCompRequest, WriteProjectFileRequest,
 };
 
 mod assets_and_comps;
@@ -87,7 +87,7 @@ pub use performance_recordings::{
     ExportRecording, FindRecordedBlock, ListLatePictures, ListRecordedLogLines, ListRecordedRuns,
     ListRecordings, QueryRecording, ReadRecordedBlock, ReadRecordingPictures, ReadRecordingStretch,
     StartRecording, StopRecording, SubscribeRecordingChanges, TotalRecordedBlocks,
-    TotalRecordedRunsByNode,
+    TotalRecordedMeshes, TotalRecordedRunsByNode,
 };
 pub use project_actions::{
     CancelProjectAction, DescribeProjectAction, ReportPresentation, SetProjectClockScale,
@@ -108,7 +108,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 52;
+pub const CONTROL_CONTRACT_REVISION: u32 = 54;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -146,6 +146,7 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<ListRecordedRuns>(),
     ControlOperationDeclaration::of::<TotalRecordedRunsByNode>(),
     ControlOperationDeclaration::of::<TotalRecordedBlocks>(),
+    ControlOperationDeclaration::of::<TotalRecordedMeshes>(),
     ControlOperationDeclaration::of::<CompareRecordings>(),
     ControlOperationDeclaration::of::<FindRecordedBlock>(),
     ControlOperationDeclaration::of::<ListRecordedLogLines>(),
@@ -289,6 +290,8 @@ pub enum ControlOperationCall {
     TotalRecordedRunsByNode(TotalRecordedRunsByNodeRequest),
     /// A `total_recorded_blocks` call.
     TotalRecordedBlocks(TotalRecordedBlocksRequest),
+    /// A `total_recorded_meshes` call.
+    TotalRecordedMeshes(TotalRecordedMeshesRequest),
     /// A `compare_recordings` call.
     CompareRecordings(CompareRecordingsRequest),
     /// A `find_recorded_block` call.
@@ -593,6 +596,9 @@ impl ControlOperationCall {
             TotalRecordedBlocks::METHOD_NAME => {
                 the_request_of::<TotalRecordedBlocks>(params).map(Self::TotalRecordedBlocks)
             }
+            TotalRecordedMeshes::METHOD_NAME => {
+                the_request_of::<TotalRecordedMeshes>(params).map(Self::TotalRecordedMeshes)
+            }
             CompareRecordings::METHOD_NAME => {
                 the_request_of::<CompareRecordings>(params).map(Self::CompareRecordings)
             }
@@ -862,6 +868,7 @@ impl ControlOperationCall {
             Self::ListRecordedRuns(_) => ListRecordedRuns::METHOD_NAME,
             Self::TotalRecordedRunsByNode(_) => TotalRecordedRunsByNode::METHOD_NAME,
             Self::TotalRecordedBlocks(_) => TotalRecordedBlocks::METHOD_NAME,
+            Self::TotalRecordedMeshes(_) => TotalRecordedMeshes::METHOD_NAME,
             Self::CompareRecordings(_) => CompareRecordings::METHOD_NAME,
             Self::FindRecordedBlock(_) => FindRecordedBlock::METHOD_NAME,
             Self::ListRecordedLogLines(_) => ListRecordedLogLines::METHOD_NAME,

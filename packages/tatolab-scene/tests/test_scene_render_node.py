@@ -287,6 +287,24 @@ def test_a_moved_prim_writes_the_records_texture_alone_and_not_the_deformations(
     assert records.copied_from in ctx.gpu_limited_access.pixel_buffers
 
 
+def test_the_meshes_in_the_vertex_buffer_are_named_by_their_paths_once_while_they_stay_the_same(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    room = the_room(tmp_path)
+    states.waiting.append(SceneState(str(room)))
+    each_frame(ctx)
+    states.waiting.append(SceneState(str(room), THE_FLOOR_RAISED))
+    each_frame(ctx)
+    vertices, _ = geometry(ctx, "vertex")
+    assert vertices.meshes_named == [{0: "/World/Floor"}], "a moved mesh keeps its name"
+
+    renamed = tmp_path / "renamed.usda"
+    renamed.write_text(room.read_text().replace('"Floor"', '"Ground"'))
+    states.waiting.append(SceneState(str(renamed)))
+    each_frame(ctx)
+    vertices, _ = geometry(ctx, "vertex")
+    assert vertices.meshes_named[-1] == {0: "/World/Ground"}
+
+
 class DrawingRefused:
     """A stage that opens and follows, but whose drawing raises."""
 
@@ -460,6 +478,15 @@ class TallerRecords:
         return self.textures.records + bytes(row)
 
 
+@pytest.fixture
+def meshes_of_taller_records_are_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scene's own Rust reads the meshes of `TallerRecords` from the drawing it stands over."""
+    laid_out = _native.meshes_laid_out
+    monkeypatch.setattr(
+        _native, "meshes_laid_out", lambda *drawings: laid_out(*(getattr(one, "textures", one) for one in drawings))
+    )
+
+
 class StageWithTallerRecords:
     def __init__(self, stage: Any) -> None:
         self.stage = stage
@@ -471,6 +498,7 @@ class StageWithTallerRecords:
         return TallerRecords(self.stage.drawing_textures(*told_apart))
 
 
+@pytest.mark.usefixtures("meshes_of_taller_records_are_named")
 def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_it_holds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -501,6 +529,7 @@ def test_a_texture_the_gpu_refuses_leaves_the_last_drawing_drawn_from_textures_i
     assert draws[-1]["push_constants"] == draws[0]["push_constants"]
 
 
+@pytest.mark.usefixtures("meshes_of_taller_records_are_named")
 def test_a_drawing_whose_fill_is_dropped_is_written_again_when_the_state_drawn_before_comes_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

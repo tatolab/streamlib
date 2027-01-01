@@ -66,6 +66,9 @@ fn an_installed_module() -> InstalledModuleOfANodeType {
     InstalledModuleOfANodeType {
         distribution: "acme-filters".to_owned(),
         distribution_version: "1.0.0".to_owned(),
+        distribution_commit: None,
+        distribution_changed_since_its_commit: false,
+        distribution_folder: None,
         entry_point: "filters".to_owned(),
     }
 }

@@ -20,6 +20,7 @@ pub(in crate::control_operations) const START_RECORDING: ControlOperationExample
                 "path": RECORDING_FILE,
                 "ends_by_itself_after_seconds": 30,
                 "counts_graphics_work": false,
+                "counts_each_mesh": false,
             })
         }),
         refusal: None,
@@ -212,6 +213,28 @@ pub(in crate::control_operations) const TOTAL_RECORDED_BLOCKS: ControlOperationE
                         "longest_lasted_ns": 20_015_602,
                     },
                 ],
+                "more": true,
+            })
+        }),
+        refusal: None,
+    };
+
+pub(in crate::control_operations) const TOTAL_RECORDED_MESHES: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "recording_id": RECORDING, "at_most": 1 }),
+        answer: Some(|| {
+            json!({
+                "meshes": [{
+                    "mesh": "/Root/Street/WetPebbles",
+                    "pass": "material: Pebble",
+                    "node": "scene_render",
+                    "node_id": NODE_ID,
+                    "counted_in_passes": 180,
+                    "instances": 5_000,
+                    "triangles": 10_008_000_000_u64,
+                    "triangles_after_clipping": 3_911_220,
+                    "pixel_shader_runs": 0,
+                }],
                 "more": true,
             })
         }),

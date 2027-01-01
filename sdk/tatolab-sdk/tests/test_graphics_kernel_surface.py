@@ -95,6 +95,11 @@ def test_a_geometry_buffer_is_made_on_either_access_from_bytes_or_a_size_and_wri
     assert list(inspect.signature(GeometryBuffer.write).parameters) == ["self", "data", "offset"]
 
 
+def test_the_meshes_a_vertex_buffer_holds_are_named_for_a_recording_to_count():
+    parameters = inspect.signature(GeometryBuffer.name_the_meshes).parameters
+    assert list(parameters) == ["self", "first_vertices", "names"]
+
+
 def test_a_draw_in_a_pass_list_takes_the_kernel_then_what_a_draw_takes_then_its_name():
     """A frame's draws are recorded into `pass_list()` with the arguments `kernel.draw()` takes,
     the kernel named first and the pass's name last."""
