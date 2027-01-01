@@ -6,6 +6,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    ExternalControl, ExternalControlBinding, ExternalControlTarget, MidiControlMessageKind,
+};
 use streamlib_runtime_client_contract::once_no_program_holds_it::{
     move_once_no_program_holds_it, remove_a_file_once_no_program_holds_it,
 };
@@ -55,12 +58,13 @@ use crate::project_pyproject_import_sources::{
     PYPROJECT_FILE_NAME, pyproject_with_each_import_as_a_uv_path_source,
 };
 use crate::project_repository_refusal::ProjectRepositoryRefusal;
+use crate::project_settings_change::ProjectSettingsAction;
 use crate::project_transaction::{
     AppliedProjectTransaction, GraphOperationOnAComp, PROJECT_TRANSACTION_FORMAT_VERSION,
     ProjectAction, ProjectActionApplyOutcome, ProjectActionIdempotencyKey, ProjectAssetAction,
     ProjectAssetContent, ProjectAssetImportSource, ProjectAssetOperation,
     ProjectCompDocumentOperation, ProjectFileContent, ProjectFileOperation, ProjectImportFiles,
-    ProjectImportOperation, ProjectOperation, ProjectSettingsAction, ProjectTransaction,
+    ProjectImportOperation, ProjectOperation, ProjectTransaction,
     ProjectTransactionAsSentAndAnswered, ProjectTransactionAuthor,
     ProjectTransactionEnvelopeHeader, ProjectTransactionLineage, ProjectTransactionReversal,
     ProjectTransactionUndoState,
@@ -315,6 +319,76 @@ fn copy_a_folder_whole(source: &Path, destination: &Path) -> Result<(), ProjectR
     Ok(())
 }
 
+fn refuse_external_control_bindings_that_do_not_read(
+    bindings: &[ExternalControlBinding],
+) -> Result<(), ProjectRepositoryRefusal> {
+    let mut named_before = BTreeSet::new();
+    for binding in bindings {
+        let why = if named_before.insert(binding.binding) {
+            why_an_external_control_binding_does_not_read(binding)
+        } else {
+            Some("another binding of the project has its UUID")
+        };
+        if let Some(why) = why {
+            return Err(
+                ProjectRepositoryRefusal::ExternalControlBindingDoesNotRead {
+                    binding: binding.binding,
+                    why,
+                },
+            );
+        }
+    }
+    Ok(())
+}
+
+fn why_an_external_control_binding_does_not_read(
+    binding: &ExternalControlBinding,
+) -> Option<&'static str> {
+    match &binding.control {
+        ExternalControl::Midi { channel, .. } if !(1..=16).contains(channel) => {
+            return Some("a MIDI `channel` is from 1 to 16");
+        }
+        ExternalControl::Midi {
+            message: MidiControlMessageKind::PitchBend,
+            number: Some(_),
+            ..
+        } => return Some("a channel has one pitch bend, so it takes no `number`"),
+        ExternalControl::Midi {
+            message: MidiControlMessageKind::PitchBend,
+            ..
+        } => {}
+        ExternalControl::Midi { number, .. } if number.is_none_or(|number| number > 127) => {
+            return Some("a MIDI `number` is from 0 to 127");
+        }
+        ExternalControl::Osc { address, .. } if !address.starts_with('/') => {
+            return Some("an OSC `address` begins with `/`");
+        }
+        ExternalControl::Key { code, .. } if code.trim().is_empty() => {
+            return Some("a key needs its `code`");
+        }
+        ExternalControl::Event { name } if name.trim().is_empty() => {
+            return Some("an event needs its `name`");
+        }
+        ExternalControl::Midi { .. }
+        | ExternalControl::Osc { .. }
+        | ExternalControl::Key { .. }
+        | ExternalControl::Event { .. } => {}
+    }
+    if let ExternalControlTarget::Action { action } = &binding.target {
+        if action.trim().is_empty() {
+            return Some("an action needs its name");
+        }
+        let is_no_number = |end: &Option<Value>| end.as_ref().is_some_and(|end| !end.is_number());
+        if is_no_number(&binding.low) || is_no_number(&binding.high) {
+            return Some("`low` and `high` of an action are numbers");
+        }
+    }
+    let low = binding.control_low.unwrap_or(0.0);
+    let high = binding.control_high.unwrap_or(1.0);
+    (low == high || !low.is_finite() || !high.is_finite())
+        .then_some("`control_low` and `control_high` are two different numbers")
+}
+
 fn refuse_project_settings_the_project_cannot_hold(
     project_file: &TatolabProjectFile,
     assets: &BTreeMap<Uuid, ProjectAsset>,
@@ -338,6 +412,7 @@ fn refuse_project_settings_the_project_cannot_hold(
     {
         return Err(ProjectRepositoryRefusal::OcioIsNotAnOcioName { ocio: ocio.clone() });
     }
+    refuse_external_control_bindings_that_do_not_read(&project_file.external_control_bindings)?;
     let Some(cover) = project_file.cover else {
         return Ok(());
     };

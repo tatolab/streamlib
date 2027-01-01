@@ -607,6 +607,7 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
                 "tatolab-speaker",
                 "tatolab-virtualcamera",
                 "tatolab-webrtc",
+                "tatolab-world",
             ],
         )
 
@@ -631,6 +632,7 @@ class TheWorkspacesModuleProjects(unittest.TestCase):
                 "packages/tatolab-scene",
                 "packages/tatolab-speaker",
                 "packages/tatolab-virtualcamera",
+                "packages/tatolab-world",
             ],
         )
 

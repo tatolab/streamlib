@@ -42,7 +42,7 @@ pub(crate) use drawn_materials::{
     TRANSLATED_FROM_GLTF, bound_material_path, bound_preview_surface, resolved_asset_path,
     texture_feeding,
 };
-pub(crate) use drawn_meshes::is_invisible;
+pub(crate) use drawn_meshes::{is_invisible, points_of_the_mesh};
 pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
 pub(crate) use face_filter::{FACE_ANCHOR, is_face_anchor, meters_per_unit};
 pub use materialx_source::{DrawnMaterialX, GivenMaterialXValue, MaterialXImage, MaterialXSource};

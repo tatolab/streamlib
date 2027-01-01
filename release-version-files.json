@@ -108,6 +108,18 @@
     "marked_lines": "x-release-version"
   },
   {
+    "path": "packages/tatolab-world/Cargo.toml",
+    "table": "package"
+  },
+  {
+    "path": "packages/tatolab-world/pyproject.toml",
+    "table": "project"
+  },
+  {
+    "path": "packages/tatolab-world/pyproject.toml",
+    "marked_lines": "x-release-version"
+  },
+  {
     "path": "packages/streamlib-h265/Cargo.toml",
     "table": "package"
   },

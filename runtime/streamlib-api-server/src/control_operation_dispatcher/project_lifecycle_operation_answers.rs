@@ -127,18 +127,23 @@ impl ControlOperationDispatcher {
         remove_project_request: OneProjectByItsDirectoryRequest,
     ) -> Result<ControlOperationAnswer, ControlOperationRefusal> {
         let OneProjectByItsDirectoryRequest { project_directory } = remove_project_request;
-        self.a_project_action_queued_by(
-            project_directory,
-            |operations_on_the_loaded_projects, project_directory| {
-                operations_on_the_loaded_projects.remove_project(&project_directory)
-            },
-        )
-        .await
-        .map(|queued| {
-            ControlOperationAnswer::RemoveProject(RemoveProjectToolResult {
+        let project = self
+            .the_project_whose_remote_events_end_with(&project_directory)
+            .await;
+        let queued = self
+            .a_project_action_queued_by(
+                project_directory,
+                |operations_on_the_loaded_projects, project_directory| {
+                    operations_on_the_loaded_projects.remove_project(&project_directory)
+                },
+            )
+            .await?;
+        self.end_the_remote_events_of(project).await;
+        Ok(ControlOperationAnswer::RemoveProject(
+            RemoveProjectToolResult {
                 action: queued.action_id,
                 project_directory: queued.project_directory,
-            })
-        })
+            },
+        ))
     }
 }

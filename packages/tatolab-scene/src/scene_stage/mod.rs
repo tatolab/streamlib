@@ -962,6 +962,7 @@ where
     attribute.get::<T>().map_err(SceneRefusal::stage)
 }
 mod added_by_nodes;
+mod box_of_a_prim;
 mod drawn_prims;
 mod driven_value;
 mod kept_geometry;

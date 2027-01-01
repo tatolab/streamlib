@@ -10,12 +10,14 @@ written here, its shadow stood in for by a constant share."""
 from __future__ import annotations
 
 import math
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from scene_render_stand_ins import a_scene_render, kernel_labeled
 from tatolab.scene.materialx_shaders import SCENE_LIGHT_SLANG, SCENE_LIGHTS_SLANG
 
 #: The share of every light the stand-in shadow lets through.
@@ -200,7 +202,7 @@ struct LightsAtHand : LightRecords { static float from() { return 1.0; } }
 struct LightsInTheTexture : LightRecords { static float from() { return 2.0; } }
 void scene_light<Records : LightRecords>(int index, float3 position, float3 surface_normal, float3 eye, out lightshader result) {
     result.intensity = float3(float(index), Records::from(), 0.0);
-    result.direction = float3(0.0, 0.0, 0.0);
+    result.direction = surface_normal;
 }
 THE_LOOP
 RWStructuredBuffer<float4> results;
@@ -213,6 +215,18 @@ void evaluate(uint3 id : SV_DispatchThreadID) {
         light_reaching(index, float3(0.0), float3(0.0, 1.0, 0.0), float3(0.0), sent);
         results[1 + index] = float4(sent.intensity, 0.0);
     }
+}
+"""
+
+#: What lands on a surface that waits for its own kernel, by the loop its shader holds.
+WAITING_HARNESS = LOOP_HARNESS[: LOOP_HARNESS.index("[numthreads")] + """
+static const float PI = 1.0;
+[numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    float3 light = float3(0.0), position = float3(0.0), surface_normal = float3(0.0, 1.0, 0.0), n = surface_normal;
+    float metal = 0.0;
+    THE_WAITING_LOOP
+    results[0] = float4(light, 0.0);
 }
 """
 
@@ -242,3 +256,20 @@ def test_the_loop_takes_each_light_that_shines_from_a_point_once(
 
     assert count == len(wanted)
     assert [(light, read_from) for light, read_from, _ in met] == wanted
+
+
+def test_a_surface_waiting_for_its_own_kernel_is_lit_by_each_light_once(tmp_path: Path) -> None:
+    _, ctx, _, _, _ = a_scene_render()
+    fragment = kernel_labeled(ctx, "scene-render-matte").arguments["fragment_source"]
+    waiting = re.search(r"[^\n]*\n    for \(int index = 0;.*?\n    \}", fragment, re.S)
+    assert waiting is not None
+    source = (
+        WAITING_HARNESS.replace("THE_WAITING_LOOP", waiting[0].replace("view.eye", "position"))
+        .replace("THE_LIGHT_COUNT", "63u")
+        .replace("THE_FIRST", str(1 << 2))
+        .replace("THE_REST", str(1 << 8 | 1 << 30))
+        .replace("THE_LOOP", SCENE_LIGHTS_SLANG.removeprefix(SCENE_LIGHT_SLANG))
+    )
+
+    # Each of the three sends its number, and 1 for having been met.
+    assert rows_of(source, 1, tmp_path) == [(2.0 + 40.0 + 62.0, 3.0, 0.0)]

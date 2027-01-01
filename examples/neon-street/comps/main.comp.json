@@ -340,6 +340,16 @@
         "node": "f522596b-69d8-5e89-ab3a-396b91251c97",
         "port": "watch"
       }
+    },
+    {
+      "source": {
+        "node": "e2414181-db1d-5b97-b54a-d01eb5cbd583",
+        "port": "amount"
+      },
+      "target": {
+        "node": "d52795af-88a9-5913-a89e-90a5ad32806a",
+        "port": "amount"
+      }
     }
   ],
   "nodes": [
@@ -931,10 +941,23 @@
       "type": "imports/core-nodes/core_nodes.color_grade:ColorGrade"
     },
     {
-      "id": "d52795af-88a9-5913-a89e-90a5ad32806a",
+      "id": "e2414181-db1d-5b97-b54a-d01eb5cbd583",
       "input_values": {
-        "amount": 0.0007
+        "action": "glitch",
+        "move_to": 0.0007
       },
+      "name": "glitch",
+      "studio": {
+        "contract": 1,
+        "position": [
+          1820,
+          420
+        ]
+      },
+      "type": "imports/core-nodes/core_nodes.action:Action"
+    },
+    {
+      "id": "d52795af-88a9-5913-a89e-90a5ad32806a",
       "name": "rgb_split",
       "studio": {
         "contract": 1,
