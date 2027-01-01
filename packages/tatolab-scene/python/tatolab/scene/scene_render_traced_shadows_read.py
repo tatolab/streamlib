@@ -39,6 +39,8 @@ TRACED_SHADOWS_READ_SLANG = f"""
 uint2 lights_held_in(float4 channels) {{
     uint4 each = uint4(channels + 0.5);
     return uint2(each.x | (each.y << 16u), each.z | (each.w << 16u));
+}}
+
 // Whether `found`, the depth shares were found at, is that of a surface `depth` ahead.
 bool is_found_at(float found, float depth) {{
     return found != 0.0 && abs(abs(found) - depth) <= 0.02 * depth + 1e-3;
