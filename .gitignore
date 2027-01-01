@@ -69,6 +69,7 @@ Cargo.lock
 !/packages/streamlib-webrtc/Cargo.lock
 !/packages/tatolab-camera/Cargo.lock
 !/packages/tatolab-microphone/Cargo.lock
+!/packages/tatolab-mp4/Cargo.lock
 !/packages/tatolab-opus/Cargo.lock
 !/packages/tatolab-speaker/Cargo.lock
 !/packages/tatolab-rive/Cargo.lock
