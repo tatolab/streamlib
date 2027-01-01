@@ -334,7 +334,6 @@ impl<S: TakeStorage> Mp4TakeFile<S> {
                     sequence_number: self.fragments_written + 1,
                 },
                 traf: tracks,
-                ..Moof::default()
             }
         };
         let mut movie_fragment = Vec::new();
