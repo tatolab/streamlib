@@ -137,6 +137,16 @@
         "port": "stage"
       },
       "target": {
+        "node": "16b05646-e384-5378-9512-f358e1c82ec6",
+        "port": "scene"
+      }
+    },
+    {
+      "source": {
+        "node": "16b05646-e384-5378-9512-f358e1c82ec6",
+        "port": "stage"
+      },
+      "target": {
         "node": "c818cd08-06c3-5316-90dd-c17576e5ce20",
         "port": "scene"
       }
@@ -487,6 +497,41 @@
         ]
       },
       "type": "tatolab.scene:Scene"
+    },
+    {
+      "id": "16b05646-e384-5378-9512-f358e1c82ec6",
+      "input_values": {
+        "shape": {
+          "asset": "47d7f762-8b2f-5dbe-8d7f-d0b29cefe350"
+        },
+        "place_at": [
+          1.0,
+          0.0,
+          0.0,
+          -7.3,
+          0.0,
+          1.0,
+          0.0,
+          3.0,
+          0.0,
+          0.0,
+          1.0,
+          -7.2,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "name": "glass_signs",
+      "studio": {
+        "contract": 1,
+        "position": [
+          300,
+          -640
+        ]
+      },
+      "type": "tatolab.scene.model:Model"
     },
     {
       "id": "c818cd08-06c3-5316-90dd-c17576e5ce20",

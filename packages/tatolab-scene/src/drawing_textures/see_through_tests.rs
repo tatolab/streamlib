@@ -412,7 +412,7 @@ fn a_material_record_of_glass_holds_the_alpha_that_cuts_it_away_apart_from_its_o
             transmitting: Some(GltfTransmission {
                 alpha: MaterialInput::Texture(a_read_of(1, TextureChannel::A)),
                 alpha_cutoff,
-                thickness: 0.0,
+                thickness: MaterialInput::Value(0.0),
             }),
             specular: MaterialInput::Value(1.0),
             specular_color: MaterialInput::Value([1.0; 3]),

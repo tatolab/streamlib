@@ -303,7 +303,7 @@ def test_a_preview_surfaces_input_is_fed_by_the_picture_as_its_texture_or_as_its
     assert fed["inputs"]["diffuseColor"] == {**textured, "image": 7}, "read as the file's image is"
     assert (fed["inputs"]["emissiveColor"]["channel"], fed["inputs"]["emissiveColor"]["srgb"]) == ("rgb", True)
     assert (fed["inputs"]["roughness"]["channel"], fed["inputs"]["roughness"]["srgb"]) == ("r", False)
-    assert [name for name, _, _ in shape_of(fed).textures] == ["diffuseColor", "emissiveColor", "roughness"]
+    assert [texture.name for texture in shape_of(fed).textures] == ["diffuseColor", "emissiveColor", "roughness"]
     assert surface["inputs"]["emissiveColor"] == [0.1, 0.2, 0.3] and refused == []
 
 

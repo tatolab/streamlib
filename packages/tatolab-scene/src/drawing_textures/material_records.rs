@@ -6,12 +6,20 @@
 use super::{MOST_IMAGES, Texel, flag};
 use crate::scene_drawing::{
     DrawnMaterial, GltfTransmission, MaterialInput, NORMAL, OCCLUSION, OpacityMode, SceneDrawing,
-    SurfaceHeights, TextureChannel, TextureRead, TextureWrap,
+    SurfaceHeights, TextureChannel, TextureCoordinatesRead, TexturePlacement, TextureRead,
+    TextureWrap,
 };
 
 /// How many texels one material input takes: its value, then the index of its texture in
-/// `images`, the texture's scale, its bias, and how it is read.
-pub const TEXELS_PER_MATERIAL_INPUT: usize = 5;
+/// `images` with where on the surface it is read and how far that is moved, the texture's scale,
+/// its bias, how it is read, and what its coordinates are multiplied by.
+pub const TEXELS_PER_MATERIAL_INPUT: usize = 6;
+
+/// Where on the surface a material input's texture is read: at the first set of texture
+/// coordinates as they are, which reads no placement, or placed, or at the second set, placed.
+pub const READ_AT_THE_FIRST_SET: f32 = 0.0;
+const READ_AT_THE_FIRST_SET_PLACED: f32 = 1.0;
+pub const READ_AT_THE_SECOND_SET: f32 = 2.0;
 
 /// The material inputs, in the order a material record holds them.
 const MATERIAL_INPUTS: usize = 8;
@@ -69,14 +77,24 @@ fn wrap_number(wrap: TextureWrap) -> f32 {
     }
 }
 
-/// The four texels after a material input's value: the index of its texture in `images`, its
-/// scale, its bias and how it is read, all zero for an input no texture feeds.
-fn texture_read_texels(read: Option<&TextureRead>) -> [Texel; 4] {
+/// The texels after a material input's value, as `TEXELS_PER_MATERIAL_INPUT` lists them, all zero
+/// for an input no texture feeds.
+fn texture_read_texels(read: Option<&TextureRead>) -> [Texel; TEXELS_PER_MATERIAL_INPUT - 1] {
     let Some(read) = read else {
-        return [[0.0; 4]; 4];
+        return [[0.0; 4]; TEXELS_PER_MATERIAL_INPUT - 1];
     };
+    let TextureCoordinatesRead {
+        of_the_second_set,
+        placement,
+    } = read.coordinates;
+    let read_at = match (of_the_second_set, placement) {
+        (true, _) => READ_AT_THE_SECOND_SET,
+        (false, Some(_)) => READ_AT_THE_FIRST_SET_PLACED,
+        (false, None) => READ_AT_THE_FIRST_SET,
+    };
+    let TexturePlacement { across, up, moved } = placement.unwrap_or_default();
     [
-        [read.texture as f32, 0.0, 0.0, 0.0],
+        [read.texture as f32, read_at, moved[0], moved[1]],
         read.scale,
         read.bias,
         [
@@ -85,6 +103,7 @@ fn texture_read_texels(read: Option<&TextureRead>) -> [Texel; 4] {
             wrap_number(read.wrap[0]),
             wrap_number(read.wrap[1]),
         ],
+        [across[0], across[1], up[0], up[1]],
     ]
 }
 

@@ -22,7 +22,7 @@ from tatolab.scene import _native
 from tatolab.scene.materialx_inputs import inputs_of_the_document, members_given
 from tatolab.scene.materialx_relief import RELIEF_WALK_SLANG, generated_material_shader
 from tatolab.scene.materialx_shaders import RELIEF_HEIGHTS
-from tatolab.scene.preview_surface_materialx import generated_preview_surface_shader, shape_of, values_of
+from tatolab.scene.preview_surface_materialx import TextureFed, generated_preview_surface_shader, shape_of, values_of
 from tatolab.scene.scene_render_materialx import BINDINGS
 from tatolab.scene.scene_render_surface_shaders import (
     MaterialXDocument,
@@ -392,10 +392,10 @@ def test_a_preview_surfaces_height_map_is_a_relief_of_its_scale_and_bias(tmp_pat
 
 @pytest.mark.parametrize("model", ["UsdPreviewSurface", "gltf_pbr"])
 def test_a_preview_surface_with_a_normal_map_is_lit_by_it(model: str):
-    heights = ("displacement", "r", False)
+    heights = TextureFed("displacement", "r", False)
 
-    def is_lit_by_its_heights(*textures: "tuple[str, str, bool]") -> bool:
+    def is_lit_by_its_heights(*textures: "TextureFed") -> bool:
         return "= relief_lit_normal()" in generated_preview_surface_shader(textures, False, model).pixel_source
 
     assert is_lit_by_its_heights(heights)
-    assert not is_lit_by_its_heights(heights, ("normal", "rgb", False))
+    assert not is_lit_by_its_heights(heights, TextureFed("normal", "rgb", False))

@@ -961,6 +961,9 @@ def scene_render_fragment(
     )
     fields = re.findall(r"\b(\w+)\s*:\s*\w+\s*;", shader.vertex_data_struct)
     handed_on = _VERTEX_DATA_FROM_THE_COLOR_PASS
+    if shader.slots:
+        # A surface's own shader, whose second set the drawing lays out. No document's is.
+        handed_on = {**handed_on, "texcoord_1": "fragment.second_texture_coordinates"}
     if RELIEF_HEIGHTS in shader.textures:
         handed_on = {**handed_on, "texcoord_0": _TEXCOORD_UNDER_A_RELIEF}
     unfilled = [field for field in fields if field not in handed_on]
@@ -976,7 +979,7 @@ def scene_render_fragment(
         entry,
         "float4 main(VertexToFragment fragment) : SV_Target\n{\n"
         # What a cut-out's opacity image is read with.
-        + "    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));\n"
+        + "    take_the_texture_coordinates(fragment, drawn_share());\n"
         + "    image_level_bias = log2(drawn_share());\n"
         + "    discard_what_is_not_drawn(fragment);\n"
         + light_reaches

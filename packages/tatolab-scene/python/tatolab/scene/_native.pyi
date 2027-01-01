@@ -257,6 +257,8 @@ class DrawingTextures:
     FACE_GRID_CELLS: ClassVar[int]
     """How many cells a face's grid has along each side."""
     TEXELS_PER_MATERIAL_INPUT: ClassVar[int]
+    READ_AT_THE_FIRST_SET: ClassVar[float]
+    READ_AT_THE_SECOND_SET: ClassVar[float]
     TEXELS_PER_MATERIAL: ClassVar[int]
     TEXELS_PER_LIGHT: ClassVar[int]
     TEXELS_PER_BLEND_SHAPE_POINT: ClassVar[int]
@@ -318,7 +320,9 @@ class DrawingTextures:
         "inputs", "opacity", "opacity_mode", "glass", "opaque", "see_through", "copied"}`, the meshes
         bound to no material as one at index -1: `model` the MaterialX node it draws through,
         `UsdPreviewSurface` or `gltf_pbr`; each input under that node's name for it as its value's
-        numbers or its texture read, `{"image", "channel", "scale", "bias", "srgb", "wrap"}`;
+        numbers or its texture read, `{"image", "channel", "scale", "bias", "srgb", "wrap",
+        "second_set", "placement"}`, `placement` `None` or how its coordinates are moved, `(across,
+        up, moved)`, a pair each;
         `opacity` its number, or `None` where a texture feeds it; `glass` whether what is behind it
         shows bent through it; `opaque` each opaque mesh's `(first corner, corner count)`,
         `see_through` each see-through mesh's `(first corner, corner count, (x, y, z))`, and
@@ -333,7 +337,7 @@ class DrawingTextures:
     def deformations(self) -> bytes:
         """The deformations texture's texels, four little-endian floats each, row by row: every
         blend shape's offset of each point and of its normal, then every skinned point's joints and
-        their weights."""
+        their weights, then each corner's second texture coordinates, two corners a texel."""
     @property
     def deformation_rows(self) -> int: ...
     @property

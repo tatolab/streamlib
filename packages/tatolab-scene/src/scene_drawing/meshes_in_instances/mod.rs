@@ -18,8 +18,8 @@ use super::{
     drawn_meshes, drawn_parts_with_their_materials,
 };
 use crate::drawing_textures::{
-    MOST_DEFORMATION_TEXELS, deformation_texel_count, deformation_texels_of, triangle_count,
-    triangles_laid_out,
+    MOST_DEFORMATION_TEXELS, deformation_texel_count, deformation_texels_of,
+    second_coordinate_texels_of, triangle_count, triangles_laid_out,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -96,8 +96,13 @@ pub(super) fn draw_the_meshes_in_instances(
             let textures_before = drawing.textures.len();
             let parts =
                 drawn_parts_with_their_materials(stage, &prim, drawing, materials, decoded, bound)?;
-            // The parts of a mesh share its deformations.
-            let deformations = parts.first().map_or(0, deformation_texels_of);
+            // The parts of a mesh share its deformations, and each has its own second coordinates.
+            let of_its_geometry = parts.first().map_or(0, deformation_texels_of);
+            let deformations = of_its_geometry
+                + parts
+                    .iter()
+                    .map(|part| second_coordinate_texels_of(drawing, part))
+                    .sum::<usize>();
             // A see-through mesh drawn from both sides is laid out twice.
             let laid_out: usize = parts
                 .iter()
@@ -121,7 +126,7 @@ pub(super) fn draw_the_meshes_in_instances(
             }
             bound
                 .deformation_texels_of_each_left_out
-                .insert(path.clone(), deformations);
+                .insert(path.clone(), of_its_geometry);
         }
         bound.meshes.remove(&path);
         drawing.left_out_of_instances.meshes += 1;

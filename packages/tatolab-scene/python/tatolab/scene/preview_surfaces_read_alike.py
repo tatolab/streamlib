@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Iterable
 from typing import Any
 
-from .preview_surface_materialx import DISPLACEMENT, SURFACE_MODELS, SurfaceShape, is_textured
+from .preview_surface_materialx import AS_THEY_ARE, DISPLACEMENT, SURFACE_MODELS, SurfaceShape, TextureFed, is_textured
 
 #: The fewest surfaces a shader read alike by several holds the values of, twice as many as often
 #: as they need, so one more surface seldom takes another shader.
@@ -29,11 +29,11 @@ def shapes_read_alike(shapes: "Iterable[SurfaceShape]") -> "dict[SurfaceShape, S
     """The shape each of `shapes`, one for each surface, is drawn as: the same for as many of them as
     one shader draws, with a slot for each surface."""
     surfaces = Counter(shapes)
-    joined: "list[tuple[Any, dict[str, tuple[str, str, bool]], list[SurfaceShape]]]" = []
+    joined: "list[tuple[Any, dict[str, TextureFed], list[SurfaceShape]]]" = []
     # The ones feeding the most first, so the rest join them; in an order the surfaces' does not change.
     for shape in sorted(surfaces, key=lambda shape: (-len(shape.textures), shape)):
-        feeding_a_value_too = {each[0]: each for each in shape.textures if _holds_a_value_too(shape.model, *each)}
-        others = tuple(each for each in shape.textures if each[0] not in feeding_a_value_too)
+        feeding_a_value_too = {each.name: each for each in shape.textures if _holds_a_value_too(shape.model, each)}
+        others = tuple(each for each in shape.textures if each.name not in feeding_a_value_too)
         told_apart_by = (shape.model, shape.glass, others)
         for apart, feeding, members in joined:
             fed_the_same_way = all(feeding.get(name, each) == each for name, each in feeding_a_value_too.items())
@@ -53,31 +53,33 @@ def shapes_read_alike(shapes: "Iterable[SurfaceShape]") -> "dict[SurfaceShape, S
     return drawn_as
 
 
-def _holds_a_value_too(model: str, name: str, channel: str, srgb: bool) -> bool:
-    """Whether the texture feeding the input `name` of `model` by `channel` can stand for any value of
+def _holds_a_value_too(model: str, texture: TextureFed) -> bool:
+    """Whether `texture`, feeding an input of `model`, can stand for any value of
     the input: not one channel spread over a color, nor heights, whose relief costs every surface."""
-    if name == DISPLACEMENT:
+    if texture.name == DISPLACEMENT:
         return False
-    return channel == "rgb" or (SURFACE_MODELS[model].input_types[name] == "float" and not srgb)
+    return texture.channel == "rgb" or (SURFACE_MODELS[model].input_types[texture.name] == "float" and not texture.srgb)
 
 
-def read_as(textures: "tuple[tuple[str, str, bool], ...]", material: "dict[str, Any]") -> "dict[str, Any]":
+def read_as(textures: "tuple[TextureFed, ...]", material: "dict[str, Any]") -> "dict[str, Any]":
     """`material`, a Preview Surface as `DrawingTextures.preview_surface_materials` names it, each of
-    its inputs `textures` feeds, as `SurfaceShape` names them, that holds a value read from a texture
+    its inputs `textures` feeds that holds a value read from a texture
     whose scale leaves nothing of it and whose bias is the value."""
     inputs = dict(material["inputs"])
-    for name, channel, srgb in textures:
-        value = inputs.get(name, _ALONG_THE_SURFACE)
+    for texture in textures:
+        value = inputs.get(texture.name, _ALONG_THE_SURFACE)
         if is_textured(value):
             continue
         # A number is read by one channel, or by the first of a color's.
         bias = list(value) if len(value) == 3 else [value[0]] * 3
-        inputs[name] = {
+        inputs[texture.name] = {
             "image": 0,
-            "channel": channel,
+            "channel": texture.channel,
             "scale": [0.0] * 4,
             "bias": [*bias, bias[0]],
-            "srgb": srgb,
+            "srgb": texture.srgb,
             "wrap": ("repeat", "repeat"),
+            "second_set": texture.second_set,
+            "placement": AS_THEY_ARE if texture.placed else None,
         }
     return {**material, "inputs": inputs}
