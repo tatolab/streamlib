@@ -11,6 +11,7 @@ use openusd::{sdf, vt};
 use crate::gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE;
 use crate::scene_drawing::{
     HEAD_TRANSFORM, JOINT_POSE_NAMESPACE, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER,
+    places_a_prim,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -24,6 +25,9 @@ const SPECIFIER_FIELD: &str = "specifier";
 const CONNECTIONS_FIELD: &str = "connectionPaths";
 
 const VALUE_TYPE_FIELD: &str = "typeName";
+
+/// The fields of an attribute that holds one value, whatever the time.
+const FIELDS_OF_ONE_VALUE: [&str; 4] = ["custom", "default", VALUE_TYPE_FIELD, "variability"];
 
 /// The value types of an input that can name the primvar a texture is laid over a mesh by.
 const NAME_VALUE_TYPES: [&str; 2] = ["string", "token"];
@@ -102,26 +106,60 @@ impl LayerOpinions {
         })
     }
 
-    /// Whether every opinion that is not in both `self` and `other`, or differs between them, is
-    /// of an attribute that [`leaves_the_geometry_as_it_is`], an order of transform operations,
-    /// or an `over` that says nothing itself, and the prims both list are in one order.
-    pub(super) fn differs_in_no_geometry_from(&self, other: &Self) -> bool {
-        let one_order = self.child_prims_of_each_spec.iter().all(|(path, names)| {
+    /// Whether the prims both `self` and `other` list are in one order.
+    fn lists_prims_in_the_order_of(&self, other: &Self) -> bool {
+        self.child_prims_of_each_spec.iter().all(|(path, names)| {
             other
                 .child_prims_of_each_spec
                 .get(path)
                 .is_none_or(|others| list_what_they_share_in_one_order(names, others))
-        });
-        let mut paths = self.of_each_spec.keys().chain(other.of_each_spec.keys());
-        one_order
-            && paths.all(|path| {
-                let sides = [self.of_each_spec.get(path), other.of_each_spec.get(path)];
-                sides[0] == sides[1]
-                    || sides
-                        .into_iter()
-                        .flatten()
-                        .all(|spec| spec.holds_no_geometry(path))
-            })
+        })
+    }
+
+    /// Each spec that is not in both `self` and `other`, or differs between them, by its path, as
+    /// each holding it has it.
+    fn specs_differing_from<'a>(
+        &'a self,
+        other: &'a Self,
+    ) -> impl Iterator<Item = (&'a str, impl Iterator<Item = &'a SpecOpinions>)> {
+        let only_in_the_other = (other.of_each_spec.keys())
+            .filter(|path| !self.of_each_spec.contains_key(path.as_str()));
+        (self.of_each_spec.keys().chain(only_in_the_other)).filter_map(|path| {
+            let sides = [self.of_each_spec.get(path), other.of_each_spec.get(path)];
+            (sides[0] != sides[1]).then(|| (path.as_str(), sides.into_iter().flatten()))
+        })
+    }
+
+    /// Whether every opinion that is not in both `self` and `other`, or differs between them, is
+    /// of an attribute that [`leaves_the_geometry_as_it_is`], an order of transform operations,
+    /// or an `over` that says nothing itself, and the prims both list are in one order.
+    pub(super) fn differs_in_no_geometry_from(&self, other: &Self) -> bool {
+        self.lists_prims_in_the_order_of(other)
+            && (self.specs_differing_from(other))
+                .all(|(path, mut specs)| specs.all(|spec| spec.holds_no_geometry(path)))
+    }
+
+    /// Each attribute that is not in both `self` and `other`, or differs between them, as
+    /// `(prim, attribute)`, where each is one that [`places_a_prim`] and holds one value, and
+    /// nothing else differs but an `over` that says nothing itself; `None` where anything else does.
+    pub(super) fn places_differing_from(&self, other: &Self) -> Option<Vec<(String, String)>> {
+        if !self.lists_prims_in_the_order_of(other) {
+            return None;
+        }
+        let mut places = Vec::new();
+        for (path, mut specs) in self.specs_differing_from(other) {
+            match path.rsplit_once('.') {
+                Some((prim, attribute)) if places_a_prim(attribute) => {
+                    if !specs.all(SpecOpinions::holds_one_value) {
+                        return None;
+                    }
+                    places.push((prim.to_owned(), attribute.to_owned()));
+                }
+                _ if specs.all(SpecOpinions::is_an_over_saying_nothing) => {}
+                _ => return None,
+            }
+        }
+        Some(places)
     }
 }
 
@@ -146,11 +184,22 @@ impl SpecOpinions {
                             && !self.can_name_texture_coordinates())
                 })
             }
-            Some(sdf::SpecType::Prim) => self.fields.iter().all(|(name, value)| {
+            _ => self.is_an_over_saying_nothing(),
+        }
+    }
+
+    /// Whether this is an attribute that says its value alone, no time sample or connection.
+    fn holds_one_value(&self) -> bool {
+        matches!(self.kind, Some(sdf::SpecType::Attribute))
+            && (self.fields.keys()).all(|name| FIELDS_OF_ONE_VALUE.contains(&name.as_str()))
+    }
+
+    /// Whether this is an `over` of a prim, with nothing said of the prim itself.
+    fn is_an_over_saying_nothing(&self) -> bool {
+        matches!(self.kind, Some(sdf::SpecType::Prim))
+            && self.fields.iter().all(|(name, value)| {
                 name == SPECIFIER_FIELD
                     && matches!(value, vt::Value::Specifier(sdf::Specifier::Over))
-            }),
-            _ => false,
-        }
+            })
     }
 }
