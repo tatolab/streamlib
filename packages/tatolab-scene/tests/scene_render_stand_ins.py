@@ -634,6 +634,7 @@ class EditorViewInputs:
 def a_scene_render(
     exposure: "float | ValueInput" = 1.0,
     width: "ValueInput | None" = None,
+    height: "ValueInput | None" = None,
     editor: "EditorViewInputs | None" = None,
     cards: "ValueInput | None" = None,
     material_pictures: "ValueInput | None" = None,
@@ -649,6 +650,7 @@ def a_scene_render(
     anti_aliasing: "ValueInput | None" = None,
     drawn_size: "ValueInput | None" = None,
     shading_by_need: "ValueInput | None" = None,
+    lights_by_need: "ValueInput | None" = None,
     light_wrap: "ValueInput | None" = None,
     haze: "ValueInput | None" = None,
     haze_color: "ValueInput | None" = None,
@@ -662,7 +664,7 @@ def a_scene_render(
     each_frame = SceneRender.__wrapped__(
         scene=states,
         width=width or ValueInput(64),
-        height=ValueInput(32),
+        height=height or ValueInput(32),
         exposure=exposure if isinstance(exposure, ValueInput) else ValueInput(exposure),
         camera=camera or ValueInput(""),
         play_camera_time_samples=play_camera_time_samples or ValueInput(False),
@@ -678,6 +680,7 @@ def a_scene_render(
         anti_aliasing=anti_aliasing or ValueInput(False),
         drawn_size=drawn_size or ValueInput(1.0),
         shading_by_need=shading_by_need or ValueInput(False),
+        lights_by_need=lights_by_need or ValueInput(True),
         light_wrap=light_wrap or ValueInput(0.0),
         haze=haze or ValueInput(0.0),
         haze_color=haze_color or ValueInput(Color(1.0, 1.0, 1.0)),

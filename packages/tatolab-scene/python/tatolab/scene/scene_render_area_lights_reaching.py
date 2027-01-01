@@ -43,6 +43,12 @@ static const uint EVERY_FACE_TRACED = 2u;
 static uint traced_faces;
 // How much of the light of those lights, scattered and mirrored, arrives.
 static float3 traced_shares[2];
+// Which of the lights at hand matter to the tile of the picture the fragment is in, for what it scatters
+// and for what it mirrors, and what each is multiplied by to make up for the others.
+static const uint WORDS_AT_HAND = (MOST_LIGHTS_AT_HAND + 31u) / 32u;
+static uint scattered_from[WORDS_AT_HAND];
+static uint mirrored_from[WORDS_AT_HAND];
+static float2 made_up_for;
 THE_TRACED_SHADOWS_READ
 // The share of what has landed so far that lights not worth their shadow add up to at most: each
 // lands whole.
@@ -104,6 +110,9 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     // Read where no shadow was traced too, times no light at all.
     traced_shares[0] = traced_shares[1] = float3(1.0, 1.0, 1.0);
     landing_on = float3(0.0, 0.0, 0.0);
+    [ForceUnroll]
+    for (uint word = 0u; word < WORDS_AT_HAND; word++) scattered_from[word] = mirrored_from[word] = 0xffffffffu;
+    made_up_for = float2(1.0, 1.0);
     find_the_live_lights();
     reflections_found = images_shown = 0.0;
     it_mirrors = false;
@@ -117,7 +126,6 @@ void area_lights_reach(float3 position, float3 surface_normal) {
 // The rect and disk lights at hand, a bit for each light, and those of them that land on a surface
 // facing `landing_on`: closures of one normal, a surface's scattering and its mirroring, find them
 // once.
-static const uint WORDS_AT_HAND = (MOST_LIGHTS_AT_HAND + 31u) / 32u;
 static uint faces_at_hand[WORDS_AT_HAND];
 static uint landing_at_hand[WORDS_AT_HAND];
 static float3 landing_on;
@@ -127,7 +135,11 @@ void find_the_faces_landing_on(float3 n) {
     for (uint word = 0u; word < WORDS_AT_HAND; word++) {
         uint faces = 0u;
         uint landing = 0u;
-        for (uint light = word * 32u; light < min(past, word * 32u + 32u); light++) {
+        uint to_look_at = scattered_from[word] | mirrored_from[word];
+        if (past < word * 32u + 32u) to_look_at &= past > word * 32u ? (1u << (past - word * 32u)) - 1u : 0u;
+        while (to_look_at != 0u) {
+            uint light = word * 32u + firstbitlow(to_look_at);
+            to_look_at &= to_look_at - 1u;
             float4 kind_intensity_cone_size = LightsAtHand::texel(light, 0u);
             if (!shines_from_a_face(kind_intensity_cone_size)) continue;
             uint its_bit = 1u << (light & 31u);
@@ -199,7 +211,7 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     float3x3 to_the_cosine = float3x3(fitted.x * t1 + fitted.y * n, t2, fitted.z * t1 + fitted.w * n);
     if (any(landing_on != n)) find_the_faces_landing_on(n);
     for (uint word = 0u; word < WORDS_AT_HAND; word++) {
-        uint to_add = landing_at_hand[word];
+        uint to_add = landing_at_hand[word] & (roughness < 0.0 ? scattered_from[word] : mirrored_from[word]);
         while (to_add != 0u) {
             uint place = firstbitlow(to_add);
             to_add &= to_add - 1u;
@@ -208,6 +220,10 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
         }
         faces += countbits(faces_at_hand[word]);
     }
+    float others = roughness < 0.0 ? made_up_for.x : made_up_for.y;
+    reaching *= others;
+    without_shadows *= others;
+    traced *= others;
     [branch]
     if (LIGHTS_PAST_THOSE_AT_HAND && view.light_count > MOST_LIGHTS_AT_HAND) {
         for (uint light = MOST_LIGHTS_AT_HAND; light < view.light_count; light++) {

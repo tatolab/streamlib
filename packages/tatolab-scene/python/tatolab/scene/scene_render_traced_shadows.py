@@ -29,6 +29,7 @@ from tatolab.sdk import log
 from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, NEARNESS, NORMALS, FramePass, ProgramTargets
 from .scene_render_frame_program import ExtentOf, Groups, PerFrame, ProgramTexture
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
+from .scene_render_lights_by_tile import LIGHTS_BY_TILE_BINDING, LightsByTile, can_tell
 from .scene_render_occlusion import rays_of
 from .scene_render_shaders import SCENE_RENDER_PUSH_CONSTANT_SIZE
 from .scene_render_lights_casting_shadows import DISK, RECT, lights_of
@@ -66,6 +67,8 @@ _FRAMES_NUMBERED = 4096
 _SHARE_FORMAT = "rgba16_float"
 _ARRIVES_FORMAT = "rgba8_unorm"
 _SHARES = (SCATTERED_SHARE_BINDING, MIRRORED_SHARE_BINDING)
+#: With this many rect and disk lights or fewer, finding which matter to each tile costs what it saves.
+_FEW_LIGHTS = 8
 
 
 def halvings_to_trace(extent: "tuple[int, int]") -> int:
@@ -114,6 +117,10 @@ class TracedShadows:
         self._nothing_traced: "dict[str, Any] | None" = None
         self._refused_at: "tuple[int, int] | None" = None
         self._lights_to_trace = False
+        self._many_lights = False
+        #: Whether the surfaces are to work out the light of those alone that matter to their part of the picture.
+        self.by_need = True
+        self._told_by_tile = False
         self._extent_before: "tuple[int, int] | None" = None
         self._extent_planned: "tuple[int, int] | None" = None
         self._frame = 0
@@ -132,6 +139,8 @@ class TracedShadows:
             self.served = False
             return
 
+        self._lights_by_tile = LightsByTile(frame_gpu)
+
         def kernel(label: str, fragment: str, targets: int = 2, **arguments: Any) -> Any:
             return gpu.create_graphics_kernel(
                 color_attachment_formats=[_SHARE_FORMAT] * targets,
@@ -148,16 +157,16 @@ class TracedShadows:
 
     def names(self) -> "list[str]":
         """The name the program holds each of the shadows' textures under."""
-        return [*_names_of_those_held(), *self._targets.names()]
+        return [*_names_of_those_held(), *self._targets.names(), *([self._lights_by_tile.told.name] if self.served else [])]
 
     def has_lights_to_trace(self, textures: Any) -> bool:
         """Whether a light of `textures`, which is drawn this frame, casts a shadow rays find."""
         if textures is not self._drawing:
             self._drawing = textures
             self._frames_since_it_moved = -1
-            self._lights_to_trace = any(
-                light.kind in (RECT, DISK) and light.casts_shadow and light.intensity > 0.0 for light in lights_of(textures)
-            )
+            faces = [light for light in lights_of(textures) if light.kind in (RECT, DISK) and light.intensity > 0.0]
+            self._lights_to_trace = any(light.casts_shadow for light in faces)
+            self._many_lights = len(faces) > _FEW_LIGHTS
         return self._lights_to_trace
 
     def follow(self, moved: bool) -> None:
@@ -229,7 +238,14 @@ class TracedShadows:
         found_now = tuple(texture.current for texture in held.found)
         drawn_in_turn = [found_now, *(held.rays if step % 2 == 0 else held.colors for step in range(len(SMOOTHING_STEPS)))]
         across, down = (max(side >> halvings, 1) for side in extent)
+        self._told_by_tile = self.by_need and self._many_lights and self._scene.holds_every_caster and can_tell(extent)
+        lights = (self._drawing.first_light_texel, len(self._drawing.lights)) if self._told_by_tile else (0, 0)
         return [
+            *(
+                [self._lights_by_tile.pass_telling_them(nearness, normals, seen, extent, depths, lights, scene_bindings)]
+                if self._told_by_tile
+                else []
+            ),
             drawing(
                 self._picks,
                 {**scene_bindings, **surfaces, TRACED_NEARNESS_BINDING: nearness},
@@ -294,12 +310,15 @@ class TracedShadows:
 
     def binding(self, gpu: Any, traced: bool) -> "dict[str, Any]":
         """What the surfaces bind: the shares found where they are `traced` this frame, and
-        otherwise the stand-ins that leave each light the atlas's shadow."""
-        if traced:
-            return {name: self._targets[name] for name in _SHARES}
+        otherwise the stand-ins that leave each light the atlas's shadow; and which lights matter to
+        each tile of the picture, where this frame tells."""
+        if traced and self._told_by_tile:
+            return {**{name: self._targets[name] for name in _SHARES}, LIGHTS_BY_TILE_BINDING: self._lights_by_tile.told}
         if self._nothing_traced is None:
             self._nothing_traced = {
                 name: gpu.acquire_texture(1, 1, _SHARE_FORMAT, DRAWN_AND_READ_USAGE, stays_in_the_node=True)
-                for name in _SHARES
+                for name in (*_SHARES, LIGHTS_BY_TILE_BINDING)
             }
+        if traced:
+            return {**self._nothing_traced, **{name: self._targets[name] for name in _SHARES}}
         return self._nothing_traced

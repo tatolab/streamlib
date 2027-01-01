@@ -59,6 +59,7 @@ from . import _native
 from .light import linear_light_of
 from .scene_render_area_lights import AreaLightTable
 from .scene_render_lights_at_hand import LightsAtHand
+from .scene_render_lights_by_tile import LIGHTS_BY_NEED_DESCRIPTION
 from .scene_render_haze import HAZE_COLOR_DESCRIPTION, HAZE_DESCRIPTION, Haze
 from .scene_render_images import IMAGE_SAMPLERS, IMAGES_BINDING, ImageKernels, drawn_without
 from .scene_render_dome_suns import DomeSuns
@@ -257,6 +258,7 @@ def SceneRender(
         Annotated[float, NumberRange(minimum=0.5, maximum=1.0), Description(DRAWN_SIZE_DESCRIPTION), Label("Drawn size")]
     ] = Input(1.0),
     shading_by_need: Input[Annotated[bool, Description(SHADING_BY_NEED_DESCRIPTION), Label("Shading by need")]] = Input(True),
+    lights_by_need: Input[Annotated[bool, Description(LIGHTS_BY_NEED_DESCRIPTION), Label("Lights by need")]] = Input(True),
     light_wrap: Input[
         Annotated[
             float, FinishOff(0.0),
@@ -896,7 +898,7 @@ def SceneRender(
             copies_shadows.take_up(gpu, instanced_copies, scene_shadows)
             # A project's own shadows are read from the atlas, for every light.
             shadows_traced = materialx.matte.own_shader.kernel is None
-            wanted |= traced_light.follow(gpu, drawing_textures, drawn_from["vertex_buffers"][0], instanced_copies, shadows.get(), shadows_traced, bounced_light.get(), reflections.get(), any_fall_in_the_open(newest.particles, drawing_textures.z_up))
+            wanted |= traced_light.follow(gpu, drawing_textures, drawn_from["vertex_buffers"][0], instanced_copies, shadows.get(), shadows_traced, bounced_light.get(), reflections.get(), any_fall_in_the_open(newest.particles, drawing_textures.z_up), lights_by_need.get())
             # Every draw of the scene reads its instance's row after its corners.
             drawn_this_frame["vertex_buffers"] = [*drawn_from["vertex_buffers"], instanced_copies.instances_buffer]
             through = scene_cameras.looked_through(drawing_textures, camera.get())
@@ -981,9 +983,7 @@ def SceneRender(
         scene_linear.write(
             TextureToWrite.of_texture(frame_program.exported(scene_linear_ring), SCENE_LINEAR_COLOR), timestamp_ns=time_the_frame_is_for(ctx)
         )
-        video_mask.write(
-            TextureToWrite.of_texture(frame_program.exported(video_mask_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx)
-        )
+        video_mask.write(TextureToWrite.of_texture(frame_program.exported(video_mask_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
         depth.write(TextureToWrite.of_texture(frame_program.exported(depth_ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
         motion.write(TextureToWrite.of_texture(frame_program.exported(scene_motion.ring), ColorInfo()), timestamp_ns=time_the_frame_is_for(ctx))
         in_focus, blur = scene_cameras.focus(drawing_textures, picture_extent, through, view, focus_distance.get())

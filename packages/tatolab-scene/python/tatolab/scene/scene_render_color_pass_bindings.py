@@ -38,3 +38,5 @@ GLOW_SHINE_BINDING_NUMBER = BOUNCED_LIGHT_BINDING_NUMBER + 5
 #: The first of the two bindings of how much of the rect and disk lights' light, scattered and then
 #: mirrored, the rays traced to them find to arrive.
 TRACED_SHADOWS_BINDING_NUMBER = GLOW_SHINE_BINDING_NUMBER + 1
+#: The binding of which rect and disk lights matter to each tile of the picture, past those two.
+LIGHTS_BY_TILE_BINDING_NUMBER = TRACED_SHADOWS_BINDING_NUMBER + 2

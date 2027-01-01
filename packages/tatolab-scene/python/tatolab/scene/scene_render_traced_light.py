@@ -45,13 +45,13 @@ class TracedLight:
 
     def follow(
         self, gpu: Any, textures: Any, vertices: Any, copies: Any,
-        casting: bool, shadows_traced: bool, bouncing: bool, reflecting: bool, sheltering: bool = False,
+        casting: bool, shadows_traced: bool, bouncing: bool, reflecting: bool, sheltering: bool = False, lights_by_need: bool = True,
     ) -> "set[str]":
         """Have this frame's rays meet what `textures` draws, from the geometry buffer `vertices`,
         and its `copies`, for the lights' shadows while they are `casting` them and
         the surfaces read the `shadows_traced`, for the bounced light
         while the picture is `bouncing` it and for the reflections while it is `reflecting`, and for what keeps the rain off while it is
-        `sheltering`; the part of the frame tracing the shadows draws, where there are any to trace. A GPU without room for the
+        `sheltering`, the surfaces working out the `lights_by_need`; the part of the frame tracing the shadows draws, where there are any to trace. A GPU without room for the
         scene leaves the lights the shadows of the atlas, and the bounced light and the reflections to
         what the picture shows, warning once."""
         self.bounce.follow(None)
@@ -81,6 +81,7 @@ class TracedLight:
             return set()
         if not casting or self._scene.structure is None:
             return set()
+        self.shadows.by_need = lights_by_need
         self.shadows.follow(moved)
         self.finds_every_shadow = self._scene.holds_every_caster
         return {TracedShadows.PART}

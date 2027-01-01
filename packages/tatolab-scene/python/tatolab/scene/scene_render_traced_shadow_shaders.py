@@ -18,8 +18,8 @@ from .scene_render_area_lights_reaching import AREA_LIGHTS_REACHING_SLANG
 from .scene_render_area_lights import AREA_LIGHT_FACES_SLANG
 from .scene_render_color_pass_bindings import (
     AREA_LIGHT_TABLE_BINDING_NUMBER,
+    LIGHTS_BY_TILE_BINDING_NUMBER,
     SHADOW_VIEWS_BINDING_NUMBER,
-    TRACED_SHADOWS_BINDING_NUMBER,
 )
 from .scene_render_frame_passes import SURFACE_ALPHA_SLANG
 from .scene_render_lights_at_hand import LIGHT_RECORDS_SLANG
@@ -173,7 +173,7 @@ float3 way_to(uint light, float2 at) {
 """
 
 # Past every binding the surfaces' own Slang declares.
-FIRST_BINDING_PAST_THE_SURFACES = TRACED_SHADOWS_BINDING_NUMBER + 2
+FIRST_BINDING_PAST_THE_SURFACES = LIGHTS_BY_TILE_BINDING_NUMBER + 1
 
 #: Picks each pixel's two rays.
 PICKS_FRAGMENT_SLANG = (
