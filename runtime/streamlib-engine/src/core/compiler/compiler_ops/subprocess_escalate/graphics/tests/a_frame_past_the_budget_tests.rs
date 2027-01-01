@@ -859,7 +859,13 @@ fn a_node_that_waits_for_room_before_its_next_frame_has_it_drawn() {
 
     let dropped_before = budget.frames_dropped();
     let waited = std::thread::scope(|scope| {
-        let waiting = scope.spawn(|| waited_for_room(&sandbox, &registry));
+        let (asks, asked) = std::sync::mpsc::channel();
+        let (sandbox, registry) = (&sandbox, &registry);
+        let waiting = scope.spawn(move || {
+            asks.send(()).expect("the test listens");
+            waited_for_room(sandbox, registry)
+        });
+        asked.recv().expect("the waiting thread asks");
         std::thread::sleep(Duration::from_millis(20));
         gpu.let_go();
         waiting.join().expect("the waiting thread")
@@ -894,13 +900,18 @@ fn a_node_waits_for_room_among_the_ticks_its_deeper_members_still_run() {
             .expect("the ticks running are read")
     });
     let longest_wait = Duration::from_millis(30);
-    let waits_it_out = |depth| {
+    let waits_it_out_as = |node, depth| {
         let asked_at = Instant::now();
         budget
-            .wait_until_another_frame_may_run(gpu, &node, depth, longest_wait)
+            .wait_until_another_frame_may_run(gpu, node, depth, longest_wait)
             .expect("the ticks running are read");
         asked_at.elapsed() >= longest_wait
     };
+    assert!(
+        waits_it_out_as(None, Some(0)),
+        "a node whose first frame was dropped waits for its tick too"
+    );
+    let waits_it_out = |depth| waits_it_out_as(Some(&node), depth);
     assert!(waits_it_out(Some(0)), "its followers are two ticks behind");
     assert!(!waits_it_out(Some(2)), "nothing as deep as it runs");
     assert!(!waits_it_out(None), "it has no frame of its own running");
