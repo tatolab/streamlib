@@ -184,6 +184,9 @@ class DeclarationStandIn:
         name: "str | None" = None,
         enabled_by: "str | None" = None,
     ) -> None:
+        for binding, bound in bindings.items():
+            if isinstance(bound, (_Value, _Patched)):
+                raise ValueError(f"binding {binding!r} names a per-frame value; a dispatch takes per frame its push constants and group counts, and no binding")
         arguments = {"bindings": bindings, "group_count": group_count, "push_constants": push_constants}
         self.entries.append(("dispatch", kernel, arguments, name, enabled_by))
 
