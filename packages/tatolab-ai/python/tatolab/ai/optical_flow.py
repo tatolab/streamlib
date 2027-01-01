@@ -128,12 +128,15 @@ def OpticalFlow(
         import torch
 
         network = loaded_flow_model()
-        picture = torch.zeros(
-            (1, 3, OPTICAL_FLOW_MODEL_INPUT_HEIGHT, OPTICAL_FLOW_MODEL_INPUT_WIDTH),
-            device=next(network.parameters()).device,
-        )
+        device = next(network.parameters()).device
+        size = (1, 3, OPTICAL_FLOW_MODEL_INPUT_HEIGHT, OPTICAL_FLOW_MODEL_INPUT_WIDTH)
         return compiled_model(
-            ctx, network, (picture, picture), name="RAFT Small", made_by=loaded_flow_model
+            ctx,
+            network,
+            # Two tensors, as an export takes one tensor given twice for a single input.
+            (torch.zeros(size, device=device), torch.zeros(size, device=device)),
+            name="RAFT Small",
+            made_by=loaded_flow_model,
         )
 
     flow_model = computed(compiled_flow_model)
