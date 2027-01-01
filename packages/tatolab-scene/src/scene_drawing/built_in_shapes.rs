@@ -7,9 +7,7 @@
 use openusd::{gf, tf, usd};
 
 use super::{number_of, value_of};
-
-/// The prim types of USD's own shapes.
-const BUILT_IN_SHAPES: [&str; 6] = ["Sphere", "Cube", "Cylinder", "Cone", "Capsule", "Plane"];
+use crate::scene_refusal::SceneRefusal;
 
 /// How many flat sides stand for a round one: a circle 600 pixels wide strays from its edge by
 /// less than a pixel.
@@ -18,14 +16,41 @@ const SIDES_AROUND: u16 = 48;
 /// How many rings of faces stand for half a sphere, each as high as a side is wide.
 const RINGS_OF_HALF_A_SPHERE: u16 = SIDES_AROUND / 4;
 
-/// Whether a prim of `type_name` is one of USD's own shapes.
-pub(super) fn is_a_built_in_shape(type_name: &str) -> bool {
-    BUILT_IN_SHAPES.contains(&type_name)
-}
-
 /// Whether a prim of `type_name` is drawn as a mesh: a `Mesh`, or one of USD's own shapes.
 pub(crate) fn is_drawn_as_a_mesh(type_name: &str) -> bool {
-    type_name == "Mesh" || is_a_built_in_shape(type_name)
+    type_name == "Mesh" || ShapeType::named(type_name).is_some()
+}
+
+/// The prim types of USD's own shapes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShapeType {
+    Sphere,
+    Cube,
+    Cylinder,
+    Cone,
+    Capsule,
+    Plane,
+}
+
+impl ShapeType {
+    fn named(type_name: &str) -> Option<Self> {
+        Some(match type_name {
+            "Sphere" => Self::Sphere,
+            "Cube" => Self::Cube,
+            "Cylinder" => Self::Cylinder,
+            "Cone" => Self::Cone,
+            "Capsule" => Self::Capsule,
+            "Plane" => Self::Plane,
+            _ => return None,
+        })
+    }
+}
+
+/// A prim that is one of USD's own shapes.
+#[derive(Debug)]
+pub(super) struct BuiltInShape<'a> {
+    prim: &'a usd::Prim,
+    shape_type: ShapeType,
 }
 
 /// The faces of a shape, counter-clockwise from outside, each corner with a point, a normal and
@@ -39,54 +64,71 @@ pub(super) struct ShapeFaces {
     pub texture_coordinates: Vec<gf::Vec2f>,
 }
 
-/// The faces of `prim`, one of USD's own shapes of type `type_name`, sized as it authors or as
-/// USD's schema defaults it; none for a size below zero, or a prim of another type.
-pub(super) fn faces_of_the_shape(prim: &usd::Prim, type_name: &str) -> ShapeFaces {
-    let size = |name: &str, default: f64| number_of(&prim.attribute(name)).unwrap_or(default);
-    let sizes = match type_name {
-        "Sphere" => [size("radius", 1.0), 0.0],
-        "Cube" => [size("size", 2.0); 2],
-        "Cylinder" | "Cone" => [size("radius", 1.0), size("height", 2.0)],
-        "Capsule" => [size("radius", 0.5), size("height", 1.0)],
-        "Plane" => [size("width", 2.0), size("length", 2.0)],
-        _ => return ShapeFaces::default(),
-    };
-    if !sizes.iter().all(|size| size.is_finite() && *size >= 0.0) {
-        return ShapeFaces::default();
+impl<'a> BuiltInShape<'a> {
+    /// `prim` as the shape it is, or `None` for a prim of any other type.
+    pub(super) fn of(prim: &'a usd::Prim) -> Result<Option<Self>, SceneRefusal> {
+        let type_name = prim.type_name().map_err(SceneRefusal::stage)?;
+        Ok(type_name
+            .and_then(|type_name| ShapeType::named(type_name.as_str()))
+            .map(|shape_type| Self { prim, shape_type }))
     }
-    let axis = Axis::of(prim);
-    let [radius, height] = sizes;
-    let mut faces = ShapeFaces::default();
-    match type_name {
-        "Sphere" => faces.turn(Axis::Z, &rounded_profile(radius, 0.0)),
-        "Cube" => {
-            let half = radius / 2.0;
-            for axis in [Axis::X, Axis::Y, Axis::Z] {
-                faces.rectangle(axis, [half, half], half, Facing::Ahead);
-                faces.rectangle(axis, [half, half], -half, Facing::Back);
+
+    /// Whether USD's schema has it drawn from both sides where it does not say.
+    pub(super) fn is_double_sided_by_default(&self) -> bool {
+        self.shape_type == ShapeType::Plane
+    }
+
+    /// The size the attribute `name` authors, or `default`, USD's schema's, where it authors none;
+    /// `None` for one below zero.
+    fn size(&self, name: &str, default: f64) -> Option<f64> {
+        let size = number_of(&self.prim.attribute(name)).unwrap_or(default);
+        (size.is_finite() && size >= 0.0).then_some(size)
+    }
+
+    /// Its faces; none for a size below zero.
+    pub(super) fn faces(&self) -> ShapeFaces {
+        self.faces_of_its_sizes().unwrap_or_default()
+    }
+
+    fn faces_of_its_sizes(&self) -> Option<ShapeFaces> {
+        let axis = Axis::of(self.prim);
+        let mut faces = ShapeFaces::default();
+        match self.shape_type {
+            ShapeType::Sphere => {
+                faces.turn(Axis::Z, &rounded_profile(self.size("radius", 1.0)?, 0.0));
+            }
+            ShapeType::Cube => {
+                let half = self.size("size", 2.0)? / 2.0;
+                for axis in [Axis::X, Axis::Y, Axis::Z] {
+                    faces.rectangle(axis, [half, half], half, Facing::Ahead);
+                    faces.rectangle(axis, [half, half], half, Facing::Back);
+                }
+            }
+            ShapeType::Cylinder => {
+                let (radius, height) = (self.size("radius", 1.0)?, self.size("height", 2.0)?);
+                faces.turn(axis, &straight_profile(radius, radius, height));
+                faces.disk(axis, radius, height / 2.0, Facing::Ahead);
+                faces.disk(axis, radius, height / 2.0, Facing::Back);
+            }
+            ShapeType::Cone => {
+                let (radius, height) = (self.size("radius", 1.0)?, self.size("height", 2.0)?);
+                faces.turn(axis, &straight_profile(radius, 0.0, height));
+                faces.disk(axis, radius, height / 2.0, Facing::Back);
+            }
+            ShapeType::Capsule => {
+                let (radius, height) = (self.size("radius", 0.5)?, self.size("height", 1.0)?);
+                faces.turn(axis, &rounded_profile(radius, height));
+            }
+            ShapeType::Plane => {
+                let halves = [
+                    self.size("width", 2.0)? / 2.0,
+                    self.size("length", 2.0)? / 2.0,
+                ];
+                faces.rectangle(axis, halves, 0.0, Facing::Ahead);
             }
         }
-        "Cylinder" => {
-            faces.turn(axis, &straight_profile(radius, radius, height));
-            faces.disk(axis, radius, height / 2.0, Facing::Ahead);
-            faces.disk(axis, radius, -height / 2.0, Facing::Back);
-        }
-        "Cone" => {
-            faces.turn(axis, &straight_profile(radius, 0.0, height));
-            faces.disk(axis, radius, -height / 2.0, Facing::Back);
-        }
-        "Capsule" => faces.turn(axis, &rounded_profile(radius, height)),
-        _ => {
-            let [width, length] = sizes.map(|size| size / 2.0);
-            // USD lays its width along X, or along Z where the plane faces X.
-            let halves = match axis {
-                Axis::Z => [width, length],
-                Axis::X | Axis::Y => [length, width],
-            };
-            faces.rectangle(axis, halves, 0.0, Facing::Ahead);
-        }
+        Some(faces)
     }
-    faces
 }
 
 /// The axis a shape stands along or faces.
@@ -128,9 +170,12 @@ enum Facing {
 }
 
 impl Facing {
-    /// The normal of a face on `axis` facing this way.
-    fn normal(self, axis: Axis) -> gf::Vec3f {
-        axis.placed([0.0; 2], if self == Self::Ahead { 1.0 } else { -1.0 })
+    /// 1 for what lies ahead along the axis, -1 for what lies back.
+    fn sign(self) -> f64 {
+        match self {
+            Self::Ahead => 1.0,
+            Self::Back => -1.0,
+        }
     }
 }
 
@@ -247,16 +292,16 @@ impl ShapeFaces {
         }
     }
 
-    /// A round face across `axis`, `along` it.
-    fn disk(&mut self, axis: Axis, radius: f64, along: f64, facing: Facing) {
-        let normal = facing.normal(axis);
+    /// A round face across `axis`, `away` from the middle on the side it faces.
+    fn disk(&mut self, axis: Axis, radius: f64, away: f64, facing: Facing) {
+        let sign = facing.sign();
+        let normal = axis.placed([0.0; 2], sign);
         let corners: Vec<_> = (0..SIDES_AROUND)
             .map(|side| {
                 let (sine, cosine) = angle_at(f64::from(side)).sin_cos();
-                // Seen from behind, what goes around the axis goes the other way.
-                let second = if facing == Facing::Ahead { sine } else { -sine };
                 (
-                    axis.placed([radius * cosine, radius * second], along),
+                    // Seen from behind, what goes around the axis goes the other way.
+                    axis.placed([radius * cosine, sign * radius * sine], sign * away),
                     normal,
                     [0.5 + cosine / 2.0, 0.5 + sine / 2.0],
                 )
@@ -265,16 +310,20 @@ impl ShapeFaces {
         self.face(&corners);
     }
 
-    /// A rectangle across `axis`, `along` it, reaching `halves` to each side of it.
-    fn rectangle(&mut self, axis: Axis, halves: [f64; 2], along: f64, facing: Facing) {
-        let normal = facing.normal(axis);
-        let turned = if facing == Facing::Ahead { 1.0 } else { -1.0 };
+    /// A rectangle across `axis`, `away` from the middle on the side it faces, reaching
+    /// `halves` to each side of it: its width, along X or, where it faces along X, Z, and its
+    /// length. A picture's width lies along its width, upright where Y is up.
+    fn rectangle(&mut self, axis: Axis, halves: [f64; 2], away: f64, facing: Facing) {
+        let sign = facing.sign();
+        let normal = axis.placed([0.0; 2], sign);
         let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(|[u, v]: [f64; 2]| {
-            let across = [
-                turned * (2.0 * u - 1.0) * halves[0],
-                (2.0 * v - 1.0) * halves[1],
-            ];
-            (axis.placed(across, along), normal, [u, v])
+            let (right, up) = ((2.0 * u - 1.0) * halves[0], (2.0 * v - 1.0) * halves[1]);
+            let across = match axis {
+                Axis::X => [up, -sign * right],
+                Axis::Y => [-sign * up, right],
+                Axis::Z => [sign * right, up],
+            };
+            (axis.placed(across, sign * away), normal, [u, v])
         });
         self.face(&corners);
     }

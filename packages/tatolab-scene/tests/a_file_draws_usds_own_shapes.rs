@@ -186,6 +186,37 @@ fn a_plane_faces_its_axis_and_is_drawn_from_both_sides_unless_it_says() {
     assert!(!the_mesh_of("Plane", "uniform bool doubleSided = 0").double_sided);
 }
 
+/// Seen from ahead of it with Y up, a picture on a plane or a cube's side is upright, its width
+/// along the width; on a floor, its top is away along -Z.
+#[test]
+fn a_picture_on_a_flat_face_stands_upright_where_y_is_up() {
+    let corner_at = |mesh: &DrawnMesh, normal: [f32; 3], place: [f32; 2]| {
+        (0..mesh.positions.len())
+            .find(|&at| mesh.normals[at] == normal && mesh.texture_coordinates[at] == place)
+            .map(|at| mesh.positions[at])
+            .expect("a corner there")
+    };
+    let cube = the_mesh_of("Cube", "");
+    for (normal, right, up) in [
+        ([1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
+        ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+        ([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
+        ([0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+        ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+        ([0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+    ] {
+        let first = corner_at(&cube, normal, [0.0, 0.0]);
+        let along = |place| minus(corner_at(&cube, normal, place), first).map(|far| far / 2.0);
+        assert_eq!(along([1.0, 0.0]), right, "{normal:?}");
+        assert_eq!(along([0.0, 1.0]), up, "{normal:?}");
+    }
+
+    let floor = the_mesh_of("Plane", "uniform token axis = \"Y\"\ndouble width = 6");
+    let up = [0.0, 1.0, 0.0];
+    assert_eq!(corner_at(&floor, up, [0.0, 0.0]), [-3.0, 0.0, 1.0]);
+    assert_eq!(corner_at(&floor, up, [1.0, 1.0]), [3.0, 0.0, -1.0]);
+}
+
 #[test]
 fn a_shape_of_a_size_below_zero_is_not_drawn() {
     let drawing = drawn("#usda 1.0\ndef Sphere \"Inside\"\n{\n    double radius = -1\n}\n");

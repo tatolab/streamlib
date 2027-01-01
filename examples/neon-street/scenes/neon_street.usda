@@ -26673,7 +26673,7 @@ def Xform "Street"
                 rel material:binding = </Street/Looks/RoadworksSteel>
                 double width = 1.5
                 float xformOp:rotateY = 4
-                double3 xformOp:translate = (-4.9, 0.02, -5.9)
+                double3 xformOp:translate = (-4.9, 0.02, -6.3)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
             }
 
@@ -26685,7 +26685,7 @@ def Xform "Street"
                 double size = 1
                 float xformOp:rotateY = 12
                 float3 xformOp:scale = (0.38, 0.04, 0.38)
-                double3 xformOp:translate = (-3.95, 0.02, -4.5)
+                double3 xformOp:translate = (-3.8, 0.02, -4.7)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY", "xformOp:scale"]
             }
 
@@ -26698,7 +26698,7 @@ def Xform "Street"
                 rel material:binding = </Street/Looks/RoadworksCone>
                 double radius = 0.15
                 float xformOp:rotateY = 12
-                double3 xformOp:translate = (-3.95, 0.38, -4.5)
+                double3 xformOp:translate = (-3.8, 0.38, -4.7)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
             }
 
@@ -26710,7 +26710,7 @@ def Xform "Street"
                 double size = 1
                 float xformOp:rotateY = -20
                 float3 xformOp:scale = (0.38, 0.04, 0.38)
-                double3 xformOp:translate = (-3.85, 0.02, -5.7)
+                double3 xformOp:translate = (-3.85, 0.02, -5.9)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY", "xformOp:scale"]
             }
 
@@ -26723,7 +26723,7 @@ def Xform "Street"
                 rel material:binding = </Street/Looks/RoadworksCone>
                 double radius = 0.15
                 float xformOp:rotateY = -20
-                double3 xformOp:translate = (-3.85, 0.38, -5.7)
+                double3 xformOp:translate = (-3.85, 0.38, -5.9)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
             }
 
@@ -26735,7 +26735,7 @@ def Xform "Street"
                 double size = 1
                 float xformOp:rotateY = 35
                 float3 xformOp:scale = (0.38, 0.04, 0.38)
-                double3 xformOp:translate = (-3.9, 0.02, -7)
+                double3 xformOp:translate = (-3.85, 0.02, -7.2)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY", "xformOp:scale"]
             }
 
@@ -26748,7 +26748,7 @@ def Xform "Street"
                 rel material:binding = </Street/Looks/RoadworksCone>
                 double radius = 0.15
                 float xformOp:rotateY = 35
-                double3 xformOp:translate = (-3.9, 0.38, -7)
+                double3 xformOp:translate = (-3.85, 0.38, -7.2)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
             }
 
@@ -26760,7 +26760,7 @@ def Xform "Street"
                 double size = 1
                 float xformOp:rotateY = 5
                 float3 xformOp:scale = (0.38, 0.04, 0.38)
-                double3 xformOp:translate = (-4.7, 0.02, -7.4)
+                double3 xformOp:translate = (-4.7, 0.02, -7.8)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY", "xformOp:scale"]
             }
 
@@ -26773,7 +26773,7 @@ def Xform "Street"
                 rel material:binding = </Street/Looks/RoadworksCone>
                 double radius = 0.15
                 float xformOp:rotateY = 5
-                double3 xformOp:translate = (-4.7, 0.38, -7.4)
+                double3 xformOp:translate = (-4.7, 0.38, -7.8)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
             }
 
@@ -26786,7 +26786,7 @@ def Xform "Street"
                 rel material:binding = </Street/Looks/RoadworksSteel>
                 double radius = 0.025
                 float xformOp:rotateY = 0
-                double3 xformOp:translate = (-5.55, 0.55, -4.5)
+                double3 xformOp:translate = (-5.55, 0.55, -4.95)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
             }
 
@@ -26799,7 +26799,7 @@ def Xform "Street"
                 rel material:binding = </Street/Looks/RoadworksRubber>
                 double radius = 0.2
                 float xformOp:rotateY = 0
-                double3 xformOp:translate = (-5.55, 0.04, -4.5)
+                double3 xformOp:translate = (-5.55, 0.04, -4.95)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
             }
 
@@ -26810,7 +26810,7 @@ def Xform "Street"
                 rel material:binding = </Street/Looks/RoadworksLamp>
                 double radius = 0.085
                 float xformOp:rotateY = 0
-                double3 xformOp:translate = (-5.55, 1.18, -4.5)
+                double3 xformOp:translate = (-5.55, 1.18, -4.95)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
             }
 
@@ -26823,7 +26823,7 @@ def Xform "Street"
                 rel material:binding = </Street/Looks/RoadworksSteel>
                 double radius = 0.025
                 float xformOp:rotateY = 0
-                double3 xformOp:translate = (-4.35, 0.55, -4.5)
+                double3 xformOp:translate = (-4.35, 0.55, -4.95)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
             }
 
@@ -26836,7 +26836,7 @@ def Xform "Street"
                 rel material:binding = </Street/Looks/RoadworksRubber>
                 double radius = 0.2
                 float xformOp:rotateY = 0
-                double3 xformOp:translate = (-4.35, 0.04, -4.5)
+                double3 xformOp:translate = (-4.35, 0.04, -4.95)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
             }
 
@@ -26847,7 +26847,7 @@ def Xform "Street"
                 rel material:binding = </Street/Looks/RoadworksLamp>
                 double radius = 0.085
                 float xformOp:rotateY = 0
-                double3 xformOp:translate = (-4.35, 1.18, -4.5)
+                double3 xformOp:translate = (-4.35, 1.18, -4.95)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
             }
 
@@ -26860,7 +26860,7 @@ def Xform "Street"
                 rel material:binding = </Street/Looks/RoadworksStripes>
                 double radius = 0.05
                 float xformOp:rotateY = 0
-                double3 xformOp:translate = (-4.95, 0.95, -4.43)
+                double3 xformOp:translate = (-4.95, 0.95, -4.88)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
             }
 
@@ -26873,7 +26873,7 @@ def Xform "Street"
                 rel material:binding = </Street/Looks/RoadworksStripes>
                 double radius = 0.05
                 float xformOp:rotateY = 0
-                double3 xformOp:translate = (-4.95, 0.55, -4.43)
+                double3 xformOp:translate = (-4.95, 0.55, -4.88)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
             }
         }

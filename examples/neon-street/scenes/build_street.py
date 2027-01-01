@@ -556,7 +556,8 @@ def roadworks(street: Street):
     """A hole in the road that a steel sheet covers, with cones and a barrier about it: USD's own shapes, each
     given by its sizes alone."""
     stage, under = street.stage, "/Street/Props/Roadworks"
-    across, along = np.meshgrid(np.arange(512), np.arange(128))
+    # Once around a rail and eight times along it.
+    across, along = np.meshgrid(np.arange(128), np.arange(1024))
     stripes = (((across + along) // 64) % 2)[..., None]
     paper = stripes * np.array([0.9, 0.9, 0.86]) + (1 - stripes) * np.array([0.8, 0.05, 0.03])
     street.look("RoadworksStripes", save("roadworks_stripes.jpg", paper), roughness=0.35)
@@ -576,17 +577,17 @@ def roadworks(street: Street):
             it.AddScaleOp().Set(Gf.Vec3f(*scale))
         UsdShade.MaterialBindingAPI.Apply(it.GetPrim()).Bind(UsdShade.Material.Get(stage, f"/Street/Looks/{look}"))
 
-    shape(UsdGeom.Plane, "Sheet", "RoadworksSteel", (-4.9, 0.02, -5.9), {"axis": "Y", "width": 1.5, "length": 2.2}, 4)
-    for x, z, turn in ((-3.95, -4.5, 12), (-3.85, -5.7, -20), (-3.9, -7.0, 35), (-4.7, -7.4, 5)):
+    shape(UsdGeom.Plane, "Sheet", "RoadworksSteel", (-4.9, 0.02, -6.3), {"axis": "Y", "width": 1.5, "length": 2.2}, 4)
+    for x, z, turn in ((-3.8, -4.7, 12), (-3.85, -5.9, -20), (-3.85, -7.2, 35), (-4.7, -7.8, 5)):
         shape(UsdGeom.Cube, "Foot", "RoadworksRubber", (x, 0.02, z), {"size": 1.0}, turn, (0.38, 0.04, 0.38))
         shape(UsdGeom.Cone, "Cone", "RoadworksCone", (x, 0.38, z), {"axis": "Y", "radius": 0.15, "height": 0.68}, turn)
     # The barrier, square to whoever comes down the street.
     for x in (-5.55, -4.35):
-        shape(UsdGeom.Cylinder, "Post", "RoadworksSteel", (x, 0.55, -4.5), {"axis": "Y", "radius": 0.025, "height": 1.1})
-        shape(UsdGeom.Cylinder, "PostFoot", "RoadworksRubber", (x, 0.04, -4.5), {"axis": "Y", "radius": 0.2, "height": 0.08})
-        shape(UsdGeom.Sphere, "Lamp", "RoadworksLamp", (x, 1.18, -4.5), {"radius": 0.085})
+        shape(UsdGeom.Cylinder, "Post", "RoadworksSteel", (x, 0.55, -4.95), {"axis": "Y", "radius": 0.025, "height": 1.1})
+        shape(UsdGeom.Cylinder, "PostFoot", "RoadworksRubber", (x, 0.04, -4.95), {"axis": "Y", "radius": 0.2, "height": 0.08})
+        shape(UsdGeom.Sphere, "Lamp", "RoadworksLamp", (x, 1.18, -4.95), {"radius": 0.085})
     for y in (0.95, 0.55):
-        shape(UsdGeom.Capsule, "Rail", "RoadworksStripes", (-4.95, y, -4.43), {"axis": "X", "radius": 0.05, "height": 1.3})
+        shape(UsdGeom.Capsule, "Rail", "RoadworksStripes", (-4.95, y, -4.88), {"axis": "X", "radius": 0.05, "height": 1.3})
 
 
 def movement(street: Street):

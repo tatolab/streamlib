@@ -11,10 +11,11 @@ use std::sync::Arc;
 
 use openusd::{gf, sdf, tf, usd};
 
+use super::built_in_shapes::BuiltInShape;
 use super::mesh_parts::MeshParts;
 use super::{
     BoundGeometry, DrawnMesh, MeshTriangles, ancestors_and_self, array_of, blend_shapes, bool_of,
-    built_in_shapes, generated_tangents, meshes_in_instances, skinning, world_transform,
+    generated_tangents, meshes_in_instances, skinning, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -261,9 +262,9 @@ impl MeshFaces {
         })
     }
 
-    /// Those of `prim`, one of USD's own shapes of type `type_name`, which has texture coordinates
-    /// whatever primvar its material reads them from.
-    fn of_a_shape(prim: &usd::Prim, type_name: &str) -> Self {
+    /// Those of `shape`, which has texture coordinates whatever primvar its material reads them
+    /// from.
+    fn of_a_shape(shape: &BuiltInShape) -> Self {
         fn of_each_corner<T>(values: Vec<T>) -> Option<Primvar<T>> {
             Some(Primvar {
                 values,
@@ -271,34 +272,25 @@ impl MeshFaces {
                 interpolation: Interpolation::FaceVarying,
             })
         }
-        let shape = built_in_shapes::faces_of_the_shape(prim, type_name);
+        let faces = shape.faces();
         Self {
-            counts: shape.corner_counts,
-            indices: (0..).take(shape.points.len()).collect(),
-            points: shape.points,
-            normals: of_each_corner(shape.normals),
-            texture_coordinates: of_each_corner(shape.texture_coordinates),
+            counts: faces.corner_counts,
+            indices: (0..).take(faces.points.len()).collect(),
+            points: faces.points,
+            normals: of_each_corner(faces.normals),
+            texture_coordinates: of_each_corner(faces.texture_coordinates),
             tangents: None,
             left_handed: false,
-            // As USD's schema defaults them.
-            double_sided_by_default: type_name == "Plane",
+            double_sided_by_default: shape.is_double_sided_by_default(),
         }
     }
-}
-
-/// The type of `prim` where it is one of USD's own shapes.
-fn shape_type_of(prim: &usd::Prim) -> Result<Option<tf::Token>, SceneRefusal> {
-    Ok(prim
-        .type_name()
-        .map_err(SceneRefusal::stage)?
-        .filter(|type_name| built_in_shapes::is_a_built_in_shape(type_name.as_str())))
 }
 
 /// How many triangles the polygons of `prim`, a mesh or one of USD's own shapes, fan into, without
 /// reading a mesh's points.
 pub(super) fn triangles_of_the_faces(prim: &usd::Prim) -> Result<usize, SceneRefusal> {
-    let counts = match shape_type_of(prim)? {
-        Some(shape) => built_in_shapes::faces_of_the_shape(prim, shape.as_str()).corner_counts,
+    let counts = match BuiltInShape::of(prim)? {
+        Some(shape) => shape.faces().corner_counts,
         None => array_of::<i32>(prim, "faceVertexCounts"),
     };
     Ok(counts
@@ -328,8 +320,8 @@ fn mesh_triangles(
         tangents,
         left_handed,
         double_sided_by_default,
-    } = match shape_type_of(prim)? {
-        Some(shape) => MeshFaces::of_a_shape(prim, shape.as_str()),
+    } = match BuiltInShape::of(prim)? {
+        Some(shape) => MeshFaces::of_a_shape(&shape),
         None => MeshFaces::authored(prim, texture_coordinates_primvar)?,
     };
     if points.is_empty() || counts.is_empty() {
