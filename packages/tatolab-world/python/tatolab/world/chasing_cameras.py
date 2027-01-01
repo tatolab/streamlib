@@ -87,7 +87,7 @@ class _ChasingCamera:
         # A body on its nose faces nowhere over level ground, and the camera stays as it is.
         faces = _level(_turned(turn, self._faces), self._up) or self._now.way
         way = _plus(self._now.way, _plus(faces, self._now.way, -1.0), share)
-        if _dot(faces, self._now.way) < -0.999:
+        if share < 1.0 and _dot(faces, self._now.way) < -0.999:
             # Turned right around, neither side is nearer, so it starts to one.
             way = _plus(way, _cross(self._up, faces), share)
         height = self._now.height + (_dot(position, self._up) - self._now.height) * share

@@ -80,8 +80,9 @@ class StartedWorld:
         self.steps = steps
         self._bodies = _world_native.RigidBodies(steps_per_second, gravity)
         self._gravity = gravity
-        #: Why some of the bodies are in no part of it.
-        self.refused: "list[str]" = []
+        #: Why some of the bodies, or their wheels, are in no part of it, and why some keep an older feel.
+        self._left_out: "list[str]" = []
+        self._feel_refused: "list[str]" = []
         taken: "list[FoundBody]" = []
         for each in found:
             body = each.body
@@ -91,7 +92,7 @@ class StartedWorld:
                     mass=body.mass, friction=body.friction, bounce=body.bounce, triangles=each.triangles,
                 )
             except ValueError as why:
-                self.refused.append(f"{each.path} is no body: {why}")
+                self._left_out.append(f"{each.path} is no body: {why}")
                 continue
             try:
                 if each.wheels:
@@ -100,7 +101,7 @@ class StartedWorld:
                 taken.append(each)
             except ValueError as why:
                 taken.append(replace(each, wheels=()))
-                self.refused.append(f"{each.path} rolls on no wheels: {why}")
+                self._left_out.append(f"{each.path} rolls on no wheels: {why}")
         self.game = GameWorld(self._bodies, [each.path for each in taken], steps_per_second)
         self._objects = ObjectsMoved(taken, ctx.node_name, ctx.node_uuid)
         faces = {each.path: each.facing for each in taken}
@@ -108,9 +109,13 @@ class StartedWorld:
         self._on_wheels = [each for each in taken if each.wheels]
         self.cameras = ChasingCameras((-gravity[0], -gravity[1], -gravity[2]), faces.__getitem__)
 
+    @property
+    def refused(self) -> "list[str]":
+        return [*self._left_out, *self._feel_refused]
+
     def take_up_the_feel_of(self, found: "tuple[FoundBody, ...]") -> None:
         """Give each body the mass, friction and bounce it has in `found`, the same bodies."""
-        self.refused = []
+        self._feel_refused = []
         for was, now in zip(self.found, found):
             if was.body != now.body and now.path in self.game.bodies:
                 try:
@@ -118,7 +123,7 @@ class StartedWorld:
                         now.path, mass=now.body.mass, friction=now.body.friction, bounce=now.body.bounce
                     )
                 except ValueError as why:
-                    self.refused.append(f"{now.path} stays as it was: {why}")
+                    self._feel_refused.append(f"{now.path} stays as it was: {why}")
         self.found = found
 
     def pulled_by(self, gravity: "tuple[float, float, float]") -> None:
@@ -291,10 +296,6 @@ def World(
         if isinstance(arrived, SceneState):
             newest = arrived
         now_ns = ctx.time if ctx.tick is None else ctx.tick.time_ns
-        starts_at_ns: "int | None" = None
-        while (made := reset.read_message()) is not None:
-            in_time = now_ns - LATEST_A_RESET_ARRIVES_NS <= made.timestamp_ns <= now_ns
-            starts_at_ns = made.timestamp_ns if in_time else now_ns
         players.read(actions.get())
         if newest is None:
             say_what_is_wrong(ctx, "World has no scene. To fix: link a Scene node's `stage` to `scene`")
@@ -307,6 +308,11 @@ def World(
                 stage.write(newest)
             say_what_is_wrong(ctx, "World waits for a scene that draws something")
             return
+        # A reset made before there was a scene to start stays unread until there is one.
+        starts_at_ns: "int | None" = None
+        while (made := reset.read_message()) is not None:
+            in_time = now_ns - LATEST_A_RESET_ARRIVES_NS <= made.timestamp_ns <= now_ns
+            starts_at_ns = made.timestamp_ns if in_time else now_ns
         if runs != ran and starts_at_ns is None:
             starts_at_ns = now_ns
         ran = runs

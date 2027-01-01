@@ -177,6 +177,11 @@ class BodiesOfTheScene:
         prims = self._prims
         if self._found_where != (read_for, scene.added):
             self._found_where, self._found = (read_for, scene.added), {}
+            # An object, or what is placed under it, may have moved in its box.
+            moved = [prim["path"] for prim in self._opened.prims_of_the_nodes]
+            self._boxes = {
+                path: box for path, box in self._boxes.items() if not any(f"{each}/".startswith(f"{path}/") for each in moved)
+            }
         placed_by = {
             prim["path"]: (added.name, added.part)
             for prim, added in zip(self._opened.prims_of_the_nodes, scene.added)

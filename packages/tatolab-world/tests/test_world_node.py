@@ -376,3 +376,38 @@ def test_a_scene_that_draws_nothing_yet_goes_on_and_starts_no_rules(tmp_path: Pa
     world.look(SECOND)
     assert world.ctx.not_ready is None
     assert world.step == 0
+
+
+def test_a_reset_made_while_the_scene_is_empty_starts_the_world_over_once_it_is_back(tmp_path: Path):
+    scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)))
+    world = RunningWorld(tmp_path, scene, FLOOR, CRATE)
+    world.run(2, 30)
+    world.scene.arrived.append(SceneState(""))
+    world.reset.fires_at(3 * SECOND)
+    world.look(3 * SECOND)
+    world.scene.arrived.append(scene)
+    assert placed(world.look(4 * SECOND), "/World/Crate") == pytest.approx((0.0, 3.0, 0.0))
+    assert world.step == 0
+
+
+def test_a_reset_measures_a_body_again_whose_part_was_moved(tmp_path: Path):
+    lid = a_box("Lid", (0.0, 0.5, 0.0))
+    stack = f"""
+    def Xform "Stack"
+    {{
+        double3 xformOp:translate = (0, 5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+{a_box("Base", (0.0, -0.5, 0.0))}{lid}    }}
+"""
+    bare = a_scene_file(tmp_path, stack)
+
+    def with_the_lid_at(height: float) -> SceneState:
+        at = (0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, height, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 1.0)
+        return replace(bare, added=(AddedObject("Lid", "", at, part="/World/Stack/Lid"),))
+
+    world = RunningWorld(tmp_path, with_the_lid_at(0.5), FLOOR, BodyState("/World/Stack"))
+    assert placed(world.run(3, 30), "/World/Stack")[1] == pytest.approx(1.0, abs=0.02)
+
+    world.scene.arrived.append(with_the_lid_at(-2.5))
+    world.reset.fires_at(4 * SECOND)
+    assert placed(world.run(3, 30, 4 * SECOND), "/World/Stack")[1] == pytest.approx(3.0, abs=0.02)

@@ -333,3 +333,22 @@ def test_a_car_whose_wheels_have_no_size_stays_a_body_others_hit(tmp_path: Path)
     # It is as large as what is above its wheels.
     assert transform_of(drawn, "/World/Car")[1, 3] == pytest.approx(0.0, abs=0.02)
     assert world.outputs["hit"].writes == [True]
+
+    world.pins["bodies"].value = (world.pins["bodies"].value[0], WiredBody(replace(CAR, mass=900.0)))
+    world.look(3 * SECOND)
+    assert world.ctx.not_ready is not None and "/World/Car rolls on no wheels" in world.ctx.not_ready
+
+
+def test_a_camera_that_swings_in_at_once_is_behind_a_car_turned_right_around(tmp_path: Path):
+    rules = """
+def step(world):
+    if world.action("turn").pressed:
+        world.bodies["Car"].place((0.0, 0.7, 0.0), (0.0, 1.0, 0.0, 0.0))
+"""
+    chase = replace(CHASE, swings_in=0.0)
+    scene = a_scene_file(tmp_path, a_car("Car", -10.0))
+    world = RunningWorld(tmp_path, scene, FLOOR, CAR, rules=rules, actions=("turn",), cameras=(chase,))
+    world.look(0)
+    world.action("turn").pressed.fires_at(1)
+    (camera,) = world.look(2 * SECOND // 120).cameras
+    assert numpy.array(camera.placement).reshape(4, 4)[:3, 3] == pytest.approx((0.0, 2.7, -6.0), abs=0.15)

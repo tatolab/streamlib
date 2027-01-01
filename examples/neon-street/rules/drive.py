@@ -32,9 +32,13 @@ STACK = {
 }
 POINTS = 10.0
 
+#: How fast a thing goes, in meters a second, once it was sent flying and not only nudged.
+SENT_FLYING_AT = 1.5
+
 
 def start(world: GameWorld) -> None:
     world.state["steer"] = {name: 0.0 for name in CARS.values()}
+    world.state["touched"] = set()
     world.state["sent_flying"] = set()
     for name, (along, across, high) in STACK.items():
         world.bodies[name].place((across, high, along), (0.0, 0.0, 0.0, 1.0))
@@ -86,6 +90,9 @@ def step(world: GameWorld) -> None:
     for hit in world.hits:
         for name in CARS.values():
             other = hit.other_than(name)
-            if other is not None and other.name in STACK and other.name not in world.state["sent_flying"]:
-                world.state["sent_flying"].add(other.name)
-                world.score += POINTS
+            if other is not None and other.name in STACK:
+                world.state["touched"].add(other.name)
+    for name in sorted(world.state["touched"] - world.state["sent_flying"]):
+        if sum(each * each for each in world.bodies[name].velocity) > SENT_FLYING_AT**2:
+            world.state["sent_flying"].add(name)
+            world.score += POINTS
