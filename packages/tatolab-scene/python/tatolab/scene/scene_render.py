@@ -91,6 +91,7 @@ from .scene_render_frame_passes import (
     VIDEO_MASK_FORMAT,
     FinishedLight,
     FramePass,
+    PassTargetRefused,
     PassTargets,
     ProgramTargets,
     create_tone_map_kernel,
@@ -706,22 +707,12 @@ def SceneRender(
             "axes": [list(axis) for axis in placed[1]] if placed is not None else None,
         }
 
-    def draw_the_editor_view(ctx: RuntimeContextLimitedAccess, seen_from: Transform) -> "list[dict[str, Any]] | None":
+    def draw_the_editor_view(ctx: RuntimeContextLimitedAccess, seen_from: Transform) -> "list[dict[str, Any]]":
         """Draw `editor_view` from `seen_from` and take up a new pick, handing back the
-        contents to report; `None` where the GPU refuses the view's depth target."""
-        nonlocal editor_size_refused
+        contents to report. Raises `PassTargetRefused` where the GPU refuses a target of the view's."""
         gpu = ctx.gpu_limited_access
         view_size = (view_width.get(), view_height.get())
-        try:
-            editor_targets.fit(gpu, *view_size)
-        except RuntimeError as refusal:
-            if editor_size_refused != view_size:
-                editor_size_refused = view_size
-                log.warning(
-                    f"Scene Render cannot draw its editor view at {view_size[0]}x{view_size[1]}: {refusal}"
-                )
-            return None
-        editor_size_refused = None
+        editor_targets.fit(gpu, *view_size)
         view, view_matrix, projection_matrix = drawing_textures.editor_view(
             *view_size, list(seen_from.numbers), view_field_of_view.get(), instanced_copies.box
         )
@@ -834,7 +825,7 @@ def SceneRender(
 
     def draw_one_frame(ctx: RuntimeContextLimitedAccess) -> bool:
         """Draw this frame, reporting the time each part of it takes; whether it was published."""
-        nonlocal newest, opened, refused, drawn, frame_refused
+        nonlocal newest, opened, refused, drawn, frame_refused, editor_size_refused
         seen_from = view_camera.get()
         if seen_from is None:
             # Let go of the editor view first, whatever keeps this frame from drawing.
@@ -991,10 +982,16 @@ def SceneRender(
         lens_blur.write(blur)
         if seen_from is None:
             return True
-        with performance.timed_block("editor view"):
-            contents = draw_the_editor_view(ctx, seen_from)
-        if contents is not None:
-            report(ctx, contents)
+        try:
+            with performance.timed_block("editor view"):
+                contents = draw_the_editor_view(ctx, seen_from)
+        except PassTargetRefused as refusal:
+            if editor_size_refused != (refused_at := (view_width.get(), view_height.get())):
+                editor_size_refused = refused_at
+                log.warning(f"Scene Render cannot draw its editor view at {refused_at[0]}x{refused_at[1]}: {refusal}")
+            return True
+        editor_size_refused = None
+        report(ctx, contents)
         return True
 
     return each_frame

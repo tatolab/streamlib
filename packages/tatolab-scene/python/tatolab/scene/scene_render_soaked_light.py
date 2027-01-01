@@ -14,7 +14,7 @@ away, and never leaves the surfaces it soaks into for what is beside or behind t
 How far light comes out from where it went in is Christensen and Burley's fit to what a path tracer
 finds ("Approximate Reflectance Profiles for Efficient Subsurface Scattering", 2015), spread as a
 separable blur as Jimenez et al. do ("Separable Subsurface Scattering", 2015): each pass weighs by what
-the profile comes to across a line, which is exact across a straight edge of light.
+the profile comes to across a line, which is exact for an edge of light that runs along the other's way.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from __future__ import annotations
 import struct
 from typing import Any
 
-from .materialx_soaked_light import SOAKED_COLOR, SOAKED_LIGHT, SOAKED_RADIUS
+from .materialx_soaked_light import SOAKED_COLOR, SOAKED_LIGHT, SOAKED_RADIUS, SOAKED_SHARE
 from .scene_render_color_pass_outputs import renamed_entry_point
 from .scene_render_frame_passes import (
     DRAWN_AND_READ_USAGE,
@@ -35,9 +35,10 @@ from .scene_render_frame_program import PerFrame
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_occlusion import rays_of
 
-#: The light landing on what it soaks into, with how far red travels in alpha, 0 where none soaks in.
+#: The light landing on what it soaks into, all of it whatever share soaks in, with how far red travels
+#: in alpha, 0 where none soaks in.
 LIGHT_SOAKED_IN = "light soaked in"
-#: The color the light comes back in, as its square root.
+#: The color the light comes back in times the share of it that soaked in, as its square root.
 COLOR_OF_THE_SOAKED_LIGHT = "color of the soaked light"
 #: How far ahead of the eye the surface is, in two numbers that add up to it, and how many times as far
 #: as red green and blue travel.
@@ -81,12 +82,20 @@ DrawnWithSoakedLight main(VertexToFragment fragment) {{
     float3 distance = distance_traveled({SOAKED_RADIUS}, color);
     // A color that stays where it lands still tells the others' share of its distance.
     float farthest = max(distance.r, max(distance.g, distance.b));
-    float red = max(distance.r, 1e-3 * farthest);
-    result.soaked = float4(min(max({SOAKED_LIGHT}, 0.0), {HDR_BRIGHTEST!r}), min(red, {HDR_BRIGHTEST!r}));
-    result.color = float4(sqrt(saturate(color * fragment.tint)), 1.0);
+    float red = f16tof32(f32tof16(min(max(distance.r, 1e-3 * farthest), {HDR_BRIGHTEST!r})));
+    float3 share = saturate({SOAKED_SHARE});
+    // Under what the color's target tells from none, light that soaks in stays where it landed, as does
+    // light that travels no distance: what lies beside takes none of it and gives none.
+    if (red <= 0.0 || max(share.r, max(share.g, share.b)) < 1e-4) {{
+        result.light.rgb += max({SOAKED_LIGHT}, 0.0) * color * fragment.tint;
+        result.soaked = result.color = result.place = float4(0.0, 0.0, 0.0, 0.0);
+        return result;
+    }}
+    result.soaked = float4(min(max({SOAKED_LIGHT}, 0.0) / max(share, 1e-4), {HDR_BRIGHTEST!r}), red);
+    result.color = float4(sqrt(saturate(color * fragment.tint * share)), 1.0);
     float depth = min(fragment.camera_depth, {HDR_BRIGHTEST!r});
     float coarse = f16tof32(f32tof16(depth));
-    result.place = float4(coarse, depth - coarse, red > 0.0 ? distance.gb / red : float2(0.0, 0.0));
+    result.place = float4(coarse, depth - coarse, distance.gb / red);
     return result;
 }}
 """
@@ -128,7 +137,7 @@ float3 point_at(int2 pixel, float2 size, float4 place) {{
 
 // The share of the light that comes out farther than `x` from a line it went in along, to one side of
 // it, where each color travels `d`. Across a line the profile (e^(-r/d) + e^(-r/3d)) / (8 pi d r) comes
-// to (K0(x/d) + K0(x/3d)) / (4 pi d), and what is left of K0 past u is fitted here to 7e-5.
+// to (K0(x/d) + K0(x/3d)) / (4 pi d), and what is left of K0 past u is fitted here to 2e-4.
 float3 left_of_k0_past(float3 u, float3 e_to_minus_u) {{
     float3 s = sqrt(u);
     return e_to_minus_u * (1.0 + 7.51636 * s + 5.1201 * u) / (1.0 + 7.54869 * s + 9.10951 * u + 6.34699 * u * s);

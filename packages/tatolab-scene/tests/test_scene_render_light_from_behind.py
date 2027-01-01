@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scene_render_stand_ins import ValueInput, a_scene_render
+from scene_render_stand_ins import EditorViewInputs, GpuStandIn, ValueInput, a_scene_render
 from tatolab.scene import SceneState, scene_render_traced_soaked_light
 from tatolab.scene.scene_render_traced_soaked_light import (
     LIGHT_BEHIND_FRAGMENT_SLANG,
@@ -24,6 +24,7 @@ from tatolab.scene.scene_render_traced_soaked_light import (
     THICKNESS_RAYS_SLANG,
     TracedSoakedLight,
 )
+from test_scene_render_node import a_camera_at
 from test_scene_render_soaked_light import a_document
 from test_scene_render_traced_shadows import a_room
 
@@ -126,6 +127,27 @@ def test_a_size_its_targets_are_refused_at_is_warned_about_once(monkeypatch: pyt
     for extent in ((64, 32), (64, 32), (128, 64)):
         light.refused(extent, "full")
     assert len(warnings) == 2
+
+
+def test_an_editor_view_without_room_for_the_light_soaked_in_is_left_out_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    warned: "list[str]" = []
+    monkeypatch.setattr("tatolab.scene.scene_render.log.warning", lambda message, **_: warned.append(message))
+    editor = EditorViewInputs()
+    editor.camera.value = a_camera_at((0.0, 1.0, 5.0), (0.0, 1.0, 0.0))
+    of_the_view = (editor.width.get(), editor.height.get())
+    acquire = GpuStandIn.acquire_texture
+
+    def without_room(gpu: Any, width: int, height: int, texture_format: str, *rest: Any, **keywords: Any) -> Any:
+        if (width, height) == of_the_view and texture_format == "rgba8_unorm" and keywords.get("stays_in_the_node"):
+            raise RuntimeError("no room")
+        return acquire(gpu, width, height, texture_format, *rest, **keywords)
+
+    monkeypatch.setattr(GpuStandIn, "acquire_texture", without_room)
+    ctx = drawn_once_ready(tmp_path, traces_rays=True, editor=editor)
+    assert ALONG_ROWS in labels_drawn(ctx), "the picture itself is still drawn"
+    assert [words for words in warned if "editor view" in words] == [
+        f"Scene Render cannot draw its editor view at {of_the_view[0]}x{of_the_view[1]}: no room"
+    ]
 
 
 SOURCES = {

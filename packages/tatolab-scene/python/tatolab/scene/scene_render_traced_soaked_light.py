@@ -47,14 +47,19 @@ from .scene_render_what_rays_meet import (
 _FLOATS_FORMAT = "rgba32_float"
 _LIGHT_BINDING, _PLACE_BINDING = "soaked_light_drawn", "soaked_place"
 
+#: How far under the surface the ray starts, by the depth of the surface: past the error of that depth,
+#: and little enough that an ear many meters away is thicker.
+_UNDER_THE_SURFACE_SLANG = "static const float UNDER_THE_SURFACE = 1e-4;"
+
 #: The ray that goes into the surface each pixel shows.
 _GOES_IN_SLANG = of_the_push_constants(SURFACE_OF_A_PIXEL_SLANG) + """
 static const float RAYS_START_AT = 0.0;
+""" + _UNDER_THE_SURFACE_SLANG + """
 
 bool leaves(int2 traced, int2 pixel, float depth, float4 normal_and_roughness, out float3 from, out float3 way) {
     way = -normalize(normal_and_roughness.xyz);
     // Under the surface, so it does not meet itself.
-    from = point_at(pixel, depth) + way * depth * 7e-4;
+    from = point_at(pixel, depth) + way * depth * UNDER_THE_SURFACE;
     return true;
 }
 """
@@ -70,6 +75,7 @@ LIGHT_BEHIND_RAYS_SLANG = light_rays_slang(_GOES_IN_SLANG, from_the_far_side=Tru
 #: Picks a light reaching the back of the surface each pixel shows, and what of it comes through.
 LIGHT_BEHIND_FRAGMENT_SLANG = (
     WHAT_RAYS_MEET_SLANG
+    + _UNDER_THE_SURFACE_SLANG
     + f"""
 [[vk::binding({FIRST_BINDING_PAST_THE_SURFACES + 8}, 0)]] Sampler2D {_LIGHT_BINDING};
 [[vk::binding({FIRST_BINDING_PAST_THE_SURFACES + 9}, 0)]] Sampler2D {_PLACE_BINDING};
@@ -94,7 +100,7 @@ Met main(float4 position : SV_Position) {{
     float4 met = {RAYS_MET_BINDING}.Load(int3(pixel, 0));
     if (met.x <= 0.0) return result;
     float depth = depth_of({RAYS_NEARNESS_BINDING}.Load(int3(pixel, 0)).r);
-    float thick = met.x + depth * 7e-4;
+    float thick = met.x + depth * UNDER_THE_SURFACE;
     float3 d = {_LIGHT_BINDING}.Load(int3(pixel, 0)).a * float3(1.0, {_PLACE_BINDING}.Load(int3(pixel, 0)).zw);
     if (thick >= {REACH!r} * max(d.r, max(d.g, d.b))) return result;
     float3 into = -normalize({RAYS_NORMALS_BINDING}.Load(int3(pixel, 0)).xyz);

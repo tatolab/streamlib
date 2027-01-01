@@ -28,6 +28,7 @@ from tatolab.scene.scene_render_soaked_light import (
     SOAKED_LIGHT_TARGETS,
     WHERE_LIGHT_SOAKED_IN,
     SoakedLight,
+    with_the_soaked_light_drawn_apart,
 )
 from tatolab.scene.scene_render_surface_shaders import MaterialXDocument, SurfaceKind, generated_shader, surface_fragment
 
@@ -198,15 +199,12 @@ int main() {
 """
 
 
-def spread_over_the_wall(tmp_path: Path, edge: int) -> "numpy.ndarray":
-    """What each pixel of a row of the wall, lit left of `edge`, shows once the light is spread."""
+def evaluated(tmp_path: Path, harness: str) -> "numpy.ndarray":
+    """The 128 `results` the entry point `evaluate` of `harness` writes, run on the processor."""
     slangc = shutil.which("slangc")
     compiler = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if slangc is None or compiler is None:
         pytest.skip("slangc and a C++ compiler evaluate it on the processor")
-    code = ALONG_ROWS_FRAGMENT_SLANG[ALONG_ROWS_FRAGMENT_SLANG.index("static const int MOST_READ") :]
-    code = code[: code.index("float4 main(")]
-    harness = HARNESS.replace("THE_CODE", code).replace("EDGE", str(edge)).replace("FARTHEST", str(FARTHEST))
     (tmp_path / "spread.slang").write_text(harness)
     translate = [slangc, "spread.slang", "-entry", "evaluate", "-stage", "compute", "-target", "cpp", "-o", "spread.cpp"]
     translated = subprocess.run(translate, cwd=tmp_path, capture_output=True, text=True)
@@ -217,6 +215,13 @@ def spread_over_the_wall(tmp_path: Path, edge: int) -> "numpy.ndarray":
     assert built.returncode == 0, built.stderr[-4000:]
     run = subprocess.run([str(tmp_path / "spread")], capture_output=True, text=True, check=True)
     return numpy.array([[float(number) for number in line.split()] for line in run.stdout.splitlines()])
+
+
+def spread_over_the_wall(tmp_path: Path, edge: int) -> "numpy.ndarray":
+    """What each pixel of a row of the wall, lit left of `edge`, shows once the light is spread."""
+    code = ALONG_ROWS_FRAGMENT_SLANG[ALONG_ROWS_FRAGMENT_SLANG.index("static const int MOST_READ") :]
+    code = code[: code.index("float4 main(")]
+    return evaluated(tmp_path, HARNESS.replace("THE_CODE", code).replace("EDGE", str(edge)).replace("FARTHEST", str(FARTHEST)))
 
 
 def comes_out_past(x: float, d: float) -> float:
@@ -239,3 +244,59 @@ def test_light_stays_on_the_surface_it_soaks_into(tmp_path: Path):
     shown = spread_over_the_wall(tmp_path, edge=128)
     assert shown[:101, :3] == pytest.approx(1.0), "a wall lit alike stays so up to its edge"
     assert not shown[101:].any(), "and lights nothing past it"
+
+
+#: A surface a light of 1 lands on, `SHARE` of it soaking in, the rest of which shines 0.25.
+DRAWN_APART = """
+struct VertexToFragment { float camera_depth; float3 tint; };
+static float3 soaked_light = float3(SHARE);
+static float3 soaked_color = float3(0.5);
+static float3 soaked_radius = float3(RADIUS, 0.5 * RADIUS, 0.0);
+static float3 soaked_share = float3(SHARE);
+THE_CODE
+RWStructuredBuffer<float4> results;
+[shader("compute")] [numthreads(1, 1, 1)]
+void evaluate(uint3 id : SV_DispatchThreadID) {
+    VertexToFragment fragment;
+    fragment.camera_depth = 2.0;
+    fragment.tint = float3(1.0);
+    DrawnWithSoakedLight drawn = drawn_apart(fragment);
+    results[0] = drawn.light;
+    results[1] = drawn.soaked;
+    results[2] = drawn.color;
+}
+"""
+
+
+def drawn_apart(tmp_path: Path, share: float, radius: float) -> "numpy.ndarray":
+    """What a surface `share` of the light soaks into, as far as `radius`, draws: its light, the light
+    that soaked in, and the color that comes back in."""
+    source = "float4 main(VertexToFragment fragment) : SV_Target { return float4(0.25, 0.25, 0.25, 1.0); }"
+    code = with_the_soaked_light_drawn_apart(source).replace(" main(", " drawn_apart(")
+    return evaluated(tmp_path, DRAWN_APART.replace("THE_CODE", code).replace("SHARE", str(share)).replace("RADIUS", str(radius)))
+
+
+@pytest.mark.parametrize("share", [1.0, 0.3, 0.02])
+def test_what_comes_back_goes_by_the_share_that_soaks_in_and_what_is_spread_does_not(tmp_path: Path, share: float):
+    light, soaked, color, *_ = drawn_apart(tmp_path, share, radius=0.01)
+    assert light[:3] == pytest.approx(0.25)
+    assert soaked[:3] == pytest.approx(1.0), "all the light that lands, so an edge of the share is no edge of light"
+    assert soaked[3] > 0.0
+    assert color[:3] ** 2 == pytest.approx(0.5 * share, rel=1e-4), "which light from behind is colored by too"
+
+
+@pytest.mark.parametrize(("share", "radius", "stays"), [(0.0, 0.01, 0.0), (0.7, 0.0, 0.35), (0.7, 1e-9, 0.35)])
+def test_light_that_goes_nowhere_stays_in_the_picture_s_light(tmp_path: Path, share: float, radius: float, stays: float):
+    light, soaked, *_ = drawn_apart(tmp_path, share, radius)
+    assert light[:3] == pytest.approx(0.25 + stays)
+    assert not soaked.any(), "and the surfaces beside take none of it"
+
+
+@pytest.mark.parametrize("model", ["open_pbr_surface", "standard_surface", "disney_principled"])
+def test_each_closure_carries_the_share_that_soaks_in_as_it_does_the_light(tmp_path: Path, model: str):
+    share = "subsurface_weight" if model == "open_pbr_surface" else "subsurface"
+    document = a_document(tmp_path, {share: 1.0}, model)
+    source = generated_shader(SurfaceKind(MaterialXDocument(str(document), None), False)).pixel_source
+    soaked = [line.strip() for line in source.splitlines() if "result.soaked = " in line]
+    soaks = [line.strip() for line in source.splitlines() if "result.soaks = " in line]
+    assert soaked and soaks == [line.replace("soaked", "soaks") for line in soaked]

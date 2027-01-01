@@ -20,8 +20,9 @@ from typing import Any
 from .materialx_shaders import GeneratedMaterialShader, MaterialXShaderNotGenerated
 
 #: What a soaking shader leaves for its entry point: the light landing on what it soaks into, the color
-#: it comes back in, and how far each color of it travels in the material, its `radius`.
-SOAKED_LIGHT, SOAKED_COLOR, SOAKED_RADIUS = "soaked_light", "soaked_color", "soaked_radius"
+#: it comes back in, how far each color of it travels in the material, its `radius`, and the share of
+#: the light landing on the material that soaks in, past what is laid over it, mixed with it and cut out.
+SOAKED_LIGHT, SOAKED_COLOR, SOAKED_RADIUS, SOAKED_SHARE = "soaked_light", "soaked_color", "soaked_radius", "soaked_share"
 
 #: The input saying how much of each of MaterialX's surfaces is what light soaks into.
 _SHARE_THAT_SOAKS = {
@@ -96,34 +97,44 @@ def with_the_soaked_light_apart(shader: GeneratedMaterialShader) -> GeneratedMat
         return source
 
     source = shader.pixel_source
-    statics = "".join(f"static float3 {name} = float3(0.0);\n" for name in (SOAKED_LIGHT, SOAKED_COLOR, SOAKED_RADIUS))
+    statics = "".join(f"static float3 {name} = float3(0.0);\n" for name in (SOAKED_LIGHT, SOAKED_COLOR, SOAKED_RADIUS, SOAKED_SHARE))
     source = once(
         (
-            source.replace(_BSDF_STRUCT, f"struct BSDF {{ float3 response; float3 throughput; float3 soaked; }};\n{statics}"),
+            source.replace(_BSDF_STRUCT, f"struct BSDF {{ float3 response; float3 throughput; float3 soaked; float3 soaks; }};\n{statics}"),
             source.count(_BSDF_STRUCT),
         ),
         "`struct BSDF`",
     )
-    source = source.replace(_NO_BSDF, "BSDF(float3(0.0),float3(1.0),float3(0.0))")
+    source = source.replace(_NO_BSDF, "BSDF(float3(0.0),float3(1.0),float3(0.0),float3(0.0))")
     source = _LIGHT_OF_OTHERS.sub(
-        lambda made: f"{made[0]}\n{made[1]}result.soaked = {made[2].replace('.response', '.soaked')};", source
+        lambda made: "\n".join(
+            [made[0], *(f"{made[1]}result.{each} = {made[2].replace('.response', f'.{each}')};" for each in ("soaked", "soaks"))]
+        ),
+        source,
     )
     source = once(
         _OF_A_LIGHT.subn(
             rf"{SOAKED_COLOR} = color;\n\2{SOAKED_RADIUS} = radius;\n"
-            r"\2bsdf.soaked = float3(clamp(dot(N, L), 0.0, 1.0) * M_PI_INV * occlusion * weight);",
+            r"\2bsdf.soaked = float3(clamp(dot(N, L), 0.0, 1.0) * M_PI_INV * occlusion * weight);\n"
+            r"\2bsdf.soaks = float3(weight);",
             source,
         ),
         "light soaking in from a light",
     )
     source = once(
         _OF_THE_SURROUNDINGS.subn(
-            rf"\1{SOAKED_COLOR} = color;\n        {SOAKED_RADIUS} = radius;\n        bsdf.soaked = Li * weight;", source
+            rf"\1{SOAKED_COLOR} = color;\n        {SOAKED_RADIUS} = radius;\n        bsdf.soaked = Li * weight;\n        bsdf.soaks = float3(weight);",
+            source,
         ),
         "light soaking in from the surroundings",
     )
-    source, added = _LIGHT_ADDED.subn(rf"\g<0>\n\1{SOAKED_LIGHT} += \2.soaked;", source)
+    source, added = _LIGHT_ADDED.subn(
+        lambda made: f"{made[0]}\n{made[1]}{SOAKED_LIGHT} += {made[2]}.soaked;\n"
+        # The same for each light, and for what surrounds the surface.
+        f"{made[1]}{SOAKED_SHARE} = max({SOAKED_SHARE}, {made[2].split(' * ')[-1]}.soaks);",
+        source,
+    )
     if not added:
         raise MaterialXShaderNotGenerated("the light soaking into the surface is added up otherwise than expected")
-    source = _OPACITY_APPLIED.sub(rf"\g<0>\n\1{SOAKED_LIGHT} *= surfaceOpacity;", source)
+    source = _OPACITY_APPLIED.sub(rf"\g<0>\n\1{SOAKED_LIGHT} *= surfaceOpacity;\n\1{SOAKED_SHARE} *= surfaceOpacity;", source)
     return replace(shader, pixel_source=source, soaks=True)
