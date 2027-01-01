@@ -330,6 +330,16 @@
         "node": "b82c36b5-b114-5166-aa91-849421d9c3cd",
         "port": "video"
       }
+    },
+    {
+      "source": {
+        "node": "68a34542-f064-554d-af14-b91521fbc5d8",
+        "port": "more_cameras.0.render"
+      },
+      "target": {
+        "node": "521bd184-c304-4280-bb09-ee2e20205c03",
+        "port": "video"
+      }
     }
   ],
   "nodes": [
@@ -806,7 +816,10 @@
         "material_pictures.2.material": "/Street/Looks/SignTicker",
         "material_pictures.2.input": "emissiveColor",
         "material_pictures.3.material": "/Street/Looks/SignGirder",
-        "material_pictures.3.input": "emissiveColor"
+        "material_pictures.3.input": "emissiveColor",
+        "more_cameras.0.camera": "/Street/Watch",
+        "more_cameras.0.width": 640,
+        "more_cameras.0.height": 360
       },
       "name": "scene_render",
       "studio": {
@@ -960,6 +973,18 @@
         "position": [
           2720,
           100
+        ]
+      },
+      "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
+    },
+    {
+      "id": "521bd184-c304-4280-bb09-ee2e20205c03",
+      "name": "watch_preview",
+      "studio": {
+        "contract": 1,
+        "position": [
+          920,
+          400
         ]
       },
       "type": "3c8e1f47-9a2d-4b65-8e07-d14f6a2b9c58"
