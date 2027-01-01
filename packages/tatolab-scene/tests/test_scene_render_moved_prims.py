@@ -19,11 +19,13 @@ from scene_render_frame_program_stand_in import FrameDroppedStandIn
 from scene_render_stand_ins import (
     THE_FLOOR_RAISED,
     THE_FLOOR_RAISED_AND_PAINTED,
+    ValueInput,
     a_scene_render,
     driving,
     the_room,
     uploaded,
 )
+from test_scene_render_traced_shadows import a_room, placements
 from tatolab.scene import SceneState, _native, scene_render_surfaces
 from tatolab.scene.scene_render_opened_stage import OpenedStage
 from tatolab.scene.scene_state import AddedObject
@@ -286,6 +288,26 @@ def test_a_move_of_a_prim_holding_a_light_places_it_in_the_drawing_before(tmp_pa
     (stage,) = counted
     assert (stage.laid_out, stage.placed_again) == (1, 2)
     assert len(render.writes) == 3
+
+
+def saying_of_the_block(said: str) -> str:
+    return f'#usda 1.0\nover "World" {{\n over "Block" {{\n {said}\n }}\n}}\n'
+
+
+def test_a_mesh_an_edit_hides_and_shows_lays_nothing_out_again_and_leaves_the_rays(
+    tmp_path: Path, counted: "list[CountedStage]"
+):
+    each_frame, ctx, states, render, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
+    room = str(a_room(tmp_path))
+    for said in ("", 'token visibility = "invisible"', 'token visibility = "inherited"', ""):
+        states.waiting.append(SceneState(room, saying_of_the_block(said)))
+        each_frame(ctx)
+
+    (stage,) = counted
+    assert (stage.laid_out, stage.placed_again) == (1, 3)
+    assert len(render.writes) == 4
+    traced = [placed["mesh"].tolist() for placed in placements(ctx)]
+    assert traced == [[0, 1], [0], [0, 1]], "built once, and the last edit changes nothing"
 
 
 def test_a_wire_changing_a_value_other_than_a_transform_lays_the_stage_out_again(

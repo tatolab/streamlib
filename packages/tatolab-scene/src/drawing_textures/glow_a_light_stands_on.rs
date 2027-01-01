@@ -235,7 +235,7 @@ impl LightsOnGlows {
         let mut before = kept.map_or(&[][..], |(before, ..)| &before.0);
         let mut found = Vec::new();
         for (record, (mesh, grid)) in placed.iter().zip(&vertices.grids).enumerate() {
-            if mesh.glow.is_none() {
+            if mesh.glow.is_none() || mesh.is_hidden {
                 continue;
             }
             // What is found is in the order of the records.
@@ -257,7 +257,9 @@ impl LightsOnGlows {
                     how_far,
                 })
             };
-            if !kept.is_some_and(|(_, _, before)| before[record].world == mesh.world) {
+            if !kept.is_some_and(|(_, _, before)| {
+                before[record].world == mesh.world && !before[record].is_hidden
+            }) {
                 found.extend(with_a_face.iter().filter_map(stands_on_it));
                 continue;
             }

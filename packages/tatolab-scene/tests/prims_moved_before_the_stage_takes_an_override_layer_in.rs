@@ -206,7 +206,7 @@ fn an_override_layer_the_stage_itself_must_take_in_changes_nothing_until_it_does
         saying(&at(2), "", "half3 xformOp:scale = (1, 2, 1)"),
         // Of another type than the file's, which the stage reads over this one.
         saying("float3 xformOp:translate = (3, 0, 0)", "", ""),
-        saying(&at(2), "token visibility = \"invisible\"", ""),
+        saying(&at(2), "color3f[] primvars:displayColor = [(1, 0, 0)]", ""),
         saying(&at(2), "over \"Spoon\" {\n}", "{"),
     ] {
         assert!(!stage.move_by_overrides(&overrides).unwrap(), "{overrides}");
@@ -216,6 +216,94 @@ fn an_override_layer_the_stage_itself_must_take_in_changes_nothing_until_it_does
             "{overrides}"
         );
     }
+}
+
+const HIDDEN: &str = "token visibility = \"invisible\"";
+const SHOWN: &str = "token visibility = \"inherited\"";
+
+/// Follow `overrides` as Scene Render does, and say which meshes it hides in place; `None` where the
+/// stage is drawn whole for it.
+fn hidden_in_place_by(stage: &SceneStage, overrides: &str) -> Option<Vec<String>> {
+    let changed = stage.prims_alone_moved_by_overrides(overrides).unwrap()?;
+    if !stage.move_by_overrides(overrides).unwrap() {
+        stage.replace_overrides(overrides).unwrap();
+    }
+    let hidden = stage.prims_moved(&changed).unwrap()?.hidden;
+    let mut hidden: Vec<_> = (hidden.into_iter())
+        .filter_map(|(path, is_hidden)| is_hidden.then_some(path))
+        .collect();
+    hidden.sort_unstable();
+    Some(hidden)
+}
+
+fn meshes_drawn(stage: &SceneStage) -> Vec<String> {
+    let drawing = stage.drawing().unwrap();
+    drawing.meshes.into_iter().map(|mesh| mesh.path).collect()
+}
+
+#[test]
+fn what_an_override_layer_hides_is_hidden_before_the_stage_takes_it_in_and_after() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_stage(folder.path(), "");
+    assert_eq!(meshes_drawn(&stage), [CUP]);
+    for (overrides, hidden) in [
+        (saying(HIDDEN, "", ""), true),
+        // Shown itself, and hidden by the bench it is on.
+        (saying(HIDDEN, SHOWN, ""), true),
+        (saying(SHOWN, HIDDEN, ""), true),
+        // The bench moves as the cup on it stays hidden.
+        (saying(&at(3), HIDDEN, ""), true),
+        (saying(&at(3), SHOWN, ""), false),
+        (saying("", HIDDEN, ""), true),
+        (String::new(), false),
+    ] {
+        let now = hidden_in_place_by(&stage, &overrides);
+
+        let expected = if hidden { vec![CUP.to_owned()] } else { vec![] };
+        assert_eq!(now, Some(expected), "{overrides}");
+        let other = tempfile::tempdir().unwrap();
+        let opened = a_stage(other.path(), &overrides);
+        assert_eq!(meshes_drawn(&opened).is_empty(), hidden, "{overrides}");
+    }
+
+    hidden_in_place_by(&stage, &saying("", HIDDEN, ""));
+    assert!(meshes_drawn(&stage).is_empty(), "the stage takes it in");
+}
+
+#[test]
+fn a_prim_no_drawing_holds_to_show_or_hide_has_the_stage_drawn_whole() {
+    let hidden = saying("", HIDDEN, "");
+    let saucer = |said: &str| saying(&format!("over \"Saucer\" {{\n{said}\n}}"), "", "");
+    for (held, overrides) in [
+        // Hidden since before the last drawing, by an edit and by the file.
+        (hidden.as_str(), saying("", SHOWN, "")),
+        (&hidden, String::new()),
+        ("", saucer(SHOWN)),
+        // A light is no mesh.
+        ("", saying("", "", HIDDEN)),
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let stage = a_stage(folder.path(), held);
+        stage.drawing().unwrap();
+
+        assert_eq!(hidden_in_place_by(&stage, &overrides), None, "{overrides}");
+
+        let other = tempfile::tempdir().unwrap();
+        let opened = a_stage(other.path(), &overrides);
+        assert_eq!(meshes_drawn(&stage), meshes_drawn(&opened), "{overrides}");
+    }
+}
+
+#[test]
+fn a_mesh_hidden_in_place_then_drawn_without_is_shown_by_a_whole_drawing() {
+    let folder = tempfile::tempdir().unwrap();
+    let stage = a_stage(folder.path(), "");
+    stage.drawing().unwrap();
+    assert!(hidden_in_place_by(&stage, &saying("", HIDDEN, "")).is_some());
+    assert!(meshes_drawn(&stage).is_empty());
+
+    assert_eq!(hidden_in_place_by(&stage, &saying("", SHOWN, "")), None);
+    assert_eq!(meshes_drawn(&stage), [CUP]);
 }
 
 #[test]

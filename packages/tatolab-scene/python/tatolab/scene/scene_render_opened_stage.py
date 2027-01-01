@@ -75,7 +75,7 @@ class OpenedStage:
 
     def values_alone_changed_by(self, state: SceneState) -> "list[tuple[str, str]] | None":
         """Each `(prim, attribute)` `state` sets to another value, the place of an object or a camera,
-        what a file's animation moves and what the override layer places among them, where that is all
+        what a file's animation moves and what the override layer places, hides or shows among them, where that is all
         it changes of the state the stage follows; `None` where it changes anything else, which only a
         drawing of the whole stage takes up."""
         held = self.state

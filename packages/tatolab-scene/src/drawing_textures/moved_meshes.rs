@@ -30,6 +30,8 @@ pub struct PrimsMoved {
     pub weights: HashMap<String, Vec<f32>>,
     /// Each of `LENS_ATTRIBUTES` of a camera.
     pub lenses: HashMap<String, [f32; LENS_ATTRIBUTES.len()]>,
+    /// Whether each mesh is hidden.
+    pub hidden: HashMap<String, bool>,
 }
 
 /// Where a draw of the scene shows a mesh record's grid.
@@ -65,13 +67,24 @@ pub struct PlacedRecord {
     /// which a move of that prim sets alone: false for a camera card, a background, a face or an
     /// instanced object's mesh, which a drawing of the stage places.
     pub moves_with_its_prim: bool,
-    /// Where a draw of the scene shows it.
+    /// Where a draw of the scene shows it while it is not hidden.
     pub shown: ShownWhere,
+    /// Whether it was hidden since it was laid out: its record leaves it to the draws of an instanced
+    /// object's copies, none of which draws its corners.
+    pub is_hidden: bool,
     /// Its index among the see-through meshes, for one drawn see-through.
     pub see_through: Option<usize>,
     /// How it glows, which a light laid over it stands in for; `None` where it does not.
     pub glow: Option<GlowToStandOn>,
 }
+
+/// The texel of a mesh's record that ends in the number of the instanced object it is of, from 1, or
+/// 0 for one a draw of the scene draws.
+const TEXEL_OF_THE_INSTANCED_OBJECT: usize = 10;
+
+/// What that number is for a hidden mesh: a draw of the scene and the rays pass over it as one of an
+/// instanced object's, and no draw of copies names its corners.
+const IN_NO_DRAW: f32 = 1.0;
 
 /// How much of its size a move may take from a mesh or give it and leave it as large.
 const AS_LARGE_WITHIN: f64 = 1e-6;
@@ -89,9 +102,10 @@ fn is_as_large(one: &Mat4d, other: &Mat4d) -> bool {
 }
 
 impl PlacedRecord {
-    /// The box its corners fill in the stage's space, or `None` for a grid with none.
+    /// The box its corners fill in the stage's space, or `None` for a grid with none, or a hidden one.
     fn placed_bounds(&self) -> Option<Range3d> {
-        (!self.local_bounds.is_empty()).then(|| self.local_bounds.transformed(self.world))
+        (!self.local_bounds.is_empty() && !self.is_hidden)
+            .then(|| self.local_bounds.transformed(self.world))
     }
 
     /// What it adds to the drawing's bounds: its placed box where the bounds take it in, else
@@ -164,7 +178,9 @@ impl DrawingTextures {
             .map(|(grid, placed)| {
                 let (shown, shown_in) = match placed.box_shown_in() {
                     Some(shown_in) => (ShownWhere::InItsBox, shown_in),
-                    None if placed.shown == ShownWhere::Nowhere => (ShownWhere::Nowhere, [0.0; 6]),
+                    None if placed.is_hidden || placed.shown == ShownWhere::Nowhere => {
+                        (ShownWhere::Nowhere, [0.0; 6])
+                    }
                     None => (ShownWhere::Anywhere, [0.0; 6]),
                 };
                 (grid.corners.start, shown, placed.pose, shown_in)
@@ -195,6 +211,7 @@ impl DrawingTextures {
             joints,
             weights,
             lenses,
+            hidden,
         } = prims;
         if self.mesh_paths.len() != self.placed_records.len() {
             return None;
@@ -236,16 +253,22 @@ impl DrawingTextures {
             .zip(moved.placed_records.iter_mut())
             .enumerate()
         {
-            if let Some(world) = worlds.get(path) {
-                let is_divided_as_it_was = !placed.has_heights || is_as_large(&placed.world, world);
+            let (world, is_hidden) = (worlds.get(path), hidden.get(path));
+            if world.is_some() || is_hidden.is_some() {
+                let world = *world.unwrap_or(&placed.world);
+                let is_divided_as_it_was =
+                    !placed.has_heights || is_as_large(&placed.world, &world);
                 if !placed.moves_with_its_prim || !is_divided_as_it_was {
                     return None;
                 }
-                placed.world = *world;
+                placed.world = world;
+                placed.is_hidden = *is_hidden.unwrap_or(&placed.is_hidden);
                 let first = record * TEXELS_PER_MESH;
                 let written = records.get_mut(first..first + TRANSFORM_TEXELS)?;
                 let after_the_normal_rows = std::array::from_fn(|row| written[4 + row][3]);
-                written.copy_from_slice(&transform_texels(world, after_the_normal_rows));
+                written.copy_from_slice(&transform_texels(&world, after_the_normal_rows));
+                records.get_mut(record * TEXELS_PER_MESH + TEXEL_OF_THE_INSTANCED_OBJECT)?[3] =
+                    if placed.is_hidden { IN_NO_DRAW } else { 0.0 };
             }
             let (joints, weights) = (joints.get(path), weights.get(path));
             if (joints.is_some() || weights.is_some())

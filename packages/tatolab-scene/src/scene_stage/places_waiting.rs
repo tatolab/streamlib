@@ -1,10 +1,11 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Places an override layer moves prims to that the stage has yet to take in. The first opinion of
+//! Places an override layer moves prims to, and prims it hides or shows, that the stage has yet to
+//! take in. The first opinion of
 //! a prim has the stage compose every instance below it again, which in a big scene takes longer
-//! than many pictures, so the prims are placed from the override layer's values themselves and the
-//! stage takes the layer in once something else of it is read.
+//! than many pictures, so the prims are placed and hidden from the override layer's values themselves
+//! and the stage takes the layer in once something else of it is read.
 
 use std::collections::HashMap;
 
@@ -15,8 +16,8 @@ use super::SceneStage;
 use super::kept_geometry::{LayerOpinions, VALUE_TYPE_FIELD};
 use super::played_animation::MatrixPlayed;
 use crate::scene_drawing::{
-    XFORM_OP_ORDER, ancestors_and_self, is_face_anchor, local_transform_by, matrix_with_the_value,
-    operation_matrix, order_of, world_transform_by,
+    INVISIBLE, VISIBILITY, XFORM_OP_ORDER, ancestors_and_self, is_face_anchor, is_invisible,
+    local_transform_by, matrix_with_the_value, operation_matrix, order_of, world_transform_by,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::{defined_prim, is_under_what_nodes_add};
@@ -36,6 +37,10 @@ struct PlaceWaiting {
     order: Option<Vec<tf::Token>>,
     /// The matrix of each of its transform operations, by name, shared with the prims it places.
     operations: HashMap<String, MatrixPlayed>,
+    /// Whether the layer says it is hidden or shown, or did since the stage took one in.
+    says_its_visibility: bool,
+    /// Whether the layer hides it, and every prim under it, where the stage shows it.
+    is_hidden: bool,
 }
 
 /// How an override layer places one prim, each part as the stage has it where that is `None`.
@@ -43,6 +48,8 @@ struct PlaceWaiting {
 struct PlaceSaid {
     order: Option<Vec<tf::Token>>,
     operations: Vec<(String, Option<Mat4d>)>,
+    says_its_visibility: bool,
+    is_hidden: bool,
 }
 
 /// How `now` places each prim `places` names, as `(prim, attribute)`, by its path, on a stage whose
@@ -66,6 +73,15 @@ fn places_said(
                 Some(vt::Value::TokenVec(order)) => Some(order.clone()),
                 Some(_) => return Ok(None),
                 None => None,
+            };
+            continue;
+        }
+        if attribute == VISIBILITY {
+            place.says_its_visibility = true;
+            place.is_hidden = match value {
+                Some(vt::Value::Token(said)) => said.as_str() == INVISIBLE,
+                Some(_) => return Ok(None),
+                None => false,
             };
             continue;
         }
@@ -96,11 +112,25 @@ impl PlacesWaiting {
         ancestors_and_self(path).any(|at| self.place(at.as_str()))
     }
 
-    /// Each attribute they place a prim by, as `(prim, attribute)`.
+    /// Each prim the layer hides or shows, or did since the stage took one in, by its path.
+    pub(super) fn hidden_or_shown(&self) -> impl Iterator<Item = &str> {
+        (self.prims.iter())
+            .filter(|(_, place)| place.says_its_visibility)
+            .map(|(path, _)| path.as_str())
+    }
+
+    /// Whether the layer hides the prim at `path`, itself or from above it, where the stage shows it.
+    pub(super) fn hides(&self, path: &sdf::Path) -> bool {
+        ancestors_and_self(path)
+            .any(|at| (self.prims.get(at.as_str())).is_some_and(|place| place.is_hidden))
+    }
+
+    /// Each attribute they place, hide or show a prim by, as `(prim, attribute)`.
     pub(super) fn attributes(&self) -> impl Iterator<Item = (&str, &str)> {
         self.prims.iter().flat_map(|(path, place)| {
             (place.operations.keys().map(String::as_str))
                 .chain([XFORM_OP_ORDER])
+                .chain(place.says_its_visibility.then_some(VISIBILITY))
                 .map(move |attribute| (path.as_str(), attribute))
         })
     }
@@ -150,7 +180,15 @@ impl PlacesWaiting {
             }
         }
         for (path, place) in &mut self.prims {
-            let PlaceSaid { order, operations } = said.remove(path).unwrap_or_default();
+            let PlaceSaid {
+                order,
+                operations,
+                says_its_visibility,
+                is_hidden,
+            } = said.remove(path).unwrap_or_default();
+            must_be_read_again |= says_its_visibility && !place.says_its_visibility;
+            place.says_its_visibility |= says_its_visibility;
+            place.is_hidden = is_hidden;
             must_be_read_again |= order != place.order;
             place.order = order;
             for matrix in place.operations.values() {
@@ -183,8 +221,8 @@ fn whole_path(path: &str) -> Option<sdf::Path> {
 }
 
 impl SceneStage {
-    /// Replace the override layer with `overrides_usda` where all it changes is where prims stand,
-    /// without the stage taking it in until something else of the stage is read: `prims_moved` and
+    /// Replace the override layer with `overrides_usda` where all it changes is where prims stand
+    /// and which of those the stage shows are hidden, without the stage taking it in until something else of the stage is read: `prims_moved` and
     /// `pivot_and_axes_of` place them from what it says. Hands back whether it did; where not,
     /// nothing changed and [`Self::replace_overrides`] takes it up.
     pub fn move_by_overrides(&self, overrides_usda: &str) -> Result<bool, SceneRefusal> {
@@ -200,6 +238,7 @@ impl SceneStage {
         if attributes().any(|(path, _)| is_under_what_nodes_add(path))
             || self.driven_among(attributes())?.is_some()
             || !self.are_declared_as_in(&now, attributes())?
+            || self.hides_any_of(attributes())?
         {
             return Ok(false);
         }
@@ -211,6 +250,20 @@ impl SceneStage {
             self.forget_the_moved_prims();
         }
         Ok(true)
+    }
+
+    /// Whether the stage, as it was before what waits, hides any prim of those `attributes`, as
+    /// `(prim, attribute)`, says the visibility of: what is under it is in no drawing to show again.
+    fn hides_any_of<'a>(
+        &self,
+        mut attributes: impl Iterator<Item = (&'a str, &'a str)>,
+    ) -> Result<bool, SceneRefusal> {
+        let stage = self.stage_but_for_places_waiting()?;
+        attributes.try_fold(false, |so_far, (path, attribute)| {
+            Ok(so_far
+                || (attribute == VISIBILITY
+                    && is_invisible(stage, defined_prim(stage, path)?.path())?))
+        })
     }
 
     /// Whether every layer of the stage declares each of `attributes`, as `(prim, attribute)`, of the
@@ -293,7 +346,11 @@ impl SceneStage {
 
     /// Have the stage say every place, once it holds the override layer that does.
     pub(super) fn forget_the_places_waiting(&self) {
-        if self.places_waiting.take().overrides.is_some() {
+        let taken_in = self.places_waiting.take();
+        if taken_in.hidden_or_shown().next().is_some() {
+            self.forget_the_drawn_prims();
+        }
+        if taken_in.overrides.is_some() {
             self.forget_the_moved_prims();
         }
     }

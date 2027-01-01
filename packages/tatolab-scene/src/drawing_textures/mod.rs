@@ -774,6 +774,7 @@ impl DrawingTextures {
                     DrawnGridKind::Instanced { .. } => ShownWhere::Nowhere,
                     _ => ShownWhere::Anywhere,
                 },
+                is_hidden: false,
                 see_through: None,
                 glow: matches!(
                     grid_kind,

@@ -11,8 +11,8 @@ use openusd::{sdf, vt};
 
 use crate::gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE;
 use crate::scene_drawing::{
-    HEAD_TRANSFORM, JOINT_POSE_NAMESPACE, TRANSFORM_OPERATION_NAMESPACE, XFORM_OP_ORDER,
-    places_a_prim,
+    HEAD_TRANSFORM, JOINT_POSE_NAMESPACE, TRANSFORM_OPERATION_NAMESPACE, VISIBILITY,
+    XFORM_OP_ORDER, places_a_prim,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::layer_path;
@@ -23,9 +23,6 @@ const CHILDREN_FIELDS: [&str; 2] = [PRIM_CHILDREN_FIELD, "propertyChildren"];
 const PRIM_CHILDREN_FIELD: &str = "primChildren";
 
 const SPECIFIER_FIELD: &str = "specifier";
-
-/// The attribute that hides a prim and what is under it, which says nothing of their geometry.
-const VISIBILITY: &str = "visibility";
 
 const CONNECTIONS_FIELD: &str = "connectionPaths";
 
@@ -171,8 +168,8 @@ impl LayerOpinions {
     }
 
     /// Each attribute that is not in both `self` and `other`, or differs between them, as
-    /// `(prim, attribute)`, where each is one that [`places_a_prim`] and holds one value, and
-    /// nothing else differs but an `over` that says nothing itself; `None` where anything else does.
+    /// `(prim, attribute)`, where each is one that [`places_a_prim`] or its visibility and holds one
+    /// value, and nothing else differs but an `over` that says nothing itself; `None` where anything else does.
     pub(super) fn places_differing_from(&self, other: &Self) -> Option<Vec<(String, String)>> {
         if !self.lists_prims_in_the_order_of(other) {
             return None;
@@ -180,7 +177,7 @@ impl LayerOpinions {
         let mut places = Vec::new();
         for (path, mut specs) in self.specs_differing_from(other) {
             match path.rsplit_once('.') {
-                Some((prim, attribute)) if places_a_prim(attribute) => {
+                Some((prim, attribute)) if places_a_prim(attribute) || attribute == VISIBILITY => {
                     if !specs.all(SpecOpinions::holds_one_value) {
                         return None;
                     }

@@ -18,9 +18,9 @@ use super::places_waiting::PlacesWaiting;
 use super::played_animation::{MatrixPlayed, PlayedAnimations};
 use crate::drawing_textures::PrimsMoved;
 use crate::scene_drawing::{
-    BoundGeometry, HEAD_TRANSFORM, OrderEntry, PrimDrawn, ancestors_and_self, as_it_applies,
-    is_at_or_under, is_drawn_as_a_mesh, local_transform_in_order, operation_matrix, places_a_prim,
-    world_transform,
+    BoundGeometry, HEAD_TRANSFORM, OrderEntry, PrimDrawn, VISIBILITY, ancestors_and_self,
+    as_it_applies, is_at_or_under, is_drawn_as_a_mesh, local_transform_in_order, operation_matrix,
+    places_a_prim, world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 use crate::scene_stage_layers::defined_prim;
@@ -48,6 +48,8 @@ pub(super) struct MovedPrims {
     poses: MovedPoses,
     /// The cameras' lenses they change.
     lenses: MovedLenses,
+    /// Each mesh at or under a prim an override layer hides or shows.
+    hidden_or_shown: Vec<sdf::Path>,
 }
 
 struct PrimToPlace {
@@ -240,6 +242,10 @@ impl MovedPrims {
                 if places_a_prim(attribute) || only_poses(&prim, attribute)? {
                     continue;
                 }
+                if attribute == VISIBILITY && waiting.hidden_or_shown().any(|hidden| hidden == path)
+                {
+                    continue;
+                }
                 if !only_changes_a_lens(&prim, attribute)? {
                     return Ok(None);
                 }
@@ -285,6 +291,15 @@ impl MovedPrims {
                 skinned.push((mesh.to_owned(), index));
             }
         }
+        let mut hidden_or_shown = Vec::new();
+        for PrimDrawn { path, type_name } in
+            (waiting.hidden_or_shown()).flat_map(|top| drawn.at_or_under(top))
+        {
+            if !is_drawn_as_a_mesh(type_name) {
+                return Ok(None);
+            }
+            hidden_or_shown.push(path.clone());
+        }
         let placed = to_place.placed;
         let what_moves = WhatMoves {
             moved: &moved,
@@ -298,6 +313,7 @@ impl MovedPrims {
             skinned,
             poses,
             lenses,
+            hidden_or_shown,
         }))
     }
 
@@ -334,7 +350,8 @@ impl SceneStage {
     /// `(prim, attribute)`, a transform operation of, or the order of those; a skinned mesh where
     /// its skeleton does; how each skeleton a joint or an animation `driven` names moves poses its
     /// meshes; how much each blend shape weighs of the meshes `driven` weighs any of; and the lens
-    /// of each camera `driven` changes it of. Those that moved with these before may be among them.
+    /// of each camera `driven` changes it of; and whether each mesh is hidden that is at or under a
+    /// prim `driven` names the visibility of, where the stage has yet to take that in. Those that moved with these before may be among them.
     ///  `None` where one of those attributes does something else, or one of those
     /// prims is or holds a face anchor, or a dome light or another prim a drawing draws, which only
     /// a drawing of the stage places.
@@ -343,7 +360,10 @@ impl SceneStage {
         driven: &[(String, String)],
     ) -> Result<Option<PrimsMoved>, SceneRefusal> {
         if !(driven.iter()).all(|(_, attribute)| {
-            places_a_prim(attribute) || can_pose(attribute) || can_be_of_a_lens(attribute)
+            places_a_prim(attribute)
+                || can_pose(attribute)
+                || can_be_of_a_lens(attribute)
+                || attribute == VISIBILITY
         }) {
             return Ok(None);
         }
@@ -366,7 +386,12 @@ impl SceneStage {
         let Some(moved) = &*kept else {
             return Ok(None);
         };
+        let waiting = self.places_waiting.borrow();
+        let hidden = (moved.hidden_or_shown.iter())
+            .map(|path| (path.to_string(), waiting.hides(path)))
+            .collect();
         Ok(Some(PrimsMoved {
+            hidden,
             worlds: moved.worlds()?,
             joints: moved.poses.joints()?,
             weights: moved.poses.weights()?,
