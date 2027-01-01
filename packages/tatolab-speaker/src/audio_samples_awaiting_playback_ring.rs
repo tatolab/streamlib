@@ -42,6 +42,8 @@ struct AudioSamplesAwaitingPlayback {
     /// size is what "enough" is measured in, so the cushion is stated in the
     /// device's periods rather than guessed at from the format.
     the_cushion_has_filled: bool,
+    /// What the device last asked for; the one place its period is known on every backend.
+    device_period_byte_count: usize,
 }
 
 /// What handing samples over produced.
@@ -70,6 +72,13 @@ pub enum FilledDevicePeriod {
         silent_byte_count: usize,
         still_queued_byte_count: usize,
     },
+}
+
+/// How much is queued for a device that has begun to play, and how much it takes at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SoundWaiting {
+    pub byte_count: usize,
+    pub device_period_byte_count: usize,
 }
 
 /// Device periods that must be queued before the first one is served.
@@ -113,6 +122,7 @@ impl AudioSamplesAwaitingPlaybackRing {
                 interleaved_sample_bytes: VecDeque::with_capacity(byte_capacity),
                 playback_has_ended: false,
                 the_cushion_has_filled: false,
+                device_period_byte_count: 0,
             }),
             room_was_made_or_playback_ended: Condvar::new(),
             byte_capacity,
@@ -189,6 +199,7 @@ impl AudioSamplesAwaitingPlaybackRing {
         interleaved_sample_bytes_to_fill: &mut [u8],
     ) -> FilledDevicePeriod {
         let mut awaiting = self.lock_samples_awaiting_playback();
+        awaiting.device_period_byte_count = interleaved_sample_bytes_to_fill.len();
         if !awaiting.the_cushion_has_filled {
             // Never more than the ring can hold: a cushion larger than the
             // capacity is one that never fills, and a device that never starts
@@ -241,6 +252,15 @@ impl AudioSamplesAwaitingPlaybackRing {
             silent_byte_count,
             still_queued_byte_count,
         }
+    }
+
+    /// What waits for the device now; `None` until playback has begun.
+    pub fn sound_waiting(&self) -> Option<SoundWaiting> {
+        let awaiting = self.lock_samples_awaiting_playback();
+        awaiting.the_cushion_has_filled.then(|| SoundWaiting {
+            byte_count: awaiting.interleaved_sample_bytes.len(),
+            device_period_byte_count: awaiting.device_period_byte_count,
+        })
     }
 
     /// Declare that nothing further will be played, releasing a caller waiting

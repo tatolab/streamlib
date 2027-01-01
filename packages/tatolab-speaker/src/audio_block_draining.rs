@@ -17,8 +17,9 @@ use tatolab_module_sdk::{
 use crate::audio_samples_awaiting_playback_ring::{
     AudioSamplesAwaitingPlaybackRing, AudioSamplesHandOffOutcome,
 };
-use crate::channels_block_to_play::interleaved_sample_bytes_to_play;
+use crate::channels_block_to_play::{interleaved_samples_to_play, sample_bytes_in};
 use crate::figures_of_the_playback::BLOCKS_REFUSED;
+use crate::sound_at_the_devices_pace::{PaceOfTheDevice, StretchedSound};
 
 /// The target this module's records carry in the node's log.
 pub(crate) const SPEAKER_LOG_TARGET: &str = "tatolab.speaker";
@@ -56,6 +57,9 @@ impl AudioBlockDraining {
     pub(crate) fn drain_until_stopped(self) {
         let mut underrun_bytes_last_reported = 0u64;
         let mut consecutive_failed_reads = 0u64;
+        let mut pace = PaceOfTheDevice::default();
+        let mut stretching =
+            StretchedSound::of_channels(self.playback_stream_format.channels as usize);
         while self.is_draining.load(Ordering::Acquire) {
             // Asked ahead of the underrun check: a device that stopped
             // underruns for the rest of the run, and that line would say the
@@ -83,15 +87,22 @@ impl AudioBlockDraining {
                         .payload_descriptor()
                         .map_err(|refusal| refusal.to_string())
                         .and_then(|payload_descriptor| {
-                            interleaved_sample_bytes_to_play(
+                            interleaved_samples_to_play(
                                 &payload_descriptor,
                                 message.payload(),
                                 self.playback_stream_format,
                             )
                         });
                     match to_play {
-                        Ok(interleaved_sample_bytes) => {
+                        Ok(interleaved_samples) => {
                             drop(message);
+                            let interleaved_sample_bytes = sample_bytes_in(
+                                self.playback_stream_format.sample_format,
+                                &stretching.stretched_by(
+                                    self.stretch_for(&mut pace, interleaved_samples.len()),
+                                    &interleaved_samples,
+                                ),
+                            );
                             // The wait is this speaker pacing itself against
                             // its own ring. A producer outrunning it loses
                             // blocks at the port, counted against its link.
@@ -132,6 +143,22 @@ impl AudioBlockDraining {
                 }
             }
         }
+    }
+
+    /// How much to stretch a block of `interleaved_sample_count`: none until playback has begun.
+    fn stretch_for(&self, pace: &mut PaceOfTheDevice, interleaved_sample_count: usize) -> f64 {
+        let format = self.playback_stream_format;
+        let samples_a_second = f64::from(format.sample_rate) * f64::from(format.channels);
+        let bytes_a_second = samples_a_second * format.sample_format.bytes_per_sample() as f64;
+        self.samples_awaiting_playback
+            .sound_waiting()
+            .map_or(0.0, |waiting| {
+                pace.stretch_for(
+                    waiting.byte_count as f64 / bytes_a_second,
+                    waiting.device_period_byte_count as f64 / bytes_a_second,
+                    interleaved_sample_count as f64 / samples_a_second,
+                )
+            })
     }
 
     /// The host refused to say whether the playback is still served.
