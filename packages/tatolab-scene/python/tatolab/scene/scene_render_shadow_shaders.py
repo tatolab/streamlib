@@ -74,7 +74,7 @@ SCENE_RENDER_CARD_SHADOW_VERTEX_SLANG = without_heights(SCENE_RENDER_SHADOW_VERT
 #: none, and a surface casts from either side.
 SCENE_RENDER_SHADOW_FRAGMENT_SLANG = SCENE_RENDER_SHARED_SLANG + f"""
 float main(VertexToFragment fragment) : SV_Target0 {{
-    st_slopes = float4(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    take_the_texture_coordinates(fragment, 1.0);
     uint2 tile = uint2(fragment.clip_position.xy) / {SHADOW_TILE_SIZE}u;
     if (tile.x != fragment.shadow_tile % {SHADOW_ATLAS_TILES}u
         || tile.y != fragment.shadow_tile / {SHADOW_ATLAS_TILES}u) discard;

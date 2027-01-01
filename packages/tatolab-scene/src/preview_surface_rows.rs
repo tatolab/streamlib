@@ -165,15 +165,20 @@ fn gltf_pbr_inputs<'py>(
     gltf: &GltfPbrInputs,
 ) -> PyResult<Bound<'py, PyDict>> {
     let specular = &material.specular;
-    let whole = MaterialInput::Value(1.0);
+    let (whole, no_volume) = (MaterialInput::Value(1.0), MaterialInput::Value(0.0));
     let (opacity, alpha, alpha_cutoff, thickness) = match &gltf.transmitting {
         Some(transmission) => (
             &material.opacity,
             &transmission.alpha,
             transmission.alpha_cutoff,
-            transmission.thickness,
+            &transmission.thickness,
         ),
-        None => (&whole, &material.opacity, material.opacity_threshold, 0.0),
+        None => (
+            &whole,
+            &material.opacity,
+            material.opacity_threshold,
+            &no_volume,
+        ),
     };
     let inputs = PyDict::new(python);
     inputs.set_item("base_color", color(python, &material.base_color)?)?;
@@ -199,7 +204,7 @@ fn gltf_pbr_inputs<'py>(
         number(python, &specular.clearcoat_roughness)?,
     )?;
     inputs.set_item("emissive", color(python, &material.emissive)?)?;
-    inputs.set_item("thickness", [thickness])?;
+    inputs.set_item("thickness", number(python, thickness)?)?;
     for (name, normal) in [
         ("normal", &material.normal),
         ("clearcoat_normal", &gltf.clearcoat_normal),
@@ -255,10 +260,13 @@ fn input_object<'py, T>(
     }
 }
 
-/// One texture read as `{"image", "channel", "scale", "bias", "srgb", "wrap"}`: the index of its
+/// One texture read as `{"image", "channel", "scale", "bias", "srgb", "wrap", "second_set",
+/// "placement"}`: the index of its
 /// image in the drawing's images, the channel it takes (`rgb`, `r`, `g`, `b` or `a`), its scale
 /// and bias, whether it is made linear from sRGB first, and how it repeats across and down
-/// (`repeat`, `clamp`, `mirror` or `black`).
+/// (`repeat`, `clamp`, `mirror` or `black`), whether it is read at the second of its material's sets
+/// of texture coordinates, and how those are placed on it, as `TexturePlacement`'s `across`, `up`
+/// and `moved`, or `None` for as they are.
 fn texture_read<'py>(python: Python<'py>, read: &TextureRead) -> PyResult<Bound<'py, PyDict>> {
     let texture = PyDict::new(python);
     texture.set_item("image", read.texture)?;
@@ -267,5 +275,11 @@ fn texture_read<'py>(python: Python<'py>, read: &TextureRead) -> PyResult<Bound<
     texture.set_item("bias", read.bias)?;
     texture.set_item("srgb", read.srgb)?;
     texture.set_item("wrap", (read.wrap[0].as_str(), read.wrap[1].as_str()))?;
+    texture.set_item("second_set", read.coordinates.of_the_second_set)?;
+    let placement = read.coordinates.placement;
+    texture.set_item(
+        "placement",
+        placement.map(|placed| (placed.across, placed.up, placed.moved)),
+    )?;
     Ok(texture)
 }

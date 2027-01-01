@@ -82,6 +82,7 @@ fn face_grid(face: &DrawnFace) -> DrawnMesh {
         tangents: super::flat_grid_tangents(positions.len()),
         positions: positions.into(),
         texture_coordinates: texture_coordinates.into(),
+        second_texture_coordinates: None,
         material: None,
         display_color: [1.0; 3],
         double_sided: true,

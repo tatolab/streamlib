@@ -16,8 +16,8 @@ use std::path::{Component, Path, PathBuf};
 use openusd::{sdf, tf, usd};
 
 use super::{
-    DecodedTextures, DrawnTexture, MaterialInput, SurfaceHeights, TextureChannel, TextureRead,
-    UnreadableTexture,
+    DecodedTextures, DrawnTexture, MaterialInput, SurfaceHeights, TextureChannel,
+    TextureCoordinatesRead, TextureRead, UnreadableTexture,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -211,6 +211,7 @@ fn roughness_read(
             bias: [0.0; 4],
             srgb: read.srgb && !textures.get(texture)?.texels.is_float(),
             wrap: read.wrap,
+            coordinates: TextureCoordinatesRead::default(),
         }));
     }
     textures

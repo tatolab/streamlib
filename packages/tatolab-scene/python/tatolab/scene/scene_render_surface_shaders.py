@@ -80,7 +80,7 @@ class SurfaceKind(NamedTuple):
         if isinstance(self.shader, Matte):
             return "the matte surfaces"
         shape = self.shader
-        read = ", ".join(name for name, _channel, _srgb in shape.textures)
+        read = ", ".join(texture.name for texture in shape.textures)
         return f"the {shape.model} surfaces reading {f'{read} from textures' if read else 'no texture'}"
 
 

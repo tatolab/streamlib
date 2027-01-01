@@ -231,7 +231,7 @@ def test_the_fragment_of_each_material_compiles(name: str, rows, tmp_path: Path)
     if row["glass"]:
         bent = f"({SURFACE}_thickness > 0.0 ? {SURFACE}_ior : 1.0)"
         assert f"{bent}, {SURFACE}_roughness, {SURFACE}_ior);" in fragment, "a sheet scatters light it does not bend"
-    assert fragment.index("st_slopes = slopes_of(") < fragment.rindex("discard_what_is_not_drawn(fragment);")
+    assert fragment.index("    take_the_texture_coordinates(fragment, ") < fragment.rindex("discard_what_is_not_drawn(fragment);")
     (tmp_path / "fragment.slang").write_text(fragment)
     command = [slangc, "fragment.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", "fragment.spv"]
     run = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)

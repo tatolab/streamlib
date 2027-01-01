@@ -257,6 +257,8 @@ class DrawingTextures:
     FACE_GRID_CELLS: ClassVar[int]
     """How many cells a face's grid has along each side."""
     TEXELS_PER_MATERIAL_INPUT: ClassVar[int]
+    READ_AT_THE_FIRST_SET: ClassVar[float]
+    READ_AT_THE_SECOND_SET: ClassVar[float]
     TEXELS_PER_MATERIAL: ClassVar[int]
     TEXELS_PER_LIGHT: ClassVar[int]
     TEXELS_PER_BLEND_SHAPE_POINT: ClassVar[int]

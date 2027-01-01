@@ -98,7 +98,7 @@ fn a_drawing_of_the_same_blend_shapes_keeps_the_earlier_deformations_whatever_th
     assert!(
         renamed
             .deformations
-            .is_laid_out_from(&of_another_generation),
+            .is_laid_out_from(&of_another_generation, &renamed.vertices.second_coordinates),
         "the next drawing of that generation lays none out"
     );
     assert_ne!(first.records, again.records);

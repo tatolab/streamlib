@@ -293,7 +293,7 @@ fn a_surface_that_transmits_light_is_opaque_by_the_share_that_does_not_pass_and_
     let transmitting = material.gltf_pbr().unwrap().transmitting.as_ref().unwrap();
     assert_eq!(transmitting.alpha, MaterialInput::Value(0.5));
     assert_eq!(transmitting.alpha_cutoff, 0.0);
-    assert_eq!(transmitting.thickness, 0.125);
+    assert_eq!(transmitting.thickness, MaterialInput::Value(0.125));
 }
 
 #[test]

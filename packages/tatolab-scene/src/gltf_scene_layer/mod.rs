@@ -13,9 +13,10 @@ mod gltf_material_extensions;
 mod gltf_materials;
 mod gltf_morph_targets;
 mod gltf_skins;
+mod gltf_texture_placement;
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Display, Write as _};
 use std::path::Path;
 
@@ -44,7 +45,12 @@ pub fn usda_of_the_gltf_scene(path: &Path, scratch_folder: &Path) -> Result<Stri
     let buffers = bytes_of_each_buffer(&document, blob.as_deref(), path)?;
     let images = gltf_materials::image_files(&document, &buffers, path, scratch_folder)
         .map_err(unreadable)?;
+    let materials = gltf_materials::read_materials(&document, &images).map_err(unreadable)?;
     let mut layer = UsdaLayer {
+        coordinate_sets_of_each_material: materials
+            .iter()
+            .map(gltf_materials::ReadMaterial::coordinate_sets)
+            .collect(),
         animation: gltf_animations::Animation::first_of(&document, &buffers),
         ..UsdaLayer::default()
     };
@@ -64,7 +70,7 @@ pub fn usda_of_the_gltf_scene(path: &Path, scratch_folder: &Path) -> Result<Stri
                 .nodes()
                 .try_for_each(|node| layer.write_node(&node, &buffers, &root, 1, &mut names))?;
             layer.write_skeletons(&document, &buffers, 1)?;
-            layer.write_materials(&document, &images, 1)
+            layer.write_materials(&materials, 1)
         })
         .map_err(unreadable)?;
     Ok(layer.text)
@@ -162,6 +168,8 @@ struct UsdaLayer {
     text: String,
     /// Whether a primitive without a material was written, so the default one is bound.
     binds_the_default_material: bool,
+    /// The sets of texture coordinates each material reads, by its index.
+    coordinate_sets_of_each_material: Vec<BTreeSet<u32>>,
     /// The file's skins, and where their skeletons are written.
     skins: gltf_skins::Skins,
     /// The path each node was written at, by its index, which names a skin's joints.
@@ -399,11 +407,21 @@ impl UsdaLayer {
             .read_normals()
             .map(Iterator::collect)
             .filter(|normals: &Vec<[f32; 3]>| normals.len() == points.len());
-        // glTF's texture coordinates start at an image's top left, and USD's at its bottom left.
-        let texture_coordinates: Option<Vec<[f32; 2]>> = reader
-            .read_tex_coords(0)
-            .map(|coordinates| coordinates.into_f32().map(|[u, v]| [u, 1.0 - v]).collect())
-            .filter(|coordinates: &Vec<[f32; 2]>| coordinates.len() == points.len());
+        let material = primitive.material();
+        // The first set, which a renderer reads where a material names none, and each other its
+        // material reads. glTF's texture coordinates start at an image's top left, and USD's at its
+        // bottom left.
+        let sets = material
+            .index()
+            .and_then(|index| self.coordinate_sets_of_each_material.get(index));
+        let texture_coordinates: Vec<(u32, Vec<[f32; 2]>)> = std::iter::once(0)
+            .chain(sets.into_iter().flatten().copied().filter(|&set| set != 0))
+            .filter_map(|set| {
+                let read = reader.read_tex_coords(set)?.into_f32();
+                let coordinates: Vec<[f32; 2]> = read.map(|[u, v]| [u, 1.0 - v]).collect();
+                (coordinates.len() == points.len()).then_some((set, coordinates))
+            })
+            .collect();
         // A glTF tangent's `w` is MikkTSpace's for the coordinates with `v` running up, as
         // Blender exports it, so it says which way USD's `t` runs as it is.
         let tangents: Option<Vec<[f32; 4]>> = reader
@@ -412,7 +430,6 @@ impl UsdaLayer {
             .filter(|tangents: &Vec<[f32; 4]>| tangents.len() == points.len());
         let name = unique_prim_name(None, "Mesh", primitive.index(), sibling_names);
         let mesh_path = format!("{}/{name}", holder.node_path);
-        let material = primitive.material();
         // A primitive with no material has glTF's default one, whose base color is white.
         let [red, green, blue, _] = material.pbr_metallic_roughness().base_color_factor();
         let material_path = material_prim_path(material.index());
@@ -438,8 +455,9 @@ impl UsdaLayer {
                     let _ = write!(text, "({x}, {y}, {z})");
                 });
             }
-            if let Some(coordinates) = &texture_coordinates {
-                layer.list_with_interpolation(inner, "texCoord2f[] primvars:st", None, "vertex", coordinates, |text, [s, t]| {
+            for (set, coordinates) in &texture_coordinates {
+                let declared = format!("texCoord2f[] primvars:{}", gltf_texture_placement::primvar_of_the_set(*set));
+                layer.list_with_interpolation(inner, &declared, None, "vertex", coordinates, |text, [s, t]| {
                     let _ = write!(text, "({s}, {t})");
                 });
             }

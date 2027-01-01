@@ -21,6 +21,7 @@ mod meshes_in_instances;
 mod prim_transform;
 pub(crate) mod skinning;
 mod surface_heights;
+mod texture_coordinates;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -52,6 +53,8 @@ pub(crate) use prim_transform::{
 pub(crate) use skinning::joint_poses_of;
 pub use skinning::{DrawnSkin, INFLUENCES_PER_POINT, JOINT_POSE_NAMESPACE};
 pub use surface_heights::SurfaceHeights;
+pub(crate) use texture_coordinates::CornersReadFor;
+pub use texture_coordinates::{TextureCoordinatesRead, TexturePlacement};
 
 use crate::scene_refusal::SceneRefusal;
 use mesh_parts::MeshParts;
@@ -226,6 +229,9 @@ pub struct DrawnMesh {
     /// Each corner's texture coordinates, `(0, 0)` at an image's bottom left; all zero where
     /// the mesh has none.
     pub texture_coordinates: Arc<[[f32; 2]]>,
+    /// Each corner's coordinates in the second set its material names, all zero where the mesh has
+    /// none of that name, or `None` where its material reads one set alone.
+    pub second_texture_coordinates: Option<Arc<[[f32; 2]]>>,
     /// Each corner's tangent, the way its texture's `s` runs, with `w` saying which way `t`
     /// runs: the mesh's own `primvars:tangents`, or MikkTSpace's where it authors none.
     pub tangents: Arc<[[f32; 4]]>,
@@ -294,8 +300,10 @@ pub struct DrawnMaterial {
     /// only a surface drawn through MaterialX shows. A height with no texture moves nothing.
     pub displacement: Option<TextureRead>,
     /// The primvar of a mesh its textures take their coordinates from, `st` unless it names
-    /// another.
+    /// another: its height map's, or its normal map's, where they name several.
     pub texture_coordinates_primvar: String,
+    /// The primvar those of its textures that read another take theirs from, if any does.
+    pub second_texture_coordinates_primvar: Option<String>,
     /// The specular workflow, clearcoat and index of refraction, which only MaterialX's own
     /// Preview Surface draws.
     pub specular: SpecularInputs,
@@ -369,7 +377,7 @@ pub struct GltfTransmission {
     /// The alpha below which the surface is cut away, or 0 to blend it.
     pub alpha_cutoff: f32,
     /// How thick the volume the surface bounds is, or 0 for a thin sheet, which bends no light.
-    pub thickness: f32,
+    pub thickness: MaterialInput<f32>,
 }
 
 /// A Preview Surface's specular workflow, clearcoat and index of refraction, each the
@@ -431,6 +439,8 @@ pub struct TextureRead {
     pub srgb: bool,
     /// How the texture repeats past its edges across and down.
     pub wrap: [TextureWrap; 2],
+    /// Where on the surface it is read.
+    pub coordinates: TextureCoordinatesRead,
 }
 
 /// How a texture is read past its edges, as `UsdUVTexture`'s `wrapS` and `wrapT` say.
@@ -748,9 +758,8 @@ pub(crate) const DRAWN_TYPES: &[&str] = &[
 ];
 
 /// Each mesh's geometry, read once while the stage's geometry stays the same: its triangles, by
-/// the mesh's path, or its prototype's for one inside an instance, and the primvar its texture
-/// coordinates are read from, and its blend shapes'
-/// and skin's, by its path. A drawing then only places, weighs and poses them.
+/// the mesh's path, or its prototype's for one inside an instance, and what its corners take from
+/// its material, and its blend shapes' and skin's, by its path. A drawing then only places, weighs and poses them.
 #[derive(Debug, Default)]
 pub struct BoundGeometry {
     /// The stage's geometry generation the meshes' were read at.
@@ -759,7 +768,7 @@ pub struct BoundGeometry {
     /// instance.
     parts: HashMap<String, Arc<MeshParts>>,
     /// The triangles of each part of each mesh, `None` for one with no faces.
-    triangles: HashMap<(String, String), Vec<Option<MeshTriangles>>>,
+    triangles: HashMap<(String, CornersReadFor), Vec<Option<MeshTriangles>>>,
     meshes: HashMap<String, (Option<DrawnBlendShapes>, Option<DrawnSkin>)>,
     /// How many deformation texels each mesh inside an instance a drawing left out takes, by its
     /// path, so one with no room for them reads no blend shapes or skin again to leave it out.
@@ -773,6 +782,7 @@ struct MeshTriangles {
     positions: Arc<[[f32; 3]]>,
     normals: Arc<[[f32; 3]]>,
     texture_coordinates: Arc<[[f32; 2]]>,
+    second_texture_coordinates: Option<Arc<[[f32; 2]]>>,
     tangents: Arc<[[f32; 4]]>,
     corner_points: Arc<[u32]>,
     display_color: [f32; 3],
@@ -944,19 +954,8 @@ fn drawn_parts_with_their_materials(
     for part in parts.drawn() {
         let bound_at = parts.bound_at(stage, prim.path(), part)?;
         let material = material_index(stage, &bound_at, drawing, materials, decoded)?;
-        let texture_coordinates_primvar = material
-            .and_then(|index| drawing.materials.get(index))
-            .map_or(DEFAULT_TEXTURE_COORDINATES_PRIMVAR, |material| {
-                material.texture_coordinates_primvar.as_str()
-            });
-        let mesh = drawn_meshes::drawn_mesh(
-            stage,
-            prim,
-            &parts,
-            part,
-            texture_coordinates_primvar,
-            bound,
-        )?;
+        let read_for = CornersReadFor::of(material.and_then(|index| drawing.materials.get(index)));
+        let mesh = drawn_meshes::drawn_mesh(stage, prim, &parts, part, read_for, bound)?;
         drawn.extend(mesh.map(|mesh| DrawnMesh { material, ..mesh }));
     }
     Ok(drawn)

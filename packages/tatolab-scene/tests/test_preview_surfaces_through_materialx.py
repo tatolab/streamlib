@@ -38,6 +38,7 @@ from tatolab.scene import _native, scene_render_surfaces
 from tatolab.scene.preview_surface_materialx import (
     MOST_SURFACES_A_DRAW,
     SurfaceShape,
+    TextureFed,
     generated_preview_surface_shader,
     shape_of,
     values_of,
@@ -393,7 +394,7 @@ def test_an_input_reading_an_image_past_those_the_shaders_read_is_drawn_as_if_it
 def test_a_texture_read_is_the_drawing_s_image_through_its_scale_bias_and_wrap():
     rough = {"image": 7, "channel": "g", "scale": [0.5] * 4, "bias": [0.25] * 4, "srgb": False, "wrap": ("clamp", "mirror")}
     row = {"model": "UsdPreviewSurface", "inputs": {"roughness": rough, "opacity": [1.0], "opacityMode": [1]}}
-    shader = generated_preview_surface_shader((("roughness", "g", False),), False)
+    shader = generated_preview_surface_shader((TextureFed("roughness", "g", False),), False)
 
     values = shader.uniforms.packed(values_of(shader, row))
 
@@ -414,7 +415,7 @@ def test_a_texture_read_is_the_drawing_s_image_through_its_scale_bias_and_wrap()
 def test_a_see_through_surface_s_shader_has_one_entry_point_and_calls_no_other(glass: bool):
     # Slang reads the layout of the inputs of every function naming a stage, which one that is
     # called has none of: its compile crashed or never ended.
-    leaves = SurfaceShape((("diffuseColor", "rgb", True), ("opacity", "a", False)), "UsdPreviewSurface", glass)
+    leaves = SurfaceShape((TextureFed("diffuseColor", "rgb", True), TextureFed("opacity", "a", False)), "UsdPreviewSurface", glass)
     kind = SurfaceKind(leaves, see_through=True)
 
     source = surface_fragment(kind, generated_shader(kind), BINDINGS)
@@ -427,7 +428,7 @@ def test_a_see_through_surface_s_shader_has_one_entry_point_and_calls_no_other(g
 def test_an_srgb_color_s_scale_and_bias_are_of_its_linear_color():
     scale, bias = [0.5, 0.25, 0.125, 1.0], [0.0, 0.5, 0.25, 0.0]
     color = {"image": 7, "channel": "rgb", "scale": scale, "bias": bias, "srgb": True, "wrap": ("clamp", "mirror")}
-    shader = generated_preview_surface_shader((("diffuseColor", "rgb", True),), False)
+    shader = generated_preview_surface_shader((TextureFed("diffuseColor", "rgb", True),), False)
 
     held = values_of(shader, {"model": "UsdPreviewSurface", "inputs": {"diffuseColor": color}})
 

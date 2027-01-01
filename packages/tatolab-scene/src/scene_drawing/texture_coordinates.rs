@@ -1,0 +1,165 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Where on a surface a material's textures are read: at which of its mesh's texture coordinates,
+//! and how those are placed on each.
+
+use openusd::{gf, usd};
+
+use super::drawn_materials::{
+    MOST_CONNECTION_HOPS, connection_source, primvar_named_by, shader_id,
+};
+use super::{DEFAULT_TEXTURE_COORDINATES_PRIMVAR, DrawnMaterial, number_of};
+
+/// The shader id of the node scaling, turning and moving the coordinates a texture is read at.
+const TRANSFORM_2D_ID: &str = "UsdTransform2d";
+
+/// Where a texture is read, of the sets of texture coordinates its material names.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TextureCoordinatesRead {
+    /// Whether it is read at the second set the material names, rather than the first.
+    pub of_the_second_set: bool,
+    /// How they are placed on the texture, `None` for as they are.
+    pub placement: Option<TexturePlacement>,
+}
+
+/// Texture coordinates `st` placed on a texture: read at `(across . st, up . st) + moved`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TexturePlacement {
+    pub across: [f32; 2],
+    pub up: [f32; 2],
+    pub moved: [f32; 2],
+}
+
+impl Default for TexturePlacement {
+    /// The coordinates as they are.
+    fn default() -> Self {
+        Self {
+            across: [1.0, 0.0],
+            up: [0.0, 1.0],
+            moved: [0.0; 2],
+        }
+    }
+}
+
+impl TexturePlacement {
+    /// Where on the texture the coordinates `st` are.
+    pub fn of(&self, st: [f32; 2]) -> [f32; 2] {
+        let along = |row: [f32; 2], moved: f32| row[0] * st[0] + row[1] * st[1] + moved;
+        [
+            along(self.across, self.moved[0]),
+            along(self.up, self.moved[1]),
+        ]
+    }
+
+    /// The placement a `UsdTransform2d` makes: scaled, then turned counter-clockwise, then moved.
+    fn of_a_transform(degrees: f64, scale: [f64; 2], moved: [f64; 2]) -> Self {
+        let (sine, cosine) = degrees.to_radians().sin_cos();
+        Self {
+            across: [cosine * scale[0], -sine * scale[1]].map(|share| share as f32),
+            up: [sine * scale[0], cosine * scale[1]].map(|share| share as f32),
+            moved: moved.map(|share| share as f32),
+        }
+    }
+
+    /// The coordinates placed by `first` and then by this.
+    fn after(&self, first: &Self) -> Self {
+        let through = |row: [f32; 2]| {
+            std::array::from_fn(|axis| row[0] * first.across[axis] + row[1] * first.up[axis])
+        };
+        Self {
+            across: through(self.across),
+            up: through(self.up),
+            moved: self.of(first.moved),
+        }
+    }
+}
+
+/// The name of the primvar the texture read `texture_prim` takes its coordinates from, where its
+/// `inputs:st` leads to one, and how each `UsdTransform2d` on the way places them.
+pub(super) fn coordinates_feeding(
+    stage: &usd::Stage,
+    texture_prim: &usd::Prim,
+) -> (Option<String>, Option<TexturePlacement>) {
+    let mut coordinates = texture_prim.attribute("inputs:st");
+    let mut placement: Option<TexturePlacement> = None;
+    for _ in 0..MOST_CONNECTION_HOPS {
+        let Some((source, _)) = connection_source(&coordinates) else {
+            break;
+        };
+        if shader_id(stage, &source).as_deref() != Some(TRANSFORM_2D_ID) {
+            return (primvar_named_by(stage, source), placement);
+        }
+        let Ok(transform) = stage.prim(source) else {
+            break;
+        };
+        let pair = |name: &str, default: [f64; 2]| {
+            let value: Option<gf::Vec2f> = transform.attribute(name).get().ok().flatten();
+            value.map_or(default, |value| [value.x, value.y].map(f64::from))
+        };
+        let made = TexturePlacement::of_a_transform(
+            number_of(&transform.attribute("inputs:rotation")).unwrap_or(0.0),
+            pair("inputs:scale", [1.0; 2]),
+            pair("inputs:translation", [0.0; 2]),
+        );
+        // The transforms nearer the texture, met first, place what this one gives.
+        placement = Some(placement.map_or(made, |nearer| nearer.after(&made)));
+        coordinates = transform.attribute("inputs:in");
+    }
+    (None, placement)
+}
+
+/// What a mesh's corners take from the material they are drawn with: the primvars their texture
+/// coordinates are read from, and how its normal map is placed, which the tangents found for it
+/// run along.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct CornersReadFor {
+    pub(super) primvar: String,
+    pub(super) second_primvar: Option<String>,
+    /// The bits of the placement's `across` and `up`, where the normal map is placed: where it is
+    /// moved to turns no tangent.
+    normal_map_turned: Option<[u32; 4]>,
+}
+
+impl CornersReadFor {
+    /// What the corners of a mesh drawn with `material`, or bound to none, take.
+    pub(crate) fn of(material: Option<&DrawnMaterial>) -> Self {
+        let Some(material) = material else {
+            return Self {
+                primvar: DEFAULT_TEXTURE_COORDINATES_PRIMVAR.to_owned(),
+                second_primvar: None,
+                normal_map_turned: None,
+            };
+        };
+        let normal_map_turned = material
+            .normal
+            .as_ref()
+            .filter(|normal| !normal.coordinates.of_the_second_set)
+            .and_then(|normal| normal.coordinates.placement)
+            .map(|TexturePlacement { across, up, .. }| {
+                [across[0], across[1], up[0], up[1]].map(f32::to_bits)
+            });
+        Self {
+            primvar: material.texture_coordinates_primvar.clone(),
+            second_primvar: material.second_texture_coordinates_primvar.clone(),
+            normal_map_turned,
+        }
+    }
+
+    /// `coordinates` as the normal map turns them, `None` where it reads them as they are.
+    pub(super) fn turned_for_the_normal_map(
+        &self,
+        coordinates: &[[f32; 2]],
+    ) -> Option<Vec<[f32; 2]>> {
+        let [a, b, c, d] = self.normal_map_turned?.map(f32::from_bits);
+        let turned = TexturePlacement {
+            across: [a, b],
+            up: [c, d],
+            moved: [0.0; 2],
+        };
+        Some(coordinates.iter().map(|&st| turned.of(st)).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests;
