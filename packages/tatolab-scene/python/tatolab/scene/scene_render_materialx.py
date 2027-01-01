@@ -99,7 +99,7 @@ class MaterialXMaterials:
         )
         #: The surfaces as the stage's camera sees them, and as the editor view does.
         self.in_the_picture = SurfacesSeen(self.surfaces)
-        self.in_the_editor_view = SurfacesSeen(self.surfaces, shows_far_sides=False)
+        self.in_the_editor_view = SurfacesSeen(self.surfaces, shows_far_sides=False, as_they_are=True)
         #: Where the meshes of the drawing drawn stand, which each view draws those it sees of.
         self.meshes = MeshesShown()
         # The path and the index of each material of the drawing they were last read from.

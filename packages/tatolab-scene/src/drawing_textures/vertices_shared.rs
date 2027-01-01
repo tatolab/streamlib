@@ -14,7 +14,7 @@ use std::ops::Range;
 use super::{FACES_OFFSET, FLOATS_PER_CORNER};
 
 /// Where in a corner's floats the normal of its triangle's front is.
-const FRONT: Range<usize> = FACES_OFFSET - 3..FACES_OFFSET;
+pub(super) const FRONT: Range<usize> = FACES_OFFSET - 3..FACES_OFFSET;
 
 /// No vertex.
 const NONE: u32 = u32::MAX;
@@ -77,6 +77,14 @@ impl<'floats> Seen<'floats> {
             }
         }
     }
+}
+
+/// For each of `corners`, the first of them that holds the same in `floats` but for its front.
+pub(super) fn vertex_but_for_the_front(floats: &[f32], corners: Range<usize>) -> Vec<u32> {
+    let mut seen = Seen::of_at_most(corners.len(), floats, false);
+    (corners.start as u32..corners.end as u32)
+        .map(|corner| seen.vertex_of(corner))
+        .collect()
 }
 
 /// The vertex each corner of `floats` is drawn as, by its index: of `grids`, which follow each
