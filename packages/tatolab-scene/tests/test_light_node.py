@@ -121,7 +121,6 @@ def test_the_open_stage_takes_up_added_lights_and_lets_them_go(tmp_path: Path):
 
 @pytest.mark.parametrize("kind", ["distant", "sphere", "spot", "rect", "disk"])
 def test_a_light_that_changes_is_drawn_as_a_stage_opened_with_it_without_laying_it_out_again(tmp_path: Path, kind: Any):
-    """A scene of 47,000 prims takes most of a second to lay out, and a light is moved at every frame."""
     floor = tmp_path / "floor.usda"
     floor.write_text(FLOOR)
     light, other = AddedLight("Key", kind), AddedLight("Fill", "sphere", intensity=0.5)
@@ -181,6 +180,32 @@ def test_a_light_of_another_kind_image_or_name_is_laid_out_again(tmp_path: Path,
 
     assert opened.values_alone_changed_by(SceneState(str(floor), lights=(replace(light, **changed),))) is None
     assert opened.values_alone_changed_by(SceneState(str(floor))) is None
+
+
+@pytest.mark.parametrize("composed_by", ["references", "inherits"])
+def test_a_wire_dimming_a_light_another_composes_dims_both(tmp_path: Path, composed_by: str):
+    lamps = tmp_path / "lamps.usda"
+    lamps.write_text(
+        FLOOR + f'def SphereLight "One" {{\n float inputs:intensity = 1\n}}\ndef "Two" ({composed_by} = </One>) {{\n}}\n'
+        'def SphereLight "Alone" {\n}\n'
+    )
+
+    def dimming(lamp: str, intensity: float) -> SceneState:
+        part = AddedObject("Lamp", str(lamps), None, part=lamp, drives=(("", "inputs:intensity", intensity),))
+        return SceneState(str(lamps), added=(part,))
+
+    in_place = {}
+    for lamp in ("/One", "/Alone"):
+        opened = OpenedStage(SceneState(str(lamps)))
+        opened.follow(dimming(lamp, 1.0))
+        drawn = opened.stage.drawing_textures()
+        values = opened.values_alone_changed_by(dimming(lamp, 5.0))
+        assert values == [(lamp, "inputs:intensity")]
+        opened.follow(dimming(lamp, 5.0))
+        in_place[lamp] = opened.stage.drawing_textures_with_moved_prims(drawn, values)
+
+    assert in_place["/One"] is None, "the other shines by its value too"
+    assert in_place["/Alone"].records == opened.stage.drawing_textures().records
 
 
 def test_a_dome_that_changes_is_laid_out_again(tmp_path: Path):

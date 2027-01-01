@@ -470,7 +470,13 @@ fn a_light_that_shines_otherwise_stands_on_a_glow_as_a_layout_has_it() {
         let light = wanted.lights[0].clone();
         drawn = drawn
             .with_prims_moved(&PrimsMoved {
-                shining: HashMap::from([(light.path.clone(), (light, false))]),
+                shining: HashMap::from([(
+                    light.path.clone(),
+                    LightShining {
+                        light,
+                        is_hidden: false,
+                    },
+                )]),
                 ..PrimsMoved::default()
             })
             .unwrap();

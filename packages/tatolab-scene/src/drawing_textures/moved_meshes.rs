@@ -14,7 +14,7 @@ use openusd::gf::{Mat4d, Range3d, Vec3d};
 use super::drawn_grid_kind::{DRAWN_ONCE, number_of_no_object};
 use super::glow_a_light_stands_on::GlowToStandOn;
 use super::light_records::{
-    FIRST_PLACED_LIGHT_TEXEL, PLACED_LIGHT_TEXELS, TEXELS_PER_LIGHT, light_named,
+    FIRST_PLACED_LIGHT_TEXEL, PLACED_LIGHT_TEXELS, TEXELS_PER_LIGHT, kind_named,
     placed_light_texels,
 };
 use super::posed_meshes::{PoseHeld, write_the_pose};
@@ -22,8 +22,16 @@ use super::{DrawingTextures, TEXELS_PER_MESH, TRANSFORM_TEXELS, transform_texels
 use crate::scene_drawing::lights_and_camera::LENS_ATTRIBUTES;
 use crate::scene_drawing::{DrawnLight, is_at_or_under};
 
-/// Lights that shine otherwise, each by its path, without its image, and whether it is hidden.
-pub type LightsShining = HashMap<String, (DrawnLight, bool)>;
+/// How a light shines now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LightShining {
+    /// The light but for its image, which is not read: `texture` is `None`.
+    pub light: DrawnLight,
+    pub is_hidden: bool,
+}
+
+/// How each of some lights shines now, by its path.
+pub type LightsShining = HashMap<String, LightShining>;
 
 /// What of a drawing moved, each by its prim's path.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -38,6 +46,7 @@ pub struct PrimsMoved {
     pub lenses: HashMap<String, [f32; LENS_ATTRIBUTES.len()]>,
     /// Whether each mesh and light is hidden.
     pub hidden: HashMap<String, bool>,
+    /// Each light that shines otherwise.
     pub shining: LightsShining,
 }
 
@@ -168,8 +177,8 @@ impl DrawingTextures {
 
     /// Whether `shining` has a light shown that this holds no record of.
     fn lacks_any_that_shines(&self, shining: &LightsShining) -> bool {
-        (shining.iter()).any(|(path, (_, is_hidden))| {
-            !is_hidden && !self.lights.iter().any(|(held, _)| held == path)
+        (shining.iter()).any(|(path, light)| {
+            !light.is_hidden && !self.lights.iter().any(|(held, _)| held == path)
         })
     }
 
@@ -247,9 +256,9 @@ impl DrawingTextures {
     }
 
     /// This drawing with each mesh, light and camera `prims` moves at its world transform there, and
-    /// each mesh in the pose and each camera with the lens there: its records' transforms, joints and weights, the bounds and the
+    /// each mesh in the pose, each camera with the lens and each light shining as there: its records' transforms, joints and weights, the bounds and the
     /// see-through middles as a drawing of the stage lays them out. `None` where a record of one of those meshes does
-    /// not move with its prim alone, one of those lights changes size, no light is left showing, or what a face anchor holds
+    /// not move with its prim alone, one of those lights is scaled, one that shines otherwise is of another kind, one shown has no record, no light is left showing, or what a face anchor holds
     /// moves with a camera.
     pub fn with_prims_moved(&self, prims: &PrimsMoved) -> Option<Self> {
         let PrimsMoved {
@@ -282,27 +291,25 @@ impl DrawingTextures {
         for (index, ((path, kind), placed)) in
             (self.lights.iter().zip(&mut moved.placed_lights)).enumerate()
         {
+            let first = self.first_light_texel + index * TEXELS_PER_LIGHT;
             if let Some(world) = worlds.get(path) {
                 if !is_as_large(&placed.world, world) {
                     return None;
                 }
                 placed.world = *world;
-                let first =
-                    self.first_light_texel + index * TEXELS_PER_LIGHT + FIRST_PLACED_LIGHT_TEXEL;
+                let first = first + FIRST_PLACED_LIGHT_TEXEL;
                 let written = records.get_mut(first..first + PLACED_LIGHT_TEXELS)?;
                 let beside = std::array::from_fn(|texel| written[texel][3]);
                 written.copy_from_slice(&placed_light_texels(placed, beside));
             }
             if let Some(&is_hidden) = hidden.get(path) {
-                let first = self.first_light_texel + index * TEXELS_PER_LIGHT;
                 let record = records.get_mut(first..)?.first_chunk_mut()?;
                 placed.hide_or_show(is_hidden, record);
             }
-            if let Some((light, is_hidden)) = shining.get(path) {
-                if light_named(light).1 != *kind {
+            if let Some(LightShining { light, is_hidden }) = shining.get(path) {
+                if kind_named(light) != *kind {
                     return None;
                 }
-                let first = self.first_light_texel + index * TEXELS_PER_LIGHT;
                 let record = records.get_mut(first..)?.first_chunk_mut()?;
                 placed.shine_as(light, *is_hidden, record);
             }

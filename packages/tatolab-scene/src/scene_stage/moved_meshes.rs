@@ -16,7 +16,7 @@ use super::moved_lenses::{MovedLenses, can_be_of_a_lens, only_changes_a_lens};
 use super::moved_poses::{MovedPoses, WhatMoves, can_pose, only_poses};
 use super::places_waiting::PlacesWaiting;
 use super::played_animation::{MatrixPlayed, PlayedAnimations};
-use crate::drawing_textures::{LightsShining, PrimsMoved};
+use crate::drawing_textures::{LightShining, LightsShining, PrimsMoved};
 use crate::scene_drawing::lights_and_camera::{drawn_light, says_how_a_light_shines};
 use crate::scene_drawing::{
     BoundGeometry, DrawnLightKind, HEAD_TRANSFORM, OrderEntry, PrimDrawn, VISIBILITY,
@@ -219,15 +219,14 @@ impl MovedPrims {
     /// places.
     fn of(
         stage: &usd::Stage,
-        driven: &[(String, String)],
+        driven: &[(&str, &str)],
         played: &PlayedAnimations,
         waiting: &PlacesWaiting,
         bound: &BoundGeometry,
         drawn: &DrawnPrims,
     ) -> Result<Option<Self>, SceneRefusal> {
         let mut moved: HashMap<String, Vec<String>> = HashMap::new();
-        let driven = (driven.iter()).map(|(path, attribute)| (path.as_str(), attribute.as_str()));
-        for (path, attribute) in driven.chain(waiting.attributes()) {
+        for (path, attribute) in (driven.iter().copied()).chain(waiting.attributes()) {
             let attributes = moved.entry(path.to_owned()).or_default();
             if !attributes.iter().any(|named| named == attribute) {
                 attributes.push(attribute.to_owned());
@@ -363,21 +362,20 @@ impl SceneStage {
     /// its skeleton does; how each skeleton a joint or an animation `driven` names moves poses its
     /// meshes; how much each blend shape weighs of the meshes `driven` weighs any of; and the lens
     /// of each camera `driven` changes it of; and whether each mesh and light is hidden that is at or under a
-    /// prim `driven` names the visibility of, where the stage has yet to take that in. Those that moved with these before may be among them.
-    ///  `None` where one of those attributes does something else, or one of those
-    /// prims is or holds a face anchor, or a dome light or another prim a drawing draws, which only
+    /// prim `driven` names the visibility of, where the stage has yet to take that in; and each light
+    /// `driven` changes how it shines. Those that moved with these before may be among them.
+    /// `None` where one of those attributes does something else, or one of those prims is or holds a face anchor, or a dome light or another prim a drawing draws, which only
     /// a drawing of the stage places.
     pub fn prims_moved(
         &self,
         driven: &[(String, String)],
     ) -> Result<Option<PrimsMoved>, SceneRefusal> {
-        let shining = match self.lights_that_shine_otherwise(driven)? {
-            Some(shining) => shining,
-            None => return Ok(None),
+        let Some(shining) = self.lights_that_shine_otherwise(driven)? else {
+            return Ok(None);
         };
-        let driven: Vec<(String, String)> = (driven.iter())
+        let driven: Vec<(&str, &str)> = (driven.iter())
+            .map(|(path, attribute)| (path.as_str(), attribute.as_str()))
             .filter(|(path, attribute)| !is_of_a_light_alone(path, attribute))
-            .cloned()
             .collect();
         if driven.is_empty() && !shining.is_empty() {
             return Ok(Some(PrimsMoved {
@@ -389,7 +387,7 @@ impl SceneStage {
             places_a_prim(attribute)
                 || can_pose(attribute)
                 || can_be_of_a_lens(attribute)
-                || attribute == VISIBILITY
+                || *attribute == VISIBILITY
         }) {
             return Ok(None);
         }
@@ -400,7 +398,7 @@ impl SceneStage {
         let are_kept = (self.moved_prims.borrow().as_ref()).is_some_and(holds_them_all);
         if !are_kept {
             // Read only here, as the stage takes in what an animation plays to be read.
-            let stage = self.stage_to_place(driven.iter().map(|(path, _)| path.as_str()))?;
+            let stage = self.stage_to_place(driven.iter().map(|(path, _)| *path))?;
             let played = self.played_animations.borrow();
             let waiting = self.places_waiting.borrow();
             let bound = self.bound_geometry.borrow();
@@ -429,7 +427,7 @@ impl SceneStage {
     /// Each light `driven` names, as `(prim, attribute)`, with an attribute that says how it shines, or any of one a
     /// Light node added, as the stage has it now but for its image, and whether it is hidden.
     /// `None` where a prim so named is no light a drawing can have shine otherwise alone: a dome's
-    /// image is laid out with it.
+    /// image is laid out with it, and a light others compose has them shine otherwise too.
     fn lights_that_shine_otherwise(
         &self,
         driven: &[(String, String)],
@@ -442,6 +440,9 @@ impl SceneStage {
             // Where it stands goes by what the stage says, so that takes in what waits.
             let stage = self.stage()?;
             let prim = defined_prim(stage, path)?;
+            if self.is_shared(prim.path())? {
+                return Ok(None);
+            }
             let type_name = prim.type_name().map_err(SceneRefusal::stage)?;
             let type_name = type_name.as_ref().map(tf::Token::as_str);
             let light = drawn_light(stage, &prim, type_name.unwrap_or_default())?;
@@ -450,7 +451,13 @@ impl SceneStage {
             else {
                 return Ok(None);
             };
-            shining.insert(path.clone(), (light, is_invisible(stage, prim.path())?));
+            shining.insert(
+                path.clone(),
+                LightShining {
+                    light,
+                    is_hidden: is_invisible(stage, prim.path())?,
+                },
+            );
         }
         Ok(Some(shining))
     }

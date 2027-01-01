@@ -49,9 +49,13 @@ pub struct PlacedLight {
 
 impl PlacedLight {
     pub(super) fn of(light: &DrawnLight) -> Self {
+        Self::showing(light, light.texture.is_some())
+    }
+
+    /// Where `light` stands, which shows an image across its face where `has_image` says.
+    fn showing(light: &DrawnLight, has_image: bool) -> Self {
         let radiance = light.intensity * light.color.iter().copied().fold(0.0, f32::max);
-        let is_a_plain_rect =
-            matches!(light.kind, DrawnLightKind::Rect { .. }) && light.texture.is_none();
+        let is_a_plain_rect = matches!(light.kind, DrawnLightKind::Rect { .. }) && !has_image;
         Self {
             world: light.world,
             half_sides: match light.kind {
@@ -66,7 +70,7 @@ impl PlacedLight {
             } else {
                 -1.0
             },
-            has_image: light.texture.is_some(),
+            has_image,
             is_hidden: false,
         }
     }
@@ -108,15 +112,11 @@ impl PlacedLight {
         is_hidden: bool,
         record: &mut [Texel; TEXELS_PER_LIGHT],
     ) {
-        let has_image = self.has_image;
         *self = Self {
-            has_image,
             is_hidden,
-            ..Self::of(light)
+            ..Self::showing(light, self.has_image)
         };
-        if has_image {
-            self.radiance_like_a_glow = None;
-        } else if self.radiance_like_a_glow.is_none() {
+        if !self.has_image && self.radiance_like_a_glow.is_none() {
             record[TEXEL_OF_THE_IMAGE_OR_GLOW] = [0.0; 4];
         }
         let [lit_from_the_image, srgb] = [record[1][3], record[TEXEL_OF_THE_SRGB_FLAG][3]];
@@ -149,15 +149,19 @@ pub(super) fn placed_light_texels(
 
 /// The path of `light` and its kind as an editor names it.
 pub fn light_named(light: &DrawnLight) -> (String, &'static str) {
-    let kind = match light.kind {
+    (light.path.clone(), kind_named(light))
+}
+
+/// The kind of `light` as an editor names it.
+pub(super) fn kind_named(light: &DrawnLight) -> &'static str {
+    match light.kind {
         DrawnLightKind::Distant { .. } => "distant",
         DrawnLightKind::Sphere { .. } if light.cone_angle_degrees.is_some() => "spot",
         DrawnLightKind::Sphere { .. } => "sphere",
         DrawnLightKind::Rect { .. } => "rect",
         DrawnLightKind::Disk { .. } => "disk",
         DrawnLightKind::Dome { .. } => "dome",
-    };
-    (light.path.clone(), kind)
+    }
 }
 
 /// The kind number the record of `light` starts with, and the size it holds beside it.
