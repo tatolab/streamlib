@@ -9,7 +9,7 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use _native::scene_drawing::{
-    DrawnLightKind, MaterialInput, SceneDrawing, TextureChannel, TextureWrap, UpAxis,
+    DrawnLightKind, DrawnMesh, MaterialInput, SceneDrawing, TextureChannel, TextureWrap, UpAxis,
 };
 use _native::scene_refusal::SceneRefusal;
 use _native::scene_stage::SceneStage;
@@ -567,6 +567,76 @@ fn a_mesh_authoring_its_tangents_keeps_them() {
         *the_only_mesh(&drawing).tangents,
         vec![[0.0, 1.0, 0.0, -1.0]; 3]
     );
+}
+
+/// How far out of the surface the tangent of each of `mesh`'s corners leans, at most: 1 straight
+/// out of it.
+fn farthest_out_of_the_surface(mesh: &DrawnMesh) -> f32 {
+    mesh.tangents
+        .iter()
+        .zip(mesh.normals.iter())
+        .map(|([x, y, z, _], [nx, ny, nz])| {
+            let long = (x * x + y * y + z * z).sqrt() * (nx * nx + ny * ny + nz * nz).sqrt();
+            (x * nx + y * ny + z * nz).abs() / long
+        })
+        // A tangent of no length, or none at all, says no way along the surface.
+        .map(|out| if out.is_finite() { out } else { 1.0 })
+        .fold(0.0, f32::max)
+}
+
+/// A box without texture coordinates, one of whose sides faces +X, with `more` authored on it.
+fn a_box_usda(more: &str) -> String {
+    format!(
+        r#"#usda 1.0
+def Mesh "Box"
+{{
+    int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+    int[] faceVertexIndices = [0, 1, 3, 2, 2, 3, 5, 4, 4, 5, 7, 6, 6, 7, 1, 0, 1, 7, 5, 3, 6, 0, 2, 4]
+    point3f[] points = [(-1, 0, 1), (1, 0, 1), (-1, 2, 1), (1, 2, 1), (-1, 2, -1), (1, 2, -1), (-1, 0, -1), (1, 0, -1)]
+    uniform token subdivisionScheme = "none"
+    double3 xformOp:rotateXYZ = (0, 35, 0)
+    uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+    {more}
+}}
+"#
+    )
+}
+
+#[test]
+fn no_side_of_a_box_without_texture_coordinates_has_a_tangent_straight_out_of_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = folder.path().join("box.usda");
+    std::fs::write(&source, a_box_usda("")).unwrap();
+
+    let drawing = opened(&source, folder.path()).drawing().unwrap();
+
+    let mesh = the_only_mesh(&drawing);
+    assert_eq!(mesh.tangents.len(), 36);
+    assert!(
+        farthest_out_of_the_surface(mesh) < 1e-5,
+        "{:?}",
+        mesh.tangents
+    );
+}
+
+#[test]
+fn a_tangent_a_file_authors_straight_out_of_the_surface_or_of_no_length_is_not_taken() {
+    let folder = tempfile::tempdir().unwrap();
+    for authored in ["(1, 0, 0, 1)", "(0, 0, 0, 1)", "(nan, 0, 0, 1)"] {
+        let source = folder.path().join("box.usda");
+        let tangents =
+            format!("float4[] primvars:tangents = [{authored}] (interpolation = \"constant\")");
+        std::fs::write(&source, a_box_usda(&tangents)).unwrap();
+
+        let drawing = opened(&source, folder.path()).drawing().unwrap();
+
+        let mesh = the_only_mesh(&drawing);
+        assert!(
+            farthest_out_of_the_surface(mesh) < 1e-5,
+            "{authored}: {:?}",
+            mesh.tangents
+        );
+    }
 }
 
 #[test]

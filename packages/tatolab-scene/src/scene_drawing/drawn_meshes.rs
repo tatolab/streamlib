@@ -15,7 +15,8 @@ use super::built_in_shapes::BuiltInShape;
 use super::mesh_parts::MeshParts;
 use super::{
     BoundGeometry, CornersReadFor, DrawnMesh, MeshTriangles, ancestors_and_self, array_of,
-    blend_shapes, bool_of, generated_tangents, meshes_in_instances, skinning, world_transform,
+    authored_tangents, blend_shapes, bool_of, generated_tangents, meshes_in_instances, skinning,
+    world_transform,
 };
 use crate::scene_refusal::SceneRefusal;
 
@@ -399,7 +400,7 @@ fn mesh_triangles(
     let tangents = match corner_tangents
         .and_then(|tangents| tangents.into_iter().collect::<Option<Vec<_>>>())
     {
-        Some(authored) => authored.into(),
+        Some(authored) => authored_tangents(&authored, &corner_normals),
         None => {
             let second = corner_second_coordinates.as_deref();
             let read_at = read_for.read_by_the_normal_map(&corner_coordinates, second);

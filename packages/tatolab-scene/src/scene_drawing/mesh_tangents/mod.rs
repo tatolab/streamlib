@@ -44,20 +44,42 @@ pub fn generated_tangents(
         .tangents
         .iter()
         .zip(normals)
-        .map(|(&tangent, &normal)| usable_or_perpendicular(tangent, normal))
+        .map(|(&tangent, &normal)| {
+            // MikkTSpace hands +X back for a triangle whose texture coordinates are all the same,
+            // which on a surface facing +X stands straight out of it.
+            usable_or_perpendicular(tangent, normal, GENERATED_LEANS_AT_MOST)
+        })
         .collect()
 }
 
-/// `tangent` where it is a direction along the surface, or one at a right angle to `normal` where
-/// MikkTSpace found none, as for a triangle whose texture coordinates are all the same: it hands +X
-/// back for those, which on a surface facing +X stands straight out of it.
-fn usable_or_perpendicular(tangent: [f32; 4], normal: [f32; 3]) -> [f32; 4] {
+/// The `authored` tangents of a mesh, a corner each, as its file has them but for one that says no
+/// way along the surface whose `normals` they are of: no direction, or one straight out of it.
+/// Such a corner takes a tangent at a right angle to its normal.
+pub fn authored_tangents(authored: &[[f32; 4]], normals: &[[f32; 3]]) -> Arc<[[f32; 4]]> {
+    authored
+        .iter()
+        .zip(normals)
+        .map(|(&tangent, &normal)| usable_or_perpendicular(tangent, normal, AUTHORED_LEANS_AT_MOST))
+        .collect()
+}
+
+/// How far out of the surface a tangent may lean, as the square of the cosine of its angle to the
+/// normal: a generated one hardly at all.
+const GENERATED_LEANS_AT_MOST: f32 = 1e-4;
+/// An authored one up to 6 degrees off the normal: the shader straightens it against the normal,
+/// and nearer than that little but rounding is left of it.
+const AUTHORED_LEANS_AT_MOST: f32 = 0.99;
+
+/// `tangent` where it is a direction that leans out of the surface by no more than
+/// `leans_at_most`, or one at a right angle to `normal`.
+fn usable_or_perpendicular(tangent: [f32; 4], normal: [f32; 3], leans_at_most: f32) -> [f32; 4] {
     let [x, y, z, w] = tangent;
     let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let length_squared = dot([x, y, z], [x, y, z]);
     let out_of_the_surface = dot([x, y, z], normal).powi(2);
     let is_a_direction = length_squared.is_finite() && length_squared > 1e-12 && w.is_finite();
-    if is_a_direction && out_of_the_surface <= 1e-4 * length_squared * dot(normal, normal) {
+    if is_a_direction && out_of_the_surface <= leans_at_most * length_squared * dot(normal, normal)
+    {
         return [x, y, z, if w < 0.0 { -1.0 } else { 1.0 }];
     }
     tangent_perpendicular_to(normal)

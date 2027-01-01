@@ -46,7 +46,7 @@ pub use face_filter::{DrawnBackground, DrawnFace, HEAD_TRANSFORM};
 pub(crate) use face_filter::{FACE_ANCHOR, is_face_anchor, meters_per_unit};
 pub use materialx_source::{DrawnMaterialX, GivenMaterialXValue, MaterialXImage, MaterialXSource};
 pub(crate) use materialx_source::{attribute_giving, given_values, materialx_source_of};
-pub(crate) use mesh_tangents::{generated_tangents, tangent_perpendicular_to};
+pub(crate) use mesh_tangents::{authored_tangents, generated_tangents, tangent_perpendicular_to};
 pub use meshes_in_instances::LeftOutOfInstances;
 pub use prim_transform::PivotAndAxes;
 pub(crate) use prim_transform::{
@@ -236,7 +236,8 @@ pub struct DrawnMesh {
     /// none of that name, or `None` where its material reads one set alone.
     pub second_texture_coordinates: Option<Arc<[[f32; 2]]>>,
     /// Each corner's tangent, the way its texture's `s` runs, with `w` saying which way `t`
-    /// runs: the mesh's own `primvars:tangents`, or MikkTSpace's where it authors none.
+    /// runs, never straight out of the surface: the mesh's own `primvars:tangents`, or MikkTSpace's
+    /// where it authors none.
     pub tangents: Arc<[[f32; 4]]>,
     /// The index in `SceneDrawing::materials` of the material the mesh is bound to, or `None`
     /// for one drawn in its display color.
