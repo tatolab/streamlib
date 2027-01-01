@@ -567,22 +567,33 @@ def FiringReporter(*, every: InputPin[Trigger], after: InputPin[Trigger]):
 """
 
 
-def test_every_and_after_run_a_reactive_node_once_a_firing_on_exact_steps_of_a_stepped_clock(
-    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
-    tmp_path: Path,
-):
-    project_directory = tmp_path / "a-schedule"
+def a_project_with_one_node_of_its_own(
+    project_directory: Path,
+    module_name: str,
+    module_source: str,
+    clock: "dict[str, Any] | None" = None,
+) -> Path:
+    """A project running on `clock`, holding the node module `nodes/<module_name>.py` and no comp yet."""
     (project_directory / "comps").mkdir(parents=True)
     (project_directory / "nodes").mkdir()
-    write_the_project_file_unless_there(
-        project_directory, clock=stepped_project_clock(step_ns=1_000_000_000)
-    )
+    write_the_project_file_unless_there(project_directory, clock=clock)
     (project_directory / "pyproject.toml").write_text(
         PYPROJECT_OF_A_PROJECT_WITH_NO_NODE_OF_ITS_OWN, encoding="utf-8"
     )
     (project_directory / ".python-version").write_text("3.12\n", encoding="utf-8")
-    (project_directory / "nodes" / "firing_reporter.py").write_text(
-        A_REACTIVE_NODE_THAT_REPORTS_THE_STEP_OF_EACH_FIRING, encoding="utf-8"
+    (project_directory / "nodes" / f"{module_name}.py").write_text(module_source, encoding="utf-8")
+    return project_directory
+
+
+def test_every_and_after_run_a_reactive_node_once_a_firing_on_exact_steps_of_a_stepped_clock(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
+    tmp_path: Path,
+):
+    project_directory = a_project_with_one_node_of_its_own(
+        tmp_path / "a-schedule",
+        "firing_reporter",
+        A_REACTIVE_NODE_THAT_REPORTS_THE_STEP_OF_EACH_FIRING,
+        clock=stepped_project_clock(step_ns=1_000_000_000),
     )
     every, after, reporter = (str(uuid.uuid4()) for _ in range(3))
     schedule_module = f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.every_and_after"
@@ -646,3 +657,93 @@ def test_every_and_after_run_a_reactive_node_once_a_firing_on_exact_steps_of_a_s
     assert last["every"] - first["every"] == (last["step"] - first["step"]) * 1_000_000_000, (
         f"each firing is stamped with its step's project time: {runs}"
     )
+
+
+FIRES_OF_THE_EVENT = 3
+
+A_REACTIVE_NODE_THAT_REPORTS_WHEN_EACH_FIRE_IT_HEARD_WAS_MADE = f"""\
+import json
+
+from tatolab.sdk import Input, InputPin, Trigger, log, node
+
+
+@node(execution="reactive")
+def FireListener(*, marker: Input[str] = Input(""), heard: InputPin[Trigger]):
+    made_at_ns = []
+
+    def each_wake(ctx):
+        while (fire := heard.read_message()) is not None:
+            made_at_ns.append(fire.timestamp_ns)
+        if len(made_at_ns) >= {FIRES_OF_THE_EVENT}:
+            log.info("MARKER:" + marker.get() + " " + json.dumps({{"made_at_ns": made_at_ns}}))
+
+    return each_wake
+"""
+
+
+def test_each_live_fire_of_an_unwired_event_reaches_every_node_wired_to_it_once(
+    start_tatolabd_running_project: "Callable[..., TatolabdUnderTest]",
+    tmp_path: Path,
+):
+    project_directory = a_project_with_one_node_of_its_own(
+        tmp_path / "an-event",
+        "fire_listener",
+        A_REACTIVE_NODE_THAT_REPORTS_WHEN_EACH_FIRE_IT_HEARD_WAS_MADE,
+    )
+    event = str(uuid.uuid4())
+    listeners = {"FIRST_LISTENER_HEARD": str(uuid.uuid4()), "SECOND_LISTENER_HEARD": str(uuid.uuid4())}
+    comp_document = {
+        "asset": str(uuid.uuid4()),
+        "display_name": "Main",
+        "nodes": [
+            {
+                "id": event,
+                "name": "event",
+                "type": f"{CORE_NODES_IMPORT_FOLDER}/core_nodes.event:Event",
+                "config": {},
+            },
+            *(
+                {
+                    "id": listener,
+                    "name": marker.lower(),
+                    "type": "nodes.fire_listener:FireListener",
+                    "config": {"marker": marker},
+                }
+                for marker, listener in listeners.items()
+            ),
+        ],
+        "links": [
+            {
+                "source": {"node": event, "port": "fired"},
+                "target": {"node": listener, "port": "heard"},
+            }
+            for listener in listeners.values()
+        ],
+    }
+    (project_directory / "comps" / "main.comp.json").write_text(
+        json.dumps(comp_document, indent=2) + "\n", encoding="utf-8"
+    )
+
+    tatolabd = start_tatolabd_running_project(
+        TatolabRunOfAProject(working_directory=project_directory)
+    )
+    project_id = tatolabd.await_the_latest_project_loaded(timeout=PROJECT_LOAD_TIMEOUT_SECONDS)
+    local_api = tatolabd.local_api_client()
+    for _ in range(FIRES_OF_THE_EVENT):
+        local_api.call_tool(
+            "set_node_input_value",
+            {
+                "comp": local_api.the_comp_placed_alone(project_id),
+                "node": event,
+                "input": "fire",
+                "mode": "live",
+            },
+        )
+    heard = [tatolabd.await_marker(marker)["made_at_ns"] for marker in listeners]
+    tatolabd.interrupt()
+    tatolabd.await_clean_exit()
+
+    first, second = heard
+    assert first == second, "both listeners hear the same fires, each at the time it was made"
+    assert len(first) == FIRES_OF_THE_EVENT
+    assert first == sorted(set(first)), f"each fire keeps a time of its own: {first}"
