@@ -61,5 +61,5 @@ reportMissingModuleSource = "none"
 
 # What the Marketplace files this module under, and the platforms a release publishes it for.
 [tool.tatolab.catalog]
-category = "Sources"
+category = "Control"
 platforms = ["linux-x86_64", "macos-arm64", "windows-x86_64"]

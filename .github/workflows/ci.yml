@@ -960,6 +960,7 @@ jobs:
             . -> target
             packages/streamlib-h264 -> target
             packages/tatolab-scene -> target
+            packages/tatolab-world -> target
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
@@ -1117,6 +1118,20 @@ jobs:
           VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions -e ../../sdk/tatolab-sdk
           VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
           .venv/bin/python -m mypy.stubtest tatolab.scene._native
+          .venv/bin/python -m pytest tests -v
+
+      # The World node's rigid bodies in Rust, and its node over this checkout's Scene
+      # module with stand-in pins.
+      - name: tatolab-world crate tests, stubs and suite
+        working-directory: packages/tatolab-world
+        run: |
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+          uv venv --python 3.12 .venv
+          VIRTUAL_ENV="$PWD/.venv" uv pip install pytest mypy typing_extensions -e ../../sdk/tatolab-sdk
+          (cd ../tatolab-scene && VIRTUAL_ENV="$OLDPWD/.venv" uvx maturin@1.9.6 develop)
+          VIRTUAL_ENV="$PWD/.venv" uvx maturin@1.9.6 develop
+          .venv/bin/python -m mypy.stubtest tatolab.world._native
           .venv/bin/python -m pytest tests -v
 
       - name: Driver-search tests against the lend
@@ -1277,6 +1292,7 @@ jobs:
             packages/tatolab-scene -> target
             packages/tatolab-speaker -> target
             packages/tatolab-virtualcamera -> target
+            packages/tatolab-world -> target
 
       - name: Cache the Slang compiler build
         uses: actions/cache@v6

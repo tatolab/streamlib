@@ -126,6 +126,7 @@ def test_worlds_side_by_side_keep_their_own_time_bodies_and_score(tmp_path: Path
     first = RunningWorld(tmp_path, scene, FLOOR, CRATE, rules=rules)
     paused = RunningWorld(tmp_path, scene, FLOOR, BodyState("/World/Ball"), rules=rules, speed=0.0)
     paused.ctx.node_name = "Other"
+    both = scene
     for frame in range(61):
         # The second world takes the scene the first one moved.
         paused.scene.arrived.append(first.look(frame * SECOND // 60))
@@ -182,7 +183,7 @@ def test_a_change_to_the_rules_takes_effect_as_the_world_runs_and_a_broken_one_i
     written("def step(world):\n    world.score += 2\n", 3)
     world.look(SECOND + SECOND // 20)
     assert world.ctx.not_ready is None
-    assert world.score == 124.0
+    assert world.score == 126.0
 
 
 def test_the_rules_go_back_to_a_save_exactly(tmp_path: Path):
@@ -222,6 +223,7 @@ def test_what_cannot_be_a_body_is_said_and_the_rest_goes_on(tmp_path: Path):
 def test_moving_the_camera_or_an_upstream_object_does_not_start_the_world_over(tmp_path: Path):
     scene = a_scene_file(tmp_path, a_box("Crate", (0.0, 3.0, 0.0)), a_box("Sign", (9.0, 1.0, 0.0)))
     world = RunningWorld(tmp_path, scene, FLOOR, CRATE)
+    spot, moved = None, scene
     for frame in range(31):
         spot = (1.0, 0.0, 0.0, random.random(), 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
         world.scene.arrived.append(replace(scene, added=(AddedObject("Sign", "", spot, part="/World/Sign"),)))

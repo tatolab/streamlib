@@ -5,6 +5,8 @@
 
 from typing import final
 
+__all__ = ["RigidBodies"]
+
 @final
 class RigidBodies:
     """The bodies of one world, moved and collided a whole step at a time."""
