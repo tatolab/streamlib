@@ -490,6 +490,31 @@ impl SimpleEncoderConfig {
         // GOP / QP / B-frames). An explicit value wins; otherwise use the
         // codec-specific real-time default. The session clamps against
         // VkVideoEncodeCapabilitiesKHR::max_quality_levels as a safety floor.
+        let (rate_control, tuning_mode) = {
+            let mut held = rate_control;
+            let env = |key: &str| std::env::var(format!("T17_{key}")).ok();
+            if held.has_a_bitrate() {
+                match env("mode").as_deref() {
+                    Some("vbr") => held.mode = RateControlMode::Vbr,
+                    Some("cbr") => held.mode = RateControlMode::Cbr,
+                    _ => {}
+                }
+                if let Some(percent) = env("max").and_then(|v| v.parse::<u64>().ok()) {
+                    held.max_bitrate = (u64::from(held.average_bitrate) * percent / 100) as u32;
+                }
+                if let Some(ms) = env("vbv").and_then(|v| v.parse().ok()) {
+                    held.virtual_buffer_ms = ms;
+                    held.initial_virtual_buffer_ms = ms / 2;
+                }
+            }
+            let tuning = match env("tuning").as_deref() {
+                Some("ull") => vk::VideoEncodeTuningModeKHR::ULTRA_LOW_LATENCY,
+                Some("hq") => vk::VideoEncodeTuningModeKHR::HIGH_QUALITY,
+                Some("default") => vk::VideoEncodeTuningModeKHR::DEFAULT,
+                _ => self.encoder_use.tuning_mode(),
+            };
+            (held, tuning)
+        };
         let effort = self
             .effort_level
             .unwrap_or_else(|| default_effort_level(self.codec));
@@ -499,7 +524,7 @@ impl SimpleEncoderConfig {
             height: self.height,
             framerate_numerator: self.fps,
             framerate_denominator: 1,
-            tuning_mode: self.encoder_use.tuning_mode(),
+            tuning_mode,
             rate_control,
             const_qp_intra: qp_i,
             const_qp_inter_p: qp_p,

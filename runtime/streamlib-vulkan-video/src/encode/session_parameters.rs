@@ -352,7 +352,9 @@ impl SimpleEncoder {
                 sps_flags.set_amp_enabled_flag(1); // C++ line 666
                 sps_flags.set_sample_adaptive_offset_enabled_flag(1); // C++ line 667
                 // No capability flag covers strong intra smoothing, so every driver takes it.
-                sps_flags.set_strong_intra_smoothing_enabled_flag(1);
+                sps_flags.set_strong_intra_smoothing_enabled_flag(u32::from(
+                    std::env::var("T17_strong").as_deref() != Ok("0"),
+                ));
                 sps_flags.set_sps_temporal_mvp_enabled_flag(u32::from(
                     config.h265_coding_tools.temporal_motion_vector_prediction,
                 ));
