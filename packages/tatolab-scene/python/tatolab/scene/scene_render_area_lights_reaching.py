@@ -45,6 +45,11 @@ static uint traced_faces;
 static const bool A_FACES_SHADOW_IS_IN_THE_ATLAS = true;
 // How much of the light of those lights, scattered and mirrored, arrives.
 static float3 traced_shares[2];
+// The lights at hand that send the surface most of what it scatters, then mirrors, a bit for each,
+// and what the rest of them send it; and the roughness up to which those are all it mirrors.
+static uint2 worth[2];
+static float3 rest_of_the_light[2];
+static float worth_up_to;
 THE_TRACED_SHADOWS_READ
 // The share of what has landed so far that lights not worth their shadow add up to at most: each
 // lands whole.
@@ -108,6 +113,9 @@ void area_lights_reach(float3 position, float3 surface_normal) {
     // Read where no shadow was traced too, times no light at all.
     traced_shares[0] = traced_shares[1] = float3(1.0, 1.0, 1.0);
     landing_on = float3(0.0, 0.0, 0.0);
+    worth[0] = worth[1] = uint2(0xffffffffu, 0xffffffffu);
+    rest_of_the_light[0] = rest_of_the_light[1] = float3(0.0, 0.0, 0.0);
+    worth_up_to = 1.0;
     find_the_live_lights();
     reflections_found = images_shown = 0.0;
     it_mirrors = false;
@@ -131,7 +139,11 @@ void find_the_faces_landing_on(float3 n) {
     for (uint word = 0u; word < WORDS_AT_HAND; word++) {
         uint faces = 0u;
         uint landing = 0u;
-        for (uint light = word * 32u; light < min(past, word * 32u + 32u); light++) {
+        uint worth_it = worth[0][word] | worth[1][word];
+        if (past < word * 32u + 32u) worth_it &= past > word * 32u ? (1u << (past - word * 32u)) - 1u : 0u;
+        while (worth_it != 0u) {
+            uint light = word * 32u + firstbitlow(worth_it);
+            worth_it &= worth_it - 1u;
             float4 kind_intensity_cone_size = LightsAtHand::texel(light, 0u);
             if (!shines_from_a_face(kind_intensity_cone_size)) continue;
             uint its_bit = 1u << (light & 31u);
@@ -207,8 +219,13 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
     // The turn into the fitted frame and what the table does there, as one matrix for every face.
     float3x3 to_the_cosine = float3x3(fitted.x * t1 + fitted.y * n, t2, fitted.z * t1 + fitted.w * n);
     if (any(landing_on != n)) find_the_faces_landing_on(n);
+    uint which = roughness < 0.0 ? 0u : 1u;
+    traced += rest_of_the_light[which];
+    uint2 worth_it = worth[which];
+    // One much rougher than the surface was taken to be mirrors more of them.
+    if (roughness > worth_up_to + 0.1) worth_it |= worth[0];
     for (uint word = 0u; word < WORDS_AT_HAND; word++) {
-        uint to_add = landing_at_hand[word];
+        uint to_add = landing_at_hand[word] & worth_it[word];
         while (to_add != 0u) {
             uint place = firstbitlow(to_add);
             to_add &= to_add - 1u;

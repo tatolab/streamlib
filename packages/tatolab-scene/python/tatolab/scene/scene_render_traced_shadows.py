@@ -52,10 +52,13 @@ from .scene_render_traced_shadow_shaders import (
     TRACED_SCENE_BINDING,
     TRACED_VIEW_BINDING,
     TRACED_VIEW_FORMAT,
+    WORTH_FRAGMENT_SLANG,
     smoothing_fragment_slang,
 )
-from .scene_render_traced_shadows_read import MIRRORED_SHARE_BINDING, SCATTERED_SHARE_BINDING
+from .scene_render_traced_shadows_read import MIRRORED_SHARE_BINDING, REST_BINDINGS, SCATTERED_SHARE_BINDING, WORTH_BINDINGS
 
+#: What the pass finding the lights worth adding up is timed as.
+WORTH_PART = "lights worth adding"
 #: The most pixels a picture is traced at as it is: 1280x720's.
 MOST_PIXELS_TRACED = 1280 * 720
 #: How many frames after something moved its shadow is still taken to be moving.
@@ -65,6 +68,7 @@ _FRAMES_NUMBERED = 4096
 
 _SHARE_FORMAT = "rgba16_float"
 _ARRIVES_FORMAT = "rgba8_unorm"
+_WORTH_FORMAT = "rgba32_float"
 _SHARES = (SCATTERED_SHARE_BINDING, MIRRORED_SHARE_BINDING)
 
 
@@ -89,6 +93,11 @@ class _Held:
             )
 
         self.rays, self.colors, self.found = pair("rays"), pair("colors"), pair("shares found", True)
+        self.worth = tuple(
+            ProgramTexture(name, format, tuple(DRAWN_AND_READ_USAGE), halvings, False)
+            for names, format in ((WORTH_BINDINGS, _WORTH_FORMAT), (REST_BINDINGS, _SHARE_FORMAT))
+            for name in names
+        )
         self.arrives = ProgramTexture(
             "traced rays arriving", _ARRIVES_FORMAT, ("storage_binding", "texture_binding"), halvings
         )
@@ -97,7 +106,7 @@ class _Held:
 @functools.cache
 def _names_of_those_held() -> "tuple[str, ...]":
     held = _Held(0)
-    return tuple(texture.name for texture in (*held.rays, *held.colors, *held.found, held.arrives))
+    return tuple(texture.name for texture in (*held.rays, *held.colors, *held.found, *held.worth, held.arrives))
 
 
 class TracedShadows:
@@ -142,6 +151,13 @@ class TracedShadows:
             )
 
         self._picks = kernel("picks", PICKS_FRAGMENT_SLANG, 4, push_constant_size=SCENE_RENDER_PUSH_CONSTANT_SIZE)
+        self._worth = gpu.create_graphics_kernel(
+            color_attachment_formats=[_WORTH_FORMAT, _WORTH_FORMAT, _SHARE_FORMAT, _SHARE_FORMAT],
+            vertex_source=FULL_SCREEN_TRIANGLE_SLANG,
+            fragment_source=WORTH_FRAGMENT_SLANG,
+            label="scene-render-lights-worth-adding",
+            push_constant_size=SCENE_RENDER_PUSH_CONSTANT_SIZE,
+        )
         self._average = kernel("average", AVERAGE_FRAGMENT_SLANG)
         self._smoothing = [kernel(f"smoothing-{step}", smoothing_fragment_slang(step)) for step in SMOOTHING_STEPS]
         self._spread = kernel("spread", SPREAD_FRAGMENT_SLANG)
@@ -234,7 +250,23 @@ class TracedShadows:
         found_now = tuple(texture.current for texture in held.found)
         drawn_in_turn = [found_now, *(held.rays if step % 2 == 0 else held.colors for step in range(len(SMOOTHING_STEPS)))]
         across, down = (max(side >> halvings, 1) for side in extent)
+        self._worth_now = held.worth
         return [
+            FramePass(
+                WORTH_PART,
+                self._worth,
+                {
+                    "bindings": {
+                        name: bound
+                        for name, bound in {**scene_bindings, **surfaces, TRACED_NEARNESS_BINDING: nearness}.items()
+                        if name in set(self._worth.binding_names)
+                    },
+                    "color_targets": list(held.worth),
+                    "extent": ExtentOf(halvings),
+                    "vertex_count": 3,
+                    "push_constants": constants,
+                },
+            ),
             drawing(
                 self._picks,
                 {**scene_bindings, **surfaces, TRACED_NEARNESS_BINDING: nearness},
@@ -301,10 +333,10 @@ class TracedShadows:
         """What the surfaces bind: the shares found where they are `traced` this frame, and
         otherwise the stand-ins that leave each light the atlas's shadow."""
         if traced:
-            return {name: self._targets[name] for name in _SHARES}
+            return {**{name: self._targets[name] for name in _SHARES}, **{texture.name: texture for texture in self._worth_now}}
         if self._nothing_traced is None:
             self._nothing_traced = {
                 name: gpu.acquire_texture(1, 1, _SHARE_FORMAT, DRAWN_AND_READ_USAGE, stays_in_the_node=True)
-                for name in _SHARES
+                for name in (*_SHARES, *WORTH_BINDINGS, *REST_BINDINGS)
             }
         return self._nothing_traced

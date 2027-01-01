@@ -11,6 +11,10 @@ from .scene_render_color_pass_bindings import TRACED_SHADOWS_BINDING_NUMBER
 #: The bindings of the shares of the light a surface scatters and of the light it mirrors.
 SCATTERED_SHARE_BINDING = "traced_scattered_share"
 MIRRORED_SHARE_BINDING = "traced_mirrored_share"
+#: Which lights make up most of what the surface at a pixel scatters, then mirrors, 16 of them a
+#: channel, and what the rest of them send it: the depth it was found at, and the roughness.
+WORTH_BINDINGS = ("lights_worth_scattering", "lights_worth_mirroring")
+REST_BINDINGS = ("rest_scattered", "rest_mirrored")
 
 _READ_AT_THE_FRAGMENT = "traced_shadows_reach(fragment.clip_position, fragment.camera_depth);"
 
@@ -26,6 +30,16 @@ def reading_no_traced_shadows(fragment: str) -> str:
 TRACED_SHADOWS_READ_SLANG = f"""
 [[vk::binding({TRACED_SHADOWS_BINDING_NUMBER}, 0)]] Sampler2D {SCATTERED_SHARE_BINDING};
 [[vk::binding({TRACED_SHADOWS_BINDING_NUMBER + 1}, 0)]] Sampler2D {MIRRORED_SHARE_BINDING};
+
+[[vk::binding({TRACED_SHADOWS_BINDING_NUMBER + 2}, 0)]] Sampler2D {WORTH_BINDINGS[0]};
+[[vk::binding({TRACED_SHADOWS_BINDING_NUMBER + 3}, 0)]] Sampler2D {WORTH_BINDINGS[1]};
+[[vk::binding({TRACED_SHADOWS_BINDING_NUMBER + 4}, 0)]] Sampler2D {REST_BINDINGS[0]};
+[[vk::binding({TRACED_SHADOWS_BINDING_NUMBER + 5}, 0)]] Sampler2D {REST_BINDINGS[1]};
+
+uint2 lights_held_in(float4 channels) {{
+    uint4 each = uint4(channels + 0.5);
+    return uint2(each.x | (each.y << 16u), each.z | (each.w << 16u));
+}}
 
 // Takes up the shares found for the surface at `position` of the picture, `depth` ahead along the
 // view: none where none were traced for the picture, or for this surface, as one seen through a
@@ -43,5 +57,16 @@ void traced_shadows_reach(float4 position, float depth) {{
     traced_faces = scattered.a > 0.0 ? EVERY_FACE_TRACED : THE_REST_TRACED;
     traced_shares[0] = scattered.rgb;
     traced_shares[1] = {MIRRORED_SHARE_BINDING}.Load(pixel).rgb;
+    uint found_across, found_down;
+    {REST_BINDINGS[0]}.GetDimensions(found_across, found_down);
+    int3 at = int3(min(pixel.xy / max(int(width / found_across), 1), int2(found_across, found_down) - 1), 0);
+    float4 rest = {REST_BINDINGS[0]}.Load(at);
+    if (abs(rest.a - depth) > 0.02 * depth + 1e-3) return;
+    worth[0] = lights_held_in({WORTH_BINDINGS[0]}.Load(at));
+    worth[1] = lights_held_in({WORTH_BINDINGS[1]}.Load(at));
+    rest_of_the_light[0] = rest.rgb;
+    rest = {REST_BINDINGS[1]}.Load(at);
+    rest_of_the_light[1] = rest.rgb;
+    worth_up_to = rest.a;
 }}
 """

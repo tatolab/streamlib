@@ -173,7 +173,7 @@ float3 way_to(uint light, float2 at) {
 """
 
 # Past every binding the surfaces' own Slang declares.
-FIRST_BINDING_PAST_THE_SURFACES = TRACED_SHADOWS_BINDING_NUMBER + 2
+FIRST_BINDING_PAST_THE_SURFACES = TRACED_SHADOWS_BINDING_NUMBER + 6
 
 #: Picks each pixel's two rays.
 PICKS_FRAGMENT_SLANG = (
@@ -300,6 +300,97 @@ Rays main(float4 position : SV_Position) {
 }
 """
 ).replace("THE_NEARNESS", TRACED_NEARNESS_BINDING).replace("THE_NORMALS", TRACED_NORMALS_BINDING)
+
+#: A light sending less than this much of all a surface is sent is one of the rest.
+WORTH_MORE_THAN = 0.02
+
+#: Finds which lights send each pixel's surface most of its light, and what the rest send it.
+WORTH_FRAGMENT_SLANG = (
+    PICKS_FRAGMENT_SLANG[: PICKS_FRAGMENT_SLANG.index("void meet_both<")]
+    + f"""
+struct Worth {{
+    float4 scattering : SV_Target0;
+    float4 mirroring : SV_Target1;
+    float4 rest_scattered : SV_Target2;
+    float4 rest_mirrored : SV_Target3;
+}};
+
+static float3 sent_by[2][MOST_LIGHTS_AT_HAND];
+
+float4 in_channels(uint2 lights) {{
+    return float4(lights.x & 0xffffu, lights.x >> 16u, lights.y & 0xffffu, lights.y >> 16u);
+}}
+
+float brightness_of(float3 light) {{ return dot(light, float3(0.2126, 0.7152, 0.0722)); }}
+
+Worth main(float4 position : SV_Position) {{
+    Worth found;
+    found.scattering = found.mirroring = in_channels(uint2(0xffffffffu, 0xffffffffu));
+    found.rest_scattered = float4(0.0, 0.0, 0.0, -1.0);
+    found.rest_mirrored = float4(0.0, 0.0, 0.0, 1.0);
+    int2 pixel = stands_for(int2(position.xy));
+    float nearness = {TRACED_NEARNESS_BINDING}.Load(int3(pixel, 0)).r;
+    if (nearness <= 0.0 || every_light < 0.5) return found;
+    float4 normal_and_roughness = {TRACED_NORMALS_BINDING}.Load(int3(pixel, 0));
+    float3 n = normalize(normal_and_roughness.xyz);
+    // Rougher than it is, so a light the surface's own bumps turn to is one of them.
+    float held = clamp(roughness_held(normal_and_roughness.w), 0.0, 1.0);
+    float roughness = min(sqrt(held * held + 0.04), 1.0);
+    float depth = depth_of(nearness);
+    float3 p = point_at(pixel, depth);
+    float3 v = normalize(ray_origin.w > 0.5 ? view.eye - p : -view.forward);
+    if (dot(n, v) < 0.0) n = -n;
+    area_lights_reach(p, n);
+    traced_faces = EVERY_FACE_TRACED;
+    float3 t1, t2;
+    fitted_frame(n, v, t1, t2);
+    float4 mirrors = mirrored_by(roughness, saturate(dot(n, v)));
+    find_the_faces_landing_on(n);
+    float3 all_scattered = float3(0.0, 0.0, 0.0), all_mirrored = all_scattered;
+    uint2 untraced = uint2(0u, 0u);
+    for (uint word = 0u; word < WORDS_AT_HAND; word++) {{
+        uint left = landing_at_hand[word];
+        while (left != 0u) {{
+            uint light = word * 32u + firstbitlow(left);
+            left &= left - 1u;
+            sent_by[0][light] = sent_by[1][light] = float3(0.0, 0.0, 0.0);
+            if (!is_traced<LightsAtHand>(light)) {{
+                untraced[word] |= 1u << (light & 31u);
+                continue;
+            }}
+            float4 kind_intensity_cone_size = LightsAtHand::texel(light, 0u);
+            float3 radiance = radiance_of_a_face<LightsAtHand>(light, kind_intensity_cone_size);
+            if (all(radiance <= 0.0)) continue;
+            FaceSeen face = face_seen<LightsAtHand>(light, kind_intensity_cone_size.x > 2.5, p, t1, t2, n);
+            sent_by[0][light] = radiance * light_off(face, SCATTERED);
+            sent_by[1][light] = radiance * light_off(face, mirrors) * LightsAtHand::texel(light, 5u).w;
+            all_scattered += sent_by[0][light];
+            all_mirrored += sent_by[1][light];
+        }}
+    }}
+    float worth_scattering = {WORTH_MORE_THAN!r} * brightness_of(all_scattered);
+    float worth_mirroring = {WORTH_MORE_THAN!r} * brightness_of(all_mirrored);
+    uint2 scattering = untraced, mirroring = untraced;
+    found.rest_scattered = float4(0.0, 0.0, 0.0, depth);
+    found.rest_mirrored = float4(0.0, 0.0, 0.0, roughness);
+    for (uint word = 0u; word < WORDS_AT_HAND; word++) {{
+        uint left = landing_at_hand[word] & ~untraced[word];
+        while (left != 0u) {{
+            uint light = word * 32u + firstbitlow(left);
+            uint its_bit = left & (~left + 1u);
+            left &= left - 1u;
+            if (brightness_of(sent_by[0][light]) > worth_scattering) scattering[word] |= its_bit;
+            else found.rest_scattered.rgb += sent_by[0][light];
+            if (brightness_of(sent_by[1][light]) > worth_mirroring) mirroring[word] |= its_bit;
+            else found.rest_mirrored.rgb += sent_by[1][light];
+        }}
+    }}
+    found.scattering = in_channels(scattering);
+    found.mirroring = in_channels(mirroring);
+    return found;
+}}
+"""
+)
 
 #: `float4 origin, origin_x, origin_y, direction, direction_x, direction_y; float2 picture_size;
 #: float pixels_each_way; float unused; float near_reciprocal; float far_reciprocal; float2 unused;`
