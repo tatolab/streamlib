@@ -17,11 +17,13 @@ import pytest
 from scene_render_stand_ins import EditorViewInputs, ValueInput, a_camera_at, a_scene_render, kernel_labeled
 from tatolab.scene import SceneState, scene_render_values_built_in
 from tatolab.scene.scene_render_area_lights_reaching import AREA_LIGHTS_TOLD_SLANG
+from tatolab.scene.scene_render_frame_passes import SHOWN_AS_IT_ARRIVES_FORMAT
 from tatolab.scene.scene_render_lamps_landing import _NOTHING_LEFT_SLANG, LEFT_FORMATS, leaves_its_lamps, leaving_its_lamps
 from tatolab.scene.scene_render_lamps_landing_shaders import FEW_LIGHTS_FRAGMENT_SLANG, LANDING_FRAGMENT_SLANG, LEFT_BINDINGS
 from tatolab.scene.scene_render_materialx import BINDINGS
-from tatolab.scene.scene_render_surface_shaders import MaterialXDocument, SurfaceKind, generated_shader, surface_fragment
+from tatolab.scene.scene_render_surface_shaders import MaterialXDocument, SurfaceKind, generated_shader, light_fragment
 from test_scene_materialx_inputs import PARQUET
+from test_scene_render_focus import A_LENS
 from test_scene_render_traced_shadows import a_room
 
 LANDING, FEW_LIGHTS, NOTHING_LEFT = (f"scene-render-{pass_}" for pass_ in ("lamps-landing", "lights-worth-adding", "nothing-left"))
@@ -124,7 +126,7 @@ float3 landed(Drawn drawn) {
     float3 v = normalize(u_viewPosition);
     float3 stone = unpacked_way(drawn.left_by.x);
     return drawn.light.rgb + drawn.left_scattered.rgb * area_lights_reaching(stone, stone, -1.0)
-         + drawn.left_mirrored.rgb * area_lights_reaching(unpacked_way(drawn.left_by.y), v, roughness.x)
+         + unpacked_color(drawn.left_mirrored.rgb) * area_lights_reaching(unpacked_way(drawn.left_by.y), v, roughness.x)
          + drawn.left_scattered.a * area_lights_reaching(unpacked_way(drawn.left_by.z), v, roughness.y);
 }
 """
@@ -178,6 +180,20 @@ def test_what_a_surface_leaves_is_what_its_lamps_would_have_lit_it_with(tmp_path
     assert leaving.count("area_lights_reaching(") == LANDED_BY_HAND.count("area_lights_reaching("), "it adds none of them up"
 
 
+def test_how_much_a_surface_mirrors_goes_by_the_lamps_light_too(tmp_path: Path) -> None:
+    """A surface 4 bright that mirrors a quarter of it, a tenth were it lit evenly."""
+    share = LANDING_FRAGMENT_SLANG[LANDING_FRAGMENT_SLANG.index("float share_mirrored(") :].partition("\n}\n")[0] + "\n}\n"
+    told = "packed_beside(float3(0.3, 2.0, 0.0), float3(step_of_brightness(4.0), 0.25, 0.1))"
+    share = share.replace("left_mirrored.Load(int3(pixel, 0)).rgb", told)
+    leaving = leaving_its_lamps(SURFACE, None) + share
+
+    shares = drawn(leaving, "share_mirrored(0, 0.0, 0.0), share_mirrored(0, 4.0, 4.0), share_mirrored(0, 60.0, 0.0), 0.0", tmp_path)
+    assert shares == pytest.approx([0.25, 0.625, 0.1], abs=0.01)
+    assert drawn(leaving, f"unpacked_color({told}), 0.0", tmp_path) == pytest.approx([0.3, 2.0, 0.0], rel=1e-3)
+    untold = drawn(leaving.replace(told, "packed_beside(float3(0.3, 2.0, 0.0), 0.0)"), "share_mirrored(0, 4.0, 4.0), 0.0, 0.0, 0.0", tmp_path)
+    assert untold == [0.0, 0.0, 0.0]
+
+
 @pytest.mark.parametrize(
     "closure, leaves",
     [
@@ -192,16 +208,16 @@ def test_a_surface_lit_from_behind_or_sending_light_back_keeps_its_lamps(closure
     assert leaves_its_lamps(SURFACE + closure) is leaves
 
 
-@pytest.mark.parametrize("source", [FEW_LIGHTS_FRAGMENT_SLANG, LANDING_FRAGMENT_SLANG, _NOTHING_LEFT_SLANG, "a material"])
+@pytest.mark.parametrize("source", [FEW_LIGHTS_FRAGMENT_SLANG, LANDING_FRAGMENT_SLANG, _NOTHING_LEFT_SLANG, "a material", "a mirror"])
 def test_the_shaders_compile(source: str, tmp_path: Path) -> None:
     slangc = shutil.which("slangc")
     if slangc is None:
         pytest.skip("slangc compiles the shaders")
-    if source == "a material":
+    if source in ("a material", "a mirror"):
         document = tmp_path / "parquet.mtlx"
         document.write_text(PARQUET)
-        kind = SurfaceKind(MaterialXDocument(str(document), None), False)
-        source = leaving_its_lamps(surface_fragment(kind, generated_shader(kind), BINDINGS), "fragment.tint")
+        kind = SurfaceKind(MaterialXDocument(str(document), None), False, source == "a mirror")
+        source = leaving_its_lamps(light_fragment(kind, generated_shader(kind), BINDINGS), "fragment.tint")
         assert source.count('[shader("fragment")]') == source.count('[shader("fragment")]\nDrawn main(') == 1, "it has one entry"
     (tmp_path / "pass.slang").write_text(source)
     compile_it = [slangc, "pass.slang", "-target", "spirv", "-stage", "fragment", "-entry", "main", "-o", "pass.spv"]
@@ -227,10 +243,16 @@ def frames_until(each_frame: Any, ctx: Any, drawn_as_wanted: Any) -> "list[Any]"
     raise AssertionError("the frame wanted never came")
 
 
-def test_surfaces_at_rest_leave_their_lamps_to_passes_right_after_them(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("lens_blurs", [False, True])
+def test_surfaces_at_rest_leave_their_lamps_to_passes_right_after_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lens_blurs: bool
+) -> None:
     monkeypatch.setattr(scene_render_values_built_in, "RESTED_AFTER_SECONDS", 0.0)
-    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(False), traces_rays=True)
-    states.waiting.append(SceneState(str(a_room(tmp_path))))
+    each_frame, ctx, states, _, _ = a_scene_render(reflections=ValueInput(lens_blurs), traces_rays=True)
+    room = a_room(tmp_path)
+    if lens_blurs:
+        room.write_text(room.read_text() + A_LENS[A_LENS.index("def Camera") :])
+    states.waiting.append(SceneState(str(room)))
 
     def leaves(kernel: Any) -> bool:
         return kernel.arguments.get("color_attachment_formats", [])[1:] == [*LEFT_FORMATS]
@@ -247,7 +269,11 @@ def test_surfaces_at_rest_leave_their_lamps_to_passes_right_after_them(tmp_path:
     assert surface["color_targets"][1:] == left and all(target in surface["keep"] for target in left)
     lands = landing.draws[-1]
     assert [lands["bindings"][name] for name in LEFT_BINDINGS] == left
-    assert lands["color_targets"] == lands["keep"] == surface["color_targets"][:1]
+    light, shown_as_it_arrives = lands["color_targets"]
+    assert lands["keep"] == lands["color_targets"] and surface["color_targets"][0] is light
+    # How much a surface mirrors goes by all its light, so the pass landing the last of it writes it.
+    assert shown_as_it_arrives.format == SHOWN_AS_IT_ARRIVES_FORMAT
+    assert ("mirrored_were_it_even)), fragment" in leaving.arguments["fragment_source"]) == lens_blurs
 
 
 def test_nothing_is_landed_while_no_surface_leaves_its_lamps(tmp_path: Path) -> None:

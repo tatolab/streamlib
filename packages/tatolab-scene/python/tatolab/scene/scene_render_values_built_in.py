@@ -35,11 +35,12 @@ from tatolab.sdk import log
 from .materialx_shaders import PIXEL_UNIFORM_BUFFER, GeneratedMaterialShader, SceneRenderBindings
 from .preview_surface_materialx import READ_FROM_ITS_SLOT
 from .scene_render_dome_suns import SUNS_SPECULAR_BINDING
+from .scene_render_frame_passes import HDR_COLOR_FORMAT
 from .scene_render_lamps_landing import LEFT_FORMATS, leaves_its_lamps, leaving_its_lamps
 from .scene_render_left_out import PARTS, LeftOut
 from .scene_render_lights_at_hand import MOST_LIGHTS_AT_HAND
 from .scene_render_shadows import SHADOW_ATLAS_BINDING
-from .scene_render_surface_shaders import TINT_OF_A_DOCUMENT, MaterialXDocument, SurfaceKind, shader_of, surface_fragment
+from .scene_render_surface_shaders import TINT_OF_A_DOCUMENT, MaterialXDocument, SurfaceKind, light_fragment, shader_of, surface_fragment
 
 #: How long a material's values stay as they are before a kernel is made with them, which takes
 #: seconds: longer than a pause in dragging a slider.
@@ -307,11 +308,13 @@ class ValuesBuiltIn:
         arguments = self._arguments_of(kind, number)
         arguments["samplers"] = samplers_read(arguments["samplers"], self._missing, self._bindings.specular)
         log.info(f"Scene Render builds {named}, which rested, into the shader of {kind.named}")
-        fragment = reading_none_of(surface_fragment(kind, shader, self._bindings), self._missing)
-        leaving = leaving and leaves_its_lamps(fragment)
+        light = reading_none_of(light_fragment(kind, shader, self._bindings), self._missing) if leaving else ""
+        leaving = leaving and leaves_its_lamps(light)
         if leaving:
-            fragment = leaving_its_lamps(fragment, TINT_OF_A_DOCUMENT if isinstance(kind.shader, MaterialXDocument) else None)
-            arguments["color_attachment_formats"] = [*arguments["color_attachment_formats"], *LEFT_FORMATS]
+            fragment = leaving_its_lamps(light, TINT_OF_A_DOCUMENT if isinstance(kind.shader, MaterialXDocument) else None)
+            arguments["color_attachment_formats"] = [HDR_COLOR_FORMAT, *LEFT_FORMATS]
+        else:
+            fragment = reading_none_of(surface_fragment(kind, shader, self._bindings), self._missing)
         return gpu.request_graphics_kernel(
             fragment_source=fragment, **{**arguments, "label": f"{arguments['label']} with {named}"}
         ), leaving

@@ -19,7 +19,17 @@ import re
 from typing import Any
 
 from .scene_render_area_lights_reaching import AREA_LIGHTS_TOLD_SLANG
-from .scene_render_frame_passes import DRAWN_AND_READ_USAGE, HDR_COLOR, HDR_COLOR_FORMAT, NEARNESS, NORMALS, FramePass, ProgramTargets
+from .scene_render_frame_passes import (
+    DRAWN_AND_READ_USAGE,
+    HDR_COLOR,
+    HDR_COLOR_FORMAT,
+    NEARNESS,
+    NORMALS,
+    SHOWN_AS_IT_ARRIVES,
+    SHOWN_AS_IT_ARRIVES_FORMAT,
+    FramePass,
+    ProgramTargets,
+)
 from .scene_render_frame_program import ExtentOf, ProgramTexture
 from .scene_render_images import FULL_SCREEN_TRIANGLE_SLANG
 from .scene_render_lamps_landing_shaders import (
@@ -35,14 +45,16 @@ from .scene_render_shadows import SHADOW_ATLAS_BINDING, SHADOW_ATLAS_SAMPLER
 from .scene_render_traced_shadow_shaders import TRACED_NEARNESS_BINDING, TRACED_NORMALS_BINDING
 
 #: What the surfaces leave, by what each is read as: what they scatter, with what a film mirrors in
-#: alpha; what lies under it mirrors, with the surface's depth; and the normals they do it by, with both
+#: alpha; what lies under it mirrors, with how much of the rest of its light it mirrors, and the surface's
+#: depth; and the normals they do it by, with both
 #: roughnesses and the share the scene's reflections found.
-LEFT_FORMATS = ("rgba16_float", "rgba16_float", "rgba32_float")
+LEFT_FORMATS = ("rgba16_float", "rgba32_float", "rgba32_float")
 #: What the passes are timed as: finding the few lights that matter, and adding them up.
 FEW_LIGHTS_PART = "lights worth adding"
 LANDING_PART = "lamps landing"
 
-_BSDF = "struct BSDF { float3 response; float3 throughput; };\n"
+# What a material's closures hand on, with what they say beside where it tells how much it mirrors.
+_BSDF = re.compile(r"struct BSDF \{ float3 response; float3 throughput;((?: float3 \w+;)*) \};\n")
 _LEAVING_SLANG = (
     PACKING_SLANG
     + """
@@ -54,9 +66,11 @@ struct BSDF {
     // Off the one skin and off the other.
     float3 mirrors_0;
     float3 mirrors_1;
-    __init(float3 of_response, float3 of_throughput) {
+    SAID_BESIDE
+    __init(float3 of_response, float3 of_throughputGIVEN_BESIDE) {
         response = of_response;
         throughput = of_throughput;
+        TAKEN_BESIDE
         scatters = mirrors_0 = mirrors_1 = float3(0.0, 0.0, 0.0);
     }
 };
@@ -131,7 +145,7 @@ Drawn main(VertexToFragment fragment) {
     float4 film = film_first ? skin_0 : skin_1, under = film_first ? skin_1 : skin_0;
     float3 tinted = THE_TINT;
     result.left_scattered = float4(left_scattered * tinted, dot(film_mirrored * tinted, float3(1.0 / 3.0)));
-    result.left_mirrored = float4(under_mirrored * tinted, fragment.camera_depth);
+    result.left_mirrored = float4(packed_beside(under_mirrored * tinted, HOW_MUCH_IT_MIRRORS), fragment.camera_depth);
     result.left_by = float4(packed_way(normal_scattering), packed_way(under.xyz), packed_way(film.xyz),
                             packed_three(float3(under.w, film.w, reflections_found)));
     return result;
@@ -160,7 +174,7 @@ def leaves_its_lamps(fragment: str) -> bool:
     them as MaterialX lights every closure, each from its front and as the eye sees it, that does
     not shadow itself."""
     return (
-        fragment.count(_BSDF) == fragment.count(_ENTRY) == fragment.count(_SCATTERED_READ) == fragment.count(_MIRRORED_READ) == 1
+        len(_BSDF.findall(fragment)) == fragment.count(_ENTRY) == fragment.count(_SCATTERED_READ) == fragment.count(_MIRRORED_READ) == 1
         and "SHADOWS_ITSELF = true" not in fragment
         and len(_ADDED.findall(fragment)) == 1
         and ("mx_translucent_bsdf<CLOSURE_TYPE_INDIRECT>" not in fragment or _IS_THICK.search(fragment) is not None)
@@ -181,7 +195,7 @@ def leaving_its_lamps(fragment: str, tint: "str | None") -> str:
     """`fragment`, which `leaves_its_lamps`, leaving their light to the pass; `tint`, Slang of the
     fragment, colors what it draws where it is given."""
     # The passes adding the lights up tell how many they worked out.
-    fragment = fragment.replace(_BSDF, _LEAVING_SLANG).replace(AREA_LIGHTS_TOLD_SLANG, "")
+    fragment = _BSDF.sub(_leaving, fragment).replace(AREA_LIGHTS_TOLD_SLANG, "")
     fragment = fragment.replace(_SCATTERED_READ, "lamps_scattered(N);")
     fragment = fragment.replace(_MIRRORED_READ, "lamps_mirrored(N, sqrt(avgAlpha), FG);")
     fragment = _RESULT.sub(_carried_on, fragment)
@@ -199,7 +213,21 @@ def leaving_its_lamps(fragment: str, tint: "str | None") -> str:
     reached = "traced_shadows_reach(fragment.clip_position, fragment.camera_depth);\n"
     fragment = fragment.replace(reached, reached + "    nothing_is_left_yet();\n", 1)
     fragment = fragment.replace(_ENTRY, "float4 light_drawn(VertexToFragment fragment)\n")
-    return fragment + _OUTPUTS_SLANG.replace("THE_TINT", tint or "float3(1.0, 1.0, 1.0)")
+    # The pass landing the lamps' light finds how much of it all is mirrored.
+    mirrored = "float3(0.0, 0.0, 0.0)"
+    if "mirrored_share = " in fragment:
+        mirrored = "float3(step_of_brightness(brightness_of(result.light.rgb)), mirrored_of_its_light, mirrored_were_it_even)"
+    return fragment + _OUTPUTS_SLANG.replace("THE_TINT", tint or "float3(1.0, 1.0, 1.0)").replace("HOW_MUCH_IT_MIRRORS", mirrored)
+
+
+def _leaving(closure: "re.Match[str]") -> str:
+    """What the closures hand on, with what they leave beside it."""
+    beside = re.findall(r"float3 (\w+);", closure[1])
+    return (
+        _LEAVING_SLANG.replace("SAID_BESIDE", closure[1].strip())
+        .replace("GIVEN_BESIDE", "".join(f", float3 of_{name}" for name in beside))
+        .replace("TAKEN_BESIDE", " ".join(f"{name} = of_{name};" for name in beside))
+    )
 
 
 def _carried_on(line: "re.Match[str]") -> str:
@@ -246,7 +274,7 @@ class LampsLanding:
             FEW_LIGHTS_FRAGMENT_SLANG, **of_the_scene,
         )
         self._landing = kernel(
-            "lamps-landing", (HDR_COLOR_FORMAT,), LANDING_FRAGMENT_SLANG,
+            "lamps-landing", (HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT), LANDING_FRAGMENT_SLANG,
             color_blend={"src_color_factor": "one", "dst_color_factor": "one", "src_alpha_factor": "zero", "dst_alpha_factor": "one"},
             samplers={SHADOW_ATLAS_BINDING: SHADOW_ATLAS_SAMPLER}, **of_the_scene,
         )
@@ -299,7 +327,8 @@ class LampsLanding:
                 },
             )
 
-        light = [targets[HDR_COLOR]]
+        # Both added to: a surface leaving its lamps' light draws none of the share it mirrors itself.
+        light = [targets[HDR_COLOR], targets[SHOWN_AS_IT_ARRIVES]]
         return [
             drawing(FEW_LIGHTS_PART, self._few_lights, list(few), ExtentOf(halvings)),
             drawing(LANDING_PART, self._landing, light, ExtentOf(), keep=light),
