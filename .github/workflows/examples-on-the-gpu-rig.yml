@@ -16,11 +16,16 @@ name: Examples on the GPU rig
 #     -f reason="a new ray query path, which lavapipe runs differently" \
 #     -f engine_gpu_tests="test(rays_traced)" -f examples="neon-street"
 #
+# Each night main runs everything, as some bugs show on a real GPU alone; a red night opens, or
+# comments on, the open Linear issue "streamlib: nightly run on the GPU rig failed".
+#
 # The rig is a self-hosted runner labeled `tatolab-gpu-rig`, running as the owner's own user so
 # it has the toolchains and the audio session. This repository is public; only someone who can
 # write to it can ask for a run, on a branch of its own, so a fork's code never starts one here.
 
 on:
+  schedule:
+    - cron: '0 8 * * *'
   workflow_dispatch:
     inputs:
       reason:
@@ -44,7 +49,7 @@ on:
         type: string
         default: ''
 
-run-name: "GPU rig: ${{ inputs.reason }}"
+run-name: "GPU rig: ${{ inputs.reason || 'nightly run of main' }}"
 
 permissions:
   contents: read
@@ -76,11 +81,11 @@ jobs:
     steps:
       - id: asked
         env:
-          REASON: ${{ inputs.reason }}
-          ENGINE_GPU_TESTS: ${{ inputs.engine_gpu_tests }}
-          PICTURE_ORDER_TESTS: ${{ inputs.picture_order_tests }}
-          EXAMPLES: ${{ inputs.examples }}
-          STRESS_PROJECTS: ${{ inputs.stress_projects }}
+          REASON: ${{ github.event_name == 'schedule' && 'The nightly run of main' || inputs.reason }}
+          ENGINE_GPU_TESTS: ${{ github.event_name == 'schedule' && 'all' || inputs.engine_gpu_tests }}
+          PICTURE_ORDER_TESTS: ${{ github.event_name == 'schedule' || inputs.picture_order_tests }}
+          EXAMPLES: ${{ github.event_name == 'schedule' && 'all' || inputs.examples }}
+          STRESS_PROJECTS: ${{ github.event_name == 'schedule' && 'all' || inputs.stress_projects }}
         run: |
           # One line each, as each is written to the outputs as one.
           case "$REASON$ENGINE_GPU_TESTS$EXAMPLES$STRESS_PROJECTS" in
@@ -543,3 +548,27 @@ jobs:
             ${{ runner.temp }}/stress-benchmark/stress-benchmark.json
             ${{ runner.temp }}/stress-benchmark/stress-benchmark.md
           if-no-files-found: ignore
+
+  # A red night opens one Linear issue naming its run, or comments on the one still open, since a
+  # failed scheduled run otherwise notifies only whoever last edited the cron line.
+  report-failed-nightly-run:
+    name: Report a failed nightly run on the GPU rig
+    needs: [what-was-asked-for, every-example-plays, stress-benchmark]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          FAILED_NIGHTLY_ISSUE_TITLE: "streamlib: nightly run on the GPU rig failed"
+          EXAMPLES_RESULT: ${{ needs.every-example-plays.result }}
+          STRESS_RESULT: ${{ needs.stress-benchmark.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body="$(printf 'The nightly run on the GPU rig, of `%s`, failed: %s\n\n- Engine tests and examples: %s\n- Stress benchmark: %s\n' \
+            "$GITHUB_SHA" "$RUN_URL" "$EXAMPLES_RESULT" "$STRESS_RESULT")"
+          scripts/ci/report_failed_nightly_to_linear.sh "$FAILED_NIGHTLY_ISSUE_TITLE" "$body"
