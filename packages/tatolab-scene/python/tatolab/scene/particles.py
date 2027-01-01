@@ -24,7 +24,7 @@ from tatolab.sdk import (
 )
 
 from .light import linear_light_of
-from .scene_render_particles import MOST_PARTICLES
+from .scene_render_particles_numbers import MOST_PARTICLES
 from .scene_state import AddedParticles, SceneState
 
 
@@ -48,8 +48,8 @@ def scene_with_the_particles_added(arrived: "SceneState | None", particles: Adde
         "`around_the_camera` off where `place_at` puts it: a few large, soft ones over a manhole are its "
         "steam. `stretch` draws each along its way, as a shutter left open does.\n\n"
         "Scene Render draws the particles of up to 8 nodes, over its finished light and only for its own "
-        "camera, not in the Scene view. Surfaces hide them, but they fall through roofs, are not seen in "
-        "reflections and cast no shadows."
+        "camera, not in the Scene view. Surfaces hide them, and on a GPU that traces rays what falls is kept "
+        "off what stands under a roof. They are not seen in reflections and cast no shadows."
     ),
 )
 @node(execution="continuous")
@@ -139,6 +139,12 @@ def Particles(
             Description("How steeply rings run out from the splashes over what mirrors, such as a puddle; Scene Render's reflections show them"),
         ]
     ] = Input(0.5),
+    stopped_by_roofs: Input[
+        Annotated[
+            bool,
+            Description("Whether what falls stays off what something solid stands over, such as an awning; from a box that stays in place, only what is between them and its top counts"),
+        ]
+    ] = Input(True),
     visible: Input[Annotated[bool, Description("Whether they are drawn")]] = Input(True),
     stage: OutputPin[
         Annotated[
@@ -186,6 +192,7 @@ def Particles(
                     splashes=splashes.get() if shown else 0.0,
                     splash_size=splash_size.get(),
                     ripples=ripples.get(),
+                    stopped_by_roofs=stopped_by_roofs.get(),
                     node=ctx.node_uuid,
                 ),
             )
