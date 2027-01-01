@@ -26,7 +26,7 @@ fn a_pad(device: Option<&str>) -> ExternalControl {
     }
 }
 
-fn a_binding(behavior: ExternalControlBehavior) -> ExternalControlBinding {
+pub(super) fn a_binding(behavior: ExternalControlBehavior) -> ExternalControlBinding {
     ExternalControlBinding {
         binding: Uuid::new_v4(),
         control: a_pad(None),
@@ -44,7 +44,7 @@ fn a_binding(behavior: ExternalControlBehavior) -> ExternalControlBinding {
     }
 }
 
-fn a_press_of_the_pad(how_hard: f64, source: Option<&str>) -> ExternalControlMove {
+pub(super) fn a_press_of_the_pad(how_hard: f64, source: Option<&str>) -> ExternalControlMove {
     ExternalControlMove {
         control: a_pad(Some("a controller")),
         position: how_hard,
@@ -54,7 +54,7 @@ fn a_press_of_the_pad(how_hard: f64, source: Option<&str>) -> ExternalControlMov
 }
 
 /// The input `value` of a node, of the type `pin_type`, reading `value`, as `binding` moves it.
-fn the_input(
+pub(super) fn the_input(
     pin_type: Value,
     value: Value,
     component: Option<&str>,

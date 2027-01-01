@@ -15903,7 +15903,7 @@
               "string",
               "null"
             ],
-            "description": "Why the input does not follow the control, such as an input the project no longer has or one\na wire feeds; absent while it does, and for a project that is not open."
+            "description": "Why the input does not follow the control, such as an input the project no longer has or one\na wire feeds, or a project that is not open; absent while it does."
           }
         },
         "required": [

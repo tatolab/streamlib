@@ -2889,7 +2889,7 @@ export interface ExternalControlBindingListed {
   control_is_heard: boolean;
   /**
    * Why the input does not follow the control, such as an input the project no longer has or one
-   * a wire feeds; absent while it does, and for a project that is not open.
+   * a wire feeds, or a project that is not open; absent while it does.
    */
   input_does_not_follow_because?: string | null;
 }

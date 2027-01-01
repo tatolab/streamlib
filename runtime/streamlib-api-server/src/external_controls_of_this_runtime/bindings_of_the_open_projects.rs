@@ -103,6 +103,45 @@ impl BindingAtWork {
         );
     }
 
+    /// Each value to set on the input, in order, now that its control `moved`, `held` holding who
+    /// holds each target of its project.
+    fn take_a_move(
+        &mut self,
+        moved: &ExternalControlMove,
+        held: &mut WhoHoldsEachTarget,
+    ) -> Vec<Option<Value>> {
+        let behavior = self.saved.behavior;
+        let said = the_midi_message_showing(&moved.control, moved.position);
+        if behavior == ExternalControlBehavior::Follow && said.is_some() && said == self.shown {
+            // A motor fader saying it reached where it was sent.
+            return Vec::new();
+        }
+        let did = self.pressed_by.what_it_did(&self.saved, moved, held);
+        let Ok(moves) = &mut self.input else {
+            return Vec::new();
+        };
+        let sets = moves.the_sets_after(behavior, did);
+        if behavior == ExternalControlBehavior::Follow {
+            // Its motor stays where the hand put it, whatever step the value took.
+            self.shown = the_midi_message_showing(&moved.control, moves.position_shown());
+        } else if did.press.is_some() {
+            // A pad lights and darkens by itself as it is pressed and let go.
+            self.shown = None;
+        }
+        sets
+    }
+
+    /// Take in `value`, which the project announced the input reads.
+    fn take_a_value_read(&mut self, value: Option<Value>) {
+        self.own_sets_unheard = self.own_sets_unheard.saturating_sub(1);
+        if self.own_sets_unheard == 0
+            && let Ok(moves) = &mut self.input
+            && value.is_some()
+        {
+            moves.value = value;
+        }
+    }
+
     /// The message that shows the input's value on its control, when it shows another now.
     fn the_message_to_show(&mut self) -> Option<(String, MidiMessageBytes)> {
         let ExternalControl::Midi {
@@ -258,16 +297,9 @@ impl WhatMovesTheBoundInputs {
                 {
                     let named = the_input_named_by(&at_work.saved.target);
                     if (named.node, named.input, named.member)
-                        != (node, input.as_str(), member.as_deref())
+                        == (node, input.as_str(), member.as_deref())
                     {
-                        continue;
-                    }
-                    at_work.own_sets_unheard = at_work.own_sets_unheard.saturating_sub(1);
-                    if at_work.own_sets_unheard == 0
-                        && let Ok(moves) = &mut at_work.input
-                        && value.is_some()
-                    {
-                        moves.value.clone_from(&value);
+                        at_work.take_a_value_read(value.clone());
                     }
                 }
             }
@@ -322,32 +354,8 @@ impl WhatMovesTheBoundInputs {
                     if !is_the_control_moved(&at_work.saved.control, &moved.control) {
                         continue;
                     }
-                    let behavior = at_work.saved.behavior;
-                    let said = the_midi_message_showing(&moved.control, moved.position);
-                    if behavior == ExternalControlBehavior::Follow
-                        && said.is_some()
-                        && said == at_work.shown
-                    {
-                        // A motor fader saying it reached where it was sent.
-                        continue;
-                    }
-                    let did = at_work
-                        .pressed_by
-                        .what_it_did(&at_work.saved, moved, &mut open.held);
-                    let Ok(moves) = &mut at_work.input else {
-                        continue;
-                    };
-                    let sets = moves.the_sets_after(behavior, did);
-                    at_work.shown = match behavior {
-                        // Its motor stays where the hand put it, whatever step the value took.
-                        ExternalControlBehavior::Follow => {
-                            the_midi_message_showing(&moved.control, moves.position_shown())
-                        }
-                        // A pad lights and darkens by itself as it is pressed and let go.
-                        _ if did.press.is_some() => None,
-                        _ => at_work.shown,
-                    };
-                    let replaced = match behavior {
+                    let sets = at_work.take_a_move(moved, &mut open.held);
+                    let replaced = match at_work.saved.behavior {
                         ExternalControlBehavior::Follow => WhetherALaterValueReplacesIt::Yes,
                         _ => WhetherALaterValueReplacesIt::No,
                     };
@@ -713,5 +721,87 @@ impl EventListener for ChangesOfAProjectToldToTheBindings {
     fn on_events_lost(&mut self, _lost_event_count: u64) -> StreamlibResult<()> {
         self.tell(HeardByTheBindings::ChangesWereLost(self.project_id.clone()));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::external_controls_of_this_runtime::bindings_tests::{
+        a_binding, a_press_of_the_pad, the_input,
+    };
+    use streamlib_runtime_client_contract::local_api_wire_contract::MidiControlMessageKind;
+
+    /// A binding of `control` at work on a Float from 0 to 1 that reads 0.
+    fn a_binding_at_work(
+        control: ExternalControl,
+        behavior: ExternalControlBehavior,
+    ) -> BindingAtWork {
+        let saved = ExternalControlBinding {
+            control,
+            low: Some(json!(0.0)),
+            high: Some(json!(1.0)),
+            ..a_binding(behavior)
+        };
+        BindingAtWork {
+            input: the_input(json!({ "type": "float" }), json!(0.0), None, &saved),
+            ..BindingAtWork::of(saved)
+        }
+    }
+
+    fn the_last_byte_shown(at_work: &mut BindingAtWork) -> Option<u8> {
+        at_work
+            .the_message_to_show()
+            .map(|(_, [_, _, shown])| shown)
+    }
+
+    #[test]
+    fn a_motor_fader_goes_where_the_value_goes_and_never_back_to_a_value_it_sent() {
+        let control = ExternalControl::Midi {
+            device: Some("a mixer".to_owned()),
+            channel: 1,
+            message: MidiControlMessageKind::ControlChange,
+            number: Some(7),
+        };
+        let moved = |sent: u8| ExternalControlMove {
+            control: control.clone(),
+            position: f64::from(sent) / 127.0,
+            is_a_press_with_no_release: false,
+            source: None,
+        };
+        let mut held = WhoHoldsEachTarget::default();
+        let mut fader = a_binding_at_work(control.clone(), ExternalControlBehavior::Follow);
+        assert_eq!(the_last_byte_shown(&mut fader), Some(0));
+        assert_eq!(the_last_byte_shown(&mut fader), None);
+
+        for sent in [60, 90] {
+            assert_eq!(fader.take_a_move(&moved(sent), &mut held).len(), 1);
+            fader.own_sets_unheard += 1;
+        }
+        fader.take_a_value_read(Some(json!(60.0 / 127.0)));
+        assert_eq!(the_last_byte_shown(&mut fader), None);
+        fader.take_a_value_read(Some(json!(90.0 / 127.0)));
+        assert_eq!(the_last_byte_shown(&mut fader), None);
+
+        fader.take_a_value_read(Some(json!(1.0)));
+        assert_eq!(the_last_byte_shown(&mut fader), Some(127));
+        assert!(fader.take_a_move(&moved(127), &mut held).is_empty());
+    }
+
+    #[test]
+    fn a_toggled_pad_stays_lit_after_it_is_let_go() {
+        let mut held = WhoHoldsEachTarget::default();
+        let mut pad = a_binding_at_work(
+            a_press_of_the_pad(1.0, None).control,
+            ExternalControlBehavior::Toggle,
+        );
+        assert_eq!(the_last_byte_shown(&mut pad), Some(0));
+        for (how_hard, sets, lit) in [(1.0, 1, 127), (0.0, 0, 127), (1.0, 1, 0), (0.0, 0, 0)] {
+            let moved = a_press_of_the_pad(how_hard, None);
+            assert_eq!(pad.take_a_move(&moved, &mut held).len(), sets);
+            assert_eq!(the_last_byte_shown(&mut pad), Some(lit));
+        }
     }
 }
