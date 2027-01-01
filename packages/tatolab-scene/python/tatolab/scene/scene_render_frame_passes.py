@@ -32,6 +32,12 @@ SHOWN_AS_IT_ARRIVES_FORMAT = "rgba8_unorm"
 #: That share as Scene Render hands it on, after anti-aliasing, for the nodes that finish its
 #: scene-linear picture.
 VIDEO_MASK_FORMAT = "r8_unorm"
+VIDEO_MASK_DESCRIPTION = (
+    "How much of each pixel of `scene_linear` is a camera card's or background's "
+    "video: 1 where only video shows, 0 on the set, in between on soft edges. Link it "
+    "to a node that treats the set's light alone, as a glow that leaves the presenter "
+    "as they are"
+)
 #: The light of that video, linear and premultiplied by coverage as the light is, which the passes
 #: after the color pass take out of the light to keep the set's light apart from it.
 VIDEO_LIGHT_FORMAT = "rgba16_float"

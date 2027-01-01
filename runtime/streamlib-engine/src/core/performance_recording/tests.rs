@@ -319,6 +319,7 @@ pub(crate) fn the_show(project_id: &str) -> WhatARecordingIsOf {
         packages: Some(Vec::new()),
         counts_graphics_work: false,
         counts_each_mesh: false,
+        counts_shader_numbers: false,
         nodes: Vec::new(),
     }
 }

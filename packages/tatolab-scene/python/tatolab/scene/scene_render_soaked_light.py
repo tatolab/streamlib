@@ -57,18 +57,25 @@ SOAKED_LIGHT_TARGETS = {
 #: The most light a surface light soaks into draws of each of its two, so that they add up to no more
 #: than a target holds.
 _BRIGHTEST_OF_EACH = HDR_BRIGHTEST / 2
-SOAKED_LIGHT_OUTPUT_FORMATS = [HDR_COLOR_FORMAT, *(SOAKED_LIGHT_TARGETS[name][0] for name in SOAKED_LIGHT_OUTPUTS)]
+SOAKED_LIGHT_OUTPUT_FORMATS = [SOAKED_LIGHT_TARGETS[name][0] for name in SOAKED_LIGHT_OUTPUTS]
 
 
-def with_the_soaked_light_drawn_apart(source: str) -> str:
+def with_the_soaked_light_drawn_apart(source: str, telling_what_it_mirrors: bool) -> str:
     """`source`, the fragment stage of a surface light soaks into, drawing that light and what it is
-    spread by into `SOAKED_LIGHT_OUTPUTS`, beside the light it returns."""
+    spread by into `SOAKED_LIGHT_OUTPUTS`, beside the light it returns and, `telling_what_it_mirrors`, that
+    it is as near as its surface: most of its light comes from inside it, which its own light leaves out."""
+    if telling_what_it_mirrors:
+        told, nothing_mirrored, first = (
+            "    float4 shown_as_it_arrives : SV_Target1;\n", "    result.shown_as_it_arrives = float4(0.0, 0.0, 0.0, 1.0);\n", 2
+        )
+    else:
+        told, nothing_mirrored, first = "", "", 1
     return f"""{renamed_entry_point(source, "light_drawn")}
 struct DrawnWithSoakedLight {{
     float4 light : SV_Target0;
-    float4 soaked : SV_Target1;
-    float4 color : SV_Target2;
-    float4 place : SV_Target3;
+{told}    float4 soaked : SV_Target{first};
+    float4 color : SV_Target{first + 1};
+    float4 place : SV_Target{first + 2};
 }};
 
 // How far each color of light travels from where it goes in, for a material's `radius` and the color
@@ -81,7 +88,7 @@ float3 distance_traveled(float3 radius, float3 a) {{
 DrawnWithSoakedLight main(VertexToFragment fragment) {{
     DrawnWithSoakedLight result;
     result.light = light_drawn(fragment);
-    float3 color = saturate({SOAKED_COLOR});
+{nothing_mirrored}    float3 color = saturate({SOAKED_COLOR});
     float3 distance = distance_traveled({SOAKED_RADIUS}, color);
     // A color that stays where it lands still tells the others' share of its distance.
     float farthest = max(distance.r, max(distance.g, distance.b));

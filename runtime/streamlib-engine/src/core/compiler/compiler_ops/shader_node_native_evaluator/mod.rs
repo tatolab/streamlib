@@ -11,8 +11,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::core::compiler::compiler_ops::shader_node_island::{
-    ShaderNodeIslandHandedToItsEvaluator, ShaderNodeIslandHostedHereComponent,
-    ShaderNodeIslandWithItsFusedGroup, numbers_of_a_shader_node_input,
+    ImageAShaderNodeReads, ShaderNodeIslandHandedToItsEvaluator,
+    ShaderNodeIslandHostedHereComponent, ShaderNodeIslandWithItsFusedGroup,
+    numbers_of_a_shader_node_input,
 };
 use crate::core::compiler::compiler_ops::shader_node_island_program::{
     ShaderNodeIslandKernel, ShaderNodeIslandMemberInput, ShaderNodeIslandProgram,
@@ -35,7 +36,7 @@ use crate::core::error::{Error, Result};
 use crate::core::execution::{ExecutionConfig, ProcessExecution};
 use crate::core::graph::{GraphNode, GraphNodeWithComponents, ShaderNodeFusedGroupOfAnIsland};
 use crate::core::nodes::DynGeneratedNode;
-use crate::core::rhi::{ShaderCompilationTargetStage, TextureFormat};
+use crate::core::rhi::TextureFormat;
 use crate::iceoryx2::{
     InputMailboxes, InputMailboxesInner, MessageGroupBoundary, OutputWriter, OutputWriterInner,
 };
@@ -45,6 +46,10 @@ use streamlib_ipc_types::{
 };
 
 mod image_input_of_one_evaluation;
+mod kernels_compiled;
+
+pub(crate) use kernels_compiled::ShaderNodeKernelsPrepared;
+use kernels_compiled::{CompiledShaderNodeKernel, compile_a_shader_node_kernel};
 
 #[cfg(test)]
 use image_input_of_one_evaluation::refusal_of_an_image_a_shader_node_does_not_take;
@@ -324,6 +329,18 @@ impl ShaderNodeNativeEvaluator {
                 resolve_one_image_input(gpu, &member_name, &member_port, &image_frame.image)?;
             resolved_inputs.insert(input_port, resolved);
         }
+        if let Some(shared_with_its_host) = &self.island_handed_over {
+            shared_with_its_host.note_the_images_read(resolved_inputs.iter().map(
+                |(input_port, resolved)| {
+                    let image = ImageAShaderNodeReads {
+                        backing: resolved.backing,
+                        format: resolved.format,
+                        extent: (resolved.extent.width, resolved.extent.height),
+                    };
+                    (input_port, image)
+                },
+            ));
+        }
         let waited_on_frame = *self
             .newest_image_frame_by_input_port
             .get(self.island.the_input_port_each_evaluation_waits_on())
@@ -588,47 +605,27 @@ impl ShaderNodeNativeEvaluator {
         image_argument_backings: &[ShaderNodeImageInputBacking],
         output_format: TextureFormat,
     ) -> Result<Arc<crate::vulkan::rhi::VulkanComputeKernel>> {
-        let slang_source = kernel.compute_kernel_slang_source(
+        let source = kernel.source(
             &self.island,
             kernel_index,
-            image_argument_backings,
+            image_argument_backings.to_vec(),
             output_format,
         );
-        if let Some(compiled) = self.kernels_by_slang_source.get(&slang_source) {
+        if let Some(compiled) = self.kernels_by_slang_source.get(&source.slang_source) {
             return Ok(Arc::clone(compiled));
         }
-        let entry_point = ShaderNodeIslandKernel::entry_point(kernel_index);
-        let member_names: Vec<&str> = kernel
-            .members
-            .iter()
-            .map(|&member| self.island.members()[member].node_name.as_str())
-            .collect();
-        let spirv = gpu_work
-            .gpu()
-            .compile_slang_shader_source_to_spirv(
-                &slang_source,
-                ShaderCompilationTargetStage::Compute,
-                &entry_point,
-                &entry_point,
-            )
-            .map_err(|refusal| {
-                Error::GpuError(format!(
-                    "shader node `{}`: the Slang source of {} does not compile: {refusal}",
-                    self.node_name,
-                    member_names.join(", ")
-                ))
+        let CompiledShaderNodeKernel { spirv, bindings } =
+            compile_a_shader_node_kernel(gpu_work.gpu(), &source).map_err(|refusal| {
+                Error::GpuError(format!("shader node `{}`: {refusal}", self.node_name))
             })?;
         let compiled = gpu_work.compute_kernel(
             &spirv,
-            kernel.push_constant_byte_len() as u32,
-            &ShaderNodeIslandKernel::declared_bindings_the_compiled_kernel_kept(
-                image_argument_backings,
-                &crate::core::rhi::derive_bindings_from_spirv(&spirv)?.0,
-            ),
-            &entry_point,
+            source.push_constant_byte_len,
+            &bindings,
+            &source.entry_point,
         )?;
         self.kernels_by_slang_source
-            .insert(slang_source, Arc::clone(&compiled));
+            .insert(source.slang_source, Arc::clone(&compiled));
         Ok(compiled)
     }
 

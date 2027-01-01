@@ -29,7 +29,7 @@ fn the_packages_a_recording_keeps(
         .start_recording(
             loaded_project.project_id(),
             Some(5),
-            GraphicsWorkToCount::Nothing,
+            GraphicsWorkToCount::default(),
         )
         .expect("the comp is recorded");
     let recorded = runner

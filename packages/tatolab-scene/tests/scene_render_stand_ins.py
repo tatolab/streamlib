@@ -583,6 +583,7 @@ class ContextStandIn:
         self.motion = RecordingOutputPin()
         # What it hands a node that blurs what is out of focus.
         self.depth_in_focus, self.lens_blur = RecordingOutputPin(), RecordingOutputPin()
+        self.depth_shown = RecordingOutputPin()
         # A project holding no project file, so its color config is OCIO's ACES studio config.
         self.project_directory = "/a/project/holding/no/project/file"
 
@@ -719,6 +720,7 @@ def a_scene_render(
         scene_linear=ctx.scene_linear,
         video_mask=ctx.video_mask,
         depth=depth,
+        depth_shown=ctx.depth_shown,
         motion=ctx.motion,
         depth_in_focus=ctx.depth_in_focus,
         lens_blur=ctx.lens_blur,

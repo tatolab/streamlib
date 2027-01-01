@@ -16,7 +16,13 @@ from typing import Any
 import numpy
 import pytest
 from materialx_stand_ins import TARGETS, StandInGpu, StandInTextures, a_scene_render_s_materials, ready_passes, view_from
-from tatolab.scene.scene_render_frame_passes import HDR_COLOR, PassTargets
+from tatolab.scene.scene_render_frame_passes import (
+    HDR_COLOR,
+    HDR_COLOR_FORMAT,
+    SHOWN_AS_IT_ARRIVES,
+    SHOWN_AS_IT_ARRIVES_FORMAT,
+    PassTargets,
+)
 from tatolab.scene.scene_render_materialx import BINDINGS
 from tatolab.scene.scene_render_soaked_light import (
     ALONG_COLUMNS_FRAGMENT_SLANG,
@@ -84,12 +90,26 @@ def test_light_soaks_into_a_material_the_stage_gives_a_share_of_it(tmp_path: Pat
     assert LIGHT_SOAKED_IN in surface.arguments["color_targets"]
 
 
+def test_a_soaking_surface_tells_it_is_as_near_as_itself_while_surfaces_tell_what_they_mirror(tmp_path: Path):
+    gpu = StandInGpu()
+    materials = a_scene_render_s_materials(gpu)
+    materials.surfaces.tell_what_they_mirror = True
+    (surface, *_spread) = ready_passes(materials, gpu, StandInTextures(skin(tmp_path)), view=VIEW)
+
+    drawn_apart = [LIGHT_SOAKED_IN, COLOR_OF_THE_SOAKED_LIGHT, WHERE_LIGHT_SOAKED_IN]
+    assert surface.arguments["color_targets"] == [TARGETS[HDR_COLOR], TARGETS[SHOWN_AS_IT_ARRIVES], *drawn_apart]
+    asked_for = next(each.arguments for each in gpu.requests if each.built is surface.kernel)
+    assert asked_for["color_attachment_formats"] == [HDR_COLOR_FORMAT, SHOWN_AS_IT_ARRIVES_FORMAT, *SOAKED_LIGHT_OUTPUT_FORMATS]
+
+
 def test_a_soaking_surface_s_shader_compiles(tmp_path: Path):
     slangc = shutil.which("slangc")
     if slangc is None:
         pytest.skip("slangc is not on PATH to compile the fragments with")
     kind = SurfaceKind(MaterialXDocument(str(skin(tmp_path)), None), False)
-    fragments = (surface_fragment(kind, generated_shader(kind), BINDINGS), ALONG_ROWS_FRAGMENT_SLANG, ALONG_COLUMNS_FRAGMENT_SLANG)
+    shader = generated_shader(kind)
+    surfaces = (surface_fragment(each, shader, BINDINGS) for each in (kind, kind.telling(True)))
+    fragments = (*surfaces, ALONG_ROWS_FRAGMENT_SLANG, ALONG_COLUMNS_FRAGMENT_SLANG)
     for number, fragment in enumerate(fragments):
         (tmp_path / f"{number}.slang").write_text(fragment)
         command = [slangc, f"{number}.slang", "-entry", "main", "-stage", "fragment", "-target", "spirv", "-o", f"{number}.spv"]
@@ -113,7 +133,7 @@ def test_the_light_is_spread_right_after_the_opaque_surfaces(tmp_path: Path):
     assert surface.arguments["color_targets"] == [TARGETS[HDR_COLOR], *drawn_apart]
     assert not set(drawn_apart) & set(surface.arguments["keep"]), "the first drawn into them clears the frame before's"
     asked_for = next(each.arguments for each in gpu.requests if each.built is surface.kernel)
-    assert asked_for["color_attachment_formats"] == SOAKED_LIGHT_OUTPUT_FORMATS
+    assert asked_for["color_attachment_formats"] == [HDR_COLOR_FORMAT, *SOAKED_LIGHT_OUTPUT_FORMATS]
 
     assert along_rows.arguments["color_targets"] == [SOAKED_LIGHT_ALONG_ROWS]
     assert along_columns.arguments["color_targets"] == along_columns.arguments["keep"] == [TARGETS[HDR_COLOR]]
@@ -272,7 +292,7 @@ def drawn_apart(tmp_path: Path, share: float, radius: float) -> "numpy.ndarray":
     """What a surface `share` of the light soaks into, as far as `radius`, draws: its light, the light
     that soaked in, and the color that comes back in."""
     source = "float4 main(VertexToFragment fragment) : SV_Target { return float4(0.25, 0.25, 0.25, 1.0); }"
-    code = with_the_soaked_light_drawn_apart(source).replace(" main(", " drawn_apart(")
+    code = with_the_soaked_light_drawn_apart(source, False).replace(" main(", " drawn_apart(")
     return evaluated(tmp_path, DRAWN_APART.replace("THE_CODE", code).replace("SHARE", str(share)).replace("RADIUS", str(radius)))
 
 

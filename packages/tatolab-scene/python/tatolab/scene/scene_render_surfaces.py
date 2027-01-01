@@ -43,9 +43,6 @@ from .scene_render_far_sides import FarSidesOfTheGlass, shows_its_far_side
 from .scene_render_frame_passes import (
     DEPTH_ATTACHMENT,
     HDR_COLOR,
-    HDR_COLOR_FORMAT,
-    SHOWN_AS_IT_ARRIVES,
-    VIDEO_LIGHT,
     FramePass,
 )
 from .scene_render_frame_program import Choice, Counts, ExtentOf, HistoryView, PerFrame, PerFrameAt
@@ -62,16 +59,18 @@ from .scene_render_see_through import IndicesHeld, in_at_most, laid_over_in_turn
 from .scene_render_shadows import SHADOW_ATLAS_BINDING
 from .scene_render_soaked_light import SOAKED_LIGHT_OUTPUT_FORMATS, SOAKED_LIGHT_OUTPUTS, SoakedLight
 from .scene_render_surface_shaders import (
+    LAID_OVER_TARGETS,
     DocumentsAlike,
     MaterialXDocument,
     Matte,
     SurfaceKind,
     kinds_of,
     document_images,
-    generated_shader,
+    generated_in_ms,
     own_values_of_a_document,
     shader_of,
     surface_fragment,
+    targets_of,
     values_of_a_surface,
     within_the_images,
 )
@@ -86,9 +85,9 @@ CardsLaidOver = Callable[["tuple[int, int]"], "list[FramePass]"]
 @dataclass(eq=False)
 class _Draw:
     """One draw of surfaces of one kind: each surface by its material's index, the corners drawn in
-    order, those `held` in the index buffer for it, its simpler meshes' after them, whether the light behind it is copied ahead of it, the instanced object it draws the
-    copies of, where it does, and the place it is laid over in, for see-through surfaces of the
-    scene itself, which says what it draws each frame."""
+    order, those `held` in the index buffer for it, its simpler meshes' after them, whether the light behind it
+    is copied ahead of it, the instanced object it draws the copies of, where it does, and the place it is laid
+    over in, for see-through surfaces of the scene itself, which says what it draws each frame."""
 
     kind: SurfaceKind
     rows: "dict[int, dict[str, Any]]" = field(default_factory=dict)
@@ -185,6 +184,8 @@ class Surfaces:
         # The images each material's and the lights' records name.
         self._images_of_materials: "list[list[int]]" = []
         self._images_of_lights: "list[int]" = []
+        #: Whether opaque surfaces are to write how much of their light they mirror, now and when last taken up.
+        self.tell_what_they_mirror = self._told_what_they_mirror = False
         #: Changes with the surfaces' values, and with what each draws through.
         self.values_changed = 0
         self.drawn_otherwise = 0
@@ -212,23 +213,22 @@ class Surfaces:
             self.called = names_of_materials(row["path"] for row in self._from_the_files)
             self._settled = False
             self.values_changed += 1
+        if self._told_what_they_mirror != self.tell_what_they_mirror:
+            self._told_what_they_mirror, self._settled = self.tell_what_they_mirror, False
         if self._settled:
             return
+        drawn_as = {kind: self._drawn_as(gpu, kind) for of_a_row in self._kinds_of_rows.values() for kind in of_a_row}
         rows, kinds, images_read = [], {}, {}
         for fed, own in zip(self._from_the_pictures, self._from_the_files):
-            row = fed if fed is own or self._kinds_ready(gpu, fed) else own
+            row = fed if fed is own or all(drawn_as[kind][0] for kind in self._kinds_of_rows[id(fed)]) else own
             rows.append(row)
             for kind in self._kinds_of_rows[id(row)]:
-                material = row["index"]
-                if self._drawn_through(gpu, kind) and self._reads_its_images(kind, row, images_read):
-                    kinds[material, kind.see_through] = self._alike.drawn_as(kind)
+                material, (drawn, _) = row["index"], drawn_as[kind]
+                if drawn is not None and self._reads_its_images(drawn, row, images_read):
+                    kinds[material, kind.see_through] = self._alike.drawn_as(drawn)
                 else:
                     kinds[material, kind.see_through] = SurfaceKind(Matte(), kind.see_through)
-        waiting = [
-            kind
-            for kind in {kind for of_a_row in self._kinds_of_rows.values() for kind in of_a_row}
-            if kind not in self._failed and not self._drawn_through(gpu, kind) and kind not in self._failed
-        ]
+        waiting = [kind for kind, (_, stays) in drawn_as.items() if not stays]
         self._settled = not waiting
         if any(kind.see_through for kind in waiting):
             kinds.update({at: SurfaceKind(Matte(), True) for at in kinds if at[1]})
@@ -242,8 +242,18 @@ class Surfaces:
         if self._rows_of is before:
             self._rows_of, self.see_through = now, now.see_through
 
-    def _kinds_ready(self, gpu: Any, row: "dict[str, Any]") -> bool:
-        return all([self._drawn_through(gpu, kind) for kind in self._kinds_of_rows[id(row)]])
+    def _drawn_as(self, gpu: Any, kind: SurfaceKind) -> "tuple[SurfaceKind | None, bool]":
+        """What the surfaces of `kind` are drawn as this frame, telling what they mirror or not as asked
+        for, but the other way while only the kernels for that are built, `None` while neither's are; and
+        whether they stay drawn so."""
+        kind, other = kind.telling(self._told_what_they_mirror), kind.telling(not self._told_what_they_mirror)
+        if kind.tells_what_it_mirrors and kind in self._failed:
+            kind, other = other, kind
+        others = self.kernels_ready(self._alike.drawn_as(other)) if other != kind else 0
+        if self._drawn_through(gpu, kind) and all([self.kernel_ready(gpu, kind, number) for number in range(1, others)]):
+            return kind, True
+        # One that cannot tell what it mirrors is asked for without from the next frame on.
+        return other if others else None, kind in self._failed and not kind.tells_what_it_mirrors
 
     def _drawn_through(self, gpu: Any, kind: SurfaceKind) -> bool:
         """Whether the kernel of `kind`, the copy it reads where it shows what is behind it, and what
@@ -279,7 +289,7 @@ class Surfaces:
 
     def shader(self, kind: SurfaceKind) -> GeneratedMaterialShader:
         """The shader of `kind`, whose kernel is ready."""
-        return self._generated[kind].result()[0]
+        return self._generated[kind.telling(False)].result()[0]
 
     def _own_shader(self, kind: SurfaceKind, row: "dict[str, Any]") -> GeneratedMaterialShader:
         """The shader the values of the surface `row`, drawn as `kind`, are laid out by: a document's own."""
@@ -342,9 +352,9 @@ class Surfaces:
             return number == 0
         if kind in self._failed:
             return False
-        generating = self._generated.get(kind)
+        generating = self._generated.get(kind.telling(False))
         if generating is None:
-            self._generated[kind] = self._generating.submit(_generate, kind)
+            self._generated[kind.telling(False)] = self._generating.submit(generated_in_ms, kind.telling(False))
             return False
         if not generating.done():
             return False
@@ -359,7 +369,7 @@ class Surfaces:
             return ready
         request = self._requests.get((kind, number))
         if request is None:
-            shader, generated_in_ms = generating.result()
+            shader, took_ms = generating.result()
             try:
                 fragment = surface_fragment(kind, shader, self._bindings)
             except Exception as failure:
@@ -367,7 +377,7 @@ class Surfaces:
                 return False
             if number == 0:
                 self._asked_at[kind] = time.perf_counter()
-                log.info(f"Scene Render generated the MaterialX shader of {kind.named} in {generated_in_ms:.0f} ms")
+                log.info(f"Scene Render generated the MaterialX shader of {kind.named} in {took_ms:.0f} ms")
             request = gpu.request_graphics_kernel(
                 fragment_source=fragment, **self._arguments_of_the_kernel(kind, number)
             )
@@ -414,18 +424,18 @@ class Surfaces:
         }
         samplers = {name: sampler for name, sampler in self._kernel_arguments["samplers"].items() if name not in unread}
         return {
-            "color_attachment_formats": (
-                COLOR_PASS_OUTPUT_FORMATS if kind.see_through else SOAKED_LIGHT_OUTPUT_FORMATS if shader.soaks else [HDR_COLOR_FORMAT]
-            ),
-            "label": f"materialx {kind.named}{' see-through' if kind.see_through else ''}{f' {number + 1}' if number else ''}",
+            "color_attachment_formats": [
+                *COLOR_PASS_OUTPUT_FORMATS[: len(targets_of(kind))], *(SOAKED_LIGHT_OUTPUT_FORMATS if self.soaks(kind) else ())
+            ],
+            "label": f"materialx {kind.labeled}{f' {number + 1}' if number else ''}",
             **self._kernel_arguments,
             "samplers": samplers,
             **({"color_blend": COLOR_BLEND} if kind.see_through else {}),
         }
 
     def _fail(self, kind: SurfaceKind, failure: object) -> None:
-        self._failed.add(kind)
-        self._warn_once(f"Scene Render draws {kind.named} matte: {failure}")
+        self._failed, self._settled = self._failed | {kind}, False
+        self._warn_once(f"Scene Render draws {kind.named} {kind.drawn_instead}: {failure}")
 
 
 @dataclass(eq=False)
@@ -756,7 +766,7 @@ class SurfacesSeen:
             groups = self._see_through.groups if self._see_through is not None else []
             read = {at for group in groups if shows_its_far_side(group) for at in group.images or ()}
             bindings = with_images(taken.bindings, sorted(read))
-            arguments = self._arguments(taken, bindings, (first_index, index_count), None, True)
+            arguments = self._arguments(taken, bindings, (first_index, index_count), None, LAID_OVER_TARGETS)
             self._far_sides_drawn = (made_with, self._surfaces.far_sides.drawn(arguments))
         return [self._far_sides_drawn[1]]
 
@@ -799,7 +809,7 @@ class SurfacesSeen:
             images = [group.images for group in groups]
             read = None if any(each is None for each in images) else sorted({at for each in images for at in each or ()})
             bindings = with_images(taken.bindings, read)
-            arguments = self._arguments(taken, bindings, (first_index, index_count), None, True)
+            arguments = self._arguments(taken, bindings, (first_index, index_count), None, LAID_OVER_TARGETS)
             self._solid_scene = (made_with, arguments)
         return self._solid_scene[1]
 
@@ -816,9 +826,7 @@ class SurfacesSeen:
         """What every draw takes this frame: what it took the frame before where nothing of it changed,
         but for what a choice chooses, so that passes made with it hold."""
         kinds = {draw.kind for draw in (*self._draws, *self._laid_over.values())}
-        names = {HDR_COLOR, DEPTH_ATTACHMENT}
-        if any(kind.see_through for kind in kinds):
-            names |= {SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT}
+        names = {HDR_COLOR, DEPTH_ATTACHMENT, *(name for kind in kinds for name in targets_of(kind))}
         if any(map(self._surfaces.soaks, kinds)):
             names |= {*SOAKED_LIGHT_OUTPUTS}
         glass = any(kind.draws_glass for kind in kinds)
@@ -871,7 +879,7 @@ class SurfacesSeen:
             if held_by not in self._values_of_draws:
                 self._values_of_draws[held_by] = self._values(draw)
             bindings[PIXEL_UNIFORM_BUFFER] = self._values_of_draws[held_by]
-        arguments = self._arguments(taken, bindings, indices, in_view, draw.kind.see_through)
+        arguments = self._arguments(taken, bindings, indices, in_view, targets_of(draw.kind))
         soaks = self._surfaces.soaks(draw.kind)
         if soaks:
             beside = [taken.targets[name] for name in SOAKED_LIGHT_OUTPUTS]
@@ -897,16 +905,14 @@ class SurfacesSeen:
         bindings: "dict[str, Any]",
         indices: "tuple[int, int]",
         in_view: "dict[str, Any] | None",
-        see_through: bool,
+        drawn_into: "tuple[str, ...]",
     ) -> "dict[str, Any]":
-        """What a pass drawing `indices` of the index buffer, from the first so many, is drawn with,
-        binding `bindings`: the ranges of them `in_view` alone, or all of them for `None`."""
+        """What a pass drawing `indices` of the index buffer, from the first so many, into `drawn_into` is drawn
+        with, binding `bindings`: the ranges of them `in_view` alone, or all of them for `None`."""
         first_index, index_count = indices
-        # A see-through surface hides as much of a card's video behind it as of the light.
-        drawn_into = [HDR_COLOR, *((SHOWN_AS_IT_ARRIVES, VIDEO_LIGHT) if see_through else ())]
         color_targets = [taken.targets[name] for name in drawn_into]
         return {
-            **{name: value for name, value in taken.arguments.items() if name != "shading_rates" or not see_through},
+            **{name: value for name, value in taken.arguments.items() if name != "shading_rates" or drawn_into != LAID_OVER_TARGETS},
             "bindings": bindings,
             "index_buffer": self._indices.buffer,
             "index_type": "uint32",
@@ -989,9 +995,3 @@ def _drawn_matte(draws: "list[_Draw]") -> "list[_Draw]":
         joined = matte.setdefault(draw.copies_of, _Draw(SurfaceKind(Matte(), False), copies_of=draw.copies_of))
         joined.corners.extend(draw.corners)
     return list(matte.values())
-
-
-def _generate(kind: SurfaceKind) -> "tuple[GeneratedMaterialShader, float]":
-    started = time.perf_counter()
-    shader = generated_shader(kind)
-    return shader, (time.perf_counter() - started) * 1000.0
