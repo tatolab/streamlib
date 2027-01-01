@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{CLAMP_NODE, COMMIT, PROJECT_DIRECTORY, TRANSACTION};
+use super::{CLAMP_NODE, COMMIT, PROJECT_DIRECTORY, PROJECT_ID, TRANSACTION};
 use crate::control_operation::ControlOperationExample;
 
 const BINDING: &str = "d3c5a7e9-1b2f-4a6c-8e0d-5f7b9a1c3e24";
@@ -40,7 +40,7 @@ pub(in crate::control_operations) const LIST_EXTERNAL_CONTROLS: ControlOperation
 
 pub(in crate::control_operations) const LEARN_EXTERNAL_CONTROL: ControlOperationExample =
     ControlOperationExample {
-        params: || json!({ "seconds": 20 }),
+        params: || json!({ "seconds": 20, "project_directory": PROJECT_DIRECTORY }),
         answer: Some(|| {
             json!({
                 "control": {
@@ -57,12 +57,31 @@ pub(in crate::control_operations) const LEARN_EXTERNAL_CONTROL: ControlOperation
         refusal: None,
     };
 
+pub(in crate::control_operations) const REPORT_EXTERNAL_CONTROL_MOVE: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "project_id": PROJECT_ID, "control": { "kind": "event", "name": "goal" } }),
+        answer: Some(|| json!({ "project_id": PROJECT_ID })),
+        refusal: None,
+    };
+
 pub(in crate::control_operations) const SET_OSC_LISTENING: ControlOperationExample =
     ControlOperationExample {
         params: || json!({ "listening": true, "port": 9000 }),
         answer: Some(
             || json!({ "osc": { "listening": true, "port": 9000, "from_other_machines": false } }),
         ),
+        refusal: None,
+    };
+
+pub(in crate::control_operations) const SET_REMOTE_EVENTS: ControlOperationExample =
+    ControlOperationExample {
+        params: || json!({ "project_directory": PROJECT_DIRECTORY, "taking": true }),
+        answer: Some(|| {
+            json!({
+                "remote_events": { "taking": true, "port": 9010, "from_other_machines": false },
+                "token": "5b0f8a1c2d3e4f5061728394a5b6c7d85b0f8a1c2d3e4f5061728394a5b6c7d8",
+            })
+        }),
         refusal: None,
     };
 

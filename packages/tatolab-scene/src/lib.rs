@@ -9,6 +9,7 @@ pub mod gltf_scene_layer;
 mod preview_surface_rows;
 mod python_values;
 pub mod scene_drawing;
+mod scene_files_for_python;
 pub mod scene_refusal;
 pub mod scene_stage;
 pub mod scene_stage_layers;
@@ -176,6 +177,18 @@ impl PySceneStage {
             let [x, y, z] = placed.axes.map(tuple_of);
             (tuple_of(placed.pivot), (x, y, z))
         }))
+    }
+
+    /// The box the meshes at and under the prim at `prim_path` fill at rest in its own space, as
+    /// `(lowest, highest)`, or `None` where it draws none.
+    fn own_box_of(&self, prim_path: &str) -> PyResult<Option<PyBounds>> {
+        Ok(self.stage.own_box_of(prim_path)?.map(py_bounds))
+    }
+
+    /// The corners of the triangles of the same meshes, as 32-bit floats, nine for each.
+    fn own_triangles_of(&self, py: Python<'_>, prim_path: &str) -> PyResult<Py<PyBytes>> {
+        let triangles = self.stage.own_triangles_of(prim_path)?;
+        Ok(scene_files_for_python::as_floats(py, &triangles).unbind())
     }
 
     /// Author the parts of the prim at `prim_path`'s pose given, in the override layer, keeping
@@ -469,13 +482,6 @@ impl PySceneStage {
             stage_number: self.number,
         }))
     }
-}
-
-/// How long the first animation of the glTF or GLB file at `path` is, in seconds, or `None` for a
-/// file with none. Raises `ValueError` for a file that does not read.
-#[pyfunction]
-fn gltf_animation_length(path: PathBuf) -> PyResult<Option<f64>> {
-    Ok(gltf_scene_layer::animation_length_of_the_gltf_scene(&path)?)
 }
 
 /// An object a node down the scene wire adds, as `SceneState` packs it: its name, its file, its
@@ -974,24 +980,16 @@ fn editable_material_inputs() -> Vec<(&'static str, usize)> {
         .to_vec()
 }
 
-/// The default prim the USD file at `path` names, which a Model adds of it, or `None` where it
-/// names none. Raises `ValueError` for a file that does not read.
-#[pyfunction]
-fn default_prim_of(path: PathBuf) -> PyResult<Option<String>> {
-    Ok(scene_stage_layers::default_prim_of(&path)?)
-}
-
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(editable_material_inputs, module)?)?;
-    module.add_function(wrap_pyfunction!(default_prim_of, module)?)?;
-    module.add_function(wrap_pyfunction!(gltf_animation_length, module)?)?;
     module.add(
         "BLEND_SHAPE_WEIGHT_NAMESPACE",
         gltf_scene_layer::BLEND_SHAPE_WEIGHT_NAMESPACE,
     )?;
     module.add("JOINT_POSE_NAMESPACE", scene_drawing::JOINT_POSE_NAMESPACE)?;
     bytes_handed_to_python::add_to(module)?;
+    scene_files_for_python::add_to(module)?;
     sounds_for_python::add_to(module)?;
     module.add_class::<PySceneStage>()?;
     module.add_class::<PyDrawingTextures>()?;

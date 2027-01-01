@@ -149,20 +149,23 @@ impl ProjectRepository {
         else {
             return Ok(None);
         };
-        let Some(history_commit) = self
+        let history_commit = self
             .history
-            .commits_newest_first()?
-            .into_iter()
-            .find(|history_commit| history_commit.commit == *commit)
+            .each_commit_newest_first()?
+            .find(|history_commit| {
+                history_commit
+                    .as_ref()
+                    .map_or(true, |history_commit| history_commit.commit == *commit)
+            })
+            .transpose()?;
+        let Some(applied) = history_commit
+            .and_then(the_applied_transaction_a_commit_records)
+            .transpose()?
         else {
             return Ok(None);
         };
-        let Some(transaction_json) = the_transaction_trailer_of(&history_commit.message) else {
-            return Ok(None);
-        };
-        let transaction_json = transaction_json.to_owned();
-        let applied = applied_transaction_read_from_its_trailer(&transaction_json, history_commit)?;
-        self.the_transaction_as_read_now(applied, &self.every_asset()?)
+        self.the_ports_placed_comps_declare_now()?
+            .the_transaction_as_read_now(applied)
             .map(Some)
     }
 
@@ -172,18 +175,16 @@ impl ProjectRepository {
         impl Iterator<Item = Result<AppliedProjectTransaction, ProjectRepositoryRefusal>>,
         ProjectRepositoryRefusal,
     > {
-        let assets = self.every_asset()?;
+        let ports = self.the_ports_placed_comps_declare_now()?;
         Ok(self
             .history
-            .commits_newest_first()?
-            .into_iter()
+            .each_commit_newest_first()?
             .filter_map(move |history_commit| {
-                let transaction_json =
-                    the_transaction_trailer_of(&history_commit.message)?.to_owned();
-                Some(
-                    applied_transaction_read_from_its_trailer(&transaction_json, history_commit)
-                        .and_then(|applied| self.the_transaction_as_read_now(applied, &assets)),
-                )
+                let applied = match history_commit {
+                    Ok(history_commit) => the_applied_transaction_a_commit_records(history_commit)?,
+                    Err(not_read) => Err(not_read),
+                };
+                Some(applied.and_then(|applied| ports.the_transaction_as_read_now(applied)))
             }))
     }
 

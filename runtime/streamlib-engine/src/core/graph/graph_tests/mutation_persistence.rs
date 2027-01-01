@@ -212,3 +212,54 @@ fn a_replacement_whose_input_takes_other_values_inherits_none_set_on_the_node_be
     assert!(graph.drop_the_node(&leaving, WhyTheNodeLeaves::Removed));
     assert_eq!(graph.live_input_values().value_of(node_uuid, "in1"), None);
 }
+
+/// While a node leaves beside its replacement, a set by their UUID finds the replacement, and the
+/// replacement is built with no value its input does not take: those are forgotten before the
+/// leaving node is dropped, and one set on the replacement meanwhile stays.
+#[test]
+fn a_replacement_standing_beside_the_node_it_replaces_is_found_and_takes_its_own_values() {
+    use crate::core::descriptors::NodeValueLifetime;
+    use crate::core::graph::{PendingDeletionComponent, WhyTheNodeLeaves};
+    use crate::core::test_support::add_mock_input_only;
+
+    ensure_test_mocks_registered();
+    let mut graph = Graph::new();
+    let leaving: crate::core::graph::NodeRunId = add_mock_input_only(&mut graph).as_str().into();
+    let replacement: crate::core::graph::NodeRunId =
+        add_mock_input_only(&mut graph).as_str().into();
+    let node_uuid = graph.traversal().v(&leaving).first().unwrap().node_uuid;
+    let set = |graph: &Graph, value: i64| {
+        graph.live_input_values().set(
+            node_uuid,
+            "in1",
+            Some(serde_json::json!(value)),
+            NodeValueLifetime::Reset,
+        );
+    };
+    {
+        let node = graph.traversal_mut().v(&replacement).first_mut().unwrap();
+        node.node_uuid = node_uuid;
+        for input in &mut node.ports.inputs {
+            input.may_be_unset = !input.may_be_unset;
+        }
+    }
+    graph
+        .traversal_mut()
+        .v(&leaving)
+        .first_mut()
+        .unwrap()
+        .insert(PendingDeletionComponent);
+    assert_eq!(graph.node_by_uuid(node_uuid).unwrap().id, replacement);
+
+    set(&graph, 2);
+    let why = WhyTheNodeLeaves::Removed;
+    assert!(graph.hand_the_values_set_live_to_the_replacement_of(&leaving, why));
+    assert_eq!(graph.live_input_values().value_of(node_uuid, "in1"), None);
+
+    set(&graph, 3);
+    assert!(graph.drop_the_node_keeping_the_values_set_live(&leaving));
+    assert_eq!(
+        graph.live_input_values().value_of(node_uuid, "in1"),
+        Some(serde_json::json!(3))
+    );
+}

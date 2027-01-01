@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The one service that hears what a person moves or presses outside a project, whichever way it
-//! arrives: this machine's MIDI devices, and the OSC messages sent to the port a person turned on.
+//! arrives: this machine's MIDI devices, the OSC messages sent to the port a person turned on, the
+//! keys and events a program reports over the local API, and the events sent over HTTP by a program
+//! that holds a project's token.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -19,12 +21,14 @@ use streamlib_project_repository::{
     ProjectChangeFeedAnnouncement, ProjectRepositoriesOpenInThisRuntime,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    LearnExternalControlToolResult, OscListeningOnTheWire,
+    LearnExternalControlToolResult, OscListeningOnTheWire, RemoteEventsOnTheWire,
+    SetRemoteEventsToolResult,
 };
 use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+mod action_a_control_moves;
 mod bindings_at_work;
 mod bindings_of_the_open_projects;
 #[cfg(test)]
@@ -33,24 +37,23 @@ mod control_learned;
 mod input_a_control_moves;
 mod moves_waiting;
 mod osc_listening;
+mod remote_events;
+mod settings_kept_in_a_file;
 #[cfg(test)]
 mod tests;
+mod what_a_binding_moves;
 mod what_a_control_did;
 
 use bindings_of_the_open_projects::{
     BindingsOfTheOpenProjects, HeardByTheBindings, WhatMovesTheBoundInputs,
+    WhetherAnEventIsListenedFor,
 };
 use control_learned::ControlsBeingLearned;
 use moves_waiting::MovesWaiting;
 pub(crate) use osc_listening::OscListeningAsked;
 use osc_listening::{OscListening, OscNotListenedFor};
-
-/// Why no control can be learned.
-#[derive(Debug, thiserror::Error)]
-#[error(
-    "no control can be heard: OSC messages are not listened for, and no MIDI device can be read: {0}"
-)]
-pub(crate) struct NoControlCanBeHeard(MidiDevicesUnavailable);
+pub(crate) use remote_events::RemoteEventsAsked;
+use remote_events::{RemoteEvents, RemoteEventsNotTaken};
 
 /// The MIDI devices, open only while something wants them heard, since on Windows an open device
 /// is kept from every other program.
@@ -70,7 +73,7 @@ struct MovesHeard {
 
 impl MovesHeard {
     fn take(&self, moved: ExternalControlMove, in_project: Option<Uuid>) {
-        self.controls_being_learned.take_a_move(&moved);
+        self.controls_being_learned.take_a_move(&moved, in_project);
         if self.moves_waiting.let_one_in(moved.position) {
             self.tell_the_bindings(HeardByTheBindings::Moved { moved, in_project });
         }
@@ -83,10 +86,21 @@ impl MovesHeard {
     }
 }
 
+/// The files that keep what was turned on from one run to the next; absent, it is kept for this run
+/// alone.
+#[derive(Debug, Default)]
+pub struct WhereExternalControlsAreKept {
+    /// Whether and where OSC messages are listened for.
+    pub osc_listening: Option<PathBuf>,
+    /// Which projects take events from other programs, each with its token.
+    pub remote_events: Option<PathBuf>,
+}
+
 /// What hears every external control for this runtime.
 pub(crate) struct ExternalControlsOfThisRuntime {
     midi_devices: Mutex<MidiDevicesHeardWhileWanted>,
     osc: tokio::sync::Mutex<OscListening>,
+    remote_events: tokio::sync::Mutex<RemoteEvents>,
     moves_heard: MovesHeard,
     /// Taken by what applies the moves, once.
     heard_by_the_bindings: Mutex<Option<mpsc::Receiver<HeardByTheBindings>>>,
@@ -94,10 +108,9 @@ pub(crate) struct ExternalControlsOfThisRuntime {
 }
 
 impl ExternalControlsOfThisRuntime {
-    /// Listening for nothing yet. Whether OSC is listened for is kept in the file at
-    /// `osc_listening_kept_at`, or for this run alone when there is none.
+    /// Listening for nothing yet.
     pub(crate) fn new(
-        osc_listening_kept_at: Option<PathBuf>,
+        kept_at: WhereExternalControlsAreKept,
         local_api_stopping_token: CancellationToken,
     ) -> Arc<Self> {
         let (tells_the_bindings, heard_by_the_bindings) = mpsc::channel();
@@ -109,7 +122,8 @@ impl ExternalControlsOfThisRuntime {
             },
             heard_by_the_bindings: Mutex::new(Some(heard_by_the_bindings)),
             midi_devices: Mutex::default(),
-            osc: tokio::sync::Mutex::new(OscListening::kept_at(osc_listening_kept_at)),
+            osc: tokio::sync::Mutex::new(OscListening::kept_at(kept_at.osc_listening)),
+            remote_events: tokio::sync::Mutex::new(RemoteEvents::kept_at(kept_at.remote_events)),
             local_api_stopping_token,
         })
     }
@@ -205,31 +219,111 @@ impl ExternalControlsOfThisRuntime {
         Ok(osc.on_the_wire())
     }
 
-    /// The first control moved or pressed on purpose within `at_most`.
+    /// Take the events of each project left taking them.
+    pub(crate) async fn take_remote_events_as_it_was_left(self: &Arc<Self>) {
+        let mut remote_events = self.remote_events.lock().await;
+        remote_events.take_them_as_it_was_left(self).await;
+    }
+
+    /// Whether and where the events of `project` are taken from other programs now.
+    pub(crate) async fn remote_events_of(&self, project: Uuid) -> RemoteEventsOnTheWire {
+        self.remote_events.lock().await.on_the_wire(project)
+    }
+
+    /// Take the events of `project`, at `project_directory`, as `asked`, from now on and when the
+    /// runtime starts again. Refused, everything is left as it was.
+    pub(crate) async fn turn_remote_events_on(
+        self: &Arc<Self>,
+        project: Uuid,
+        project_directory: PathBuf,
+        asked: RemoteEventsAsked,
+    ) -> Result<SetRemoteEventsToolResult, RemoteEventsNotTaken> {
+        let mut remote_events = self.remote_events.lock().await;
+        remote_events
+            .turn_on(project, project_directory, asked, self)
+            .await
+    }
+
+    /// Take no event of `project` from now on. Refused, it is off for this run alone.
+    pub(crate) async fn turn_remote_events_off(
+        self: &Arc<Self>,
+        project: Uuid,
+    ) -> Result<SetRemoteEventsToolResult, RemoteEventsNotTaken> {
+        self.remote_events
+            .lock()
+            .await
+            .turn_off(project, self)
+            .await
+    }
+
+    /// The project that takes remote events and was at `project_directory` as it was turned on.
+    pub(crate) async fn the_project_of_remote_events_at(
+        &self,
+        project_directory: &Path,
+    ) -> Option<Uuid> {
+        self.remote_events
+            .lock()
+            .await
+            .the_project_last_at(project_directory)
+    }
+
+    /// Whether the project `project` joins the event `name` to anything, as all heard before
+    /// leaves it, or a learn of that project waits for a control, which an event is too.
+    async fn whether_an_event_is_listened_for(
+        &self,
+        project: Uuid,
+        name: String,
+    ) -> WhetherAnEventIsListenedFor {
+        if self.heard_by_the_bindings.lock().is_some() {
+            return WhetherAnEventIsListenedFor::TheProjectIsNotOpen;
+        }
+        let (answer, answered) = oneshot::channel();
+        self.moves_heard
+            .tell_the_bindings(HeardByTheBindings::AskedWhetherAnEventIsListenedFor {
+                project,
+                name,
+                answer,
+            });
+        match answered.await {
+            Ok(WhetherAnEventIsListenedFor::No)
+                if self
+                    .moves_heard
+                    .controls_being_learned
+                    .is_one_waiting_in(project) =>
+            {
+                WhetherAnEventIsListenedFor::Yes
+            }
+            Ok(whether) => whether,
+            Err(_) => WhetherAnEventIsListenedFor::TheProjectIsNotOpen,
+        }
+    }
+
+    /// The first control moved or pressed on purpose within `at_most`, whichever way it arrives, a
+    /// key or an event only from `in_project` when it names one.
     pub(crate) async fn learn_a_control(
         self: &Arc<Self>,
+        in_project: Option<Uuid>,
         at_most: Duration,
-    ) -> Result<LearnExternalControlToolResult, NoControlCanBeHeard> {
-        let mut learned = self.moves_heard.controls_being_learned.learn_one();
+    ) -> LearnExternalControlToolResult {
+        let mut learned = self
+            .moves_heard
+            .controls_being_learned
+            .learn_one(in_project);
         let opens_the_devices = Arc::clone(self);
-        let midi_wanted = tokio::task::spawn_blocking(move || opens_the_devices.want_midi_heard())
+        let _midi_wanted = tokio::task::spawn_blocking(move || opens_the_devices.want_midi_heard())
             .await
-            .unwrap_or_else(|panicked| std::panic::resume_unwind(panicked.into_panic()));
-        if let Err(no_midi) = &midi_wanted
-            && !self.osc.lock().await.is_listening()
-        {
-            return Err(NoControlCanBeHeard(no_midi.clone()));
-        }
+            .unwrap_or_else(|panicked| std::panic::resume_unwind(panicked.into_panic()))
+            .inspect_err(|no_midi| tracing::debug!("No MIDI control can be learned: {no_midi}"));
         let learned = tokio::select! {
             learned = learned.learned() => learned,
             () = tokio::time::sleep(at_most) => None,
             () = self.local_api_stopping_token.cancelled() => None,
         };
-        Ok(learned.unwrap_or(LearnExternalControlToolResult {
+        learned.unwrap_or(LearnExternalControlToolResult {
             control: None,
             acted_as_a_button: false,
             sent: None,
-        }))
+        })
     }
 
     /// Hear the MIDI devices until the answer is dropped, which closes them once nothing else

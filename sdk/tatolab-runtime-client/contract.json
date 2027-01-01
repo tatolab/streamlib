@@ -5,7 +5,7 @@
     "version": "7",
     "description": "Every operation a StreamLib runtime's control plane serves. `x-contract-version` is bumped only by a breaking change, and resets `x-contract-revision`, which an addition raises; an added method is also marked by its `x-since`. A runtime serves a client of its own version and a revision no higher than its own.",
     "x-contract-version": 7,
-    "x-contract-revision": 57
+    "x-contract-revision": 58
   },
   "methods": [
     {
@@ -3083,7 +3083,7 @@
     {
       "name": "learn_external_control",
       "summary": "Wait for a person to move a control, and answer which one it was.",
-      "description": "Ask the person to turn a knob, move a fader or press a pad or a button, then call this: it answers the first `control` moved or pressed within `seconds`, `null` when none was. A knob or a fader is answered once it has moved a little, so one that only trembles is not. OSC messages are heard only once `set_osc_listening` turned them on. Nothing is changed. Refused when no MIDI device can be read and OSC is not listened for.",
+      "description": "Ask the person to turn a knob, move a fader or press a pad or a button, then call this: it answers the first `control` moved or pressed within `seconds`, `null` when none was. A knob or a fader is answered once it has moved a little, so one that only trembles is not. OSC messages are heard only once `set_osc_listening` turned them on, and a key or an event once a program reports it with `report_external_control_move`, as Studio does for its keys. Name the `project_directory` the control is for, so another project's keys and events are not taken for it. Nothing is changed. Nothing is heard from a MIDI device while `list_external_controls` says why MIDI is unavailable.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3147,7 +3147,8 @@
             {
               "name": "params",
               "value": {
-                "seconds": 20
+                "seconds": 20,
+                "project_directory": "/home/ada/Tatolab/night-show"
               }
             }
           ],
@@ -3170,8 +3171,8 @@
     },
     {
       "name": "set_external_control_binding",
-      "summary": "Join a MIDI control or an OSC address to an input of a project.",
-      "description": "Join a control to an input, saved in the project as one transaction that undo reverses, and working as soon as the project is open. Take `control` from `learn_external_control`. A knob or a fader suits `follow`, a button or a pad `toggle`, `hold` or `fire`. Setting a binding again under its UUID replaces it whole. One control may have many bindings, and one input many. A binding whose node or input the project no longer has is kept and moves nothing, and `list_external_controls` says so in `input_does_not_follow_because`; an input a wire feeds and a setting its node reads only as it starts do not follow. Each move is a live value, never saved. Answers the `binding` as the project saves it, with the `transaction` and the `commit`. Refused for a control there is none of, such as a MIDI channel 17.",
+      "summary": "Join a MIDI control, an OSC address, a key or an event to an input or a named action.",
+      "description": "Join a control to an input or a named action, saved in the project as one transaction that undo reverses, and working as soon as the project is open. Take `control` from `learn_external_control`, or name a key or an event yourself. An action, such as `jump`, reaches every Action node that carries its name, so the graph is built on what a control means and the control can change. A knob or a fader suits `follow`, a button or a pad `toggle`, `hold` or `fire`. Setting a binding again under its UUID replaces it whole. One control may have many bindings, and one input many. A binding whose node or input the project no longer has is kept and moves nothing, and `list_external_controls` says so in `input_does_not_follow_because`; an input a wire feeds and a setting its node reads only as it starts do not follow. Each move is a live value, never saved. Answers the `binding` as the project saves it, with the `transaction` and the `commit`. Refused for a control there is none of, such as a MIDI channel 17, and for an action or an event with no name.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3445,6 +3446,176 @@
                 "port": 9000,
                 "from_other_machines": false
               }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "report_external_control_move",
+      "summary": "Press or let go of a key, or send an event, in one open project.",
+      "description": "Tell an open project that a key was pressed or let go, or that an event happened, such as a goal in a game. It moves what the project's bindings join to that `control`, as a MIDI control does, and answers each `learn_external_control` waiting. Report a key once with `position` 1 as it is pressed, never as it repeats, and once with 0 as it is let go; one never let go stays held. An event is sent once each time it happens. On one connection reports are taken in the order sent. Each move is a live value, never saved. Answers once it is taken, whether or not anything is joined to the control. Refused for a project that is not open, for a `position` outside 0 to 1, and for a MIDI control or an OSC address, which the runtime hears itself.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ReportExternalControlMoveRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "report_external_control_move_result",
+        "schema": {
+          "$ref": "#/components/schemas/ReportExternalControlMoveToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "running",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "report_external_control_move_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_id": "night-show-project-3fa2b1",
+                "control": {
+                  "kind": "event",
+                  "name": "goal"
+                }
+              }
+            }
+          ],
+          "result": {
+            "name": "report_external_control_move_result",
+            "value": {
+              "project_id": "night-show-project-3fa2b1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_remote_events",
+      "summary": "Turn taking a project's events from other programs on or off.",
+      "description": "No project takes events from other programs until a person turns this on, so ask before you do. Once on, a program sends an event with one HTTP request, `POST http://<this machine>:<port>/events/<name>` with the header `Authorization: Bearer <token>`, and is answered 204. Only an event a binding of the open project names, or any while `learn_external_control` waits for a control of that project, is taken, and nothing else can be read or changed: 401 is a wrong token, 404 an event no binding names, 409 a project that is not open, and 429 more than 60 events a second. The `token` is the project's password: show it to the person alone, and never write it in a project's files. Programs on other machines are heard only with `from_other_machines`, over plain HTTP, so use it on a network the person trusts. It holds from now on and across the runtime's restarts; turning it off refuses every request at once, and so does removing or deleting the project. Once no project takes events, `from_other_machines` is off until it is asked for again. Answers `remote_events` as it stands, with the `token` while it is on. Refused when the port cannot be listened on, such as one another program holds, leaving it as it was.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SetRemoteEventsRequest"
+          }
+        }
+      ],
+      "result": {
+        "name": "set_remote_events_result",
+        "schema": {
+          "$ref": "#/components/schemas/SetRemoteEventsToolResult"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "refused",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 2,
+          "message": "failed",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": -32602,
+          "message": "params do not match",
+          "data": {
+            "$ref": "#/components/schemas/ControlOperationRefusalOnTheWire"
+          }
+        },
+        {
+          "code": 3,
+          "message": "contract mismatch",
+          "data": {
+            "$ref": "#/components/schemas/ControlContractVersionMismatch"
+          }
+        }
+      ],
+      "x-since": 7,
+      "x-stability": "experimental",
+      "x-group": "project",
+      "x-exposures": [
+        "studio",
+        "agent",
+        "public"
+      ],
+      "x-effect": "changes",
+      "x-agent-tool-listing": "reached_through_call_operation",
+      "examples": [
+        {
+          "name": "set_remote_events_example",
+          "params": [
+            {
+              "name": "params",
+              "value": {
+                "project_directory": "/home/ada/Tatolab/night-show",
+                "taking": true
+              }
+            }
+          ],
+          "result": {
+            "name": "set_remote_events_result",
+            "value": {
+              "remote_events": {
+                "taking": true,
+                "port": 9010,
+                "from_other_machines": false
+              },
+              "token": "5b0f8a1c2d3e4f5061728394a5b6c7d85b0f8a1c2d3e4f5061728394a5b6c7d8"
             }
           }
         }
@@ -16054,6 +16225,17 @@
             "$ref": "#/components/schemas/OscListeningOnTheWire",
             "description": "Whether and where OSC messages are listened for."
           },
+          "remote_events": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemoteEventsOnTheWire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether and where the project asked for takes events from other programs; absent when none\nwas."
+          },
           "bindings": {
             "type": "array",
             "items": {
@@ -16124,6 +16306,38 @@
         ],
         "description": "Whether this runtime listens for OSC messages, and where."
       },
+      "RemoteEventsOnTheWire": {
+        "type": "object",
+        "properties": {
+          "taking": {
+            "type": "boolean",
+            "description": "Whether it was turned on for the project. It is off until someone turns it on, and stays as\nit was left when the runtime starts again."
+          },
+          "port": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The TCP port, the same for every project."
+          },
+          "from_other_machines": {
+            "type": "boolean",
+            "description": "Whether programs on other machines on the network reach it; otherwise only ones on this\nmachine do. The same for every project."
+          },
+          "not_taking_because": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why no event is taken though it was turned on, such as a port another program holds."
+          }
+        },
+        "required": [
+          "taking",
+          "port",
+          "from_other_machines"
+        ],
+        "description": "Whether a project takes events from other programs, and where."
+      },
       "ExternalControlBindingListed": {
         "type": "object",
         "description": "One binding a project saves, and whether it works now.",
@@ -16169,7 +16383,7 @@
           },
           "control_is_heard": {
             "type": "boolean",
-            "description": "Whether its control can be heard now: its MIDI device is connected, or OSC is listened for."
+            "description": "Whether its control can be heard now: its MIDI device is connected, or OSC is listened for.\nA key and an event always can, from the program that reports them."
           },
           "input_does_not_follow_because": {
             "type": [
@@ -16256,6 +16470,60 @@
               "address"
             ],
             "description": "The messages sent to one OSC address."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Where the key is on the keyboard, whatever it types there, as `KeyboardEvent.code`\nnames it, such as `Space`, `KeyW` or `ArrowUp`."
+              },
+              "ctrl": {
+                "type": "boolean",
+                "description": "Whether Ctrl is held."
+              },
+              "shift": {
+                "type": "boolean",
+                "description": "Whether Shift is held."
+              },
+              "alt": {
+                "type": "boolean",
+                "description": "Whether Alt, or Option on macOS, is held."
+              },
+              "meta": {
+                "type": "boolean",
+                "description": "Whether Command on macOS, or the Windows key, is held."
+              },
+              "kind": {
+                "type": "string",
+                "const": "key"
+              }
+            },
+            "required": [
+              "kind",
+              "code"
+            ],
+            "description": "A key of a keyboard, reported by the program that hears it. A binding's modifiers are the\nones held as it is pressed, whatever else is held; a modifier's own key is a key too."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Its name, such as `goal`."
+              },
+              "kind": {
+                "type": "string",
+                "const": "event"
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "description": "An event another program sends, each time a press that is let go at once."
           }
         ],
         "description": "One control outside a project, as `learn_external_control` answers it."
@@ -16325,6 +16593,25 @@
               "input"
             ],
             "description": "An input of a node, at any level of the project."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "type": "string",
+                "description": "The action's name, such as `jump`."
+              },
+              "kind": {
+                "type": "string",
+                "const": "action"
+              }
+            },
+            "required": [
+              "kind",
+              "action"
+            ],
+            "description": "A named action: every node, at any level, whose input `action` reads the name and that has\nthe Trigger inputs `press` and `release`, as an Action node has. Its input `move_to`, when\nit has one, is how far the action is pushed."
           }
         ],
         "description": "What a binding moves."
@@ -16349,10 +16636,10 @@
           {
             "type": "string",
             "const": "fire",
-            "description": "Each press fires the Trigger input."
+            "description": "Each press fires the Trigger input, or presses the action and lets it go at once."
           }
         ],
-        "description": "What a binding does as its control moves."
+        "description": "What a binding does as its control moves. An action is pressed where an input would be set to\n`high`, and let go where it would be set to `low`."
       },
       "LearnExternalControlRequest": {
         "type": "object",
@@ -16366,6 +16653,14 @@
             "format": "uint32",
             "minimum": 1,
             "description": "How many seconds it waits for a control to be moved or pressed, from 1 to 120; 30 when absent.",
+            "default": null
+          },
+          "project_directory": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder of the project the control is learned for. Of the keys and events told to a project only its own are then heard, an event no binding names yet among them. Every project's are heard when absent.",
             "default": null
           }
         },
@@ -16426,11 +16721,11 @@
           },
           "target": {
             "$ref": "#/components/schemas/ExternalControlTarget",
-            "description": "What it moves: `{\"kind\": \"input\", \"node\": …, \"input\": …}`, the node by the `id` `graph` lists it under, at any level. `member` names one member of a bundle, and `component` one number of a vector, a color or a rectangle, such as `y`."
+            "description": "What it moves: `{\"kind\": \"input\", \"node\": …, \"input\": …}`, the node by the `id` `graph` lists it under, at any level. `member` names one member of a bundle, and `component` one number of a vector, a color or a rectangle, such as `y`. Or a named action, `{\"kind\": \"action\", \"action\": \"jump\"}`: every Action node that carries the name."
           },
           "behavior": {
             "$ref": "#/components/schemas/ExternalControlBehavior",
-            "description": "What a move or a press does: `follow`, the input is as far between `low` and `high` as the control is between its ends; `toggle`, each press changes it from one to the other; `hold`, it is `high` while the control is pressed; `fire`, each press fires a Trigger input."
+            "description": "What a move or a press does: `follow`, the input is as far between `low` and `high` as the control is between its ends; `toggle`, each press changes it from one to the other; `hold`, it is `high` while the control is pressed; `fire`, each press fires a Trigger input. An action is pressed and let go by `hold`, pressed by one press and let go by the next by `toggle`, tapped by `fire`, and only pushed, from `low` to `high`, by `follow`."
           },
           "low": {
             "description": "The value at the control's low end, or while it is off, of the type the input takes; absent, the low end of the range the input declares, else 0, `false` or a menu's first option.",
@@ -16648,6 +16943,118 @@
           "osc"
         ],
         "description": "The result of `set_osc_listening`."
+      },
+      "ReportExternalControlMoveRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The open project this call is about, by the project id `list_open_projects` and `graph` report. A project not open is refused naming the open ones."
+          },
+          "control": {
+            "$ref": "#/components/schemas/ExternalControl",
+            "description": "The key or the event: `{\"kind\": \"key\", \"code\": \"KeyW\", \"shift\": true}` with the modifiers held now, or `{\"kind\": \"event\", \"name\": \"goal\"}`."
+          },
+          "position": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "From 0 to 1, 1 when absent: a key is 1 as it is pressed and 0 as it is let go. An event is a press each time, and its number is how far it pushes what `follow`s it.",
+            "minimum": 0,
+            "default": null
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who or what moved it, by a name that stays the same from a press to its release, so one person letting go ends no other's hold; absent, someone at this computer.",
+            "default": null
+          }
+        },
+        "required": [
+          "project_id",
+          "control"
+        ],
+        "description": "`report_external_control_move`'s params."
+      },
+      "ReportExternalControlMoveToolResult": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The project the move was taken for."
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "description": "The result of `report_external_control_move`."
+      },
+      "SetRemoteEventsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_directory": {
+            "type": "string",
+            "description": "The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents."
+          },
+          "taking": {
+            "type": "boolean",
+            "description": "Whether the project takes events from other programs."
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "The TCP port, from 1 to 65535, the same for every project, taken as events are turned on; as before when absent, 9010 at first.",
+            "default": null
+          },
+          "from_other_machines": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether programs on other machines on the network reach the port, the same for every project; as before when absent, only this machine's at first.",
+            "default": null
+          },
+          "replace_token": {
+            "type": "boolean",
+            "description": "Whether the project's token is replaced, so the one before is refused from now on; `false` when absent. Turning events off and on again replaces it too.",
+            "default": false
+          }
+        },
+        "required": [
+          "project_directory",
+          "taking"
+        ],
+        "description": "`set_remote_events`' params."
+      },
+      "SetRemoteEventsToolResult": {
+        "type": "object",
+        "properties": {
+          "remote_events": {
+            "$ref": "#/components/schemas/RemoteEventsOnTheWire",
+            "description": "Whether and where the project takes events from other programs now."
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The token a program sends with each event, as a password; `null` once turned off."
+          }
+        },
+        "required": [
+          "remote_events"
+        ],
+        "description": "The result of `set_remote_events`."
       },
       "ListOpenProjectsRequest": {
         "type": "object",

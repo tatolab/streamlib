@@ -10,11 +10,12 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
 };
 use tokio::net::UdpSocket;
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
-use super::control_learned::ControlsHeardSinceALearnBegan;
-use super::{ExternalControlsOfThisRuntime, OscListeningAsked};
+use super::control_learned::{ControlsBeingLearned, ControlsHeardSinceALearnBegan};
+use super::{ExternalControlsOfThisRuntime, OscListeningAsked, WhereExternalControlsAreKept};
 
 fn a_midi_move(message: MidiControlMessageKind, number: u8, sent: u8) -> ExternalControlMove {
     ExternalControlMove {
@@ -43,6 +44,34 @@ fn learned_from(moves: &[ExternalControlMove]) -> Option<(u8, bool)> {
             other => panic!("learned {other:?}"),
         }
     })
+}
+
+#[tokio::test]
+async fn a_learn_for_a_project_hears_its_own_events_and_every_midi_control() {
+    let learns = Arc::new(ControlsBeingLearned::default());
+    let (one, other) = (Uuid::new_v4(), Uuid::new_v4());
+    let goal = ExternalControlMove {
+        control: ExternalControl::Event {
+            name: "goal".to_owned(),
+        },
+        position: 1.0,
+        is_a_press_with_no_release: true,
+        source: None,
+    };
+    let mut for_one = learns.learn_one(Some(one));
+    assert!(learns.is_one_waiting_in(one) && !learns.is_one_waiting_in(other));
+    learns.take_a_move(&goal, Some(other));
+    assert_eq!(learns.how_many(), 1, "another project's event is not its");
+    learns.take_a_move(&goal, Some(one));
+    let learned = for_one.learned().await.expect("its own event is learned");
+    assert_eq!(learned.control, Some(goal.control.clone()));
+
+    let _for_one_again = learns.learn_one(Some(one));
+    let _for_any = learns.learn_one(None);
+    learns.take_a_move(&goal, Some(other));
+    assert_eq!(learns.how_many(), 1, "one that names no project hears each");
+    learns.take_a_move(&a_midi_move(MidiControlMessageKind::Note, 1, 127), None);
+    assert_eq!(learns.how_many(), 0);
 }
 
 #[test]
@@ -91,6 +120,51 @@ fn a_learn_answers_a_press_at_once_and_never_a_release() {
     );
 }
 
+#[test]
+fn a_learn_answers_the_keys_pressed_together_or_a_modifier_let_go_alone() {
+    let key = |code: &str, shift, position| ExternalControlMove {
+        control: ExternalControl::Key {
+            code: code.to_owned(),
+            ctrl: false,
+            shift,
+            alt: false,
+            meta: false,
+        },
+        position,
+        is_a_press_with_no_release: false,
+        source: None,
+    };
+    let learned_from = |moves: &[ExternalControlMove]| {
+        let mut heard = ControlsHeardSinceALearnBegan::default();
+        moves
+            .iter()
+            .find_map(|moved| heard.the_control_learned_from(moved))
+            .and_then(|learned| learned.control)
+    };
+    let shift_pressed = key("ShiftLeft", true, 1.0);
+    let w_pressed = key("KeyW", true, 1.0);
+    let shift_let_go = key("ShiftLeft", false, 0.0);
+    assert_eq!(
+        learned_from(&[
+            key("Enter", false, 0.0),
+            shift_pressed.clone(),
+            w_pressed.clone()
+        ]),
+        Some(w_pressed.control)
+    );
+    assert_eq!(
+        learned_from(&[shift_pressed, shift_let_go.clone()]),
+        Some(shift_let_go.control)
+    );
+}
+
+fn osc_kept_at(path: std::path::PathBuf) -> WhereExternalControlsAreKept {
+    WhereExternalControlsAreKept {
+        osc_listening: Some(path),
+        ..Default::default()
+    }
+}
+
 fn turned_on_at(port: u16) -> OscListeningAsked {
     OscListeningAsked {
         listening: true,
@@ -121,7 +195,8 @@ async fn send_an_osc_fader_at(position: f32, port: u16) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_osc_fader_is_learned_once_osc_is_turned_on() {
-    let external_controls = ExternalControlsOfThisRuntime::new(None, CancellationToken::new());
+    let external_controls =
+        ExternalControlsOfThisRuntime::new(Default::default(), CancellationToken::new());
     assert!(!external_controls.osc_listening().await.listening);
     let port = a_free_port().await;
     let osc = external_controls
@@ -132,7 +207,7 @@ async fn an_osc_fader_is_learned_once_osc_is_turned_on() {
 
     let learns = Arc::clone(&external_controls);
     let learning =
-        tokio::spawn(async move { learns.learn_a_control(Duration::from_secs(30)).await });
+        tokio::spawn(async move { learns.learn_a_control(None, Duration::from_secs(30)).await });
     while external_controls
         .moves_heard
         .controls_being_learned
@@ -143,10 +218,7 @@ async fn an_osc_fader_is_learned_once_osc_is_turned_on() {
     }
     send_an_osc_fader_at(0.25, port).await;
     send_an_osc_fader_at(0.5, port).await;
-    let learned = learning
-        .await
-        .expect("the learn does not panic")
-        .expect("OSC is heard");
+    let learned = learning.await.expect("the learn does not panic");
     assert_eq!(
         learned.control,
         Some(ExternalControl::Osc {
@@ -170,15 +242,15 @@ async fn an_osc_fader_is_learned_once_osc_is_turned_on() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_learn_answers_no_control_when_its_time_is_up_or_the_runtime_stops() {
     let stopping = CancellationToken::new();
-    let external_controls = ExternalControlsOfThisRuntime::new(None, stopping.clone());
+    let external_controls =
+        ExternalControlsOfThisRuntime::new(Default::default(), stopping.clone());
     external_controls
         .set_osc_listening(turned_on_at(a_free_port().await))
         .await
         .expect("a free port is listened on");
     let learned = external_controls
-        .learn_a_control(Duration::from_millis(1))
-        .await
-        .expect("OSC is heard");
+        .learn_a_control(None, Duration::from_millis(1))
+        .await;
     assert_eq!(learned.control, None);
     assert_eq!(
         external_controls
@@ -190,9 +262,8 @@ async fn a_learn_answers_no_control_when_its_time_is_up_or_the_runtime_stops() {
 
     stopping.cancel();
     let learned = external_controls
-        .learn_a_control(Duration::from_secs(600))
-        .await
-        .expect("OSC is heard");
+        .learn_a_control(None, Duration::from_secs(600))
+        .await;
     assert_eq!(learned.control, None);
 }
 
@@ -202,8 +273,10 @@ async fn osc_stays_as_it_was_left_when_the_runtime_starts_again() {
     let kept_at = state.path().join("osc-listening.json");
     let port = a_free_port().await;
     {
-        let before =
-            ExternalControlsOfThisRuntime::new(Some(kept_at.clone()), CancellationToken::new());
+        let before = ExternalControlsOfThisRuntime::new(
+            osc_kept_at(kept_at.clone()),
+            CancellationToken::new(),
+        );
         before
             .set_osc_listening(turned_on_at(port))
             .await
@@ -223,7 +296,8 @@ async fn osc_stays_as_it_was_left_when_the_runtime_starts_again() {
             .await
             .expect("the port it holds itself is listened on again");
     }
-    let after = ExternalControlsOfThisRuntime::new(Some(kept_at.clone()), CancellationToken::new());
+    let after =
+        ExternalControlsOfThisRuntime::new(osc_kept_at(kept_at.clone()), CancellationToken::new());
     // The run before lets go of its port as its task ends.
     let osc = loop {
         after.listen_for_osc_as_it_was_left().await;
@@ -236,7 +310,8 @@ async fn osc_stays_as_it_was_left_when_the_runtime_starts_again() {
     assert_eq!((osc.listening, osc.port), (true, port));
 
     std::fs::write(&kept_at, "not json").expect("the file is written");
-    let unreadable = ExternalControlsOfThisRuntime::new(Some(kept_at), CancellationToken::new());
+    let unreadable =
+        ExternalControlsOfThisRuntime::new(osc_kept_at(kept_at), CancellationToken::new());
     assert!(!unreadable.osc_listening().await.listening);
 }
 
@@ -246,12 +321,12 @@ async fn osc_heard_again_once_its_port_is_free_no_longer_says_why_it_was_not() {
     let kept_at = state.path().join("osc-listening.json");
     let port = a_free_port().await;
     let before =
-        ExternalControlsOfThisRuntime::new(Some(kept_at.clone()), CancellationToken::new());
+        ExternalControlsOfThisRuntime::new(osc_kept_at(kept_at.clone()), CancellationToken::new());
     before
         .set_osc_listening(turned_on_at(port))
         .await
         .expect("a free port is listened on");
-    let after = ExternalControlsOfThisRuntime::new(Some(kept_at), CancellationToken::new());
+    let after = ExternalControlsOfThisRuntime::new(osc_kept_at(kept_at), CancellationToken::new());
     after.listen_for_osc_as_it_was_left().await;
     assert!(after.osc_listening().await.not_listening_because.is_some());
 
@@ -277,7 +352,8 @@ async fn a_port_another_program_holds_is_refused_and_osc_is_left_as_it_was() {
         .local_addr()
         .expect("a bound socket has an address")
         .port();
-    let external_controls = ExternalControlsOfThisRuntime::new(None, CancellationToken::new());
+    let external_controls =
+        ExternalControlsOfThisRuntime::new(Default::default(), CancellationToken::new());
     let port = a_free_port().await;
     let as_it_was = external_controls
         .set_osc_listening(turned_on_at(port))

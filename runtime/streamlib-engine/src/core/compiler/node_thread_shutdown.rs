@@ -58,7 +58,7 @@ pub struct NodeDisplayNameAndId {
     pub node_display_name: String,
 }
 
-struct SignaledNodeThread {
+pub(crate) struct SignaledNodeThread {
     node: NodeDisplayNameAndId,
     join_handle: JoinHandle<()>,
     kind: NodeThreadKind,
@@ -125,6 +125,22 @@ pub(crate) fn stop_node_threads_signaling_every_thread_before_joining_any(
     teardown_progress_note: &TeardownProgressNoteOfOneProject,
     abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
 ) -> Vec<NodeDisplayNameAndId> {
+    join_node_threads_signaled(
+        the_project_the_nodes_belong_to,
+        signal_node_threads_to_stop(graph_arc, the_project_the_nodes_belong_to, node_run_ids),
+        budgets,
+        is_shutdown_forced,
+        teardown_progress_note,
+        abandoned_node_threads,
+    )
+}
+
+/// Tell each of `node_run_ids` to stop, joining none; the threads to join.
+fn signal_node_threads_to_stop(
+    graph_arc: &Arc<RwLock<Graph>>,
+    the_project_the_nodes_belong_to: &LoadedProjectIdentity,
+    node_run_ids: &[NodeRunId],
+) -> Vec<SignaledNodeThread> {
     let mut signaled_threads = Vec::with_capacity(node_run_ids.len());
     for node_run_id in node_run_ids {
         the_project_the_nodes_belong_to.publish_on_this_projects_topic(
@@ -156,7 +172,18 @@ pub(crate) fn stop_node_threads_signaling_every_thread_before_joining_any(
             });
         }
     }
+    signaled_threads
+}
 
+/// Join each of `signaled_threads` within its budget; the nodes of those abandoned.
+fn join_node_threads_signaled(
+    the_project_the_nodes_belong_to: &LoadedProjectIdentity,
+    signaled_threads: Vec<SignaledNodeThread>,
+    budgets: NodeThreadJoinBudgets,
+    is_shutdown_forced: impl Fn() -> bool,
+    teardown_progress_note: &TeardownProgressNoteOfOneProject,
+    abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
+) -> Vec<NodeDisplayNameAndId> {
     let abandoned_by_this_removal = join_every_signaled_node_thread_within_its_budget(
         signaled_threads,
         budgets,
@@ -181,23 +208,71 @@ pub(crate) fn stop_node_threads_signaling_every_thread_before_joining_any(
     abandoned_nodes
 }
 
-pub(crate) fn remove_nodes_signaling_every_thread_before_joining_any(
+/// The nodes a compile told to stop and has not yet joined nor taken out of the graph.
+#[derive(Default)]
+pub(crate) struct NodesSignaledToLeave {
+    nodes_and_why_each_leaves: Vec<(NodeRunId, WhyTheNodeLeaves)>,
+    /// Those a node standing under the same UUID took the values set live over from already.
+    replaced_under_their_uuid: Vec<NodeRunId>,
+    signaled_threads: Vec<SignaledNodeThread>,
+}
+
+impl NodesSignaledToLeave {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.nodes_and_why_each_leaves.is_empty()
+    }
+}
+
+/// Tell each of `nodes_and_why_each_leaves` to stop, joining none, so what takes their place is
+/// wired while they stop; [`join_and_drop_the_nodes_signaled`] takes them out.
+pub(crate) fn signal_nodes_to_leave(
     graph_arc: &Arc<RwLock<Graph>>,
     the_project_the_nodes_belong_to: &LoadedProjectIdentity,
     nodes_and_why_each_leaves: &[(NodeRunId, WhyTheNodeLeaves)],
+) -> NodesSignaledToLeave {
+    let node_run_ids: Vec<NodeRunId> = nodes_and_why_each_leaves
+        .iter()
+        .map(|(node_run_id, _)| node_run_id.clone())
+        .collect();
+    let replaced_under_their_uuid = {
+        let graph = graph_arc.write();
+        nodes_and_why_each_leaves
+            .iter()
+            .filter(|(node_run_id, why)| {
+                graph.hand_the_values_set_live_to_the_replacement_of(node_run_id, *why)
+            })
+            .map(|(node_run_id, _)| node_run_id.clone())
+            .collect()
+    };
+    NodesSignaledToLeave {
+        nodes_and_why_each_leaves: nodes_and_why_each_leaves.to_vec(),
+        replaced_under_their_uuid,
+        signaled_threads: signal_node_threads_to_stop(
+            graph_arc,
+            the_project_the_nodes_belong_to,
+            &node_run_ids,
+        ),
+    }
+}
+
+/// Join each thread of `leaving`, then take its nodes out of the graph.
+pub(crate) fn join_and_drop_the_nodes_signaled(
+    graph_arc: &Arc<RwLock<Graph>>,
+    the_project_the_nodes_belong_to: &LoadedProjectIdentity,
+    leaving: NodesSignaledToLeave,
     budgets: NodeThreadJoinBudgets,
     is_shutdown_forced: impl Fn() -> bool,
     teardown_progress_note: &TeardownProgressNoteOfOneProject,
     abandoned_node_threads: &Mutex<Vec<AbandonedNodeThreadStillRunning>>,
 ) -> Result<Vec<NodeDisplayNameAndId>> {
-    let node_run_ids: Vec<NodeRunId> = nodes_and_why_each_leaves
-        .iter()
-        .map(|(node_run_id, _)| node_run_id.clone())
-        .collect();
-    let abandoned_nodes = stop_node_threads_signaling_every_thread_before_joining_any(
-        graph_arc,
+    let NodesSignaledToLeave {
+        nodes_and_why_each_leaves,
+        replaced_under_their_uuid,
+        signaled_threads,
+    } = leaving;
+    let abandoned_nodes = join_node_threads_signaled(
         the_project_the_nodes_belong_to,
-        &node_run_ids,
+        signaled_threads,
         budgets,
         is_shutdown_forced,
         teardown_progress_note,
@@ -205,7 +280,7 @@ pub(crate) fn remove_nodes_signaling_every_thread_before_joining_any(
     );
 
     let mut first_node_left_behind = None;
-    for (node_run_id, why) in nodes_and_why_each_leaves {
+    for (node_run_id, why) in &nodes_and_why_each_leaves {
         {
             let mut graph = graph_arc.write();
             if let Some(state) = graph
@@ -216,7 +291,12 @@ pub(crate) fn remove_nodes_signaling_every_thread_before_joining_any(
             {
                 state.transition_to(NodeState::Stopped);
             }
-            if !graph.drop_the_node(node_run_id, *why) {
+            let dropped = if replaced_under_their_uuid.contains(node_run_id) {
+                graph.drop_the_node_keeping_the_values_set_live(node_run_id)
+            } else {
+                graph.drop_the_node(node_run_id, *why)
+            };
+            if !dropped {
                 first_node_left_behind.get_or_insert_with(|| node_run_id.clone());
                 continue;
             }
@@ -430,17 +510,23 @@ mod tests {
     ) -> (Arc<RwLock<Graph>>, Vec<NodeDisplayNameAndId>) {
         let graph_arc = Arc::new(RwLock::new(graph));
         let abandoned_node_threads = Mutex::new(Vec::new());
-        let abandoned = remove_nodes_signaling_every_thread_before_joining_any(
+        let project = LoadedProjectIdentity {
+            runtime_id: "node-thread-shutdown-test".to_string(),
+            project_id: "main".to_string(),
+            project_tag: crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1),
+        };
+        let leaving = signal_nodes_to_leave(
             &graph_arc,
-            &LoadedProjectIdentity {
-                runtime_id: "node-thread-shutdown-test".to_string(),
-                project_id: "main".to_string(),
-                project_tag: crate::core::runtime::LoadedProjectTag::numbered_for_a_test(1),
-            },
+            &project,
             &node_run_ids
                 .iter()
                 .map(|node_run_id| (node_run_id.clone(), WhyTheNodeLeaves::Removed))
                 .collect::<Vec<_>>(),
+        );
+        let abandoned = join_and_drop_the_nodes_signaled(
+            &graph_arc,
+            &project,
+            leaving,
             budgets,
             is_shutdown_forced,
             &TeardownProgressNoteOfOneProject::default(),

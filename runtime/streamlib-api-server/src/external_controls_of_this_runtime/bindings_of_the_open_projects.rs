@@ -1,8 +1,8 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The bindings of every open project, each moving its input as its control moves and showing the
-//! input's value back on a motor fader or a lit pad.
+//! The bindings of every open project, each moving its input or its action as its control
+//! moves and showing the value back on a motor fader or a lit pad.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Weak, mpsc};
@@ -21,12 +21,13 @@ use streamlib::sdk::runtime::{OperationsOnTheProjectsLoadedInThisRuntime, Projec
 use streamlib_external_control_devices::{ExternalControlMove, MidiMessageBytes};
 use streamlib_project_repository::{ProjectRepositoriesOpenInThisRuntime, TatolabProjectFile};
 use streamlib_runtime_client_contract::local_api_wire_contract::{
-    ExternalControl, ExternalControlBinding, GraphOnTheWire,
+    ExternalControl, ExternalControlBinding, ExternalControlTarget, GraphOnTheWire,
 };
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::action_a_control_moves::ACTION_INPUT;
 use super::bindings_at_work::{
     BindingAtWork, BindingsAtWork, WhatABindingSets, WhetherALaterValueReplacesIt,
 };
@@ -77,7 +78,22 @@ pub(super) enum HeardByTheBindings {
         project: Uuid,
         answer: oneshot::Sender<WhyEachInputDoesNotFollow>,
     },
+    /// Someone asks whether the project joins the event `name` to anything, as all heard before
+    /// leaves it.
+    AskedWhetherAnEventIsListenedFor {
+        project: Uuid,
+        name: String,
+        answer: oneshot::Sender<WhetherAnEventIsListenedFor>,
+    },
     TheRuntimeStops,
+}
+
+/// Whether a project joins anything to an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WhetherAnEventIsListenedFor {
+    Yes,
+    No,
+    TheProjectIsNotOpen,
 }
 
 impl HeardByTheBindings {
@@ -114,6 +130,30 @@ pub(super) struct BindingsOfTheOpenProjects {
 }
 
 impl BindingsOfTheOpenProjects {
+    /// Whether the project `project` joins the event `name` to anything.
+    fn whether_an_event_is_listened_for(
+        &self,
+        project: Uuid,
+        name: &str,
+    ) -> WhetherAnEventIsListenedFor {
+        let mut open = self
+            .projects
+            .values()
+            .filter(|open| open.location.project == project)
+            .peekable();
+        if open.peek().is_none() {
+            return WhetherAnEventIsListenedFor::TheProjectIsNotOpen;
+        }
+        let joined = open.flat_map(|open| &open.at_work.bindings).any(|at_work| {
+            matches!(&at_work.saved.control, ExternalControl::Event { name: heard } if heard == name)
+        });
+        if joined {
+            WhetherAnEventIsListenedFor::Yes
+        } else {
+            WhetherAnEventIsListenedFor::No
+        }
+    }
+
     /// Why the input of each binding of the project `project` does not follow its control; empty
     /// for a project that is not open.
     fn why_each_input_does_not_follow(&self, project: Uuid) -> WhyEachInputDoesNotFollow {
@@ -123,7 +163,7 @@ impl BindingsOfTheOpenProjects {
             .flat_map(|open| &open.at_work.bindings)
             .map(|at_work| {
                 let why = at_work
-                    .input
+                    .moves
                     .as_ref()
                     .err()
                     .or(at_work.refused_because.as_ref())
@@ -203,13 +243,22 @@ impl WhatMovesTheBoundInputs {
                 member,
                 value,
             } => {
-                if let Some(open) = self.bindings.projects.get_mut(&project_id) {
-                    for at_work in open
-                        .at_work
-                        .those_that_move(node, &input, member.as_deref())
-                    {
-                        at_work.take_a_value_read(value.clone());
-                    }
+                let Some(open) = self.bindings.projects.get_mut(&project_id) else {
+                    return Some(());
+                };
+                for at_work in open
+                    .at_work
+                    .those_that_move(node, &input, member.as_deref())
+                {
+                    at_work.take_a_value_read(value.clone());
+                }
+                let moves_an_action = open.at_work.bindings.iter().any(|at_work| {
+                    matches!(at_work.saved.target, ExternalControlTarget::Action { .. })
+                });
+                if moves_an_action && input == ACTION_INPUT {
+                    // A node may carry another action now.
+                    self.set_every_value_waiting(values_to_set)?;
+                    self.find_what_each_binding_moves(&project_id)?;
                 }
             }
             HeardByTheBindings::TheOpenProjectsChanged => self.read_the_open_projects()?,
@@ -239,6 +288,18 @@ impl WhatMovesTheBoundInputs {
                     .is_err()
                 {
                     tracing::debug!("whoever asked about the bindings of a project left");
+                }
+            }
+            HeardByTheBindings::AskedWhetherAnEventIsListenedFor {
+                project,
+                name,
+                answer,
+            } => {
+                let listened_for = self
+                    .bindings
+                    .whether_an_event_is_listened_for(project, &name);
+                if answer.send(listened_for).is_err() {
+                    tracing::debug!("who sent an event went away before it was answered");
                 }
             }
             HeardByTheBindings::TheRuntimeStops => return None,
@@ -286,8 +347,12 @@ impl WhatMovesTheBoundInputs {
         for (project_id, sets) in to_set {
             let waiting = values_to_set.entry(project_id.clone()).or_default();
             let on_the_same_input = waiting.sets.iter().position(|before| {
-                (&before.set.node, &before.set.input, &before.set.member)
-                    == (&sets.set.node, &sets.set.input, &sets.set.member)
+                let (before, set) = (&before.set, &sets.set);
+                let both_fire = before.value.is_none() && set.value.is_none();
+                // One transaction's fires are made at one time, and a press after a release is
+                // another.
+                before.node == set.node
+                    && (both_fire || (&before.input, &before.member) == (&set.input, &set.member))
             });
             if let Some(before) = on_the_same_input {
                 let both_replaced = sets.replaced == WhetherALaterValueReplacesIt::Yes
@@ -347,11 +412,18 @@ impl WhatMovesTheBoundInputs {
         let Some(open) = bindings.projects.get_mut(project_id) else {
             return Some(());
         };
+        for place in places.iter().flatten() {
+            if let Some(at_work) = open.at_work.bindings.get_mut(*place) {
+                at_work.refused_because = None;
+            }
+        }
         for ((set, place), refused_because) in sets.iter().zip(places).zip(refused) {
             open.at_work
                 .know_that_it_was_set(set, refused_because.is_some());
-            if let Some(at_work) = open.at_work.bindings.get_mut(place) {
-                at_work.refused_because = refused_because;
+            let at_work = place.and_then(|place| open.at_work.bindings.get_mut(place));
+            if let Some(at_work) = at_work {
+                // One binding of an action makes many sets, and any refused is told.
+                at_work.refused_because = at_work.refused_because.take().or(refused_because);
             }
         }
         Some(())
@@ -418,7 +490,7 @@ impl WhatMovesTheBoundInputs {
             return Some(());
         };
         let saved = self.the_bindings_saved_in(&location)?;
-        {
+        let sets_that_let_go = {
             let bindings = &mut self.bindings;
             let Some(open) = bindings.projects.get_mut(project_id) else {
                 return Some(());
@@ -432,27 +504,7 @@ impl WhatMovesTheBoundInputs {
             if is_as_it_was {
                 return Some(());
             }
-            let mut unchanged = BTreeSet::new();
-            let mut before: BTreeMap<Uuid, BindingAtWork> =
-                std::mem::take(&mut open.at_work.bindings)
-                    .into_iter()
-                    .map(|at_work| (at_work.saved.binding, at_work))
-                    .collect();
-            open.at_work.bindings = saved
-                .into_iter()
-                .map(|saved| {
-                    before
-                        .remove(&saved.binding)
-                        .filter(|at_work| at_work.saved == saved)
-                        .inspect(|at_work| {
-                            unchanged.insert(at_work.saved.binding);
-                        })
-                        .unwrap_or_else(|| BindingAtWork::of(saved))
-                })
-                .collect();
-            open.at_work
-                .held
-                .keep_the_holds_of(|binding| unchanged.contains(&binding));
+            let sets_that_let_go = open.at_work.take_the_saved(saved);
             if open.at_work.bindings.is_empty() {
                 open._listener_kept_subscribed = None;
             } else if open._listener_kept_subscribed.is_none() {
@@ -461,7 +513,12 @@ impl WhatMovesTheBoundInputs {
                         tracing::warn!(project_id, "the project's changes are not heard, so its controls may show an old value: {failure}");
                     }).ok();
             }
-        }
+            sets_that_let_go
+        };
+        let mut waiting = ValuesToSetLive {
+            sets: sets_that_let_go,
+        };
+        self.set_the_values_waiting(project_id, &mut waiting)?;
         self.find_what_each_binding_moves(project_id)
     }
 

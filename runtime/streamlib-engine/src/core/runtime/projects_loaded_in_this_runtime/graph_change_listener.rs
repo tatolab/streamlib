@@ -18,7 +18,8 @@ use crate::core::runtime::RuntimeStatus;
 
 /// Listener, subscribed to one comp's topic, that compiles that comp's graph when it changes,
 /// and makes a failed node of it anew in place: at once when an input of it changes, and after a
-/// wait, doubling with each failure, when its cause lies outside the graph.
+/// wait, doubling with each failure, when its cause lies outside the graph, or once, as soon as
+/// the nodes one edit removes left, when it was built beside them by that edit.
 pub(crate) struct GraphChangeListener {
     status: Arc<Mutex<RuntimeStatus>>,
     runtime_context: Arc<Mutex<Option<Arc<RuntimeContext>>>>,
@@ -47,7 +48,8 @@ impl GraphChangeListener {
 
     /// Make the node `node_run_id` anew once its cause may have passed, when it failed for a
     /// cause the runtime retries while the project is started: after the wait its failures so far
-    /// earn, unless it was made anew meanwhile.
+    /// earn, unless it was made anew meanwhile. One that failed beside a node leaving is made anew
+    /// whatever its cause, once, as soon as that one left.
     fn make_anew_after_a_wait_when_the_runtime_retries(&self, node_run_id: &NodeRunId) {
         let Some(state) = self
             .compiler
@@ -58,7 +60,21 @@ impl GraphChangeListener {
         let Some(cause) = state.failure_cause() else {
             return;
         };
-        if !cause.is_retried_by_the_runtime() || *self.status.lock() != RuntimeStatus::Started {
+        if *self.status.lock() != RuntimeStatus::Started {
+            return;
+        }
+        // The commit waits for the one under way, which ends once the nodes it removes left.
+        if state.take_the_retry_a_node_leaving_beside_it_earns() {
+            tracing::info!(
+                "[{node_run_id}] failed while a node the same edit removes still stopped \
+                 ({cause:?}); it is made anew once that one left"
+            );
+            self.compiler
+                .log_that_each_failed_node_is_made_anew([node_run_id]);
+            self.commit_the_graph_once_started();
+            return;
+        }
+        if !cause.is_retried_by_the_runtime() {
             return;
         }
         let Some(runtime_context) = self.runtime_context.lock().clone() else {

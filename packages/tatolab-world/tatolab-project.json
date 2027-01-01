@@ -1,0 +1,6 @@
+{
+  "dependencies": [],
+  "description": "Runs game rules and physics on a steady step, moving the objects of a scene.",
+  "name": "World",
+  "project": "46be09bb-0a1c-4031-81c2-c4ce282ccb87"
+}
