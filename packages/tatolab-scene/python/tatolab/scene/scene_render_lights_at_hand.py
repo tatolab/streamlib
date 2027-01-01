@@ -28,6 +28,7 @@ _BYTES_AT_HAND = MOST_LIGHTS_AT_HAND * _TEXELS_PER_LIGHT * _TEXEL_BYTES
 #: What a surface is lit by from every way alike in a scene without lights.
 _LIGHT_WITHOUT_LIGHTS = 0.6
 _DOME = 4
+_SHINING_FROM_A_FACE = 1.5
 
 #: What reads the lights' records, `texel(light, texel)` being texel `texel` of light `light`'s:
 #: `LightsAtHand` for the first `MOST_LIGHTS_AT_HAND` and `LightsInTheTexture` for any. One loop that
@@ -42,8 +43,10 @@ static const bool DISK_LIGHTS = true;
 // Whether the scene's lights light its surfaces at all: `scene_render_left_out`.
 static const bool THE_LIGHTS_LIGHT = true;
 [[vk::binding({BOUNCED_LIGHT_BINDING_NUMBER + 4}, 0)]] cbuffer {LIGHTS_AT_HAND_BINDING} {{
-    float4 from_the_domes_images;
-    float4 from_every_way;
+    float3 from_the_domes_images;
+    uint shining_from_a_point_0;
+    float3 from_every_way;
+    uint shining_from_a_point_1;
     float4 texels_at_hand[{MOST_LIGHTS_AT_HAND * _TEXELS_PER_LIGHT}];
 }}
 interface LightRecords {{
@@ -108,4 +111,6 @@ def _laid_out(textures: Any) -> bytes:
     around = numpy.zeros((2, 4), dtype="<f4")
     around[0, :3] = radiance[from_an_image].sum(axis=0)
     around[1, :3] = radiance[~from_an_image].sum(axis=0) if len(lights) else _LIGHT_WITHOUT_LIGHTS
+    shining = numpy.flatnonzero(lights[:MOST_LIGHTS_AT_HAND, 0, 0] < _SHINING_FROM_A_FACE)
+    around.view("<u4")[:, 3] = [sum(1 << int(at - first) for at in shining if first <= at < first + 32) for first in (0, 32)]
     return around.tobytes() + records[:_BYTES_AT_HAND].ljust(_BYTES_AT_HAND, b"\0")

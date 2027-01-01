@@ -9,9 +9,16 @@ SHARE = 0.01
 IN_STEP = False
 #: Whether the shaders know that no face shines an image, a live picture or within a cone.
 PLAIN_FACES = False
+#: Whether the shaders know the lights that shine from a point, and those that shine from a face.
+POINTS = True
+FACES = True
 
 
 def of_the_reaching(source: str) -> str:
+    if not FACES:
+        told = "if (!THE_LIGHTS_LIGHT) return float3(0.0, 0.0, 0.0);"
+        assert source.count(told) == 1
+        source = source.replace(told, "return float3(0.0, 0.0, 0.0);")
     if IN_STEP:
         for name, first, body in (
             ("to_look_at", "uint light = word * 32u + firstbitlow(to_look_at);", "uint light = word * 32u + firstbitlow(every);"),
@@ -38,4 +45,12 @@ def of_the_faces(source: str) -> str:
         ):
             assert source.count(known) == 1, known
             source = source.replace(known, plain)
+    return source
+
+
+def of_the_points(source: str) -> str:
+    if not POINTS:
+        told = "if (!THE_LIGHTS_LIGHT) return 0;"
+        assert source.count(told) == 1
+        source = source.replace(told, "return 0;")
     return source
