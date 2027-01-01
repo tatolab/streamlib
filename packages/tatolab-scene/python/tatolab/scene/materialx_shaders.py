@@ -35,7 +35,9 @@ _LIGHT_LOOP_SOURCES = 1
 #: How an image is read at a fragment, among those helpers.
 IMAGE_READ = """// How many mip levels coarser than its footprint an image is read, below 0 finer.
 static float image_level_bias = 0.0;
-float4 texture(Sampler2D tex, float2 uv) { return tex.SampleBias(uv, image_level_bias); }"""
+float4 texture(Sampler2D tex, float2 uv) {
+    return THE_TEXTURES_ARE_READ ? tex.SampleBias(uv, image_level_bias) : IN_PLACE_OF_A_TEXTURE;
+}"""
 
 #: The texture a relief reads its heights from, by the name its shader binds it under, which a
 #: shader with one holds: `materialx_relief`.
@@ -45,9 +47,18 @@ RELIEF_HEIGHTS = "relief_heights"
 #: which the rewrite replaces with ones over a combined `Sampler2D`.
 _COMBINED_SAMPLER_PRELUDE = f"""typealias SamplerTexture2D = Sampler2D;
 
-float4 textureLod(Sampler2D tex, float2 uv, float lod) {{ return tex.SampleLevel(uv, lod); }}
+// Whether the material reads its images, `scene_render_left_out`, and the texel each is where it
+// does not: a middling color, and as a normal map one that leaves the surface's normal as it is.
+static const bool THE_TEXTURES_ARE_READ = true;
+static const float4 IN_PLACE_OF_A_TEXTURE = float4(0.5, 0.5, 1.0, 1.0);
+
+float4 textureLod(Sampler2D tex, float2 uv, float lod) {{
+    return THE_TEXTURES_ARE_READ ? tex.SampleLevel(uv, lod) : IN_PLACE_OF_A_TEXTURE;
+}}
 {IMAGE_READ}
-float4 textureGrad(Sampler2D tex, float2 uv, float2 ddx_, float2 ddy_) {{ return tex.SampleGrad(uv, ddx_, ddy_); }}
+float4 textureGrad(Sampler2D tex, float2 uv, float2 ddx_, float2 ddy_) {{
+    return THE_TEXTURES_ARE_READ ? tex.SampleGrad(uv, ddx_, ddy_) : IN_PLACE_OF_A_TEXTURE;
+}}
 int2 textureSize(Sampler2D tex, int mipLevel)
 {{
     uint width, height, levels;
@@ -194,6 +205,16 @@ def _pack_into(data: bytearray, offset: int, type_name: str, value: object) -> N
             struct.pack_into("<3f", data, offset + 16 * row, *numbers[3 * row : 3 * row + 3])
 
 
+#: A function of MaterialX's noises, each of which hands back numbers about 0, as the generator
+#: writes it, up to its body.
+_NOISE = re.compile(r"^((float[234]?) mx_(?:perlin|cell|fractal2d|fractal3d|worley)_noise_\w+\([^)]*\)\s*\{)", re.M)
+
+
+def with_noise_that_can_be_left_out(source: str) -> str:
+    """`source` whose noises are 0 where the material reads no textures."""
+    return _NOISE.sub(r"\1\n    if (!THE_TEXTURES_ARE_READ) return \2(0.0);", source)
+
+
 def rewritten_for_combined_samplers(source: str) -> tuple[str, list[str]]:
     """`source` with its textures as combined samplers named as the generator names them, out of
     its `cbuffer`, and those names in order."""
@@ -324,7 +345,7 @@ def generated_shader_of(
     pixel = shader.getStage(mx_gen.PIXEL_STAGE)
     source = shader.getSourceCode(mx_gen.PIXEL_STAGE)
     rewritten, texture_names = rewritten_for_combined_samplers(source)
-    rewritten = written_for_each_kind_of_light(rewritten)
+    rewritten = with_noise_that_can_be_left_out(written_for_each_kind_of_light(rewritten))
 
     textures: "dict[str, str]" = {}
     declared = []
@@ -418,7 +439,12 @@ _IRRADIANCE_RETURNED = re.compile(r"(    return Li \* u_envLightIntensity(?: \* 
 #: has none, or in a scene without lights, which is lit softly all around. What blocks the sky dims
 #: it, `occlusion` the share it lets through.
 DOME_READ_SLANG = """
+// Whether what surrounds a surface lights it, the dome and the scene's other surfaces:
+// `scene_render_left_out`.
+static const bool THE_SURROUNDINGS_LIGHT = true;
+
 float3 domes_reflected(SamplerCube prefiltered, float3 way, float level, float occlusion) {
+    if (!THE_SURROUNDINGS_LIGHT) return float3(0.0, 0.0, 0.0);
     float3 light = from_every_way.rgb * occlusion;
     float3 radiance = from_the_domes_images.rgb;
     if (any(radiance > 0.0)) light += radiance * dome_reflection_reaching(prefiltered, way, level, occlusion);
@@ -426,6 +452,7 @@ float3 domes_reflected(SamplerCube prefiltered, float3 way, float level, float o
 }
 
 float3 domes_scattered(SamplerCube irradiance, float3 n, float occlusion) {
+    if (!THE_SURROUNDINGS_LIGHT) return float3(0.0, 0.0, 0.0);
     float3 light = from_every_way.rgb * occlusion;
     float3 radiance = from_the_domes_images.rgb;
     if (any(radiance > 0.0)) light += radiance * dome_irradiance_reaching(irradiance, n, occlusion);
@@ -526,6 +553,7 @@ SCENE_LIGHTS_SLANG = (
     + """
 int numActiveLightSources()
 {
+    if (!THE_LIGHTS_LIGHT) return 0;
     return max(int(view.light_count), 1);
 }
 
@@ -609,9 +637,13 @@ def _names(source: str, name: str) -> bool:
 
 
 #: What the entry point of a lit surface's shader reads of the scene's light at its fragment.
-_LIGHT_REACHES_THE_FRAGMENT = """    scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);
-    scene_bounced_light = bounced_light_reaching(fragment.clip_position, fragment.camera_depth);
-    scene_glow_shine = glow_shine_reaching(fragment.clip_position, fragment.camera_depth);
+_LIGHT_REACHES_THE_FRAGMENT = """    scene_reflection = scene_bounced_light = float4(0.0, 0.0, 0.0, 0.0);
+    scene_glow_shine = float3(0.0, 0.0, 0.0);
+    if (THE_SURROUNDINGS_LIGHT) {
+        scene_reflection = scene_reflection_reaching(fragment.clip_position, fragment.camera_depth);
+        scene_bounced_light = bounced_light_reaching(fragment.clip_position, fragment.camera_depth);
+        scene_glow_shine = glow_shine_reaching(fragment.clip_position, fragment.camera_depth);
+    }
     dome_light_reaches(fragment.world_position, normalize(fragment.world_normal), fragment.clip_position.xy);
     area_lights_reach(fragment.world_position, normalize(fragment.world_normal));
     reflections_found = scene_reflection.a;
@@ -646,9 +678,9 @@ def _lit_by_the_scene(
     source = source.replace(_LIGHT_LIST, "").replace(_LIGHT_COUNT, SCENE_LIGHTS_SLANG)
     dome_suns_read, area_lights_reaching = bindings.dome_suns_read, AREA_LIGHTS_REACHING_SLANG
     if RELIEF_HEIGHTS in shader.textures:
-        source = _followed_by(source, _LIGHT_IN_ITS_SHADOW, " radiance *= relief_shadow(l);")
-        dome_suns_read = _followed_by(dome_suns_read, _SUN_IN_ITS_SHADOW, " dome_suns_lit[sun] *= relief_shadow(towards);")
-        area_lights_reaching = _followed_by(area_lights_reaching, _FACE_IN_ITS_SHADOW, " left *= relief_shadow(l);")
+        source = _followed_by(source, _LIGHT_IN_ITS_SHADOW, " if (THE_LIGHTS_CAST_SHADOWS) radiance *= relief_shadow(l);")
+        dome_suns_read = _followed_by(dome_suns_read, _SUN_IN_ITS_SHADOW, " if (THE_LIGHTS_CAST_SHADOWS) dome_suns_lit[sun] *= relief_shadow(towards);")
+        area_lights_reaching = _followed_by(area_lights_reaching, _FACE_IN_ITS_SHADOW, " if (THE_LIGHTS_CAST_SHADOWS) left *= relief_shadow(l);")
         area_lights_reaching = area_lights_reaching.replace("SHADOWS_ITSELF = false", "SHADOWS_ITSELF = true")
     source = _LIGHT_SAMPLE.sub(
         r"light_reaching(activeLightIndex, \1.positionWorld, normalize(\1.normalWorld), u_viewPosition, lightShader);\n"

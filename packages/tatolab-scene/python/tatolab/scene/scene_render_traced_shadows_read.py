@@ -32,6 +32,7 @@ TRACED_SHADOWS_READ_SLANG = f"""
 // see-through one in front of it, which reads its lights' shadows from the atlas. Their depth is below
 // 0 where only the lights without a view there were traced.
 void traced_shadows_reach(float4 position, float depth) {{
+    if (!THE_LIGHTS_LIGHT || !THE_LIGHTS_CAST_SHADOWS) return;
     uint width, height;
     {SCATTERED_SHARE_BINDING}.GetDimensions(width, height);
     if (width <= 1u) return;
