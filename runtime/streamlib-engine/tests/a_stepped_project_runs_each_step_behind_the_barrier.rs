@@ -449,21 +449,25 @@ fn nodes_paced_by_real_time_load_in_a_stepped_project_and_never_hold_its_steps()
         }),
     )
     .expect("a stepped project holding nodes paced by real time loads");
-    let started = Instant::now();
     project.start().expect("the project starts");
     project
         .wait_until_every_node_is_running(Duration::from_secs(10))
         .expect("a manual node paced by real time runs in a stepped project");
-    wait_for_the_project_to_end(&project, Duration::from_secs(30));
-    let ran_for = started.elapsed();
-
-    let held_by_the_slow_live_node =
-        REAL_TIME_PACED_NODE_MACHINE_TIME_PER_CALL * STEPS_THE_PROJECT_RUNS as u32;
+    // Steps held by the slow live node would end one to each of its calls, however
+    // slowly the machine runs both.
+    let given_up_at = Instant::now() + Duration::from_secs(30);
+    while (TICKS_THE_SINK_TOOK.lock().len() as u64) < STEPS_THE_PROJECT_RUNS
+        && Instant::now() < given_up_at
+    {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let live_ticks_meanwhile = TICKS_THE_REAL_TIME_SINK_TOOK.load(Ordering::Relaxed);
     assert!(
-        ran_for < held_by_the_slow_live_node / 2,
-        "{STEPS_THE_PROJECT_RUNS} unpaced steps took {ran_for:?} beside a node paced by real time \
-         taking {REAL_TIME_PACED_NODE_MACHINE_TIME_PER_CALL:?} a call"
+        live_ticks_meanwhile < STEPS_THE_PROJECT_RUNS / 2,
+        "{STEPS_THE_PROJECT_RUNS} unpaced steps ended in the time of {live_ticks_meanwhile} calls of \
+         a node paced by real time"
     );
+    wait_for_the_project_to_end(&project, Duration::from_secs(30));
     let ticks_the_sink_took = TICKS_THE_SINK_TOOK.lock().clone();
     assert_eq!(
         ticks_the_sink_took
