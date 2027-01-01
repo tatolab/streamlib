@@ -474,6 +474,8 @@ class SurfacesSeen:
         self._ordered_from: Any = None
         # The cards the color pass draws in each turn of what is laid over the opaque surfaces.
         self._cards_of_each_turn: "list[tuple[int, int] | None]" = [None]
+        #: How many of the passes last planned draw the opaque surfaces: the first of them.
+        self.opaque_drawn = 0
         #: Whether some of the glass drawn is what the depth pass draws there.
         self.some_glass_hides_its_depth = False
         #: Whether each flag a pass names is on this frame.
@@ -747,6 +749,7 @@ class SurfacesSeen:
         if len(made_from) != len(self._solid_parts[0]) or not all(map(is_, made_from, self._solid_parts[0])):
             self._solid_parts = (made_from, self._surfaces.cut_outs.passes(cut_out, targets))
         far_sides = self._far_sides_in(taken, first_index)
+        self.opaque_drawn = len(opaque)
         return [*opaque, *self._solid_parts[1], *far_sides, *(drawn for turn in laid_over for drawn in turn)]
 
     def _far_sides_in(self, taken: _TakenByEveryDraw, first_index: int) -> "list[FramePass]":
@@ -866,7 +869,8 @@ class SurfacesSeen:
             if held_by not in self._values_of_draws:
                 self._values_of_draws[held_by] = self._values(draw)
             bindings[PIXEL_UNIFORM_BUFFER] = self._values_of_draws[held_by]
-        arguments = self._arguments(taken, bindings, indices, in_view, targets_of(draw.kind))
+        left_in = self._surfaces.values_built_in.what_it_leaves_in(kernel)
+        arguments = self._arguments(taken, bindings, indices, in_view, (HDR_COLOR,) if left_in else targets_of(draw.kind), left_in)
         if draw.copies_of is not None:
             arguments["draw_counts"] = Counts({})
         elif draw.place is not None:
@@ -881,17 +885,13 @@ class SurfacesSeen:
         )
 
     def _arguments(
-        self,
-        taken: _TakenByEveryDraw,
-        bindings: "dict[str, Any]",
-        indices: "tuple[int, int]",
-        in_view: "dict[str, Any] | None",
-        drawn_into: "tuple[str, ...]",
+        self, taken: _TakenByEveryDraw, bindings: "dict[str, Any]", indices: "tuple[int, int]", in_view: "dict[str, Any] | None",
+        drawn_into: "tuple[str, ...]", left_in: "tuple[Any, ...]" = (),
     ) -> "dict[str, Any]":
         """What a pass drawing `indices` of the index buffer, from the first so many, into `drawn_into` is drawn
-        with, binding `bindings`: the ranges of them `in_view` alone, or all of them for `None`."""
+        with, binding `bindings`: the ranges of them `in_view` alone, or all of them for `None`; and into `left_in`."""
         first_index, index_count = indices
-        color_targets = [taken.targets[name] for name in drawn_into]
+        color_targets = [*(taken.targets[name] for name in drawn_into), *left_in]
         return {
             **{name: value for name, value in taken.arguments.items() if name != "shading_rates" or drawn_into != LAID_OVER_TARGETS},
             "bindings": bindings,
