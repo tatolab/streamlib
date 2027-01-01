@@ -7,7 +7,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::{HistoryView, KernelInterface, ResourceIndex};
-use crate::core::rhi::{DrawCall, DrawIndexedCall, IndexRange, IndexType};
+use crate::core::rhi::{DrawCall, DrawIndexedCall, IndexRange, IndexType, MeshesOfADraw};
 use crate::vulkan::rhi::MeshBuiltAgain;
 
 /// The pipeline stages an access happens in.
@@ -520,6 +520,9 @@ pub(crate) struct RasterPass {
     /// The stretches of the index buffer an indexed draw reads, one after
     /// another, in place of the one `draw` names.
     pub(crate) index_ranges: Option<Arc<[IndexRange]>>,
+    /// An indexed draw taken apart by the meshes it draws, for a submission
+    /// that counts each.
+    pub(crate) meshes: Option<Arc<MeshesOfADraw>>,
     pub(crate) extent: (u32, u32),
     pub(crate) push_constants: Vec<u8>,
     pub(crate) uniform_buffers: Vec<UniformBufferFill>,

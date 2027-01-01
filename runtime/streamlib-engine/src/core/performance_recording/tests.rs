@@ -309,6 +309,7 @@ pub(crate) fn the_show(project_id: &str) -> WhatARecordingIsOf {
             driver: "its driver 1.2".to_owned(),
         }),
         counts_graphics_work: false,
+        counts_each_mesh: false,
         nodes: Vec::new(),
     }
 }

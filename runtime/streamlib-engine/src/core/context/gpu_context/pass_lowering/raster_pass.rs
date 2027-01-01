@@ -143,6 +143,9 @@ impl GpuContext {
         if let Some(ranges) = &raster.index_ranges {
             draw_bindings.set_index_ranges(Arc::clone(ranges));
         }
+        if let Some(meshes) = &raster.meshes {
+            draw_bindings.count_apart(Arc::clone(meshes));
+        }
         for uniform_buffer in &raster.uniform_buffers {
             draw_bindings
                 .set_uniform_bytes(uniform_buffer.binding, uniform_buffer.bytes.clone())?;

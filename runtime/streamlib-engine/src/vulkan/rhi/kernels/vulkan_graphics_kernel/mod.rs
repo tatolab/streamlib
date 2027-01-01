@@ -26,7 +26,7 @@ use std::ffi::c_void;
 
 use crate::core::rhi::{
     BufferUsages, DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec,
-    GraphicsKernelDescriptor, GraphicsPipelineState, IndexRange, IndexType, Texture,
+    GraphicsKernelDescriptor, GraphicsPipelineState, IndexRange, IndexType, MeshesOfADraw, Texture,
     VertexInputState, VulkanLayout,
 };
 use crate::core::{Error, Result};
@@ -87,6 +87,9 @@ pub(crate) struct PendingState {
     /// The stretches of the index buffer an indexed draw reads in place of
     /// the one its call names, one draw of each in order.
     index_ranges: Option<Arc<[IndexRange]>>,
+    /// The indexed draw taken apart by the meshes it draws, recorded so where
+    /// each is counted.
+    meshes: Option<Arc<MeshesOfADraw>>,
 }
 
 impl PendingState {
@@ -97,12 +100,19 @@ impl PendingState {
             vertex_buffers: HashMap::new(),
             index_buffer: None,
             index_ranges: None,
+            meshes: None,
         }
     }
 
     /// Have an indexed draw read `ranges` of the index buffer.
     pub(crate) fn read_the_index_ranges(&mut self, ranges: Arc<[IndexRange]>) {
         self.index_ranges = Some(ranges);
+    }
+
+    /// Count each of `meshes` of an indexed draw by itself, where the
+    /// recorder counts.
+    pub(crate) fn count_apart(&mut self, meshes: Arc<MeshesOfADraw>) {
+        self.meshes = Some(meshes);
     }
 }
 
@@ -227,7 +237,7 @@ mod spirv_validation;
 mod staged_graphics_draw_bindings;
 
 use crate::vulkan::rhi::kernels::kernel_pipeline_shared_by_its_descriptor_rings::KernelPipelineSharedByItsDescriptorRings;
-pub(crate) use offscreen_drawing::OffscreenPassChecked;
+pub(crate) use offscreen_drawing::{DrawCountedByItsMeshes, OffscreenPassChecked};
 pub use staged_graphics_draw_bindings::StagedGraphicsDrawBindings;
 
 impl VulkanGraphicsKernelInner {

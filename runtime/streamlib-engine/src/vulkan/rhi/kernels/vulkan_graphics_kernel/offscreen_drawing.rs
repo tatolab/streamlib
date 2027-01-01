@@ -1,12 +1,14 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::sync::Arc;
+
 use vulkanalia::prelude::v1_4::*;
 use vulkanalia::vk;
 
 use crate::core::rhi::{
-    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsDynamicState, IndexRange, ScissorRect,
-    VertexInputState, Viewport,
+    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsDynamicState, IndexRange,
+    MeshesOfADraw, ScissorRect, VertexInputState, Viewport,
 };
 use crate::core::{Error, Result};
 
@@ -140,17 +142,20 @@ impl VulkanGraphicsKernelInner {
     }
 
     /// Record the bind and draw of `pass` into the rendering scope open on
-    /// `command_buffer`, whose attachments are its own.
+    /// `command_buffer`, whose attachments are its own; `counted` has each
+    /// mesh of it drawn by itself, in the same order, inside a query of its own.
     pub(crate) fn record_the_draw_of(
         &self,
         command_buffer: vk::CommandBuffer,
         pass: &OffscreenPassChecked,
+        counted: Option<&DrawCountedByItsMeshes>,
     ) {
         self.record_bind_and_draw_into_the_command_buffer(
             command_buffer,
             pass.slot,
             &pass.staged,
             pass.draw,
+            counted,
         );
     }
 
@@ -237,6 +242,7 @@ impl VulkanGraphicsKernelInner {
         slot: u32,
         pending: &PendingState,
         draw: DrawKind,
+        counted: Option<&DrawCountedByItsMeshes>,
     ) {
         let descriptor_set = self.descriptor_sets[slot as usize];
 
@@ -368,8 +374,7 @@ impl VulkanGraphicsKernelInner {
                         first_index: d.first_index,
                         index_count: d.index_count,
                     }];
-                    let ranges = pending.index_ranges.as_deref().unwrap_or(&the_calls_own);
-                    for range in ranges {
+                    let draw_the_range = |range: &IndexRange| {
                         self.device.cmd_draw_indexed(
                             command_buffer,
                             range.index_count,
@@ -378,6 +383,31 @@ impl VulkanGraphicsKernelInner {
                             d.vertex_offset,
                             d.first_instance,
                         );
+                    };
+                    match counted {
+                        Some(counted) => {
+                            for (query, part) in (counted.first_query..).zip(&counted.meshes.parts)
+                            {
+                                self.device.cmd_begin_query(
+                                    command_buffer,
+                                    counted.query_pool,
+                                    query,
+                                    vk::QueryControlFlags::empty(),
+                                );
+                                draw_the_range(&part.reads);
+                                self.device.cmd_end_query(
+                                    command_buffer,
+                                    counted.query_pool,
+                                    query,
+                                );
+                            }
+                        }
+                        None => pending
+                            .index_ranges
+                            .as_deref()
+                            .unwrap_or(&the_calls_own)
+                            .iter()
+                            .for_each(draw_the_range),
                     }
                 }
             }
@@ -536,7 +566,20 @@ pub(crate) struct OffscreenPassChecked {
     draw: DrawKind,
 }
 
+/// A draw whose meshes are each counted by a query of their own, the first
+/// `first_query` of `query_pool`.
+pub(crate) struct DrawCountedByItsMeshes {
+    pub(crate) query_pool: vk::QueryPool,
+    pub(crate) first_query: u32,
+    pub(crate) meshes: Arc<MeshesOfADraw>,
+}
+
 impl OffscreenPassChecked {
+    /// The meshes it is taken apart by where each is counted.
+    pub(crate) fn meshes(&self) -> Option<&Arc<MeshesOfADraw>> {
+        self.staged.meshes.as_ref()
+    }
+
     /// How many targets it draws into, its depth target among them.
     pub(crate) fn attachment_count(&self) -> usize {
         self.color_attachments.len() + usize::from(self.depth_attachment.is_some())

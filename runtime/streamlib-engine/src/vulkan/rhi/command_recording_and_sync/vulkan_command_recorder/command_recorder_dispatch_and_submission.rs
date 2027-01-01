@@ -123,10 +123,20 @@ impl RhiCommandRecorderInner {
             .kernel
             .begin_the_rendering_scope_of(self.command_buffer, &first.checked, stores);
         for pass in passes {
-            let counted =
-                self.begin_counting_a_pass(|| WhatAPassWasGiven::Draws(pass.checked.draws()));
-            pass.kernel
-                .record_the_draw_of(self.command_buffer, &pass.checked);
+            let counted_by_its_meshes = pass
+                .checked
+                .meshes()
+                .and_then(|meshes| self.count_a_draw_by_its_meshes(pass.checked.draws(), meshes));
+            let counted = if counted_by_its_meshes.is_some() {
+                None
+            } else {
+                self.begin_counting_a_pass(|| WhatAPassWasGiven::Draws(pass.checked.draws()))
+            };
+            pass.kernel.record_the_draw_of(
+                self.command_buffer,
+                &pass.checked,
+                counted_by_its_meshes.as_ref(),
+            );
             self.end_counting_a_pass(counted);
             self.record_a_gpu_timestamp_mark();
         }

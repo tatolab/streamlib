@@ -439,6 +439,7 @@ impl HostVulkanDevice {
                     // A query cannot span the command buffers of a submission, so the GPU counts
                     // nothing in one.
                     work_counted: work_said_of(completed.work_known).into_iter().collect(),
+                    meshes_counted: Vec::new(),
                 });
         }
         completed.timestamps

@@ -6,6 +6,7 @@
 mod geometry_buffers;
 mod graphics_kernel_ops;
 mod helper_buffers_rewritten_once_unread;
+mod meshes_of_one_draw;
 mod one_graphics_draw;
 mod pass_lists_of_one_helper;
 mod pipeline_state_from_wire;
@@ -14,6 +15,7 @@ mod target_of_one_draw;
 mod tests;
 mod textures_the_draws_sample;
 mod uniform_buffer_patched_at;
+mod uniform_buffers_of_one_draw;
 mod viewport_and_scissor_checked;
 
 pub(super) use geometry_buffers::{
@@ -24,6 +26,7 @@ pub(super) use helper_buffers_rewritten_once_unread::{
     handle_order_a_storage_buffer_rewrite, handle_wait_for_the_gpu_reads_of_a_pixel_buffer,
     wait_for_the_gpu_reads_of_a_pixel_buffer,
 };
+pub(super) use meshes_of_one_draw::handle_name_the_meshes_of_a_vertex_buffer;
 pub(super) use one_graphics_draw::{
     GraphicsDrawResolvedOnce, declare_one_graphics_draw_for_a_tick, every_subresource_of,
     resolve_one_graphics_draw, what_a_binding_of_the_kind_takes,

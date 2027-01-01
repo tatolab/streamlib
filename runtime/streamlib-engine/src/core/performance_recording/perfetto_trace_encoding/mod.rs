@@ -550,6 +550,7 @@ impl PerfettoTraceEncoder {
             beat,
             graphics_device,
             counts_graphics_work,
+            counts_each_mesh: _,
             nodes: _,
         } = &self.what_it_is_of;
         let mut facts = vec![

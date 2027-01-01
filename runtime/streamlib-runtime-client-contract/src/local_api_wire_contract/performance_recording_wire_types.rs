@@ -21,6 +21,9 @@ pub struct StartRecordingToolResult {
     pub ends_by_itself_after_seconds: u32,
     /// Whether it counts what the graphics card does in each pass.
     pub counts_graphics_work: bool,
+    /// Whether it counts each mesh of a pass by itself too.
+    #[serde(default)]
+    pub counts_each_mesh: bool,
 }
 
 /// The `stop_recording` operation's result: a recording that ended, saved whole.
@@ -143,6 +146,9 @@ pub struct SavedRecordingOnTheWire {
     /// Whether it counts what the graphics card does in each pass.
     #[serde(default)]
     pub counts_graphics_work: bool,
+    /// Whether it counts each mesh of a pass by itself too, which `total_recorded_meshes` answers.
+    #[serde(default)]
+    pub counts_each_mesh: bool,
     /// When it began, in milliseconds since 1970 began, UTC.
     pub began_at_unix_ms: u64,
     /// Its file, on the runtime's machine.

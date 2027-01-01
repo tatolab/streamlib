@@ -17,7 +17,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ChangeRecordingLimitsToolResult, ChangeRecordingToolResult, DeleteRecordingToolResult,
     EndOfASavedRecording, ExportRecordingToolResult, GraphicsDeviceOfARecording,
     ListRecordingsToolResult, ProjectBeat, RecordingLimits, RecordingUnderWaySoFar,
-    SavedRecordingOnTheWire, WhyARecordingEndedOnTheWire,
+    SavedRecordingOnTheWire, TotalOfARecordedMesh, WhyARecordingEndedOnTheWire,
 };
 use streamlib_runtime_client_contract::once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
@@ -38,6 +38,8 @@ const RECORDING_FACTS_FILE_SUFFIX: &str = ".recording.json";
 /// What follows a recording's id in the name of the file the input values it began with are kept
 /// in: apart from its facts, which every listing reads.
 const INPUT_VALUES_FILE_SUFFIX: &str = ".input_values.json";
+/// What follows a recording's id in the name of the file what it counted of each mesh is kept in.
+const MESHES_FILE_SUFFIX: &str = ".meshes.json";
 const LIMITS_FILE_NAME: &str = "limits.json";
 
 /// The form recordings are written in: raised with each change a reader of the form before it would
@@ -63,6 +65,9 @@ pub(crate) struct WhatARecordingIsOf {
     /// Whether what the graphics card does in each pass is counted.
     #[serde(default)]
     pub(crate) counts_graphics_work: bool,
+    /// Whether each mesh of a pass is counted by itself too.
+    #[serde(default)]
+    pub(crate) counts_each_mesh: bool,
     /// Every node of its comp, kept in a file of their own.
     #[serde(skip)]
     pub(crate) nodes: Vec<InputValuesOfANodeAsARecordingBegan>,
@@ -320,18 +325,26 @@ impl SavedPerformanceRecordings {
         recording_id: &str,
     ) -> Result<Option<Vec<InputValuesOfANodeAsARecordingBegan>>> {
         refuse_an_id_that_is_not_one_file_name(recording_id)?;
-        let does_not_read = |failure: std::io::Error| {
-            Error::Runtime(format!(
-                "the input values the recording `{recording_id}` began with do not read: {failure}"
-            ))
-        };
-        match std::fs::read(self.path_of_the_input_values_of(recording_id)) {
-            Ok(kept) => serde_json::from_slice(&kept)
-                .map(Some)
-                .map_err(|failure| does_not_read(failure.into())),
-            Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(failure) => Err(does_not_read(failure)),
-        }
+        read_as_json_where_there_is_one(&self.path_of_the_input_values_of(recording_id))
+    }
+
+    /// Keep `meshes`, what the recording `recording_id` counted of each, beside its file.
+    pub(super) fn keep_the_meshes_of(
+        &self,
+        recording_id: &str,
+        meshes: &[TotalOfARecordedMesh],
+    ) -> Result<()> {
+        write_as_json(&self.path_of_the_meshes_of(recording_id), &meshes)
+    }
+
+    /// What the recording `recording_id` counted of each mesh; `None` for one that counted none by
+    /// itself, and for one whose runtime was gone before it ended.
+    pub(super) fn meshes_it_counted(
+        &self,
+        recording_id: &str,
+    ) -> Result<Option<Vec<TotalOfARecordedMesh>>> {
+        refuse_an_id_that_is_not_one_file_name(recording_id)?;
+        read_as_json_where_there_is_one(&self.path_of_the_meshes_of(recording_id))
     }
 
     /// Hold every recording to `limits` from now on, deleting nothing until the next one is
@@ -616,6 +629,7 @@ impl SavedPerformanceRecordings {
             beat,
             graphics_device,
             counts_graphics_work,
+            counts_each_mesh,
             nodes: _,
         } = facts.what_it_is_of;
         Ok(SavedRecordingOnTheWire {
@@ -629,6 +643,7 @@ impl SavedPerformanceRecordings {
             runtime_version: facts.runtime_version,
             graphics_device,
             counts_graphics_work,
+            counts_each_mesh,
             began_at_unix_ms: facts.began_at_unix_ms,
             path,
             bytes: file.len(),
@@ -664,6 +679,7 @@ impl SavedPerformanceRecordings {
         for beside_it in [
             self.path_of_the_facts_of(recording_id),
             self.path_of_the_input_values_of(recording_id),
+            self.path_of_the_meshes_of(recording_id),
         ] {
             if let Err(failure) = remove_a_file_that_may_be_gone(&beside_it) {
                 tracing::warn!(
@@ -707,6 +723,11 @@ impl SavedPerformanceRecordings {
             .join(format!("{recording_id}{INPUT_VALUES_FILE_SUFFIX}"))
     }
 
+    fn path_of_the_meshes_of(&self, recording_id: &str) -> PathBuf {
+        self.directory
+            .join(format!("{recording_id}{MESHES_FILE_SUFFIX}"))
+    }
+
     fn announce_a_change_of(&self, recording_id: &str) {
         self.announce(ChangeOfTheSavedRecordings::Recording(
             recording_id.to_owned(),
@@ -748,6 +769,20 @@ fn remove_a_file_that_may_be_gone(path: &Path) -> Result<()> {
             )))
         }
         _ => Ok(()),
+    }
+}
+
+/// What [`write_as_json`] wrote at `path`; `None` where nothing is.
+fn read_as_json_where_there_is_one<Kept: DeserializeOwned>(path: &Path) -> Result<Option<Kept>> {
+    let does_not_read = |failure: std::io::Error| {
+        Error::Runtime(format!("{} does not read: {failure}", path.display()))
+    };
+    match std::fs::read(path) {
+        Ok(kept) => serde_json::from_slice(&kept)
+            .map(Some)
+            .map_err(|failure| does_not_read(failure.into())),
+        Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(failure) => Err(does_not_read(failure)),
     }
 }
 

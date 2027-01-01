@@ -7,7 +7,7 @@
 use crate::core::Result;
 use std::sync::Arc;
 
-use crate::core::rhi::{IndexRange, IndexType, Texture};
+use crate::core::rhi::{IndexRange, IndexType, MeshesOfADraw, Texture};
 use crate::vulkan::rhi::VulkanBufferLike;
 
 use super::{PendingState, VulkanGraphicsKernel};
@@ -144,6 +144,20 @@ impl StagedGraphicsDrawBindings {
     /// another, in place of the stretch its call names.
     pub(crate) fn set_index_ranges(&mut self, ranges: Arc<[IndexRange]>) {
         self.staged.read_the_index_ranges(ranges);
+    }
+
+    /// Have an indexed draw count each of `meshes` by itself, where the
+    /// recorder counts.
+    pub(crate) fn count_apart(&mut self, meshes: Arc<MeshesOfADraw>) {
+        self.staged.count_apart(meshes);
+    }
+
+    /// How many parts the draw is taken apart into where each is counted.
+    pub(crate) fn parts_counted_apart(&self) -> usize {
+        self.staged
+            .meshes
+            .as_ref()
+            .map_or(1, |meshes| meshes.parts.len())
     }
 
     /// What this draw staged, with each uniform buffer filled into the buffer

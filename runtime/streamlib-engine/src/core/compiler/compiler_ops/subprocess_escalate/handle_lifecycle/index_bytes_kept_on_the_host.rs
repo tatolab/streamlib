@@ -17,8 +17,13 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::core::error::{Error, Result};
+use crate::core::rhi::{IndexType, MeshesNamedInAVertexBuffer, StretchOfOneMesh};
+
+/// The most draws one index buffer keeps the meshes of: past them it starts over.
+const MOST_DRAWS_WHOSE_MESHES_ARE_KEPT: usize = 64;
 
 /// One index buffer's bytes as the GPU holds them, and the last range of
 /// them a draw was checked for since they last changed.
@@ -32,6 +37,34 @@ struct IndexBytesOfOneBuffer {
     /// The span of the bytes refills that failed may have left differing from
     /// the buffer, until a refill covering all of it succeeds.
     unconfirmed: Option<Range<usize>>,
+    /// The meshes of draws that read it, while a recording counts each: kept
+    /// until a refill of any byte one read.
+    meshes_read: Vec<MeshesADrawReads>,
+}
+
+/// Indices a draw reads of an index buffer bound from byte `offset`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct IndicesADrawReads {
+    pub(crate) offset: u64,
+    pub(crate) index_type: IndexType,
+    pub(crate) first_index: u32,
+    pub(crate) index_count: u32,
+    pub(crate) vertex_offset: i32,
+}
+
+impl IndicesADrawReads {
+    fn bytes(&self) -> Range<u64> {
+        let index_size = self.index_type.byte_size();
+        let start = self.offset + u64::from(self.first_index) * index_size;
+        start..start + u64::from(self.index_count) * index_size
+    }
+}
+
+/// The meshes `reads` are of, by the names of them in `named`.
+struct MeshesADrawReads {
+    reads: IndicesADrawReads,
+    named: Arc<MeshesNamedInAVertexBuffer>,
+    stretches: Arc<[StretchOfOneMesh]>,
 }
 
 impl IndexBytesOfOneBuffer {
@@ -125,6 +158,7 @@ impl IndexBytesKeptOnTheHost {
                 checked: None,
                 being_refilled: None,
                 unconfirmed: None,
+                meshes_read: Vec::new(),
             },
         );
     }
@@ -156,6 +190,10 @@ impl IndexBytesKeptOnTheHost {
                 ))
             })?;
         kept.checked = None;
+        kept.meshes_read.retain(|meshes| {
+            let read = meshes.reads.bytes();
+            read.end <= byte_offset as u64 || (byte_offset + byte_count) as u64 <= read.start
+        });
         let failed = kept
             .being_refilled
             .replace(byte_offset..byte_offset + byte_count);
@@ -219,6 +257,58 @@ impl IndexBytesKeptOnTheHost {
         })?;
         kept.refuse_bytes_not_known_to_match(surface_id)?;
         kept.bytes_at(surface_id, read)
+    }
+
+    /// Which of the meshes `named` in the vertex buffer it pulls from a draw
+    /// reading `reads` of `surface_id` draws, read out of the copy once until
+    /// a refill changes any of it. Refused as [`Self::bytes_a_draw_may_read`]
+    /// refuses.
+    pub(crate) fn stretches_of_one_mesh(
+        &mut self,
+        surface_id: &str,
+        reads: IndicesADrawReads,
+        named: &Arc<MeshesNamedInAVertexBuffer>,
+    ) -> Result<Arc<[StretchOfOneMesh]>> {
+        let kept_before = self.by_surface_id.get(surface_id).and_then(|kept| {
+            kept.meshes_read
+                .iter()
+                .find(|meshes| meshes.reads == reads && Arc::ptr_eq(&meshes.named, named))
+        });
+        if let Some(meshes) = kept_before {
+            return Ok(Arc::clone(&meshes.stretches));
+        }
+        let indices = self.bytes_a_draw_may_read(surface_id, reads.bytes())?;
+        let stretches_of = |indices: &mut dyn Iterator<Item = u32>| {
+            named.stretches_of_one_mesh(reads.first_index, indices, reads.vertex_offset)
+        };
+        let stretches: Arc<[_]> = match reads.index_type {
+            IndexType::Uint16 => stretches_of(
+                &mut indices
+                    .as_chunks()
+                    .0
+                    .iter()
+                    .map(|bytes| u16::from_le_bytes(*bytes).into()),
+            ),
+            IndexType::Uint32 => stretches_of(
+                &mut indices
+                    .as_chunks()
+                    .0
+                    .iter()
+                    .map(|bytes| u32::from_le_bytes(*bytes)),
+            ),
+        }
+        .into();
+        if let Some(kept) = self.by_surface_id.get_mut(surface_id) {
+            if kept.meshes_read.len() >= MOST_DRAWS_WHOSE_MESHES_ARE_KEPT {
+                kept.meshes_read.clear();
+            }
+            kept.meshes_read.push(MeshesADrawReads {
+                reads,
+                named: Arc::clone(named),
+                stretches: Arc::clone(&stretches),
+            });
+        }
+        Ok(stretches)
     }
 
     /// Drop the copy of `surface_id`, whose buffer was let go of.
