@@ -3,9 +3,11 @@
 
 //! A mesh of many triangles is laid out again in fewer, each step no farther off it than it says.
 
-use super::tests::a_triangle;
+use super::tests::{a_drawing, a_triangle};
 use super::{DrawingTextures, EarlierLayout, FACES_OFFSET, FLOATS_PER_CORNER};
-use crate::scene_drawing::{DrawnMesh, SceneDrawing};
+use crate::scene_drawing::{
+    DrawnMesh, DrawnSkin, INFLUENCES_PER_POINT, MaterialInput, SceneDrawing,
+};
 
 /// A ball of radius 1, `around` by half as many faces of two triangles.
 fn a_ball(path: &str, around: usize, double_sided: bool) -> DrawnMesh {
@@ -133,4 +135,61 @@ fn a_drawing_that_keeps_its_corners_keeps_its_simpler_meshes() {
     assert_eq!(again.vertices.generation, first.vertices.generation);
     assert!(!again.vertices.simpler.meshes.is_empty());
     assert_eq!(again.vertices.simpler, first.vertices.simpler);
+}
+
+#[test]
+fn a_mesh_that_turns_see_through_loses_its_simpler_meshes() {
+    let mut drawing = SceneDrawing {
+        meshes: vec![DrawnMesh {
+            material: Some(0),
+            ..a_ball("/Ball", 32, false)
+        }],
+        ..a_drawing()
+    };
+    drawing.materials[0].opacity_threshold = 0.0;
+    let solid = DrawingTextures::of(&drawing, EarlierLayout::default());
+    drawing.materials[0].opacity = MaterialInput::Value(0.5);
+
+    let see_through = DrawingTextures::of(&drawing, solid.earlier_layout());
+
+    assert!(!solid.vertices.simpler.meshes.is_empty());
+    assert!(see_through.vertices.simpler.meshes.is_empty());
+    assert_ne!(see_through.vertices.generation, solid.vertices.generation);
+}
+
+#[test]
+fn a_point_another_joint_moves_stays_in_every_simpler_mesh() {
+    let mut ball = a_ball("/Ball", 64, false);
+    // One point in the middle of a side, which alone is its joint's.
+    let moved = ball.positions[6 * (16 * 64 + 7)];
+    let is_it = |at: &[f32; 3]| (0..3).all(|axis| (at[axis] - moved[axis]).abs() < 1e-5);
+    ball.corner_points = (ball.positions.iter())
+        .map(|at| u32::from(is_it(at)))
+        .collect();
+    let skin = DrawnSkin {
+        skeleton: "/Skeleton".to_owned(),
+        joint_indices: [0, 1].map(|joint| [joint; INFLUENCES_PER_POINT]).into(),
+        joint_weights: [[1.0, 0.0, 0.0, 0.0]; 2].into(),
+        joint_transforms: vec![openusd::gf::Mat4d::IDENTITY; 2],
+    };
+    let holds_it = |mesh: DrawnMesh| {
+        let textures = of(vec![mesh]);
+        let simpler = &textures.vertices.simpler;
+        let mut of_each = simpler.meshes.iter().map(|mesh| {
+            let vertices = &simpler.vertices[mesh.corners.clone()];
+            vertices
+                .iter()
+                .any(|&vertex| is_it(&floats_at(&textures, vertex, 0)))
+        });
+        (simpler.meshes.len() > 1, of_each.all(|holds| holds))
+    };
+
+    assert_eq!(holds_it(ball.clone()), (true, false));
+    assert_eq!(
+        holds_it(DrawnMesh {
+            skin: Some(skin),
+            ..ball
+        }),
+        (true, true)
+    );
 }

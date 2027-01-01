@@ -202,7 +202,10 @@ class RangesInView:
     while the view does not draw it. So which ranges a draw reads stays while the camera moves, and what they hold alone
     is written."""
 
-    def __init__(self, nearest_first: bool = False) -> None:
+    def __init__(self, nearest_first: bool = False, as_they_are: bool = False) -> None:
+        # Whether each mesh is drawn as it is, however far off, as a draw that tells what is under the
+        # pointer draws it.
+        self._as_they_are = as_they_are
         # Whether the ranges up to the run a view orders itself hold the nearest meshes first, which a
         # draw of the whole index buffer alone may then name.
         self._nearest_first = nearest_first
@@ -237,7 +240,7 @@ class RangesInView:
         if not len(self._meshes):
             return
         seen, beside, steps_simpler = (each[self._meshes] for each in meshes.seen_through(view))
-        as_simple = steps_simpler == self._steps
+        as_simple = (0 if self._as_they_are else steps_simpler) == self._steps
         seen, beside = seen & as_simple, beside & as_simple
         drawn = int(self._counts @ beside)
         if self._written is not None:

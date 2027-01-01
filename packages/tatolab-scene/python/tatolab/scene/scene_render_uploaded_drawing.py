@@ -67,7 +67,7 @@ class UploadedDrawing:
         self._filled_through: "dict[str, TexelsCopiedInOnTheGpu]" = {}
         self._vertex_of = VertexOfEachCorner()
         # The ranges of each index buffer that a view draws, by the buffer's name.
-        self._in_view = {name: RangesInView(nearest_first=True) for name in INDEX_BUFFERS}
+        self._in_view = {name: RangesInView(nearest_first=True, as_they_are=name != "indices") for name in INDEX_BUFFERS}
         # The run of corners each index buffer orders for its view, those of the see-through meshes.
         self._ordered: "dict[str, tuple[int, int]]" = {}
         # What the records are of, and their bytes, as uploaded last and as the last frame drawn

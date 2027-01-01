@@ -14,8 +14,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use meshopt::{SimplifyOptions, VertexDataAdapter};
 use openusd::gf::Vec3f;
 
-use super::FLOATS_PER_CORNER;
 use super::vertices_shared::{FRONT, vertex_but_for_the_front};
+use super::{FACES_OFFSET, FLOATS_PER_CORNER};
+use crate::scene_drawing::DrawnSkin;
 
 /// The fewest triangles a mesh has to be worth drawing in fewer.
 const FEWEST_TRIANGLES: usize = 128;
@@ -29,15 +30,26 @@ const WORTH_HOLDING: f64 = 0.8;
 /// The farthest a simpler mesh may lie from its mesh, as a share of half the diagonal of its box.
 const FARTHEST_OFF: f32 = 0.05;
 
-/// How much a change of the normal by its whole length counts as, as a share of the mesh's size.
-const NORMALS_COUNT: f32 = 0.02;
+/// How much a change of the normal by its whole length counts as, as a share of the mesh's size: a
+/// glossy panel that stands 100 pixels across its half shows its normals turned by a degree.
+const NORMALS_COUNT: f32 = 0.7;
 
 /// How much a change of the texture coordinates by a whole image counts as, as that share.
 const COORDINATES_COUNT: f32 = 0.05;
 
+/// How much a point moved by one joint beside one moved by another counts as, as that share: a
+/// point between two joints is as good as gone once they part.
+const JOINTS_COUNT: f32 = 0.2;
+
 /// The fields of a corner a simpler mesh keeps close to its mesh's: its normal and its texture
 /// coordinates, which follow each other.
 const KEPT_CLOSE: Range<usize> = 4..9;
+
+/// The field of a corner that holds its point where a skin moves its mesh.
+const POINT_INDEX_OFFSET: usize = FACES_OFFSET + 1;
+
+/// Twice the area of a triangle that covers nothing, as a share of the square of the mesh's size.
+const COVERS_NOTHING: f32 = 1e-7;
 
 /// How nearly a corner's front must face as a triangle does to stand for it, as a cosine.
 const FACES_ALIKE: f32 = 0.9;
@@ -67,9 +79,29 @@ pub struct SimplerMeshes {
 type InFewerTriangles = (Vec<u32>, f32);
 
 /// A mesh to draw in fewer triangles: its corners, and whether it shows either side.
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct ToSimplify {
     pub(super) corners: Range<usize>,
     pub(super) double_sided: bool,
+    /// For each point a skin moves, where the joints that move it lie as `parted_by_their_joints`
+    /// places them; empty for a mesh no skin moves.
+    pub(super) moved_by: Vec<[f32; 3]>,
+}
+
+/// For each point of `skin`, its joints' places, weighted as they move it: each joint stands in a
+/// place of its own, so points two joints move lie as far apart as the joints part them.
+pub(super) fn parted_by_their_joints(skin: &DrawnSkin) -> Vec<[f32; 3]> {
+    // Steps of a sequence that fills a cube evenly, no two joints of a skeleton near each other.
+    const STEPS: [f64; 3] = [0.819_172_513_4, 0.671_043_606_7, 0.549_700_477_9];
+    (skin.joint_indices.iter().zip(skin.joint_weights.iter()))
+        .map(|(joints, weights)| {
+            STEPS.map(|step| {
+                (joints.iter().zip(weights))
+                    .map(|(&joint, weight)| (f64::from(joint) * step).fract() as f32 * weight)
+                    .sum()
+            })
+        })
+        .collect()
 }
 
 impl SimplerMeshes {
@@ -134,14 +166,18 @@ fn in_fewer_triangles(floats: &[f32], mesh: &ToSimplify) -> Vec<InFewerTriangles
         NORMALS_COUNT * size,
         COORDINATES_COUNT * size,
         COORDINATES_COUNT * size,
+        JOINTS_COUNT * size,
+        JOINTS_COUNT * size,
+        JOINTS_COUNT * size,
     ];
     let mut simpler: Vec<InFewerTriangles> = Vec::new();
-    let mut drawn_in = points.corners.len();
+    let mesh_drawn = points.corners_that_draw(size);
+    let mut drawn_in = mesh_drawn.len();
     loop {
         let wanted = (drawn_in as f64 / 3.0 * SHARE_KEPT) as usize * 3;
         let mut off = 0.0;
         let corners = meshopt::simplify_with_attributes_and_locks(
-            &points.corners,
+            &mesh_drawn,
             &positions,
             points.kept_close.as_flattened(),
             &weights,
@@ -171,8 +207,8 @@ struct PointsOfAMesh<'floats> {
     /// The point each corner is at.
     corners: Vec<u32>,
     positions: Vec<[f32; 3]>,
-    /// What each holds of `KEPT_CLOSE`.
-    kept_close: Vec<[f32; 5]>,
+    /// What each holds of `KEPT_CLOSE`, then where its joints lie.
+    kept_close: Vec<[f32; 8]>,
     /// The corners at each point, as vertices of the drawing: all at the first point, then all at
     /// the next, and where those of each start.
     vertices: Vec<u32>,
@@ -195,7 +231,13 @@ impl<'floats> PointsOfAMesh<'floats> {
                 point_of[at] = positions.len() as u32;
                 let held = &floats[vertex as usize * FLOATS_PER_CORNER..][..FLOATS_PER_CORNER];
                 positions.push([held[0], held[1], held[2]]);
-                kept_close.push(std::array::from_fn(|field| held[KEPT_CLOSE.start + field]));
+                let joints = (mesh.moved_by.get(held[POINT_INDEX_OFFSET] as usize))
+                    .copied()
+                    .unwrap_or_default();
+                kept_close.push(std::array::from_fn(|field| {
+                    let of_the_corner = held[KEPT_CLOSE].get(field).copied();
+                    of_the_corner.unwrap_or_else(|| joints[field - KEPT_CLOSE.len()])
+                }));
                 counts.push(0);
             }
             let point = point_of[first_at];
@@ -237,6 +279,26 @@ impl<'floats> PointsOfAMesh<'floats> {
         (half.is_finite() && half > 0.0).then_some(half)
     }
 
+    /// Its corners without the triangles that cover nothing beside its `size`, as those at the ends of
+    /// a ball: they draw nothing, and the simplifier folds their neighbors over them.
+    fn corners_that_draw(&self, size: f32) -> Vec<u32> {
+        let covers_something = |triangle: &&[u32; 3]| {
+            let facing = self.facing(**triangle) * (1.0 / (size * size));
+            facing.dot(facing).sqrt() > COVERS_NOTHING
+        };
+        (self.corners.as_chunks::<3>().0.iter())
+            .filter(covers_something)
+            .flatten()
+            .copied()
+            .collect()
+    }
+
+    /// The way `triangle` faces, as long as twice the area it covers.
+    fn facing(&self, triangle: [u32; 3]) -> Vec3f {
+        let [a, b, c] = triangle.map(|point| Vec3f::from(self.positions[point as usize]));
+        (b - a).cross(c - a)
+    }
+
     /// The vertices of the drawing at `point`.
     fn vertices_at(&self, point: u32) -> &[u32] {
         let point = point as usize;
@@ -266,8 +328,7 @@ impl<'floats> PointsOfAMesh<'floats> {
     /// Which corner of `triangle` holds a front facing nearly as it does, or the most of any, and
     /// the vertex holding it.
     fn corner_facing_as(&self, triangle: [u32; 3]) -> (usize, u32) {
-        let [a, b, c] = triangle.map(|point| Vec3f::from(self.positions[point as usize]));
-        let facing = (b - a).cross(c - a);
+        let facing = self.facing(triangle);
         let length = facing.dot(facing).sqrt();
         let (mut nearest, mut most) = ((0, self.vertices_at(triangle[0])[0]), f32::MIN);
         for (at, &point) in triangle.iter().enumerate() {
