@@ -272,6 +272,34 @@ async fn osc_stays_as_it_was_left_when_the_runtime_starts_again() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn osc_heard_again_once_its_port_is_free_no_longer_says_why_it_was_not() {
+    let state = tempfile::tempdir().expect("a temporary folder");
+    let kept_at = state.path().join("osc-listening.json");
+    let port = a_free_port().await;
+    let before =
+        ExternalControlsOfThisRuntime::new(Some(kept_at.clone()), CancellationToken::new());
+    before
+        .set_osc_listening(turned_on_at(port))
+        .await
+        .expect("a free port is listened on");
+    let after = ExternalControlsOfThisRuntime::new(Some(kept_at), CancellationToken::new());
+    after.listen_for_osc_as_it_was_left().await;
+    assert!(after.osc_listening().await.not_listening_because.is_some());
+
+    before
+        .set_osc_listening(OscListeningAsked {
+            listening: false,
+            port: None,
+            from_other_machines: None,
+        })
+        .await
+        .expect("it is turned off");
+    after.listen_for_osc_as_it_was_left().await;
+    let osc = after.osc_listening().await;
+    assert_eq!((osc.listening, osc.not_listening_because), (true, None));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_port_another_program_holds_is_refused_and_osc_is_left_as_it_was() {
     let held = UdpSocket::bind("127.0.0.1:0")
         .await

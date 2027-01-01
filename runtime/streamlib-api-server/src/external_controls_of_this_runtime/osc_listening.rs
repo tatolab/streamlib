@@ -135,6 +135,7 @@ impl OscListening {
         &mut self,
         external_controls: &Arc<ExternalControlsOfThisRuntime>,
     ) -> Result<(), OscNotListenedFor> {
+        self.asked_for.not_listening_because = None;
         if let Some(heard) = self.socket_heard.take() {
             heard.let_go_of_the_port().await;
         }
