@@ -25,7 +25,7 @@ from materialx_stand_ins import (
     is_matte,
     ready_passes,
 )
-from tatolab.scene.preview_surface_materialx import SurfaceShape, generated_preview_surface_shader, shape_of, values_of
+from tatolab.scene.preview_surface_materialx import SurfaceShape, TextureFed, generated_preview_surface_shader, shape_of, values_of
 from tatolab.scene.preview_surfaces_read_alike import read_as, shapes_read_alike
 from tatolab.scene.scene_render_frame_program import FramePlan, ListsWalked, structure_of
 from tatolab.scene.scene_render_glass import MOST_COPIES_BEHIND_THE_GLASS
@@ -184,17 +184,17 @@ def test_every_mesh_is_drawn_once_whatever_the_order_and_the_solid_parts_take_in
 
 
 def test_shapes_are_read_alike_where_one_shader_can_draw_them():
-    colored = SurfaceShape((("diffuseColor", "rgb", True), ("opacity", "a", False)), "UsdPreviewSurface", False)
-    rough = SurfaceShape((("opacity", "a", False), ("roughness", "g", False)), "UsdPreviewSurface", False)
-    otherwise = SurfaceShape((("opacity", "r", False),), "UsdPreviewSurface", False)
-    raised = SurfaceShape((("displacement", "r", False), ("opacity", "a", False)), "UsdPreviewSurface", False)
-    gray = SurfaceShape((("diffuseColor", "r", False),), "UsdPreviewSurface", False)
+    colored = SurfaceShape((TextureFed("diffuseColor", "rgb", True), TextureFed("opacity", "a", False)), "UsdPreviewSurface", False)
+    rough = SurfaceShape((TextureFed("opacity", "a", False), TextureFed("roughness", "g", False)), "UsdPreviewSurface", False)
+    otherwise = SurfaceShape((TextureFed("opacity", "r", False),), "UsdPreviewSurface", False)
+    raised = SurfaceShape((TextureFed("displacement", "r", False), TextureFed("opacity", "a", False)), "UsdPreviewSurface", False)
+    gray = SurfaceShape((TextureFed("diffuseColor", "r", False),), "UsdPreviewSurface", False)
     pane = SurfaceShape((), "UsdPreviewSurface", True)
 
     drawn_as = shapes_read_alike([colored] * 5 + [rough, otherwise, raised, gray, pane])
 
     alike = SurfaceShape(
-        (("diffuseColor", "rgb", True), ("opacity", "a", False), ("roughness", "g", False)), "UsdPreviewSurface", False, 8
+        (TextureFed("diffuseColor", "rgb", True), TextureFed("opacity", "a", False), TextureFed("roughness", "g", False)), "UsdPreviewSurface", False, 8
     )
     assert drawn_as[colored] == drawn_as[rough] == alike
     assert len(set(drawn_as.values())) == 5, "another channel, heights, a spread channel and glass are drawn apart"
@@ -206,7 +206,7 @@ def test_shapes_are_read_alike_where_one_shader_can_draw_them():
 def test_a_value_read_through_a_texture_is_its_bias_whatever_the_texture_holds(
     name: str, channel: str, srgb: bool, value: "list[float]"
 ):
-    textures = ((name, channel, srgb),)
+    textures = (TextureFed(name, channel, srgb),)
     row = {"model": "UsdPreviewSurface", "inputs": {name: value}, "glass": False}
 
     read = read_as(textures, row)

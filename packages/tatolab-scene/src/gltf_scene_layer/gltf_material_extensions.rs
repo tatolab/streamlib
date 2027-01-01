@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use gltf::json::Value;
 
 use super::gltf_materials::TextureRead;
+use super::gltf_texture_placement::PlacedTexture;
 
 /// The extension laying a second, clear reflection over a surface, which the glTF reader has no
 /// type for.
@@ -40,7 +41,7 @@ pub(super) fn read_material_extensions<'image>(
 fn push_number<'image>(
     input: &'static str,
     factor: f32,
-    texture: Option<(&'static str, gltf::Texture, &'static str)>,
+    texture: Option<(&'static str, PlacedTexture, &'static str)>,
     images: &'image [PathBuf],
     inputs: &mut Vec<String>,
     textures: &mut Vec<TextureRead<'image>>,
@@ -61,7 +62,7 @@ fn push_number<'image>(
 fn push_color<'image>(
     input: &'static str,
     factor: [f32; 3],
-    texture: Option<(&'static str, gltf::Texture)>,
+    texture: Option<(&'static str, PlacedTexture)>,
     images: &'image [PathBuf],
     inputs: &mut Vec<String>,
     textures: &mut Vec<TextureRead<'image>>,
@@ -142,7 +143,7 @@ fn read_the_specular_reflection<'image>(
         specular.specular_factor(),
         specular
             .specular_texture()
-            .map(|info| ("SpecularTexture", info.texture(), "a")),
+            .map(|info| ("SpecularTexture", PlacedTexture::of_the_info(&info), "a")),
         images,
         inputs,
         textures,
@@ -152,7 +153,7 @@ fn read_the_specular_reflection<'image>(
         specular.specular_color_factor(),
         specular
             .specular_color_texture()
-            .map(|info| ("SpecularColorTexture", info.texture())),
+            .map(|info| ("SpecularColorTexture", PlacedTexture::of_the_info(&info))),
         images,
         inputs,
         textures,
@@ -209,16 +210,26 @@ fn read_the_transmission<'image>(
     else {
         return Ok(());
     };
-    let thickness = material
-        .volume()
-        .map_or(0.0, |volume| volume.thickness_factor());
-    inputs.push(format!("float inputs:thickness = {thickness}"));
+    let volume = material.volume();
+    push_number(
+        "float inputs:thickness",
+        volume
+            .as_ref()
+            .map_or(0.0, |volume| volume.thickness_factor()),
+        volume
+            .and_then(|volume| volume.thickness_texture())
+            .map(|info| ("ThicknessTexture", PlacedTexture::of_the_info(&info), "g")),
+        images,
+        inputs,
+        textures,
+    )?;
     // Glass reflects as the whole surface it is, wherever an image says how much it lets through.
     inputs.push("token inputs:opacityMode = \"transparent\"".to_owned());
     let factor = transmission.transmission_factor();
     match transmission.transmission_texture() {
         Some(info) => {
-            let mut opacity = TextureRead::of("OpacityTexture", &info.texture(), images, "raw")?;
+            let placed = PlacedTexture::of_the_info(&info);
+            let mut opacity = TextureRead::of("OpacityTexture", &placed, images, "raw")?;
             opacity.feeds.push(("float inputs:opacity", "r"));
             opacity.scale = [-factor; 4];
             opacity.bias = Some([1.0; 4]);
@@ -247,19 +258,20 @@ fn color_in(holder: &Value, name: &str) -> Option<[f32; 3]> {
 }
 
 /// The texture of `document` that the texture info `name` of `extension`, `holder`, names by its
-/// index, or `None` where there is no such info.
+/// index, where the info says it is read, or `None` where there is no such info.
 fn texture_in<'document>(
     document: &'document gltf::Document,
     extension: &str,
     holder: &Value,
     name: &str,
-) -> Result<Option<gltf::Texture<'document>>, String> {
+) -> Result<Option<PlacedTexture<'document>>, String> {
     let Some(info) = holder.get(name) else {
         return Ok(None);
     };
-    info.get("index")
+    let texture = info
+        .get("index")
         .and_then(Value::as_u64)
         .and_then(|index| document.textures().nth(usize::try_from(index).ok()?))
-        .map(Some)
-        .ok_or_else(|| format!("the {name} of its {extension} names a texture the file lacks"))
+        .ok_or_else(|| format!("the {name} of its {extension} names a texture the file lacks"))?;
+    PlacedTexture::of_the_json_info(texture, info).map(Some)
 }

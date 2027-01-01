@@ -50,9 +50,11 @@ def may_hold_light_back(row: "dict[str, Any]") -> bool:
 
 def is_a_tinted_shell(row: "dict[str, Any]") -> bool:
     """Whether glass of the surface `row` is a shell too thin to bend light, tinting it at both of its
-    sides: a glTF file's glass that states no volume, unless it is white."""
+    sides: a glTF file's glass that states no volume, or whose thickness texture may hold none somewhere,
+    unless it is white."""
     color = row["inputs"]["base_color"] if row["model"] == "gltf_pbr" else [1.0]
-    return row["inputs"].get("thickness") == [0.0] and (is_textured(color) or min(color) < 1.0)
+    thickness = row["inputs"].get("thickness")
+    return (is_textured(thickness) or thickness == [0.0]) and (is_textured(color) or min(color) < 1.0)
 
 
 def shows_its_far_side(draw: Any) -> bool:
@@ -69,7 +71,7 @@ struct FarSide {{
     float nearness : SV_Target1;
 }};
 FarSide main(VertexToFragment fragment) {{
-    st_slopes = slopes_of(ddx(fragment.texture_coordinates), ddy(fragment.texture_coordinates));
+    take_the_texture_coordinates(fragment, drawn_share());
     // The faces turned away of a surface laid out twice, of glass that is no flat sheet.
     if (fragment.faces < 0.5 || fragment.faces > 1.5 || fragment.material < 0) discard;
     if (glass_thickness(fragment) <= 0.0 || fades_all_of_its_light(fragment)) discard;

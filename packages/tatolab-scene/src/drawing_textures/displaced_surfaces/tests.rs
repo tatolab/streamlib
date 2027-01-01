@@ -10,8 +10,8 @@ use super::super::tests::a_material;
 use super::*;
 use crate::drawing_textures::{DrawingTextures, EarlierLayout, FLOATS_PER_CORNER, TEXELS_PER_MESH};
 use crate::scene_drawing::{
-    DrawnMaterial, DrawnTexture, MaterialInput, MaterialShading, TextureChannel, TextureRead,
-    TextureTexels, TextureWrap,
+    DrawnMaterial, DrawnTexture, MaterialInput, MaterialShading, TextureChannel,
+    TextureCoordinatesRead, TextureRead, TextureTexels, TextureWrap,
 };
 
 /// `triangles` of corners, each its position and texture coordinates, drawn with material 0, each
@@ -29,6 +29,7 @@ fn a_mesh(triangles: &[[([f32; 3], [f32; 2]); 3]]) -> DrawnMesh {
         positions: corners.iter().map(|(position, _)| *position).collect(),
         normals: normals.collect(),
         texture_coordinates: corners.iter().map(|(_, at)| *at).collect(),
+        second_texture_coordinates: None,
         tangents: vec![[1.0, 0.0, 0.0, 1.0]; corners.len()].into(),
         material: Some(0),
         display_color: [1.0; 3],
@@ -59,6 +60,7 @@ fn displaced(mesh: DrawnMesh, size: u32, scale: f32) -> SceneDrawing {
         bias: [0.0; 4],
         srgb: false,
         wrap: [TextureWrap::Repeat; 2],
+        coordinates: TextureCoordinatesRead::default(),
     });
     // Its size alone is read when a mesh is divided.
     let map = DrawnTexture {
