@@ -51,7 +51,7 @@ _COMBINED_SAMPLER_PRELUDE = f"""typealias SamplerTexture2D = Sampler2D;
 // Whether the material reads its images, `scene_render_left_out`, and the texel the one read next is
 // where it does not: `materialx_textures_left_out`.
 static const bool THE_TEXTURES_ARE_READ = true;
-static float4 {IN_PLACE_OF_A_TEXTURE} = float4(0.5, 0.5, 0.5, 1.0);
+static float4 {IN_PLACE_OF_A_TEXTURE} = float4(0.5, 0.5, 1.0, 1.0);
 
 float4 textureLod(Sampler2D tex, float2 uv, float lod) {{
     return THE_TEXTURES_ARE_READ ? tex.SampleLevel(uv, lod) : {IN_PLACE_OF_A_TEXTURE};

@@ -19,6 +19,8 @@ from test_scene_materialx_inputs import PARQUET, logged
 from test_scene_render_values_built_in import IMAGES, rests
 
 from tatolab.scene.scene_render_dome_suns import SUNS_SPECULAR_BINDING
+from tatolab.scene.materialx_shaders import generated_shader_of, the_document_at
+from tatolab.scene.materialx_textures_left_out import stand_in_for
 from tatolab.scene.preview_surface_materialx import SurfaceShape, TextureFed, generated_preview_surface_shader
 from tatolab.scene.scene_render_images import CLAMPED_IMAGES_BINDING, IMAGES_BINDING
 from tatolab.scene.scene_render_left_out import PARTS, LeftOut
@@ -147,6 +149,55 @@ def test_a_texture_left_out_reads_as_what_changes_the_picture_least(tmp_path: Pa
     preview = (TextureFed("diffuseColor", "rgb", True), TextureFed("emissiveColor", "rgb", True), TextureFed("normal", "rgb", False))
     source = generated_preview_surface_shader(preview, False).pixel_source
     assert sorted(stood_in_for(source).values()) == [black, gray, flat]
+
+
+#: A graph that takes the files of its images, one of which feeds both a strength of its normal and the
+#: metalness, a node of the document's own that reads a normal map, and light given off by an image.
+IMAGES_BY_OTHER_WAYS = """<?xml version="1.0"?>
+<materialx version="1.39" colorspace="lin_rec709">
+  <nodedef name="ND_dented" node="dented"><output name="out" type="vector3" /></nodedef>
+  <nodegraph name="NG_dented" nodedef="ND_dented">
+    <image name="dents" type="vector3"><input name="file" type="filename" value="./dents.png" /></image>
+    <output name="out" type="vector3" nodename="dents" />
+  </nodegraph>
+  <nodegraph name="body">
+    <input name="color_path" type="filename" value="./color.png" />
+    <input name="packed_path" type="filename" value="./packed.png" />
+    <image name="color" type="color3"><input name="file" type="filename" interfacename="color_path" /></image>
+    <image name="packed" type="vector3"><input name="file" type="filename" interfacename="packed_path" /></image>
+    <separate3 name="each" type="multioutput"><input name="in" type="vector3" nodename="packed" /></separate3>
+    <dented name="dents_in" type="vector3" />
+    <multiply name="strength" type="vector3"><input name="in1" type="vector3" nodename="dents_in" /><input name="in2" type="float" nodename="each" output="outx" /></multiply>
+    <normalmap name="turned" type="vector3"><input name="in" type="vector3" nodename="strength" /></normalmap>
+    <output name="color_out" type="color3" nodename="color" />
+    <output name="metal_out" type="float" nodename="each" output="outz" />
+    <output name="normal_out" type="vector3" nodename="turned" />
+  </nodegraph>
+  <image name="sign" type="color3"><input name="file" type="filename" value="./sign.png" /></image>
+  <uniform_edf name="shine" type="EDF"><input name="color" type="color3" nodename="sign" /></uniform_edf>
+  <oren_nayar_diffuse_bsdf name="matte" type="BSDF">
+    <input name="color" type="color3" nodegraph="body" output="color_out" />
+    <input name="roughness" type="float" nodegraph="body" output="metal_out" />
+    <input name="normal" type="vector3" nodegraph="body" output="normal_out" />
+  </oren_nayar_diffuse_bsdf>
+  <surface name="surface" type="surfaceshader"><input name="bsdf" type="BSDF" nodename="matte" /><input name="edf" type="EDF" nodename="shine" /></surface>
+  <surfacematerial name="look" type="material"><input name="surfaceshader" type="surfaceshader" nodename="surface" /></surfacematerial>
+</materialx>"""
+
+
+def test_a_texture_is_told_by_what_it_reaches_through_graphs_and_nodes_of_the_document_s_own(tmp_path: Path):
+    (tmp_path / "ways.mtlx").write_text(IMAGES_BY_OTHER_WAYS)
+    doc = the_document_at(tmp_path / "ways.mtlx")
+    assert {path: stand_in_for(doc, path) for path in (
+        "body/color_path", "body/packed_path", "NG_dented/dents/file", "sign/file",
+    )} == {
+        "body/color_path": "float4(0.5, 0.5, 0.5, 1.0)",
+        "body/packed_path": "float4(0.5, 0.5, 0.5, 1.0)",
+        "NG_dented/dents/file": "float4(0.5, 0.5, 1.0, 1.0)",
+        "sign/file": "float4(0.0, 0.0, 0.0, 1.0)",
+    }
+    source = generated_shader_of(doc, "ways").pixel_source
+    assert len(set(re.findall(r"^ +in_place_of_a_texture = (.*);", source, re.M))) == 3
 
 
 def compiled_spirv(source: str, name: str, scratch: Path) -> str:
