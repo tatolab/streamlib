@@ -88,8 +88,8 @@ pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
     ARecordingSubmittedWithOthers, submit_each_recording_with_the_others,
 };
 pub(crate) use command_recording_and_sync::vulkan_command_recorder::{
-    DrawsOfAPass, OffscreenPassOfARecording, WhatAPassWasGiven, WholeTextureClearedTo,
-    WorkKnownWhileRecording, one_barrier_over_the_whole_of,
+    DrawsOfAPass, MeshCountedInAPass, OffscreenPassOfARecording, PassesToCount, WhatAPassWasGiven,
+    WholeTextureClearedTo, WorkKnownWhileRecording, one_barrier_over_the_whole_of,
 };
 pub use command_recording_and_sync::vulkan_command_recorder::{
     ImageCopyRegion, RhiCommandRecorder,
@@ -111,7 +111,7 @@ pub use kernels::vulkan_compute_kernel::{ComputeKernelDispatch, VulkanComputeKer
 pub(crate) use streamlib_consumer_rhi::SampledImageReadLayout;
 
 pub(crate) use kernels::vulkan_graphics_kernel::{
-    AttachmentStore, OffscreenPassChecked, VulkanGraphicsKernelInner,
+    AttachmentStore, DrawCountedByItsMeshes, OffscreenPassChecked, VulkanGraphicsKernelInner,
 };
 pub use kernels::vulkan_graphics_kernel::{
     OffscreenAttachmentStart, OffscreenColorTarget, OffscreenDepthTarget, OffscreenDraw,

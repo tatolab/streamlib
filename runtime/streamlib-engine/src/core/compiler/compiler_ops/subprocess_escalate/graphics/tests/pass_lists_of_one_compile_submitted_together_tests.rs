@@ -83,6 +83,7 @@ pub(super) fn a_draw_of_the_shade(
     bound.push(PassDeclaration {
         name: format!("{surface_id} in {red}"),
         kind: PassKind::Raster(RasterPass {
+            draws: None,
             kernel: DeclaredKernel {
                 kernel_id: bound_kernel_id,
                 interface: Arc::new(KernelInterface::of_graphics_kernel_bindings(
@@ -98,6 +99,7 @@ pub(super) fn a_draw_of_the_shade(
                 scissor,
             }),
             index_ranges: None,
+            meshes: None,
             extent: (SIDE, SIDE),
             push_constants: Vec::new(),
             uniform_buffers: vec![UniformBufferFill {

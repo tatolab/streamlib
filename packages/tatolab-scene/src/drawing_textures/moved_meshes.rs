@@ -7,6 +7,7 @@
 //! the see-through meshes' middles, the Preview Surface copies included, follow it.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use openusd::gf::{Mat4d, Range3d, Vec3d};
 
@@ -203,6 +204,21 @@ impl DrawingTextures {
                 };
                 (grid.corners.start, shown, placed.pose, shown_in)
             })
+    }
+
+    /// The first corner and the prim path of each mesh record's grid with corners, in the order they
+    /// are laid out.
+    pub fn grids_named(&self) -> impl Iterator<Item = (usize, &str)> {
+        (self.vertices.grids.iter().zip(&*self.mesh_paths))
+            .filter(|(grid, _)| !grid.corners.is_empty())
+            .map(|(grid, path)| (grid.corners.start, path.as_str()))
+    }
+
+    /// Whether `other` lays out the same grids under the same names.
+    pub fn names_its_grids_as(&self, other: &Self) -> bool {
+        let share_both = Arc::ptr_eq(&self.vertices, &other.vertices)
+            && Arc::ptr_eq(&self.mesh_paths, &other.mesh_paths);
+        share_both || self.grids_named().eq(other.grids_named())
     }
 
     /// The middle of the box of each mesh the bounds take in, in the stage's space, and half the

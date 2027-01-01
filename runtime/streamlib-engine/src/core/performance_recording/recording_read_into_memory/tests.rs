@@ -158,6 +158,7 @@ pub(in crate::core::performance_recording) fn passes_of(
                 began_at_ns: BEGAN_AT_NS + began_at_ns,
                 elapsed_ns: *elapsed_ns,
                 work_counted: None,
+                draws: None,
             })
             .collect(),
         clocks_off_by_at_most_ns: 0,
@@ -364,6 +365,7 @@ fn every_kind_of_event_is_read_back_on_a_row_of_its_kind() {
                 began_at_ns: BEGAN_AT_NS + 30,
                 elapsed_ns: 5,
                 work_counted: None,
+                draws: None,
             }],
             clocks_off_by_at_most_ns: 0,
         }))

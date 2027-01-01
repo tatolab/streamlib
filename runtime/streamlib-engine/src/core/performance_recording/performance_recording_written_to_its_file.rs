@@ -94,7 +94,8 @@ impl PerformanceRecordingWrittenToItsFile {
         };
         let finished_events = Arc::new(
             FinishedEventsAwaitingTheirFile::of_a_recording_begun_at(monotonic_ns)
-                .counting_the_work_of_passes(what_it_is_of.counts_graphics_work),
+                .counting_the_work_of_passes(what_it_is_of.counts_graphics_work)
+                .counting_each_mesh(what_it_is_of.counts_each_mesh),
         );
         recorder.hand_each_finished_run_to(Arc::clone(&finished_events));
         let graphics_card_read = reads_the_graphics_card.and_then(|reads_the_card| {
@@ -350,6 +351,7 @@ impl RecordingThread {
             encoded.clear();
             if let Some(end) = end {
                 self.file.sync_all()?;
+                self.keep_the_meshes_counted();
                 return Ok(end);
             }
             self.saved.note_what_it_holds_so_far(
@@ -361,6 +363,21 @@ impl RecordingThread {
                         lost: events_lost,
                     },
                 },
+            );
+        }
+    }
+
+    /// Keep what the recording, which ended, counted of each mesh beside its file, where it counted
+    /// any. The recording itself is whole without it.
+    fn keep_the_meshes_counted(&self) {
+        let Some(counted) = self.finished_events.take_the_meshes_counted() else {
+            return;
+        };
+        let meshes = counted.totals(|row| self.recorder.node_of_the_row(row));
+        if let Err(failure) = self.saved.keep_the_meshes_of(&self.recording_id, &meshes) {
+            tracing::error!(
+                "What the recording {} counted of each mesh is not kept: {failure}",
+                self.recording_id
             );
         }
     }

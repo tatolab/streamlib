@@ -121,6 +121,7 @@ impl PerformanceRecordingsOfThisRuntime {
         let longest = Duration::from_secs(saved.limits().longest_seconds.into());
         let project_id = what_it_is_of.project_id.clone();
         let counts_graphics_work = what_it_is_of.counts_graphics_work;
+        let counts_each_mesh = what_it_is_of.counts_each_mesh;
         let at_most = at_most.unwrap_or(longest);
         if at_most.is_zero() || at_most > longest {
             return Err(Error::Configuration(format!(
@@ -168,6 +169,7 @@ impl PerformanceRecordingsOfThisRuntime {
             path: recording.path.clone(),
             ends_by_itself_after_seconds: at_most.as_secs() as u32,
             counts_graphics_work,
+            counts_each_mesh,
         };
         recordings_made.by_id.insert(recording_id, recording);
         Ok(started)

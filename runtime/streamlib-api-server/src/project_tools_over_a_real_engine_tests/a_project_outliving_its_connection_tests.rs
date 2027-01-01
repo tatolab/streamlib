@@ -5,6 +5,7 @@
 //! an engine whose run loads an empty project without starting it.
 
 use super::*;
+use streamlib::sdk::runtime::GraphicsWorkToCount;
 use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_directory_at_owner_only_mode;
 
 /// The action the runtime [`AnEngineWhoseRunLoadsAnEmptyProjectWithoutStartingIt`]
@@ -340,14 +341,14 @@ impl OperationsOnTheProjectsLoadedInThisRuntime
         &self,
         project_id: &str,
         seconds: Option<u32>,
-        count_graphics_work: bool,
+        graphics_work: GraphicsWorkToCount,
     ) -> Result<streamlib_runtime_client_contract::local_api_wire_contract::StartRecordingToolResult>
     {
         OperationsOnTheProjectsLoadedInThisRuntime::start_recording(
             self.engine.as_ref(),
             project_id,
             seconds,
-            count_graphics_work,
+            graphics_work,
         )
     }
     fn stop_recording(

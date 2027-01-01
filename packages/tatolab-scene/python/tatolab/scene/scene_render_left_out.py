@@ -40,10 +40,11 @@ SurfacesDrawnWithout = Annotated[
         "`nothing` left out and once with the part, and compare the two recordings pass by pass. "
         "`lights` leaves out the lights and their shadows, `shadows` the shadows alone, "
         "`surroundings` the dome's light, the reflections and the light bounced between surfaces, "
-        "and `textures` each material's own images, the relief they raise and its noise. The picture "
+        "and `textures` each material's own images, the relief they raise and its noise: a color is mid "
+        "gray in place of its image, and a glow black. The picture "
         "stays as it was while the new shaders are built, which begins once the materials' values "
         "have rested, and the log says from when every surface is drawn without the part, and "
-        "when one is drawn with it again."
+        "when one is drawn with it again, or nothing is left out."
     ),
     Label("Surfaces drawn without"),
 ]

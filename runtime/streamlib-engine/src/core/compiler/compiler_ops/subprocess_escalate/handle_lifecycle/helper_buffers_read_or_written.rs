@@ -18,7 +18,7 @@ use std::sync::{Arc, MutexGuard, PoisonError, Weak};
 
 use super::{EscalateHandleRegistry, IndexBytesKeptOnTheHost, RegisteredHandle};
 use crate::core::context::GpuContext;
-use crate::core::rhi::{Buffer, GpuQueueSubmissionsSnapshot};
+use crate::core::rhi::{Buffer, GpuQueueSubmissionsSnapshot, MeshesNamedInAVertexBuffer};
 use crate::vulkan::rhi::HostVulkanBuffer;
 
 /// The most bytes one helper's refills of its geometry buffers hold staged at
@@ -35,6 +35,8 @@ pub(crate) const MOST_REFILLS_IN_FLIGHT: usize = 256;
 #[derive(Default)]
 pub(crate) struct HelperBuffersReadOrWritten {
     index_bytes_kept_on_the_host: IndexBytesKeptOnTheHost,
+    /// The meshes the helper named in each vertex buffer, by its surface id.
+    meshes_named_in_vertex_buffers: HashMap<String, Arc<MeshesNamedInAVertexBuffer>>,
     /// What covers every submission that read any of the geometry buffers and
     /// may still run; `None` once a refill saw them all complete.
     submissions_reading_geometry_buffers: Option<GpuQueueSubmissionsSnapshot>,
@@ -107,6 +109,30 @@ impl HelperBuffersReadOrWritten {
     /// The host copy of each index buffer a draw checks its indices against.
     pub(crate) fn index_bytes_kept_on_the_host(&mut self) -> &mut IndexBytesKeptOnTheHost {
         &mut self.index_bytes_kept_on_the_host
+    }
+
+    /// Name the meshes of the vertex buffer `surface_id`, in place of those it
+    /// had: a draw checked before tells its meshes anew.
+    pub(crate) fn name_the_meshes_of_the_vertex_buffer(
+        &mut self,
+        surface_id: &str,
+        named: MeshesNamedInAVertexBuffer,
+    ) {
+        if named.is_empty() {
+            self.meshes_named_in_vertex_buffers.remove(surface_id);
+        } else {
+            self.meshes_named_in_vertex_buffers
+                .insert(surface_id.to_owned(), Arc::new(named));
+        }
+        self.note_a_refill_or_a_release();
+    }
+
+    /// The meshes the helper named in the vertex buffer `surface_id`.
+    pub(crate) fn meshes_named_in_the_vertex_buffer(
+        &self,
+        surface_id: &str,
+    ) -> Option<Arc<MeshesNamedInAVertexBuffer>> {
+        self.meshes_named_in_vertex_buffers.get(surface_id).cloned()
     }
 
     /// Note that `submission` reads geometry buffers.
@@ -388,6 +414,11 @@ impl EscalateHandleRegistry {
                 helper_buffers
                     .index_bytes_kept_on_the_host()
                     .forget(handle_id);
+            }
+            if handle.is_geometry_buffer() {
+                helper_buffers
+                    .meshes_named_in_vertex_buffers
+                    .remove(handle_id);
             }
             if let Some(tensor) = tensor {
                 helper_buffers.note_a_rewrite_outside_the_engine_ended(tensor);

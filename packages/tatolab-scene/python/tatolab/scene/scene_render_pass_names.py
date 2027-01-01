@@ -15,6 +15,8 @@ LIGHT_BEHIND_THE_GLASS_PASS = "light behind the glass"
 FAR_SIDES_OF_THE_GLASS_PASS = "far sides of the glass"
 SOLID_PARTS_OF_CUT_OUTS_PASS = "solid parts of cut-outs"
 WAITING_FOR_THEIR_SHADERS_PASS = "surfaces waiting for their shaders"
+FINDING_THE_COVERED_PARTICLES_PASS = "particles covered"
+RIPPLES_PASS = "ripples"
 
 #: What the surfaces no material is bound to go by.
 _NO_MATERIAL = "none"

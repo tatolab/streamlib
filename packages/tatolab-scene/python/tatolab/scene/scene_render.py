@@ -132,6 +132,7 @@ from .scene_render_bounce import BOUNCED_LIGHT_DESCRIPTION, BouncedLight
 from .scene_render_material_pictures import MaterialPicture, MaterialPictures, PicturesDownTheWire, materials_pictured
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
+from .scene_render_shading_rates import SHADING_BY_NEED_DESCRIPTION, ShadingRates
 from .scene_render_shadows import SHADOW_ATLAS_FORMAT, Shadows
 from .scene_render_shadow_tiles import TilesInTurns
 from .scene_render_texels_copied_in_on_the_gpu import CopiesSubmittedTogether
@@ -255,6 +256,7 @@ def SceneRender(
     drawn_size: Input[
         Annotated[float, NumberRange(minimum=0.5, maximum=1.0), Description(DRAWN_SIZE_DESCRIPTION), Label("Drawn size")]
     ] = Input(1.0),
+    shading_by_need: Input[Annotated[bool, Description(SHADING_BY_NEED_DESCRIPTION), Label("Shading by need")]] = Input(True),
     light_wrap: Input[
         Annotated[
             float, FinishOff(0.0),
@@ -455,7 +457,7 @@ def SceneRender(
         "vertex_source": SCENE_RENDER_VERTEX_SLANG,
         "push_constant_size": SCENE_RENDER_PUSH_CONSTANT_SIZE,
         "vertex_input": VERTEX_INPUT,
-        "depth_test": "less",
+        "depth_test": "greater",
         "cull_mode": "none",
         "samplers": IMAGE_SAMPLERS,
     }
@@ -515,7 +517,7 @@ def SceneRender(
     tone_map_kernel = create_tone_map_kernel(ctx.gpu_full_access, RENDER_TEXTURE_FORMAT)
     dome_suns, copies_together = DomeSuns(), CopiesSubmittedTogether()
     casts_shadows = {
-        **kernel_arguments,
+        **kernel_arguments, "depth_test": "less",
         "color_attachment_formats": [SHADOW_ATLAS_FORMAT],
         "vertex_source": SCENE_RENDER_SHADOW_VERTEX_SLANG,
         "fragment_source": SCENE_RENDER_SHADOW_FRAGMENT_SLANG,
@@ -560,7 +562,7 @@ def SceneRender(
     frame_program = SceneFrameProgram("scene render")
     frame_kernels = FrameKernels(color_kernel, depth_kernel, tone_map_kernel, scene_linear_kernel)
     frame_parts = FrameParts(
-        scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, traced_light, finish, wrap, Haze(ctx.gpu_full_access), materialx, instanced_copies, labels, cards_through_the_view,
+        scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, traced_light, finish, wrap, ShadingRates(ctx.gpu_limited_access, traced_light.shadows.served), Haze(ctx.gpu_full_access), materialx, instanced_copies, labels, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring),
     )
@@ -870,8 +872,7 @@ def SceneRender(
             ctx.report_ready()
         if opened is None or drawing_textures is None:
             return False
-        frame_width, frame_height = width.get(), height.get()
-        picture_extent = (frame_width, frame_height)
+        frame_width, frame_height = picture_extent = (width.get(), height.get())
         extent = finish.extent_drawn(picture_extent, drawn_size.get() if anti_aliasing.get() else 1.0)
         gpu = ctx.gpu_limited_access
         occlusion.own_shader.take_up(gpu, ambient_occlusion_shader.get())
@@ -881,7 +882,7 @@ def SceneRender(
         wanted |= {AmbientOcclusion.PART} if ambient_occlusion.get() else set()
         wanted |= {SceneReflections.PART} if reflections.get() else set()
         wanted |= {BouncedLight.PART} if bounced_light.get() else set()
-        wanted |= {PictureFinish.ANTI_ALIASING} if anti_aliasing.get() else set()
+        wanted |= {PictureFinish.ANTI_ALIASING, *([ShadingRates.PART] if shading_by_need.get() else [])} if anti_aliasing.get() else set()
         wanted |= {LightWrap.PART} if light_wrap.get() > 0 else set()
         wanted |= {Haze.PART} if haze.get() > 0 else set()
         if not anti_aliasing.get():

@@ -6,7 +6,8 @@
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CompareRecordingsToolResult, ComparedInputValues, ComparedPictures,
     ComparedTimesOfRecordedBlocks, KindOfARecordedRow, LowestAndHighestReading,
-    PicturesOfANodeTogether, SavedRecordingOnTheWire, TimesOfRecordedBlocks,
+    PackageOfARecording, PackageThatDiffers, PicturesOfANodeTogether, SavedRecordingOnTheWire,
+    TimesOfRecordedBlocks,
 };
 
 use super::{line_saying_there_are_more, printable, rendered_milliseconds, rendered_rows_answered};
@@ -17,6 +18,7 @@ pub(super) fn rendered_comparison(compared: &CompareRecordingsToolResult) -> Str
         rendered_recordings_and_their_pictures(compared),
         rendered_times(&compared.times, compared.more_times),
         rendered_input_values(compared.input_values.as_ref()),
+        rendered_packages(compared.packages_that_differ.as_deref()),
     ]
     .join("\n")
 }
@@ -176,6 +178,40 @@ fn rendered_input_values(input_values: Option<&ComparedInputValues>) -> String {
     }
     if *more {
         rendered.push_str(&line_saying_there_are_more());
+    }
+    rendered
+}
+
+fn rendered_packages(packages_that_differ: Option<&[PackageThatDiffers]>) -> String {
+    match packages_that_differ {
+        None => "What packages one of the two ran is not known.\n".to_owned(),
+        Some([]) => "Both ran the same packages.\n".to_owned(),
+        Some(packages) => {
+            let header = ["PACKAGE", "A", "B"].map(str::to_owned);
+            let rows = packages.iter().map(|package| {
+                let side = |side: &Option<_>| side.as_ref().map(rendered_package);
+                [
+                    printable(&package.name),
+                    side(&package.a).unwrap_or_default(),
+                    side(&package.b).unwrap_or_default(),
+                ]
+            });
+            rendered_rows_answered(header, rows, false)
+        }
+    }
+}
+
+fn rendered_package(package: &PackageOfARecording) -> String {
+    let mut rendered = printable(&package.version);
+    if let Some(commit) = &package.commit {
+        let commit: String = printable(commit).chars().take(12).collect();
+        rendered.push_str(&format!(" at {commit}"));
+    }
+    if package.changed_since_its_commit {
+        rendered.push_str(" with changes");
+    }
+    if let Some(folder) = &package.folder {
+        rendered.push_str(&format!(" in {}", printable(&folder.to_string_lossy())));
     }
     rendered
 }

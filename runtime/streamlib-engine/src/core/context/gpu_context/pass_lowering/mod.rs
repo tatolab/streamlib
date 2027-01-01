@@ -523,6 +523,7 @@ impl GpuContext {
                     .and_then(|lowered| {
                         Ok(LoweredPassNamed {
                             name: pass.name.clone(),
+                            draws: pass.kind.what_it_draws().cloned(),
                             pass: lowered,
                             accesses: the_accesses_of(bound, pass)?,
                         })

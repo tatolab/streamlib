@@ -7,8 +7,8 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as STANDARD_BASE64;
 use streamlib::sdk::runtime::{
-    BlockOfARecordingAskedFor, PicturesOfARecording, SavedPerformanceRecordings, StretchAskedFor,
-    StretchOfARecording, WhichBlockFound,
+    BlockOfARecordingAskedFor, GraphicsWorkToCount, PicturesOfARecording,
+    SavedPerformanceRecordings, StretchAskedFor, StretchOfARecording, WhichBlockFound,
 };
 use streamlib_control_contract::{
     AddRecordingMarkerRequest, ChangeRecordingLimitsRequest, ChangeRecordingRequest,
@@ -17,7 +17,8 @@ use streamlib_control_contract::{
     ListRecordedRunsRequest, ListRecordingsRequest, QueryRecordingRequest,
     ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
     StartRecordingRequest, StopRecordingRequest, SubscribeRecordingChangesRequest,
-    SubscribeRecordingChangesResult, TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
+    SubscribeRecordingChangesResult, TotalRecordedBlocksRequest, TotalRecordedMeshesRequest,
+    TotalRecordedRunsByNodeRequest,
 };
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     AddRecordingMarkerToolResult, ChangeRecordingLimitsToolResult, ChangeRecordingToolResult,
@@ -26,7 +27,8 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ListRecordedRunsToolResult, ListRecordingsToolResult, QueryRecordingToolResult,
     ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
     RecordingLimits, StartRecordingToolResult, StopRecordingToolResult,
-    TotalRecordedBlocksToolResult, TotalRecordedRunsByNodeToolResult,
+    TotalRecordedBlocksToolResult, TotalRecordedMeshesToolResult,
+    TotalRecordedRunsByNodeToolResult,
 };
 
 use crate::control_operation_dispatcher::{
@@ -41,13 +43,14 @@ impl ControlOperationDispatcher {
             project_id,
             seconds,
             count_graphics_work,
+            count_each_mesh,
         }: StartRecordingRequest,
     ) -> Result<StartRecordingToolResult, ControlOperationRefusal> {
         self.a_project_action_off_the_async_runtime(move |operations_on_the_loaded_projects| {
             operations_on_the_loaded_projects.start_recording(
                 &project_id,
                 seconds,
-                count_graphics_work,
+                GraphicsWorkToCount::asked_for(count_graphics_work, count_each_mesh),
             )
         })
         .await
@@ -159,6 +162,21 @@ impl ControlOperationDispatcher {
     ) -> Result<TotalRecordedBlocksToolResult, ControlOperationRefusal> {
         self.on_the_saved_recordings(move |saved| {
             saved.totals_of_blocks(&recording_id, from_ns, to_ns, at_most)
+        })
+        .await
+    }
+
+    pub(crate) async fn total_recorded_meshes(
+        &self,
+        TotalRecordedMeshesRequest {
+            recording_id,
+            node,
+            pass,
+            at_most,
+        }: TotalRecordedMeshesRequest,
+    ) -> Result<TotalRecordedMeshesToolResult, ControlOperationRefusal> {
+        self.on_the_saved_recordings(move |saved| {
+            saved.totals_of_meshes(&recording_id, node.as_deref(), pass.as_deref(), at_most)
         })
         .await
     }

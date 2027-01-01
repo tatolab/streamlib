@@ -393,6 +393,9 @@ impl PerfettoTraceEncoder {
                     FactValue::Unsigned(moved_by_at_most_ns),
                 ));
             }
+            if let Some(draws) = &pass.draws {
+                facts.push((FactName::WhatItDraws, FactValue::Text(draws)));
+            }
             if let Some(work) = &pass.work_counted {
                 facts.extend(CountOfAPass::ALL.into_iter().filter_map(|count| {
                     Some((
@@ -547,6 +550,8 @@ impl PerfettoTraceEncoder {
             beat,
             graphics_device,
             counts_graphics_work,
+            packages: _,
+            counts_each_mesh: _,
             nodes: _,
         } = &self.what_it_is_of;
         let mut facts = vec![

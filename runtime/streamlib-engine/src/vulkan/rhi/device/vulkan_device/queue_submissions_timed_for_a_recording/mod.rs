@@ -433,11 +433,13 @@ impl HostVulkanDevice {
                 .record_its_passes(&WhenGraphicsPassesRan {
                     queue,
                     names: vec![completed.name.into()],
+                    what_each_draws: Vec::new(),
                     started_then_finished_at_ns: ran.at_ns,
                     clocks_off_by_at_most_ns: ran.off_by_at_most_ns,
                     // A query cannot span the command buffers of a submission, so the GPU counts
                     // nothing in one.
                     work_counted: work_said_of(completed.work_known).into_iter().collect(),
+                    meshes_counted: Vec::new(),
                 });
         }
         completed.timestamps

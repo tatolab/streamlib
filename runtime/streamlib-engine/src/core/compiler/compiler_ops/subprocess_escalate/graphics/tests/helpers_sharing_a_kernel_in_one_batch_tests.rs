@@ -82,6 +82,7 @@ fn two_helpers_drawing_one_kernel_through_every_slot_of_their_rings_share_one_ba
                 bound.push(PassDeclaration {
                     name: surface_id.to_owned(),
                     kind: PassKind::Raster(RasterPass {
+                        draws: None,
                         kernel: DeclaredKernel {
                             kernel_id: bound_kernel_ids[helper].clone(),
                             interface: Arc::new(KernelInterface::of_graphics_kernel_bindings(
@@ -97,6 +98,7 @@ fn two_helpers_drawing_one_kernel_through_every_slot_of_their_rings_share_one_ba
                             scissor: None,
                         }),
                         index_ranges: None,
+                        meshes: None,
                         extent: (SIDE, SIDE),
                         push_constants: Vec::new(),
                         uniform_buffers: vec![UniformBufferFill {

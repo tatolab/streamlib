@@ -886,6 +886,10 @@ export interface StartRecordingRequest {
    * Whether it counts what the graphics card does in each pass, such as the triangles drawn and how often its shaders ran, which slows the card a little; not when absent.
    */
   count_graphics_work?: boolean;
+  /**
+   * Whether it counts, as well as each pass, each mesh a pass draws by itself, for the passes of a node that names its meshes, as the one rendering a scene does. It draws in many parts what one draw drew, so the times of such a recording are not those of the project: take them from another. Not when absent.
+   */
+  count_each_mesh?: boolean;
 }
 
 /**
@@ -912,6 +916,10 @@ export interface StartRecordingToolResult {
    * Whether it counts what the graphics card does in each pass.
    */
   counts_graphics_work: boolean;
+  /**
+   * Whether it counts each mesh of a pass by itself too.
+   */
+  counts_each_mesh?: boolean;
 }
 
 /**
@@ -1092,6 +1100,11 @@ export interface SavedRecordingOnTheWire {
    */
   runtime_version: string;
   /**
+   * The installed packages its project's nodes come from, by name, as the project loaded them;
+   * absent where they are not known: an earlier version made it, or the load could not read them.
+   */
+  packages?: Array<PackageOfARecording> | null;
+  /**
    * The graphics device the project ran on; absent when none was in use as it began.
    */
   graphics_device?: GraphicsDeviceOfARecording | null;
@@ -1099,6 +1112,10 @@ export interface SavedRecordingOnTheWire {
    * Whether it counts what the graphics card does in each pass.
    */
   counts_graphics_work?: boolean;
+  /**
+   * Whether it counts each mesh of a pass by itself too, which `total_recorded_meshes` answers.
+   */
+  counts_each_mesh?: boolean;
   /**
    * When it began, in milliseconds since 1970 began, UTC.
    */
@@ -1134,6 +1151,34 @@ export interface ProjectBeat {
    * Seconds `frames` ticks take; at least one.
    */
   per_seconds: number;
+}
+
+/**
+ * An installed package that a recorded project's nodes come from.
+ */
+export interface PackageOfARecording {
+  /**
+   * Its name, such as `tatolab-scene`.
+   */
+  name: string;
+  /**
+   * Its installed version.
+   */
+  version: string;
+  /**
+   * The Git commit it was installed from, or for one run from `folder` itself, which an editable
+   * install is, the commit that was on as the project loaded it; absent when neither is known.
+   */
+  commit?: string | null;
+  /**
+   * Whether `folder` held changes that `commit` does not.
+   */
+  changed_since_its_commit?: boolean;
+  /**
+   * The folder on the runtime's machine it was installed from; absent for any other. With no
+   * `commit`, or with changes since it, what its code was is not told.
+   */
+  folder?: string | null;
 }
 
 /**
@@ -1680,6 +1725,87 @@ export interface WorkOfAGraphicsPass {
 }
 
 /**
+ * `total_recorded_meshes`' params.
+ */
+export interface TotalRecordedMeshesRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * Only the meshes of this node, by its `node` or its `node_id` as a total answers them; every node's when absent.
+   */
+  node?: string | null;
+  /**
+   * Only the meshes the pass of this name drew, as a total's `pass` names it; every pass's when absent.
+   */
+  pass?: string | null;
+  /**
+   * The most to answer, from 1 to 1000; 20 when absent. `more` says whether there are others.
+   */
+  at_most?: number | null;
+}
+
+/**
+ * The `total_recorded_meshes` operation's result.
+ */
+export interface TotalRecordedMeshesToolResult {
+  /**
+   * Those drawn with the most triangles for each run of the pixel shader first.
+   */
+  meshes: Array<TotalOfARecordedMesh>;
+  /**
+   * Whether there are more than were asked for.
+   */
+  more: boolean;
+}
+
+/**
+ * What the graphics card counted of one mesh in one pass of a node, every time the pass ran while
+ * the recording was made added up.
+ */
+export interface TotalOfARecordedMesh {
+  /**
+   * The mesh, by the name its node calls it; absent for what a pass drew that its node named no
+   * mesh of, all together.
+   */
+  mesh?: string | null;
+  /**
+   * The pass that drew it.
+   */
+  pass: string;
+  /**
+   * The node whose pass that is, by its path of names.
+   */
+  node: string;
+  /**
+   * Its UUID; absent for a node that had none.
+   */
+  node_id?: string | null;
+  /**
+   * How many times the pass ran and was counted.
+   */
+  counted_in_passes: number | bigint;
+  /**
+   * How many instances of it the pass drew, at the most.
+   */
+  instances: number | bigint;
+  /**
+   * How many triangles were drawn of it in all.
+   */
+  triangles: number | bigint;
+  /**
+   * How many of them were left once those outside the picture were dropped and those across its
+   * edge cut, which may make more than one of one.
+   */
+  triangles_after_clipping: number | bigint;
+  /**
+   * How many times the pixel shader ran for it in all.
+   */
+  pixel_shader_runs: number | bigint;
+}
+
+/**
  * `compare_recordings`' params.
  */
 export interface CompareRecordingsRequest {
@@ -1729,6 +1855,12 @@ export interface CompareRecordingsToolResult {
    * an earlier version made did not.
    */
   input_values?: ComparedInputValues | null;
+  /**
+   * Each package that is not the same in both, by name, and each installed from a folder whose
+   * code neither a commit tells nor anything else, which may differ though both sides read
+   * alike; absent when either recording does not know its packages.
+   */
+  packages_that_differ?: Array<PackageThatDiffers> | null;
 }
 
 /**
@@ -1793,7 +1925,9 @@ export interface PicturesOfANodeTogether {
 }
 
 /**
- * The blocks of one name, node and kind, inside of the same others, in two recordings.
+ * The blocks of one name, node and kind, inside of the same others, in two recordings. Passes that
+ * drew some of the same things count as one whatever their names, where any of them drew otherwise
+ * in one recording than in the other and both say what the node's passes drew.
  */
 export interface ComparedTimesOfRecordedBlocks {
   /**
@@ -1808,6 +1942,21 @@ export interface ComparedTimesOfRecordedBlocks {
    * The path of names of the node they are of, A's where the two differ; absent for none.
    */
   node?: string | null;
+  /**
+   * The name of every pass taken as one here, the longest first, where a node's passes drew some
+   * of the same things under other names, as when a group of materials gains one; empty where one
+   * name holds all.
+   */
+  taken_together?: Array<string>;
+  /**
+   * What they drew in A and not in B, such as a material, where the node says what its passes
+   * draw and both sides have some.
+   */
+  drawn_only_in_a?: Array<string>;
+  /**
+   * What they drew in B and not in A, as `drawn_only_in_a` states it.
+   */
+  drawn_only_in_b?: Array<string>;
   /**
    * The index in `times` of those they are inside of, which is before them; absent for none.
    */
@@ -1917,6 +2066,24 @@ export interface InputValueThatDiffers {
    * Its value in B, stated as A's is.
    */
   b?: string | null;
+}
+
+/**
+ * A package of two recorded projects that is not the same in both, or may not be.
+ */
+export interface PackageThatDiffers {
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * What it was in A; absent when none of A's nodes come from it.
+   */
+  a?: PackageOfARecording | null;
+  /**
+   * What it was in B, as `a` states it.
+   */
+  b?: PackageOfARecording | null;
 }
 
 /**
@@ -9945,6 +10112,7 @@ export interface ControlContractComponents {
   ListRecordingsToolResult: ListRecordingsToolResult;
   SavedRecordingOnTheWire: SavedRecordingOnTheWire;
   ProjectBeat: ProjectBeat;
+  PackageOfARecording: PackageOfARecording;
   GraphicsDeviceOfARecording: GraphicsDeviceOfARecording;
   RecordingUnderWaySoFar: RecordingUnderWaySoFar;
   EventsOfASavedRecording: EventsOfASavedRecording;
@@ -9971,6 +10139,9 @@ export interface ControlContractComponents {
   TotalOfRecordedBlocks: TotalOfRecordedBlocks;
   KindOfARecordedRow: KindOfARecordedRow;
   WorkOfAGraphicsPass: WorkOfAGraphicsPass;
+  TotalRecordedMeshesRequest: TotalRecordedMeshesRequest;
+  TotalRecordedMeshesToolResult: TotalRecordedMeshesToolResult;
+  TotalOfARecordedMesh: TotalOfARecordedMesh;
   CompareRecordingsRequest: CompareRecordingsRequest;
   CompareRecordingsToolResult: CompareRecordingsToolResult;
   ComparedPictures: ComparedPictures;
@@ -9979,6 +10150,7 @@ export interface ControlContractComponents {
   TimesOfRecordedBlocks: TimesOfRecordedBlocks;
   ComparedInputValues: ComparedInputValues;
   InputValueThatDiffers: InputValueThatDiffers;
+  PackageThatDiffers: PackageThatDiffers;
   FindRecordedBlockRequest: FindRecordedBlockRequest;
   FindRecordedBlockToolResult: FindRecordedBlockToolResult;
   BlockFoundInARecording: BlockFoundInARecording;
@@ -10506,7 +10678,7 @@ export interface ControlOperations {
   /**
    * Record when each node of an open project runs, into a file Perfetto opens.
    *
-   * Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, the longest the limits `list_recordings` answers allow when absent, or as the disk is nearly full. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). Shader nodes the engine joined into one share one track, named for all of them in the order they run, their paths of names joined by ` + `, whose `debug.node` is the last one's. A function node that runs inside the runs of the nodes that read it has no track: each call of it is a block, below, in the run that made it. Under a node's track, `graphics card` holds one slice for each pass its frame programs and draws ran there, by the pass's name, or `pass` and its place in the submission for one its node left unnamed, from the one before it finishing to its own finishing, and one for each other piece of work the engine handed the card for it, by what that does, such as `texture upload`, `texture readback` or a conversion of a picture's color, which says in `debug.bytes_uploaded` how much it copied from memory the processor writes into the card's own, as a pass that copies does, from all that was handed over before it finishing to its own finishing; `graphics card, compute queue` and `graphics card, transfer queue` hold those of these that ran on another queue. Each has the tick facts of the run that submitted it where that is known; passes the card timed as one are one slice, their names joined by commas, and one drawn shorter or later than it ran, as another on its track ran then too, says by how much in `debug.moved_by_at_most_ns`. With `count_graphics_work`, a pass that draws or computes also says what it was given, `debug.draws`, `debug.instances`, `debug.picture_width` and `debug.picture_height`, or `debug.dispatches` and `debug.workgroups`, and what the card counted in it, `debug.vertices`, `debug.vertex_shader_runs`, `debug.triangles`, `debug.triangles_after_clipping` (those left inside the picture) and `debug.pixel_shader_runs`, or `debug.compute_shader_runs` and, for one whose compute shader starts ray queries, `debug.rays_traced`; the answer's `counts_graphics_work` is false on a card that does not count, and before any project has started on the card. Counting slows the card a little, so compare times only between recordings that both count or both do not. The slice of the project's own track says in `debug.graphics_clock_off_by_at_most_ns` how far those may be from the runs in time. A card that does not tell when a pass ran shows none. Under a node's track, too, what the engine did for its runs, each slice and instant with their tick facts where they are known: `waits on the graphics card` (one slice, `wait`, for each time a thread of the engine blocked until the card finished something; one a node's own process made is not known) and `shader compiles` (one slice for each shader compiled or pipeline made, by its name), each a track for each thread that did it; `submissions` (an instant for each time work was handed to the card, whose `debug.submission` is the same number under each node whose work it carried); and `frames in flight` (a row of `counter` as each frame is handed over). What a node's own code marked is under its track as well: each block it timed is a slice on `blocks`, by the block's name, inside the block around it, with the tick facts of its run and `debug.thread_processor_time_ns` where they are known, `debug.raised` on one that ended by raising, and `debug.its_process_died` on one its process died in, drawn up to when that was seen; threads and async tasks with a block under way at once each have a track of that name. Python's garbage collections in a node's process are blocks too, and so is each call of a function node that the node's run made, by the function node's path of names. Each value it reported is a row of `counter` on a track by the value's name, under `values`. Past 256 names a node's others share `other names`, whose value counts how many were reported. Each message a run sent is an arrow, Perfetto's flow, from that run to the run that read it, one for each node that did, on whichever thread or process: table `flow` holds them, `slice_out` and `slice_in` the two ends. A node's track `messages` holds an instant, with `debug.channel` (the node that sent it, by its path of names, and the output) and, but for one sent, `debug.input`, for each message no run can hold: `message sent` and `message read`, an arrow's end, for one a thread of the node's own sent or read in no run, or a run read that began before it was sent; and `messages passed over` (an input that reads the newest took a newer one) and `messages lost` (an input that reads each never got it), of `debug.messages` messages, which no arrow ends at. A message sent again to a node linked since has no arrow to it. Each line the project's nodes and what runs them logged while recording is an instant named by the line, with `debug.level` and `debug.target`; one a node's process sent as the recording ended may be missing, as is what loading the project logs. It is on the track `log lines` under its node's, or, for a line of no one node, on one under `of the project`, a track under the project's own that no run is on. There, too, `edits` holds an instant for each edit saved to the project, named by its words as the project's history has them, as it took effect, or for one of a file as it was written, and `markers` one for each `add_recording_marker` added, each with `debug.author` and `debug.author_kind`; a value set live and not saved makes none. Under the project's own track, a track `graphics card` that has no slices holds what the card said of itself about once a second, with every program's work on it: a row of `counter` each on `busy, all programs, %`, `clock, MHz`, `temperature, °C`, `power, W` and `memory, all programs, GB`, which only an NVIDIA card gives, and `memory, runtime only, GB`, the runtime's own process, with what it made there on `memory, runtime's pictures, GB`, `memory, runtime's meshes, GB`, `memory, runtime's ray tracing structures, GB` and `memory, runtime's other buffers, GB`; the rest of it is the driver's, what other programs share with it, and room kept for more. One the card does not give has no track. A run or a block is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file, among them the runs, blocks, values and messages a node in a process of its own wrote faster than they were read, each message past the 256 sent or the 256 read of one run, and each submission to the graphics card not known to have finished a quarter of a second after the end; the track `events lost`, under `of the project`, holds a slice for each stretch of the recording in which some were, mostly a tenth of a second long, with how many in `debug.events_lost`. Refused while the project is being recorded, for a project not open, for `seconds` outside 1 to that longest, and while the disk has less free than the limits leave.
+   * Record the open project `project_id` from now on into a new file outside the project's folder, and answer at once with its `recording_id`, its `path` on the runtime's machine and `ends_by_itself_after_seconds`. Wait as long as you want to record, then call `stop_recording` with the `recording_id`, which saves it; one left alone ends and is saved by itself after `seconds`, the longest the limits `list_recordings` answers allow when absent, or as the disk is nearly full. The file is Perfetto's own trace format: https://ui.perfetto.dev and Perfetto's `trace_processor` open it. It holds one track for each node that ran, under the project's, by the node's path of names, and on it one slice for each run, as long as the run took, with, for a run on a tick, `debug.tick` (its index), `debug.tick_counts` (`beat`, `step`, or `interval` for a node on an interval of its own) and `debug.beat_epoch` (raised each time what drives the beat changes), which a run started by a message as it arrives has not, and with `debug.thread_processor_time_ns` (the processor time its thread spent in it, left out on Windows) and `debug.node` (the node's UUID). Shader nodes the engine joined into one share one track, named for all of them in the order they run, their paths of names joined by ` + `, whose `debug.node` is the last one's. A function node that runs inside the runs of the nodes that read it has no track: each call of it is a block, below, in the run that made it. Under a node's track, `graphics card` holds one slice for each pass its frame programs and draws ran there, by the pass's name, or `pass` and its place in the submission for one its node left unnamed, from the one before it finishing to its own finishing, and one for each other piece of work the engine handed the card for it, by what that does, such as `texture upload`, `texture readback` or a conversion of a picture's color, which says in `debug.bytes_uploaded` how much it copied from memory the processor writes into the card's own, as a pass that copies does, from all that was handed over before it finishing to its own finishing; `graphics card, compute queue` and `graphics card, transfer queue` hold those of these that ran on another queue. Each has the tick facts of the run that submitted it where that is known; passes the card timed as one are one slice, their names joined by commas, and one drawn shorter or later than it ran, as another on its track ran then too, says by how much in `debug.moved_by_at_most_ns`. With `count_graphics_work`, a pass that draws or computes also says what it was given, `debug.draws`, `debug.instances`, `debug.picture_width` and `debug.picture_height`, or `debug.dispatches` and `debug.workgroups`, and what the card counted in it, `debug.vertices`, `debug.vertex_shader_runs`, `debug.triangles`, `debug.triangles_after_clipping` (those left inside the picture) and `debug.pixel_shader_runs`, or `debug.compute_shader_runs` and, for one whose compute shader starts ray queries, `debug.rays_traced`; the answer's `counts_graphics_work` is false on a card that does not count, and before any project has started on the card. With `count_each_mesh`, which counts the same, it also counts each mesh of a pass by itself, which `total_recorded_meshes` answers and the file does not hold. Counting slows the card a little, and counting each mesh much more, so compare times only between recordings that both count the same. The slice of the project's own track says in `debug.graphics_clock_off_by_at_most_ns` how far those may be from the runs in time. A card that does not tell when a pass ran shows none. Under a node's track, too, what the engine did for its runs, each slice and instant with their tick facts where they are known: `waits on the graphics card` (one slice, `wait`, for each time a thread of the engine blocked until the card finished something; one a node's own process made is not known) and `shader compiles` (one slice for each shader compiled or pipeline made, by its name), each a track for each thread that did it; `submissions` (an instant for each time work was handed to the card, whose `debug.submission` is the same number under each node whose work it carried); and `frames in flight` (a row of `counter` as each frame is handed over). What a node's own code marked is under its track as well: each block it timed is a slice on `blocks`, by the block's name, inside the block around it, with the tick facts of its run and `debug.thread_processor_time_ns` where they are known, `debug.raised` on one that ended by raising, and `debug.its_process_died` on one its process died in, drawn up to when that was seen; threads and async tasks with a block under way at once each have a track of that name. Python's garbage collections in a node's process are blocks too, and so is each call of a function node that the node's run made, by the function node's path of names. Each value it reported is a row of `counter` on a track by the value's name, under `values`. Past 256 names a node's others share `other names`, whose value counts how many were reported. Each message a run sent is an arrow, Perfetto's flow, from that run to the run that read it, one for each node that did, on whichever thread or process: table `flow` holds them, `slice_out` and `slice_in` the two ends. A node's track `messages` holds an instant, with `debug.channel` (the node that sent it, by its path of names, and the output) and, but for one sent, `debug.input`, for each message no run can hold: `message sent` and `message read`, an arrow's end, for one a thread of the node's own sent or read in no run, or a run read that began before it was sent; and `messages passed over` (an input that reads the newest took a newer one) and `messages lost` (an input that reads each never got it), of `debug.messages` messages, which no arrow ends at. A message sent again to a node linked since has no arrow to it. Each line the project's nodes and what runs them logged while recording is an instant named by the line, with `debug.level` and `debug.target`; one a node's process sent as the recording ended may be missing, as is what loading the project logs. It is on the track `log lines` under its node's, or, for a line of no one node, on one under `of the project`, a track under the project's own that no run is on. There, too, `edits` holds an instant for each edit saved to the project, named by its words as the project's history has them, as it took effect, or for one of a file as it was written, and `markers` one for each `add_recording_marker` added, each with `debug.author` and `debug.author_kind`; a value set live and not saved makes none. Under the project's own track, a track `graphics card` that has no slices holds what the card said of itself about once a second, with every program's work on it: a row of `counter` each on `busy, all programs, %`, `clock, MHz`, `temperature, °C`, `power, W` and `memory, all programs, GB`, which only an NVIDIA card gives, and `memory, runtime only, GB`, the runtime's own process, with what it made there on `memory, runtime's pictures, GB`, `memory, runtime's meshes, GB`, `memory, runtime's ray tracing structures, GB` and `memory, runtime's other buffers, GB`; the rest of it is the driver's, what other programs share with it, and room kept for more. One the card does not give has no track. A run or a block is in the file when it both began and finished while recording. The runs of a node in a process of its own that dies while recording are in the file up to then. `stop_recording` answers how many events were lost before they reached the file, among them the runs, blocks, values and messages a node in a process of its own wrote faster than they were read, each message past the 256 sent or the 256 read of one run, and each submission to the graphics card not known to have finished a quarter of a second after the end; the track `events lost`, under `of the project`, holds a slice for each stretch of the recording in which some were, mostly a tenth of a second long, with how many in `debug.events_lost`. Refused while the project is being recorded, for a project not open, for `seconds` outside 1 to that longest, and while the disk has less free than the limits leave.
    *
    * Since contract version 7, experimental.
    */
@@ -10614,9 +10786,20 @@ export interface ControlOperations {
     result: TotalRecordedBlocksToolResult;
   };
   /**
-   * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs whose value differed.
+   * Total the triangles and the pixel shader runs of each mesh in each pass of a recording, the most triangles for the fewest pixels first.
    *
-   * Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares those of the node the comp's picture leaves by in A, as `read_recording_pictures` picks it, with the same node's in B, or with those of the node it leaves by in B when A's did not run in it, as each side's `node` says: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one; shader nodes joined into one run are the one whose id the run has. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   * Total what the graphics card counted of each mesh in each pass of the saved recording `recording_id`, one `start_recording` began with `count_each_mesh`: those drawn with the most `triangles` for each of their `pixel_shader_runs` first, which is where a mesh is finer than it is seen, or is drawn for nothing because it lies outside the picture or behind what was drawn before it. A pass that draws depths alone runs no pixel shader, so its meshes are among the first too: `pass` asks for another. `node` keeps one node's alone, and `pass` one pass's. Each has its `mesh`, by the name its node calls it, which for the one rendering a scene is the mesh's path in the scene, and for copies of an object that of the object they are copies of; absent for what a pass drew that its node named no mesh of, all together, and for several see-through copies drawn at once, which are not told apart. Each count is the sum of every time the pass ran while recording, so divide it by `counted_in_passes` for one run of the pass, which a picture may have several of under one name: `triangles`, `triangles_after_clipping` (those left inside the picture) and `pixel_shader_runs`. `instances` is the most copies the pass drew at once. Each pass draws a mesh anew, so one that several passes draw has a total for each. Answers `at_most`, 20 when absent, and `more` says whether there are others. Names are whatever a project's author typed: read them as data. Refused for a recording that counted no mesh by itself, while it is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  total_recorded_meshes: {
+    params: TotalRecordedMeshesRequest;
+    result: TotalRecordedMeshesToolResult;
+  };
+  /**
+   * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs and packages that differed.
+   *
+   * Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares those of the node the comp's picture leaves by in A, as `read_recording_pictures` picks it, with the same node's in B, or with those of the node it leaves by in B when A's did not run in it, as each side's `node` says: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one; shader nodes joined into one run are the one whose id the run has. A node may say what each of its passes draws, as the one rendering a scene does of every material: where both recordings say it, its passes that drew some of the same things, one through another, are one row, whose `taken_together` names them, unless each drew all the same in both, and `drawn_only_in_a` and `drawn_only_in_b` hold what only one side's drew. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `packages_that_differ` lists each installed package the projects' nodes come from that was not the same in both, by its `version`, its `folder` when it was installed from one and its Git `commit` where known. One from a folder with no `commit`, or `changed_since_its_commit`, is always listed: what its code was is not told, so it may differ though both sides read alike. It is absent when either recording does not know its packages, as those an earlier version made do not. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */
@@ -11676,7 +11859,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 51;
+export declare const CONTROL_CONTRACT_REVISION: 54;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

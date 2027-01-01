@@ -15,8 +15,7 @@ use super::super::hex_encoded_wire_bytes::decode_hex;
 use super::super::pass_lists::{
     DrawCountsForOneTick, DrawValuesForOneTick, PerFrameSlotsOfOneDraw,
     PerFrameUniformBufferOfOneDraw, PerFrameValueKind, PerFrameValueOfAPass,
-    UniformBufferBytesForOneTick, WhatASelectorsPlaceTakes,
-    refuse_a_push_constants_slot_on_a_kernel_declaring_none,
+    WhatASelectorsPlaceTakes, refuse_a_push_constants_slot_on_a_kernel_declaring_none,
 };
 use super::super::surface_bound_kernel_binding::{
     DeclaredKernelBindingUnderPlanning, KernelBindingPlannedOverTheListsResources,
@@ -29,16 +28,21 @@ use super::geometry_buffers::{
 use super::graphics_kernel_ops::{
     graphics_binding_kind_to_wire, surface_bound_graphics_binding_kind,
 };
+use super::meshes_of_one_draw::meshes_of_one_draw;
 use super::rates_of_one_draw::rates_shaded_at;
 use super::target_of_one_draw::{TargetResolvedOnce, target_load_op, target_resolved_once};
 use super::textures_the_draws_sample::{TexturesSampledByPlace, textures_sampled_and_the_rest};
-use super::uniform_buffer_patched_at::{patched_at_checked, patched_for_one_tick};
+use super::uniform_buffer_patched_at::patched_at_checked;
+use super::uniform_buffers_of_one_draw::{
+    refusal_of_an_undeclared_uniform_buffer, uniform_buffers_declared,
+    uniform_buffers_for_one_tick, uniform_buffers_of_one_draw,
+};
 use super::viewport_and_scissor_checked::why_a_viewport_and_scissor_are_refused;
 use crate::core::compiler::compiler_ops::subprocess_escalate_wire_types::escalate_request::{
     EscalateRequestDrawPass, EscalateRequestDrawPassDrawKind, EscalateRequestDrawPassIndexBuffer,
     EscalateRequestDrawPassIndexRanges, EscalateRequestDrawPassSlots,
-    EscalateRequestDrawPassUniformBuffer, EscalateRequestDrawPassVertexBuffer,
-    EscalateRequestExtent, EscalateRequestPerFrameUniformBuffer, EscalateRequestSelectorChooses,
+    EscalateRequestDrawPassVertexBuffer, EscalateRequestExtent,
+    EscalateRequestPerFrameUniformBuffer, EscalateRequestSelectorChooses,
 };
 use crate::core::context::pass_declaration::{
     AccessUsage, ClearValue, DeclaredKernel, KernelInterface, LoadOp, PassDeclaration, PassKind,
@@ -50,14 +54,14 @@ use crate::core::context::{
 };
 use crate::core::error::{Error, Result};
 use crate::core::rhi::{
-    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec, ScissorRect, Viewport,
+    DrawCall, DrawIndexedCall, GraphicsBindingKind, GraphicsBindingSpec, MeshesOfADraw,
+    ScissorRect, Viewport,
 };
 use crate::host_rhi::HostTextureExt as _;
 
 /// One draw of a list resolved once: its kernel, the plan of its bindings
 /// over the list's resources, its kind and counts, its geometry as last
-/// checked, the load and store op of each target, and its push constants and
-/// uniform buffers decoded.
+/// checked, the load and store op of each target, and its push constants and uniform buffers decoded.
 pub(in super::super) struct GraphicsDrawResolvedOnce {
     kernel_id: String,
     kernel: KernelTheHelperRuns<crate::vulkan::rhi::VulkanGraphicsKernel>,
@@ -81,6 +85,7 @@ pub(in super::super) struct GraphicsDrawResolvedOnce {
     pub(in super::super) extent: (u32, u32),
     push_constants: Vec<u8>,
     uniform_buffers: Vec<UniformBufferFill>,
+    draws: Option<Arc<str>>,
 }
 
 impl GraphicsDrawResolvedOnce {
@@ -305,78 +310,12 @@ struct GeometryChecked {
     geometry: GeometryBoundForOneDraw,
     under_refill_generation: GeometryRefillGeneration,
     counts: DrawCountsForOneTick,
+    /// What a recording counts apart of it; `None` until one that does asks.
+    meshes: Option<MeshesADrawIsTakenApartBy>,
 }
 
-/// The bytes of each uniform buffer `kernel` declares, from `supplied`: one
-/// for each, named as the shaders name it, at least the bytes they lay it out
-/// over, and none the shaders do not declare.
-fn uniform_buffers_of_one_draw(
-    kernel: &crate::vulkan::rhi::VulkanGraphicsKernel,
-    declared_specs: &[GraphicsBindingSpec],
-    supplied: &[EscalateRequestDrawPassUniformBuffer],
-) -> Result<Vec<UniformBufferFill>> {
-    let declared: Vec<(&str, u32)> = uniform_buffers_declared(declared_specs);
-    for (index, uniform_buffer) in supplied.iter().enumerate() {
-        if !declared
-            .iter()
-            .any(|(name, _)| *name == uniform_buffer.name)
-        {
-            return Err(refusal_of_an_undeclared_uniform_buffer(
-                &format!("uniform buffer `{}`", uniform_buffer.name),
-                declared_specs,
-            ));
-        }
-        if supplied[..index]
-            .iter()
-            .any(|earlier| earlier.name == uniform_buffer.name)
-        {
-            return Err(Error::GpuError(format!(
-                "uniform buffer `{}` was filled twice; a draw fills each once",
-                uniform_buffer.name
-            )));
-        }
-    }
-    declared
-        .iter()
-        .map(|&(name, binding)| {
-            let supplied = supplied.iter().find(|uniform_buffer| uniform_buffer.name == name).ok_or_else(|| {
-                Error::GpuError(format!(
-                    "uniform buffer `{name}` was not filled; it does not persist between draws, \
-                     so every draw supplies its bytes"
-                ))
-            })?;
-            let bytes = decode_hex(&supplied.bytes_hex)
-                .map_err(|refusal| Error::GpuError(format!("uniform buffer `{name}` bytes_hex decode: {refusal}")))?;
-            kernel.refuse_a_short_uniform_fill(binding, bytes.len())?;
-            Ok(UniformBufferFill { binding, bytes })
-        })
-        .collect()
-}
-
-/// The refusal of `supplied`, a uniform buffer a draw names, which the kernel
-/// declaring `declared_specs` does not declare, naming those it does.
-fn refusal_of_an_undeclared_uniform_buffer(
-    supplied: &str,
-    declared_specs: &[GraphicsBindingSpec],
-) -> Error {
-    let declared: Vec<&str> = uniform_buffers_declared(declared_specs)
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    Error::GpuError(format!(
-        "{supplied} is not one this kernel declares; it declares {}",
-        crate::core::rhi::quote_declared_shader_binding_names(&declared)
-    ))
-}
-
-/// The name and binding of each uniform buffer `declared_specs` declares.
-fn uniform_buffers_declared(declared_specs: &[GraphicsBindingSpec]) -> Vec<(&str, u32)> {
-    declared_specs
-        .iter()
-        .filter(|spec| spec.kind == GraphicsBindingKind::UniformBuffer)
-        .filter_map(|spec| Some((spec.name.as_deref()?, spec.binding)))
-        .collect()
-}
+/// The meshes of a draw; `None` for one whose meshes are not told.
+type MeshesADrawIsTakenApartBy = Option<Arc<MeshesOfADraw>>;
 
 /// The pipeline stages a graphics binding's stage flags name.
 fn pass_stages_of(stages: crate::core::rhi::GraphicsShaderStageFlags) -> PassStages {
@@ -422,6 +361,7 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
 ) -> Result<GraphicsDrawResolvedOnce> {
     let EscalateRequestDrawPass {
         name: _,
+        draws,
         kernel_id,
         bindings,
         color_targets,
@@ -562,6 +502,7 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
             geometry,
             under_refill_generation,
             counts,
+            meshes: None,
         },
         color_targets: color_targets_resolved,
         depth_target,
@@ -571,75 +512,8 @@ pub(in super::super) fn resolve_one_graphics_draw<'list>(
         extent: (render_area.width, render_area.height),
         push_constants,
         uniform_buffers,
+        draws: (!draws.is_empty()).then(|| serde_json::json!(draws).to_string().into()),
     })
-}
-
-/// The uniform buffers `resolved` runs with for one tick: each it was
-/// resolved with, or the one of `values` at its binding in its place, each
-/// copied once; refused for a binding the kernel declares no uniform buffer
-/// at, for one filled twice, and for bytes short of the layout the shaders
-/// declare.
-fn uniform_buffers_for_one_tick(
-    resolved: &GraphicsDrawResolvedOnce,
-    values: &[UniformBufferBytesForOneTick<'_>],
-) -> Result<Vec<UniformBufferFill>> {
-    for (index, value) in values.iter().enumerate() {
-        if values[..index]
-            .iter()
-            .any(|earlier| earlier.binding == value.binding)
-        {
-            return Err(Error::GpuError(format!(
-                "the uniform buffer at binding {} was filled twice; a tick fills each once",
-                value.binding
-            )));
-        }
-        if !resolved
-            .uniform_buffers
-            .iter()
-            .any(|fill| fill.binding == value.binding)
-        {
-            return Err(refusal_of_an_undeclared_uniform_buffer(
-                &format!("the uniform buffer at binding {}", value.binding),
-                &resolved.declared_specs,
-            ));
-        }
-        if value.patched_at_offsets.is_none() {
-            resolved
-                .kernel
-                .refuse_a_short_uniform_fill(value.binding, value.bytes.len())?;
-        }
-    }
-    resolved
-        .uniform_buffers
-        .iter()
-        .map(|fill| {
-            values
-                .iter()
-                .find(|value| value.binding == fill.binding)
-                .map_or_else(
-                    || Ok(fill.clone()),
-                    |value| {
-                        let bytes = match &value.patched_at_offsets {
-                            None => value.bytes.to_vec(),
-                            Some(patched_at_offsets) => {
-                                patched_for_one_tick(&fill.bytes, value.bytes, patched_at_offsets)
-                                    .ok_or_else(|| {
-                                    Error::GpuError(format!(
-                                        "the value patched into the uniform buffer at binding {} \
-                                     ends past its declared bytes",
-                                        value.binding
-                                    ))
-                                })?
-                            }
-                        };
-                        Ok(UniformBufferFill {
-                            binding: value.binding,
-                            bytes,
-                        })
-                    },
-                )
-        })
-        .collect()
 }
 
 /// Check the geometry of `resolved` again for one tick reading by `counts`,
@@ -675,8 +549,37 @@ fn check_the_geometry_for_one_tick<'list>(
         geometry,
         under_refill_generation: refill_generation,
         counts,
+        meshes: None,
     };
     Ok(())
+}
+
+/// The draw of `resolved`, its geometry checked, taken apart by its meshes
+/// where the project's recording counts each, told once for as long as the
+/// check holds.
+fn meshes_counted_apart_in_one_tick<'list>(
+    host_gpu_context: &crate::core::context::GpuContext,
+    resolved: &mut GraphicsDrawResolvedOnce,
+    geometry_buffers: &mut HelperBuffersReadOrWritten,
+    surface_id_of: &dyn Fn(u32) -> Result<&'list str>,
+) -> Result<Option<Arc<MeshesOfADraw>>> {
+    if !host_gpu_context
+        .recorder_of_its_project()
+        .is_some_and(|recorder| recorder.a_recording_counts_each_mesh())
+    {
+        return Ok(None);
+    }
+    let checked = &mut resolved.geometry_checked;
+    if checked.meshes.is_none() {
+        checked.meshes = Some(meshes_of_one_draw(
+            geometry_buffers,
+            &checked.geometry,
+            &resolved.kernel,
+            checked.counts,
+            surface_id_of,
+        )?);
+    }
+    Ok(checked.meshes.clone().flatten())
 }
 
 /// Declare `resolved` for one tick as the raster pass `name` of `bound`'s
@@ -707,6 +610,12 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
         .and_then(|values| values.draw_counts)
         .unwrap_or(resolved.counts);
     check_the_geometry_for_one_tick(resolved, registry, geometry_buffers, counts, surface_id_of)?;
+    let meshes = meshes_counted_apart_in_one_tick(
+        host_gpu_context,
+        resolved,
+        geometry_buffers,
+        surface_id_of,
+    )?;
     let resolved = &*resolved;
     let geometry = &resolved.geometry_checked.geometry;
     let kernel = &resolved.kernel;
@@ -718,7 +627,12 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
         .and_then(|values| values.push_constants)
         .map_or_else(|| resolved.push_constants.clone(), <[u8]>::to_vec);
     let uniform_buffers = match values {
-        Some(values) => uniform_buffers_for_one_tick(resolved, &values.uniform_buffers)?,
+        Some(values) => uniform_buffers_for_one_tick(
+            kernel,
+            &resolved.declared_specs,
+            &resolved.uniform_buffers,
+            &values.uniform_buffers,
+        )?,
         None => resolved.uniform_buffers.clone(),
     };
     let (sampled, bound_on_their_own) = textures_sampled_and_the_rest(&resolved.bindings);
@@ -988,9 +902,11 @@ pub(in super::super) fn declare_one_graphics_draw_for_a_tick<'list>(
             },
             draw: raster_draw,
             index_ranges: geometry.index_ranges.clone(),
+            meshes,
             extent: resolved.extent,
             push_constants,
             uniform_buffers,
+            draws: resolved.draws.clone(),
         }),
         accesses,
     })

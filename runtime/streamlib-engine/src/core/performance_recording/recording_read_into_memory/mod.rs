@@ -6,7 +6,7 @@
 //!
 //! It reads what [`super::perfetto_trace_encoding`] writes and nothing else of Perfetto's format.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::num::NonZeroU16;
@@ -46,7 +46,7 @@ const BYTE_BEFORE_EACH_PACKET: u8 = tag_of_a_length_delimited_field(trace_field:
 const MOST_BYTES_READ: u64 = 1_000_000_000;
 
 /// The facts a block keeps, of all its packet states, but for each count of its graphics work.
-const FACTS_READ: [FactName; 12] = [
+const FACTS_READ: [FactName; 13] = [
     FactName::Tick,
     FactName::TickCounts,
     FactName::BeatEpoch,
@@ -59,6 +59,7 @@ const FACTS_READ: [FactName; 12] = [
     FactName::Level,
     FactName::CoreItBeganOn,
     FactName::CoreItEndedOn,
+    FactName::WhatItDraws,
 ];
 
 /// What a tick may count.
@@ -78,6 +79,9 @@ pub(super) struct RecordingInMemory {
     /// The names its blocks refer to by index.
     pub(super) names: Vec<String>,
     pub(super) messages: MessagesBetweenBlocks,
+    /// What the passes of each name drew on each row, where their node said, by the row and the
+    /// index of the name.
+    pub(super) drawn_by_passes: HashMap<(u32, u32), BTreeSet<String>>,
     /// Each pair of cores a run began and ended on, once.
     cores_of_runs: Vec<CoresOfARun>,
 }
@@ -296,6 +300,8 @@ struct RecordingBeingRead {
     texts_by_number: HashMap<u64, String>,
     /// The blocks and points of each row, in the order they were written.
     blocks_of_each_row: Vec<Vec<BlockInMemory>>,
+    /// What was kept of what each pass drew: its row, its name and the number of the text saying it.
+    drawn_kept: HashSet<(u32, u32, u64)>,
     /// The block whose end is the next packet, its row and what the graphics card did in it.
     begun: Option<(u32, BlockInMemory, WorkOfAGraphicsPass)>,
     holds_its_end: bool,
@@ -313,6 +319,8 @@ struct EventInAPacket<'a> {
     cores: CoresOfARun,
     work: WorkOfAGraphicsPass,
     node_id: Option<String>,
+    /// The number of the text saying what the pass drew.
+    draws: Option<u64>,
     messages: EndsOfAMessage<Vec<u64>>,
 }
 
@@ -472,6 +480,7 @@ impl RecordingBeingRead {
         let mut fact = None;
         let mut number = 0;
         let mut text = None;
+        let mut number_of_its_text = None;
         for field in protobuf_fields_of(stated) {
             match field? {
                 (debug_annotation_field::NAME_IID, ProtobufFieldValue::Varint(name)) => {
@@ -483,6 +492,7 @@ impl RecordingBeingRead {
                 ) => number = value,
                 (debug_annotation_field::STRING_VALUE_IID, ProtobufFieldValue::Varint(value)) => {
                     text = self.texts_by_number.get(&value);
+                    number_of_its_text = Some(value);
                 }
                 _ => {}
             }
@@ -511,6 +521,7 @@ impl RecordingBeingRead {
                     .into_iter()
                     .find(|level| text.is_some_and(|text| text == level.as_str()));
             }
+            Some(FactName::WhatItDraws) => event.draws = number_of_its_text,
             Some(FactName::Node) => event.node_id = text.cloned(),
             Some(FactName::Counted(count)) => *count.place_in(&mut event.work) = Some(number),
             _ => {}
@@ -545,6 +556,9 @@ impl RecordingBeingRead {
                 .ok_or(AN_EVENT_OF_NO_NAME)?,
             (None, None) => return Err(AN_EVENT_OF_NO_NAME),
         };
+        if let Some(text) = event.draws {
+            self.keep_what_a_pass_drew(row, name, text);
+        }
         // The next written on its row, once a block that begins here ends.
         let written = BlockByItsPlace {
             row,
@@ -572,6 +586,22 @@ impl RecordingBeingRead {
             _ => return Err("an event of no kind known"),
         }
         Ok(())
+    }
+
+    /// Keep what the text numbered `text`, a JSON array of strings, says the pass `name` of `row`
+    /// drew; nothing of one that does not read.
+    fn keep_what_a_pass_drew(&mut self, row: u32, name: u32, text: u64) {
+        if !self.drawn_kept.insert((row, name, text)) {
+            return;
+        }
+        let drew: Option<Vec<String>> = self
+            .texts_by_number
+            .get(&text)
+            .and_then(|text| serde_json::from_str(text).ok());
+        if let Some(drew) = drew {
+            let drawn = &mut self.recording.drawn_by_passes;
+            drawn.entry((row, name)).or_default().extend(drew);
+        }
     }
 
     /// The place of `cores` among the recording's, one past its index; `None` for a block that says
