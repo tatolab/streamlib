@@ -548,7 +548,7 @@ def on_the_ground(street: Street):
     for side, z, kinds in ((-1, 6.6, (0, 1)), (1, -3.9, (1, 2, 0)), (-1, -17.0, (2, 0)), (1, -27.3, (0, 1))):
         for k, kind in enumerate(kinds):
             place(street, f"vending_{kind}", (side * 8.18, CURB_HEIGHT, z - 1.06 * k), 90 if side < 0 else -90)
-    for i, (x, z, turn) in enumerate(((-8.25, 4.25, 60), (8.25, 2.7, -40), (-8.25, -6.5, 75), (8.25, -10.3, -70), (-8.25, -19.1, 80), (8.25, -23, -60))):
+    for i, (x, z, turn) in enumerate(((-7.93, 3.02, 60), (8.25, 2.7, -40), (-8.25, -6.5, 75), (8.25, -10.3, -70), (-8.25, -19.1, 80), (8.25, -23, -60))):
         place(street, f"board_{i % 2}", (x, CURB_HEIGHT, z), turn)
     for x, y, z, tilt in ((2.7, 0, 3.6, 0), (3.5, 0, 3.9, 0), (3.2, 0.14, 2.9, 86), (-5.4, 0, -4.4, 0), (5.3, 0, -13.4, 0), (5.2, 0, -14.6, 0)):
         place(street, "cone", (x, y, z), 31 * x, 1.0, (tilt, 0.0))

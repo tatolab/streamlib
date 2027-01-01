@@ -25297,7 +25297,7 @@ def Xform "Street"
         )
         {
             float3 xformOp:rotateXYZ = (0, 60, 0)
-            double3 xformOp:translate = (-8.25, 0.14, 4.25)
+            double3 xformOp:translate = (-7.93, 0.14, 3.02)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
         }
 
