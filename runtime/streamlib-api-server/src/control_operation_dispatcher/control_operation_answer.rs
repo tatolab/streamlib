@@ -16,12 +16,14 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     CreateProjectToolResult, DeleteProjectToolResult, DeleteRecordingToolResult,
     DependencyTransactionToolResult, DescribeAssetToolResult, DescribeNodeTypesToolResult,
     DescribeProjectActionToolResult, DescribeRuntimeToolResult, DuplicateProjectToolResult,
-    ExportRecordingToolResult, FindRecordedBlockToolResult, GraphTransactionToolResult,
-    ImportProjectToolResult, LinkCandidatesCheckResult, LinkCheckResult, ListAssetsToolResult,
-    ListAudioCaptureDevicesToolResult, ListColorSpacesToolResult, ListCompsToolResult,
-    ListDependenciesToolResult, ListLatePicturesToolResult, ListNodeTypesToolResult,
-    ListOpenProjectsToolResult, ListPendingChangesToolResult, ListPinTypesToolResult,
-    ListProjectFilesToolResult, ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
+    ExportRecordingToolResult, ExternalControlBindingTransactionToolResult,
+    FindRecordedBlockToolResult, GraphTransactionToolResult, ImportProjectToolResult,
+    LearnExternalControlToolResult, LinkCandidatesCheckResult, LinkCheckResult,
+    ListAssetsToolResult, ListAudioCaptureDevicesToolResult, ListColorSpacesToolResult,
+    ListCompsToolResult, ListDependenciesToolResult, ListExternalControlsToolResult,
+    ListLatePicturesToolResult, ListNodeTypesToolResult, ListOpenProjectsToolResult,
+    ListPendingChangesToolResult, ListPinTypesToolResult, ListProjectFilesToolResult,
+    ListProjectNodeUiElementsToolResult, ListProjectViewsToolResult,
     ListRecordedLogLinesToolResult, ListRecordedRunsToolResult, ListRecordingsToolResult,
     ListSamplesToolResult, ListVideoCaptureDevicesToolResult, LogsToolResult, OpenViewerToolResult,
     ProjectActionQueuedToolResult, ProjectCodeCheckResult, ProjectFileTransactionToolResult,
@@ -30,9 +32,9 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     ReadPastHourToolResult, ReadProjectFileToolResult, ReadProjectTickToolResult,
     ReadRecordedBlockToolResult, ReadRecordingPicturesToolResult, ReadRecordingStretchToolResult,
     RemoveProjectToolResult, ReportPresentationToolResult, SetNodeTypeGroupToolResult,
-    SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult, StartRecordingToolResult,
-    StopRecordingToolResult, TotalRecordedBlocksToolResult, TotalRecordedMeshesToolResult,
-    TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
+    SetOscListeningToolResult, SetProjectClockScaleToolResult, SetProjectTimeHeldToolResult,
+    StartRecordingToolResult, StopRecordingToolResult, TotalRecordedBlocksToolResult,
+    TotalRecordedMeshesToolResult, TotalRecordedRunsByNodeToolResult, UpdateDependencyToolResult,
 };
 
 /// What a registered operation answers when it is not refused; it serializes as the result it
@@ -108,6 +110,14 @@ pub(crate) enum ControlOperationAnswer {
     ChangeRecordingLimits(ChangeRecordingLimitsToolResult),
     /// `subscribe_recording_changes`'.
     SubscribeRecordingChanges(SubscribeRecordingChangesResult),
+    /// `list_external_controls`'s.
+    ListExternalControls(ListExternalControlsToolResult),
+    /// `learn_external_control`'s.
+    LearnExternalControl(LearnExternalControlToolResult),
+    /// A change of an external control binding's.
+    ExternalControlBindingTransaction(ExternalControlBindingTransactionToolResult),
+    /// `set_osc_listening`'s.
+    SetOscListening(SetOscListeningToolResult),
     /// `list_open_projects`'s.
     ListOpenProjects(ListOpenProjectsToolResult),
     /// `graph`'s: one comp's graph, or every loaded comp's.

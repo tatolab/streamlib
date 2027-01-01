@@ -9,7 +9,6 @@ use serde_json::Value;
 use crate::control_operation::{
     ControlOperation, ControlOperationDeclaration, ControlOperationExposure,
 };
-use crate::control_operation_refusals::{ParamsThatDoNotMatchTheirSchema, the_params_read_as};
 use crate::control_operation_requests::{
     AcceptOrUndoChangeRequest, AddDependencyRequest, AddGroupRequest, AddNodeRequest,
     AddNoteRequest, AddRecordingMarkerRequest, ChangeRecordingLimitsRequest,
@@ -20,8 +19,9 @@ use crate::control_operation_requests::{
     DescribeNodeTypesRequest, DescribeRuntimeRequest, DiscoverRequest,
     DuplicateProjectBeforeChangeRequest, DuplicateProjectRequest, ExportRecordingRequest,
     FindRecordedBlockRequest, GraphRequest, ImportAssetRequest, ImportGraphGeneratorRequest,
-    ImportProjectRequest, ListAssetsRequest, ListAudioCaptureDevicesRequest, ListCompsRequest,
-    ListDependenciesRequest, ListLatePicturesRequest, ListNodeTypesRequest,
+    ImportProjectRequest, LearnExternalControlRequest, ListAssetsRequest,
+    ListAudioCaptureDevicesRequest, ListCompsRequest, ListDependenciesRequest,
+    ListExternalControlsRequest, ListLatePicturesRequest, ListNodeTypesRequest,
     ListOpenProjectsRequest, ListPinTypesRequest, ListProjectFilesRequest,
     ListProjectNodeUiElementsRequest, ListProjectViewsRequest, ListRecordedLogLinesRequest,
     ListRecordedRunsRequest, ListRecordingsRequest, ListSamplesRequest,
@@ -30,24 +30,28 @@ use crate::control_operation_requests::{
     OpenViewerRequest, PutBackChangeValuesRequest, QueryRecordingRequest, ReadAssetPreviewRequest,
     ReadPastHourRequest, ReadProjectChangesRequest, ReadProjectFileRequest, ReadProjectTickRequest,
     ReadRecordedBlockRequest, ReadRecordingPicturesRequest, ReadRecordingStretchRequest,
-    RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest, RemoveGroupRequest,
-    RemoveNoteRequest, RenameNodeRequest, RenameProjectRequest, ReplaceAssetRequest,
-    ReportPresentationRequest, SetAssetSettingsRequest, SetCompDisplayNameRequest,
-    SetGroupFieldsRequest, SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
-    SetProjectClockScaleRequest, SetProjectCoverRequest, SetProjectDescriptionRequest,
-    SetProjectOcioRequest, SetProjectTimeHeldRequest, SetStudioFieldsRequest,
-    StartRecordingRequest, StopRecordingRequest, SubscribeFinishedPicturesRequest,
-    SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
-    SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
-    SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
-    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedMeshesRequest,
-    TotalRecordedRunsByNodeRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
-    UpdateDependencyRequest, UseDependencyCompRequest, WriteProjectFileRequest,
+    RefreshFragmentsRequest, RelocateAssetRequest, RemoveDependencyRequest,
+    RemoveExternalControlBindingRequest, RemoveGroupRequest, RemoveNoteRequest, RenameNodeRequest,
+    RenameProjectRequest, ReplaceAssetRequest, ReportPresentationRequest, SetAssetSettingsRequest,
+    SetCompDisplayNameRequest, SetExternalControlBindingRequest, SetGroupFieldsRequest,
+    SetNodeInputValueRequest, SetNodeTypeGroupRequest, SetNoteFieldsRequest,
+    SetOscListeningRequest, SetProjectClockScaleRequest, SetProjectCoverRequest,
+    SetProjectDescriptionRequest, SetProjectOcioRequest, SetProjectTimeHeldRequest,
+    SetStudioFieldsRequest, StartRecordingRequest, StopRecordingRequest,
+    SubscribeFinishedPicturesRequest, SubscribeGraphChangesRequest,
+    SubscribeInputValueChangesRequest, SubscribeLivePerformanceRequest,
+    SubscribeProjectActionChangesRequest, SubscribeProjectChangesRequest,
+    SubscribeProjectLogRecordsRequest, SubscribeRecordingChangesRequest,
+    TotalRecordedBlocksRequest, TotalRecordedMeshesRequest, TotalRecordedRunsByNodeRequest,
+    TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest,
+    UseDependencyCompRequest, WriteProjectFileRequest,
 };
 
 mod assets_and_comps;
+mod control_operation_call_parse_refusal;
 mod dependencies;
 mod discovery_and_subscriptions;
+mod external_controls;
 mod graph_edits;
 mod node_types;
 mod pending_changes;
@@ -61,6 +65,8 @@ pub use assets_and_comps::{
     CreateComp, DeleteAsset, DeleteComp, DescribeAsset, ImportAsset, ListAssets, ListComps,
     ReadAssetPreview, RelocateAsset, ReplaceAsset, SetAssetSettings, SetCompDisplayName,
 };
+pub use control_operation_call_parse_refusal::ControlOperationCallParseRefusal;
+use control_operation_call_parse_refusal::the_request_of;
 pub use dependencies::{
     AddDependency, ListDependencies, RefreshFragments, RemoveDependency, UpdateDependency,
     UseDependencyComp,
@@ -71,6 +77,10 @@ pub use discovery_and_subscriptions::{
     SubscribeFinishedPictures, SubscribeGraphChanges, SubscribeInputValueChanges,
     SubscribeLivePerformance, SubscribeProjectActionChanges, SubscribeProjectChanges,
     SubscribeProjectLogRecords,
+};
+pub use external_controls::{
+    LearnExternalControl, ListExternalControls, RemoveExternalControlBinding,
+    SetExternalControlBinding, SetOscListening,
 };
 pub use graph_edits::{
     AddGroup, AddNode, AddNote, CheckLink, CheckLinkCandidates, CollapseSelectionIntoSubgraph,
@@ -108,7 +118,7 @@ pub const CONTROL_CONTRACT_VERSION: u32 = 7;
 
 /// The contract's revision: raised by an addition, or by a break of a version no release has
 /// served yet, and reset to 0 when the version is bumped.
-pub const CONTROL_CONTRACT_REVISION: u32 = 55;
+pub const CONTROL_CONTRACT_REVISION: u32 = 56;
 
 const EVERY_SURFACE: &[ControlOperationExposure] = &[
     ControlOperationExposure::Studio,
@@ -157,6 +167,11 @@ pub const CONTROL_OPERATIONS: &[ControlOperationDeclaration] = &[
     ControlOperationDeclaration::of::<ReadRecordedBlock>(),
     ControlOperationDeclaration::of::<ChangeRecordingLimits>(),
     ControlOperationDeclaration::of::<SubscribeRecordingChanges>(),
+    ControlOperationDeclaration::of::<ListExternalControls>(),
+    ControlOperationDeclaration::of::<LearnExternalControl>(),
+    ControlOperationDeclaration::of::<SetExternalControlBinding>(),
+    ControlOperationDeclaration::of::<RemoveExternalControlBinding>(),
+    ControlOperationDeclaration::of::<SetOscListening>(),
     ControlOperationDeclaration::of::<ListOpenProjects>(),
     ControlOperationDeclaration::of::<Graph>(),
     ControlOperationDeclaration::of::<Transact>(),
@@ -312,6 +327,16 @@ pub enum ControlOperationCall {
     ChangeRecordingLimits(ChangeRecordingLimitsRequest),
     /// A `subscribe_recording_changes` call.
     SubscribeRecordingChanges(SubscribeRecordingChangesRequest),
+    /// A `list_external_controls` call.
+    ListExternalControls(ListExternalControlsRequest),
+    /// A `learn_external_control` call.
+    LearnExternalControl(LearnExternalControlRequest),
+    /// A `set_external_control_binding` call.
+    SetExternalControlBinding(SetExternalControlBindingRequest),
+    /// A `remove_external_control_binding` call.
+    RemoveExternalControlBinding(RemoveExternalControlBindingRequest),
+    /// A `set_osc_listening` call.
+    SetOscListening(SetOscListeningRequest),
     /// A `list_open_projects` call.
     ListOpenProjects(ListOpenProjectsRequest),
     /// A `graph` call.
@@ -475,47 +500,6 @@ pub enum ControlOperationCall {
     DuplicateProjectBeforeChange(DuplicateProjectBeforeChangeRequest),
 }
 
-/// Why a method and its params do not make a call.
-#[derive(Debug, PartialEq, Eq)]
-pub enum ControlOperationCallParseRefusal {
-    /// No registered operation has the method name.
-    NoSuchMethod {
-        /// The method name as sent.
-        method_name: String,
-    },
-    /// The params do not match the operation's request.
-    InvalidParams {
-        /// The method name.
-        method_name: &'static str,
-        /// What the request's parse said.
-        why: String,
-        /// The JSON pointer of the value the parse stopped at; absent when it stopped at the
-        /// params as a whole.
-        params_pointer: Option<String>,
-    },
-}
-
-impl std::fmt::Display for ControlOperationCallParseRefusal {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NoSuchMethod { method_name } => {
-                write!(
-                    formatter,
-                    "the runtime serves no operation named `{method_name}`"
-                )
-            }
-            Self::InvalidParams {
-                method_name, why, ..
-            } => {
-                write!(
-                    formatter,
-                    "`{method_name}`'s params do not match its request: {why}"
-                )
-            }
-        }
-    }
-}
-
 impl ControlOperationCall {
     /// The call `method_name` names with `params`; absent params read as `{}`.
     pub fn parse(
@@ -625,6 +609,23 @@ impl ControlOperationCall {
             }
             ChangeRecordingLimits::METHOD_NAME => {
                 the_request_of::<ChangeRecordingLimits>(params).map(Self::ChangeRecordingLimits)
+            }
+            ListExternalControls::METHOD_NAME => {
+                the_request_of::<ListExternalControls>(params).map(Self::ListExternalControls)
+            }
+            LearnExternalControl::METHOD_NAME => {
+                the_request_of::<LearnExternalControl>(params).map(Self::LearnExternalControl)
+            }
+            SetExternalControlBinding::METHOD_NAME => {
+                the_request_of::<SetExternalControlBinding>(params)
+                    .map(Self::SetExternalControlBinding)
+            }
+            RemoveExternalControlBinding::METHOD_NAME => {
+                the_request_of::<RemoveExternalControlBinding>(params)
+                    .map(Self::RemoveExternalControlBinding)
+            }
+            SetOscListening::METHOD_NAME => {
+                the_request_of::<SetOscListening>(params).map(Self::SetOscListening)
             }
             SubscribeRecordingChanges::METHOD_NAME => {
                 the_request_of::<SubscribeRecordingChanges>(params)
@@ -878,6 +879,11 @@ impl ControlOperationCall {
             Self::ListLatePictures(_) => ListLatePictures::METHOD_NAME,
             Self::ReadRecordedBlock(_) => ReadRecordedBlock::METHOD_NAME,
             Self::ChangeRecordingLimits(_) => ChangeRecordingLimits::METHOD_NAME,
+            Self::ListExternalControls(_) => ListExternalControls::METHOD_NAME,
+            Self::LearnExternalControl(_) => LearnExternalControl::METHOD_NAME,
+            Self::SetExternalControlBinding(_) => SetExternalControlBinding::METHOD_NAME,
+            Self::RemoveExternalControlBinding(_) => RemoveExternalControlBinding::METHOD_NAME,
+            Self::SetOscListening(_) => SetOscListening::METHOD_NAME,
             Self::SubscribeRecordingChanges(_) => SubscribeRecordingChanges::METHOD_NAME,
             Self::ListOpenProjects(_) => ListOpenProjects::METHOD_NAME,
             Self::Graph(_) => Graph::METHOD_NAME,
@@ -962,18 +968,6 @@ impl ControlOperationCall {
             Self::DuplicateProjectBeforeChange(_) => DuplicateProjectBeforeChange::METHOD_NAME,
         }
     }
-}
-
-fn the_request_of<Operation: ControlOperation>(
-    params: Value,
-) -> Result<Operation::Request, ControlOperationCallParseRefusal> {
-    the_params_read_as(params).map_err(|ParamsThatDoNotMatchTheirSchema { pointer, why }| {
-        ControlOperationCallParseRefusal::InvalidParams {
-            method_name: Operation::METHOD_NAME,
-            why,
-            params_pointer: pointer,
-        }
-    })
 }
 
 #[cfg(test)]

@@ -1,0 +1,263 @@
+// Copyright (c) 2025 Tatolab LLC
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The operations on what a person moves or presses outside a project.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use streamlib_control_contract::{
+    ControlOperation, DEFAULT_SECONDS_A_CONTROL_IS_LEARNED_FOR,
+    LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR, LearnExternalControlRequest, ListExternalControls,
+    ListExternalControlsRequest, RemoveExternalControlBinding, RemoveExternalControlBindingRequest,
+    SetExternalControlBinding, SetExternalControlBindingRequest, SetOscListeningRequest,
+};
+use streamlib_external_control_devices::the_midi_devices_connected;
+use streamlib_project_repository::{
+    AppliedProjectTransaction, ProjectOperation, ProjectSettingsAction, ProjectSettingsOperation,
+    ProjectTransactionAuthor,
+};
+use streamlib_runtime_client_contract::local_api_wire_contract::{
+    ExternalControl, ExternalControlBinding, ExternalControlBindingListed,
+    ExternalControlBindingTransactionToolResult, LearnExternalControlToolResult,
+    ListExternalControlsToolResult, SetOscListeningToolResult,
+};
+
+use uuid::Uuid;
+
+use crate::control_operation_dispatcher::{
+    ControlOperationDispatcher, ControlOperationRefusal, ControlRequestOrigin,
+    the_author_of_a_change,
+};
+use crate::external_controls_of_this_runtime::OscListeningAsked;
+
+impl ControlOperationDispatcher {
+    pub(crate) async fn list_external_controls(
+        &self,
+        ListExternalControlsRequest { project_directory }: ListExternalControlsRequest,
+    ) -> Result<ListExternalControlsToolResult, ControlOperationRefusal> {
+        let connected = tokio::task::spawn_blocking(the_midi_devices_connected)
+            .await
+            .map_err(ControlOperationRefusal::the_task_did_not_finish(
+                "listing the MIDI devices",
+            ))?;
+        let (midi_devices, midi_unavailable_because) = match connected {
+            Ok(midi_devices) => (midi_devices, None),
+            Err(unavailable) => (Vec::new(), Some(unavailable.to_string())),
+        };
+        let osc = self.external_controls.osc_listening().await;
+        let is_heard = |control: &ExternalControl| match control {
+            ExternalControl::Midi { device, .. } => midi_devices.iter().any(|held| {
+                held.sends && device.as_ref().is_none_or(|device| *device == held.name)
+            }),
+            ExternalControl::Osc { .. } => osc.listening && osc.not_listening_because.is_none(),
+        };
+        let bindings = match project_directory {
+            None => Vec::new(),
+            Some(project_directory) => self
+                .the_external_control_bindings_saved_in(project_directory)
+                .await?
+                .into_iter()
+                .map(
+                    |(saved, input_does_not_follow_because)| ExternalControlBindingListed {
+                        control_is_heard: is_heard(&saved.control),
+                        saved,
+                        input_does_not_follow_because,
+                    },
+                )
+                .collect(),
+        };
+        Ok(ListExternalControlsToolResult {
+            midi_devices,
+            midi_unavailable_because,
+            osc,
+            bindings,
+        })
+    }
+
+    /// Each binding the project in `project_directory` saves, and why its input does not follow.
+    async fn the_external_control_bindings_saved_in(
+        &self,
+        project_directory: PathBuf,
+    ) -> Result<Vec<(ExternalControlBinding, Option<String>)>, ControlOperationRefusal> {
+        let (project, saved) = self
+            .a_project_repository_call_off_the_async_runtime(
+                ListExternalControls::METHOD_NAME,
+                project_directory,
+                |project_repository| {
+                    let project_file = project_repository.project_file();
+                    Ok((
+                        project_file.project,
+                        project_file.external_control_bindings.clone(),
+                    ))
+                },
+            )
+            .await?;
+        let mut why_by_binding = self
+            .external_controls
+            .why_each_input_does_not_follow(project)
+            .await;
+        Ok(saved
+            .into_iter()
+            .map(|saved| {
+                let why = why_by_binding
+                    .remove(&saved.binding)
+                    .unwrap_or_else(|| Some("the project is not open".to_owned()));
+                (saved, why)
+            })
+            .collect())
+    }
+
+    pub(crate) async fn set_external_control_binding(
+        &self,
+        SetExternalControlBindingRequest {
+            project_directory,
+            binding,
+            control,
+            target,
+            behavior,
+            low,
+            high,
+            control_low,
+            control_high,
+            author,
+            idempotency_key,
+        }: SetExternalControlBindingRequest,
+        request_origin: &ControlRequestOrigin,
+    ) -> Result<ExternalControlBindingTransactionToolResult, ControlOperationRefusal> {
+        let binding = ExternalControlBinding {
+            binding: binding.unwrap_or_else(Uuid::new_v4),
+            control,
+            target,
+            behavior,
+            low,
+            high,
+            control_low,
+            control_high,
+        };
+        self.one_change_of_an_external_control_binding(
+            SetExternalControlBinding::METHOD_NAME,
+            project_directory,
+            the_author_of_a_change(author, request_origin),
+            idempotency_key,
+            ProjectSettingsAction::SetExternalControlBinding {
+                binding: Box::new(binding),
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn remove_external_control_binding(
+        &self,
+        RemoveExternalControlBindingRequest {
+            project_directory,
+            binding,
+            author,
+            idempotency_key,
+        }: RemoveExternalControlBindingRequest,
+        request_origin: &ControlRequestOrigin,
+    ) -> Result<ExternalControlBindingTransactionToolResult, ControlOperationRefusal> {
+        self.one_change_of_an_external_control_binding(
+            RemoveExternalControlBinding::METHOD_NAME,
+            project_directory,
+            the_author_of_a_change(author, request_origin),
+            idempotency_key,
+            ProjectSettingsAction::RemoveExternalControlBinding { binding },
+        )
+        .await
+    }
+
+    async fn one_change_of_an_external_control_binding(
+        &self,
+        method_name: &'static str,
+        project_directory: PathBuf,
+        author: ProjectTransactionAuthor,
+        idempotency_key: Option<String>,
+        action: ProjectSettingsAction,
+    ) -> Result<ExternalControlBindingTransactionToolResult, ControlOperationRefusal> {
+        let (project, answer) = self
+            .one_project_settings_change_answered_by(
+                method_name,
+                project_directory,
+                author,
+                idempotency_key,
+                action,
+                |project_file,
+                 AppliedProjectTransaction {
+                     transaction,
+                     commit,
+                     ..
+                 }| {
+                    let binding =
+                        transaction
+                            .operations
+                            .iter()
+                            .find_map(|operation| match operation {
+                                ProjectOperation::ProjectSettings(
+                                    ProjectSettingsOperation::ChangeExternalControlBinding {
+                                        to,
+                                        ..
+                                    },
+                                ) => to.as_deref().cloned(),
+                                _ => None,
+                            });
+                    let answer = ExternalControlBindingTransactionToolResult {
+                        binding,
+                        transaction: transaction.transaction.to_string(),
+                        commit,
+                    };
+                    (project_file.project, answer)
+                },
+            )
+            .await?;
+        self.external_controls.read_the_bindings_of(project);
+        Ok(answer)
+    }
+
+    pub(crate) async fn learn_external_control(
+        &self,
+        LearnExternalControlRequest { seconds }: LearnExternalControlRequest,
+    ) -> Result<LearnExternalControlToolResult, ControlOperationRefusal> {
+        let seconds = seconds.unwrap_or(DEFAULT_SECONDS_A_CONTROL_IS_LEARNED_FOR);
+        if !(1..=LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR).contains(&seconds) {
+            return Err(ControlOperationRefusal::failed(format!(
+                "`seconds` is {seconds}, and a control is waited for from 1 to \
+                 {LONGEST_SECONDS_A_CONTROL_IS_LEARNED_FOR} seconds"
+            )));
+        }
+        self.external_controls
+            .learn_a_control(Duration::from_secs(seconds.into()))
+            .await
+            .map_err(|no_control_can_be_heard| {
+                ControlOperationRefusal::failed(no_control_can_be_heard.to_string())
+            })
+    }
+
+    pub(crate) async fn set_osc_listening(
+        &self,
+        SetOscListeningRequest {
+            listening,
+            port,
+            from_other_machines,
+        }: SetOscListeningRequest,
+    ) -> Result<SetOscListeningToolResult, ControlOperationRefusal> {
+        let external_controls = Arc::clone(&self.external_controls);
+        // On a task of its own, so a caller that hangs up midway leaves no port half changed.
+        tokio::spawn(async move {
+            external_controls
+                .set_osc_listening(OscListeningAsked {
+                    listening,
+                    port,
+                    from_other_machines,
+                })
+                .await
+        })
+        .await
+        .map_err(ControlOperationRefusal::the_task_did_not_finish(
+            "the change of OSC listening",
+        ))?
+        .map(|osc| SetOscListeningToolResult { osc })
+        .map_err(|not_listened_for| ControlOperationRefusal::failed(not_listened_for.to_string()))
+    }
+}

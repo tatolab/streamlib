@@ -2798,6 +2798,384 @@ export type SubscribeRecordingChangesRequest = Record<string, never>;
 export type SubscribeRecordingChangesResult = { [key: string]: unknown };
 
 /**
+ * `list_external_controls`' params.
+ */
+export interface ListExternalControlsRequest {
+  /**
+   * The project whose bindings are listed, by its directory; absent, only the devices and the OSC port are.
+   */
+  project_directory?: string | null;
+}
+
+/**
+ * The result of `list_external_controls`.
+ */
+export interface ListExternalControlsToolResult {
+  /**
+   * The MIDI devices connected now, by name.
+   */
+  midi_devices: Array<MidiDeviceOnTheWire>;
+  /**
+   * Why this machine's MIDI devices cannot be read; absent when they can.
+   */
+  midi_unavailable_because?: string | null;
+  /**
+   * Whether and where OSC messages are listened for.
+   */
+  osc: OscListeningOnTheWire;
+  /**
+   * The bindings of the project asked for, in the order they were made; empty when none was.
+   */
+  bindings: Array<ExternalControlBindingListed>;
+}
+
+/**
+ * A MIDI device connected to this machine.
+ */
+export interface MidiDeviceOnTheWire {
+  /**
+   * The name its system gives it, which its controls name it by.
+   */
+  name: string;
+  /**
+   * Whether it sends messages, so its controls are heard.
+   */
+  sends: boolean;
+  /**
+   * Whether it takes messages, so a motor fader or a light of it can show a value.
+   */
+  takes: boolean;
+}
+
+/**
+ * Whether this runtime listens for OSC messages, and where.
+ */
+export interface OscListeningOnTheWire {
+  /**
+   * Whether it was turned on. It is off until someone turns it on, and stays as it was left
+   * when the runtime starts again.
+   */
+  listening: boolean;
+  /**
+   * The UDP port.
+   */
+  port: number;
+  /**
+   * Whether it takes messages from other machines on the network; otherwise only programs on
+   * this one are heard.
+   */
+  from_other_machines: boolean;
+  /**
+   * Why nothing is heard though it was turned on, such as a port another program holds.
+   */
+  not_listening_because?: string | null;
+}
+
+/**
+ * One binding a project saves, and whether it works now.
+ */
+export interface ExternalControlBindingListed {
+  /**
+   * The binding's UUID.
+   */
+  binding: string;
+  /**
+   * The control.
+   */
+  control: ExternalControl;
+  /**
+   * What it moves.
+   */
+  target: ExternalControlTarget;
+  /**
+   * What a move or a press does.
+   */
+  behavior: ExternalControlBehavior;
+  /**
+   * The input's value at the control's low end, or while it is off; absent, the low end of the
+   * range the input declares, `false`, or a menu's first option.
+   */
+  low?: unknown;
+  /**
+   * The input's value at the control's high end, or while it is on; absent, the high end of the
+   * range the input declares, `true`, or a menu's last option. Less than `low`, the input falls
+   * as the control rises.
+   */
+  high?: unknown;
+  /**
+   * The number the control sends at its low end; absent, 0. A MIDI control sends from 0 to 1.
+   */
+  control_low?: number | null;
+  /**
+   * The number the control sends at its high end; absent, 1.
+   */
+  control_high?: number | null;
+  /**
+   * Whether its control can be heard now: its MIDI device is connected, or OSC is listened for.
+   */
+  control_is_heard: boolean;
+  /**
+   * Why the input does not follow the control, such as an input the project no longer has or one
+   * a wire feeds, or a project that is not open; absent while it does.
+   */
+  input_does_not_follow_because?: string | null;
+}
+
+/**
+ * One control outside a project, as `learn_external_control` answers it.
+ */
+export type ExternalControl = ({
+  /**
+   * The device by the name its system gives it; absent, any device.
+   */
+  device?: string | null;
+  /**
+   * The MIDI channel, 1 to 16.
+   */
+  channel: number;
+  /**
+   * The kind of message it sends.
+   */
+  message: MidiControlMessageKind;
+  /**
+   * The controller, note or program number, 0 to 127; absent for `pitch_bend`.
+   */
+  number?: number | null;
+  kind: "midi";
+}) | {
+  /**
+   * The address, such as `/mixer/fader/1`.
+   */
+  address: string;
+  /**
+   * Which of the message's arguments is read, from 0.
+   */
+  argument?: number;
+  kind: "osc";
+};
+
+/**
+ * What a MIDI control sends, by the kind of its messages.
+ */
+export type MidiControlMessageKind = "control_change" | "note" | "pitch_bend" | "program_change";
+
+/**
+ * What a binding moves.
+ */
+export type ExternalControlTarget = ({
+  /**
+   * The node, by the `id` `graph` lists it under.
+   */
+  node: string;
+  /**
+   * The input, by name.
+   */
+  input: string;
+  /**
+   * The member of a bundle input, by name.
+   */
+  member?: string | null;
+  /**
+   * Which number of a value made of several is moved, by its key, such as `y` of a vector or
+   * `red` of a color; the others keep what they are.
+   */
+  component?: string | null;
+  kind: "input";
+});
+
+/**
+ * What a binding does as its control moves.
+ */
+export type ExternalControlBehavior = "follow" | "toggle" | "hold" | "fire";
+
+/**
+ * `learn_external_control`'s params.
+ */
+export interface LearnExternalControlRequest {
+  /**
+   * How many seconds it waits for a control to be moved or pressed, from 1 to 120; 30 when absent.
+   */
+  seconds?: number | null;
+}
+
+/**
+ * The result of `learn_external_control`.
+ */
+export interface LearnExternalControlToolResult {
+  /**
+   * The control that was moved or pressed; `null` when none was in the time given.
+   */
+  control?: ExternalControl | null;
+  /**
+   * Whether it acted as a button or a pad rather than a knob or a fader.
+   */
+  acted_as_a_button: boolean;
+  /**
+   * The number it sent last: from 0 to 1 for a MIDI control, as sent for an OSC address.
+   */
+  sent?: number | null;
+}
+
+/**
+ * `set_external_control_binding`'s params.
+ */
+export interface SetExternalControlBindingRequest {
+  /**
+   * The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents.
+   */
+  project_directory: string;
+  /**
+   * The binding to replace whole, by the UUID `list_external_controls` lists it under; absent, one more is made.
+   */
+  binding?: string | null;
+  /**
+   * The control, as `learn_external_control` answered it.
+   */
+  control: ExternalControl;
+  /**
+   * What it moves: `{"kind": "input", "node": …, "input": …}`, the node by the `id` `graph` lists it under, at any level. `member` names one member of a bundle, and `component` one number of a vector, a color or a rectangle, such as `y`.
+   */
+  target: ExternalControlTarget;
+  /**
+   * What a move or a press does: `follow`, the input is as far between `low` and `high` as the control is between its ends; `toggle`, each press changes it from one to the other; `hold`, it is `high` while the control is pressed; `fire`, each press fires a Trigger input.
+   */
+  behavior: ExternalControlBehavior;
+  /**
+   * The value at the control's low end, or while it is off, of the type the input takes; absent, the low end of the range the input declares, else 0, `false` or a menu's first option.
+   */
+  low?: unknown;
+  /**
+   * The value at the control's high end, or while it is on; absent, the high end of the range the input declares, else 1, `true` or a menu's last option. Less than `low`, the input falls as the control rises.
+   */
+  high?: unknown;
+  /**
+   * The number the control sends at its low end, 0 when absent. A MIDI control sends from 0 to 1; an OSC address sends what its sender chose, such as 0 to 255.
+   */
+  control_low?: number | null;
+  /**
+   * The number the control sends at its high end, 1 when absent.
+   */
+  control_high?: number | null;
+  /**
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
+   */
+  author?: ProjectTransactionAuthorArgument | null;
+  /**
+   * A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept.
+   */
+  idempotency_key?: string | null;
+}
+
+/**
+ * The result of `set_external_control_binding` and `remove_external_control_binding`.
+ */
+export interface ExternalControlBindingTransactionToolResult {
+  /**
+   * The binding as the project saves it now; `null` once removed.
+   */
+  binding?: ExternalControlBinding | null;
+  /**
+   * The transaction's UUID.
+   */
+  transaction: string;
+  /**
+   * The commit on the project history's `main` that records it.
+   */
+  commit: string;
+}
+
+/**
+ * One control bound to what it moves.
+ */
+export interface ExternalControlBinding {
+  /**
+   * The binding's UUID.
+   */
+  binding: string;
+  /**
+   * The control.
+   */
+  control: ExternalControl;
+  /**
+   * What it moves.
+   */
+  target: ExternalControlTarget;
+  /**
+   * What a move or a press does.
+   */
+  behavior: ExternalControlBehavior;
+  /**
+   * The input's value at the control's low end, or while it is off; absent, the low end of the
+   * range the input declares, `false`, or a menu's first option.
+   */
+  low?: unknown;
+  /**
+   * The input's value at the control's high end, or while it is on; absent, the high end of the
+   * range the input declares, `true`, or a menu's last option. Less than `low`, the input falls
+   * as the control rises.
+   */
+  high?: unknown;
+  /**
+   * The number the control sends at its low end; absent, 0. A MIDI control sends from 0 to 1.
+   */
+  control_low?: number | null;
+  /**
+   * The number the control sends at its high end; absent, 1.
+   */
+  control_high?: number | null;
+}
+
+/**
+ * `remove_external_control_binding`'s params.
+ */
+export interface RemoveExternalControlBindingRequest {
+  /**
+   * The project, by absolute path: a folder holding `tatolab-project.json` and its comp assets' graph documents.
+   */
+  project_directory: string;
+  /**
+   * The binding, by the UUID `list_external_controls` lists it under.
+   */
+  binding: string;
+  /**
+   * Who the change is by, as history records it and undo follows it, and in `request` what it is made for, so an agent's several edits for one request are held as one change. Omit it to be the agent the MCP client named in its `clientInfo`.
+   */
+  author?: ProjectTransactionAuthorArgument | null;
+  /**
+   * A key the caller mints once per user gesture, such as a slider drag committed on release. Sent again under a key the project's history holds, the action applies nothing and answers the transaction the key first applied. Omit it to apply the action each time it is sent. A `live` edit is never recorded, so its key is not kept.
+   */
+  idempotency_key?: string | null;
+}
+
+/**
+ * `set_osc_listening`'s params.
+ */
+export interface SetOscListeningRequest {
+  /**
+   * Whether OSC messages are listened for.
+   */
+  listening: boolean;
+  /**
+   * The UDP port, from 1 to 65535; as before when absent, 9000 at first.
+   */
+  port?: number | null;
+  /**
+   * Whether messages from other machines on the network are taken, which lets any of them move what a person joined to an OSC address; as before when absent, only this machine's at first.
+   */
+  from_other_machines?: boolean | null;
+}
+
+/**
+ * The result of `set_osc_listening`.
+ */
+export interface SetOscListeningToolResult {
+  /**
+   * Whether and where OSC messages are listened for now.
+   */
+  osc: OscListeningOnTheWire;
+}
+
+/**
  * `list_open_projects`'s params: none.
  */
 export type ListOpenProjectsRequest = Record<string, never>;
@@ -10205,6 +10583,23 @@ export interface ControlContractComponents {
   ChangeRecordingLimitsToolResult: ChangeRecordingLimitsToolResult;
   SubscribeRecordingChangesRequest: SubscribeRecordingChangesRequest;
   SubscribeRecordingChangesResult: SubscribeRecordingChangesResult;
+  ListExternalControlsRequest: ListExternalControlsRequest;
+  ListExternalControlsToolResult: ListExternalControlsToolResult;
+  MidiDeviceOnTheWire: MidiDeviceOnTheWire;
+  OscListeningOnTheWire: OscListeningOnTheWire;
+  ExternalControlBindingListed: ExternalControlBindingListed;
+  ExternalControl: ExternalControl;
+  MidiControlMessageKind: MidiControlMessageKind;
+  ExternalControlTarget: ExternalControlTarget;
+  ExternalControlBehavior: ExternalControlBehavior;
+  LearnExternalControlRequest: LearnExternalControlRequest;
+  LearnExternalControlToolResult: LearnExternalControlToolResult;
+  SetExternalControlBindingRequest: SetExternalControlBindingRequest;
+  ExternalControlBindingTransactionToolResult: ExternalControlBindingTransactionToolResult;
+  ExternalControlBinding: ExternalControlBinding;
+  RemoveExternalControlBindingRequest: RemoveExternalControlBindingRequest;
+  SetOscListeningRequest: SetOscListeningRequest;
+  SetOscListeningToolResult: SetOscListeningToolResult;
   ListOpenProjectsRequest: ListOpenProjectsRequest;
   ListOpenProjectsToolResult: ListOpenProjectsToolResult;
   ListOpenProjectsToolResultProject: ListOpenProjectsToolResultProject;
@@ -10932,6 +11327,61 @@ export interface ControlOperations {
   subscribe_recording_changes: {
     params: SubscribeRecordingChangesRequest;
     result: SubscribeRecordingChangesResult;
+  };
+  /**
+   * List the MIDI devices connected, whether OSC is listened for, and a project's bindings.
+   *
+   * `midi_devices` are the ones connected now, each by the name its system gives it: one that `sends` has controls to learn, and one that `takes` can show a value on a motor fader or a light. `midi_unavailable_because` says why this machine has no MIDI at all. `osc` is whether and where OSC messages are listened for; `not_listening_because` says why none is heard though it was turned on. With `project_directory`, `bindings` are that project's: `control_is_heard` says whether the control is connected or listened for now, and `input_does_not_follow_because` why the input does not move, such as that the project is not open, absent while it does.
+   *
+   * Since contract version 7, experimental.
+   */
+  list_external_controls: {
+    params: ListExternalControlsRequest;
+    result: ListExternalControlsToolResult;
+  };
+  /**
+   * Wait for a person to move a control, and answer which one it was.
+   *
+   * Ask the person to turn a knob, move a fader or press a pad or a button, then call this: it answers the first `control` moved or pressed within `seconds`, `null` when none was. A knob or a fader is answered once it has moved a little, so one that only trembles is not. OSC messages are heard only once `set_osc_listening` turned them on. Nothing is changed. Refused when no MIDI device can be read and OSC is not listened for.
+   *
+   * Since contract version 7, experimental.
+   */
+  learn_external_control: {
+    params: LearnExternalControlRequest;
+    result: LearnExternalControlToolResult;
+  };
+  /**
+   * Join a MIDI control or an OSC address to an input of a project.
+   *
+   * Join a control to an input, saved in the project as one transaction that undo reverses, and working as soon as the project is open. Take `control` from `learn_external_control`. A knob or a fader suits `follow`, a button or a pad `toggle`, `hold` or `fire`. Setting a binding again under its UUID replaces it whole. One control may have many bindings, and one input many. A binding whose node or input the project no longer has is kept and moves nothing, and `list_external_controls` says so in `input_does_not_follow_because`; an input a wire feeds and a setting its node reads only as it starts do not follow. Each move is a live value, never saved. Answers the `binding` as the project saves it, with the `transaction` and the `commit`. Refused for a control there is none of, such as a MIDI channel 17.
+   *
+   * Since contract version 7, experimental.
+   */
+  set_external_control_binding: {
+    params: SetExternalControlBindingRequest;
+    result: ExternalControlBindingTransactionToolResult;
+  };
+  /**
+   * Take a control off the input it moves.
+   *
+   * Take the binding away, as one transaction that undo reverses. The input keeps the value it has. Answers `binding` `null`, with the `transaction` and the `commit`. Refused for a UUID none of the project's bindings has.
+   *
+   * Since contract version 7, experimental.
+   */
+  remove_external_control_binding: {
+    params: RemoveExternalControlBindingRequest;
+    result: ExternalControlBindingTransactionToolResult;
+  };
+  /**
+   * Turn listening for OSC messages on or off.
+   *
+   * OSC messages are not listened for until a person turns this on, so ask before you do. Messages come over UDP to `port`, from programs on this machine alone unless `from_other_machines`, which takes them from anyone on the network: OSC has no password. It holds from now on and across the runtime's restarts, for every project. Answers `osc` as it stands. Refused when the port cannot be listened on, such as one another program holds, leaving it as it was.
+   *
+   * Since contract version 7, experimental.
+   */
+  set_osc_listening: {
+    params: SetOscListeningRequest;
+    result: SetOscListeningToolResult;
   };
   /**
    * List every project the runtime holds, by project id, with its location and state.
@@ -11886,7 +12336,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 55;
+export declare const CONTROL_CONTRACT_REVISION: 56;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];

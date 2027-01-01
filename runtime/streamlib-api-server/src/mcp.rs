@@ -55,6 +55,7 @@ use crate::control_operation_dispatcher::{
     ControlRequestOrigin, listed_project_state_on_the_wire, project_action_step_on_the_wire,
 };
 use crate::control_operations_on_loaded_projects::ViewersOneConnectionHoldsOpen;
+use crate::external_controls_of_this_runtime::ExternalControlsOfThisRuntime;
 
 /// The protocol revisions `POST /mcp` serves: the latest `rmcp` implements
 /// alone, since the endpoint demands the per-request metadata no earlier
@@ -102,6 +103,7 @@ pub(crate) struct LocalApiMcpServerHandler {
         Arc<crate::asset_media_facts_reads::AssetMediaFactsReadsInThisRuntime>,
     project_node_types_last_listed:
         Arc<crate::project_node_types_followed_for_changes::ProjectNodeTypesLastListed>,
+    external_controls: Arc<ExternalControlsOfThisRuntime>,
     agent_tools_listed: Arc<Vec<Tool>>,
 }
 
@@ -158,6 +160,10 @@ impl LocalApiMcpServerHandler {
         );
         Self {
             operations_on_the_loaded_projects,
+            external_controls: ExternalControlsOfThisRuntime::new(
+                None,
+                local_api_stopping_token.clone(),
+            ),
             local_api_stopping_token,
             mcp_connection: LocalApiMcpConnection::OneShotStreamableHttpRequest,
             viewers_this_connection_holds_open: Arc::default(),
@@ -166,6 +172,17 @@ impl LocalApiMcpServerHandler {
             asset_media_facts_reads_in_this_runtime,
             project_node_types_last_listed: Arc::default(),
             agent_tools_listed: Arc::new(crate::mcp_agent_tools::the_agent_tools_listed_over_mcp()),
+        }
+    }
+
+    /// This handler, its external controls heard by `external_controls`.
+    pub(crate) fn hearing_external_controls_with(
+        self,
+        external_controls: Arc<ExternalControlsOfThisRuntime>,
+    ) -> Self {
+        Self {
+            external_controls,
+            ..self
         }
     }
 
@@ -188,6 +205,7 @@ impl LocalApiMcpServerHandler {
             ),
             asset_media_facts_reads: Arc::clone(&self.asset_media_facts_reads_in_this_runtime),
             project_node_types_last_listed: Arc::clone(&self.project_node_types_last_listed),
+            external_controls: Arc::clone(&self.external_controls),
         }
     }
 

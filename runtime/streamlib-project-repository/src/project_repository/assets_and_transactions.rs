@@ -239,6 +239,16 @@ impl ProjectRepository {
                 project_directory: self.project_directory.clone(),
             });
         }
+        if let ProjectSettingsAction::RemoveExternalControlBinding { binding } = &action
+            && self
+                .project_file
+                .place_of_the_external_control_binding(*binding)
+                .is_none()
+        {
+            return Err(ProjectRepositoryRefusal::NoSuchExternalControlBinding(
+                *binding,
+            ));
+        }
         let operation =
             ProjectOperation::ProjectSettings(action.operation_against(&self.project_file));
         self.apply_project_operations(

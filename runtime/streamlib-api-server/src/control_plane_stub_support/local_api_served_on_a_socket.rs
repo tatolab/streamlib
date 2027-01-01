@@ -11,6 +11,7 @@ use streamlib::sdk::runtime::a_temporary_directory_for_a_test::a_temporary_direc
 use tempfile::TempDir;
 
 use super::local_api_socket_path_of_the_test_in;
+use crate::external_controls_of_this_runtime::ExternalControlsOfThisRuntime;
 use crate::handlers::build_router;
 use crate::local_api_socket::{RunningLocalApiSocketServer, bind_local_api_socket};
 
@@ -25,8 +26,21 @@ pub(crate) fn serve_the_control_plane_router_at(
         .expect("the local API socket binds in a fresh directory")
         .serve_router(
             |local_api_stopping_token| {
-                build_router(operations_on_the_loaded_projects, local_api_stopping_token)
-                    .local_api_socket_router
+                let external_controls =
+                    ExternalControlsOfThisRuntime::new(None, local_api_stopping_token.clone());
+                let routers = build_router(
+                    Arc::clone(&operations_on_the_loaded_projects),
+                    Arc::clone(&external_controls),
+                    local_api_stopping_token,
+                );
+                external_controls
+                    .move_the_inputs_bound_in(
+                        &operations_on_the_loaded_projects,
+                        &routers.project_repositories_open_in_this_runtime,
+                        &tokio::runtime::Handle::current(),
+                    )
+                    .expect("a thread starts");
+                routers.local_api_socket_router
             },
             &tokio::runtime::Handle::current(),
         )

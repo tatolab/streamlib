@@ -35,6 +35,7 @@ use crate::comp_graph_transaction_executor::{
 use crate::control_operations_on_loaded_projects::ViewersOneConnectionHoldsOpen;
 use crate::control_operations_on_project_assets::the_idempotency_key_a_caller_sent;
 use crate::control_subscriptions_of_one_connection::ControlSubscriptionsOfOneConnection;
+use crate::external_controls_of_this_runtime::ExternalControlsOfThisRuntime;
 use crate::mcp_project_change_feed::{
     ProjectActionTheRuntimeRefused, ProjectActionsRefusedSinceTheRuntimeStarted,
 };
@@ -229,6 +230,7 @@ pub(crate) struct ControlOperationDispatcher {
     pub(crate) project_actions_refused: Arc<ProjectActionsRefusedSinceTheRuntimeStarted>,
     pub(crate) asset_media_facts_reads: Arc<AssetMediaFactsReadsInThisRuntime>,
     pub(crate) project_node_types_last_listed: Arc<ProjectNodeTypesLastListed>,
+    pub(crate) external_controls: Arc<ExternalControlsOfThisRuntime>,
 }
 
 /// A dispatcher's services held without keeping any of them alive, for a task that outlives no
@@ -240,6 +242,7 @@ pub(crate) struct ControlOperationDispatcherHeldWeakly {
     project_actions_refused: Weak<ProjectActionsRefusedSinceTheRuntimeStarted>,
     asset_media_facts_reads: Weak<AssetMediaFactsReadsInThisRuntime>,
     project_node_types_last_listed: Weak<ProjectNodeTypesLastListed>,
+    external_controls: Weak<ExternalControlsOfThisRuntime>,
 }
 
 impl ControlOperationDispatcherHeldWeakly {
@@ -251,6 +254,7 @@ impl ControlOperationDispatcherHeldWeakly {
             project_actions_refused: self.project_actions_refused.upgrade()?,
             asset_media_facts_reads: self.asset_media_facts_reads.upgrade()?,
             project_node_types_last_listed: self.project_node_types_last_listed.upgrade()?,
+            external_controls: self.external_controls.upgrade()?,
         })
     }
 }
@@ -266,6 +270,7 @@ impl ControlOperationDispatcher {
             project_actions_refused: Arc::downgrade(&self.project_actions_refused),
             asset_media_facts_reads: Arc::downgrade(&self.asset_media_facts_reads),
             project_node_types_last_listed: Arc::downgrade(&self.project_node_types_last_listed),
+            external_controls: Arc::downgrade(&self.external_controls),
         }
     }
 
@@ -436,6 +441,26 @@ impl ControlOperationDispatcher {
             ControlOperationCall::SubscribeRecordingChanges(request) => self
                 .subscribe_to_recording_changes(request, request_origin)
                 .map(ControlOperationAnswer::SubscribeRecordingChanges),
+            ControlOperationCall::ListExternalControls(request) => self
+                .list_external_controls(request)
+                .await
+                .map(ControlOperationAnswer::ListExternalControls),
+            ControlOperationCall::LearnExternalControl(request) => self
+                .learn_external_control(request)
+                .await
+                .map(ControlOperationAnswer::LearnExternalControl),
+            ControlOperationCall::SetExternalControlBinding(request) => self
+                .set_external_control_binding(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::ExternalControlBindingTransaction),
+            ControlOperationCall::RemoveExternalControlBinding(request) => self
+                .remove_external_control_binding(request, request_origin)
+                .await
+                .map(ControlOperationAnswer::ExternalControlBindingTransaction),
+            ControlOperationCall::SetOscListening(request) => self
+                .set_osc_listening(request)
+                .await
+                .map(ControlOperationAnswer::SetOscListening),
             ControlOperationCall::ListOpenProjects(ListOpenProjectsRequest {}) => self
                 .list_open_projects()
                 .await

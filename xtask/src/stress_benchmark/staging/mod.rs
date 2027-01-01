@@ -178,6 +178,7 @@ pub fn stage_the_stress_project(
         ocio: None,
         clock: pacing.clock(),
         graphics_frames_in_flight: None,
+        external_control_bindings: Vec::new(),
     };
     std::fs::write(
         project.join(PROJECT_FILE_NAME),
