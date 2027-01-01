@@ -279,7 +279,7 @@ fn a_key_is_pressed_with_the_modifiers_its_binding_names_and_let_go_with_any() {
 }
 
 /// A node that carries the action `action`, whose amount is fed by a wire when `is_wired`.
-fn a_node_of_the_action(node: u128, action: &str, is_wired: bool) -> Value {
+pub(super) fn a_node_of_the_action(node: u128, action: &str, is_wired: bool) -> Value {
     let input = |name: &str, pin_type: &str, value: Value, comes_from: &str| {
         json!({
             "name": name, "pin_type": { "type": pin_type }, "annotations": {}, "flow": "value",

@@ -94,7 +94,6 @@ impl ControlOperationDispatcher {
         project_directory: PathBuf,
     ) -> Result<(Uuid, Vec<(ExternalControlBinding, Option<String>)>), ControlOperationRefusal>
     {
-        let external_controls = Arc::clone(&self.external_controls);
         let (project, saved) = self
             .a_project_repository_call_off_the_async_runtime(
                 ListExternalControls::METHOD_NAME,
@@ -108,21 +107,20 @@ impl ControlOperationDispatcher {
                 },
             )
             .await?;
-        tokio::task::spawn_blocking(move || {
-            let saved = saved
-                .into_iter()
-                .map(|saved| {
-                    let why =
-                        external_controls.why_the_input_does_not_follow(project, saved.binding);
-                    (saved, why)
-                })
-                .collect();
-            (project, saved)
-        })
-        .await
-        .map_err(ControlOperationRefusal::the_task_did_not_finish(
-            "listing the bindings",
-        ))
+        let mut why_by_binding = self
+            .external_controls
+            .why_each_input_does_not_follow(project)
+            .await;
+        let saved = saved
+            .into_iter()
+            .map(|saved| {
+                let why = why_by_binding
+                    .remove(&saved.binding)
+                    .unwrap_or_else(|| Some("the project is not open".to_owned()));
+                (saved, why)
+            })
+            .collect();
+        Ok((project, saved))
     }
 
     pub(crate) async fn set_external_control_binding(
@@ -192,35 +190,43 @@ impl ControlOperationDispatcher {
         idempotency_key: Option<String>,
         action: ProjectSettingsAction,
     ) -> Result<ExternalControlBindingTransactionToolResult, ControlOperationRefusal> {
-        self.one_project_settings_change_answered_by(
-            method_name,
-            project_directory,
-            author,
-            idempotency_key,
-            action,
-            |_,
-             AppliedProjectTransaction {
-                 transaction,
-                 commit,
-                 ..
-             }| {
-                let binding = transaction
-                    .operations
-                    .iter()
-                    .find_map(|operation| match operation {
-                        ProjectOperation::ProjectSettings(
-                            ProjectSettingsOperation::ChangeExternalControlBinding { to, .. },
-                        ) => to.as_deref().cloned(),
-                        _ => None,
-                    });
-                ExternalControlBindingTransactionToolResult {
-                    binding,
-                    transaction: transaction.transaction.to_string(),
-                    commit,
-                }
-            },
-        )
-        .await
+        let (project, answer) = self
+            .one_project_settings_change_answered_by(
+                method_name,
+                project_directory,
+                author,
+                idempotency_key,
+                action,
+                |project_file,
+                 AppliedProjectTransaction {
+                     transaction,
+                     commit,
+                     ..
+                 }| {
+                    let binding =
+                        transaction
+                            .operations
+                            .iter()
+                            .find_map(|operation| match operation {
+                                ProjectOperation::ProjectSettings(
+                                    ProjectSettingsOperation::ChangeExternalControlBinding {
+                                        to,
+                                        ..
+                                    },
+                                ) => to.as_deref().cloned(),
+                                _ => None,
+                            });
+                    let answer = ExternalControlBindingTransactionToolResult {
+                        binding,
+                        transaction: transaction.transaction.to_string(),
+                        commit,
+                    };
+                    (project_file.project, answer)
+                },
+            )
+            .await?;
+        self.external_controls.read_the_bindings_of(project);
+        Ok(answer)
     }
 
     pub(crate) async fn learn_external_control(

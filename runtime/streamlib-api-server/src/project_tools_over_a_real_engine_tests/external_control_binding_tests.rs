@@ -119,25 +119,6 @@ async fn the_bindings_listed(
         .unwrap_or_else(|| panic!("{answered}"))
 }
 
-/// Wait until every binding of the project follows its control.
-async fn every_binding_follows(
-    served: &ControlServedWithAnMcpClient,
-    project: &ProjectWithGraphDocuments,
-) {
-    let deadline = Instant::now() + FOLLOWS_WITHIN;
-    loop {
-        let bindings = the_bindings_listed(served, project).await;
-        if bindings.iter().all(|binding| {
-            binding["control_is_heard"] == true
-                && binding["input_does_not_follow_because"].is_null()
-        }) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "{bindings:?}");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-}
-
 impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
     async fn the_mixer_reads(&self, project_id: &str, input: &str, value: Value) {
         let deadline = Instant::now() + FOLLOWS_WITHIN;
@@ -183,7 +164,13 @@ async fn an_input_follows_the_osc_fader_bound_to_it_until_the_binding_is_removed
         json!({ "behavior": "hold", "low": 640, "high": 1920 }),
     )
     .await;
-    every_binding_follows(&served, &project).await;
+    for listed in the_bindings_listed(&served, &project).await {
+        assert_eq!(listed["control_is_heard"], true, "{listed}");
+        assert!(
+            listed["input_does_not_follow_because"].is_null(),
+            "{listed}"
+        );
+    }
     let loaded_project = engine
         .operations_on_the_loaded_projects()
         .loaded_project_identity_of_the_project_a_call_names(&project_id)
@@ -245,20 +232,13 @@ async fn a_binding_says_why_its_input_does_not_follow_and_is_refused_when_it_doe
         ),
     ] {
         let saved = bound(&served, &project, "/fader", (node, input), follow.clone()).await;
-        let deadline = Instant::now() + FOLLOWS_WITHIN;
-        loop {
-            let listed = the_bindings_listed(&served, &project)
-                .await
-                .into_iter()
-                .find(|listed| listed["binding"] == saved["binding"])
-                .expect("the binding is listed");
-            if listed["input_does_not_follow_because"] == why {
-                assert_eq!(listed["control_is_heard"], false, "OSC is off");
-                break;
-            }
-            assert!(Instant::now() < deadline, "{listed}");
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        let listed = the_bindings_listed(&served, &project)
+            .await
+            .into_iter()
+            .find(|listed| listed["binding"] == saved["binding"])
+            .expect("the binding is listed");
+        assert_eq!(listed["input_does_not_follow_because"], why, "{listed}");
+        assert_eq!(listed["control_is_heard"], false, "OSC is off");
     }
 
     let refused = served
@@ -278,6 +258,38 @@ async fn a_binding_says_why_its_input_does_not_follow_and_is_refused_when_it_doe
             .is_some_and(|words| words.contains("begins with `/`")),
         "{refused}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pad_whose_binding_is_changed_while_it_is_held_moves_the_input_as_it_says_now() {
+    let engine = AnEngineRecordingItsProjectsInATemporaryStateDirectory::new();
+    let project = a_project_whose_main_comp_holds_a_mixer();
+    let (project_id, served) = engine
+        .the_comp_main_of_the_project_started_and_served(&project)
+        .await;
+    let osc = osc_turned_on(&served).await;
+    let width = (MIXER_NODE_UUID, "frame_width");
+    let hold = json!({ "behavior": "hold", "low": 640, "high": 1920 });
+    let saved = bound(&served, &project, "/pad", width, hold).await;
+    osc.send("/pad", 1.0).await;
+    engine
+        .the_mixer_reads(&project_id, "frame_width", json!(1920))
+        .await;
+
+    let narrower = json!({
+        "binding": saved["binding"], "behavior": "hold", "low": 320, "high": 1280,
+    });
+    bound(&served, &project, "/pad", width, narrower).await;
+    assert_eq!(the_bindings_listed(&served, &project).await.len(), 1);
+    osc.send("/pad", 0.0).await;
+    osc.send("/pad", 1.0).await;
+    engine
+        .the_mixer_reads(&project_id, "frame_width", json!(1280))
+        .await;
+    osc.send("/pad", 0.0).await;
+    engine
+        .the_mixer_reads(&project_id, "frame_width", json!(320))
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -303,7 +315,6 @@ async fn a_key_and_an_event_reported_move_the_inputs_of_the_project_they_name() 
         json!({ "behavior": "follow", "low": 0.0, "high": 4.0 }),
     )
     .await;
-    every_binding_follows(&served, &project).await;
 
     let report = async |project_id: &str, control: Value, position: f64| {
         served
@@ -361,7 +372,6 @@ async fn another_program_sends_an_event_the_project_listens_for_and_no_other() {
         json!({ "behavior": "toggle", "low": 640, "high": 1920 }),
     )
     .await;
-    every_binding_follows(&served, &project).await;
     let port = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .and_then(|listener| listener.local_addr())

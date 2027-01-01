@@ -42,7 +42,7 @@ pub struct LearnExternalControlRequest {
     /// How long it waits for a control to be moved.
     #[serde(default)]
     #[schemars(
-        range(min = 1, max = 120),
+        range(min = 1),
         description = "How many seconds it waits for a control to be moved or pressed, from 1 to 120; 30 when absent."
     )]
     pub seconds: Option<u32>,
@@ -85,6 +85,7 @@ pub struct SetOscListeningRequest {
     /// The UDP port.
     #[serde(default)]
     #[schemars(
+        with = "Option<u32>",
         range(min = 1),
         description = "The UDP port, from 1 to 65535; as before when absent, 9000 at first."
     )]

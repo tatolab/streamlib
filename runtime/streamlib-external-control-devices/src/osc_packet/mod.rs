@@ -85,6 +85,7 @@ fn read_a_message(
             .ok_or(OscPacketRefused::NotAnAddressOrTypeTags)?
     };
     let mut numbers = Vec::new();
+    let mut holds_a_number = false;
     for (argument, type_tag) in type_tags
         .chars()
         .filter(|type_tag| !matches!(type_tag, '[' | ']'))
@@ -118,6 +119,7 @@ fn read_a_message(
             }
             _ => return Err(OscPacketRefused::UnknownArgumentType),
         };
+        holds_a_number |= number.is_some();
         if let Some(number) = number.filter(|number| number.is_finite()) {
             numbers.push((argument, number));
         }
@@ -131,14 +133,14 @@ fn read_a_message(
         is_a_press_with_no_release,
         source: None,
     };
-    if numbers.is_empty() {
-        moves.push(of_an_argument(0, 1.0, true));
-    } else {
+    if holds_a_number {
         moves.extend(
             numbers
                 .into_iter()
                 .map(|(argument, number)| of_an_argument(argument, number, false)),
         );
+    } else {
+        moves.push(of_an_argument(0, 1.0, true));
     }
     Ok(())
 }

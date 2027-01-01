@@ -24,6 +24,7 @@ mod acceleration_structure_buffer;
 mod meshes_built_again;
 mod scene_of_triangle_meshes;
 mod vulkan_acceleration_structure_handle;
+mod what_rays_are_tested_against;
 
 use acceleration_structure_buffer::AsBuffer;
 pub(crate) use meshes_built_again::{MeshBuiltAgain, MeshesBuiltAgain};
@@ -32,6 +33,8 @@ pub(crate) use scene_of_triangle_meshes::{
     CornersOfAScene, MeshPlacedInAScene, SceneBuildInFlight, TriangleMeshOfAScene,
 };
 pub use vulkan_acceleration_structure_handle::VulkanAccelerationStructure;
+use what_rays_are_tested_against::HeldByAStructure;
+pub(crate) use what_rays_are_tested_against::{BoxOfAMesh, StructureTracedThrough};
 
 /// Whether an acceleration structure stores geometry directly (BLAS) or
 /// references other acceleration structures (TLAS).
@@ -157,6 +160,8 @@ pub(crate) struct VulkanAccelerationStructureInner {
     /// The meshes a scene built over a vertex buffer places, which are the
     /// scene's own. `None` for a structure built any other way.
     meshes_of_a_scene: Option<MeshesOfAScene>,
+    /// What it holds, for one that is no scene of meshes.
+    held: HeldByAStructure,
     /// Every submission that read this structure: each trace that bound it,
     /// or bound a TLAS instancing it. Its drop waits for these alone.
     submissions_reading_it: HostVulkanQueueSubmissionsUsingAResource,
@@ -314,6 +319,11 @@ impl VulkanAccelerationStructureInner {
                 .transform_offset(0)
                 .build(),
             Vec::new(),
+            HeldByAStructure {
+                triangles: triangle_count.into(),
+                lies_in: BoxOfAMesh::around(vertices),
+                ..HeldByAStructure::default()
+            },
             // Drop these only after the build submit waits.
             vec![vertex_buffer, index_buffer],
         )
@@ -421,6 +431,7 @@ impl VulkanAccelerationStructureInner {
                 .transform_offset(0)
                 .build(),
             referenced_blases,
+            HeldByAStructure::of_instances(instances),
             vec![instance_buffer],
         )
     }
@@ -434,6 +445,7 @@ impl VulkanAccelerationStructureInner {
         geometries: [vk::AccelerationStructureGeometryKHR; 1],
         range_info: vk::AccelerationStructureBuildRangeInfoKHR,
         referenced_blases: Vec<VulkanAccelerationStructure>,
+        held: HeldByAStructure,
         transient_inputs: Vec<AsBuffer>,
     ) -> Result<Arc<Self>> {
         let device = vulkan_device.device();
@@ -640,6 +652,7 @@ impl VulkanAccelerationStructureInner {
             storage_size,
             referenced_blases,
             meshes_of_a_scene: None,
+            held,
             submissions_reading_it: HostVulkanQueueSubmissionsUsingAResource::default(),
         }))
     }

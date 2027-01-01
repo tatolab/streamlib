@@ -37,6 +37,8 @@ pub(super) struct ActionAControlMoves {
     high: f64,
     /// How far it is pushed now.
     amount: f64,
+    /// How far the project last said it is pushed.
+    amount_announced: f64,
 }
 
 impl ActionAControlMoves {
@@ -54,6 +56,7 @@ impl ActionAControlMoves {
             low: end(&binding.low, 0.0),
             high: end(&binding.high, 1.0),
             amount: 0.0,
+            amount_announced: 0.0,
         };
         found.take_each_node_carrying(action, nodes);
         if found.nodes.is_empty() {
@@ -89,6 +92,7 @@ impl ActionAControlMoves {
             let move_to = input(MOVE_TO_INPUT).filter(|port| !is_fed_by_a_wire(port, None));
             if let Some(amount) = move_to.and_then(reads).and_then(|amount| amount.as_f64()) {
                 self.amount = amount;
+                self.amount_announced = amount;
             }
             self.nodes.push(NodeOfTheAction {
                 node,
@@ -174,10 +178,20 @@ impl ActionAControlMoves {
                 .any(|held| held.is_pushed && held.node == node)
     }
 
-    pub(super) fn take_the_amount_read(&mut self, amount: &Value) {
+    pub(super) fn take_the_amount(&mut self, amount: &Value) {
         if let Some(amount) = amount.as_f64() {
             self.amount = amount;
         }
+    }
+
+    pub(super) fn take_the_amount_announced(&mut self, amount: &Value) {
+        if let Some(amount) = amount.as_f64() {
+            self.amount_announced = amount;
+        }
+    }
+
+    pub(super) fn go_back_to_the_amount_announced(&mut self) {
+        self.amount = self.amount_announced;
     }
 
     /// How far from its low end, 0, to its high end, 1, the amount puts a control.

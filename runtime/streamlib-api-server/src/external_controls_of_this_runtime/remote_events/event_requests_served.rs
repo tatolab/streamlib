@@ -226,15 +226,11 @@ async fn take_the_event(
     let Some(external_controls) = answered.external_controls.upgrade() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    let asked = name.clone();
-    // Off the async workers, as it waits while moves are applied.
-    let listened_for = tokio::task::spawn_blocking({
-        let external_controls = Arc::clone(&external_controls);
-        move || external_controls.whether_an_event_is_listened_for(project, &asked)
-    })
-    .await;
+    let listened_for = external_controls
+        .whether_an_event_is_listened_for(project, name.clone())
+        .await;
     match listened_for {
-        Ok(WhetherAnEventIsListenedFor::Yes) => {
+        WhetherAnEventIsListenedFor::Yes => {
             external_controls.take_a_move(
                 ExternalControlMove {
                     control: ExternalControl::Event { name },
@@ -246,17 +242,13 @@ async fn take_the_event(
             );
             StatusCode::NO_CONTENT.into_response()
         }
-        Ok(WhetherAnEventIsListenedFor::No) => (
+        WhetherAnEventIsListenedFor::No => (
             StatusCode::NOT_FOUND,
             "the project listens for no event of that name",
         )
             .into_response(),
-        Ok(WhetherAnEventIsListenedFor::TheProjectIsNotOpen) => {
+        WhetherAnEventIsListenedFor::TheProjectIsNotOpen => {
             (StatusCode::CONFLICT, "the project is not open").into_response()
-        }
-        Err(panicked) => {
-            tracing::error!("whether an event is listened for was not read: {panicked}");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
 }

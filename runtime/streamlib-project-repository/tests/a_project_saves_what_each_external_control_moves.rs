@@ -106,7 +106,7 @@ fn a_binding_is_saved_changed_and_removed_in_place_and_each_undoes() {
         },
     )
     .unwrap();
-    assert_eq!(on_disk(), [second.clone()]);
+    assert_eq!(on_disk(), std::slice::from_ref(&second));
 
     undo(&mut repository);
     assert_eq!(on_disk(), [changed, second.clone()]);

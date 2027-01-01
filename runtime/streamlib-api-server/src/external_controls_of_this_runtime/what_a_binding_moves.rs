@@ -96,10 +96,31 @@ impl WhatABindingMoves {
         }
     }
 
-    pub(super) fn take_a_value_read(&mut self, value: Value) {
+    /// Hold `value`, which the input is set to or reads.
+    pub(super) fn take_the_value(&mut self, value: &Value) {
         match self {
-            Self::Input { moves, .. } => moves.value = Some(value),
-            Self::Action(moves) => moves.take_the_amount_read(&value),
+            Self::Input { moves, .. } => moves.value = Some(value.clone()),
+            Self::Action(moves) => moves.take_the_amount(value),
+        }
+    }
+
+    /// Take in `value`, which the project announced the input reads, and hold it when it
+    /// `is_the_latest`.
+    pub(super) fn take_a_value_announced(&mut self, value: &Value, is_the_latest: bool) {
+        match self {
+            Self::Input { moves, .. } => moves.value_announced = Some(value.clone()),
+            Self::Action(moves) => moves.take_the_amount_announced(value),
+        }
+        if is_the_latest {
+            self.take_the_value(value);
+        }
+    }
+
+    /// Hold the value the project last announced, as the last set was refused.
+    pub(super) fn go_back_to_the_value_announced(&mut self) {
+        match self {
+            Self::Input { moves, .. } => moves.value.clone_from(&moves.value_announced),
+            Self::Action(moves) => moves.go_back_to_the_amount_announced(),
         }
     }
 

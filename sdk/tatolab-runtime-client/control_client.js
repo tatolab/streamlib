@@ -166,6 +166,10 @@ export class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverATranspor
     return this.call("report_external_control_move", params, callOptions);
   }
 
+  set_remote_events(params, callOptions) {
+    return this.call("set_remote_events", params, callOptions);
+  }
+
   list_open_projects(params = {}, callOptions) {
     return this.call("list_open_projects", params, callOptions);
   }

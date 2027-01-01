@@ -176,6 +176,10 @@ export declare class TatolabRuntimeClient extends TatolabRuntimeClientCallsOverA
    */
   report_external_control_move(params: ControlOperations["report_external_control_move"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["report_external_control_move"]["result"]>;
   /**
+   * Turn taking a project's events from other programs on or off.
+   */
+  set_remote_events(params: ControlOperations["set_remote_events"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["set_remote_events"]["result"]>;
+  /**
    * List every project the runtime holds, by project id, with its location and state.
    */
   list_open_projects(params?: ControlOperations["list_open_projects"]["params"], callOptions?: ControlCallOptions): Promise<ControlOperations["list_open_projects"]["result"]>;

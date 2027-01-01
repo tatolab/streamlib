@@ -6,6 +6,7 @@
 //! the keys and events a program reports over the local API, and the events of a project a
 //! program that holds its token sends.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -23,7 +24,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     LearnExternalControlToolResult, OscListeningOnTheWire, RemoteEventsOnTheWire,
     SetRemoteEventsToolResult,
 };
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -33,6 +34,7 @@ mod bindings_of_the_open_projects;
 mod bindings_tests;
 mod control_learned;
 mod input_a_control_moves;
+mod moves_waiting;
 mod osc_listening;
 mod remote_events;
 #[cfg(test)]
@@ -45,6 +47,7 @@ use bindings_of_the_open_projects::{
     WhetherAnEventIsListenedFor,
 };
 use control_learned::ControlsBeingLearned;
+use moves_waiting::MovesWaiting;
 pub(crate) use osc_listening::OscListeningAsked;
 use osc_listening::{OscListening, OscNotListenedFor};
 pub(crate) use remote_events::RemoteEventsAsked;
@@ -63,12 +66,15 @@ struct MidiDevicesHeardWhileWanted {
 struct MovesHeard {
     controls_being_learned: Arc<ControlsBeingLearned>,
     tells_the_bindings: mpsc::Sender<HeardByTheBindings>,
+    moves_waiting: Arc<MovesWaiting>,
 }
 
 impl MovesHeard {
     fn take(&self, moved: ExternalControlMove, in_project: Option<Uuid>) {
         self.controls_being_learned.take_a_move(&moved);
-        self.tell_the_bindings(HeardByTheBindings::Moved { moved, in_project });
+        if self.moves_waiting.let_one_in(moved.position) {
+            self.tell_the_bindings(HeardByTheBindings::Moved { moved, in_project });
+        }
     }
 
     fn tell_the_bindings(&self, heard: HeardByTheBindings) {
@@ -86,7 +92,6 @@ pub(crate) struct ExternalControlsOfThisRuntime {
     moves_heard: MovesHeard,
     /// Taken by what applies the moves, once.
     heard_by_the_bindings: Mutex<Option<mpsc::Receiver<HeardByTheBindings>>>,
-    bindings: Arc<Mutex<BindingsOfTheOpenProjects>>,
     local_api_stopping_token: CancellationToken,
 }
 
@@ -112,9 +117,9 @@ impl ExternalControlsOfThisRuntime {
             moves_heard: MovesHeard {
                 controls_being_learned: Arc::default(),
                 tells_the_bindings,
+                moves_waiting: Arc::default(),
             },
             heard_by_the_bindings: Mutex::new(Some(heard_by_the_bindings)),
-            bindings: Arc::default(),
             midi_devices: Mutex::default(),
             osc: tokio::sync::Mutex::new(OscListening::kept_at(osc_listening_kept_at)),
             remote_events: tokio::sync::Mutex::new(RemoteEvents::kept_at(remote_events_kept_at)),
@@ -141,8 +146,10 @@ impl ExternalControlsOfThisRuntime {
         let moves_the_inputs = WhatMovesTheBoundInputs {
             heard,
             tells: self.moves_heard.tells_the_bindings.clone(),
+            moves_waiting: Arc::clone(&self.moves_heard.moves_waiting),
+            local_api_stopping_token: self.local_api_stopping_token.clone(),
             external_controls: Arc::downgrade(self),
-            bindings: Arc::clone(&self.bindings),
+            bindings: BindingsOfTheOpenProjects::default(),
             operations_on_the_loaded_projects: Arc::downgrade(operations_on_the_loaded_projects),
             project_repositories: Arc::downgrade(project_repositories),
             async_runtime: async_runtime.clone(),
@@ -159,16 +166,28 @@ impl ExternalControlsOfThisRuntime {
         Ok(())
     }
 
-    /// Why the input of the binding `binding` of the project `project` does not follow its
-    /// control; `None` while it does. It waits while moves are applied.
-    pub(crate) fn why_the_input_does_not_follow(
+    /// Take up what the project `project` saves now.
+    pub(crate) fn read_the_bindings_of(&self, project: Uuid) {
+        self.moves_heard
+            .tell_the_bindings(HeardByTheBindings::TheProjectFileChanged(project));
+    }
+
+    /// Why the input of each binding of the project `project` does not follow its control, by the
+    /// binding's UUID, `None` where it does; empty for a project that is not open.
+    pub(crate) async fn why_each_input_does_not_follow(
         &self,
         project: Uuid,
-        binding: Uuid,
-    ) -> Option<String> {
-        self.bindings
-            .lock()
-            .why_the_input_does_not_follow(project, binding)
+    ) -> HashMap<Uuid, Option<String>> {
+        if self.heard_by_the_bindings.lock().is_some() {
+            return HashMap::new();
+        }
+        let (answer, answered) = oneshot::channel();
+        self.moves_heard
+            .tell_the_bindings(HeardByTheBindings::AskedWhyEachInputDoesNotFollow {
+                project,
+                answer,
+            });
+        answered.await.unwrap_or_default()
     }
 
     fn send_to_a_midi_device(&self, device: &str, message: MidiMessageBytes) {
@@ -221,16 +240,26 @@ impl ExternalControlsOfThisRuntime {
         remote_events.change_to(project, asked, self).await
     }
 
-    /// Whether the project `project` joins the event `name` to anything. It waits while moves are
-    /// applied.
-    fn whether_an_event_is_listened_for(
+    /// Whether the project `project` joins the event `name` to anything, as all heard before
+    /// leaves it.
+    async fn whether_an_event_is_listened_for(
         &self,
         project: Uuid,
-        name: &str,
+        name: String,
     ) -> WhetherAnEventIsListenedFor {
-        self.bindings
-            .lock()
-            .whether_an_event_is_listened_for(project, name)
+        if self.heard_by_the_bindings.lock().is_some() {
+            return WhetherAnEventIsListenedFor::TheProjectIsNotOpen;
+        }
+        let (answer, answered) = oneshot::channel();
+        self.moves_heard
+            .tell_the_bindings(HeardByTheBindings::AskedWhetherAnEventIsListenedFor {
+                project,
+                name,
+                answer,
+            });
+        answered
+            .await
+            .unwrap_or(WhetherAnEventIsListenedFor::TheProjectIsNotOpen)
     }
 
     /// The first control moved or pressed on purpose within `at_most`, whichever way it arrives.
@@ -265,8 +294,9 @@ impl ExternalControlsOfThisRuntime {
             let moves_heard = self.moves_heard.clone();
             midi_devices.open = Some(MidiDevicesOpen::open(move |heard| match heard {
                 HeardOfTheMidiDevices::Moved(moved) => moves_heard.take(moved, None),
-                HeardOfTheMidiDevices::TheDevicesChanged => {
-                    moves_heard.tell_the_bindings(HeardByTheBindings::TheMidiDevicesChanged);
+                HeardOfTheMidiDevices::TheDevicesChanged { unplugged } => {
+                    moves_heard
+                        .tell_the_bindings(HeardByTheBindings::TheMidiDevicesChanged { unplugged });
                 }
             })?);
         }
