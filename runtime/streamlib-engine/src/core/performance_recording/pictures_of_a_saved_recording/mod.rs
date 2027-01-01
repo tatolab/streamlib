@@ -47,10 +47,10 @@ impl SavedPerformanceRecordings {
 /// One tick of what drives a run, which counts anew from each change of the project's beat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct TickOfAnEpoch {
-    beat_epoch: u32,
+    pub(super) beat_epoch: u32,
     /// What it counts, as a stretch's blocks number it.
-    counts: u8,
-    index: i64,
+    pub(super) counts: u8,
+    pub(super) index: i64,
 }
 
 impl TickOfAnEpoch {
@@ -69,7 +69,12 @@ impl TickOfAnEpoch {
     }
 }
 
-fn pictures_in(recording: &RecordingInMemory, row: Option<u32>) -> Result<PicturesOfARecording> {
+/// The row of the node of `row`, of the one that finishes last when `None`, and its pictures in the
+/// order they were finished; `None` when no node ran. Refused for a row that is no node's.
+pub(super) fn pictures_in_order(
+    recording: &RecordingInMemory,
+    row: Option<u32>,
+) -> Result<Option<(u32, Vec<PictureFinished>)>> {
     if let Some(row) = row
         && recording.rows.get(row as usize).map(|row| row.kind) != Some(KindOfARecordedRow::Node)
     {
@@ -78,10 +83,19 @@ fn pictures_in(recording: &RecordingInMemory, row: Option<u32>) -> Result<Pictur
         )));
     }
     let passes_of_each_node = passes_of_each_node(recording);
-    let row = row.or_else(|| node_that_finishes_last(recording, &passes_of_each_node));
-    let pictures = row.map_or_else(Vec::new, |row| {
-        pictures_of_the_node(recording, row, &passes_of_each_node)
-    });
+    Ok(row
+        .or_else(|| node_that_finishes_last(recording, &passes_of_each_node))
+        .map(|row| {
+            (
+                row,
+                pictures_of_the_node(recording, row, &passes_of_each_node),
+            )
+        }))
+}
+
+fn pictures_in(recording: &RecordingInMemory, row: Option<u32>) -> Result<PicturesOfARecording> {
+    let (row, pictures) = pictures_in_order(recording, row)?
+        .map_or((None, Vec::new()), |(row, pictures)| (Some(row), pictures));
     if pictures.len() > MOST_ANSWERED {
         return Err(Error::Configuration(format!(
             "the node finished more than {MOST_ANSWERED} pictures; read a stretch of it instead"
@@ -114,9 +128,9 @@ pub(super) fn when_a_node_finished_its_pictures(
 
 /// A picture a node finished.
 #[derive(Debug, Clone, Copy)]
-struct PictureFinished {
-    finished_after_ns: u64,
-    tick: Option<TickOfAnEpoch>,
+pub(super) struct PictureFinished {
+    pub(super) finished_after_ns: u64,
+    pub(super) tick: Option<TickOfAnEpoch>,
 }
 
 /// When each tick was finished.
@@ -234,7 +248,7 @@ pub(super) fn when_a_tick_began(recording: &RecordingInMemory, tick: TickOfAnEpo
 }
 
 /// When the first run on each of the project's ticks began.
-fn when_each_tick_began(recording: &RecordingInMemory) -> BTreeMap<TickOfAnEpoch, u64> {
+pub(super) fn when_each_tick_began(recording: &RecordingInMemory) -> BTreeMap<TickOfAnEpoch, u64> {
     let mut began = BTreeMap::new();
     for (tick, run_began_after_ns) in runs_on_the_projects_ticks(recording) {
         let began_after_ns = began.entry(tick).or_insert(run_began_after_ns);

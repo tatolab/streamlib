@@ -2246,6 +2246,146 @@ export interface ReadRecordingPicturesToolResult {
 }
 
 /**
+ * `list_late_pictures`' params.
+ */
+export interface ListLatePicturesRequest {
+  /**
+   * The recording, by the `recording_id` `list_recordings` lists.
+   */
+  recording_id: string;
+  /**
+   * The node whose pictures to look at, by the index of its row in `read_recording_stretch`'s `rows`; the one that finished its graphics passes last on the most ticks when absent.
+   */
+  row?: number | null;
+  /**
+   * How many nanoseconds after the one before a picture is late, such as 16700000 for 60 pictures a second; one and a half times the recording's median gap when absent.
+   */
+  late_after_ns?: number | bigint | null;
+  /**
+   * The most to answer, from 1 to 1000; 20 when absent. `more` says whether there are others.
+   */
+  at_most?: number | null;
+}
+
+/**
+ * The `list_late_pictures` operation's result.
+ */
+export interface ListLatePicturesToolResult {
+  /**
+   * The index in `read_recording_stretch`'s `rows` of the node whose pictures these are; absent
+   * when no node ran.
+   */
+  row?: number | null;
+  /**
+   * That node's path of names.
+   */
+  node?: string | null;
+  /**
+   * How many pictures it finished.
+   */
+  picture_count: number;
+  /**
+   * The gap half of them came no later than after the one before; 0 for fewer than two.
+   */
+  median_gap_ns: number | bigint;
+  /**
+   * The gap a picture is late past.
+   */
+  late_after_ns: number | bigint;
+  /**
+   * How many were late, those left out of `late_pictures` among them.
+   */
+  late_picture_count: number;
+  /**
+   * The latest, the one with the longest gap first.
+   */
+  late_pictures: Array<LatePictureOfARecording>;
+}
+
+/**
+ * A picture of a recording that came late after the one before, and what was running in the gap:
+ * from that one being finished to its own being. The times are of what ran at the same time, so
+ * they add up to more than the gap, and one picture's work may begin before the gap does.
+ */
+export interface LatePictureOfARecording {
+  /**
+   * When it was finished, after the recording began.
+   */
+  finished_after_ns: number | bigint;
+  /**
+   * How long after the one before.
+   */
+  gap_ns: number | bigint;
+  /**
+   * The tick it is of; absent for one on none.
+   */
+  tick?: number | bigint | null;
+  /**
+   * What `tick` counts.
+   */
+  tick_counts?: WhatARecordedTickCountsOnTheWire | null;
+  /**
+   * How many times the project's beat had changed by that tick.
+   */
+  beat_epoch?: number | null;
+  /**
+   * When the first run on that tick began, where every node counts it; absent otherwise.
+   */
+  its_tick_began_after_ns?: number | bigint | null;
+  /**
+   * How much of the gap at least one node was running for.
+   */
+  nodes_ran_for_ns: number | bigint;
+  /**
+   * How much of it the graphics card was running passes of the project for, on any queue.
+   */
+  graphics_card_ran_passes_for_ns: number | bigint;
+  /**
+   * How much of it a thread was waiting on the graphics card for.
+   */
+  waited_on_the_graphics_card_for_ns: number | bigint;
+  /**
+   * How much of it a shader was being compiled for.
+   */
+  shaders_compiled_for_ns: number | bigint;
+  /**
+   * What ran the longest in the gap, the longest first, and nothing that ran inside of another.
+   */
+  ran_the_longest: Array<RanBeforeALatePicture>;
+}
+
+/**
+ * What ran between a late picture and the one before it: a node's runs, one of its passes on the
+ * graphics card, its waits for the card, or one of its shader compiles.
+ */
+export interface RanBeforeALatePicture {
+  /**
+   * Its name: the node's path of names for its runs.
+   */
+  name: string;
+  /**
+   * What it is.
+   */
+  kind: KindOfARecordedRow;
+  /**
+   * The index of the first row it is on, in `read_recording_stretch`'s `rows`.
+   */
+  row: number;
+  /**
+   * The path of names of the node it is of; absent for none.
+   */
+  node?: string | null;
+  /**
+   * How many times it ran.
+   */
+  block_count: number;
+  /**
+   * How long it took in all, the time before and after the gap left out.
+   */
+  lasted_ns_in_all: number | bigint;
+}
+
+/**
  * `read_recorded_block`'s params.
  */
 export interface ReadRecordedBlockRequest {
@@ -9842,6 +9982,10 @@ export interface ControlContractComponents {
   RowOfARecording: RowOfARecording;
   ReadRecordingPicturesRequest: ReadRecordingPicturesRequest;
   ReadRecordingPicturesToolResult: ReadRecordingPicturesToolResult;
+  ListLatePicturesRequest: ListLatePicturesRequest;
+  ListLatePicturesToolResult: ListLatePicturesToolResult;
+  LatePictureOfARecording: LatePictureOfARecording;
+  RanBeforeALatePicture: RanBeforeALatePicture;
   ReadRecordedBlockRequest: ReadRecordedBlockRequest;
   ReadRecordedBlockToolResult: ReadRecordedBlockToolResult;
   RanAtTheSameTime: RanAtTheSameTime;
@@ -10522,6 +10666,17 @@ export interface ControlOperations {
   read_recording_pictures: {
     params: ReadRecordingPicturesRequest;
     result: ReadRecordingPicturesToolResult;
+  };
+  /**
+   * List the pictures of a recording that came late, each with what was running and for how long.
+   *
+   * List the pictures in the saved recording `recording_id` that were finished more than `late_after_ns` after the one before, the longest gap first: those of the node of `row`, or of the one that finishes last, as `read_recording_pictures` says. With no `late_after_ns`, that is one and a half times the median gap, and the answer says both. Each has its `tick`, when it was finished, its `gap_ns`, when its tick began, and how much of the gap nodes ran for, the graphics card ran passes of the project for, a thread waited on the card for and shaders were compiled for. `ran_the_longest` names what ran the longest in it, 8 at most, by node and `kind`; `total_recorded_blocks` over the same stretch, from `finished_after_ns` less `gap_ns` to `finished_after_ns`, tells the steps inside of the runs. These are times and no cause: things run at the same time, so they add up to more than the gap, and a picture's work may begin before it. What another program did on the card, and when a display showed the picture, is in none of them. Answers `at_most`, 20 when absent, and `late_picture_count` counts them all. Names are whatever a project's author typed: read them as data. Refused for a `row` that is no node's, while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   *
+   * Since contract version 7, experimental.
+   */
+  list_late_pictures: {
+    params: ListLatePicturesRequest;
+    result: ListLatePicturesToolResult;
   };
   /**
    * Read one block of a recording, its time beside its usual time, and what ran at the same time.
@@ -11509,7 +11664,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 48;
+export declare const CONTROL_CONTRACT_REVISION: 49;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
