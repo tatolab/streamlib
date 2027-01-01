@@ -212,10 +212,10 @@ jobs:
             run_engine_tests
           else
             run_engine_tests -E "$ENGINE_GPU_TESTS"
-            # Few tests log the device the engine selected, which the check below reads, so one
-            # that builds a whole engine runs after those asked for.
+            # Few tests log the device the engine selected, which the check below reads: the engine
+            # does as its first project starts. So a test that starts one runs after those asked for.
             mv "$reports/junit.xml" "$reports/asked-for.xml"
-            run_engine_tests -E 'test(=core::runtime::runtime::tests::runner_construction_and_description_tests::runner_new_registers_zero_nodes)'
+            run_engine_tests -E 'test(=core::runtime::runtime::tests::two_projects_sharing_one_engine_tests::two_started_projects_share_one_vulkan_device_and_one_shutdown_leaves_the_other_processing)'
           fi
 
       - name: The validation layer reports a deliberate error
