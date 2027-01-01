@@ -15,6 +15,15 @@ fn a_link_that_brought(ticks: &[i64]) -> Option<BeatTicksALinkBrought> {
     })
 }
 
+/// `brought`, the oldest tick it holds the link's first.
+fn since_its_first(brought: BeatTicksALinkBrought) -> BeatTicksALinkBroughtSinceItsFirst {
+    BeatTicksALinkBroughtSinceItsFirst {
+        brought,
+        first_brought: brought.newest
+            - i64::from(63 - brought.brought_back_from_the_newest.leading_zeros()),
+    }
+}
+
 /// What a node runs on next, its links having brought the ticks of
 /// `beat_ticks_each_link_brought` while the beat is at `current_beat_tick`.
 fn runs_on_next_after_ticks(
@@ -54,7 +63,9 @@ fn runs_on_next_after(
 ) -> WhatAFollowerRunsOnNext {
     what_a_follower_runs_on_next(
         beat_ticks_the_live_links_brought(
-            beat_ticks_each_link_brought,
+            beat_ticks_each_link_brought
+                .into_iter()
+                .map(|brought| brought.map(since_its_first)),
             the_oldest_live_beat_tick(current_beat_tick),
         ),
         last_tick_run,
@@ -164,28 +175,90 @@ fn a_tick_one_link_passed_over_is_skipped_while_another_is_behind() {
 /// Of the ticks since its last run, the node runs on the newest every live link
 /// brought, past one the link ahead passed over.
 #[test]
-fn a_node_runs_on_the_newest_tick_every_live_link_brought() {
+fn a_node_runs_on_the_newest_tick_every_link_keeping_pace_brought() {
     assert_eq!(
         runs_on_next_after_ticks(&[&[5, 6, 7, 8], &[5, 6, 7, 9]], 9, Some(5)),
         WhatAFollowerRunsOnNext::TheTick(7)
     );
 }
 
-/// Links that share no tick hold the node no longer than a silent link does.
+/// Two links that take turns run the node on each tick either brings, and wait for neither.
 #[test]
-fn links_that_share_no_tick_hold_the_node_no_longer_than_the_bound() {
+fn links_that_share_no_tick_run_the_node_on_each_tick_either_brings() {
     let evens: &[i64] = &[4, 6, 8, 10];
     let odds: &[i64] = &[5, 7, 9];
     assert_eq!(
-        runs_on_next_after_ticks(&[evens, odds], 10, Some(4 + SILENT_AFTER)),
+        runs_on_next_after_ticks(&[evens, odds], 10, Some(9)),
+        WhatAFollowerRunsOnNext::TheTick(10)
+    );
+    assert_eq!(
+        runs_on_next_after_ticks(&[evens, &[5, 7, 9, 11]], 11, Some(10)),
+        WhatAFollowerRunsOnNext::TheTick(11)
+    );
+}
+
+/// A link that brings one tick in two, or one a second, is not waited on, on a tick it brings or
+/// any other.
+///
+/// Fail-without-fix: waited on while it was live, it took the node's runs down to its own.
+#[test]
+fn a_link_that_brings_fewer_ticks_than_another_holds_the_node_to_none() {
+    let every_tick: Vec<i64> = (0..=60).collect();
+    let every_second: Vec<i64> = (0..60).step_by(2).collect();
+    for slow in [&every_second[..], &[0, 59]] {
+        assert_eq!(
+            runs_on_next_after_ticks(&[&every_tick, slow], 60, Some(59)),
+            WhatAFollowerRunsOnNext::TheTick(60)
+        );
+    }
+}
+
+/// Links as slow as each other, and one that brings every tick late, are still waited on, so the
+/// node reads what belongs to one moment.
+#[test]
+fn links_that_keep_pace_are_read_at_the_same_tick_however_slow_or_late() {
+    let every_second: Vec<i64> = (0..=60).step_by(2).collect();
+    assert_eq!(
+        runs_on_next_after_ticks(&[&every_second, &every_second[..30]], 60, Some(58)),
         WhatAFollowerRunsOnNext::NothingYet {
             a_link_brought_a_newer_tick: true
         }
     );
+    let every_tick: Vec<i64> = (0..=60).collect();
     assert_eq!(
-        runs_on_next_after_ticks(&[evens, odds], 10, Some(4)),
-        WhatAFollowerRunsOnNext::TheTick(9)
+        runs_on_next_after_ticks(&[&every_tick, &every_tick[..58]], 60, Some(56)),
+        WhatAFollowerRunsOnNext::TheTick(57)
     );
+}
+
+/// A link that dropped two frames in a row is still waited on, and one at 50 fps beside a 60 fps
+/// one is not, however few ticks before it passes one over.
+#[test]
+fn a_dropped_frame_or_two_keeps_a_link_waited_on_and_a_steadily_slower_one_is_not() {
+    let every_tick: Vec<i64> = (0..=60).collect();
+    let two_dropped: Vec<i64> = (0..60).filter(|tick| ![56, 57].contains(tick)).collect();
+    assert_eq!(
+        runs_on_next_after_ticks(&[&every_tick, &two_dropped], 60, Some(59)),
+        WhatAFollowerRunsOnNext::NothingYet {
+            a_link_brought_a_newer_tick: true
+        }
+    );
+    let at_fifty_fps: Vec<i64> = (0..60).filter(|tick| tick % 6 != 5).collect();
+    for newest in 45..59 {
+        let brought_by_then = at_fifty_fps.partition_point(|tick| *tick <= newest);
+        assert_eq!(
+            runs_on_next_after_ticks(
+                &[
+                    &every_tick[..=usize::try_from(newest + 2).unwrap()],
+                    &at_fifty_fps[..brought_by_then]
+                ],
+                newest + 2,
+                Some(newest + 1)
+            ),
+            WhatAFollowerRunsOnNext::TheTick(newest + 2),
+            "its newest tick being {newest}"
+        );
+    }
 }
 
 #[test]
@@ -197,16 +270,20 @@ fn the_live_links_join_to_the_ticks_every_one_brought_and_the_newest_any_did() {
                 None,
                 a_link_that_brought(&[5, 6, 7]),
                 a_link_that_brought(&[2]),
-            ],
+            ]
+            .map(|brought| brought.map(since_its_first)),
             5
         ),
         Some(BeatTicksTheLiveLinksBrought {
-            every_live_link_brought: BeatTicksALinkBrought::only(6).with_tick(7),
+            every_link_keeping_pace_brought: BeatTicksALinkBrought::only(6).with_tick(7),
             newest_any_brought: 9,
         })
     );
     assert_eq!(
-        beat_ticks_the_live_links_brought([a_link_that_brought(&[2]), None], 5),
+        beat_ticks_the_live_links_brought(
+            [a_link_that_brought(&[2]).map(since_its_first), None],
+            5
+        ),
         None
     );
 }

@@ -255,6 +255,8 @@ def test_a_kernel_chooses_samplers_only_for_what_its_own_shader_reads(
     assert warnings == []
     (request,) = gpu.requests
     assert set(request.arguments["samplers"]) == read | {"images", "clamped_images"}
+    lit = "area_lights_reach(" in request.arguments["fragment_source"]
+    assert ('printf("tells ' in request.arguments["fragment_source"]) == lit, "only a lit surface counts its lights"
     spirv = _spirv_of(request.arguments["fragment_source"], tmp_path)
     if spirv is None:
         return

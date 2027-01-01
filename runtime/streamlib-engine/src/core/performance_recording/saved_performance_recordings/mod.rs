@@ -18,7 +18,7 @@ use streamlib_runtime_client_contract::local_api_wire_contract::{
     EndOfASavedRecording, ExportRecordingToolResult, GraphicsDeviceOfARecording,
     ListRecordingsToolResult, PackageOfARecording, ProjectBeat, RecordingLimits,
     RecordingUnderWaySoFar, SavedRecordingOnTheWire, TotalOfARecordedMesh,
-    WhyARecordingEndedOnTheWire,
+    TotalOfARecordedShaderNumber, WhyARecordingEndedOnTheWire,
 };
 use streamlib_runtime_client_contract::once_no_program_holds_it::remove_a_file_once_no_program_holds_it;
 use streamlib_runtime_client_contract::owner_only_directory::create_an_owner_only_directory_and_its_missing_parents;
@@ -26,6 +26,7 @@ use streamlib_runtime_client_contract::owner_only_file_written_whole::{
     create_an_owner_only_file, write_an_owner_only_file_whole,
 };
 
+use super::graphics_work_to_count::GraphicsWorkToCount;
 use super::questions_of_a_saved_recording::TraceProcessorFound;
 use super::recording_read_into_memory::WhereAFileMayStop;
 use super::recordings_held_in_memory::RecordingsHeldInMemory;
@@ -41,6 +42,8 @@ const RECORDING_FACTS_FILE_SUFFIX: &str = ".recording.json";
 const INPUT_VALUES_FILE_SUFFIX: &str = ".input_values.json";
 /// What follows a recording's id in the name of the file what it counted of each mesh is kept in.
 const MESHES_FILE_SUFFIX: &str = ".meshes.json";
+/// What follows a recording's id in the name of the file what its shaders told is kept in.
+const SHADER_NUMBERS_FILE_SUFFIX: &str = ".shader_numbers.json";
 const LIMITS_FILE_NAME: &str = "limits.json";
 
 /// The form recordings are written in: raised with each change a reader of the form before it would
@@ -73,9 +76,22 @@ pub(crate) struct WhatARecordingIsOf {
     /// Whether each mesh of a pass is counted by itself too.
     #[serde(default)]
     pub(crate) counts_each_mesh: bool,
+    /// Whether the numbers the shaders of a pass tell are added up too.
+    #[serde(default)]
+    pub(crate) counts_shader_numbers: bool,
     /// Every node of its comp, kept in a file of their own.
     #[serde(skip)]
     pub(crate) nodes: Vec<InputValuesOfANodeAsARecordingBegan>,
+}
+
+impl WhatARecordingIsOf {
+    pub(super) fn graphics_work(&self) -> GraphicsWorkToCount {
+        GraphicsWorkToCount {
+            each_pass: self.counts_graphics_work,
+            each_mesh: self.counts_each_mesh,
+            shader_numbers: self.counts_shader_numbers,
+        }
+    }
 }
 
 /// A node of a recorded comp, and the value of each of its inputs no wire fed as the recording
@@ -350,6 +366,25 @@ impl SavedPerformanceRecordings {
     ) -> Result<Option<Vec<TotalOfARecordedMesh>>> {
         refuse_an_id_that_is_not_one_file_name(recording_id)?;
         read_as_json_where_there_is_one(&self.path_of_the_meshes_of(recording_id))
+    }
+
+    /// Keep `numbers`, what the shaders of the recording `recording_id` told, beside its file.
+    pub(super) fn keep_the_shader_numbers_of(
+        &self,
+        recording_id: &str,
+        numbers: &[TotalOfARecordedShaderNumber],
+    ) -> Result<()> {
+        write_as_json(&self.path_of_the_shader_numbers_of(recording_id), &numbers)
+    }
+
+    /// What the shaders of the recording `recording_id` told; `None` for one that did not ask for
+    /// it, and for one whose runtime was gone before it ended.
+    pub(super) fn shader_numbers_it_counted(
+        &self,
+        recording_id: &str,
+    ) -> Result<Option<Vec<TotalOfARecordedShaderNumber>>> {
+        refuse_an_id_that_is_not_one_file_name(recording_id)?;
+        read_as_json_where_there_is_one(&self.path_of_the_shader_numbers_of(recording_id))
     }
 
     /// Hold every recording to `limits` from now on, deleting nothing until the next one is
@@ -636,6 +671,7 @@ impl SavedPerformanceRecordings {
             packages,
             counts_graphics_work,
             counts_each_mesh,
+            counts_shader_numbers,
             nodes: _,
         } = facts.what_it_is_of;
         Ok(SavedRecordingOnTheWire {
@@ -651,6 +687,7 @@ impl SavedPerformanceRecordings {
             graphics_device,
             counts_graphics_work,
             counts_each_mesh,
+            counts_shader_numbers,
             began_at_unix_ms: facts.began_at_unix_ms,
             path,
             bytes: file.len(),
@@ -687,6 +724,7 @@ impl SavedPerformanceRecordings {
             self.path_of_the_facts_of(recording_id),
             self.path_of_the_input_values_of(recording_id),
             self.path_of_the_meshes_of(recording_id),
+            self.path_of_the_shader_numbers_of(recording_id),
         ] {
             if let Err(failure) = remove_a_file_that_may_be_gone(&beside_it) {
                 tracing::warn!(
@@ -728,6 +766,11 @@ impl SavedPerformanceRecordings {
     fn path_of_the_input_values_of(&self, recording_id: &str) -> PathBuf {
         self.directory
             .join(format!("{recording_id}{INPUT_VALUES_FILE_SUFFIX}"))
+    }
+
+    fn path_of_the_shader_numbers_of(&self, recording_id: &str) -> PathBuf {
+        self.directory
+            .join(format!("{recording_id}{SHADER_NUMBERS_FILE_SUFFIX}"))
     }
 
     fn path_of_the_meshes_of(&self, recording_id: &str) -> PathBuf {

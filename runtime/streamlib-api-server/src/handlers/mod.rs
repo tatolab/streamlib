@@ -13,12 +13,14 @@ use tokio_util::sync::CancellationToken;
 use tower_http::trace::{DefaultMakeSpan, DefaultOnRequest, DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
+use streamlib_project_repository::ProjectRepositoriesOpenInThisRuntime;
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     CONTROL_JSON_RPC_ROUTE_PATH, CONTROL_JSON_RPC_WEBSOCKET_REQUEST_TARGET,
     CONTROL_REST_OPENAPI_DOCUMENT_ROUTE_PATH, MCP_STDIO_UPGRADE_REQUEST_TARGET,
     MCP_STREAMABLE_HTTP_ROUTE_PATH,
 };
 
+use crate::external_controls_of_this_runtime::ExternalControlsOfThisRuntime;
 use crate::loopback_http_listener::ControlWebSocketRouteForTheLoopbackListener;
 
 /// The route a client asks whether the local API answers.
@@ -26,12 +28,14 @@ const HEALTH_ROUTE_PATH: &str = "/health";
 
 pub(crate) fn build_router(
     operations_on_the_loaded_projects: Arc<dyn OperationsOnTheProjectsLoadedInThisRuntime>,
+    external_controls: Arc<ExternalControlsOfThisRuntime>,
     local_api_stopping_token: CancellationToken,
 ) -> LocalApiRouters {
     let local_api_mcp_server_handler = crate::mcp::LocalApiMcpServerHandler::new(
         Arc::clone(&operations_on_the_loaded_projects),
         local_api_stopping_token.clone(),
-    );
+    )
+    .hearing_external_controls_with(external_controls);
     let local_api_mcp_service =
         crate::mcp::local_api_mcp_streamable_http_service(local_api_mcp_server_handler.clone());
     // Method, path, status and latency for every request, at DEBUG so a client
@@ -43,6 +47,8 @@ pub(crate) fn build_router(
         .on_request(DefaultOnRequest::new().level(Level::DEBUG))
         .on_response(DefaultOnResponse::new().level(Level::DEBUG));
 
+    let project_repositories_open_in_this_runtime =
+        Arc::clone(&local_api_mcp_server_handler.project_repositories_open_in_this_runtime);
     let control_operation_dispatcher = local_api_mcp_server_handler.control_operation_dispatcher();
     let control_websocket_route_for_the_loopback_listener =
         ControlWebSocketRouteForTheLoopbackListener::new(Router::new().route(
@@ -89,6 +95,7 @@ pub(crate) fn build_router(
         );
 
     LocalApiRouters {
+        project_repositories_open_in_this_runtime,
         local_api_socket_router: router.layer(trace_layer),
         control_websocket_route_for_the_loopback_listener,
     }
@@ -97,6 +104,7 @@ pub(crate) fn build_router(
 /// The routers one local API serves: everything on its socket, and its control WebSocket for
 /// the loopback listener.
 pub(crate) struct LocalApiRouters {
+    pub(crate) project_repositories_open_in_this_runtime: Arc<ProjectRepositoriesOpenInThisRuntime>,
     pub(crate) local_api_socket_router: Router,
     pub(crate) control_websocket_route_for_the_loopback_listener:
         ControlWebSocketRouteForTheLoopbackListener,

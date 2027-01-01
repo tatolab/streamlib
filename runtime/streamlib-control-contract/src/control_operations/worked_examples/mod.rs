@@ -8,6 +8,7 @@
 mod assets_and_comps;
 mod dependencies;
 mod discovery_and_subscriptions;
+mod external_controls;
 mod graph_edits;
 mod node_types;
 mod pending_changes;
@@ -19,6 +20,7 @@ mod project_lifecycle;
 pub(super) use assets_and_comps::*;
 pub(super) use dependencies::*;
 pub(super) use discovery_and_subscriptions::*;
+pub(super) use external_controls::*;
 pub(super) use graph_edits::*;
 pub(super) use node_types::*;
 pub(super) use pending_changes::*;

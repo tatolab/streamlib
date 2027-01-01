@@ -1335,6 +1335,7 @@ dependencies = [
     { name = "tatolab-sdk" },
     { name = "tatolab-testpattern" },
     { name = "tatolab-virtualcamera" },
+    { name = "tatolab-world" },
 ]
 
 [package.dev-dependencies]
@@ -1365,6 +1366,7 @@ requires-dist = [
     { name = "tatolab-sdk", editable = "../../sdk/tatolab-sdk" },
     { name = "tatolab-testpattern", directory = "../../packages/tatolab-testpattern" },
     { name = "tatolab-virtualcamera", directory = "../../packages/tatolab-virtualcamera" },
+    { name = "tatolab-world", directory = "../../packages/tatolab-world" },
 ]
 
 [package.metadata.requires-dev]
@@ -1542,6 +1544,23 @@ requires-dist = [{ name = "tatolab-sdk", specifier = ">=0.68.82" }]
 
 [package.metadata.requires-dev]
 test = [{ name = "pytest", specifier = ">=7.0" }]
+
+[[package]]
+name = "tatolab-world"
+version = "0.68.82"
+source = { directory = "../../packages/tatolab-world" }
+dependencies = [
+    { name = "numpy" },
+    { name = "tatolab-scene" },
+    { name = "tatolab-sdk" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy", specifier = ">=2.1" },
+    { name = "tatolab-scene", specifier = ">=0.68.82" },
+    { name = "tatolab-sdk", specifier = ">=0.68.82" },
+]
 
 [[package]]
 name = "torch"
