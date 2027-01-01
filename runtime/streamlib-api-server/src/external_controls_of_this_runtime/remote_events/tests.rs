@@ -178,19 +178,52 @@ async fn a_project_sent_too_many_events_refuses_the_rest() {
         .expect("a free port is listened on")
         .token
         .expect("a project taking events has one");
-    let mut refused = 0;
-    for _ in 0..100 {
-        let Ok(status) = tokio::time::timeout(
-            Duration::from_secs(5),
-            status_of(port, "POST /events/goal", Some(&token)),
-        )
-        .await
-        else {
-            panic!("a request was never answered");
-        };
-        refused += usize::from(status == 429);
+    {
+        let remote_events = external_controls.remote_events.lock().await;
+        let mut projects = remote_events.projects_taking_events.lock();
+        let (_, allowance) = projects.the_project_of(&token).expect("it takes events");
+        // Used up at a time to come, so none of it refills while the request is on its way.
+        let to_come = Instant::now() + Duration::from_secs(60);
+        while allowance.takes_one(to_come) {}
     }
-    assert!(refused > 0);
+    assert_eq!(
+        status_of(port, "POST /events/goal", Some(&token)).await,
+        429
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_events_off_again_keeps_it_once_the_file_is_written_to() {
+    let folder = a_temporary_directory_at_owner_only_mode().expect("a temporary folder");
+    let kept_at = folder.path().join("remote-events.json");
+    let project = Uuid::new_v4();
+    let external_controls = controls_kept_at(Some(kept_at.clone()));
+    let port = Some(a_free_port().await);
+    external_controls
+        .turn_remote_events_on(project, PathBuf::new(), RemoteEventsAsked { port, ..ON })
+        .await
+        .expect("it is turned on");
+    let as_it_was = std::fs::read(&kept_at).expect("it is kept");
+    std::fs::remove_file(&kept_at).expect("the file is moved away");
+    let in_its_place = a_temporary_directory_at_owner_only_mode()
+        .expect("a second temporary folder")
+        .keep();
+    std::fs::rename(in_its_place, &kept_at).expect("a folder takes its place");
+    external_controls
+        .turn_remote_events_off(project)
+        .await
+        .map(|_| ())
+        .expect_err("a folder is written to as no file is");
+    assert!(!external_controls.remote_events_of(project).await.taking);
+
+    std::fs::remove_dir(&kept_at).expect("the folder is taken away");
+    std::fs::write(&kept_at, as_it_was).expect("the file is put back");
+    external_controls
+        .turn_remote_events_off(project)
+        .await
+        .expect("it is turned off and kept");
+    let started_again = controls_kept_at(Some(kept_at));
+    assert!(!started_again.remote_events_of(project).await.taking);
 }
 
 #[test]

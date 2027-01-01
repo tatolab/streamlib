@@ -124,9 +124,10 @@ impl WhoPressesAControl {
                 message: MidiControlMessageKind::Note,
                 ..
             } => moved.position > 0.0,
+            // Down or up, whatever ends its binding gives it.
+            ExternalControl::Key { .. } => moved.position >= PRESSED_FROM,
             ExternalControl::Midi { .. }
             | ExternalControl::Osc { .. }
-            | ExternalControl::Key { .. }
             | ExternalControl::Event { .. } => position >= PRESSED_FROM,
         };
         if is_pressed {
@@ -194,6 +195,20 @@ impl WhoHoldsEachTarget {
             PressOrRelease::PressedWithNoRelease => {
                 (!was_held).then_some(HoldOfATarget::BeginsAndEnds)
             }
+        }
+    }
+
+    /// Whether anything holds `target`.
+    pub(super) fn is_held(&self, target: &ExternalControlTarget) -> bool {
+        self.holders
+            .get(target)
+            .is_some_and(|holders| !holders.is_empty())
+    }
+
+    /// Have `target` toggled off, as nothing is there to be toggled on.
+    pub(super) fn forget_the_toggle_of(&mut self, target: &ExternalControlTarget) {
+        if let Some(holders) = self.holders.get_mut(target) {
+            holders.remove(&Holder::AToggle);
         }
     }
 

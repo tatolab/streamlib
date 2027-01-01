@@ -37,6 +37,10 @@ still, seen from its near end.
 | --- | --- |
 | Space | Holds the street still, or plays it again |
 | G | Tears the picture's colors apart while it is held |
+| Enter | Takes the wheel, or gives it back to the film |
+| R | Puts the cars and everything they hit back, and starts the score over |
+| W, S, A, D, left Shift | Gas, back, left, right and brake of the first car |
+| Up, Down, Left, Right, right Shift | The same of the second car |
 
 G presses the action `glitch`, which the Action node `glitch` gives the comp. Another program presses it too with
 the event `glitch`, once to start and once to end, when events from other programs are turned on in Perform's Controls.
@@ -53,6 +57,25 @@ on in Perform's Controls. Change or remove each there, or right-click an input t
 | CC 3, channel 1 | `/street/exposure` | The exposure |
 | CC 4, channel 1 | `/street/look` | How strong the film look is |
 | Note 36, channel 10 | | Each press holds the street still, or plays it again |
+
+## Drive through it
+
+Press Enter, which turns `driving` of `take_the_wheel` on, and the film gives way to a game: two cars to drive, each
+into crates and cones stacked in the other's way, seen from behind the first. Press it again, and the film goes on.
+
+| Node | Type | What it does here |
+| --- | --- | --- |
+| `take_the_wheel` | `TakeTheWheel` (`nodes/driving.py`) | Starts the World and looks and listens from behind the first car, or stops it and goes back to `/Street/Shot`. |
+| `first_gas`, `first_back`, `first_left`, `first_right`, `first_brake`, and five more from `second_gas` on | `Action` | What each player does. Press and let go of one, or move its `move_to` from 0 to 1 to push it part of the way. |
+| `world` | `World` (`tatolab-world`) | Moves the cars, the crates and the cones by physics and by `rules/drive.py`, which keeps the score: 10 for each thing sent flying. Its `reset` puts everything back. |
+| `first_car`, `second_car` | `Body` (`tatolab-world`) | `/Street/Moving/CarAhead` and `/Street/Moving/CarComing`, on their own wheels. |
+| `parked_cars`, `car_farther`, `car_coming_later` | `Body` (`tatolab-world`) | The street's other cars, which stand until they are hit. |
+| `crates`, `cartons`, `cones`, `road`, `pavement`, `buildings` | `Body` (`tatolab-world`) | What they drive on and into. |
+| `chase` | `ChaseCamera` (`tatolab-world`) | The camera behind the first car. |
+| `crash` | `BodyMotion` (`tatolab-world`) | The speed of the first car and the force it feels, in g. |
+
+The keys above press the actions by their names, `gas` for the first car and `second_gas` for the second. Map a
+controller to the same names in Perform's Controls to drive with it.
 
 ## The scene
 

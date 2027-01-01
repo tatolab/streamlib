@@ -579,12 +579,13 @@ impl WhatMovesTheBoundInputs {
                 serde_json::from_value::<GraphOnTheWire>(graph)
                     .map_err(|failure| format!("the project's graph does not read: {failure}"))
             });
-        if let Some(open) = self.bindings.projects.get_mut(project_id) {
-            for at_work in &mut open.at_work.bindings {
-                at_work.find_what_it_moves(&graph);
-            }
-        }
-        Some(())
+        let Some(open) = self.bindings.projects.get_mut(project_id) else {
+            return Some(());
+        };
+        let mut waiting = ValuesToSetLive {
+            sets: open.at_work.find_what_each_moves(&graph),
+        };
+        self.set_the_values_waiting(project_id, &mut waiting)
     }
 
     fn want_midi_heard_while_a_binding_does(

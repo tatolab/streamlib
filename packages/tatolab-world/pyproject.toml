@@ -33,6 +33,8 @@ dependencies = [
 [project.entry-points."tatolab.nodes"]
 World = "tatolab.world.world:World"
 Body = "tatolab.world.body:Body"
+BodyMotion = "tatolab.world.body_motion:BodyMotion"
+ChaseCamera = "tatolab.world.chase_camera:ChaseCamera"
 
 [project.urls]
 Homepage = "https://tatolab.com"

@@ -402,6 +402,10 @@ impl ControlOperationDispatcher {
                 .total_recorded_meshes(request)
                 .await
                 .map(ControlOperationAnswer::TotalRecordedMeshes),
+            ControlOperationCall::TotalRecordedShaderNumbers(request) => self
+                .total_recorded_shader_numbers(request)
+                .await
+                .map(ControlOperationAnswer::TotalRecordedShaderNumbers),
             ControlOperationCall::CompareRecordings(request) => self
                 .compare_recordings(request)
                 .await

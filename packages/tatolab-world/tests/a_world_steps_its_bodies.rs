@@ -224,7 +224,7 @@ fn a_body_the_rules_move_hits_a_wall_without_a_push_and_has_no_speed_to_change()
     let mut world = RigidBodies::new(STEPS_PER_SECOND, [0.0; 3]).unwrap();
     let side = BodyShape::Box([1.0; 3]);
     world
-        .add(&body("paddle", MovedBy::Rules, side, [0.0; 3]))
+        .add(&body("paddle", MovedBy::Rules, side.clone(), [0.0; 3]))
         .unwrap();
     world
         .add(&body("wall", MovedBy::Nothing, side, [3.0, 0.0, 0.0]))
@@ -269,4 +269,53 @@ fn a_body_given_another_mass_takes_it_up_as_it_goes_on() {
     world.step();
     world.push("crate", [8.0, 0.0, 0.0], None).unwrap();
     assert!((world.velocity("crate").unwrap()[0] - 2.0).abs() < 1e-5);
+}
+
+/// Flat ground at 0 of two triangles for each of 40 by 40 squares, all of them facing down.
+fn ground_of_triangles() -> BodyShape {
+    let mut triangles = Vec::new();
+    for column in -20..20_i16 {
+        for row in -20..20_i16 {
+            let (x, z) = (f32::from(column) * 0.37, f32::from(row) * 0.37);
+            let (x1, z1) = (x + 0.37, z + 0.37);
+            triangles.push([[x, 0.0, z], [x1, 0.0, z], [x, 0.0, z1]]);
+            triangles.push([[x1, 0.0, z], [x1, 0.0, z1], [x, 0.0, z1]]);
+        }
+    }
+    BodyShape::Triangles(triangles)
+}
+
+#[test]
+fn a_body_slides_over_ground_of_triangles_without_catching_on_an_edge() {
+    let mut world = RigidBodies::new(STEPS_PER_SECOND, [0.0, -9.81, 0.0]).unwrap();
+    let mut ground = body("ground", MovedBy::Nothing, ground_of_triangles(), [0.0; 3]);
+    let mut sled = a_crate("sled", [-5.0, 0.5, 0.1]);
+    (ground.friction, sled.friction) = (0.0, 0.0);
+    world.add(&ground).unwrap();
+    world.add(&sled).unwrap();
+    world.set_velocity("sled", [4.0, 0.0, 0.3]).unwrap();
+    for _ in 0..2 * STEPS_PER_SECOND {
+        world.step();
+        let [_, height, _] = world.placed_at("sled").unwrap().position;
+        assert!((height - 0.5).abs() < 0.01, "it is thrown to {height}");
+    }
+    let [along, _, _] = world.velocity("sled").unwrap();
+    assert!((along - 4.0).abs() < 0.05, "it is slowed to {along}");
+}
+
+#[test]
+fn physics_moves_no_triangles_and_none_are_no_body() {
+    let mut world = a_world_with_a_floor();
+    let moved = body("sheet", MovedBy::Physics, ground_of_triangles(), [0.0; 3]);
+    assert_eq!(
+        world.add(&moved),
+        Err(WorldRefusal::MeshMovedByPhysics("sheet".to_owned()))
+    );
+    let empty = body(
+        "empty",
+        MovedBy::Nothing,
+        BodyShape::Triangles(Vec::new()),
+        [0.0; 3],
+    );
+    assert_eq!(world.add(&empty), Err(WorldRefusal::NoTriangles));
 }

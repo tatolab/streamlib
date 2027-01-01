@@ -1,11 +1,14 @@
 // Copyright (c) 2025 Tatolab LLC
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What `tatolab.scene._native` reads of a scene file without opening it as a stage.
+//! What `tatolab.scene._native` reads of a scene file without opening it as a stage, and the
+//! shapes it hands on as bytes.
 
 use std::path::PathBuf;
 
+use openusd::gf;
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
 
 use crate::{gltf_scene_layer, scene_stage_layers};
 
@@ -21,6 +24,15 @@ fn gltf_animation_length(path: PathBuf) -> PyResult<Option<f64>> {
 #[pyfunction]
 fn default_prim_of(path: PathBuf) -> PyResult<Option<String>> {
     Ok(scene_stage_layers::default_prim_of(&path)?)
+}
+
+/// The corners of `triangles` as little-endian 32-bit floats.
+pub(crate) fn as_floats<'py>(py: Python<'py>, triangles: &[[gf::Vec3d; 3]]) -> Bound<'py, PyBytes> {
+    let numbers = triangles.iter().flatten().flat_map(|at| [at.x, at.y, at.z]);
+    let bytes: Vec<u8> = numbers
+        .flat_map(|number| (number as f32).to_le_bytes())
+        .collect();
+    PyBytes::new(py, &bytes)
 }
 
 /// Add what this module hands to Python to `module`.

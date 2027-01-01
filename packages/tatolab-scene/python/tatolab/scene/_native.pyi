@@ -134,6 +134,11 @@ class SceneStage:
         draws none. Meshes inside an instance, and those not drawn, are left out. Raises
         `ValueError` for a prim the stage does not define."""
 
+    def own_triangles_of(self, prim_path: str) -> bytes:
+        """The corners of the triangles of the meshes `own_box_of` measures, in the same space, as
+        little-endian 32-bit floats: three numbers for each corner and three corners for each.
+        Raises `ValueError` for a prim the stage does not define."""
+
     def set_pose(
         self,
         prim_path: str,

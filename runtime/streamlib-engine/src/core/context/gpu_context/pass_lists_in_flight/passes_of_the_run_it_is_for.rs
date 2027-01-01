@@ -61,7 +61,7 @@ pub(super) fn record_the_passes_of_a_list(
         })
         .collect();
     if ran.at_ns.len() == names.len() + 1 {
-        let meshes_counted = if submitted_for.counts_each_mesh() {
+        let meshes_counted = if submitted_for.graphics_work().each_mesh {
             recorder.meshes_counted_in_the_latest_submission()
         } else {
             Vec::new()
@@ -82,6 +82,7 @@ pub(super) fn record_the_passes_of_a_list(
             clocks_off_by_at_most_ns: ran.off_by_at_most_ns,
             work_counted: recorder.work_of_each_pass_of_the_latest_submission(),
             meshes_counted,
+            numbers_told: recorder.numbers_told_in_the_latest_submission(),
         });
     } else {
         tracing::warn!(

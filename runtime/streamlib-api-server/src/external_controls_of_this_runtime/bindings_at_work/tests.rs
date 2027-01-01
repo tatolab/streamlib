@@ -282,6 +282,93 @@ fn an_action_held_is_let_go_by_no_other_control_and_by_its_binding_being_taken_a
     assert!(at_work.take_the_saved(Vec::new()).is_empty());
 }
 
+/// A graph of the nodes 1 and 2, each carrying its action of `actions`.
+fn a_graph_of_two(actions: [&str; 2]) -> Result<GraphOnTheWire, String> {
+    let nodes = [(1, actions[0]), (2, actions[1])]
+        .map(|(node, action)| a_node_of_the_action(node, action, true));
+    Ok(
+        serde_json::from_value(json!({ "nodes": nodes, "links": [], "machine": "here" }))
+            .expect("the graph reads"),
+    )
+}
+
+#[test]
+fn a_node_that_carries_a_held_action_no_longer_is_let_go_alone() {
+    let let_go = |sets: Vec<WhatABindingSets>| -> Vec<(u128, String)> {
+        sets.into_iter()
+            .map(|sets| (sets.set.node.as_u128(), sets.set.input))
+            .collect()
+    };
+    let hold = ExternalControlBehavior::Hold;
+    let mut at_work = BindingsAtWork {
+        bindings: vec![
+            an_event_that_moves_jump("one", hold),
+            an_event_that_moves_jump("two", hold),
+        ],
+        ..BindingsAtWork::default()
+    };
+    at_work.find_what_each_moves(&a_graph_of_two(["jump", "jump"]));
+    assert!(at_work.bindings.iter().all(|at_work| at_work.moves.is_ok()));
+    set_by_the_event(&mut at_work, "one", 1.0);
+    assert_eq!(
+        let_go(at_work.find_what_each_moves(&a_graph_of_two(["jump", "jump"]))),
+        []
+    );
+    assert_eq!(
+        let_go(at_work.find_what_each_moves(&a_graph_of_two(["jump", "walk"]))),
+        [(2, "release".to_owned())]
+    );
+    assert_eq!(
+        let_go(at_work.find_what_each_moves(&a_graph_of_two(["walk", "walk"]))),
+        [(1, "release".to_owned())]
+    );
+}
+
+#[test]
+fn an_action_toggled_while_no_node_carries_it_is_toggled_on_once_one_does() {
+    let mut at_work = BindingsAtWork {
+        bindings: vec![an_event_that_moves_jump(
+            "one",
+            ExternalControlBehavior::Toggle,
+        )],
+        ..BindingsAtWork::default()
+    };
+    let press = |at_work: &mut BindingsAtWork| {
+        let sets = set_by_the_event(at_work, "one", 1.0);
+        set_by_the_event(at_work, "one", 0.0);
+        sets
+    };
+    assert_eq!(press(&mut at_work), ["press"]);
+    at_work.find_what_each_moves(&a_graph_of_two(["walk", "walk"]));
+    at_work.find_what_each_moves(&a_graph_of_two(["jump", "walk"]));
+    assert_eq!(press(&mut at_work), ["press"], "it left as it was on");
+    assert_eq!(press(&mut at_work), ["release"]);
+
+    at_work.find_what_each_moves(&a_graph_of_two(["walk", "walk"]));
+    assert_eq!(press(&mut at_work), [""; 0]);
+    at_work.find_what_each_moves(&a_graph_of_two(["jump", "walk"]));
+    assert_eq!(press(&mut at_work), ["press"]);
+}
+
+#[test]
+fn a_key_let_go_puts_a_followed_input_back_whatever_ends_its_binding_gives_it() {
+    let key = ExternalControl::Key {
+        code: "KeyW".to_owned(),
+        ctrl: false,
+        shift: false,
+        alt: false,
+        meta: false,
+    };
+    let mut held = WhoHoldsEachTarget::default();
+    let mut at_work = a_binding_at_work(key.clone(), ExternalControlBehavior::Follow);
+    at_work.saved.control_high = Some(4.0);
+    for (sent, value) in [(127, 0.25), (0, 0.0)] {
+        let sets = at_work.take_a_move(&moved_to(&key, sent), &mut held);
+        let values: Vec<_> = sets.into_iter().map(|set| set.value).collect();
+        assert_eq!(values, [Some(json!(value))]);
+    }
+}
+
 #[test]
 fn a_key_let_go_moves_no_binding_it_was_not_pressed_for() {
     let key = |shift| ExternalControl::Key {

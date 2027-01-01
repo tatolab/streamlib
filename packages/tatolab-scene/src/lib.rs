@@ -179,12 +179,16 @@ impl PySceneStage {
         }))
     }
 
-    /// The box the meshes at and under the prim at `prim_path` fill at rest, in that prim's own
-    /// space before its transform sizes and places it, as `(lowest, highest)`, or `None` where it
-    /// draws none. Meshes inside an instance, and those not drawn, are left out. Raises
-    /// `ValueError` for a prim the stage does not define.
+    /// The box the meshes at and under the prim at `prim_path` fill at rest in its own space, as
+    /// `(lowest, highest)`, or `None` where it draws none.
     fn own_box_of(&self, prim_path: &str) -> PyResult<Option<PyBounds>> {
         Ok(self.stage.own_box_of(prim_path)?.map(py_bounds))
+    }
+
+    /// The corners of the triangles of the same meshes, as 32-bit floats, nine for each.
+    fn own_triangles_of(&self, py: Python<'_>, prim_path: &str) -> PyResult<Py<PyBytes>> {
+        let triangles = self.stage.own_triangles_of(prim_path)?;
+        Ok(scene_files_for_python::as_floats(py, &triangles).unbind())
     }
 
     /// Author the parts of the prim at `prim_path`'s pose given, in the override layer, keeping

@@ -19,7 +19,7 @@ use crate::core::compiler::node_thread_shutdown::{
     NodeThreadsAProjectAbandoned, the_abandoned_node_threads_still_running,
 };
 use crate::core::context::GpuContext;
-use crate::core::performance_recording::ReadsTheGraphicsCard;
+use crate::core::performance_recording::{GraphicsWorkToCount, ReadsTheGraphicsCard};
 use crate::core::runtime::MachineName;
 use crate::core::runtime::RuntimeUniqueId;
 use crate::core::runtime::node_interpreters::node_interpreter_launch_record::RuntimeUnitPathTheHostHandsTheEngineOnce;
@@ -270,17 +270,23 @@ impl EngineResourcesSharedByEveryProject {
             })
     }
 
-    /// Whether a project has started on a graphics device, and it counts what each pass does.
-    pub(crate) fn the_graphics_device_counts_the_work_of_passes(&self) -> bool {
+    /// What of `graphics_work` the graphics device counts: nothing before a project has started on
+    /// one.
+    pub(crate) fn what_the_graphics_device_counts_of(
+        &self,
+        graphics_work: GraphicsWorkToCount,
+    ) -> GraphicsWorkToCount {
         self.gpu_context_created_by_the_first_project_start
             .lock()
             .as_ref()
-            .is_some_and(|engine_gpu_context| {
-                engine_gpu_context
-                    .device()
-                    .inner
-                    .counts_the_work_of_passes()
+            .map(|engine_gpu_context| {
+                let device = &engine_gpu_context.device().inner;
+                graphics_work.counted_by_a_card_that(
+                    device.counts_the_work_of_passes(),
+                    device.pixels_write_to_buffers(),
+                )
             })
+            .unwrap_or_default()
     }
 
     /// What reads the graphics card for a recording.

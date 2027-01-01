@@ -94,8 +94,7 @@ impl PerformanceRecordingWrittenToItsFile {
         };
         let finished_events = Arc::new(
             FinishedEventsAwaitingTheirFile::of_a_recording_begun_at(monotonic_ns)
-                .counting_the_work_of_passes(what_it_is_of.counts_graphics_work)
-                .counting_each_mesh(what_it_is_of.counts_each_mesh),
+                .counting(what_it_is_of.graphics_work()),
         );
         recorder.hand_each_finished_run_to(Arc::clone(&finished_events));
         let graphics_card_read = reads_the_graphics_card.and_then(|reads_the_card| {
@@ -352,6 +351,7 @@ impl RecordingThread {
             if let Some(end) = end {
                 self.file.sync_all()?;
                 self.keep_the_meshes_counted();
+                self.keep_the_shader_numbers_told();
                 return Ok(end);
             }
             self.saved.note_what_it_holds_so_far(
@@ -377,6 +377,24 @@ impl RecordingThread {
         if let Err(failure) = self.saved.keep_the_meshes_of(&self.recording_id, &meshes) {
             tracing::error!(
                 "What the recording {} counted of each mesh is not kept: {failure}",
+                self.recording_id
+            );
+        }
+    }
+
+    /// Keep what the shaders of the recording, which ended, told beside its file, where it asked for
+    /// it. The recording itself is whole without it.
+    fn keep_the_shader_numbers_told(&self) {
+        let Some(told) = self.finished_events.take_the_shader_numbers_told() else {
+            return;
+        };
+        let numbers = told.totals(|row| self.recorder.node_of_the_row(row));
+        if let Err(failure) = self
+            .saved
+            .keep_the_shader_numbers_of(&self.recording_id, &numbers)
+        {
+            tracing::error!(
+                "What the shaders of the recording {} told is not kept: {failure}",
                 self.recording_id
             );
         }

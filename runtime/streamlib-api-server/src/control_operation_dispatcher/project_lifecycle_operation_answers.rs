@@ -130,15 +130,19 @@ impl ControlOperationDispatcher {
         let project = self
             .the_project_whose_remote_events_end_with(&project_directory)
             .await;
+        let (is_gone, its_remote_events_ending) = self.end_the_remote_events_once_gone(project);
         let queued = self
             .a_project_action_queued_by(
                 project_directory,
                 |operations_on_the_loaded_projects, project_directory| {
-                    operations_on_the_loaded_projects.remove_project(&project_directory)
+                    let queued =
+                        operations_on_the_loaded_projects.remove_project(&project_directory)?;
+                    let _ = is_gone.send(());
+                    Ok(queued)
                 },
             )
             .await?;
-        self.end_the_remote_events_of(project).await;
+        let _ = its_remote_events_ending.await;
         Ok(ControlOperationAnswer::RemoveProject(
             RemoveProjectToolResult {
                 action: queued.action_id,
