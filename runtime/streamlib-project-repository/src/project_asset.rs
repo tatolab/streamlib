@@ -312,11 +312,13 @@ pub(crate) fn project_files_ending_with(
 #[cfg(feature = "history")]
 const SMALLEST_MEDIA_TEXTURE_OR_SCENE_FILE_LEFT_OUT_OF_HISTORY_BYTE_LEN: u64 = 64 * 1024;
 
-/// The extensions of what a scene refers to beside the files [`ProjectAssetKind`] calls media or
-/// a scene: its textures, its volumes and a glTF scene's buffers.
+/// The extensions of large files [`ProjectAssetKind`] calls neither media nor a scene: textures,
+/// pictures, sound and video, a scene's volumes and a glTF scene's buffers.
 #[cfg(feature = "history")]
-const TEXTURE_VOLUME_AND_SCENE_BUFFER_EXTENSIONS: &[&str] =
-    &["bin", "dds", "ktx", "ktx2", "tga", "tx", "vdb"];
+const OTHER_MEDIA_TEXTURE_AND_SCENE_EXTENSIONS: &[&str] = &[
+    "avif", "bin", "dds", "heic", "ktx", "ktx2", "m4a", "m4v", "psd", "rat", "tex", "tga", "tx",
+    "vdb",
+];
 
 /// Whether the project's file at `project_relative_path` is a media, texture or scene file too
 /// large for its history to hold, as a scene folder copied into the project brings. An import's
@@ -329,11 +331,11 @@ pub(crate) fn is_a_media_texture_or_scene_file_too_large_for_history(
     if project_relative_path.split('/').next() == Some(PROJECT_IMPORTS_DIRECTORY) {
         return Ok(false);
     }
-    let is_a_texture_volume_or_scene_buffer =
+    let is_other_media_or_a_texture =
         project_relative_path
             .rsplit_once('.')
             .is_some_and(|(_, extension)| {
-                TEXTURE_VOLUME_AND_SCENE_BUFFER_EXTENSIONS
+                OTHER_MEDIA_TEXTURE_AND_SCENE_EXTENSIONS
                     .iter()
                     .any(|known| extension.eq_ignore_ascii_case(known))
             });
@@ -341,7 +343,7 @@ pub(crate) fn is_a_media_texture_or_scene_file_too_large_for_history(
         ProjectAssetKind::inferred_from_file_name(project_relative_path),
         ProjectAssetKind::Media | ProjectAssetKind::Scene
     );
-    if !is_a_texture_volume_or_scene_buffer && !is_media_or_a_scene {
+    if !is_other_media_or_a_texture && !is_media_or_a_scene {
         return Ok(false);
     }
     let byte_len = std::fs::metadata(project_directory.join(project_relative_path))?.len();

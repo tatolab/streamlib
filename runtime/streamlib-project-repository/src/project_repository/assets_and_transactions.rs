@@ -521,6 +521,11 @@ impl ProjectRepository {
             ProjectTransactionLineage::TakingBack(taken_back) => takes_back = taken_back,
             ProjectTransactionLineage::AcceptanceOf(change) => accepts_change = Some(change),
         }
+        for operation in &operations {
+            if let ProjectOperation::File(file_operation) = operation {
+                self.record_the_file_when_history_holds_other_bytes(file_operation.path())?;
+            }
+        }
         let parent_commit = self.commit_the_files_when_history_holds_none()?;
         let transaction = ProjectTransaction {
             format_version: PROJECT_TRANSACTION_FORMAT_VERSION,

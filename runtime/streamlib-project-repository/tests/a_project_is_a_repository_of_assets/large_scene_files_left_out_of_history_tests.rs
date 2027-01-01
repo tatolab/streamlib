@@ -164,3 +164,37 @@ fn a_large_texture_history_already_holds_stays_in_it_after_a_later_edit() {
 
     assert_eq!(paths_at_head(&repository), [texture]);
 }
+
+#[test]
+fn a_redo_is_undone_after_the_scene_folder_was_moved_away_and_back_by_hand() {
+    let fixture = ProjectBesideItsImportSources::new();
+    let project = &fixture.project_directory;
+    let mut repository = ProjectRepository::create(project, "robot-cell", &agent()).unwrap();
+    let texture = "scenes/lab/bench.png";
+    copy_by_hand(project, texture, &large_file_of(1));
+    repository
+        .write_project_file(&agent(), None, texture, &large_file_of(2), None)
+        .unwrap();
+    undo(&mut repository);
+    let another = ProjectTransactionAuthor {
+        name: "another agent".to_owned(),
+        ..agent()
+    };
+    let moved_away = project.parent().unwrap().join("scenes-moved-away");
+    std::fs::rename(project.join("scenes"), &moved_away).unwrap();
+    repository
+        .write_project_file(&another, None, "notes.txt", b"away", None)
+        .unwrap();
+    std::fs::rename(&moved_away, project.join("scenes")).unwrap();
+    repository
+        .write_project_file(&another, None, "notes.txt", b"back", None)
+        .unwrap();
+
+    redo(&mut repository);
+    undo(&mut repository);
+
+    assert_eq!(
+        std::fs::read(project.join(texture)).unwrap(),
+        large_file_of(1)
+    );
+}
