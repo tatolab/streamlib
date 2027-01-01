@@ -252,7 +252,9 @@ def test_the_box_of_the_copies_holds_each_at_its_size_mirrored_ones_too():
     numbers, _, _ = copies_numbers(
         2, numpy.array([[0, 0, 0], [10, 0, 0]], numpy.float32), numpy.array([[1, 1, 1], [-3, 2, 1]], numpy.float32), None
     )
-    box = scene_render_instances.box_of_the_copies(ObjectCopies("Dots", numbers), ((0, -1, 0), (1, 1, 2)))
+    of_each = scene_render_instances.box_of_each_copy(ObjectCopies("Dots", numbers), ((0, -1, 0), (1, 1, 2)))
+    assert of_each.tolist() == [[[0, -1, 0], [1, 1, 2]], [[7, -2, 0], [10, 2, 2]]]
+    box = scene_render_instances.box_of_the_copies(of_each)
     assert box == ((0, -2, 0), (10, 2, 2))
     assert scene_render_instances.box_around([box, ((-5, 0, 0), (0, 0, 9))]) == ((-5, -2, 0), (10, 2, 9))
     assert scene_render_instances.box_around([]) is None

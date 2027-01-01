@@ -23,6 +23,11 @@ pub(super) enum CountOfAPass {
     Workgroups,
     ComputeShaderRuns,
     RaysTraced,
+    StructureTriangles,
+    StructurePlacings,
+    StructureBytes,
+    StructureBoxesAround1000Points,
+    StructureBoxesMetBy1000Rays,
     BytesUploaded,
     TrianglesBuiltForRays,
     TrianglesRefittedForRays,
@@ -30,7 +35,7 @@ pub(super) enum CountOfAPass {
 }
 
 impl CountOfAPass {
-    pub(super) const ALL: [Self; 17] = [
+    pub(super) const ALL: [Self; 22] = [
         Self::Draws,
         Self::Instances,
         Self::PictureWidth,
@@ -44,6 +49,11 @@ impl CountOfAPass {
         Self::Workgroups,
         Self::ComputeShaderRuns,
         Self::RaysTraced,
+        Self::StructureTriangles,
+        Self::StructurePlacings,
+        Self::StructureBytes,
+        Self::StructureBoxesAround1000Points,
+        Self::StructureBoxesMetBy1000Rays,
         Self::BytesUploaded,
         Self::TrianglesBuiltForRays,
         Self::TrianglesRefittedForRays,
@@ -66,6 +76,11 @@ impl CountOfAPass {
             Self::Workgroups => "workgroups",
             Self::ComputeShaderRuns => "compute_shader_runs",
             Self::RaysTraced => "rays_traced",
+            Self::StructureTriangles => "structure_triangles",
+            Self::StructurePlacings => "structure_placings",
+            Self::StructureBytes => "structure_bytes",
+            Self::StructureBoxesAround1000Points => "structure_boxes_around_1000_points",
+            Self::StructureBoxesMetBy1000Rays => "structure_boxes_met_by_1000_rays",
             Self::BytesUploaded => "bytes_uploaded",
             Self::TrianglesBuiltForRays => "triangles_built_for_rays",
             Self::TrianglesRefittedForRays => "triangles_refitted_for_rays",
@@ -104,6 +119,11 @@ impl CountOfAPass {
             Self::Workgroups => &mut work.workgroups,
             Self::ComputeShaderRuns => &mut work.compute_shader_runs,
             Self::RaysTraced => &mut work.rays_traced,
+            Self::StructureTriangles => &mut work.structure_triangles,
+            Self::StructurePlacings => &mut work.structure_placings,
+            Self::StructureBytes => &mut work.structure_bytes,
+            Self::StructureBoxesAround1000Points => &mut work.structure_boxes_around_1000_points,
+            Self::StructureBoxesMetBy1000Rays => &mut work.structure_boxes_met_by_1000_rays,
             Self::BytesUploaded => &mut work.bytes_uploaded,
             Self::TrianglesBuiltForRays => &mut work.triangles_built_for_rays,
             Self::TrianglesRefittedForRays => &mut work.triangles_refitted_for_rays,
@@ -111,16 +131,27 @@ impl CountOfAPass {
         }
     }
 
-    /// This count of two passes taken as one: a size only where all that draw have the same.
+    /// This count of two passes taken as one: a size only where all that draw have the same, and what
+    /// is said of a structure only where all that trace rays say the same.
     fn of_both(self, one: &WorkOfAGraphicsPass, other: &WorkOfAGraphicsPass) -> Option<u64> {
         let (of_one, of_other) = (self.of(one), self.of(other));
+        // Passes that have some and say nothing are some taken as one that say otherwise.
+        let where_all_say_the_same = |one: Option<u64>, other: Option<u64>| match (one, other) {
+            (Some(_), Some(_)) => of_one.filter(|_| of_one == of_other),
+            (Some(_), None) => of_one,
+            (None, _) => of_other,
+        };
         match self {
-            // Passes that draw and have no size are some taken as one whose sizes differ.
-            Self::PictureWidth | Self::PictureHeight => match (one.draws, other.draws) {
-                (Some(_), Some(_)) => of_one.filter(|_| of_one == of_other),
-                (Some(_), None) => of_one,
-                (None, _) => of_other,
-            },
+            Self::PictureWidth | Self::PictureHeight => {
+                where_all_say_the_same(one.draws, other.draws)
+            }
+            Self::StructureTriangles
+            | Self::StructurePlacings
+            | Self::StructureBytes
+            | Self::StructureBoxesAround1000Points
+            | Self::StructureBoxesMetBy1000Rays => {
+                where_all_say_the_same(one.rays_traced, other.rays_traced)
+            }
             _ => match (of_one, of_other) {
                 (Some(of_one), Some(of_other)) => Some(of_one.saturating_add(of_other)),
                 (of_one, of_other) => of_one.or(of_other),
@@ -141,7 +172,8 @@ pub(super) fn work_of_both(
     both
 }
 
-/// Each count of `works` added up, the sizes of their pictures left out; `None` for no works.
+/// Each count of `works` added up, the sizes of their pictures and of the structures their rays were
+/// traced through left out; `None` for no works.
 pub(super) fn work_in_all_of<'works>(
     works: impl Iterator<Item = &'works WorkOfAGraphicsPass>,
 ) -> Option<WorkOfAGraphicsPass> {
@@ -151,6 +183,11 @@ pub(super) fn work_in_all_of<'works>(
     Some(WorkOfAGraphicsPass {
         picture_width: None,
         picture_height: None,
+        structure_triangles: None,
+        structure_placings: None,
+        structure_bytes: None,
+        structure_boxes_around_1000_points: None,
+        structure_boxes_met_by_1000_rays: None,
         ..together
     })
 }

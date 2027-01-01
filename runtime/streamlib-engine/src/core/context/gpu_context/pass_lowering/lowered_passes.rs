@@ -76,6 +76,22 @@ pub(crate) struct LoweredComputePass {
     pub(crate) group_count: [u32; 3],
 }
 
+impl LoweredComputePass {
+    /// The structures bound to it, which are all it can trace rays through.
+    pub(crate) fn structures_it_may_trace_through(
+        &self,
+    ) -> impl Iterator<Item = &crate::vulkan::rhi::VulkanAccelerationStructure> {
+        self.bindings.iter().filter_map(|bound| {
+            match &bound.dispatch_binding.surface_bound_resource {
+                SurfaceBoundKernelBindingResource::AccelerationStructure(structure) => {
+                    Some(structure)
+                }
+                _ => None,
+            }
+        })
+    }
+}
+
 /// A lowered pass with the name its declaration gave it, which a refusal
 /// while it records says.
 pub(crate) struct LoweredPassNamed {
