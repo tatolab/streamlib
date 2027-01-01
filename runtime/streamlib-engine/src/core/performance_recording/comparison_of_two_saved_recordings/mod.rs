@@ -21,7 +21,8 @@ use super::questions_of_a_saved_recording::how_many_rows_to_answer;
 use super::recording_read_into_memory::{RecordingInMemory, TickOfABlock};
 use super::stretch_of_a_saved_recording::PartOfARecording;
 use super::totals_of_a_saved_recording::{
-    BlocksTogether, blocks_taken_together, the_longest_each_after_what_it_is_inside_of,
+    BlocksTogether, blocks_taken_together, first_of_each_name,
+    the_longest_each_after_what_it_is_inside_of,
 };
 use super::work_counted_in_a_pass::{
     median_pixel_shader_runs_for_each_million_pixels, median_work_of, pixels_drawn_into,
@@ -367,7 +368,7 @@ impl<'a> BlocksOfTwoRecordings<'a> {
             works,
             lasted_ns_in_the_part,
             ..
-        } in blocks_taken_together(recording, part)
+        } in blocks_taken_together(recording, part, &first_of_each_name(recording))
         {
             let row_of_its_node = recording.row_of_the_node_of(row);
             let name_of_its_node = row_of_its_node.map(|node| &*recording.rows[node as usize].name);

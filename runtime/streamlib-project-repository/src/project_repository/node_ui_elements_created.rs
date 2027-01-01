@@ -102,13 +102,11 @@ impl ProjectRepository {
                 FileToWrite {
                     path: script_path,
                     content: script_content,
-                    bytes_on_disk_now: None,
                     replaced_a_file: false,
                 },
                 FileToWrite {
                     path: manifest_path,
                     content: &manifest_bytes,
-                    bytes_on_disk_now,
                     replaced_a_file: replaced_the_manifest,
                 },
             ],
