@@ -16,7 +16,7 @@ name = "tato_studio_camera"
 crate-type = ["cdylib", "rlib"]
 
 [target.'cfg(windows)'.dependencies]
-streamlib-windows-virtual-camera-contract = { path = "../streamlib-windows-virtual-camera-contract", version = "0.68.82" }
+streamlib-windows-virtual-camera-contract = { path = "../streamlib-windows-virtual-camera-contract", version = "0.73.215" }
 # DirectShow's COM interfaces, which `windows-sys` leaves out.
 windows = { version = "0.62", features = [
     "Win32_Graphics_Gdi",
