@@ -63,7 +63,7 @@ async fn osc_turned_on(served: &ControlServedWithAnMcpClient) -> OscSender {
             json!({ "listening": true, "port": port }),
         )
         .await;
-    assert_eq!(answered["result"]["listening"], true, "{answered}");
+    assert_eq!(answered["result"]["osc"]["listening"], true, "{answered}");
     OscSender::to(port).await
 }
 
@@ -133,8 +133,7 @@ impl AnEngineRecordingItsProjectsInATemporaryStateDirectory {
             let read = the_input_named(
                 &the_node_named(&self.the_live_graph_of(project_id), "mixer"),
                 input,
-            )["value_read"]
-                .clone();
+            );
             if read["value"] == value {
                 assert_eq!(read["value_comes_from"], "live", "{read}");
                 return;

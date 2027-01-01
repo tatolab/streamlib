@@ -146,8 +146,7 @@ impl ExternalControlsOfThisRuntime {
     }
 
     /// Why the input of the binding `binding` of the project `project` does not follow its
-    /// control; `None` while it does, or while the project is not open. It waits while moves are
-    /// applied.
+    /// control; `None` while it does. It waits while moves are applied.
     pub(crate) fn why_the_input_does_not_follow(
         &self,
         project: Uuid,

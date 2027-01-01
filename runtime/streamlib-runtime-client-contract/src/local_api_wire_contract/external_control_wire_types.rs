@@ -164,7 +164,7 @@ pub struct ExternalControlBindingListed {
     /// Whether its control can be heard now: its MIDI device is connected, or OSC is listened for.
     pub control_is_heard: bool,
     /// Why the input does not follow the control, such as an input the project no longer has or one
-    /// a wire feeds; absent while it does, and for a project that is not open.
+    /// a wire feeds, or a project that is not open; absent while it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_does_not_follow_because: Option<String>,
 }

@@ -162,25 +162,27 @@ pub(super) struct BindingsOfTheOpenProjects {
 
 impl BindingsOfTheOpenProjects {
     /// Why the input of the binding `binding` of the project `project` does not follow its
-    /// control; `None` while it does, or while the project is not open.
+    /// control; `None` while it does.
     pub(super) fn why_the_input_does_not_follow(
         &self,
         project: Uuid,
         binding: Uuid,
     ) -> Option<String> {
-        self.projects
+        let at_work = self
+            .projects
             .values()
             .filter(|open| open.location.project == project)
             .flat_map(|open| &open.bindings)
-            .find(|at_work| at_work.saved.binding == binding)
-            .and_then(|at_work| {
-                at_work
-                    .input
-                    .as_ref()
-                    .err()
-                    .or(at_work.refused_because.as_ref())
-                    .cloned()
-            })
+            .find(|at_work| at_work.saved.binding == binding);
+        match at_work {
+            None => Some("the project is not open, or the binding was saved only now".to_owned()),
+            Some(at_work) => at_work
+                .input
+                .as_ref()
+                .err()
+                .or(at_work.refused_because.as_ref())
+                .cloned(),
+        }
     }
 }
 

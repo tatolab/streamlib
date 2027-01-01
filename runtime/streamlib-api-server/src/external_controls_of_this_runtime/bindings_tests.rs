@@ -63,12 +63,14 @@ fn the_input(
     let mut port = json!({
         "name": "value",
         "annotations": { "range": { "minimum": 10.0, "maximum": 20.0 } },
-        "value_read": { "value": value, "value_comes_from": "saved" },
+        "flow": "value",
+        "value": value,
+        "value_comes_from": "saved",
     });
-    port["pin"] = pin_type;
+    port["pin_type"] = pin_type;
     let node: GraphNodeOnTheWire = serde_json::from_value(json!({
         "id": NODE, "name": "a node", "type": "nodes:ANode",
-        "ports": { "inputs": [port], "outputs": [] },
+        "ports": { "inputs": [port], "outputs": [] }, "components": {},
     }))
     .expect("the node reads");
     InputAControlMoves::find(
@@ -99,10 +101,10 @@ fn a_followed_input_goes_from_its_low_value_to_its_high_value() {
         high: Some(json!(-1.0)),
         ..follow.clone()
     };
-    let menu = json!({ "pin_type": "menu", "option_names": ["day", "dusk", "night"] });
+    let menu = json!({ "type": "menu", "option_names": ["day", "dusk", "night"] });
     for (pin_type, reads, component, binding, position, reaches) in [
         (
-            json!({ "pin_type": "float" }),
+            json!({ "type": "float" }),
             json!(0.0),
             None,
             &follow,
@@ -110,7 +112,7 @@ fn a_followed_input_goes_from_its_low_value_to_its_high_value() {
             json!(15.0),
         ),
         (
-            json!({ "pin_type": "float" }),
+            json!({ "type": "float" }),
             json!(0.0),
             None,
             &reversed,
@@ -118,7 +120,7 @@ fn a_followed_input_goes_from_its_low_value_to_its_high_value() {
             json!(-0.5),
         ),
         (
-            json!({ "pin_type": "integer" }),
+            json!({ "type": "integer" }),
             json!(0),
             None,
             &follow,
@@ -126,7 +128,7 @@ fn a_followed_input_goes_from_its_low_value_to_its_high_value() {
             json!(13),
         ),
         (
-            json!({ "pin_type": "boolean" }),
+            json!({ "type": "boolean" }),
             json!(false),
             None,
             &follow,
@@ -135,7 +137,7 @@ fn a_followed_input_goes_from_its_low_value_to_its_high_value() {
         ),
         (menu, json!("day"), None, &follow, 0.4, json!("dusk")),
         (
-            json!({ "pin_type": "color" }),
+            json!({ "type": "color" }),
             json!({ "red": 1.0, "green": 0.25, "blue": 0.5, "alpha": 1.0 }),
             Some("green"),
             &follow,
@@ -160,7 +162,7 @@ fn a_followed_input_goes_from_its_low_value_to_its_high_value() {
 #[test]
 fn a_toggle_starts_from_the_value_read_and_shows_it_on_its_pad() {
     let toggle = a_binding(ExternalControlBehavior::Toggle);
-    let mut input = the_input(json!({ "pin_type": "boolean" }), json!(true), None, &toggle)
+    let mut input = the_input(json!({ "type": "boolean" }), json!(true), None, &toggle)
         .expect("the input is toggled");
     let pressed = WhatAControlDid {
         press: Some(PressOrRelease::Pressed),
@@ -181,7 +183,7 @@ fn a_toggle_starts_from_the_value_read_and_shows_it_on_its_pad() {
 
 #[test]
 fn only_fire_fires_a_trigger() {
-    let trigger = || json!({ "pin_type": "trigger" });
+    let trigger = || json!({ "type": "trigger" });
     let fire = a_binding(ExternalControlBehavior::Fire);
     let mut input = the_input(trigger(), Value::Null, None, &fire).expect("the trigger is fired");
     let pressed = WhatAControlDid {
@@ -196,7 +198,7 @@ fn only_fire_fires_a_trigger() {
     }
     let hold = a_binding(ExternalControlBehavior::Hold);
     assert!(the_input(trigger(), Value::Null, None, &hold).is_err());
-    assert!(the_input(json!({ "pin_type": "float" }), json!(0.0), None, &fire).is_err());
+    assert!(the_input(json!({ "type": "float" }), json!(0.0), None, &fire).is_err());
 }
 
 #[test]
