@@ -99,6 +99,10 @@ bool left_at(int2 pixel) {{
     return true;
 }}
 
+// The pixels each way that share one finding of the lights, and the one of them it is found for.
+int found_each_way() {{ return 2 * int(pixels_each_way); }}
+int2 found_for(int2 at) {{ return min(at * found_each_way() + found_each_way() / 2, int2(picture_size) - 1); }}
+
 static float3 along_the_view;
 static float depth_there;
 
@@ -145,7 +149,7 @@ FewLights main(float4 position : SV_Position) {{
     FewLights found;
     found.few = found.more = found.rest_mirrored = float4(0.0, 0.0, 0.0, 0.0);
     found.rest_scattered = float4(0.0, 0.0, 0.0, -1.0);
-    int2 pixel = stands_for(int2(position.xy));
+    int2 pixel = found_for(int2(position.xy));
     begin_at(pixel);
     if (!left_at(pixel)) return found;
     traced_faces = EVERY_FACE_TRACED;
@@ -248,12 +252,12 @@ float4 main(float4 position : SV_Position) : SV_Target0 {{
     int2 pixel = int2(position.xy);
     begin_at(pixel);
     traced_shadows_reach(position, depth_there);
-    int2 at = min(pixel / int(pixels_each_way), traced_size() - 1);
+    int2 at = min(pixel / found_each_way(), max(int2(picture_size) / found_each_way(), 1) - 1);
     float4 rest_scattered = {REST_BINDINGS[0]}.Load(int3(at, 0)), rest_mirrored = {REST_BINDINGS[1]}.Load(int3(at, 0));
     // On one plane with it: the lights of a wall are not those of a rail a hand's breadth ahead of it.
-    float3 apart = point_at(stands_for(at), rest_scattered.a) - lit_position;
+    float3 apart = point_at(found_for(at), rest_scattered.a) - lit_position;
     bool found = rest_scattered.a > 0.0 && abs(dot(apart, lit_surface_normal)) <= 0.002 * depth_there + 0.005;
-    found = left_at(stands_for(at)) && found;
+    found = left_at(found_for(at)) && found;
     float3 found_facing[WAYS] = facing;
     float found_rough[WAYS] = rough;
     bool found_on[WAYS] = {{any(sends_on[0] > 0.0), any(sends_on[1] > 0.0), any(sends_on[2] > 0.0)}};
