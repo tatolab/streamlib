@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "pipewire_audio_shim.h"
+#include "pipewire_named_device_link_watch.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <pipewire/keys.h>
 #include <pipewire/properties.h>
@@ -35,6 +37,10 @@
 /// has another arm to demote to.
 #define STREAMLIB_PIPEWIRE_NEGOTIATION_TIMEOUT_SECONDS 5
 
+/// How long a stream on a named device may stay unlinked while that device is in the session. A
+/// session manager that restarts takes its links with it and makes them again within this.
+#define STREAMLIB_PIPEWIRE_RELINK_GRACE_SECONDS 2
+
 #define STREAMLIB_PIPEWIRE_POD_BUILDER_CAPACITY 1024
 
 struct StreamLibPipeWireAudioStream {
@@ -56,6 +62,14 @@ struct StreamLibPipeWireAudioStream {
     int stream_failure_was_its_device_stopping;
     /// Whether the stream was opened on a device named, rather than the session default.
     int names_its_device;
+    /// Whether `open` has handed the stream to its caller, which ends `open`'s own wait for the
+    /// device and its link and leaves their loss to `on_named_device_link_watch_changed`.
+    bool is_open;
+
+    /// Started only on a stream that names its device.
+    struct StreamLibPipeWireNamedDeviceLinkWatch named_device_link_watch;
+    /// Armed while an open stream of a named device is unlinked.
+    struct spa_source *relink_grace_timer;
 
     /// NULL until a caller starts handing off; exactly one of the two is ever
     /// set, and which one is the stream's direction.
@@ -190,9 +204,67 @@ static void on_stream_state_changed(void *data, enum pw_stream_state old_state,
 {
     struct StreamLibPipeWireAudioStream *audio_stream = data;
     (void)old_state;
-    if (state != PW_STREAM_STATE_ERROR)
+    // The daemon going away leaves a stream unconnected rather than in its error state.
+    if (state == PW_STREAM_STATE_UNCONNECTED)
+        fail_the_stream(audio_stream, "the PipeWire session disconnected the stream", 1);
+    else if (state == PW_STREAM_STATE_ERROR)
+        fail_the_stream(audio_stream, error != NULL ? error : "the stream entered its error state",
+                        1);
+}
+
+static void set_the_relink_grace_timer(struct StreamLibPipeWireAudioStream *audio_stream,
+                                       time_t seconds)
+{
+    struct timespec first_expiry = {.tv_sec = seconds};
+    pw_loop_update_timer(
+        audio_stream->entry_points.pw_thread_loop_get_loop(audio_stream->thread_loop),
+        audio_stream->relink_grace_timer, &first_expiry, NULL, false);
+}
+
+static void on_relink_grace_expired(void *data, uint64_t expirations)
+{
+    struct StreamLibPipeWireAudioStream *audio_stream = data;
+    char reason[sizeof(audio_stream->stream_failure_text)];
+    (void)expirations;
+    if (streamlib_pipewire_watched_stream_is_linked(&audio_stream->named_device_link_watch))
         return;
-    fail_the_stream(audio_stream, error != NULL ? error : "the stream entered its error state", 1);
+    snprintf(reason, sizeof(reason),
+             "the PipeWire session unlinked the stream from '%s' and made no new link in %d seconds",
+             audio_stream->named_device_link_watch.device_node_name,
+             STREAMLIB_PIPEWIRE_RELINK_GRACE_SECONDS);
+    fail_the_stream(audio_stream, reason, 1);
+}
+
+/// Whether `open` has nothing left to wait for: the format is settled and, on a stream that names
+/// its device, the session has linked it.
+static bool stream_is_ready(const struct StreamLibPipeWireAudioStream *audio_stream)
+{
+    return audio_stream->format_was_negotiated &&
+           (!audio_stream->names_its_device ||
+            streamlib_pipewire_watched_stream_is_linked(&audio_stream->named_device_link_watch));
+}
+
+static void on_named_device_link_watch_changed(void *data)
+{
+    struct StreamLibPipeWireAudioStream *audio_stream = data;
+    const struct StreamLibPipeWireNamedDeviceLinkWatch *watch =
+        &audio_stream->named_device_link_watch;
+    char reason[sizeof(audio_stream->stream_failure_text)];
+    if (!audio_stream->is_open) {
+        if (stream_is_ready(audio_stream))
+            audio_stream->entry_points.pw_thread_loop_signal(audio_stream->thread_loop, false);
+        return;
+    }
+    if (!streamlib_pipewire_named_device_is_in_the_session(watch)) {
+        snprintf(reason, sizeof(reason), "the PipeWire session no longer has '%s'",
+                 watch->device_node_name);
+        fail_the_stream(audio_stream, reason, 1);
+        return;
+    }
+    set_the_relink_grace_timer(audio_stream,
+                               streamlib_pipewire_watched_stream_is_linked(watch)
+                                   ? 0
+                                   : STREAMLIB_PIPEWIRE_RELINK_GRACE_SECONDS);
 }
 
 static void on_stream_param_changed(void *data, uint32_t id, const struct spa_pod *param)
@@ -461,6 +533,11 @@ static void destroy_audio_stream(struct StreamLibPipeWireAudioStream *audio_stre
 {
     if (audio_stream->stream != NULL) {
         audio_stream->entry_points.pw_thread_loop_lock(audio_stream->thread_loop);
+        streamlib_pipewire_named_device_link_watch_stop(&audio_stream->named_device_link_watch);
+        if (audio_stream->relink_grace_timer != NULL)
+            pw_loop_destroy_source(
+                audio_stream->entry_points.pw_thread_loop_get_loop(audio_stream->thread_loop),
+                audio_stream->relink_grace_timer);
         audio_stream->entry_points.pw_stream_disconnect(audio_stream->stream);
         audio_stream->entry_points.pw_stream_destroy(audio_stream->stream);
         audio_stream->stream = NULL;
@@ -581,9 +658,12 @@ static struct spa_audio_info_raw spa_audio_info_raw_requested_by(
 }
 
 /// `PW_STREAM_FLAG_DONT_RECONNECT` keeps a named device's stream from being
-/// moved to the session default when that device goes away: the stream enters
-/// its error state instead. Nothing is set when no device was
-/// named — there the session default is what was asked for.
+/// moved to the session default when that device goes away. What the stream is
+/// told then is the session manager's choice: one that answers the loss with a
+/// client error puts the stream in its error state; one that only unlinks it
+/// leaves it waiting, with no state change to report, which is what
+/// `named_device_link_watch` is for. Nothing is set when no device was named —
+/// there the session default is what was asked for.
 static int connect_audio_stream(struct StreamLibPipeWireAudioStream *audio_stream,
                                 const char *device_id_or_null, const struct spa_pod **params,
                                 uint32_t param_count)
@@ -597,6 +677,20 @@ static int connect_audio_stream(struct StreamLibPipeWireAudioStream *audio_strea
     audio_stream->names_its_device = device_id_or_null != NULL;
     return audio_stream->entry_points.pw_stream_connect(audio_stream->stream, pw_direction,
                                                         PW_ID_ANY, flags, params, param_count);
+}
+
+/// Watch the device `target_node_name` names and this stream's links. Returns 0 once watching.
+static int watch_the_named_device(struct StreamLibPipeWireAudioStream *audio_stream,
+                                  const char *target_node_name)
+{
+    audio_stream->relink_grace_timer = pw_loop_add_timer(
+        audio_stream->entry_points.pw_thread_loop_get_loop(audio_stream->thread_loop),
+        on_relink_grace_expired, audio_stream);
+    if (audio_stream->relink_grace_timer == NULL)
+        return -1;
+    return streamlib_pipewire_named_device_link_watch_start(
+        &audio_stream->named_device_link_watch, &audio_stream->entry_points, audio_stream->stream,
+        target_node_name, on_named_device_link_watch_changed, audio_stream);
 }
 
 struct StreamLibPipeWireAudioStream *streamlib_pipewire_audio_stream_open(
@@ -621,7 +715,7 @@ struct StreamLibPipeWireAudioStream *streamlib_pipewire_audio_stream_open(
         STREAMLIB_PIPEWIRE_MAX_STREAM_PROPERTIES];
     struct spa_dict_item property_items[STREAMLIB_PIPEWIRE_MAX_STREAM_PROPERTIES];
     // Outlives the dict, which borrows it rather than copying.
-    char monitored_sink_name[STREAMLIB_PIPEWIRE_MAX_MONITORED_SINK_NAME_BYTES];
+    char monitored_sink_name[STREAMLIB_PIPEWIRE_MAX_MONITORED_SINK_NAME_BYTES] = "";
     char over_long_monitor_reason[192];
     uint32_t property_count;
     const struct spa_pod *params[1];
@@ -705,17 +799,25 @@ struct StreamLibPipeWireAudioStream *streamlib_pipewire_audio_stream_open(
         failure_reason = connect_failure_reason;
         goto fail;
     }
+    if (device_id_or_null != NULL &&
+        watch_the_named_device(audio_stream, monitored_sink_name[0] != '\0'
+                                                 ? monitored_sink_name
+                                                 : device_id_or_null) != 0) {
+        failure_reason = "PipeWire would not let the stream watch its device's links";
+        goto fail;
+    }
 
     // Negotiation is what makes the stream's format knowable, and a caller
     // cannot size a block without it — so `open` is where the wait belongs
     // rather than the first callback.
-    while (!audio_stream->format_was_negotiated && !audio_stream->stream_failed) {
+    while (!stream_is_ready(audio_stream) && !audio_stream->stream_failed) {
         if (resolved->pw_thread_loop_timed_wait(audio_stream->thread_loop,
                                                 STREAMLIB_PIPEWIRE_NEGOTIATION_TIMEOUT_SECONDS) !=
             0) {
             snprintf(audio_stream->stream_failure_text,
                      sizeof(audio_stream->stream_failure_text),
-                     "PipeWire settled no %s format within %d seconds%s", direction_word,
+                     "PipeWire did not link the %s stream and settle its format within %d seconds%s",
+                     direction_word,
                      STREAMLIB_PIPEWIRE_NEGOTIATION_TIMEOUT_SECONDS,
                      device_id_or_null != NULL
                          ? ", which is what a device id naming no node in the session graph "
@@ -728,6 +830,15 @@ struct StreamLibPipeWireAudioStream *streamlib_pipewire_audio_stream_open(
         failure_reason = audio_stream->stream_failure_text;
         goto fail;
     }
+
+    // A session manager that ignores `node.dont-fallback` links a device that left between the
+    // caller's listing and the link to the session default instead.
+    if (audio_stream->names_its_device && !streamlib_pipewire_named_device_is_in_the_session(
+                                              &audio_stream->named_device_link_watch)) {
+        failure_reason = "the device left the PipeWire session while the stream was opening";
+        goto fail;
+    }
+    audio_stream->is_open = true;
 
     resolved->pw_thread_loop_unlock(audio_stream->thread_loop);
 
