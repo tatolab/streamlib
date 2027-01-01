@@ -4,7 +4,7 @@
 //! When a node of a saved recording finished each picture, and when each tick of the project's beat
 //! began.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     KindOfARecordedRow, WhatARecordedTickCountsOnTheWire,
@@ -32,9 +32,9 @@ pub struct PicturesOfARecording {
 }
 
 impl SavedPerformanceRecordings {
-    /// When the node of `row` in the recording `recording_id` finished each picture; the node whose
-    /// graphics passes finished last on the most ticks when `None`. Refused for a row that is no
-    /// node's, and for a recording [`Self::stretch_of`] refuses.
+    /// When the node of `row` in the recording `recording_id` finished each picture; the one the
+    /// comp's picture leaves by when `None`. Refused for a row that is no node's, and for a
+    /// recording [`Self::stretch_of`] refuses.
     pub fn pictures_of(
         &self,
         recording_id: &str,
@@ -69,8 +69,9 @@ impl TickOfAnEpoch {
     }
 }
 
-/// The row of the node of `row`, of the one that finishes last when `None`, and its pictures in the
-/// order they were finished; neither when no node ran. Refused for a row that is no node's.
+/// The row of the node of `row`, of the one the comp's picture leaves by when `None`, and its
+/// pictures in the order they were finished; neither when no node ran. Refused for a row that is no
+/// node's.
 pub(super) fn pictures_in_order(
     recording: &RecordingInMemory,
     row: Option<u32>,
@@ -83,7 +84,7 @@ pub(super) fn pictures_in_order(
         )));
     }
     let passes_of_each_node = passes_of_each_node(recording);
-    let row = row.or_else(|| node_that_finishes_last(recording, &passes_of_each_node));
+    let row = row.or_else(|| node_the_picture_leaves_by(recording, &passes_of_each_node));
     let pictures = row.map_or_else(Vec::new, |row| {
         pictures_of_the_node(recording, row, &passes_of_each_node)
     });
@@ -107,14 +108,14 @@ fn pictures_in(recording: &RecordingInMemory, row: Option<u32>) -> Result<Pictur
     })
 }
 
-/// The row of the node of `row`, of the one that finishes last when `None`, and when each of its
-/// pictures was finished, in that order. `None` when no node ran.
+/// The row of the node of `row`, of the one the comp's picture leaves by when `None`, and when each
+/// of its pictures was finished, in that order. `None` when no node ran.
 pub(super) fn when_a_node_finished_its_pictures(
     recording: &RecordingInMemory,
     row: Option<u32>,
 ) -> Option<(u32, Vec<u64>)> {
     let passes_of_each_node = passes_of_each_node(recording);
-    let row = row.or_else(|| node_that_finishes_last(recording, &passes_of_each_node))?;
+    let row = row.or_else(|| node_the_picture_leaves_by(recording, &passes_of_each_node))?;
     let finished_after_ns = pictures_of_the_node(recording, row, &passes_of_each_node)
         .into_iter()
         .map(|picture| picture.finished_after_ns)
@@ -135,22 +136,36 @@ type WhenEachTickFinished = BTreeMap<TickOfAnEpoch, u64>;
 /// When the last pass of each tick of each node finished, on whichever queue, by the node's row.
 fn passes_of_each_node(recording: &RecordingInMemory) -> BTreeMap<u32, WhenEachTickFinished> {
     let mut of_each_node = BTreeMap::<u32, WhenEachTickFinished>::new();
-    for passes in recording.rows.iter().filter(|row| {
-        matches!(
-            row.kind,
-            KindOfARecordedRow::GraphicsPasses
-                | KindOfARecordedRow::ComputePasses
-                | KindOfARecordedRow::TransferPasses
-        )
-    }) {
-        let Some(node) = passes.under else { continue };
-        note_when_each_tick_finished(passes, of_each_node.entry(node).or_default());
+    for (node, passes) in rows_of_passes(recording) {
+        note_when_each_tick_finished(
+            every_block_of(passes),
+            of_each_node.entry(node).or_default(),
+        );
     }
     of_each_node
 }
 
-fn note_when_each_tick_finished(row: &RowInMemory, finished: &mut WhenEachTickFinished) {
-    for block in outermost_blocks_of(row) {
+/// The rows of passes on a queue of the graphics card, each with the row of its node.
+fn rows_of_passes(recording: &RecordingInMemory) -> impl Iterator<Item = (u32, &RowInMemory)> {
+    recording
+        .rows
+        .iter()
+        .filter(|row| {
+            matches!(
+                row.kind,
+                KindOfARecordedRow::GraphicsPasses
+                    | KindOfARecordedRow::ComputePasses
+                    | KindOfARecordedRow::TransferPasses
+            )
+        })
+        .filter_map(|passes| Some((passes.under?, passes)))
+}
+
+fn note_when_each_tick_finished<'a>(
+    blocks: impl Iterator<Item = &'a BlockInMemory>,
+    finished: &mut WhenEachTickFinished,
+) {
+    for block in blocks {
         let Some(tick) = TickOfAnEpoch::of(block) else {
             continue;
         };
@@ -159,22 +174,77 @@ fn note_when_each_tick_finished(row: &RowInMemory, finished: &mut WhenEachTickFi
     }
 }
 
+/// When the last pass of each run of the node of `row` that its passes do not name the tick of
+/// finished, by when the run began: one on no tick, or on an interval of the node's own.
+///
+/// Such a pass does not say which run began it. It is taken for the last of them to begin before it,
+/// which is the one after its own when that one began before the card came to the pass, and for none
+/// once the card came to a later run's, as one the node began between its runs is.
+fn passes_of_each_run_they_do_not_name(
+    recording: &RecordingInMemory,
+    row: u32,
+    passes_on_each_tick: Option<&WhenEachTickFinished>,
+) -> BTreeMap<u64, u64> {
+    let mut not_named = BTreeSet::new();
+    let mut began_on_each_tick = BTreeMap::new();
+    for run in outermost_blocks_of(&recording.rows[row as usize]) {
+        match TickOfAnEpoch::of(run) {
+            Some(tick)
+                if tick.is_the_projects()
+                    || passes_on_each_tick.is_some_and(|passes| passes.contains_key(&tick)) =>
+            {
+                began_on_each_tick.entry(tick).or_insert(run.began_after_ns);
+            }
+            _ => {
+                not_named.insert(run.began_after_ns);
+            }
+        }
+    }
+    let mut finished = BTreeMap::new();
+    if not_named.is_empty() {
+        return finished;
+    }
+    let mut passes: Vec<_> = rows_of_passes(recording)
+        .filter(|(node, _)| *node == row)
+        .flat_map(|(_, passes)| every_block_of(passes))
+        .collect();
+    passes.sort_by_key(|pass| pass.began_after_ns);
+    let mut latest_named_run_began = None;
+    for pass in passes {
+        if let Some(tick) = TickOfAnEpoch::of(pass) {
+            latest_named_run_began =
+                latest_named_run_began.max(began_on_each_tick.get(&tick).copied());
+        } else if let Some(run_began) = not_named.range(..=pass.began_after_ns).next_back()
+            && latest_named_run_began < Some(*run_began)
+        {
+            let finished_after_ns = finished.entry(*run_began).or_default();
+            *finished_after_ns = pass.ended_after_ns().max(*finished_after_ns);
+        }
+    }
+    finished
+}
+
 /// The pictures of the node of `row`, in the order they were finished: what its passes on a tick
-/// made, and each of its runs on a tick with none, or on no tick.
+/// made, or those of a run whose tick they do not name, and each of its runs with none.
 fn pictures_of_the_node(
     recording: &RecordingInMemory,
     row: u32,
     passes_of_each_node: &BTreeMap<u32, WhenEachTickFinished>,
 ) -> Vec<PictureFinished> {
     let of_its_passes = passes_of_each_node.get(&row);
-    let runs_without_passes = outermost_blocks_of(&recording.rows[row as usize])
-        .map(|run| PictureFinished {
-            finished_after_ns: run.ended_after_ns(),
-            tick: TickOfAnEpoch::of(run),
+    let of_runs_they_do_not_name =
+        passes_of_each_run_they_do_not_name(recording, row, of_its_passes);
+    let of_its_runs = outermost_blocks_of(&recording.rows[row as usize])
+        .map(|run| (run, TickOfAnEpoch::of(run)))
+        .filter(|(_, tick)| {
+            tick.is_none_or(|tick| of_its_passes.is_none_or(|passes| !passes.contains_key(&tick)))
         })
-        .filter(|run| {
-            run.tick
-                .is_none_or(|tick| of_its_passes.is_none_or(|passes| !passes.contains_key(&tick)))
+        .map(|(run, tick)| PictureFinished {
+            finished_after_ns: of_runs_they_do_not_name
+                .get(&run.began_after_ns)
+                .copied()
+                .unwrap_or_else(|| run.ended_after_ns()),
+            tick,
         });
     let mut pictures: Vec<_> = of_its_passes
         .into_iter()
@@ -183,16 +253,16 @@ fn pictures_of_the_node(
             finished_after_ns: *finished_after_ns,
             tick: Some(*tick),
         })
-        .chain(runs_without_passes)
+        .chain(of_its_runs)
         .collect();
     pictures.sort_by_key(|picture| picture.finished_after_ns);
     pictures
 }
 
-/// The node whose passes finished last on the most of the project's ticks, or whose runs did when
-/// no node had any: the one a comp's picture leaves by. One that takes longer than a tick is last
-/// on few of them. With every node on its own interval, the one that ran the most.
-fn node_that_finishes_last(
+/// The node a comp's picture leaves by: of those with passes on the project's ticks, or with runs on
+/// them when none had passes, one whose messages reach no other, and of several the one that
+/// finished last on the most ticks. With every node on its own interval, the one that ran the most.
+fn node_the_picture_leaves_by(
     recording: &RecordingInMemory,
     passes_of_each_node: &BTreeMap<u32, WhenEachTickFinished>,
 ) -> Option<u32> {
@@ -201,21 +271,64 @@ fn node_that_finishes_last(
         .filter(|(_, row)| row.kind == KindOfARecordedRow::Node)
         .map(|(row, node)| {
             let mut finished = BTreeMap::new();
-            note_when_each_tick_finished(node, &mut finished);
+            note_when_each_tick_finished(outermost_blocks_of(node), &mut finished);
             (row, finished)
         })
         .collect();
-    last_on_the_most_ticks(passes_of_each_node)
-        .or_else(|| last_on_the_most_ticks(&runs_of_each_node))
+    let sent_to = recording.which_node_sent_to_which();
+    last_on_the_most_ticks(&those_that_feed_no_other(passes_of_each_node, &sent_to))
+        .or_else(|| last_on_the_most_ticks(&those_that_feed_no_other(&runs_of_each_node, &sent_to)))
         .or_else(|| {
             runs_of_each_node
-                .into_keys()
+                .keys()
+                .copied()
                 .max_by_key(|row| outermost_blocks_of(&recording.rows[*row as usize]).count())
         })
 }
 
+/// Those of the nodes `finished` on the project's ticks whose messages reach no other of them, by
+/// way of any node. One that another's messages come back from does not count as another.
+fn those_that_feed_no_other<'a>(
+    finished: &'a BTreeMap<u32, WhenEachTickFinished>,
+    sent_to: &BTreeSet<(u32, u32)>,
+) -> BTreeMap<u32, &'a WhenEachTickFinished> {
+    let on_the_projects_ticks: BTreeMap<_, _> = finished
+        .iter()
+        .filter(|(_, ticks)| ticks.keys().any(|tick| tick.is_the_projects()))
+        .map(|(row, ticks)| (*row, ticks))
+        .collect();
+    let reached_from: BTreeMap<_, _> = on_the_projects_ticks
+        .keys()
+        .map(|row| (*row, rows_reached_from(*row, sent_to)))
+        .collect();
+    on_the_projects_ticks
+        .into_iter()
+        .filter(|(row, _)| {
+            !reached_from[row].iter().any(|reached| {
+                reached_from
+                    .get(reached)
+                    .is_some_and(|from_there| !from_there.contains(row))
+            })
+        })
+        .collect()
+}
+
+/// Every row that messages of `row` reach, by way of any others.
+fn rows_reached_from(row: u32, sent_to: &BTreeSet<(u32, u32)>) -> BTreeSet<u32> {
+    let mut reached = BTreeSet::new();
+    let mut to_follow = vec![row];
+    while let Some(sender) = to_follow.pop() {
+        for (_, reader) in sent_to.range((sender, 0)..=(sender, u32::MAX)) {
+            if reached.insert(*reader) {
+                to_follow.push(*reader);
+            }
+        }
+    }
+    reached
+}
+
 /// The row whose ticks finished after every other's on the most of the project's ticks.
-fn last_on_the_most_ticks(finished: &BTreeMap<u32, WhenEachTickFinished>) -> Option<u32> {
+fn last_on_the_most_ticks(finished: &BTreeMap<u32, &WhenEachTickFinished>) -> Option<u32> {
     let mut last_on_each_tick = BTreeMap::new();
     for (row, ticks) in finished {
         for (tick, finished_after_ns) in ticks.iter().filter(|(tick, _)| tick.is_the_projects()) {
@@ -269,6 +382,11 @@ fn runs_on_the_projects_ticks(
 /// The blocks of `row` inside of no other.
 fn outermost_blocks_of(row: &RowInMemory) -> impl Iterator<Item = &BlockInMemory> {
     row.blocks_by_depth.first().into_iter().flatten()
+}
+
+/// Every block of `row`. One that began before the one before it ended counts as inside of it.
+fn every_block_of(row: &RowInMemory) -> impl Iterator<Item = &BlockInMemory> {
+    row.blocks_by_depth.iter().flatten()
 }
 
 fn bytes_of_the_pictures(pictures: &[PictureFinished]) -> Vec<u8> {

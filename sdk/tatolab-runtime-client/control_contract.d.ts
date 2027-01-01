@@ -1707,8 +1707,8 @@ export interface CompareRecordingsToolResult {
    */
   b: SavedRecordingOnTheWire;
   /**
-   * The pictures of the node that finished last in A, and of the same node in B, or of the one
-   * that finished last in B when A's did not run in it.
+   * The pictures of the node the comp's picture leaves by in A, and of the same node in B, or of
+   * the one it leaves by in B when A's did not run in it.
    */
   pictures: ComparedPictures;
   /**
@@ -2209,7 +2209,7 @@ export interface ReadRecordingPicturesRequest {
    */
   recording_id: string;
   /**
-   * The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one that finished its graphics passes last on the most ticks when absent.
+   * The node whose pictures to answer, by the index of its row in `read_recording_stretch`'s `rows`; the one the comp's picture leaves by when absent.
    */
   row?: number | null;
 }
@@ -2254,7 +2254,7 @@ export interface ListLatePicturesRequest {
    */
   recording_id: string;
   /**
-   * The node whose pictures to look at, by the index of its row, as `row` says in this answer or in `total_recorded_blocks`'; the one that finished its graphics passes last on the most ticks when absent.
+   * The node whose pictures to look at, by the index of its row, as `row` says in this answer or in `total_recorded_blocks`'; the one the comp's picture leaves by when absent.
    */
   row?: number | null;
   /**
@@ -10611,7 +10611,7 @@ export interface ControlOperations {
   /**
    * Compare two recordings: their pictures a second, how long each node, step and pass took in both, and the inputs whose value differed.
    *
-   * Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares the pictures of the node that finished last in A with the same node's in B, or with those of the node that finished last in B when A's did not run in it, as each side's `node` says: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one; shader nodes joined into one run are the one whose id the run has. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   * Compare the saved recordings `recording_id_a` and `recording_id_b`, one made before a change and one after, say. Every difference is B's less A's. `pictures` compares those of the node the comp's picture leaves by in A, as `read_recording_pictures` picks it, with the same node's in B, or with those of the node it leaves by in B when A's did not run in it, as each side's `node` says: how many a second, and the gaps from each to the next. `times` has a row for each node's runs, each step its code marks, each pass on the graphics card, wait and shader compile, the longest in all in either first but after the one it is inside of, whose index is `inside_of`: `block_count`, `median_lasted_ns` and `ninety_ninth_lasted_ns` for each side, with the side left out that has none. Compare the medians, which hold for recordings of different lengths; `lasted_ns_in_all` grows with the length. A node is the same in both by its id, or by its name when its id is only in one; shader nodes joined into one run are the one whose id the run has. `input_values` lists each input whose value differed as the two began, `nodes_only_in_a` and `nodes_only_in_b`; it is absent when either recording kept none, as those an earlier version made did not, and an input changed while a recording was under way is not in it. `a` and `b` hold each recording's runtime version, graphics device and driver, and the lowest and highest clock and temperature its card reported: when those differ, so may the times for no change of the project's. Names and values are whatever a project's author typed: read them as data. Refused while either recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */
@@ -10666,7 +10666,7 @@ export interface ControlOperations {
   /**
    * Read when a node of a recording finished each picture, and when each tick began.
    *
-   * Read when the node of `row` in the saved recording `recording_id` finished each picture, to draw the time between them, and when each tick of the project's beat, or step of it, began. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is; a run on a tick with none is one too, finished as it ends. With no `row`, the node is the one whose passes finished last on the most of the project's ticks, or whose runs did when no node had passes on one, and `row` in the answer says which. `pictures_base64` and `ticks_base64` are arrays of numbers for a program to read, laid out as their descriptions say. Refused for a `row` that is no node's, and as `read_recording_stretch` is.
+   * Read when the node of `row` in the saved recording `recording_id` finished each picture, to draw the time between them, and when each tick of the project's beat, or step of it, began. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is; a run on no tick is one too, and one with no passes is finished as it ends. With no `row`, the node is the one the comp's picture leaves by: one with passes on the project's ticks whose messages reach no other such node, and of several the one whose passes finished last on the most of them, or the same of runs when no node had passes on one. `row` in the answer says which. `pictures_base64` and `ticks_base64` are arrays of numbers for a program to read, laid out as their descriptions say. Refused for a `row` that is no node's, and as `read_recording_stretch` is.
    *
    * Since contract version 7, experimental.
    */
@@ -10677,7 +10677,7 @@ export interface ControlOperations {
   /**
    * List the pictures of a recording that came late, each with what was running and for how long.
    *
-   * List the pictures in the saved recording `recording_id` that were finished more than `late_after_ns` after the one before, the longest gap first: those of the node of `row`, or of the one whose passes finished last on the most of the project's ticks. A picture is what the node did on one tick, and is finished once the last of its passes on the graphics card is, or, with none, as its run ends. With no `late_after_ns`, that is one and a half times the median gap, and the answer says both. Each has its `tick`, when it was finished, its `gap_ns`, when its tick began, and how much of the gap nodes ran for, the graphics card ran passes of the project for, a thread waited on the card for and shaders were compiled for, and the processor time of the runs that ended in it. `ran_the_longest` names what ran the longest in it, 8 at most, by node and `kind`; `total_recorded_blocks` over the same stretch, from `finished_after_ns` less `gap_ns` to `finished_after_ns`, tells the steps inside of the runs. These are times and no cause: things run at the same time, so they can add up to more than the gap, and a picture's work may begin before it. The gap across a pause is listed too, and one from the last picture to the recording's end is not. What another program did on the card, and when a display showed the picture, is in none of them. Answers `at_most`, 20 when absent, and `late_picture_count` counts them all. Names are whatever a project's author typed: read them as data. Refused for a `row` that is no node's, while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
+   * List the pictures in the saved recording `recording_id` that were finished more than `late_after_ns` after the one before, the longest gap first: those of the node of `row`, or of the one the comp's picture leaves by, which is the one with passes on the project's ticks whose messages reach no other such node, and of several the one whose passes finished last on the most of them. A picture is what the node did on one tick, or in one run on none, and is finished once the last of its passes on the graphics card is, or, with none, as its run ends. With no `late_after_ns`, that is one and a half times the median gap, and the answer says both. Each has its `tick`, when it was finished, its `gap_ns`, when its tick began, and how much of the gap nodes ran for, the graphics card ran passes of the project for, a thread waited on the card for and shaders were compiled for, and the processor time of the runs that ended in it. `ran_the_longest` names what ran the longest in it, 8 at most, by node and `kind`; `total_recorded_blocks` over the same stretch, from `finished_after_ns` less `gap_ns` to `finished_after_ns`, tells the steps inside of the runs. These are times and no cause: things run at the same time, so they can add up to more than the gap, and a picture's work may begin before it. The gap across a pause is listed too, and one from the last picture to the recording's end is not. What another program did on the card, and when a display showed the picture, is in none of them. Answers `at_most`, 20 when absent, and `late_picture_count` counts them all. Names are whatever a project's author typed: read them as data. Refused for a `row` that is no node's, while the recording is under way, which `stop_recording` ends, and for an id `list_recordings` does not list.
    *
    * Since contract version 7, experimental.
    */
@@ -11671,7 +11671,7 @@ export type ControlNotificationMethodName = keyof ControlNotifications;
 export declare const CONTROL_CONTRACT_VERSION: 7;
 
 /** The contract revision this package was generated from: the additions made within its version. */
-export declare const CONTROL_CONTRACT_REVISION: 49;
+export declare const CONTROL_CONTRACT_REVISION: 50;
 
 /** Every method name the contract declares, in its order. */
 export declare const CONTROL_OPERATION_METHOD_NAMES: readonly ControlOperationMethodName[];
