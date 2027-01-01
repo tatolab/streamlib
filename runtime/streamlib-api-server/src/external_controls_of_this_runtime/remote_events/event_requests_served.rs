@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 use streamlib_external_control_devices::ExternalControlMove;
 use streamlib_runtime_client_contract::local_api_wire_contract::ExternalControl;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::{JoinHandle, JoinSet};
 use uuid::Uuid;
 
@@ -81,7 +82,10 @@ impl ProjectsTakingEvents {
             .collect();
     }
 
-    fn the_project_of(&mut self, token: &str) -> Option<(Uuid, &mut AllowanceOfRequests)> {
+    pub(super) fn the_project_of(
+        &mut self,
+        token: &str,
+    ) -> Option<(Uuid, &mut AllowanceOfRequests)> {
         let token = DigestOfAToken::of(token);
         self.0
             .iter_mut()
@@ -146,6 +150,7 @@ impl Drop for EventRequestsServed {
 /// Dropped with the connections it holds, which ends each.
 async fn answer_each_connection(listener: TcpListener, router: axum::Router) {
     let connections_by_machine = Arc::new(Mutex::new(ConnectionsByMachine::default()));
+    let places_open = Arc::new(Semaphore::new(MOST_CONNECTIONS_OPEN));
     let mut connections = JoinSet::new();
     loop {
         while connections.try_join_next().is_some() {}
@@ -157,16 +162,19 @@ async fn answer_each_connection(listener: TcpListener, router: axum::Router) {
                 continue;
             }
         };
-        if connections.len() >= MOST_CONNECTIONS_OPEN
-            || !connections_by_machine
-                .lock()
-                .takes_one_from(machine, Instant::now())
+        let Ok(place) = Arc::clone(&places_open).try_acquire_owned() else {
+            continue;
+        };
+        if !connections_by_machine
+            .lock()
+            .takes_one_from(machine, Instant::now())
         {
             continue;
         }
         let open = ConnectionOpen {
             machine,
             connections_by_machine: Arc::clone(&connections_by_machine),
+            _place: place,
         };
         connections.spawn(answer_one_request(stream, router.clone(), open));
     }
@@ -176,6 +184,7 @@ async fn answer_each_connection(listener: TcpListener, router: axum::Router) {
 struct ConnectionOpen {
     machine: IpAddr,
     connections_by_machine: Arc<Mutex<ConnectionsByMachine>>,
+    _place: OwnedSemaphorePermit,
 }
 
 impl Drop for ConnectionOpen {

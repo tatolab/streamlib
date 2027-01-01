@@ -455,13 +455,14 @@ async fn removing_a_project_ends_its_remote_events_whatever_its_path_was() {
         let queued = served
             .control_call(operation, json!({ "project_directory": linked }))
             .await;
-        the_project_action_once_finished(
+        let finished = the_project_action_once_finished(
             &engine.operations_on_the_loaded_projects(),
             queued["result"]["action"]
                 .as_str()
                 .unwrap_or_else(|| panic!("{queued}")),
         )
         .await;
+        assert_eq!(finished["state"], "done", "{operation}: {finished}");
     }
     tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await

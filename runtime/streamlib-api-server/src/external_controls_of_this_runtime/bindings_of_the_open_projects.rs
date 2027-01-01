@@ -27,7 +27,7 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::action_a_control_moves::ACTION_INPUT;
+use super::action_a_control_moves::{ACTION_INPUT, PRESS_INPUT};
 use super::bindings_at_work::{
     BindingAtWork, BindingsAtWork, WhatABindingSets, WhetherALaterValueReplacesIt,
 };
@@ -417,7 +417,13 @@ impl WhatMovesTheBoundInputs {
                 at_work.refused_because = None;
             }
         }
+        let mut presses_taken: BTreeMap<usize, bool> = BTreeMap::new();
         for ((set, place), refused_because) in sets.iter().zip(places).zip(refused) {
+            if let Some(place) = place
+                && set.input == PRESS_INPUT
+            {
+                *presses_taken.entry(place).or_default() |= refused_because.is_none();
+            }
             open.at_work
                 .know_that_it_was_set(set, refused_because.is_some());
             let at_work = place.and_then(|place| open.at_work.bindings.get_mut(place));
@@ -425,6 +431,9 @@ impl WhatMovesTheBoundInputs {
                 // One binding of an action makes many sets, and any refused is told.
                 at_work.refused_because = at_work.refused_because.take().or(refused_because);
             }
+        }
+        for (place, _) in presses_taken.into_iter().filter(|(_, taken)| !taken) {
+            open.at_work.take_back_the_toggle_of(place);
         }
         Some(())
     }
@@ -579,12 +588,13 @@ impl WhatMovesTheBoundInputs {
                 serde_json::from_value::<GraphOnTheWire>(graph)
                     .map_err(|failure| format!("the project's graph does not read: {failure}"))
             });
-        if let Some(open) = self.bindings.projects.get_mut(project_id) {
-            for at_work in &mut open.at_work.bindings {
-                at_work.find_what_it_moves(&graph);
-            }
-        }
-        Some(())
+        let Some(open) = self.bindings.projects.get_mut(project_id) else {
+            return Some(());
+        };
+        let mut waiting = ValuesToSetLive {
+            sets: open.at_work.find_what_each_moves(&graph),
+        };
+        self.set_the_values_waiting(project_id, &mut waiting)
     }
 
     fn want_midi_heard_while_a_binding_does(
