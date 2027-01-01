@@ -23,7 +23,7 @@ from tatolab.scene.scene_render_copies_shadows import (
     texels_of_the_rows,
 )
 from tatolab.scene.scene_render_instances import FLOATS_DRAWN_PER_ROW
-from tatolab.scene.scene_render_shadows import SHADOW_ATLAS_BINDING
+from tatolab.scene.scene_render_shadows import FIRST_TILE_AFTER_THE_LIGHTS, SHADOW_ATLAS_BINDING, SHADOW_VIEWS_BINDING
 from tatolab.scene.scene_state import AddedObject, SceneState
 from test_scene_render_instances import copies_of, corners_drawn_by, draws_through, with_dots
 from test_scene_render_shadows import matte_kernel, the_lit_room
@@ -92,9 +92,9 @@ def test_copies_that_move_leave_the_scenes_shadows_as_they_are(tmp_path: Path):
     scene, laid_in, copies = the_copies_kernels(ctx)
 
     for frame in range(1, 4):
-        states.waiting.append(with_dots(room, tmp_path, [[3 * frame, 0, 0], [1, 0, 0]]))
+        states.waiting.append(with_dots(room, tmp_path, [[-frame / 8, 0, 0], [1, 0, 0]]))
         each_frame(ctx)
-        assert where_the_copies_are(copies.draws[-1]) == [[3 * frame, 0, 0], [1, 0, 0]]
+        assert where_the_copies_are(copies.draws[-1]) == [[-frame / 8, 0, 0], [1, 0, 0]]
 
     assert len(scene.draws) == 1, "the scene did not change"
     assert len(laid_in.draws) == len(copies.draws) == 4, "each move lays the scene's in and draws the copies'"
@@ -189,3 +189,99 @@ def test_each_objects_copies_draw_a_point_its_triangles_share_once(tmp_path: Pat
         dots, squares = map(corners_drawn_by, draws_through(kernel_labeled(ctx, label)))
         assert (len(dots), len(set(dots))) == (3, 3), label
         assert (len(squares), len(set(squares))) == (6, 4), f"{label} places each of the square's corners once"
+
+
+#: A floor two wide under a sun straight over it: the sphere around it reaches the square root of 2.
+A_SUNLIT_FLOOR_USDA = """#usda 1.0
+(upAxis = "Y")
+def Xform "World"
+{
+    def Mesh "Floor"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)]
+    }
+    def DistantLight "Sun"
+    {
+        float inputs:intensity = 10
+        float3 xformOp:rotateXYZ = (-90, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+    }
+}
+"""
+NOTHING_BUT_A_SUN_USDA = A_SUNLIT_FLOOR_USDA.replace("def Mesh", "def Scope").replace("[4]", "[]").replace(
+    "[0, 1, 2, 3]", "[]"
+).replace("[(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)]", "[]")
+
+
+def a_stage(tmp_path: Path, usda: str) -> str:
+    stage = tmp_path / "stage.usda"
+    stage.write_text(usda)
+    return str(stage)
+
+
+def in_the_suns_view(ctx: Any, point: "list[float]") -> bool:
+    """Whether the sun's one tile, as the surfaces read its view, has `point` in it."""
+    surfaces = matte_kernel(ctx).draws[-1]
+    texels = numpy.asarray(surfaces["bindings"][SHADOW_VIEWS_BINDING].pixels).reshape(-1, 4)
+    assert texels[0, 0] == 0, "the stage's one light casts through the first tile"
+    first = 1 + FIRST_TILE_AFTER_THE_LIGHTS
+    x, y, z, w = texels[first : first + 4] @ numpy.array([*point, 1.0])
+    return bool(w == 1.0 and abs(x) <= 1.0 and abs(y) <= 1.0 and 0.0 <= z <= 1.0)
+
+
+@pytest.mark.parametrize("usda", [A_SUNLIT_FLOOR_USDA, NOTHING_BUT_A_SUN_USDA], ids=["a floor", "nothing else"])
+def test_copies_outside_the_scene_are_in_the_suns_view_in_the_frame_they_come(tmp_path: Path, usda: str):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    stage = a_stage(tmp_path, usda)
+    for outside in ([6.0, 0.0, 0.0], [0.0, 7.0, -2.0]):
+        states.waiting.append(with_dots(stage, tmp_path, [[0, 0, 0], outside]))
+        each_frame(ctx)
+        assert in_the_suns_view(ctx, outside)
+        scene, _, copies = the_copies_kernels(ctx)
+        assert scene.draws and copies.draws[-1]["instance_count"] == 2
+
+
+def test_copies_that_move_past_the_scene_draw_its_shadows_again_only_as_they_pass_a_step(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    stage = a_stage(tmp_path, A_SUNLIT_FLOOR_USDA)
+    scene, _, copies = the_copies_kernels(ctx)
+
+    def scene_draws_while_a_copy_is_at(places: "numpy.ndarray") -> int:
+        before = len(scene.draws)
+        for x in places.tolist():
+            states.waiting.append(with_dots(stage, tmp_path, [[x, 0, 0]]))
+            each_frame(ctx)
+            assert in_the_suns_view(ctx, [x, 0, 0])
+        return len(scene.draws) - before
+
+    assert scene_draws_while_a_copy_is_at(numpy.linspace(-0.3, -0.1, 5)) == 1
+    assert scene_draws_while_a_copy_is_at(numpy.linspace(-0.1, 8.0, 60)) == 6, "a step is the square root of 2"
+    assert scene_draws_while_a_copy_is_at(numpy.tile([6.5, 8.0], 10)) == 0, "to and fro across a step"
+    assert len(copies.draws) == 84, "its own shadow is drawn each time it moves"
+    assert scene_draws_while_a_copy_is_at(numpy.array([-0.4, -0.5])) == 1, "back on the floor, the views narrow again"
+
+
+def test_a_copy_that_falls_without_end_leaves_the_scenes_shadows_sharp(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    stage = a_stage(tmp_path, A_SUNLIT_FLOOR_USDA)
+    for fallen in (0.0, 5.0, 1000.0):
+        states.waiting.append(with_dots(stage, tmp_path, [[0, -fallen, 0], [1.5, 0, 0]]))
+        each_frame(ctx)
+    assert in_the_suns_view(ctx, [1.5, 0, 0]), "the copy beside the floor still counts"
+    assert not in_the_suns_view(ctx, [5, 0, 0]), "the one that fell out of reach does not"
+
+
+def test_a_frame_dropped_as_the_views_widen_has_them_widened_in_the_next(tmp_path: Path):
+    each_frame, ctx, states, _, _ = a_scene_render()
+    stage = a_stage(tmp_path, A_SUNLIT_FLOOR_USDA)
+    states.waiting.append(with_dots(stage, tmp_path, [[0, 0, 0]]))
+    each_frame(ctx)
+    states.waiting.append(with_dots(stage, tmp_path, [[6, 0, 0]]))
+    ctx.gpu_limited_access.refusing = "past the budget"
+    with pytest.raises(FrameDroppedStandIn):
+        each_frame(ctx)
+    each_frame(ctx)
+    assert in_the_suns_view(ctx, [6, 0, 0])
+    assert len(the_copies_kernels(ctx)[0].draws) == 2

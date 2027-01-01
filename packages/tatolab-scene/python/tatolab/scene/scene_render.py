@@ -892,6 +892,7 @@ def SceneRender(
             # The copies cast their shadows where they are now.
             scene_shadows.copies_stale |= instanced_copies.take_up(gpu, drawing_textures, opened.state.added, card_images.copies_drawn)
             labels.take_up(drawing_textures, opened.state.added, card_images.copies_drawn)
+            scene_shadows.reach_over_the_copies(gpu, drawing_textures, instanced_copies.box_of_each)
             copies_shadows.take_up(gpu, instanced_copies, scene_shadows)
             # A project's own shadows are read from the atlas, for every light.
             shadows_traced = materialx.matte.own_shader.kernel is None
