@@ -36,7 +36,7 @@ thiserror = { workspace = true }
 # The contract a running runtime offers its clients: the runtime directory its local API socket
 # sits in, the machine runtime lock's holder, the state directory its own log sits in, a project's
 # log files, and the wire names and tool result shapes its local API speaks.
-streamlib-runtime-client-contract = { path = "../streamlib-runtime-client-contract", version = "0.68.82" }
+streamlib-runtime-client-contract = { path = "../streamlib-runtime-client-contract", version = "0.73.227" }
 # The MCP client of a runtime's local API: the official SDK's, over the local API socket — one
 # request per call over `POST /mcp`, or a connection of its own over the `/mcp/stdio` upgrade.
 rmcp = { version = "3.5.1", default-features = false, features = ["client", "transport-streamable-http-client-unix-socket", "transport-async-rw"] }
@@ -50,7 +50,7 @@ http-body-util = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 # Where the runtime unit carries the virtual camera's DLLs, and what `enable-virtual-camera` names.
-streamlib-windows-virtual-camera-contract = { path = "../streamlib-windows-virtual-camera-contract", version = "0.68.82" }
+streamlib-windows-virtual-camera-contract = { path = "../streamlib-windows-virtual-camera-contract", version = "0.73.227" }
 # Ctrl-C, Ctrl-Break and a closed console, and what a runtime's pipe may learn of its client.
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_Console"] }
 
