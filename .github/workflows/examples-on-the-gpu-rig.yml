@@ -5,7 +5,7 @@ name: Examples on the GPU rig
 # it, and stopped (tests/project-on-runtime/test_every_shipped_example_plays.py). The rig has
 # what a hosted runner lacks: a real GPU, the `vivid` virtual camera and a PipeWire session for a
 # virtual audio device, so the examples needing them play here too, on those virtual devices and
-# never on a camera, microphone or speaker plugged into the rig. Once they have played, the
+# never on a camera, microphone or speaker plugged into the rig. After them, the
 # stress-benchmark job runs the stress projects on a release unit, reports their timings and
 # fails a branch that makes the engine slower than a committed baseline past its tolerance.
 #
@@ -16,16 +16,22 @@ name: Examples on the GPU rig
 #     -f reason="a new ray query path, which lavapipe runs differently" \
 #     -f engine_gpu_tests="test(rays_traced)" -f examples="neon-street"
 #
-# Each night main runs everything, as some bugs show on a real GPU alone; a red night opens, or
-# comments on, the open Linear issue "streamlib: nightly run on the GPU rig failed".
+# Each night main runs everything, as some bugs show on a real GPU alone; a night that fails, or
+# finds main slower than a baseline, opens, or comments on, the open Linear issue
+# "streamlib: nightly run on the GPU rig failed".
 #
 # The rig is a self-hosted runner labeled `tatolab-gpu-rig`, running as the owner's own user so
-# it has the toolchains and the audio session. This repository is public; only someone who can
-# write to it can ask for a run, on a branch of its own, so a fork's code never starts one here.
+# it has the toolchains and the audio session. This repository is public. Only someone who can
+# write to it can ask for a run here, but a fork's pull request runs the workflow files on its own
+# branch, which may name this runner; what keeps an outside contributor's code off the owner's
+# machine is the repository's Actions setting requiring approval for every outside contributor's
+# run.
 
 on:
   schedule:
-    - cron: '0 8 * * *'
+    # GitHub starts this repository's scheduled runs 8 to 11 hours late, so this asks for early
+    # evening in New York and the first job holds a run that is on time until 11 PM.
+    - cron: '47 22 * * *'
   workflow_dispatch:
     inputs:
       reason:
@@ -72,14 +78,29 @@ jobs:
   what-was-asked-for:
     name: What was asked for
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    # A scheduled run may wait here for the night.
+    timeout-minutes: 350
     outputs:
       engine_gpu_tests: ${{ steps.asked.outputs.engine_gpu_tests }}
       picture_order_tests: ${{ steps.asked.outputs.picture_order_tests }}
       examples: ${{ steps.asked.outputs.examples }}
       stress_projects: ${{ steps.asked.outputs.stress_projects }}
     steps:
+      - name: Wait for the night
+        id: night
+        if: github.event_name == 'schedule'
+        run: |
+          export TZ=America/New_York
+          hour="$(date +%-H)"
+          if [ "$hour" -ge 6 ] && [ "$hour" -lt 17 ]; then
+            echo "::notice title=GPU rig::It is day in New York, so tonight's run leaves the rig free and is skipped."
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+          elif [ "$hour" -ge 17 ] && [ "$hour" -lt 23 ]; then
+            sleep "$(( $(date -d 'today 23:00' +%s) - $(date +%s) ))"
+          fi
+
       - id: asked
+        if: steps.night.outputs.skipped != 'true'
         env:
           REASON: ${{ github.event_name == 'schedule' && 'The nightly run of main' || inputs.reason }}
           ENGINE_GPU_TESTS: ${{ github.event_name == 'schedule' && 'all' || inputs.engine_gpu_tests }}
@@ -276,7 +297,7 @@ jobs:
       # and emptied after each run, never the rig's size-capped `/tmp`.
       # The runner is a service, so it is handed the owner's desktop session: PipeWire for the
       # audio examples' null sink and the display for the examples that open a window.
-      - name: Every shipped example plays, shows in each view and stops
+      - name: Each example asked for plays, shows in each view and stops
         if: env.EXAMPLES != ''
         working-directory: tests/project-on-runtime
         env:
@@ -326,7 +347,7 @@ jobs:
 
           log = open(sys.argv[1], errors="replace").read()
           if os.environ["JOB_STATUS"] == "success":
-              level, title = "notice", "Every example's outcome"
+              level, title = "notice", "Each test's outcome"
               outcomes = re.findall(r"^(test_\S+::\S+) (PASSED|FAILED|SKIPPED|ERROR)", log, re.M)
               lines = [f"{outcome} {test.split('::', 1)[1]}" for test, outcome in outcomes]
               text = "\n".join(lines + log.strip().splitlines()[-1:])
@@ -338,8 +359,8 @@ jobs:
           print(f"::{level} title={title}::{text}")
           EOF
 
-  # The stress projects (tests/project-on-runtime/stress-projects) on a release unit, once every
-  # example has played, so the GPU is the stress benchmark's alone. Each Scene Render's frame
+  # The stress projects (tests/project-on-runtime/stress-projects) on a release unit, after the job
+  # above, so the GPU is the stress benchmark's alone. Each Scene Render's frame
   # period, CPU wait on the GPU and GPU time go to the job's summary and, for a branch with an
   # open pull request, to one comment the job keeps up to date there. A branch slower than a
   # baseline fails; main only reports.
@@ -357,6 +378,9 @@ jobs:
     # a canceled job, still post the results written as each project ended. This job timeout
     # is a backstop above the steps' budgets together.
     timeout-minutes: 150
+    outputs:
+      # What the stress step came to, which main's job passes whatever it is.
+      outcome: ${{ steps.stress.outcome }}
     # Writing the pull request's comment is this job's alone.
     permissions:
       contents: read
@@ -388,10 +412,10 @@ jobs:
 
       # The gate reads the baselines and the stress set as main has them, never as the measured
       # branch changes them, so a branch cannot loosen its own gate through the baseline files or
-      # the stress set. The step fails when the
-      # base commit does not resolve or a file it holds cannot be read; a baseline the base
-      # commit does not hold is left out, and a base commit without a stress set has no gate
-      # yet, so the run reports only.
+      # the stress set. Merge main into a branch before measuring it, so that it is judged by
+      # baselines it has. The step fails when main does not resolve or a file it holds cannot be
+      # read; a baseline main does not hold is left out, and a main without a stress set has no
+      # gate yet, so the run reports only.
       - name: Take the baselines the gate reads
         id: baselines
         env:
@@ -437,7 +461,7 @@ jobs:
       # metric's limit, or that ran while another process computed on the GPU, runs twice more
       # and is read as the median of its runs; one with a failed run fails and is not run
       # again. Main itself is measured and compared, and never fails on its timings.
-      - name: Run every stress project and gate it against the baselines
+      - name: Run each stress project asked for and gate it against the baselines
         id: stress
         timeout-minutes: 80
         continue-on-error: ${{ github.ref == 'refs/heads/main' }}
@@ -470,6 +494,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          STRESS_PROJECTS: ${{ needs.what-was-asked-for.outputs.stress_projects }}
         run: |
           pull_request_number="$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
             -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" --jq '.[0].number // empty')"
@@ -482,7 +507,7 @@ jobs:
             echo "$marker"
             cat "$RUNNER_TEMP/stress-benchmark-summary.md"
             echo
-            echo "From [this run]($RUN_URL), measured at $GITHUB_SHA."
+            echo "From [this run]($RUN_URL), of $STRESS_PROJECTS, measured at $GITHUB_SHA."
           } > "$RUNNER_TEMP/stress-benchmark-comment.md"
           # A comment's body takes at most 65,536 characters; the summary is cut below that, and
           # this keeps the lines around it from crossing it.
@@ -532,7 +557,7 @@ jobs:
           if [ "$OUTCOME" != "success" ]; then
             echo "::error title=Stress benchmark::A gated stress project failed the speed gate or did not run; see the job's summary."
           elif [ "$GATED" != "true" ]; then
-            echo "::notice title=Stress benchmark::The base branch has no stress set yet, so the run reported its timings and gated nothing."
+            echo "::notice title=Stress benchmark::Main has no stress set yet, so the run reported its timings and gated nothing."
           elif grep -q '^\*\*Inconclusive, run again:\*\*' "$results"; then
             echo "::warning title=Stress benchmark::$(grep '^\*\*Inconclusive, run again:\*\*' "$results" | sed 's/\*//g; s/\.$//'); no gated stress project failed, and these could not be judged like for like."
           else
@@ -554,7 +579,11 @@ jobs:
   report-failed-nightly-run:
     name: Report a failed nightly run on the GPU rig
     needs: [what-was-asked-for, every-example-plays, stress-benchmark]
-    if: failure() && github.event_name == 'schedule'
+    # A job past its timeout ends canceled, not failed.
+    if: >-
+      always() && github.event_name == 'schedule'
+      && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+      || needs.stress-benchmark.outputs.outcome == 'failure')
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -566,7 +595,7 @@ jobs:
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
           FAILED_NIGHTLY_ISSUE_TITLE: "streamlib: nightly run on the GPU rig failed"
           EXAMPLES_RESULT: ${{ needs.every-example-plays.result }}
-          STRESS_RESULT: ${{ needs.stress-benchmark.result }}
+          STRESS_RESULT: ${{ needs.stress-benchmark.outputs.outcome || needs.stress-benchmark.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           body="$(printf 'The nightly run on the GPU rig, of `%s`, failed: %s\n\n- Engine tests and examples: %s\n- Stress benchmark: %s\n' \
