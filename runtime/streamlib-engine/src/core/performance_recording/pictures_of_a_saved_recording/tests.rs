@@ -7,7 +7,8 @@ use crate::core::performance_recording::finished_node_run::{
     TickOfARecordedRun, WhatARecordedTickCounts,
 };
 use crate::core::performance_recording::recording_read_into_memory::tests::{
-    a_recording_of, a_run, a_run_with_messages, beat, passes_of,
+    a_recording_of, a_run, a_run_with_messages, beat, passes_of, read_outside_a_run,
+    sent_outside_a_run,
 };
 
 /// The first `numbers` float64 arrays of an answer of `count` each.
@@ -207,6 +208,24 @@ fn a_node_that_feeds_another_that_draws_is_not_the_one_the_picture_leaves_by() {
     assert_eq!(node_taken_from(&events), "stage/node 2");
 }
 
+/// Fail-without-fix: follow the rows messages are on alone, and one another thread of a node sent or
+/// read, which is on a row of its own, leads nowhere.
+#[test]
+fn messages_sent_and_read_outside_of_runs_lead_from_node_to_node_too() {
+    let events = [
+        drawing_on_every_tick(0),
+        drawing_on_one_tick(2),
+        vec![
+            sent_outside_a_run(1, 700),
+            read_outside_a_run(1, 1, 701),
+            a_run_with_messages(1, (702, 703), &[2], &[]),
+            read_outside_a_run(2, 2, 704),
+        ],
+    ]
+    .concat();
+    assert_eq!(node_taken_from(&events), "stage/node 2");
+}
+
 #[test]
 fn a_node_that_draws_seldom_and_feeds_the_last_one_is_not_it() {
     let events = [
@@ -263,6 +282,40 @@ fn a_run_on_no_tick_has_the_picture_its_passes_ended_with() {
     assert_eq!(
         float64s(&answered.pictures, answered.picture_count, 1),
         [[10.0, 140.0, 150.0, 220.0, 301.0]]
+    );
+}
+
+/// A thread of the node that begins passes between its runs, on no tick, as it loads a texture.
+#[test]
+fn passes_begun_between_runs_are_of_no_run_before_the_last_one_on_a_tick() {
+    let events = [
+        a_run(0, None, 0, 5),
+        passes_of(0, None, &[(6, 14)]),
+        a_run(0, beat(1), 100, 105),
+        passes_of(0, beat(1), &[(106, 4)]),
+        passes_of(0, None, &[(150, 20)]),
+    ];
+    let answered = pictures_in(&a_recording_of(&events, 400), None).unwrap();
+    assert_eq!(
+        float64s(&answered.pictures, answered.picture_count, 1),
+        [[20.0, 110.0]]
+    );
+}
+
+/// The passes of a node that is no shader do not say a tick of its own interval.
+#[test]
+fn a_run_on_its_own_interval_has_the_picture_its_passes_ended_with() {
+    let its_own = |index| tick_of(WhatARecordedTickCounts::AnIntervalOfItsOwn, 2, index);
+    let events = [
+        a_run(0, its_own(0), 0, 5),
+        passes_of(0, None, &[(6, 14)]),
+        a_run(0, its_own(1), 100, 105),
+        passes_of(0, None, &[(106, 24)]),
+    ];
+    let answered = pictures_in(&a_recording_of(&events, 400), None).unwrap();
+    assert_eq!(
+        float64s(&answered.pictures, answered.picture_count, 2),
+        [[20.0, 130.0], [0.0, 1.0]]
     );
 }
 

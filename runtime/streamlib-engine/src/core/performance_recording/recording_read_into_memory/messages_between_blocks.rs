@@ -113,36 +113,44 @@ impl MessagesBetweenBlocks {
         at_the_other_end.sort_unstable();
         at_the_other_end
     }
+}
 
-    /// Each row that sent a message, with each row that read one of them.
-    pub(in crate::core::performance_recording) fn which_row_sent_to_which(
+impl RecordingInMemory {
+    /// The row of each node that sent a message, with that of each node that read one of them, in
+    /// its runs or outside of them.
+    pub(in crate::core::performance_recording) fn which_node_sent_to_which(
         &self,
     ) -> BTreeSet<(u32, u32)> {
-        let mut rows = BTreeSet::new();
-        let mut read = self.0.read.as_slice();
+        let node_of_each_row: Vec<_> = (0..self.rows.len() as u32)
+            .map(|row| self.row_of_the_node_of(row))
+            .collect();
+        let nodes_at = |ends: &[EndOfAMessage]| -> Vec<u32> {
+            ends.chunk_by(|one, next| one.block.row == next.block.row)
+                .filter_map(|of_one_row| node_of_each_row[of_one_row[0].block.row as usize])
+                .collect()
+        };
+        let mut sent_to = BTreeSet::new();
+        let mut read = self.messages.0.read.as_slice();
         for sent in self
+            .messages
             .0
             .sent
             .chunk_by(|one, next| one.message == next.message)
         {
             let message = sent[0].message;
-            read = &read[read.partition_point(|end| end.message < message)..];
-            let (of_it, after_it) =
-                read.split_at(read.partition_point(|end| end.message == message));
+            let before = read.iter().take_while(|end| end.message < message);
+            read = &read[before.count()..];
+            let of_it = read.iter().take_while(|end| end.message == message);
+            let (of_it, after_it) = read.split_at(of_it.count());
             read = after_it;
-            for sender in sent {
-                rows.extend(
-                    of_it
-                        .iter()
-                        .map(|reader| (sender.block.row, reader.block.row)),
-                );
+            let readers = nodes_at(of_it);
+            for sender in nodes_at(sent) {
+                sent_to.extend(readers.iter().map(|reader| (sender, *reader)));
             }
         }
-        rows
+        sent_to
     }
-}
 
-impl RecordingInMemory {
     /// The `index`th block of `row` inside of `depth` others.
     pub(in crate::core::performance_recording) fn place_of(
         &self,
