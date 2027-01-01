@@ -47,6 +47,7 @@ mod project_repositories_open_in_this_runtime;
 mod project_repository;
 mod project_repository_refusal;
 mod project_runtime_version_last_updated_with;
+mod project_settings_change;
 #[cfg(feature = "store")]
 mod project_store;
 mod project_transaction;
@@ -192,6 +193,7 @@ pub use project_runtime_version_last_updated_with::{
     record_the_project_updated_with_this_runtime,
     the_runtime_version_the_project_was_last_updated_with,
 };
+pub use project_settings_change::{ProjectSettingsAction, ProjectSettingsOperation};
 #[cfg(feature = "store")]
 pub use project_store::{
     PROJECT_STORE_FILE_NAME, PROJECT_STORE_WRITE_DEBOUNCE_WINDOW, ProjectStore,
@@ -202,9 +204,9 @@ pub use project_transaction::{
     ProjectAction, ProjectActionApplyOutcome, ProjectActionIdempotencyKey, ProjectAssetAction,
     ProjectAssetContent, ProjectAssetImportSource, ProjectAssetOperation,
     ProjectCompDocumentOperation, ProjectFileContent, ProjectFileOperation, ProjectImportFiles,
-    ProjectImportOperation, ProjectOperation, ProjectSettingsAction, ProjectSettingsOperation,
-    ProjectTransaction, ProjectTransactionAsSentAndAnswered, ProjectTransactionAuthor,
-    ProjectTransactionAuthorKind, ProjectTransactionLineage, ProjectTransactionLinkMadeUnjudged,
+    ProjectImportOperation, ProjectOperation, ProjectTransaction,
+    ProjectTransactionAsSentAndAnswered, ProjectTransactionAuthor, ProjectTransactionAuthorKind,
+    ProjectTransactionLineage, ProjectTransactionLinkMadeUnjudged,
     ProjectTransactionNodeInsertedOnALink, ProjectTransactionRequest, ProjectTransactionReversal,
     ProjectTransactionUndoState,
 };

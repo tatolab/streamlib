@@ -51,7 +51,9 @@ fn a_followers_run_on_a_tick_reads_no_message_written_on_a_later_one() {
     assert_eq!(
         mailboxes.beat_ticks_the_live_links_brought_among(&["L-declared".to_string()], 0),
         Some(BeatTicksTheLiveLinksBrought {
-            every_live_link_brought: BeatTicksALinkBrought::only(4).with_tick(5).with_tick(6),
+            every_link_keeping_pace_brought: BeatTicksALinkBrought::only(4)
+                .with_tick(5)
+                .with_tick(6),
             newest_any_brought: 6,
         }),
         "a tick counts once its message arrives, before any read takes it"

@@ -3,9 +3,9 @@
 
 //! On a real clock, a reactive node fed by two nodes on the project's beat
 //! runs once for each tick, as that tick, reading on each port what its
-//! upstream wrote on that tick: never once for each input that arrives. A
-//! tick an upstream skips is skipped downstream, and an upstream that falls
-//! silent holds the node only briefly.
+//! upstream wrote on that tick: never once for each input that arrives. An
+//! upstream that keeps skipping ticks holds the node to none of them, and one
+//! that falls silent holds it only briefly.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -274,28 +274,43 @@ fn a_reactive_node_fed_by_two_nodes_on_the_beat_runs_once_for_each_tick_as_that_
     );
 }
 
+/// Fail-without-fix: waiting for the tick of both its upstreams, the follower runs on none the
+/// slower one skipped, and so at that one's rate.
 #[test]
 #[serial]
-fn a_tick_an_upstream_skips_is_skipped_downstream_and_never_run_twice() {
+fn an_upstream_that_keeps_skipping_ticks_holds_the_follower_to_none_of_them() {
     const SKIPS_EVERY: i64 = 5;
+    /// As many ticks as it takes to tell an upstream that keeps skipping from one that dropped
+    /// a tick: two that it skipped, and a few more for a loaded test machine.
+    const TICKS_BEFORE_IT_READS_AS_SLOWER: i64 = SKIPS_EVERY * 4;
     let runs = the_runs_of_the_follower_with_the_slower_upstream(SKIPS_EVERY, i64::MAX);
     let on_the_beat = the_runs_on_the_beat(&runs);
 
-    assert!(
-        on_the_beat.len() >= 15,
-        "the follower ran on most of the project's ticks: {runs:?}"
-    );
     assert_each_run_is_on_a_later_tick(on_the_beat);
     assert_no_run_reads_a_later_tick(on_the_beat);
-    let runs_on_a_tick_the_upstream_skipped: Vec<i64> = on_the_beat
+    let first_tick = on_the_beat[0].ran_on.expect("a run on the beat");
+    let last_tick = on_the_beat
+        .last()
+        .and_then(|run| run.ran_on)
+        .expect("a run on the beat");
+    let skipped_by_the_slower: Vec<i64> = TICKS_THE_QUICKER_UPSTREAM_RAN_ON
+        .lock()
         .iter()
-        .filter_map(|run| run.ran_on)
-        .filter(|tick| tick % SKIPS_EVERY == 0)
+        .copied()
+        .filter(|tick| {
+            tick % SKIPS_EVERY == 0
+                && (first_tick + TICKS_BEFORE_IT_READS_AS_SLOWER..=last_tick).contains(tick)
+        })
         .collect();
+    let run_by_the_follower = skipped_by_the_slower
+        .iter()
+        .filter(|tick| on_the_beat.iter().any(|run| run.ran_on == Some(**tick)))
+        .count();
     assert!(
-        runs_on_a_tick_the_upstream_skipped.is_empty(),
-        "the follower waits for the tick of both its upstreams and runs on none the slower \
-         skipped: {runs_on_a_tick_the_upstream_skipped:?} in {runs:?}"
+        skipped_by_the_slower.len() >= 3
+            && run_by_the_follower * 4 >= skipped_by_the_slower.len() * 3,
+        "the follower runs on the ticks the slower upstream keeps skipping: it ran \
+         {run_by_the_follower} of {skipped_by_the_slower:?} in {runs:?}"
     );
 }
 
