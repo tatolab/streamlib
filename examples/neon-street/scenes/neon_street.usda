@@ -79333,24 +79333,54 @@ def Xform "Street"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
         }
 
-        def SphereLight "Lanterns0"
+        def RectLight "Lanterns0"
         {
             color3f inputs:color = (1, 0.22, 0.08)
-            float inputs:intensity = 34
+            float inputs:height = 0.42
+            float inputs:intensity = 5.28
             bool inputs:normalize = 0
-            float inputs:radius = 0.25
-            double3 xformOp:translate = (7.6, 2.7, -0.8)
-            uniform token[] xformOpOrder = ["xformOp:translate"]
+            float inputs:width = 6.2
+            float3 xformOp:rotateXYZ = (0, 90, 0)
+            double3 xformOp:translate = (7.37, 2.98, -0.65)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
         }
 
-        def SphereLight "Lanterns1"
+        def RectLight "Lanterns1"
         {
             color3f inputs:color = (1, 0.22, 0.08)
-            float inputs:intensity = 34
+            float inputs:height = 0.42
+            float inputs:intensity = 5.28
             bool inputs:normalize = 0
-            float inputs:radius = 0.25
-            double3 xformOp:translate = (-7.8, 2.7, -14.3)
-            uniform token[] xformOpOrder = ["xformOp:translate"]
+            float inputs:specular = 0
+            float inputs:width = 6.2
+            float3 xformOp:rotateXYZ = (0, -90, 0)
+            double3 xformOp:translate = (8.03, 2.98, -0.65)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def RectLight "Lanterns2"
+        {
+            color3f inputs:color = (1, 0.22, 0.08)
+            float inputs:height = 0.42
+            float inputs:intensity = 5.28
+            bool inputs:normalize = 0
+            float inputs:width = 6.2
+            float3 xformOp:rotateXYZ = (0, -90, 0)
+            double3 xformOp:translate = (-7.57, 2.98, -14.35)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def RectLight "Lanterns3"
+        {
+            color3f inputs:color = (1, 0.22, 0.08)
+            float inputs:height = 0.42
+            float inputs:intensity = 5.28
+            bool inputs:normalize = 0
+            float inputs:specular = 0
+            float inputs:width = 6.2
+            float3 xformOp:rotateXYZ = (0, 90, 0)
+            double3 xformOp:translate = (-8.23, 2.98, -14.35)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
         }
 
         def RectLight "ShopLight0"

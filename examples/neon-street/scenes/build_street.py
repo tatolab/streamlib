@@ -504,13 +504,10 @@ def lanterns(street: Street):
         street.of("Cable").tube([(x, 3.72 - 0.03 * math.sin(math.pi * t), a + (b - a) * t) for t in np.linspace(0, 1, 12)], 0.012)
         for z in (a, b):
             street.of("Metal").tube([(x, 0.1, z), (x, 3.75, z)], 0.035, 8)
-    for x, z in ((7.6, -0.8), (-7.8, -14.3)):
-        it = UsdLux.SphereLight.Define(street.stage, f"/Street/Lights/{street.number('Lanterns')}")
-        it.CreateRadiusAttr(0.25)
-        it.CreateNormalizeAttr(False)
-        it.CreateIntensityAttr(34.0)
-        it.CreateColorAttr(Gf.Vec3f(1.0, 0.22, 0.08))
-        it.AddTranslateOp().Set(Gf.Vec3d(x, 2.7, z))
+    # Each row shines as one long panel to the street and one to the wall behind it, which rays find the shadows of.
+    for side, x, z in ((1, 7.7, -0.65), (-1, -7.9, -14.35)):
+        for ahead, facing, mirrored in ((-0.33, 90, True), (0.33, -90, False)):
+            street.rect_light("Lanterns", (x + side * ahead, 2.98, z), 6.2, 0.42, facing * side, (1.0, 0.22, 0.08), 2.2, mirrored)
 
 
 def left_about(street: Street):
