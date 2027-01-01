@@ -66,6 +66,8 @@ class UploadedDrawing:
         # The pixel buffers each float texture is filled through, by its name.
         self._filled_through: "dict[str, TexelsCopiedInOnTheGpu]" = {}
         self._vertex_of = VertexOfEachCorner()
+        # The vertex buffer whose meshes are named, and the drawing it holds them of.
+        self._named: "tuple[Any, Any] | None" = None
         # The ranges of each index buffer that a view draws, by the buffer's name.
         self._in_view = {INDICES: RangesInView(nearest_first=True), EDITOR_INDICES: RangesInView(nearest_first=True, as_they_are=True)}
         # The run of corners each index buffer orders for its view, those of the see-through meshes.
@@ -184,6 +186,16 @@ class UploadedDrawing:
             )
         return held
 
+    def _name_the_meshes_of(self, vertex_buffer: Any, textures: Any) -> None:
+        """Have a recording that counts each mesh count those of `textures`, which `vertex_buffer`
+        now holds, by their paths on the stage."""
+        named_before = self._named[1] if self._named is not None and self._named[0] is vertex_buffer else None
+        self._named = None
+        meshes = _native.meshes_laid_out(textures, named_before)
+        if meshes is not None:
+            vertex_buffer.name_the_meshes(*meshes)
+        self._named = (vertex_buffer, textures)
+
     def _take_up_the_vertices_shared(self, textures: Any) -> None:
         """Have the index buffers draw each corner of `textures` as the vertex it shares: where that is
         another than before, each holds the corners of no view until `index_buffer_for` writes it."""
@@ -283,6 +295,7 @@ class UploadedDrawing:
             lambda: textures.vertices.ljust(vertex_bytes, b"\0"),
             self._vertex_usage,
         )
+        self._name_the_meshes_of(vertex_buffer, textures)
         # Made here, so a refusal leaves the last drawing drawn. One that fits keeps the order it
         # was last written in, as each view writes its own only where it differs.
         self._take_up_the_vertices_shared(textures)

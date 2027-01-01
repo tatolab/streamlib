@@ -122,6 +122,7 @@ from .scene_render_bounce import BOUNCED_LIGHT_DESCRIPTION, BouncedLight
 from .scene_render_material_pictures import MaterialPicture, MaterialPictures, PicturesDownTheWire, materials_pictured
 from .scene_render_materialx import MaterialXMaterials
 from .scene_render_color_pass_outputs import COLOR_PASS_OUTPUT_FORMATS
+from .scene_render_shading_rates import SHADING_BY_NEED_DESCRIPTION, ShadingRates
 from .scene_render_shadows import SHADOW_ATLAS_FORMAT, Shadows
 from .scene_render_shadow_tiles import TilesInTurns
 from .scene_render_texels_copied_in_on_the_gpu import CopiesSubmittedTogether
@@ -244,6 +245,7 @@ def SceneRender(
     drawn_size: Input[
         Annotated[float, NumberRange(minimum=0.5, maximum=1.0), Description(DRAWN_SIZE_DESCRIPTION), Label("Drawn size")]
     ] = Input(1.0),
+    shading_by_need: Input[Annotated[bool, Description(SHADING_BY_NEED_DESCRIPTION), Label("Shading by need")]] = Input(True),
     light_wrap: Input[
         Annotated[
             float, FinishOff(0.0),
@@ -553,7 +555,7 @@ def SceneRender(
     instanced_copies, labels = CopiesDrawn(), SceneLabels(ctx.gpu_full_access)
     frame_kernels = FrameKernels(color_kernel, depth_kernel, tone_map_kernel, scene_linear_kernel)
     frame_parts = FrameParts(
-        scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, traced_light, finish, wrap, Haze(gpu_kernels), materialx, instanced_copies, labels, cards_through_the_view,
+        scene_shadows, copies_shadows, card_shadows, area_light_table, scene_motion, occlusion, scene_reflections, bounced, traced_light, finish, wrap, ShadingRates(compute_kernels, traced_light.shadows.served), Haze(gpu_kernels), materialx, instanced_copies, labels, cards_through_the_view,
         environment_light, frame_targets, ProgramExport(render_ring), ProgramExport(scene_linear_ring),
         ProgramExport(video_mask_ring), ProgramExport(depth_ring), materialx.in_the_picture,
     )
@@ -876,7 +878,7 @@ def SceneRender(
         wanted |= {AmbientOcclusion.PART} if ambient_occlusion.get() else set()
         wanted |= {SceneReflections.PART} if reflections.get() else set()
         wanted |= {BouncedLight.PART} if bounced_light.get() else set()
-        wanted |= {PictureFinish.ANTI_ALIASING} if anti_aliasing.get() else set()
+        wanted |= {PictureFinish.ANTI_ALIASING, *([ShadingRates.PART] if shading_by_need.get() else [])} if anti_aliasing.get() else set()
         wanted |= {LightWrap.PART} if light_wrap.get() > 0 else set()
         wanted |= {Haze.PART} if haze.get() > 0 else set()
         if not anti_aliasing.get():

@@ -95,9 +95,9 @@ pub use control_operation_requests::{
     SubscribeGraphChangesRequest, SubscribeInputValueChangesRequest,
     SubscribeLivePerformanceRequest, SubscribeProjectActionChangesRequest,
     SubscribeProjectChangesRequest, SubscribeProjectLogRecordsRequest,
-    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedRunsByNodeRequest,
-    TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest, UpdateDependencyRequest,
-    UseDependencyCompRequest, WriteProjectFileRequest,
+    SubscribeRecordingChangesRequest, TotalRecordedBlocksRequest, TotalRecordedMeshesRequest,
+    TotalRecordedRunsByNodeRequest, TransactRequest, UndoOrRedoRequest, UnlockSubgraphRequest,
+    UpdateDependencyRequest, UseDependencyCompRequest, WriteProjectFileRequest,
 };
 pub use control_operation_results::{
     ControlContractVersionMismatch, DiscoverResult, OlderSide, SubscribeFinishedPicturesResult,
@@ -129,8 +129,8 @@ pub use control_operations::{
     SubscribeFinishedPictures, SubscribeGraphChanges, SubscribeInputValueChanges,
     SubscribeLivePerformance, SubscribeProjectActionChanges, SubscribeProjectChanges,
     SubscribeProjectLogRecords, SubscribeRecordingChanges, TotalRecordedBlocks,
-    TotalRecordedRunsByNode, Transact, Undo, UndoChange, UnlockSubgraph, UpdateDependency,
-    UseDependencyComp, WriteProjectFile,
+    TotalRecordedMeshes, TotalRecordedRunsByNode, Transact, Undo, UndoChange, UnlockSubgraph,
+    UpdateDependency, UseDependencyComp, WriteProjectFile,
 };
 pub use control_rest_openapi_document::{
     OPENAPI_DOCUMENT_VERSION, control_rest_openapi_document, the_http_status_of_a_control_error,

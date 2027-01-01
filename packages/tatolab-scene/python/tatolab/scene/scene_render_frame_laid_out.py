@@ -7,7 +7,7 @@ frame's pictures out after them, each enable flag's state, and which part of the
 texture the program holds.
 
 The parts a frame may be drawn without are its ambient occlusion, its reflections, its
-anti-aliasing and its light wrap, each held by the program while it is drawn; a part whose
+anti-aliasing, its light wrap and its coarser shading, each held by the program while it is drawn; a part whose
 textures the engine could not hold is laid out without for that frame.
 """
 
@@ -56,6 +56,7 @@ from .scene_render_occlusion import AmbientOcclusion
 from .scene_render_push_constants import push_constants
 from .scene_render_reflections import SCENE_REFLECTIONS_NEARNESS_BINDING, SceneReflections
 from .scene_render_copies_shadows import CopiesShadows
+from .scene_render_shading_rates import ShadingRates
 from .scene_render_shadows import Shadows
 from .scene_render_traced_light import TracedLight
 from .scene_render_traced_shadows import TracedShadows
@@ -132,6 +133,7 @@ class FrameParts:
     traced: TracedLight
     finish: PictureFinish
     wrap: LightWrap
+    shading_rates: ShadingRates
     haze: Haze
     materialx: Any
     copies: Any
@@ -165,6 +167,7 @@ class FrameParts:
         owned.update({texture.name: LightWrap.PART for texture in self.wrap.steps})
         owned.update({name: Haze.PART for name in self.haze.names()})
         owned[self.particles.covered.told.name] = ParticlesDrawn.PART
+        owned[self.shading_rates.rates.name] = ShadingRates.PART
         return owned
 
     def refused(self, part: str, extent: "tuple[int, int]", reason: str) -> None:
@@ -182,6 +185,8 @@ class FrameParts:
             self.wrap.refused(extent, reason)
         elif part == Haze.PART:
             self.haze.refused(extent, reason)
+        elif part == ShadingRates.PART:
+            self.shading_rates.refused(extent, reason)
         elif part == ParticlesDrawn.PART:
             self.particles.covered.refused(extent, reason)
         else:
@@ -432,10 +437,23 @@ def lay_out_the_frame(
         **parts.traced.shadows.binding(gpu, traces),
     }
     scene_draw_arguments, constants = frame.draw_arguments, frame.constants
+    # Told by the anti-aliased frame before, of the size this one is drawn at.
+    told_by_the_light_before = ShadingRates.PART in drawn_with and finish.anti_aliases_this_frame and rebuilt_at is None
+    coarser = told_by_the_light_before and parts.shading_rates.served
+    rates_passes: "list[FramePass]" = []
+    surface_draw_arguments = scene_draw_arguments
+    if coarser:
+        light_before, viewed_before = finish.light_the_frame_before(extent)
+        rates_passes.append(
+            parts.shading_rates.pass_telling_them(
+                light_before, motion, targets[SURFACE_MOTION], extent, frame.exposure, viewed_before is not None
+            )
+        )
+        surface_draw_arguments = {**scene_draw_arguments, "shading_rates": parts.shading_rates.rates}
     parts.materialx_values.begin_a_frame()
     surface_passes = with_wired_values_per_frame(
         surfaces.passes(
-            gpu, scene_draw_arguments, targets, whole, color_constants, {**frame.lit_by, **found_ahead}, view[1],
+            gpu, surface_draw_arguments, targets, whole, color_constants, {**frame.lit_by, **found_ahead}, view[1],
             copies.of_each_object, targets[NEARNESS_BEHIND_THE_GLASS if surfaces.some_glass_hides_its_depth else NEARNESS],
             cards_laid_over(kernels.color, targets, whole, laid_over_constants, scene_draw_arguments),
         ),
@@ -521,6 +539,7 @@ def lay_out_the_frame(
         *reflection_passes,
         *bounce_passes,
         *traced_passes,
+        *rates_passes,
         *copies.with_the_copies(
             color_pass(kernels.color, targets, whole, color_constants, {**scene_draw_arguments, **frame.in_view})
         ),
@@ -557,6 +576,7 @@ def lay_out_the_frame(
     drawn |= {TracedShadows.PART} if traces else set()
     drawn |= {LightWrap.PART} if wrapped else set()
     drawn |= {Haze.PART} if hazed else set()
+    drawn |= {ShadingRates.PART} if coarser else set()
     return FramePlan(
         passes,
         # The cards' newest frames, landed ahead of the passes that read them.

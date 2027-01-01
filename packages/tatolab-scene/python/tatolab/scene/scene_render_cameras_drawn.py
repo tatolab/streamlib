@@ -64,6 +64,7 @@ from .scene_render_targets import (
     SCENE_LINEAR_FORMAT,
     SCENE_RENDER_COLOR,
 )
+from .scene_render_shading_rates import ShadingRates
 from .scene_render_time_samples import CameraTimeSamplesPlayed
 from .scene_render_traced_light import TracedLight
 from .scene_render_uploaded_drawing import INDICES, UploadedDrawing
@@ -400,6 +401,7 @@ class CamerasDrawn:
             traced=TracedLight(gpu, self._frame_gpu, first.traced),
             finish=PictureFinish(gpu),
             wrap=LightWrap(gpu),
+            shading_rates=ShadingRates(self._frame_gpu, first.shading_rates.served),
             haze=Haze(gpu),
             render=another(first.render),
             scene_linear=another(first.scene_linear),

@@ -3,7 +3,7 @@
 
 use streamlib_runtime_client_contract::local_api_wire_contract::{
     EndOfASavedRecording, EventsOfASavedRecording, RecordedRun, RecordedRunsOfANode,
-    RecordingUnderWaySoFar, WhatARecordedTickCountsOnTheWire,
+    RecordingUnderWaySoFar, TotalOfARecordedMesh, WhatARecordedTickCountsOnTheWire,
 };
 
 use super::*;
@@ -18,6 +18,7 @@ pub(super) fn a_recording(recording_id: &str) -> SavedRecordingOnTheWire {
         comp_name: "main".to_owned(),
         beat: None,
         runtime_version: "1.2.3".to_owned(),
+        packages: None,
         graphics_device: None,
         began_at_unix_ms: 1_798_600_000_000,
         path: PathBuf::from("/state/recordings/show-1.pftrace"),
@@ -34,6 +35,7 @@ pub(super) fn a_recording(recording_id: &str) -> SavedRecordingOnTheWire {
             threads_on_cores: None,
         }),
         counts_graphics_work: false,
+        counts_each_mesh: false,
     }
 }
 
@@ -140,6 +142,36 @@ There are more. `--at-most` prints up to 1000.
         "\
 NODE  RUNS  IN ALL    ON AVERAGE  LONGEST   PROCESSOR TIME  NODE ID
 blur  2     3.000 ms  1.500 ms    2.000 ms                  id-1
+"
+    );
+}
+
+#[test]
+fn each_mesh_of_a_pass_is_a_row_and_what_has_no_name_leaves_it_blank() {
+    let total = |mesh: Option<&str>, triangles, pixel_shader_runs| TotalOfARecordedMesh {
+        mesh: mesh.map(str::to_owned),
+        pass: "material: Road".to_owned(),
+        node: "render".to_owned(),
+        node_id: None,
+        counted_in_passes: 2,
+        instances: 1,
+        triangles,
+        triangles_after_clipping: 4,
+        pixel_shader_runs,
+    };
+    let listed = TotalRecordedMeshesToolResult {
+        meshes: vec![
+            total(Some("/Street/Sign\u{1b}[2J"), 24, 0),
+            total(None, 2, 900),
+        ],
+        more: false,
+    };
+    assert_eq!(
+        rendered_meshes(&listed),
+        "\
+MESH             PASS            NODE    TRIANGLES  AFTER CLIPPING  PIXEL SHADER RUNS  PASSES  INSTANCES
+/Street/Sign[2J  material: Road  render  24         4               0                  2       1
+                 material: Road  render  2          4               900                2       1
 "
     );
 }

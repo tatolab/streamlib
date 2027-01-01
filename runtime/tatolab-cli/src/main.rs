@@ -301,6 +301,11 @@ enum TatolabVerb {
         /// often its shaders ran, which slows the card a little.
         #[arg(long = "count-graphics-work")]
         count_graphics_work: bool,
+        /// Count each mesh of a pass by itself as well, which `tatolab recordings meshes` prints,
+        /// for the passes of a node that names its meshes. It slows the card much more: take times
+        /// from another recording.
+        #[arg(long = "count-each-mesh")]
+        count_each_mesh: bool,
     },
     /// List the performance recordings the runtime saved, or rename, keep, export,
     /// delete or question one.
@@ -511,10 +516,12 @@ fn run_one_verb(verb: TatolabVerb) -> Result<u8, TatolabCommandFailure> {
             project,
             seconds,
             count_graphics_work,
+            count_each_mesh,
         } => performance_recording_verb::record_an_open_project(
             project.as_deref(),
             seconds,
             count_graphics_work,
+            count_each_mesh,
         ),
         TatolabVerb::Recordings { subcommand } => {
             saved_recordings_verb::list_or_change_the_saved_recordings(subcommand)

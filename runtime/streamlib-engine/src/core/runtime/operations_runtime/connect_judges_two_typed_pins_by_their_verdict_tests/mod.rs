@@ -603,6 +603,9 @@ fn a_link_a_conversion_an_installed_module_declares_bridges_is_refused_naming_it
             InstalledModuleOfANodeType {
                 distribution: "verdict-check-temperatures".to_owned(),
                 distribution_version: "1.0.0".to_owned(),
+                distribution_commit: None,
+                distribution_changed_since_its_commit: false,
+                distribution_folder: None,
                 entry_point: "temperatures".to_owned(),
             },
         )

@@ -143,6 +143,7 @@ fn full_screen_raster_pass(
                 scissor: None,
             }),
             index_ranges: None,
+            meshes: None,
             extent: (SIDE, SIDE),
             push_constants: Vec::new(),
             uniform_buffers: Vec::new(),

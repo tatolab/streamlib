@@ -102,6 +102,36 @@ impl PythonGeometryBuffer {
         let _ = python;
         Err(gpu_unreachable_from_a_helper_process_error())
     }
+
+    /// Name the meshes this vertex buffer holds, one after another from its first vertex: the first
+    /// vertex of each, counted from where a draw binds the buffer, and its name. A recording asked
+    /// to count each mesh counts an indexed draw of triangles by these names, in place of those
+    /// given before; none forgets them. Such a recording draws each mesh by a draw of its own, in
+    /// the same order, so a shader reading `SV_PrimitiveID` counts from 0 in each. Allowed while a
+    /// frame runs.
+    fn name_the_meshes(
+        &self,
+        python: Python<'_>,
+        first_vertices: Vec<u32>,
+        names: Vec<String>,
+    ) -> PyResult<()> {
+        if first_vertices.len() != names.len() {
+            return Err(PyValueError::new_err(format!(
+                "{} first vertices were given {} names; each mesh has one",
+                first_vertices.len(),
+                names.len()
+            )));
+        }
+        let Some(exchange_client) = &self.helper_process_exchange_client else {
+            return Err(gpu_unreachable_from_a_helper_process_error());
+        };
+        exchange_client.name_the_meshes_of_a_vertex_buffer(
+            python,
+            &self.surface_id,
+            &first_vertices,
+            &names,
+        )
+    }
 }
 
 /// Create a geometry buffer of `byte_size` bytes, or of `data`'s length when

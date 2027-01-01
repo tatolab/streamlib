@@ -55,6 +55,29 @@ fn each_instanced_objects_meshes_are_laid_out_together_after_the_meshes_drawn_on
 }
 
 #[test]
+fn each_mesh_is_named_by_its_path_from_its_first_corner() {
+    let drawing = a_scene_with_two_instanced_objects();
+    let textures = |drawing: &SceneDrawing| DrawingTextures::of(drawing, EarlierLayout::default());
+    let first = textures(&drawing);
+    assert_eq!(
+        first.grids_named().collect::<Vec<_>>(),
+        [
+            (0, "/World/Floor"),
+            (3, "/World/Lamp"),
+            (6, "/Added/DotsTwo"),
+            (9, "/Added/Dots/Shard/Mesh"),
+            (12, "/Added/Dots/Shard/Tip"),
+            (15, "/Added/Sparks/Spark"),
+        ]
+    );
+
+    let mut renamed = drawing.clone();
+    renamed.meshes[0].path = "/World/Ground".to_owned();
+    assert!(textures(&drawing).names_its_grids_as(&first));
+    assert!(!textures(&renamed).names_its_grids_as(&first));
+}
+
+#[test]
 fn each_instanced_object_fills_the_box_of_its_own_meshes() {
     let mut drawing = a_scene_with_two_instanced_objects();
     drawing.meshes[4].world = Mat4d::translation([0.0, 5.0, 0.0]);

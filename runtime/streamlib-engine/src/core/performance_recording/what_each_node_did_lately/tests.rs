@@ -356,6 +356,7 @@ fn a_helpers_run_and_its_graphics_work_are_kept_though_the_project_is_not_record
         started_then_finished_at_ns: vec![began_at_ns, began_at_ns + 2 * MS, began_at_ns + 5 * MS],
         clocks_off_by_at_most_ns: 0,
         work_counted: Vec::new(),
+        meshes_counted: Vec::new(),
     });
 
     recorder.note_what_the_helpers_ran_lately();
