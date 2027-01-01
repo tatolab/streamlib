@@ -10,6 +10,10 @@ from .scene_render_traced_shadows_read import TRACED_SHADOWS_READ_SLANG
 #: The light the scene's rect and disk lights land on the fragment and send the eye off it, each in
 #: its shadow: MaterialX's environment lighting adds it to the dome's,
 #: so every closure lights from a whole face as it does from the whole sky. It reads
+#: A measurement's: "as built", "few" where no surface ever adds up every light, and "none" where
+#: none is added up at all with every line of the code in place. Never merged.
+TRIAL_LIGHTS = "none"
+
 #: `AREA_LIGHT_FACES_SLANG` and `shadow_reaching`. The entry point calls `area_lights_reach` first.
 AREA_LIGHTS_REACHING_SLANG = """
 // How many rect and disk lights keep how much of them their shadow leaves between the closures that
@@ -61,7 +65,11 @@ static float3 lit_surface_normal;
 // Whether a closure facing `n` that mirrors by `roughness`, or scatters where that is below 0, is
 // sent most of its light by the lights found for the flat surface: one bent or polished away from
 // it may be lit by any other.
+static const bool TRIAL_NEVER_ALL = TRIAL_X;
+static const bool TRIAL_NONE_RUN = TRIAL_Y;
+
 bool lit_by_those_worth_it(float3 n, float roughness) {
+    if (TRIAL_NEVER_ALL) return true;
     if (worth_at_the_roughness < 0.0) return false;
     float off = length(n - (dot(n, lit_surface_normal) < 0.0 ? -lit_surface_normal : lit_surface_normal));
     if (roughness < 0.0) return off < 0.5;
@@ -155,6 +163,7 @@ void find_the_faces_landing_on(float3 n, bool of_all = true) {
         uint faces = 0u;
         uint landing = 0u;
         uint worth_it = of_all ? 0xffffffffu : worth[0][word] | worth[1][word];
+        if (TRIAL_NONE_RUN && view.light_count < 1000u) worth_it = 0u;
         if (past < word * 32u + 32u) worth_it &= past > word * 32u ? (1u << (past - word * 32u)) - 1u : 0u;
         while (worth_it != 0u) {
             uint light = word * 32u + firstbitlow(worth_it);
@@ -274,4 +283,4 @@ float3 area_lights_reaching(float3 n, float3 v, float roughness) {
 }
 """.replace("THE_TRACED_SHADOWS_READ", TRACED_SHADOWS_READ_SLANG).replace("THE_SHADOW_VIEWS", SHADOW_VIEWS_BINDING).replace(
     "FADING_FROM", repr(ROUGHNESS_FADING_FROM)
-).replace("FADED_BY", repr(ROUGHNESS_FADED_BY))
+).replace("FADED_BY", repr(ROUGHNESS_FADED_BY)).replace("TRIAL_X", str(TRIAL_LIGHTS in ("few", "none")).lower()).replace("TRIAL_Y", str(TRIAL_LIGHTS == "none").lower())
