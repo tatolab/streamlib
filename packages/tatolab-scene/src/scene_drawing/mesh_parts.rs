@@ -34,6 +34,10 @@ impl MeshParts {
     /// index past the mesh's faces is passed over.
     fn of(prim: &usd::Prim) -> Result<Self, SceneRefusal> {
         let mut parts = Self::default();
+        // A subset names faces a prim authors, and one of USD's own shapes authors none.
+        if array_of::<i32>(prim, "faceVertexCounts").is_empty() {
+            return Ok(parts);
+        }
         for child in prim
             .filtered_children(usd::PrimPredicate::DEFAULT_PROXIES)
             .map_err(SceneRefusal::stage)?
