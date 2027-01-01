@@ -14,6 +14,7 @@ from typing import get_args
 
 import pytest
 from materialx_stand_ins import StandInGpu, StandInTextures, a_scene_render_s_materials, drawn_by, ready_passes
+from test_materialx_relief import a_document as a_document_in_relief
 from test_scene_materialx_inputs import PARQUET, logged
 from test_scene_render_values_built_in import IMAGES, rests
 
@@ -108,9 +109,11 @@ SAMPLED = (IMAGES_BINDING, CLAMPED_IMAGES_BINDING, BINDINGS.specular, SUNS_SPECU
 
 
 @pytest.mark.parametrize("without_suns", (False, True))
+@pytest.mark.parametrize("in_relief", (False, True))
 def test_a_shader_without_a_part_holds_less_and_reads_what_it_is_given_samplers_for(
-    without_suns: bool, document: Path, tmp_path: Path
+    in_relief: bool, without_suns: bool, document: Path, tmp_path: Path
 ):
+    document = a_document_in_relief(tmp_path) if in_relief else document
     kind = SurfaceKind(MaterialXDocument(str(document), None), False)
     whole = surface_fragment(kind, generated_shader(kind), BINDINGS)
     size = {}
